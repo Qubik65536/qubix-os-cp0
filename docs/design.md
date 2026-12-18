@@ -175,7 +175,7 @@ for the first release.
 | Tool | What it does | Needs |
 | --- | --- | --- |
 | Calculator | type expressions, continue with the result, recall and edit earlier calculations | |
-| Text Editor | open a file from Files, find and edit text, undo changes and save | |
+| [Text Editor](#text-editor) | edit several files, with syntax highlighting and crash recovery | |
 | SSH and network | saved hosts, addresses, Wi-Fi channels nearby | |
 | App switcher | jump between open apps, with the memory each one uses | |
 | Keyboard mode | the device as a keyboard and mouse for a computer | |
@@ -184,9 +184,22 @@ for the first release.
 | Sub-GHz listener | signal levels, and saving what it hears | CC1101 cap |
 | NFC reader | the type, ID and plain text of a tag | CC1101 cap |
 
-The Text Editor tile is labelled **Editor**. It warns before discarding unsaved edits.
-
 LoRa messages is the only tool that sends by radio, within the rules of the region.
+
+### Text Editor
+
+The tile will say **Editor**. Open a file from Files and switch between open documents
+without losing your place.
+
+- Select, cut, copy and paste. Undo and redo changes. Find and replace text in the current file.
+- Show line numbers, jump to a line, indent automatically and highlight matching brackets.
+- Highlight syntax, starting with Zig, C, C++, Rust, OCaml, Python, shell scripts, Markdown,
+  JSON, TOML and YAML.
+- Warn before discarding edits. Keep the original file intact if a save fails. Recover unsaved
+  edits after a crash.
+
+Folder-wide search, a project browser and a view that compares file versions are outside
+the first release.
 
 ## Which language for what
 
@@ -198,7 +211,6 @@ LoRa messages is the only tool that sends by radio, within the rules of the regi
 
 ## Open questions
 
-- **Editor.** Should it work with one file, several files or a whole project?
 - **Calculator.** Which scientific functions and programming tools should it include?
 - **Is the anti-aliased text sharp enough on the real display?** If not, we compare it with a pixel font.
 - **How far should the emulation go?** Today the app runs natively. The emulator could also run the real
