@@ -1,0 +1,5 @@
+# GPUI needs at least this version. Only this folder uses it.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
