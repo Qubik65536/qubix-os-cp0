@@ -175,11 +175,14 @@ impl Drop for AppProcess {
     }
 }
 
-/// Looks for the system's executable in the current directory and its ancestors.
+/// Looks for the system next to the emulator, as in a download, and then in the build folder of
+/// the current directory and its ancestors.
 pub fn find_system() -> Option<PathBuf> {
-    let name = format!("zig-out/bin/qubix-system{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("qubix-system{}", std::env::consts::EXE_SUFFIX);
+    let beside = std::env::current_exe().ok().map(|emulator| emulator.with_file_name(&name));
     let current = std::env::current_dir().ok()?;
-    current.ancestors().map(|directory| directory.join(&name)).find(|path| path.is_file())
+    let built = current.ancestors().map(|directory| directory.join("zig-out/bin").join(&name));
+    beside.into_iter().chain(built).find(|path| path.is_file())
 }
 
 #[cfg(test)]

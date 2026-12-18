@@ -1,0 +1,6 @@
+# The same bytes on every system, because tests compare files.
+* text=auto eol=lf
+*.font binary
+*.pbm binary
+*.png binary
+*.otf binary
