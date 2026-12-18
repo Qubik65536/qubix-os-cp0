@@ -11,6 +11,7 @@
 const std = @import("std");
 const canvases = @import("canvas.zig");
 const events = @import("event.zig");
+const Host = @import("host.zig").Host;
 const themes = @import("theme.zig");
 const widgets = @import("widgets.zig");
 
@@ -57,43 +58,31 @@ pub const Environment = struct {
 var canvas: canvases.Canvas = .{};
 var frame: [canvases.max_frame_size]u8 = undefined;
 
-/// Writes the canvas to the framebuffer file. The size of the file tells the host the scale.
-fn present(io: std.Io, framebuffer: std.Io.File) !void {
-    const size = canvas.frameSize();
-    canvas.encodeRgb565(frame[0..size]);
-    if (try framebuffer.length(io) != size) try framebuffer.setLength(io, size);
-    try framebuffer.writePositionalAll(io, frame[0..size], 0);
-}
-
-/// Runs the app until it quits or the host closes standard input. The environment variable
-/// QUBIX_FRAMEBUFFER is the path of the framebuffer file.
+/// Runs the app until it quits or the host has gone.
 pub fn run(init: std.process.Init, app: anytype) !void {
     const io = init.io;
-    const path = init.environ_map.get("QUBIX_FRAMEBUFFER") orelse {
-        std.log.err("QUBIX_FRAMEBUFFER is not set. Start this program from the emulator.", .{});
-        return error.NoFramebuffer;
-    };
-    const framebuffer = try std.Io.Dir.cwd().openFile(io, path, .{ .mode = .read_write });
-    defer framebuffer.close(io);
+    var host: Host = try .open(init);
+    defer host.close(io);
 
     var environment: Environment = .init();
-    var line_buffer: [256]u8 = undefined;
-    var input = std.Io.File.stdin().readerStreaming(io, &line_buffer);
-
+    var needs_frame = true;
     while (true) {
         // Events that arrived together need only one frame.
-        if (input.interface.bufferedLen() == 0) {
+        if (needs_frame and !host.hasPending()) {
             canvas.setScale(environment.scale);
             app.render(&canvas, environment.context());
-            try present(io, framebuffer);
+            const size = canvas.frameSize();
+            canvas.encodeRgb565(frame[0..size]);
+            try host.present(io, frame[0..size]);
+            needs_frame = false;
         }
-        const line = try input.interface.takeDelimiter('\n') orelse return;
-        const event = events.Event.parse(line) catch |err| {
-            std.log.warn("ignored event \"{s}\": {t}", .{ std.mem.trim(u8, line, "\r"), err });
-            continue;
-        };
+        const event = host.next(io, null) catch |err| switch (err) {
+            error.EndOfStream => return,
+            else => return err,
+        } orelse continue;
         environment.apply(event);
         if (event == .key and app.handleKey(event.key) == .quit) return;
+        needs_frame = true;
     }
 }
 

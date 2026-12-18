@@ -12,6 +12,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 gpui-kit = "=1.0.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 gpui-kit = { version = "=1.0.0", features = ["test-support"] }
 

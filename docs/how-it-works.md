@@ -8,7 +8,8 @@ Qubix OS has three parts:
 | **The apps** | the home screen is one; each app is a process of its own | Zig today |
 | **The emulator** | shows the device on your desktop and runs an app in it | Rust |
 
-**On this page:** [what is emulated](#what-is-emulated) · [from a key to a frame](#from-a-key-to-a-frame) ·
+**On this page:** [what is emulated](#what-is-emulated) · [the two hosts](#the-two-hosts) ·
+[from a key to a frame](#from-a-key-to-a-frame) ·
 [the framebuffer](#the-framebuffer) · [the event protocol](#the-event-protocol) ·
 [the render scale](#the-render-scale) · [font rendering](#font-rendering-at-this-size) ·
 [how an app works](#how-an-app-works) · [the side panel](#the-side-panel) · [tests](#tests)
@@ -21,7 +22,7 @@ Qubix OS has three parts:
 
 On the device, an app never talks to a chip. The chips are driven by Linux, and Linux gives programs two
 simple interfaces: a **framebuffer** to write frames into, and **input events** to read. The emulator
-provides its own version of these two. The app can't tell the difference, as long as it uses only them.
+provides its own version of these two. An app that uses the kit can't tell the difference.
 
 | Hardware | On the device | In the emulator |
 | --- | --- | --- |
@@ -34,8 +35,8 @@ provides its own version of these two. The app can't tell the difference, as lon
 | Processor and memory | four Cortex-A53 cores, 512 MB | **not emulated**: the app is compiled for your computer and runs natively |
 | Linux and its drivers | a full Linux system | **not emulated** |
 
-The left side is the plan: the part of the kit that connects to Linux on the device is step 4 of
-[the plan](plan.md), and [device.md](device.md) lists what we still have to check.
+The kit can already use the Linux side, see [the two hosts](#the-two-hosts). We have tested that only with
+simulated files, not on a device. [device.md](device.md) lists what we still have to check.
 
 This is the approach of most mobile simulators. It shows you whether an app looks right and behaves right.
 It **can't** show you:
@@ -46,6 +47,28 @@ It **can't** show you:
 
 To find more of these, the emulator would have to run the real Linux binary of the device.
 [The plan](plan.md#ideas) has that as an idea.
+
+## The two hosts
+
+The **host** is what gives an app its events and shows its frames. The kit knows two, and picks one when an
+app starts:
+
+| | Our emulator | Linux |
+| --- | --- | --- |
+| Used when | `QUBIX_FRAMEBUFFER` is set | it isn't set |
+| Frames go into | the file of that name | `/dev/fb_lcd`, the display of the device |
+| Keys come from | lines of text on standard input | the event file of the keyboard, in the binary format of Linux |
+| Battery, Wi-Fi, time | events | files of Linux, read every 5 seconds |
+| Render scale | 1 to 4 | 1 |
+
+The code of the app is the same for both. [host.zig](../kit/host.zig) makes the choice,
+[linux.zig](../kit/linux.zig) talks to Linux, and [keyboard.zig](../kit/keyboard.zig) translates its key
+codes.
+
+**The stock system has an app interface too.** It names the framebuffer in `CARDPUTER_FB` and a pipe with key
+events in `CARDPUTER_INPUT`. The kit and our emulator both understand it, except on Windows. So apps made for
+the stock system can run in our emulator, and our apps can run in the stock emulator. Those apps always
+render at the resolution of the device.
 
 ## From a key to a frame
 
@@ -176,5 +199,6 @@ The panel reads its colours from the theme files of the kit, so it always matche
 - **Unit tests** cover the kit, the home screen, the keyboard layers and the protocol.
 - **Snapshot tests** render every screen and compare it, pixel by pixel, with a saved image. The screens in
   these documents are such images.
-- **Integration tests** start the real system as a child process, send it events and check the frames.
+- **Integration tests** start the real system as a child process, send it events and check the frames, through
+  both app interfaces.
 - **Window tests** click keys and panel controls in a headless window.

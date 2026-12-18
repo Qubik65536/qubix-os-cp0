@@ -41,6 +41,8 @@ Each key has up to three legends:
 | blue | with Sym | nothing, `<`, `[` |
 
 - **There are no separate arrow keys.** Fn with `F X Z C` is up, down, left, right.
+- **The Sym characters have codes of their own.** `!` arrives with the code that means `[` on a PC keyboard.
+  [keyboard.zig](../kit/keyboard.zig) has the table, from the device reference of the stock system.
 - **The two keys beside the screen do two things.** A dot means tap, a bar means hold: Esc and
   Home on the left, Tab and Lock on the right.
 
@@ -48,8 +50,10 @@ Each key has up to three legends:
 
 - Which GPIO numbers the caps really use on this device. M5Stack only lists them for
   another model.
-- How the screen and the keyboard show up in Linux, and what codes the Fn and Sym
-  layers send.
+- The display: `/dev/fb_lcd`, 320 x 170, 16 bits per pixel, 640 bytes per row.
+- The keyboard: `/dev/input/by-path/platform-3f804000.i2c-event`. Its driver should handle the Fn layer
+  itself, so that Fn with F arrives as "up".
+- The battery in `/sys/class/power_supply`, and the Wi-Fi signal in `/proc/net/wireless`.
 - Building OCaml apps for the device. It probably needs a Linux container.
 - Linking Rust apps with Zig's linker drops `--fix-cortex-a53-843419`, which works
   around a bug in this family of chips. Put it back before we ship, and check

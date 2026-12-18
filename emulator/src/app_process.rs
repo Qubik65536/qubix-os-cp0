@@ -3,6 +3,9 @@
 //! Output is a framebuffer file that the app overwrites with each frame. Input is a line-based
 //! text protocol on its standard input, see kit/event.zig. Both work the same on macOS, Linux
 //! and Windows. The standard error of the app becomes the log.
+//!
+//! Apps made for the stock system find its interface too, except on Windows: the same
+//! framebuffer, and a pipe with the key events of Linux. See stock_input.rs.
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -13,6 +16,9 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
 use anyhow::{Context as _, Result};
+
+#[cfg(unix)]
+use crate::stock_input::StockInput;
 
 /// The resolution of the display.
 pub const WIDTH: usize = 320;
@@ -60,25 +66,42 @@ pub struct AppProcess {
     child: Child,
     input: Option<ChildStdin>,
     framebuffer: PathBuf,
+    #[cfg(unix)]
+    stock_input: StockInput,
     log: Receiver<String>,
     has_exited: bool,
 }
 
 impl AppProcess {
     pub fn spawn(path: &Path) -> Result<Self> {
+        Self::spawn_command(Command::new(path)).with_context(|| format!("can't start {}", path.display()))
+    }
+
+    fn spawn_command(mut command: Command) -> Result<Self> {
         // Several emulators can run at once, and each can restart its app.
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let number = COUNT.fetch_add(1, Ordering::Relaxed);
         let framebuffer = std::env::temp_dir().join(format!("qubix-{}-{number}.framebuffer", std::process::id()));
-        File::create(&framebuffer).context("can't create the framebuffer file")?;
+        // Apps for the stock system expect a file that already has the size of a frame.
+        File::create(&framebuffer)
+            .and_then(|file| file.set_len(Frame::size(1) as u64))
+            .context("can't create the framebuffer file")?;
+        #[cfg(unix)]
+        let stock_input = {
+            let input = StockInput::create(framebuffer.with_extension("input"))?;
+            command
+                .env("CARDPUTER_FB", &framebuffer)
+                .env("CARDPUTER_FB_SIZE", format!("{WIDTH}x{HEIGHT}"))
+                .env("CARDPUTER_INPUT", input.path());
+            input
+        };
 
-        let mut child = Command::new(path)
+        let mut child = command
             .env("QUBIX_FRAMEBUFFER", &framebuffer)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
-            .spawn()
-            .with_context(|| format!("can't start {}", path.display()))?;
+            .spawn()?;
 
         let (sender, log) = channel();
         if let Some(stderr) = child.stderr.take() {
@@ -91,7 +114,15 @@ impl AppProcess {
             });
         }
         let input = child.stdin.take();
-        Ok(Self { child, input, framebuffer, log, has_exited: false })
+        Ok(Self {
+            child,
+            input,
+            framebuffer,
+            #[cfg(unix)]
+            stock_input,
+            log,
+            has_exited: false,
+        })
     }
 
     /// Sends one event. Events to an app that has exited are dropped.
@@ -101,6 +132,13 @@ impl AppProcess {
         {
             self.input = None;
         }
+    }
+
+    /// Sends a key event through both interfaces. The app reads only one of them.
+    pub fn send_key(&mut self, name: &str, is_down: bool) {
+        self.send(&format!("key {} {name}", if is_down { "down" } else { "up" }));
+        #[cfg(unix)]
+        self.stock_input.send_key(name, is_down);
     }
 
     /// Reads the framebuffer. Returns nothing while the app is in the middle of resizing it.
@@ -204,6 +242,28 @@ mod tests {
         assert!(shows(&app, "docs/pictures/home"));
         app.send("scale 1");
         assert!(shows(&app, "system/snapshots/home"));
+    }
+
+    /// Runs the system with the interface of the stock system only, so that the kit has to use
+    /// its Linux connection.
+    #[cfg(unix)]
+    #[test]
+    fn the_kit_works_with_the_stock_interface() {
+        let path = find_system().expect("build the system first: run `zig build` in the folder above");
+        let mut command = Command::new("env");
+        command.args(["-u", "QUBIX_FRAMEBUFFER"]).arg(path);
+        let mut app = AppProcess::spawn_command(command).expect("the system starts");
+        for _ in 0..3 {
+            app.send_key("right", true);
+            app.send_key("right", false);
+        }
+        // Only the tiles: the title bar shows the state of this computer.
+        let snapshot = format!("{}/../system/snapshots/home-second-page.png", env!("CARGO_MANIFEST_DIR"));
+        let expected = image::open(snapshot).expect("the saved snapshot").to_rgb8();
+        assert!(eventually(|| {
+            let Some(frame) = app.read_frame() else { return false };
+            (19..HEIGHT).all(|y| (0..WIDTH).all(|x| frame.rgb(x, y) == expected.get_pixel(x as u32, y as u32).0))
+        }));
     }
 
     #[test]

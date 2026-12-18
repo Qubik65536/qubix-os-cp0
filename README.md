@@ -20,6 +20,8 @@ The first step is built: **the home screen, and the emulator that runs it.**
 - A side panel to change the skin, the theme and the simulated device state, with a live view of events
   and latency.
 - Text rendered at the resolution of your monitor, or the exact pixels of the device.
+- The emulator also runs apps made for the stock system, if they draw into its framebuffer (macOS and
+  Linux): `cargo run -- path/to/app`.
 
 The apps behind the tiles are placeholders. **Nothing runs on a real CardputerZero yet**, and
 the emulator has only been tried on macOS.
@@ -32,11 +34,13 @@ the emulator has only been tried on macOS.
 ## Where it's going
 
 1. **Emulator and home screen** (built)
-2. **Search and lock screen** (next)
-3. **One command to make, run and send apps**, with a starter app in four languages
-4. **On the real device:** install it, and go back with one command
-5. **Settings, terminal, files, app switcher**
-6. **Tools:** SSH, GPS, LoRa messages, radio listener, NFC reader, and the device as a
+2. **The connection to Linux,** which the device needs (built, not tried on a device)
+3. **Automatic builds** for macOS, Linux and Windows (next)
+4. **Search and lock screen**
+5. **One command to make, run and send apps**, with a starter app in four languages
+6. **On the real device:** install it beside the stock launcher, and go back with one command
+7. **Settings, terminal, files, app switcher**
+8. **Tools:** SSH, GPS, LoRa messages, radio listener, NFC reader, and the device as a
    keyboard for your computer
 
 [The plan](docs/plan.md) has the details.

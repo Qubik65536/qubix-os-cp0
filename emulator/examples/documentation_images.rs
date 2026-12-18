@@ -14,6 +14,9 @@ mod keyboard;
 mod palette;
 #[path = "../src/panel.rs"]
 mod panel;
+#[cfg(unix)]
+#[path = "../src/stock_input.rs"]
+mod stock_input;
 
 use std::path::PathBuf;
 use std::sync::Arc;
