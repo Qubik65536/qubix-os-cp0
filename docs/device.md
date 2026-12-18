@@ -1,0 +1,48 @@
+# The device
+
+What we know about the hardware. **Official** means M5Stack's documents or product
+photos say so. **To check** means we have not seen it work on our own device yet.
+
+## Official
+
+| | |
+| --- | --- |
+| Chip | RP3A0, four Cortex-A53 cores at 1 GHz, 512 MB of memory |
+| Screen | 1.9 inch, 320x170, ST7789v3 |
+| Keyboard | 46 keys, TCA8418 |
+| Size | 84 x 54 x 23.1 mm |
+| Battery | 1750 mAh, with a BQ27220 gauge |
+| Ports | USB-A, two USB-C, microSD, Grove, audio jack, Ethernet through USB, 14-pin cap connector |
+| Also inside | camera (not in the Lite), motion sensor (not in the Lite), clock, infrared, microphone |
+
+Cap connector: SPI clock 11, data out 10, data in 9, select 7; serial out 14, in 15;
+I2C data 2, clock 3 (GPIO numbers).
+
+| Cap | What it does | Chips |
+| --- | --- | --- |
+| LoRa-1262 | LoRa at 868 to 923 MHz, and GPS | SX1262, ATGM336H-6N |
+| CC1101 | radio at 315, 433, 868 and 915 MHz, and NFC | CC1101, ST25R3916 |
+
+**Turn the device off before you plug in or remove a cap. Never power the LoRa cap
+without its antenna: it can break.**
+
+## Keyboard
+
+Each key has up to three labels: the letter in the middle, orange with Fn, blue with
+Sym. There are no separate arrow keys: Fn with `F X Z C` is up, down, left, right.
+The two keys beside the screen have a dot for a tap and a bar for holding: Esc and
+Home on the left, Tab and Lock on the right.
+
+## To check
+
+- Which GPIO numbers the caps really use on this device. M5Stack only lists them for
+  another model.
+- How the screen and the keyboard show up in Linux, and what codes the Fn and Sym
+  layers send.
+- Building OCaml apps for the device. It probably needs a Linux container.
+- Linking Rust apps with Zig's linker drops `--fix-cortex-a53-843419`, which works
+  around a bug in this family of chips. Put it back before we ship, and check
+  whether C++ and Zig programs need it too.
+- The emulator's link to an app on all three systems. The idea: a plain file for the
+  screen and a pipe for the keys.
+- A window without a frame, in the shape of the device, on all three systems.
