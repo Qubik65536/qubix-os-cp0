@@ -174,7 +174,7 @@ for the first release.
 
 | Tool | What it does | Needs |
 | --- | --- | --- |
-| [Calculator](#calculator) | scientific calculations, programmer tools and unit conversions | |
+| [Calculator](#calculator) | scientific calculations, graphs, programmer tools and unit conversions | |
 | [Text Editor](#text-editor) | edit several files, with syntax highlighting and crash recovery | |
 | SSH and network | saved hosts, addresses, Wi-Fi channels nearby | |
 | App switcher | jump between open apps, with the memory each one uses | |
@@ -189,12 +189,15 @@ LoRa messages is the only tool that sends by radio, within the rules of the regi
 ### Calculator
 
 Type an expression and press Enter. Continue with the result or recall an earlier calculation
-from the history, edit it and run it again.
-
-The first release will cover three kinds of calculation.
+from the history, edit it and run it again. Store values in variables and define functions
+to reuse a formula. For example, define `square(x) = x^2` and enter `square(12)` to get `144`.
 
 - **Scientific.** Use powers, roots, logarithms, trigonometry and mathematical constants.
   Choose degrees or radians for angles.
+- **Complex numbers.** Use `i` or `j` for the imaginary unit. Work in rectangular form
+  (real and imaginary parts) or polar form (magnitude and angle).
+- **Graphs.** Plot a real-valued function, including one you defined. Use the keyboard to pan,
+  zoom, set the visible range and move a cursor along the curve to read its coordinates.
 - **Programming.** Convert integers between binary, octal, decimal and hexadecimal.
   Use bitwise operations and shifts to work with individual bits.
 - **Units.** Convert physical quantities and data sizes. Support engineering prefixes such as
@@ -225,8 +228,6 @@ the first release.
 
 ## Open questions
 
-- **Calculator.** Which of variables, user-defined functions, complex numbers and graphs
-  should be in the first release?
 - **Is the anti-aliased text sharp enough on the real display?** If not, we compare it with a pixel font.
 - **How far should the emulation go?** Today the app runs natively. The emulator could also run the real
   Linux binary of the device.

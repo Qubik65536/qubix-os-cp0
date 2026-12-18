@@ -23,8 +23,9 @@ you choose the app in its panel. After this, ready-made downloads of the emulato
      keeps crashing when it starts.
    - Check the caps and the list in [device.md](device.md).
 7. **Settings, Terminal, Calculator, Files, Text Editor and the app switcher.**
-   Test [Calculator](design.md#calculator) with angles in degrees and radians, bit shifts
-   and unit conversions, including the difference between MB and MiB.
+   Test [Calculator](design.md#calculator) with variables, complex numbers, angles in degrees
+   and radians, bit shifts and unit conversions. Plot a user-defined function and check the
+   cursor coordinates after panning and zooming.
    Open files in [Editor](design.md#text-editor) from Files. Test switching between documents,
    saving when the disk is full and recovering edits after a crash.
 
