@@ -24,7 +24,8 @@ you choose the app in its panel. After this, ready-made downloads of the emulato
    - Check the caps and the list in [device.md](device.md).
 7. **Settings, Terminal, Calculator, Files, Text Editor and the app switcher.**
    Keep the Settings tile. Add [quick controls and settings search](design.md#quick-access-to-settings)
-   to Home. Choose the controls and their layout in a design round before building them.
+   to Home. Let users choose and reorder six of eight controls in Settings. Test the default
+   and custom orders, moving with `F/X` and changing values in place with `Z/C`.
    Test [Calculator](design.md#calculator) with variables, complex numbers, angles in degrees
    and radians, bit shifts and unit conversions. Plot a user-defined function and check the
    cursor coordinates after panning and zooming.

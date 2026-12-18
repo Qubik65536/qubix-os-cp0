@@ -52,6 +52,7 @@ Each key has up to three legends:
 
 ## To check
 
+- Whether Linux can read and switch EXT and Grove power independently on the device.
 - Which GPIO numbers the caps really use on this device. M5Stack only lists them for
   another model.
 - The display: `/dev/fb_lcd`, 320 x 170, 16 bits per pixel, 640 bytes per row.
