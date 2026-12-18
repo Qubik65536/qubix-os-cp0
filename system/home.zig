@@ -5,7 +5,7 @@ const kit = @import("kit");
 
 const App = struct { icon: kit.Icon, name: []const u8 };
 
-/// These stand in for the real apps until each one is built.
+/// Placeholders until the real apps exist.
 const groups = [_][]const App{
     &.{
         .{ .icon = .settings, .name = "settings" },
@@ -28,9 +28,9 @@ const rows = 2;
 
 const Direction = enum { up, down, left, right };
 
-/// The device has no arrow keys of its own: F, X, Z and C carry the arrows.
-fn directionOf(press: kit.KeyPress) ?Direction {
-    return switch (press.key) {
+/// The device has no separate arrow keys: they are printed on F, X, Z and C.
+fn directionOf(event: kit.KeyEvent) ?Direction {
+    return switch (event.key) {
         .named => |named| switch (named) {
             .up => .up,
             .down => .down,
@@ -38,7 +38,7 @@ fn directionOf(press: kit.KeyPress) ?Direction {
             .right => .right,
             else => null,
         },
-        .letter => |letter| switch (letter) {
+        .character => |character| switch (character) {
             'f' => .up,
             'x' => .down,
             'z' => .left,
@@ -48,21 +48,21 @@ fn directionOf(press: kit.KeyPress) ?Direction {
     };
 }
 
-fn tileArea(index: usize) kit.Rect {
+fn tileRect(index: usize) kit.Rect {
     const column: i32 = @intCast(index % columns);
     const row: i32 = @intCast(index / columns);
     return .{ .x = 4 + column * 105, .y = 22 + row * 66, .w = 102, .h = 62 };
 }
 
 /// Draws the wallpaper where there are no tiles.
-fn drawFreeSpace(screen: *kit.Screen, look: kit.Look, count: usize) void {
-    const row_height = kit.parts.middle.h / rows;
+fn drawWallpaper(canvas: *kit.Canvas, context: kit.Context, count: usize) void {
+    const row_height = kit.widgets.content.h / rows;
     for (0..rows) |row| {
         const used = @min(count -| row * columns, columns);
         if (used == columns) continue;
         const left: i32 = if (used == 0) 0 else 2 + @as(i32, @intCast(used)) * 105;
-        const top = kit.parts.middle.y + @as(i32, @intCast(row)) * row_height;
-        kit.wallpaper.draw(screen, look.theme, .{ .x = left, .y = top, .w = kit.width - left, .h = row_height });
+        const top = kit.widgets.content.y + @as(i32, @intCast(row)) * row_height;
+        kit.wallpaper.draw(canvas, context.theme, .{ .x = left, .y = top, .w = kit.width - left, .h = row_height });
     }
 }
 
@@ -95,7 +95,7 @@ pub const Home = struct {
         }
     }
 
-    /// Goes to another page and stays in the same row, if that page has it.
+    /// Switches to another page and keeps the row, if that page has it.
     fn turnTo(self: *Home, group: usize, column: usize) void {
         const last = groups[group].len - 1;
         const row = self.selected / columns;
@@ -103,85 +103,85 @@ pub const Home = struct {
         self.selected = if (row * columns > last) @min(column, last) else @min(row * columns + column, last);
     }
 
-    pub fn key(self: *Home, press: kit.KeyPress) kit.Next {
-        if (!press.down) return .go_on;
+    pub fn handleKey(self: *Home, event: kit.KeyEvent) kit.Action {
+        if (!event.down) return .none;
         if (self.open != null) {
-            if (press.is(.esc) or press.is(.home)) self.open = null;
-            return .go_on;
+            if (event.is(.esc) or event.is(.home)) self.open = null;
+            return .none;
         }
-        if (directionOf(press)) |direction| self.move(direction);
-        if (press.is(.enter)) self.open = groups[self.group][self.selected];
-        return .go_on;
+        if (directionOf(event)) |direction| self.move(direction);
+        if (event.is(.enter)) self.open = groups[self.group][self.selected];
+        return .none;
     }
 
-    pub fn draw(self: *const Home, screen: *kit.Screen, look: kit.Look) void {
-        screen.clear(look.theme.background);
-        kit.wallpaper.dots(screen, look.theme);
-        if (self.open) |app| drawPlaceholder(screen, look, app) else self.drawTiles(screen, look);
+    pub fn render(self: *const Home, canvas: *kit.Canvas, context: kit.Context) void {
+        canvas.clear(context.theme.background);
+        kit.wallpaper.drawDots(canvas, context.theme);
+        if (self.open) |app| drawPlaceholder(canvas, context, app) else self.drawTiles(canvas, context);
     }
 
-    fn drawTiles(self: *const Home, screen: *kit.Screen, look: kit.Look) void {
+    fn drawTiles(self: *const Home, canvas: *kit.Canvas, context: kit.Context) void {
         const apps = groups[self.group];
-        drawFreeSpace(screen, look, apps.len);
+        drawWallpaper(canvas, context, apps.len);
         for (apps, 0..) |app, index| {
-            kit.parts.tile(screen, look.theme, tileArea(index), app.icon, app.name, index == self.selected);
+            kit.widgets.drawTile(canvas, context.theme, tileRect(index), app.icon, app.name, index == self.selected);
         }
-        kit.parts.titleBar(screen, look.theme, "qubix@cp0:~$", look.status);
-        kit.parts.hintBar(screen, look.theme, &.{
-            .{ .key = "ent", .does = "open" },
-            .{ .key = "fxzc", .does = "move" },
+        kit.widgets.drawTitleBar(canvas, context.theme, "qubix@cp0:~$", context.status);
+        kit.widgets.drawHintBar(canvas, context.theme, &.{
+            .{ .key = "ent", .action = "open" },
+            .{ .key = "fxzc", .action = "move" },
         }, .{ .count = groups.len, .current = self.group });
     }
 };
 
 /// Shown instead of an app that isn't built yet.
-fn drawPlaceholder(screen: *kit.Screen, look: kit.Look, app: App) void {
-    kit.wallpaper.draw(screen, look.theme, kit.parts.middle);
-    app.icon.draw(screen, 14, 34, look.theme.icon);
-    kit.text.write(screen, 14, 72, app.name, look.theme.name);
-    kit.text.write(screen, 14, 92, "not built yet", look.theme.text);
-    kit.parts.titleBar(screen, look.theme, app.name, look.status);
-    kit.parts.hintBar(screen, look.theme, &.{.{ .key = "esc", .does = "back" }}, null);
+fn drawPlaceholder(canvas: *kit.Canvas, context: kit.Context, app: App) void {
+    kit.wallpaper.draw(canvas, context.theme, kit.widgets.content);
+    app.icon.draw(canvas, 14, 34, context.theme.icon);
+    kit.mono.draw(canvas, 14, 72, app.name, context.theme.name);
+    kit.mono.draw(canvas, 14, 92, "not built yet", context.theme.text);
+    kit.widgets.drawTitleBar(canvas, context.theme, app.name, context.status);
+    kit.widgets.drawHintBar(canvas, context.theme, &.{.{ .key = "esc", .action = "back" }}, null);
 }
 
-fn typeKeys(home: *Home, keys: []const u8) void {
-    for (keys) |letter| _ = home.key(.{ .key = .{ .letter = letter }, .down = true });
+fn pressKeys(home: *Home, keys: []const u8) void {
+    for (keys) |letter| _ = home.handleKey(.{ .key = .{ .character = letter }, .down = true });
 }
 
 test "the arrows move between tiles and stop at the edges" {
     var home: Home = .{};
-    typeKeys(&home, "zf"); // already at the top left
+    pressKeys(&home, "zf"); // already at the top left
     try std.testing.expectEqual(0, home.selected);
-    typeKeys(&home, "cx");
+    pressKeys(&home, "cx");
     try std.testing.expectEqual(4, home.selected);
-    typeKeys(&home, "xf");
+    pressKeys(&home, "xf");
     try std.testing.expectEqual(1, home.selected);
 }
 
 test "the edge leads to the next page and back" {
     var home: Home = .{};
-    typeKeys(&home, "xccc"); // down, then right past the last tile
+    pressKeys(&home, "xccc"); // down, then right past the last tile
     try std.testing.expectEqual(1, home.group);
     try std.testing.expectEqual(3, home.selected); // the second row again
-    typeKeys(&home, "c"); // the last page: stay
+    pressKeys(&home, "c"); // the last page: stay
     try std.testing.expectEqual(1, home.group);
-    typeKeys(&home, "z");
+    pressKeys(&home, "z");
     try std.testing.expectEqual(0, home.group);
     try std.testing.expectEqual(5, home.selected);
 }
 
 test "an app opens with enter and closes with esc" {
     var home: Home = .{};
-    _ = home.key(.{ .key = .{ .named = .enter }, .down = true });
+    _ = home.handleKey(.{ .key = .{ .named = .enter }, .down = true });
     try std.testing.expectEqualStrings("settings", home.open.?.name);
-    typeKeys(&home, "c"); // the home screen behind it must not move
+    pressKeys(&home, "c"); // the home screen behind it must not move
     try std.testing.expectEqual(0, home.selected);
-    _ = home.key(.{ .key = .{ .named = .esc }, .down = true });
+    _ = home.handleKey(.{ .key = .{ .named = .esc }, .down = true });
     try std.testing.expect(home.open == null);
 }
 
-test "letting a key go does nothing" {
+test "key releases are ignored" {
     var home: Home = .{};
-    _ = home.key(.{ .key = .{ .letter = 'c' }, .down = false });
+    _ = home.handleKey(.{ .key = .{ .character = 'c' }, .down = false });
     try std.testing.expectEqual(0, home.selected);
 }

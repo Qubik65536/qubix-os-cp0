@@ -1,13 +1,14 @@
-//! Themes: small files that give each job on the screen a colour.
+//! Themes: small files that give every colour role a colour.
 //!
-//! A line is `job = value`. Lines that start with # are comments. Every job must be there
-//! once, so a theme can't be half finished without anyone noticing.
+//! A role says what a colour is for, such as "highlight". A line is `role = value`, and lines
+//! that start with # are comments. Every role must be there exactly once, so an incomplete
+//! theme is an error and not a surprise on the screen.
 
 const std = @import("std");
-const Color = @import("screen.zig").Color;
+const Color = @import("canvas.zig").Color;
 
 /// How the selected tile is drawn.
-pub const Selected = enum {
+pub const SelectionStyle = enum {
     /// Filled with its colour, with corners in the highlight colour.
     fill,
     /// A frame in the main colour, and a square of it behind the icon.
@@ -25,48 +26,48 @@ pub const Theme = struct {
     name: Color,
     text: Color,
     wallpaper: Color,
-    selected: Selected,
+    selected: SelectionStyle,
 
     pub fn parse(source: []const u8) !Theme {
         var theme: Theme = undefined;
-        const jobs = comptime std.meta.fieldNames(Theme);
-        var found: [jobs.len]bool = @splat(false);
+        const roles = comptime std.meta.fieldNames(Theme);
+        var seen: [roles.len]bool = @splat(false);
 
         var lines = std.mem.tokenizeAny(u8, source, "\r\n");
         while (lines.next()) |line| {
             const trimmed = std.mem.trim(u8, line, " \t");
             if (trimmed.len == 0 or trimmed[0] == '#') continue;
-            const equals = std.mem.indexOfScalar(u8, trimmed, '=') orelse return error.NoEqualsSign;
-            const job = std.mem.trim(u8, trimmed[0..equals], " \t");
+            const equals = std.mem.indexOfScalar(u8, trimmed, '=') orelse return error.MissingEqualsSign;
+            const role = std.mem.trim(u8, trimmed[0..equals], " \t");
             const value = std.mem.trim(u8, trimmed[equals + 1 ..], " \t");
-            const index = try theme.set(job, value);
-            if (found[index]) return error.JobTwice;
-            found[index] = true;
+            const index = try theme.set(role, value);
+            if (seen[index]) return error.DuplicateRole;
+            seen[index] = true;
         }
-        for (found) |is_there| if (!is_there) return error.JobMissing;
+        for (seen) |is_set| if (!is_set) return error.MissingRole;
         return theme;
     }
 
-    /// Sets one job by its name in the file, and gives back its position.
-    fn set(self: *Theme, job: []const u8, value: []const u8) !usize {
+    /// Sets one role by its name in the file and returns its index.
+    fn set(self: *Theme, role: []const u8, value: []const u8) !usize {
         inline for (comptime std.meta.fieldNames(Theme), 0..) |field, index| {
-            if (sameJob(field, job)) {
+            if (isSameRole(field, role)) {
                 if (@TypeOf(@field(self, field)) == Color) {
                     @field(self, field) = try Color.parse(value);
                 } else {
-                    @field(self, field) = std.meta.stringToEnum(Selected, value) orelse return error.UnknownStyle;
+                    @field(self, field) = std.meta.stringToEnum(SelectionStyle, value) orelse return error.UnknownSelectionStyle;
                 }
                 return index;
             }
         }
-        return error.UnknownJob;
+        return error.UnknownRole;
     }
 };
 
 /// Files write `text-on-main` where Zig needs `text_on_main`.
-fn sameJob(field: []const u8, job: []const u8) bool {
-    if (field.len != job.len) return false;
-    for (field, job) |a, b| if (a != b and !(a == '_' and b == '-')) return false;
+fn isSameRole(field: []const u8, role: []const u8) bool {
+    if (field.len != role.len) return false;
+    for (field, role) |a, b| if (a != b and !(a == '_' and b == '-')) return false;
     return true;
 }
 
@@ -90,7 +91,7 @@ test "both themes are complete" {
     _ = try Theme.parse(@embedFile("assets/themes/orange.theme"));
 }
 
-test "the two fixed colours are exactly right" {
+test "the two brand colours are never changed" {
     const blue = try Color.parse("#56728B");
     const orange = try Color.parse("#FF7E30");
     try std.testing.expectEqual(blue, BuiltIn.default.load().main);
@@ -99,10 +100,10 @@ test "the two fixed colours are exactly right" {
 }
 
 test "a broken theme says what is wrong" {
-    try std.testing.expectError(error.JobMissing, Theme.parse("main = #000000"));
-    try std.testing.expectError(error.UnknownJob, Theme.parse("shadow = #000000"));
-    try std.testing.expectError(error.NoEqualsSign, Theme.parse("main #000000"));
-    try std.testing.expectError(error.NotAColor, Theme.parse("main = blue"));
-    try std.testing.expectError(error.JobTwice, Theme.parse(complete ++ "\nmain = #000000"));
-    try std.testing.expectError(error.UnknownStyle, Theme.parse("selected = glow"));
+    try std.testing.expectError(error.MissingRole, Theme.parse("main = #000000"));
+    try std.testing.expectError(error.UnknownRole, Theme.parse("shadow = #000000"));
+    try std.testing.expectError(error.MissingEqualsSign, Theme.parse("main #000000"));
+    try std.testing.expectError(error.InvalidColor, Theme.parse("main = blue"));
+    try std.testing.expectError(error.DuplicateRole, Theme.parse(complete ++ "\nmain = #000000"));
+    try std.testing.expectError(error.UnknownSelectionStyle, Theme.parse("selected = glow"));
 }

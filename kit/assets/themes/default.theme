@@ -1,4 +1,4 @@
-# The theme Qubix OS starts with. docs/design.md says what each colour is for.
+# The theme Qubix OS starts with. docs/design.md describes every colour role.
 main = #56728B
 text-on-main = #FFFFFF
 highlight = #FF7E30

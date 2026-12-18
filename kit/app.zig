@@ -1,44 +1,46 @@
-//! Runs an app: reads messages, hands it the keys, and shows what it draws.
+//! The app runtime: reads events, passes key events to the app, and presents its frames.
 //!
 //! An app is any struct with two functions:
 //!
-//!     pub fn key(self: *App, press: kit.KeyPress) kit.Next
-//!     pub fn draw(self: *const App, screen: *kit.Screen, look: kit.Look) void
+//!     pub fn handleKey(self: *App, event: kit.KeyEvent) kit.Action
+//!     pub fn render(self: *const App, canvas: *kit.Canvas, context: kit.Context) void
 //!
-//! It draws only after something happened, so an app that waits costs nothing.
+//! The runtime is event-driven. It renders a frame only after an event, so an idle app
+//! doesn't use the CPU.
 
 const std = @import("std");
-const messages = @import("message.zig");
-const parts = @import("parts.zig");
-const screens = @import("screen.zig");
+const canvases = @import("canvas.zig");
+const events = @import("event.zig");
 const themes = @import("theme.zig");
+const widgets = @import("widgets.zig");
 
-/// What an app wants after a key.
-pub const Next = enum { go_on, leave };
+/// What the runtime does after a key event.
+pub const Action = enum { none, quit };
 
-/// Everything outside the app that changes how it looks.
-pub const Look = struct {
+/// What an app needs to render, besides its own state.
+pub const Context = struct {
     theme: *const themes.Theme,
-    status: parts.Status,
+    status: widgets.DeviceStatus,
 };
 
-/// Keeps the theme and the state of the device up to date for the app.
-pub const Surroundings = struct {
+/// The state that the host controls: theme, device status and render scale.
+pub const Environment = struct {
     theme: themes.Theme,
-    status: parts.Status = .{},
-    cap: messages.Cap = .none,
+    status: widgets.DeviceStatus = .{},
+    cap: events.Cap = .none,
+    scale: u8 = 1,
 
-    pub fn init() Surroundings {
+    pub fn init() Environment {
         return .{ .theme = themes.BuiltIn.default.load() };
     }
 
-    pub fn look(self: *const Surroundings) Look {
+    pub fn context(self: *const Environment) Context {
         return .{ .theme = &self.theme, .status = self.status };
     }
 
-    /// Takes in a message that isn't a key.
-    pub fn update(self: *Surroundings, message: messages.Message) void {
-        switch (message) {
+    /// Applies any event that isn't a key event.
+    pub fn apply(self: *Environment, event: events.Event) void {
+        switch (event) {
             .key => {},
             .battery => |percent| self.status.battery = percent,
             .charging => |on| self.status.charging = on,
@@ -46,50 +48,61 @@ pub const Surroundings = struct {
             .clock => |time| self.status.clock = time,
             .cap => |cap| self.cap = cap,
             .theme => |name| self.theme = name.load(),
+            .scale => |scale| self.scale = scale,
         }
     }
 };
 
-// Large, so they live here and not on the stack.
-var screen: screens.Screen = undefined;
-var bytes: [screens.size_in_bytes]u8 = undefined;
+// Too large for the stack.
+var canvas: canvases.Canvas = .{};
+var frame: [canvases.max_frame_size]u8 = undefined;
 
-/// Runs the app until it wants to leave or nobody is listening any more. The environment
-/// variable QUBIX_SCREEN names the file the picture goes into.
+/// Writes the canvas to the framebuffer file. The size of the file tells the host the scale.
+fn present(io: std.Io, framebuffer: std.Io.File) !void {
+    const size = canvas.frameSize();
+    canvas.encodeRgb565(frame[0..size]);
+    if (try framebuffer.length(io) != size) try framebuffer.setLength(io, size);
+    try framebuffer.writePositionalAll(io, frame[0..size], 0);
+}
+
+/// Runs the app until it quits or the host closes standard input. The environment variable
+/// QUBIX_FRAMEBUFFER is the path of the framebuffer file.
 pub fn run(init: std.process.Init, app: anytype) !void {
     const io = init.io;
-    const path = init.environ_map.get("QUBIX_SCREEN") orelse {
-        std.log.err("QUBIX_SCREEN is not set. Start this program from the emulator.", .{});
-        return error.NoScreen;
+    const path = init.environ_map.get("QUBIX_FRAMEBUFFER") orelse {
+        std.log.err("QUBIX_FRAMEBUFFER is not set. Start this program from the emulator.", .{});
+        return error.NoFramebuffer;
     };
-    const file = try std.Io.Dir.cwd().openFile(io, path, .{ .mode = .write_only });
-    defer file.close(io);
+    const framebuffer = try std.Io.Dir.cwd().openFile(io, path, .{ .mode = .read_write });
+    defer framebuffer.close(io);
 
-    var surroundings: Surroundings = .init();
+    var environment: Environment = .init();
     var line_buffer: [256]u8 = undefined;
     var input = std.Io.File.stdin().readerStreaming(io, &line_buffer);
 
     while (true) {
-        // Draw once for all the messages that came together.
+        // Events that arrived together need only one frame.
         if (input.interface.bufferedLen() == 0) {
-            app.draw(&screen, surroundings.look());
-            screen.toBytes(&bytes);
-            try file.writePositionalAll(io, &bytes, 0);
+            canvas.setScale(environment.scale);
+            app.render(&canvas, environment.context());
+            try present(io, framebuffer);
         }
         const line = try input.interface.takeDelimiter('\n') orelse return;
-        const message = messages.Message.parse(line) catch |problem| {
-            std.log.warn("skipped \"{s}\": {t}", .{ std.mem.trim(u8, line, "\r"), problem });
+        const event = events.Event.parse(line) catch |err| {
+            std.log.warn("ignored event \"{s}\": {t}", .{ std.mem.trim(u8, line, "\r"), err });
             continue;
         };
-        surroundings.update(message);
-        if (message == .key and app.key(message.key) == .leave) return;
+        environment.apply(event);
+        if (event == .key and app.handleKey(event.key) == .quit) return;
     }
 }
 
-test "the surroundings follow the messages" {
-    var surroundings: Surroundings = .init();
-    surroundings.update(.{ .battery = 12 });
-    surroundings.update(.{ .theme = .orange });
-    try std.testing.expectEqual(12, surroundings.look().status.battery);
-    try std.testing.expectEqual(themes.BuiltIn.orange.load().main, surroundings.look().theme.main);
+test "the environment follows the events" {
+    var environment: Environment = .init();
+    environment.apply(.{ .battery = 12 });
+    environment.apply(.{ .theme = .orange });
+    environment.apply(.{ .scale = 2 });
+    try std.testing.expectEqual(12, environment.context().status.battery);
+    try std.testing.expectEqual(themes.BuiltIn.orange.load().main, environment.context().theme.main);
+    try std.testing.expectEqual(2, environment.scale);
 }

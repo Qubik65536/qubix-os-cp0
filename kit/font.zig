@@ -1,78 +1,100 @@
-//! Text. The letters come ready-made from a font file that scripts/font.py writes; its
-//! comment says what is in the file.
+//! Text rendering with pre-rasterised bitmap fonts, one for each render scale.
+//! scripts/font.py makes the files and documents their format.
 
 const std = @import("std");
-const screens = @import("screen.zig");
+const canvases = @import("canvas.zig");
 
-const Color = screens.Color;
-const Screen = screens.Screen;
+const Canvas = canvases.Canvas;
+const Color = canvases.Color;
 
-const first_letter = ' ';
-const last_letter = '~';
+const first_character = ' ';
+const last_character = '~';
 const header_size = 8;
 
-pub const Font = struct {
-    /// Width of every letter, in pixels.
+/// The glyphs for one render scale. All measures are real pixels.
+const Face = struct {
     advance: i32,
-    /// Height of a capital letter, in pixels.
-    capital: i32,
-    box_width: usize,
-    box_height: usize,
-    left: i32,
-    boxes: []const u8,
+    cell_width: usize,
+    cell_height: usize,
+    left_bearing: i32,
+    cap_height: i32,
+    coverage: []const u8,
 
-    /// Room above the capitals in a letter's box. The same number as ABOVE in font.py.
-    const above = 3;
-
-    pub fn load(data: []const u8) !Font {
-        if (data.len < header_size or !std.mem.eql(u8, data[0..3], "QF1")) return error.NotAFont;
-        const font: Font = .{
+    fn load(data: []const u8) !Face {
+        if (data.len < header_size or !std.mem.eql(u8, data[0..3], "QF1")) return error.InvalidFont;
+        const face: Face = .{
             .advance = data[3],
-            .box_width = data[4],
-            .box_height = data[5],
-            .left = data[6],
-            .capital = data[7],
-            .boxes = data[header_size..],
+            .cell_width = data[4],
+            .cell_height = data[5],
+            .left_bearing = data[6],
+            .cap_height = data[7],
+            .coverage = data[header_size..],
         };
-        const letters = last_letter - first_letter + 1;
-        if (font.boxes.len != letters * font.box_width * font.box_height) return error.NotAFont;
-        return font;
+        const glyphs = last_character - first_character + 1;
+        if (face.coverage.len != glyphs * face.cell_width * face.cell_height) return error.InvalidFont;
+        return face;
     }
 
-    pub fn widthOf(self: Font, words: []const u8) i32 {
-        return self.advance * @as(i32, @intCast(words.len));
-    }
-
-    /// Writes text. `x` is the left edge, `y` the top of the capital letters.
-    pub fn write(self: Font, screen: *Screen, x: i32, y: i32, words: []const u8, color: Color) void {
-        for (words, 0..) |letter, position| {
-            const known = if (letter >= first_letter and letter <= last_letter) letter else '?';
-            const size = self.box_width * self.box_height;
-            const box = self.boxes[(known - first_letter) * size ..][0..size];
-            const left = x + self.advance * @as(i32, @intCast(position)) - self.left;
-            for (box, 0..) |amount, index| {
-                const column: i32 = @intCast(index % self.box_width);
-                const row: i32 = @intCast(index / self.box_width);
-                screen.dot(left + column, y - above + row, color, amount);
-            }
+    fn draw(self: Face, canvas: *Canvas, left: i32, top: i32, character: u8, color: Color) void {
+        const known = if (character >= first_character and character <= last_character) character else '?';
+        const size = self.cell_width * self.cell_height;
+        const cell = self.coverage[(known - first_character) * size ..][0..size];
+        for (cell, 0..) |coverage, index| {
+            if (coverage == 0) continue;
+            const x: i32 = @intCast(index % self.cell_width);
+            const y: i32 = @intCast(index / self.cell_width);
+            canvas.blendPixel(left + x, top + y, color, coverage);
         }
-    }
-
-    /// Writes text that ends at `right`.
-    pub fn writeEndingAt(self: Font, screen: *Screen, right: i32, y: i32, words: []const u8, color: Color) void {
-        self.write(screen, right - self.widthOf(words), y, words, color);
     }
 };
 
-/// The one font of the system.
-pub const text: Font = Font.load(@embedFile("assets/fonts/qubix-mono-8.font")) catch unreachable;
+/// A monospaced font. Its measures are logical pixels, the same at every render scale.
+pub const Font = struct {
+    advance: i32,
+    cap_height: i32,
+    faces: [canvases.max_scale]Face,
 
-test "letters are sharp: every pixel is full or empty" {
-    for (text.boxes) |amount| try std.testing.expect(amount == 0 or amount == 255);
+    /// Room above the cap height in a cell, in logical pixels: ABOVE in font.py.
+    const above = 3;
+
+    pub fn measure(self: Font, text: []const u8) i32 {
+        return self.advance * @as(i32, @intCast(text.len));
+    }
+
+    /// Draws text. `x` is its left edge and `y` the top of its capital letters.
+    pub fn draw(self: Font, canvas: *Canvas, x: i32, y: i32, text: []const u8, color: Color) void {
+        const face = self.faces[canvas.scale - 1];
+        const scale: i32 = @intCast(canvas.scale);
+        for (text, 0..) |character, position| {
+            const left = x * scale + face.advance * @as(i32, @intCast(position)) - face.left_bearing;
+            face.draw(canvas, left, (y - above) * scale, character, color);
+        }
+    }
+
+    /// Draws text that ends at `right`.
+    pub fn drawRightAligned(self: Font, canvas: *Canvas, right: i32, y: i32, text: []const u8, color: Color) void {
+        self.draw(canvas, right - self.measure(text), y, text, color);
+    }
+};
+
+/// The system font, derived from Monaspace Krypton.
+pub const mono: Font = font: {
+    var faces: [canvases.max_scale]Face = undefined;
+    for (&faces, 1..) |*face, scale| {
+        const name = std.fmt.comptimePrint("assets/fonts/qubix-mono-8@{d}x.font", .{scale});
+        face.* = Face.load(@embedFile(name)) catch unreachable;
+    }
+    break :font .{ .advance = faces[0].advance, .cap_height = faces[0].cap_height, .faces = faces };
+};
+
+test "a glyph takes the same logical space at every scale" {
+    try std.testing.expectEqual(8, mono.advance);
+    try std.testing.expectEqual(40, mono.measure("12345"));
+    for (mono.faces, 1..) |face, scale| {
+        try std.testing.expectEqual(mono.advance * @as(i32, @intCast(scale)), face.advance);
+    }
 }
 
-test "the font has its size and refuses other files" {
-    try std.testing.expectEqual(8, text.advance);
-    try std.testing.expectEqual(40, text.widthOf("12345"));
-    try std.testing.expectError(error.NotAFont, Font.load("not a font at all"));
+test "a file that is not a font is refused" {
+    try std.testing.expectError(error.InvalidFont, Face.load("not a font at all"));
 }

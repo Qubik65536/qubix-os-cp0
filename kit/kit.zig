@@ -1,34 +1,35 @@
-//! The kit: what every app for Qubix OS is built from.
+//! The kit: the library that apps for Qubix OS are built with.
 
 const app = @import("app.zig");
+const canvas = @import("canvas.zig");
+const event = @import("event.zig");
 const font = @import("font.zig");
 const icon = @import("icon.zig");
-const message = @import("message.zig");
-const screen = @import("screen.zig");
 const theme = @import("theme.zig");
 
-pub const parts = @import("parts.zig");
 pub const wallpaper = @import("wallpaper.zig");
+pub const widgets = @import("widgets.zig");
 
+pub const Action = app.Action;
 pub const BuiltInTheme = theme.BuiltIn;
-pub const Color = screen.Color;
+pub const Canvas = canvas.Canvas;
+pub const Color = canvas.Color;
+pub const Context = app.Context;
+pub const Environment = app.Environment;
+pub const Event = event.Event;
 pub const Icon = icon.Icon;
-pub const KeyPress = message.KeyPress;
-pub const Look = app.Look;
-pub const Message = message.Message;
-pub const Next = app.Next;
-pub const Rect = screen.Rect;
-pub const Screen = screen.Screen;
-pub const Surroundings = app.Surroundings;
+pub const KeyEvent = event.KeyEvent;
+pub const Rect = canvas.Rect;
 
-pub const height = screen.height;
-pub const size_in_bytes = screen.size_in_bytes;
-pub const width = screen.width;
+pub const height = canvas.height;
+pub const max_frame_size = canvas.max_frame_size;
+pub const max_scale = canvas.max_scale;
+pub const width = canvas.width;
 
+pub const mono = font.mono;
 pub const run = app.run;
-pub const text = font.text;
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, font, icon, message, parts, screen, theme, wallpaper };
+    _ = .{ app, canvas, event, font, icon, theme, wallpaper, widgets };
 }

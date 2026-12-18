@@ -1,68 +1,57 @@
-"""Makes the kit's font file from a desktop font.
+"""Rasterises a desktop font into the kit's font files.
 
-    uv run --with freetype-py scripts/font.py Font.otf 13 8 kit/assets/fonts/qubix-mono-8.font
+    uv run --with pillow scripts/font.py Font.otf 12.9 8 kit/assets/fonts/qubix-mono-8
 
-The numbers are the font size and the width of a letter, both in pixels.
+The numbers are the font size and the advance width (the width of a character cell), both in
+pixels at scale 1. One file is written for each scale, such as qubix-mono-8@2x.font.
 
-Every stroke is fitted onto whole pixels, so a pixel is either full or empty. Soft edges
-look fine on a computer, but on a screen of 320 by 170 they turn letters into fog.
+Glyphs are anti-aliased: each is rendered 8 times larger and averaged down, so every pixel
+holds how much of it the outline covers.
 
 This is Python and not OCaml because it needs a library that can read font files.
 
-The file it writes, all numbers one byte:
-    "QF1", width of a letter, box width, box height, left edge of the box, capital height
-    then one box for each character from space to ~, row by row, 0 (empty) to 255 (full)
+File format, all numbers one byte:
+    "QF1", advance width, cell width, cell height, left bearing, cap height
+    then one cell for each character from space to ~, row by row, coverage 0 to 255
 """
 
 import sys
 
-import freetype
+from PIL import Image, ImageDraw, ImageFont
 
-SIDE = 2  # room left and right of a letter, for strokes that stick out
-ABOVE = 3  # room above capital letters
-BELOW = 4  # room below the line, for letters like g
-
-FITTED = freetype.FT_LOAD_RENDER | freetype.FT_LOAD_FORCE_AUTOHINT | freetype.FT_LOAD_TARGET_MONO
-
-
-def load(face, letter):
-    """The pixels of a letter as (x, y) from its start on the line, with y going up."""
-    face.load_char(letter, FITTED)
-    glyph, bitmap = face.glyph, face.glyph.bitmap
-    pixels = [
-        (glyph.bitmap_left + x, glyph.bitmap_top - y)
-        for y in range(bitmap.rows)
-        for x in range(bitmap.width)
-        if bitmap.buffer[y * bitmap.pitch + x // 8] >> (7 - x % 8) & 1
-    ]
-    return pixels, glyph.advance.x // 64
+SCALES = (1, 2, 3, 4)
+OVERSAMPLING = 8
+SIDE = 2  # room left and right of the advance width, for strokes that stick out
+ABOVE = 3  # room above the cap height
+BELOW = 4  # room below the baseline, for descenders
 
 
-def draw_letter(face, letter, advance, height, capital):
-    """One letter in its box, as rows of 0 and 255."""
-    width = advance + 2 * SIDE
-    box = bytearray(width * height)
-    pixels, own_advance = load(face, letter)
-    for x, up in pixels:
-        column = SIDE + (advance - own_advance) // 2 + x
-        row = ABOVE + capital - up
-        if not (0 <= column < width and 0 <= row < height):
-            sys.exit(f"{letter!r} doesn't fit into its box")
-        box[row * width + column] = 255
-    return bytes(box)
+def rasterise(source, size, advance, scale):
+    """The contents of the font file for one scale."""
+    font = ImageFont.truetype(source, round(size * scale * OVERSAMPLING))
+    _, top, _, bottom = font.getbbox("H")
+    cap_height = round((bottom - top) / OVERSAMPLING)
+    width = (advance + 2 * SIDE) * scale
+    height = ABOVE * scale + cap_height + BELOW * scale
+
+    cells = []
+    for code in range(32, 127):
+        large = Image.new("L", (width * OVERSAMPLING, height * OVERSAMPLING), 0)
+        centred = (advance * scale * OVERSAMPLING - font.getlength(chr(code))) / 2
+        origin = (SIDE * scale * OVERSAMPLING + centred, ABOVE * scale * OVERSAMPLING - top)
+        ImageDraw.Draw(large).text(origin, chr(code), font=font, fill=255)
+        cells.append(large.resize((width, height), Image.BOX).tobytes())
+    header = b"QF1" + bytes([advance * scale, width, height, SIDE * scale, cap_height])
+    return header + b"".join(cells)
 
 
 def main():
     source, size, advance, target = sys.argv[1], float(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
-    face = freetype.Face(source)
-    face.set_char_size(round(size * 64))
-    capital = max(up for _, up in load(face, "H")[0])
-    height = ABOVE + capital + BELOW
-    header = b"QF1" + bytes([advance, advance + 2 * SIDE, height, SIDE, capital])
-    letters = b"".join(draw_letter(face, chr(code), advance, height, capital) for code in range(32, 127))
-    with open(target, "wb") as file:
-        file.write(header + letters)
-    print(f"{target}: {len(header + letters)} bytes, capitals {capital} pixels high")
+    for scale in SCALES:
+        path = f"{target}@{scale}x.font"
+        with open(path, "wb") as file:
+            file.write(rasterise(source, size, advance, scale))
+        print(path)
 
 
 if __name__ == "__main__":
