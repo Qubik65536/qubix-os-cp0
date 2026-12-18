@@ -66,12 +66,13 @@ pub fn hintBar(screen: *Screen, theme: *const Theme, hints: []const Hint, pages:
     screen.fill(.{ .x = 0, .y = bottom_bar, .w = screens.width, .h = screens.height - bottom_bar }, theme.background);
     screen.fill(.{ .x = 0, .y = bottom_bar, .w = screens.width, .h = 1 }, theme.main);
 
-    const badge_top = bottom_bar + 3;
-    const letters_top = badge_top + 2;
+    const badge_top = bottom_bar + 2;
+    const badge_height = text.capital + 4;
+    const letters_top = badge_top + 1; // one pixel less than below, where g and p need room
     var x: i32 = 4;
     for (hints) |hint| {
         const badge = text.widthOf(hint.key) + 8;
-        screen.fill(.{ .x = x, .y = badge_top, .w = badge, .h = 13 }, theme.main);
+        screen.fill(.{ .x = x, .y = badge_top, .w = badge, .h = badge_height }, theme.main);
         text.write(screen, x + 4, letters_top, hint.key, theme.text_on_main);
         x += badge + 5;
         text.write(screen, x, letters_top, hint.does, theme.text);
