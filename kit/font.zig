@@ -67,6 +67,10 @@ pub const Font = struct {
 /// The one font of the system.
 pub const text: Font = Font.load(@embedFile("assets/fonts/qubix-mono-8.font")) catch unreachable;
 
+test "letters are sharp: every pixel is full or empty" {
+    for (text.boxes) |amount| try std.testing.expect(amount == 0 or amount == 255);
+}
+
 test "the font has its size and refuses other files" {
     try std.testing.expectEqual(8, text.advance);
     try std.testing.expectEqual(40, text.widthOf("12345"));
