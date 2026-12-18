@@ -1,0 +1,12 @@
+# The second theme: orange first, blue for the highlights.
+main = #FF7E30
+text-on-main = #16181A
+highlight = #8CB4D5
+background = #101010
+tile = #181C21
+selected-tile = #292C31
+icon = #FF7E30
+name = #E6E8EA
+text = #A6ABB0
+wallpaper = #3A3F44
+selected = frame
