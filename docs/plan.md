@@ -46,6 +46,10 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   `printf 'one\ntwo\n' | wc -l` prints 2. Test completion, Ctrl+C, job control and a
   full-screen editor. Check `stty size` at 40 and 80 columns. Pan with F4/F5 and
   verify F6 preserves the working directory and running jobs.
+- Try the [optional Fish profile](design.md#optional-fish-profile) in both themes.
+  Check long folder names, the failure marker, Right to accept a suggestion and
+  Tab for completion. Switch back and verify the original shell and its settings
+  are unchanged.
 - Test [Calculator](design.md#calculator) with variables, complex numbers, angles in degrees
   and radians, bit shifts and unit conversions. Check that Tab finds tools, Enter inserts
   an editable example and Esc preserves a draft. Compare the history for typed and
@@ -107,7 +111,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 4. [Chiptune tracker](design.md#chiptune-tracker) — four parts and 16 steps on one screen.
 5. [Calculator](design.md#calculator) — one history with searchable tools and editable examples.
 6. [LoRa messages and push-to-talk](design.md#lora-text-and-voice) — Chat and Radio with a brief incoming text banner.
-7. [Terminal](design.md#terminal) — local Linux shell with 40 columns and a pannable 80-column view.
+7. [Terminal](design.md#terminal) — local Linux shell, 40 or 80 columns and an
+   [optional Fish profile](design.md#optional-fish-profile).
    [Settings](design.md#settings) — categories with summaries and in-place changes.
    [Network IP panel](design.md#network) — connection list with details below and a star for the default route.
 8. [App templates](design.md#apps)
