@@ -6,18 +6,16 @@ device.
 
 ## Now
 
-**1. Emulator and home.** You can start the emulator, see the device, press its
-keys, and move around a home screen in both themes.
+**2. Search and lock screen,** with the cube.
 
-- The kit: screen, keys, colours, text, icons, theme files.
-- Home: the status bar, tiles, pages, key hints. The apps are placeholders.
-- The emulator: both bodies, the side panel, the real keyboard layers.
-- Tests that draw a screen and compare it with a saved picture.
+- Space opens search. Type part of a name, press Enter.
+- Hold Tab to lock, hold Esc to go home. Tab, then Enter, unlocks.
+- The smaller font for the date.
 
 ## Next
 
-2. **Search and lock screen,** with the cube.
-3. **The `./qubix` command,** and a starter app in Zig, C++, Rust and OCaml.
+3. **The `./qubix` command,** and a starter app in Zig, C++, Rust and OCaml. The emulator
+   then lets you choose the app in its panel.
 4. **On the device.** Install, go back, check the caps and the list in
    [device.md](device.md).
 5. **Settings, terminal, files, app switcher.**
@@ -27,6 +25,11 @@ keys, and move around a home screen in both themes.
 6. **The tools,** one at a time: SSH and network, keyboard mode, GPS, LoRa
    messages, sub-GHz listener, NFC reader.
 7. Our own SD card image.
+
+## Done
+
+1. **Emulator and home.** The kit, the home screen in both themes, and the emulator with
+   both bodies, the side panel and the real keyboard layers. Tried on macOS only.
 
 ## Ideas
 

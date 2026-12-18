@@ -21,6 +21,8 @@
 ## Code
 
 - The system is Zig, the emulator is Rust, scripts are OCaml (then Python, then sh).
+- Before you commit: `zig fmt`, `zig build test`, `zig build`, and in `emulator/`
+  `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test`.
 - Never write a colour in code. Ask the theme for it.
 - Copy code, fonts or art only if the licence allows it, and list it in the README.
 - A fact about the hardware goes into [docs/device.md](docs/device.md), marked as
