@@ -6,7 +6,10 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 **On this page:** [the idea](#the-idea) · [home](#home) · [search](#search) ·
 [lock screen](#lock-screen) · [themes](#themes) · [text and icons](#text-and-icons) ·
 [apps](#apps) · [the emulator](#the-emulator) · [tools](#tools-in-the-first-version) ·
-[open questions](#open-questions)
+[languages](#which-language-for-what) · [open questions](#open-questions)
+
+**Planned screens** · [Quick Controls](#quick-access-to-settings) ·
+[Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale)
 
 ## The idea
 
@@ -45,6 +48,9 @@ underneath; everything you see is ours.
 
 **Why tiles?** They are easy to read and to hit with four keys. For speed there is search.
 
+The tiles are placeholders today. See [the planned tools](#tools-in-the-first-version)
+for what each will do and [which network tools will be on the first page](#network-ssh-and-tailscale).
+
 ### Esc and Tab
 
 They do what the stickers on the device say:
@@ -66,22 +72,7 @@ first. Moving needs Fn here, because plain letters are typed.
 **Why not search all the time?** The arrows are on letter keys. Plain letters can either move
 or type, not both. So home moves, and search types.
 
-### Quick access to settings
-
-*Planned.* The Settings tile will open the full list. Home will also offer two shortcuts.
-
-- Press `D` to open quick controls for frequent changes.
-- Press Space to search settings alongside apps. Selecting a setting opens its page directly.
-
-![Sketch of the six default quick controls with brightness selected](pictures/sketch-quick.png)
-
-Quick controls will show six rows at once. Press `F` or `X` to move up or down.
-Press `Z` to turn a switch off or lower a value. Press `C` to turn it on or raise the value.
-Esc returns to Home.
-
-The default order is Wi-Fi, Bluetooth, airplane mode, mute, brightness and volume.
-Settings will let you choose and reorder six of eight controls. The other two are EXT power
-and Grove power. Both still need [hardware checks](device.md#to-check).
+*Planned.* Search will also find [individual settings](#quick-access-to-settings).
 
 ## Lock screen
 
@@ -187,45 +178,45 @@ zoom, resolution, the simulated state of the device, the events, the latency and
 
 ## Tools in the first version
 
-Search and the lock screen work today. Settings, Terminal, Files and the tools below are planned
-for the first release. The Calculator and Editor sketches show possible layouts and key hints.
+These tools are planned. The sketches show how they will work. The list follows the
+[core apps in step 7](plan.md#7-core-apps), then the
+[network and hardware tools in step 8](plan.md#8-network-and-hardware-tools).
 
 | Tool | What it does | Needs |
 | --- | --- | --- |
+| [Settings](#quick-access-to-settings) | change settings and choose the six quick controls | |
+| Terminal | run command-line programs | |
 | [Calculator](#calculator) | scientific calculations, graphs, programmer tools and unit conversions | |
+| Files | browse files and open them in Editor | |
 | [Text Editor](#text-editor) | edit several files, with syntax highlighting and crash recovery | |
-| Network | local connection details, addresses and nearby Wi-Fi channels | |
-| SSH | open a terminal session on another computer from a saved connection | |
-| Tailscale | browse devices on the active network and switch between saved networks | Tailscale client |
 | App switcher | jump between open apps, with the memory each one uses | |
+| [Network](#network) | local connection details, addresses and nearby Wi-Fi channels | |
+| [SSH](#ssh) | open a terminal session on another computer from a saved connection | |
+| [Tailscale](#tailscale) | browse devices on the active network and switch between saved networks | Tailscale client |
 | Keyboard mode | the device as a keyboard and mouse for a computer | |
-| GPS | position, satellites, speed, and a saved track | LoRa cap |
-| LoRa messages | short texts between two devices | LoRa cap |
-| Sub-GHz listener | signal levels, and saving what it hears | CC1101 cap |
-| NFC reader | the type, ID and plain text of a tag | CC1101 cap |
+| GPS | position, satellites, speed, and a saved track | [LoRa cap](device.md#caps) |
+| LoRa messages | short texts between two devices | [LoRa cap](device.md#caps) |
+| Sub-GHz listener | signal levels, and saving what it hears | [CC1101 cap](device.md#caps) |
+| NFC reader | the type, ID and plain text of a tag | [CC1101 cap](device.md#caps) |
 
 LoRa messages is the only tool that sends by radio, within the rules of the region.
 
-### Network, SSH and Tailscale
+### Quick access to settings
 
-Each will have its own tile on the first page of Home. Keyboard mode moves to a later page.
+The Settings tile will open the full list. [Home](#home) will also offer two shortcuts.
 
-- **Network** shows how the CardputerZero is connected locally.
-- **SSH** is an outbound client. Choose a saved connection to open a shell on another
-  computer. This does not enable incoming SSH access to the CardputerZero.
-- **Tailscale** opens on the devices in the active Tailscale network, called a *tailnet*.
-  The [Linux client](https://tailscale.com/docs/features/client/fast-user-switching)
-  can remember several accounts and uses one tailnet at a time.
+- Press `D` to open quick controls for frequent changes.
+- Press Space to [search](#search) settings alongside apps. Selecting a setting opens its page directly.
 
-| Sketch · Tailscale opens here | Sketch · Saved networks |
-| --- | --- |
-| ![Devices on the active tailnet, with connection paths and latency](pictures/sketch-tailscale-devices.png) | ![Saved networks with the active one marked and a different one selected](pictures/sketch-tailscale-networks.png) |
+![Sketch of the six default quick controls with brightness selected](pictures/sketch-quick.png)
 
-Press Enter for device details or `S` to open an outbound SSH session to the selected
-online device. Press `T` to list saved networks. The active one is marked.
+Quick controls will show six rows at once. Press `F` or `X` to move up or down.
+Press `Z` to turn a switch off or lower a value. Press `C` to turn it on or raise the value.
+Esc returns to Home.
 
-Choosing another network asks for confirmation because switching can interrupt existing
-connections. Enter confirms and shows the new network's devices. Esc cancels the switch.
+The default order is Wi-Fi, Bluetooth, airplane mode, mute, brightness and volume.
+Settings will let you choose and reorder six of eight controls. The other two are EXT power
+and Grove power. Both still need [hardware checks](device.md#to-check).
 
 ### Calculator
 
@@ -267,6 +258,35 @@ without losing your place.
 Folder-wide search, a project browser and a view that compares file versions are outside
 the first release.
 
+### Network, SSH and Tailscale
+
+Each will have its own tile on the first page of [Home](#home). Keyboard mode moves to a later page.
+
+#### Network
+
+Network shows the CardputerZero's local connection, its addresses and nearby Wi-Fi channels.
+
+#### SSH
+
+SSH is an outbound client. Choose a saved connection to open a shell on another
+computer. This does not enable incoming SSH access to the CardputerZero.
+
+#### Tailscale
+
+Tailscale opens on the devices in the active Tailscale network, called a *tailnet*.
+The [Linux client](https://tailscale.com/docs/features/client/fast-user-switching)
+can remember several accounts and uses one tailnet at a time.
+
+| Sketch · Tailscale opens here | Sketch · Saved networks |
+| --- | --- |
+| ![Devices on the active tailnet, with connection paths and latency](pictures/sketch-tailscale-devices.png) | ![Saved networks with the active one marked and a different one selected](pictures/sketch-tailscale-networks.png) |
+
+Press Enter for device details or `S` to open an outbound [SSH](#ssh) session to the selected
+online device. Press `T` to list saved networks. The active one is marked.
+
+Choosing another network asks for confirmation because switching can interrupt existing
+connections. Enter confirms and shows the new network's devices. Esc cancels the switch.
+
 ## Which language for what
 
 | Part | Language |
@@ -281,3 +301,7 @@ the first release.
 - **How far should the emulation go?** Today the app runs natively. The emulator could also run the real
   Linux binary of the device.
 - **The colour for warnings.** It must differ from orange.
+
+---
+
+[README](../README.md#documentation) · **Design** · [Plan](plan.md) · [How it works](how-it-works.md) · [Device](device.md)
