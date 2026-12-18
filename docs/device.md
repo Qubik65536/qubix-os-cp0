@@ -43,6 +43,5 @@ Home on the left, Tab and Lock on the right.
 - Linking Rust apps with Zig's linker drops `--fix-cortex-a53-843419`, which works
   around a bug in this family of chips. Put it back before we ship, and check
   whether C++ and Zig programs need it too.
-- The emulator's link to an app on all three systems. The idea: a plain file for the
-  screen and a pipe for the keys.
-- A window without a frame, in the shape of the device, on all three systems.
+- The emulator on Linux and Windows. On macOS its window and its link to an app work.
+- The colours on the real screen, next to the emulator.
