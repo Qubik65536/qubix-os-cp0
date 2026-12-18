@@ -1,6 +1,35 @@
 //! A buffered reader that can stop waiting after some time. Events come through it.
 
+const builtin = @import("builtin");
 const std = @import("std");
+
+/// Windows can't end a read from a pipe after some time. So we look whether there is data first,
+/// again and again, until there is some or the time is up.
+const windows = struct {
+    const step_ms = 5;
+
+    extern "kernel32" fn PeekNamedPipe(
+        pipe: std.Io.File.Handle,
+        buffer: ?*anyopaque,
+        buffer_size: u32,
+        read: ?*u32,
+        available: ?*u32,
+        left: ?*u32,
+    ) callconv(.winapi) i32;
+
+    fn waitForData(io: std.Io, file: std.Io.File, timeout: std.Io.Timeout) !bool {
+        // Without a time limit, the read itself can wait.
+        const deadline = timeout.toTimestamp(io) orelse return true;
+        while (true) {
+            var available: u32 = 0;
+            // This fails when the other side has closed the pipe, and then the read says so.
+            if (PeekNamedPipe(file.handle, null, 0, null, &available, null) == 0) return true;
+            if (available > 0) return true;
+            if (deadline.durationFromNow(io).raw.nanoseconds <= 0) return false;
+            try io.sleep(.fromMilliseconds(step_ms), .awake);
+        }
+    }
+};
 
 pub const Input = struct {
     file: std.Io.File,
@@ -26,11 +55,14 @@ pub const Input = struct {
         self.end -= self.start;
         self.start = 0;
 
+        const is_windows = builtin.os.tag == .windows;
+        if (is_windows and !try windows.waitForData(io, self.file, timeout)) return false;
+
         const free: []u8 = self.buffer[self.end..];
         const result = io.operateTimeout(.{ .file_read_streaming = .{
             .file = self.file,
             .data = &.{free},
-        } }, timeout) catch |err| switch (err) {
+        } }, if (is_windows) .none else timeout) catch |err| switch (err) {
             error.Timeout => return false,
             else => return err,
         };
