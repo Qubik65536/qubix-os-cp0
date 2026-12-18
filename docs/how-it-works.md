@@ -18,6 +18,9 @@ Qubix OS has three parts:
 
 ![The emulator with the home screen](pictures/emulator.png)
 
+The black skin illustrates the circuit board under the case. The green and red lights near Esc
+are part of the drawing and stay the same when the device state changes.
+
 **The emulator replaces the hardware at the point where an app meets it.** It doesn't imitate the chips.
 
 On the device, an app never talks to a chip. The chips are driven by Linux, and Linux gives programs two

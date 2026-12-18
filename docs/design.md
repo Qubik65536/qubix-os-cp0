@@ -158,8 +158,8 @@ zoom, resolution, the simulated state of the device, the events, the latency and
 
 - The panel looks like the system: the same font, the same brackets, and the colours of the theme that is
   selected.
-- The skins are vector graphics, so they are sharp at any zoom. There is a transparent black one and a
-  gray one.
+- The skins are vector graphics, so they are sharp at any zoom. The gray case is opaque.
+  The translucent black case shows a faint circuit board around the display and between the keys.
 - Stickers, key legends and the Fn and Sym layers match the real device, with the Qubix cube in place
   of the maker's logo.
 - It is made for macOS and Linux first, and for Windows too.
