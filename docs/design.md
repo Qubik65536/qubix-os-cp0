@@ -169,10 +169,13 @@ zoom, resolution, the simulated state of the device, the events, the latency and
 
 ## Tools in the first version
 
-Settings, terminal, files, search and the lock screen are part of the system. Then:
+Search and the lock screen work today. Settings, Terminal, Files and the tools below are planned
+for the first release.
 
 | Tool | What it does | Needs |
 | --- | --- | --- |
+| Calculator | type expressions, continue with the result, recall and edit earlier calculations | |
+| Text Editor | open a file from Files, find and edit text, undo changes and save | |
 | SSH and network | saved hosts, addresses, Wi-Fi channels nearby | |
 | App switcher | jump between open apps, with the memory each one uses | |
 | Keyboard mode | the device as a keyboard and mouse for a computer | |
@@ -180,6 +183,8 @@ Settings, terminal, files, search and the lock screen are part of the system. Th
 | LoRa messages | short texts between two devices | LoRa cap |
 | Sub-GHz listener | signal levels, and saving what it hears | CC1101 cap |
 | NFC reader | the type, ID and plain text of a tag | CC1101 cap |
+
+The Text Editor tile is labelled **Editor**. It warns before discarding unsaved edits.
 
 LoRa messages is the only tool that sends by radio, within the rules of the region.
 
@@ -193,6 +198,8 @@ LoRa messages is the only tool that sends by radio, within the rules of the regi
 
 ## Open questions
 
+- **Editor.** Should it work with one file, several files or a whole project?
+- **Calculator.** Which scientific functions and programming tools should it include?
 - **Is the anti-aliased text sharp enough on the real display?** If not, we compare it with a pixel font.
 - **How far should the emulation go?** Today the app runs natively. The emulator could also run the real
   Linux binary of the device.
