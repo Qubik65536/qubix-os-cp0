@@ -21,7 +21,8 @@ The agent proposes options. The user chooses or gives feedback. Take one decisio
   Use the CLI selector when available and allow free-form feedback.
 - Wait for the user's choice. Revise the previews in response to feedback and ask again
   if the choice is still open. Record agreed decisions in the design and plan.
-  Keep design-only sessions separate from implementation.
+  During a design-only session, present the next topic in the same reply after
+  recording a choice. Pause for the next decision. Keep implementation separate.
 
 ## Writing
 

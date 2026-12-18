@@ -11,7 +11,7 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 
 **Planned screens** · [Quick Controls](#quick-access-to-settings) ·
 [Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale) ·
-[Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder)
+[Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) · [Audio scope](#audio-scope)
 
 ## The idea
 
@@ -292,9 +292,9 @@ connections. Enter confirms and shows the new network's devices. Esc cancels the
 
 ## Additional designs
 
-The [design review](plan.md#design-review) tracks these features. The infrared remote
-and voice recorder designs are agreed. The others are proposals. None has been tested
-on the device.
+The [design review](plan.md#design-review) tracks these features. The infrared remote,
+voice recorder and audio scope designs are agreed. The others are proposals.
+None has been tested on the device.
 
 ### Infrared remote
 
@@ -330,6 +330,25 @@ battery.” Press `B` to browse saved recordings.
 If transcription is cancelled, fails or needs a missing speech model, keep the audio
 playable. Seek with `Z` and `C` and press `T` to retry transcription. The speech model
 and supported languages remain open pending [device tests](device.md#to-check).
+
+### Audio scope
+
+*Planned.* Three full-screen views share the same microphone input. Press `Z` or `C`
+to change views. Space freezes the current samples so you can inspect the same instant
+in each view. Press Space again to resume.
+
+| Sketch · Tuner | Sketch · Waveform | Sketch · Spectrum |
+| --- | --- | --- |
+| ![A tone 24 cents above A4](pictures/sketch-scope-tuner.png) | ![A clipped signal with flat peaks](pictures/sketch-scope-wave.png) | ![A 446 Hz peak and its harmonics](pictures/sketch-scope-spectrum.png) |
+
+- **Tuner** shows the nearest note to the strongest frequency. A cent is one hundredth
+  of a semitone. With several tones, the strongest one may be a harmonic.
+- **Waveform** shows how the signal changes over time. Flat peaks can indicate clipping.
+- **Spectrum** shows the level in each frequency band and briefly holds recent peaks.
+
+Press `F` or `X` to raise or lower the noise threshold. Hide the note and frequency
+below it. The level is in dBFS, decibels relative to the digital maximum.
+Check the readings with [known signals on the device](device.md#to-check).
 
 ### LoRa text and voice
 
