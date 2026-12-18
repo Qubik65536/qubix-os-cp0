@@ -1,66 +1,114 @@
-# Qubix OS for CardputerZero
+# Qubix OS
 
-A home screen and a set of tools for the M5Stack CardputerZero, in the style of a
-terminal. It comes with an emulator that looks like the device.
+![The emulator: a CardputerZero that shows the Qubix OS home screen](docs/pictures/banner.png)
 
-![The emulator with its side panel](docs/pictures/emulator.png)
+**A pocket terminal for the [M5Stack CardputerZero](https://docs.m5stack.com/en/CardputerZero), and an emulator to try it on your desk.**
 
-**This is an early version.** The emulator and the home screen work. The apps on it are
-placeholders, and nothing runs on the real device yet. [The plan](docs/plan.md) says what
-comes next.
+## Goal
+
+The CardputerZero is a Linux computer about the size of a credit card, with a keyboard and a tiny
+screen. Qubix OS gives it one clear look, made for that keyboard and that screen: a home
+screen like a terminal, a few good tools, and an easy way to add your own apps in Zig, C++,
+Rust or OCaml.
+
+## Current status
+
+The first step is built: **the home screen, and the emulator that runs it.**
+
+- Two pages of tiles that you move through with the keyboard, in two themes.
+- The whole device on your desk: 46 keys that you can click, with the Fn and Sym layers.
+- A side panel to change the body, the theme, the battery and more while it runs.
+
+The apps behind the tiles are placeholders. **Nothing runs on a real CardputerZero yet**, and
+the emulator has only been tried on macOS.
+
+| | |
+| --- | --- |
+| ![Home screen in the default theme](docs/pictures/home.png) | ![Second page in the orange theme](docs/pictures/home-second-page-orange.png) |
+| The default theme | The orange theme, second page |
+
+## Where it's going
+
+1. **Emulator and home screen** (built)
+2. **Search and lock screen** (next)
+3. **One command to make, run and send apps**, with a starter app in four languages
+4. **On the real device:** install it, and go back with one command
+5. **Settings, terminal, files, app switcher**
+6. **Tools:** SSH, GPS, LoRa messages, radio listener, NFC reader, and the device as a
+   keyboard for your computer
+
+[The plan](docs/plan.md) has the details.
 
 ## Try it
 
-You need [Zig](https://ziglang.org) 0.17 and [Rust](https://rustup.rs). Rust picks the
-right version for the emulator by itself.
+You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
+[rustup](https://rustup.rs). The emulator asks rustup for the exact Rust version by itself.
 
-```
-zig build
-cd emulator
-cargo run
-```
+1. Build the system, then start the emulator. The first time takes a few minutes, because the
+   window library is large.
 
-The first start takes a few minutes, because the window library is large.
+   ```sh
+   zig build
+   cd emulator
+   cargo run
+   ```
+
+2. Press **C** to move right, until you reach the second page.
+3. Press **Enter** to open a tile, and **Esc** to go back.
+4. Press **X** to move down. Then click **fn** on the device and after it **F**: the selection
+   moves up, as on the real keyboard.
+5. Right-click the device. In the panel, choose **gray** and **orange**.
 
 | To | Do this |
 | --- | --- |
-| move and open | F X Z C or the arrow keys, then Enter |
-| go back | Esc |
-| press a key on the device | click it; Fn, Sym, Shift, Ctrl and Alt count for the next key |
-| open the side panel | right-click the device, or Cmd and . (Ctrl and . on Linux and Windows) |
+| move | F X Z C, or the arrow keys |
+| open and close the side panel | right-click the device, or Cmd and . (Ctrl and . on Linux and Windows) |
 | move the window | drag the body |
 | quit | Cmd Q (Ctrl Q on Linux and Windows) |
 
-It is made for macOS, Linux and Windows, but has only been tried on macOS so far.
+![The emulator with its side panel open](docs/pictures/emulator.png)
 
-## Where things are
+## How it works
+
+The emulator starts an ordinary program, sends it keys as lines of text, and shows the picture
+the program writes into a file. [How it works](docs/how-it-works.md) explains this step by step,
+and why letters on a screen this small are hard.
+
+| To read about | Go to |
+| --- | --- |
+| how the parts work together | [docs/how-it-works.md](docs/how-it-works.md) |
+| what it looks like, and why | [docs/design.md](docs/design.md) |
+| what is built and what comes next | [docs/plan.md](docs/plan.md) |
+| the device and its caps | [docs/device.md](docs/device.md) |
+
+## Build and test
+
+```sh
+zig build test                              # the kit and the home screen
+zig build && cd emulator && cargo test      # the emulator, with the real system in it
+```
+
+The tests also compare every screen with a saved picture. If a screen changes on purpose,
+`zig build pictures` saves the new ones. Look at them before you keep them.
 
 | Folder | What is in it |
 | --- | --- |
 | `kit/` | what every app is built from: screen, text, icons, themes, keys (Zig) |
 | `system/` | the home screen (Zig) |
 | `emulator/` | the device on your desk (Rust) |
-| `scripts/` | helpers; `font.py` makes the font file |
-| `docs/` | [design](docs/design.md), [plan](docs/plan.md), [the hardware](docs/device.md) |
+| `scripts/` | `font.py`, which makes the font file |
 
-## Tests
-
-```
-zig build test                   the kit and the home screen, pictures included
-zig build && cd emulator && cargo test      the emulator, with the real system in it
-```
-
-If a screen changes on purpose, `zig build pictures` saves the new pictures. Look at them
-before you keep them.
+Tested on macOS with Zig 0.17.0 and Rust 1.100.1. The system also compiles for Linux, Windows
+and the device, but hasn't been run there.
 
 ## Licence
 
-[Apache-2.0](LICENSE). These parts have their own licence:
+[Apache-2.0](LICENSE). Two parts have their own licence:
 
 | Part | From | Licence |
 | --- | --- | --- |
 | the font file in `kit/assets/fonts` | letters of Monaspace Krypton, by GitHub | [OFL 1.1](kit/assets/fonts/LICENSE.txt) |
 | the labels on the device in `emulator/assets` | letters of Montserrat, by the Montserrat project | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
 
-This is a personal project, not made or supported by M5Stack. CardputerZero and M5Stack
-are names of their owner.
+This is a personal project, not made or supported by M5Stack. CardputerZero and M5Stack are
+names of their owner.

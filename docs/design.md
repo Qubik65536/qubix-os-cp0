@@ -1,107 +1,141 @@
-# Design
+# The design of Qubix OS
 
-What we have decided, and what is still open. Last change: Dec 18, 2026.
+What it looks like, how it behaves, and why. Pictures marked as a sketch show screens that
+aren't built yet; all others come from the real system. Last change: Dec 18, 2026.
 
-## The system
+**On this page:** [the idea](#the-idea) · [home](#home) · [search](#search) ·
+[lock screen](#lock-screen) · [themes](#themes) · [text and icons](#text-and-icons) ·
+[apps](#apps) · [the emulator](#the-emulator) · [tools](#tools-in-the-first-version) ·
+[open questions](#open-questions)
 
-Qubix OS is a home screen and a set of tools for the M5Stack CardputerZero, in
-the style of a terminal.
+## The idea
 
-It starts as a package on the stock system. One command installs it, one command
-goes back. Our own SD card image may come later, so the launcher brings its own
-fonts, icons and settings and never relies on files from the stock launcher.
-Linux and its drivers stay underneath; everything you see is ours.
+**Everything within reach of the keyboard, and nothing on the screen that has no job.**
 
-| Part | Language |
-| --- | --- |
-| The system and its tools | Zig |
-| The emulator | Rust, with GPUI and GPUI Kit |
-| Scripts | OCaml; if that can't work, Python; if that can't work, sh |
+The look comes from the terminal: one font, square corners, thin lines, a prompt as the title,
+and the keys you can press always at the bottom.
 
-## Home, search and lock
+Qubix OS starts as a package on the stock system. One command installs it, one command goes
+back. Our own SD card image may come later, so the launcher brings its own fonts, icons and
+settings and never relies on files from the stock launcher. Linux and its drivers stay
+underneath; everything you see is ours.
 
-**Home.** Six tiles per page, one page per group. `F X Z C` move, as printed on
-the keys, and Enter opens. Apps from the stock store get a group of their own.
+## Home
 
-**Search.** Space opens a prompt. Type part of a name, press Enter. Moving needs Fn
-here, because plain letters are typed.
+![The home screen: a title bar, six tiles and a bar with key hints](pictures/home.png)
 
-**Esc and Tab** do what the stickers on the device say:
+```
+ prompt                              signal   time   battery
+ ┌────────────┐ ┌────────────┐ ┌────────────┐
+ │ selected   │ │ tile:      │ │            │     six tiles per page,
+ │            │ │ icon, name │ │            │     one page per group
+ └────────────┘ └────────────┘ └────────────┘
+ ┌────────────┐ ┌────────────┐ ┌────────────┐
+ │            │ │            │ │            │
+ └────────────┘ └────────────┘ └────────────┘
+ what the keys do                            which page ▪ ▪
+```
+
+- `F X Z C` move, as printed on the keys. Enter opens.
+- At the right edge you get to the next page, at the left edge to the one before.
+- Apps from the stock store get a group of their own, so nothing is lost by switching.
+
+**Why tiles?** They are easy to read and to hit with four keys. For speed there is search.
+
+### Esc and Tab
+
+They do what the stickers on the device say:
 
 | Key | Tap | Hold |
 | --- | --- | --- |
 | Esc | back | home |
 | Tab | Tab | lock |
 
-**Lock screen.** Time, date, battery, network, cap, time since start. The date takes
-two lines beside the time: the day of the week, then the date. Both lines together
-are centred on the height of the time. Tab, then Enter, unlocks.
+## Search
 
-Beside them a cube scrambles and solves itself, in the colours of the theme. It stops
-when the screen goes dark.
+![Sketch of the search screen: a prompt with the letter s, and three matching apps](pictures/sketch-search.png)
 
-Dates are written `Dec 18, 2026` everywhere.
+*A sketch, not built yet.*
 
-## Look and themes
+Space opens a prompt. Type part of a name and press Enter. Moving needs Fn here, because plain
+letters are typed.
 
-One font, square corners, thin lines, a prompt as the title, key hints at the bottom.
-We draw the icons ourselves, 24 by 24 pixels each.
+**Why not search all the time?** The arrows are on letter keys. Plain letters can either move
+or type, not both. So home moves, and search types.
 
-The font is Monaspace Krypton, 8 pixels per letter, 40 letters per line. Only the date on
-the lock screen is smaller, 7 pixels, so that it fits. Every stroke is fitted onto whole
-pixels: a pixel is full or empty, never in between. Soft edges make text look blurry on a
-screen this small.
+## Lock screen
 
-A theme is one small file: colours named by their job, how the selected tile is
-drawn, and a wallpaper. Code asks for "main" or "highlight", never for "blue". A
-new theme is a new file, with no change to the code. There are two to start with.
+![Sketch of the lock screen: time and date, four lines about the device, and a cube beside them](pictures/sketch-lock.png)
+
+*A sketch, not built yet.*
+
+- Time, day and date, battery, network, cap, and the time since the start.
+- Dates are written `Dec 18, 2026` everywhere.
+- The cube scrambles and solves itself, in the colours of the theme. It stops when the screen
+  goes dark.
+- Tab, then Enter, unlocks. Two keys, so that a pocket can't do it by accident.
+
+## Themes
+
+| Default | Orange |
+| --- | --- |
+| ![Second page in the default theme](pictures/home-second-page.png) | ![Second page in the orange theme](pictures/home-second-page-orange.png) |
+| ![The colours of the default theme and their jobs](pictures/colours.png) | ![The colours of the orange theme and their jobs](pictures/colours-orange.png) |
+
+A theme is one small file that gives every **job** a colour. Code asks for "main" or
+"highlight", never for "blue". So a new theme is a new file, with no change to the code.
 
 | Job | Used for | Default | Orange |
 | --- | --- | --- | --- |
 | main | lines, corners, key badges | `#56728B` | `#FF7E30` |
-| text on main | text and icons on the main colour | `#FFFFFF` | `#16181A` |
+| text-on-main | text and icons on the main colour | `#FFFFFF` | `#16181A` |
 | highlight | prompt, cursor, page dot | `#FF7E30` | `#8CB4D5` |
 | background | behind everything | `#081018` | `#101010` |
 | tile | tiles and panels | `#182029` | `#181C21` |
+| selected-tile | the tile you are on | `#56728B` | `#292C31` |
 | icon | icons, small coloured labels | `#7490A9` | `#FF7E30` |
 | name | names and titles | `#CFDAE2` | `#E6E8EA` |
 | text | other text | `#94A9BA` | `#A6ABB0` |
 | wallpaper | the wallpaper | `#2F4252` | `#3A3F44` |
 
-The selected tile:
+A theme also says how the selected tile looks. In the default theme it is filled. In the orange
+theme it has a frame and a solid square behind the icon, because a whole tile in bright orange
+would drown everything else.
 
-- **Default:** filled with the main colour, white icon and name, corners in the
-  highlight colour.
-- **Orange:** a frame in the main colour on a slightly lighter tile (`#292C31`), and
-  a solid square of the main colour behind the icon.
+Rules that hold for both:
 
-The screen shows 32 steps of red and blue and 64 of green. That is too few for dark
-shades, which can turn green, so the dark colours above are ones it shows exactly.
+- **`#56728B` and `#FF7E30` are fixed.** We never lighten, darken or tint them to solve a
+  problem; we use less of them. `#56728B` is too dark for small text on a dark background, so
+  small blue text has its own, lighter blue.
+- **Dark colours are ones the screen can show.** It has only 32 steps of red and blue and 64 of
+  green, and dark shades in between turn green.
+- **Text on the wallpaper must be easy to read.** Both themes come with the Qubix cube, and it
+  shows only where there is room.
 
-`#56728B` and `#FF7E30` are fixed. We never lighten, darken or tint them to solve a
-problem; we use less of them. `#56728B` is too dark for small text on a dark
-background, so small blue text has its own, lighter blue.
+You can add your own themes in a folder on the device.
 
-Both themes come with the Qubix cube as wallpaper. It shows where there is room for it,
-and text on top of it must be easy to read. You can add your own themes in a folder on
-the device.
+## Text and icons
+
+The font is Monaspace Krypton, 8 pixels per letter, so 40 letters fit on a line. Only the date on
+the lock screen is smaller, 7 pixels. Every stroke is fitted onto whole pixels, which keeps it
+sharp. [Why letters are hard on this screen](how-it-works.md#why-letters-are-hard-on-this-screen)
+shows what that costs.
+
+We draw the icons ourselves, 24 by 24 pixels each. They are text files in which `#` is a pixel,
+so you can change them in any editor.
 
 ## Apps
 
-An app gets a screen to draw on and a stream of key presses, and exits when it is
-done. The device and the emulator provide the same two things.
+An app gets a screen to draw on and a stream of key presses, and exits when it is done. The device
+and the emulator provide the same two things. [How it works](how-it-works.md#how-an-app-works)
+shows the details.
 
-In the emulator the screen is a plain file, and keys arrive on standard input as lines
-of text, such as `key down enter`. The state of the device comes the same way, such as
-`battery 82`. This works the same on macOS, Linux and Windows, and you can try an app by
-typing. `kit/message.zig` lists every message.
+The kit gives apps the theme, text, lists, key hints and input. It is written in Zig; C++, Rust and
+OCaml will use it through thin wrappers. An app may skip the kit. Command-line programs run in the
+terminal app.
 
-A small kit, written in Zig, gives apps the theme, text, lists, key hints and
-input. C++, Rust and OCaml use it through thin wrappers. An app may skip the kit.
-Command-line programs run in the terminal app.
-
-Each app is one folder with an `app.conf`, an icon and the source. One command
-does the rest:
+Each app is one folder with an `app.conf`, an icon and the source. One command does the rest. *This
+is planned, not built yet:*
 
 ```
 ./qubix new rust pixel-pet     make a working app
@@ -110,38 +144,51 @@ does the rest:
 ./qubix push pixel-pet         build it, send it to the device, open it
 ```
 
-Underneath it uses `zig build`, `cargo`, `dune`, and Zig's compiler for C++.
-Demos and small apps live in `apps/`; the command also takes a path to a folder
-anywhere else.
+Underneath it uses `zig build`, `cargo`, `dune`, and Zig's compiler for C++. Demos and small apps
+live in `apps/`; the command also takes a path to a folder anywhere else.
 
-## Emulator
+## The emulator
 
-It looks like the device alone, with no window frame. A shortcut opens a side
-panel: which app to run, body, theme, size, battery, charging, Wi-Fi, cap, the
-app's log, screenshots.
+![The gray body with the orange theme](pictures/emulator-gray.png)
 
-We draw the body ourselves, as shapes and not as a photo, so it is sharp at any
-size. There is a transparent black one and a gray one. Stickers, key labels and the
-Fn and Sym layers match the real device, with the Qubix cube in place of the
-maker's logo.
+It looks like the device alone, with no window frame, because that is the best way to judge how
+something will feel. Everything else is in a side panel that you open when you need it: body, theme,
+size, battery, charging, Wi-Fi, cap, the app's log and a button to save the picture.
 
-It runs on macOS and Linux first, and on Windows too. Apps run as normal programs
-of the computer, so they start fast, but it doesn't show how fast they are on the
-device. GPS and radio data come from recorded files.
+- The body is drawn as shapes, not as a photo, so it is sharp at any size. There is a transparent
+  black one and a gray one.
+- Stickers, key labels and the Fn and Sym layers match the real device, with the Qubix cube in place
+  of the maker's logo.
+- It is made for macOS and Linux first, and for Windows too.
+- Choosing an app in the panel, and recorded files for GPS and radio, come later.
+
+[How the emulator works](how-it-works.md#how-the-emulator-works) explains the inside.
 
 ## Tools in the first version
 
 Settings, terminal, files, search and the lock screen are part of the system. Then:
 
-- **SSH and network info:** saved hosts, addresses, Wi-Fi channels nearby.
-- **App switcher:** jump between open apps, with the memory each one uses.
-- **Keyboard mode:** the device as a keyboard and mouse for a computer.
-- **GPS** (LoRa cap): position, satellites, speed, and a saved track.
-- **LoRa messages** (LoRa cap): short texts between two devices. The only tool that
-  sends by radio, within the rules of the region.
-- **Sub-GHz listener** (CC1101 cap): signal levels, and saving what it hears.
-- **NFC reader** (CC1101 cap): the type, ID and plain text of a tag.
+| Tool | What it does | Needs |
+| --- | --- | --- |
+| SSH and network | saved hosts, addresses, Wi-Fi channels nearby | |
+| App switcher | jump between open apps, with the memory each one uses | |
+| Keyboard mode | the device as a keyboard and mouse for a computer | |
+| GPS | position, satellites, speed, and a saved track | LoRa cap |
+| LoRa messages | short texts between two devices | LoRa cap |
+| Sub-GHz listener | signal levels, and saving what it hears | CC1101 cap |
+| NFC reader | the type, ID and plain text of a tag | CC1101 cap |
 
-## Open
+LoRa messages is the only tool that sends by radio, within the rules of the region.
 
-- The colour for warnings. It must differ from orange.
+## Which language for what
+
+| Part | Language |
+| --- | --- |
+| The system and its tools | Zig |
+| The emulator | Rust, with GPUI and GPUI Kit |
+| Scripts | OCaml; if that can't work, Python; if that can't work, sh |
+
+## Open questions
+
+- **Smooth or fitted letters?** We compare them on the real screen.
+- **The colour for warnings.** It must differ from orange.
