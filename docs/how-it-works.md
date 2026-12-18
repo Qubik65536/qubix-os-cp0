@@ -106,7 +106,8 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | `key down ctrl+c` | a key with a modifier |
 | `battery 82`, `charging on` | the battery |
 | `wifi 3` | signal strength, 0 to 4; 0 is off |
-| `clock 14:07` | the time, sent every minute |
+| `clock 14:07`, `date 2026-12-18` | the time and the date, sent every minute |
+| `uptime 192` | minutes since the start of the device |
 | `cap lora` | the cap that is plugged in |
 | `theme orange` | the theme |
 | `scale 2` | the render scale, see below |
@@ -173,6 +174,15 @@ pub fn render(self: *const App, canvas: *kit.Canvas, context: kit.Context) void
 The runtime of the kit does the rest. It waits for an event, passes key events to the app, and then asks it
 for a new frame. It is event-driven, so an idle app doesn't use the CPU.
 
+An app that needs time, for an animation or to notice a key that is held, has two more functions:
+
+```zig
+pub fn tickInterval(self: *const App) ?u32      // milliseconds until the next tick, or none
+pub fn tick(self: *App, elapsed_ms: u32) void   // the time since the last tick
+```
+
+The cube on the lock screen asks for 25 ticks a second while it turns, and for none while it rests.
+
 `context` contains the theme and the device status. An app never uses a literal colour. It uses a **colour
 role** such as `theme.main` or `theme.highlight`, and the theme file defines the colour. A new theme is
 therefore a new text file, like [default.theme](../kit/assets/themes/default.theme).
@@ -189,7 +199,8 @@ therefore a new text file, like [default.theme](../kit/assets/themes/default.the
 | **frame** | the size of the last frame in pixels |
 | **latency** | the time from an event until the emulator has the new frame, with the last 40 as a graph |
 
-The latency includes up to 16 ms of waiting, because the emulator looks for a new frame about 60 times a
+A frame that comes more than half a second after the last event doesn't count, because it belongs to an
+animation. The latency includes up to 16 ms of waiting, because the emulator looks for a new frame about 60 times a
 second. It is measured on your computer and says nothing about the speed of the device.
 
 The panel reads its colours from the theme files of the kit, so it always matches the theme on the display.
