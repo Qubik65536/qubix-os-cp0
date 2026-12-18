@@ -14,8 +14,11 @@ What it looks like, how it behaves, and why. All images are rendered by the real
 The look comes from the terminal: one font, square corners, thin lines, a prompt as the title,
 and the keys you can press always at the bottom.
 
-Qubix OS starts as a package on the stock system. One command installs it, one command goes
-back. Our own SD card image may come later, so the launcher brings its own fonts, icons and
+We plan to ship Qubix OS as a Debian package. Installing it will add a tile to the stock launcher
+and leave the default unchanged. One command will make Qubix OS the default. Another will make
+the stock launcher the default again. Both will stay installed.
+
+Our own SD card image may come later, so the launcher brings its own fonts, icons and
 settings and never relies on files from the stock launcher. Linux and its drivers stay
 underneath; everything you see is ours.
 

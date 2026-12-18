@@ -24,7 +24,11 @@ These parts are built: **the home screen, search, the lock screen, and the emula
 - The emulator also runs apps made for the stock system, if they draw into its framebuffer (macOS and
   Linux): `cargo run -- path/to/app`.
 
-The apps behind the tiles are placeholders. **Nothing has run on a real CardputerZero yet.**
+> [!IMPORTANT]
+> **Qubix OS has not been tested on a physical CardputerZero yet.**
+> Tests so far use the emulator and simulated Linux files.
+
+The apps behind the tiles are placeholders.
 The emulator is built and tested on macOS, Linux and Windows, but used only on macOS so far.
 
 | | |
@@ -41,7 +45,7 @@ The emulator is built and tested on macOS, Linux and Windows, but used only on m
 3. **Automatic builds** for macOS, Linux and Windows (built)
 4. **Search and lock screen** (built)
 5. **One command to make, run and send apps**, with a starter app in four languages (next)
-6. **On the real device:** install it beside the stock launcher, and go back with one command
+6. **On the device:** keep both launchers installed and make either one the default with one command
 7. **Settings, terminal, files, app switcher**
 8. **Tools:** SSH, GPS, LoRa messages, radio listener, NFC reader, and the device as a
    keyboard for your computer
