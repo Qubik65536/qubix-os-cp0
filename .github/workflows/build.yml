@@ -55,6 +55,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: emulator
+          cache-on-failure: true
       # One profile for all of it, so that the window library is compiled only once. The tests
       # need the debug checks of the dev profile.
       - name: Build the emulator
