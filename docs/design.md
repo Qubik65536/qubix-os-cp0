@@ -1,6 +1,7 @@
 # The design of Qubix OS
 
-What it looks like, how it behaves, and why. All images are rendered by the real system or the emulator. Last change: Dec 18, 2026.
+What it looks like, how it behaves, and why. Screenshots show the running system or emulator.
+Sketches illustrate planned features. Their layouts and key hints are still open. Last change: Dec 18, 2026.
 
 **On this page:** [the idea](#the-idea) · [home](#home) · [search](#search) ·
 [lock screen](#lock-screen) · [themes](#themes) · [text and icons](#text-and-icons) ·
@@ -197,6 +198,10 @@ LoRa messages is the only tool that sends by radio, within the rules of the regi
 
 ### Calculator
 
+| Sketch · Calculation history | Sketch · Tracing a graph |
+| --- | --- |
+| ![Calculator sketch showing a function, a bitwise operation and a unit conversion](pictures/sketch-calc.png) | ![Graph sketch with the cursor at x = 2, y = 4 on the curve y = x squared](pictures/sketch-graph.png) |
+
 Type an expression and press Enter. Continue with the result or recall an earlier calculation
 from the history, edit it and run it again. Store values in variables and define functions
 to reuse a formula. For example, define `square(x) = x^2` and enter `square(12)` to get `144`.
@@ -213,6 +218,10 @@ to reuse a formula. For example, define `square(x) = x^2` and enter `square(12)`
   kilo and mega, and distinguish decimal and binary units such as MB and MiB.
 
 ### Text Editor
+
+| Sketch · Two open files | Sketch · Find in the active file |
+| --- | --- |
+| ![Editor sketch with a modified Zig file and a second tab for notes](pictures/sketch-editor.png) | ![Editor sketch with the second occurrence of square highlighted](pictures/sketch-find.png) |
 
 The tile will say **Editor**. Open a file from Files and switch between open documents
 without losing your place.
