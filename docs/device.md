@@ -70,6 +70,8 @@ Each key has up to three legends:
   including held buttons that send repeat codes.
 - Check microphone levels, headphone detection and the Bluetooth audio receiver route.
   Test unplugging headphones while streaming and changing back to local playback.
+- Measure [voice recorder](design.md#voice-recorder) transcription time, peak memory use
+  and timestamp accuracy on short and long clips. Check playback after cancelling transcription.
 - Measure [push-to-talk](design.md#lora-text-and-voice) delay, intelligibility and packet
   loss on two devices. Check the permitted radio settings and airtime for the intended region.
 - The display: `/dev/fb_lcd`, 320 x 170, 16 bits per pixel, 640 bytes per row.

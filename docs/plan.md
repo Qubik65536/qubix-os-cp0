@@ -78,13 +78,13 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-The next design topic is **2. Voice recorder**. The list gives the discussion order.
+The next design topic is **3. Audio scope**. The list gives the discussion order.
 The build sequence stays under [Now](#now), [Next](#next) and [Later](#later).
 Keep prior decisions unless we explicitly revisit them. A topic here can still be skipped.
 
 1. [Infrared remote](design.md#infrared-remote) — agreed on six editable buttons per page.
-2. **Voice recorder**
-3. Audio scope
+2. [Voice recorder](design.md#voice-recorder) — Timed Notes with automatic local transcription and playback by sentence.
+3. **Audio scope**
 4. Chiptune tracker
 5. [Calculator](design.md#calculator)
 6. [LoRa messages and push-to-talk](design.md#lora-text-and-voice)
