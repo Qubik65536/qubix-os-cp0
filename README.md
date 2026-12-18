@@ -13,9 +13,10 @@ Rust or OCaml.
 
 ## Current status
 
-The first step is built: **the home screen, and the emulator that runs it.**
+These parts are built: **the home screen, search, the lock screen, and the emulator that runs them.**
 
 - Two pages of tiles that you move through with the keyboard, in two themes.
+- Search, and a lock screen with a cube that solves itself.
 - A device skin with all 46 keys, including the Fn and Sym layers.
 - A side panel to change the skin, the theme and the simulated device state, with a live view of events
   and latency.
@@ -23,21 +24,23 @@ The first step is built: **the home screen, and the emulator that runs it.**
 - The emulator also runs apps made for the stock system, if they draw into its framebuffer (macOS and
   Linux): `cargo run -- path/to/app`.
 
-The apps behind the tiles are placeholders. **Nothing runs on a real CardputerZero yet**, and
-the emulator has only been tried on macOS.
+The apps behind the tiles are placeholders. **Nothing has run on a real CardputerZero yet.**
+The emulator is built and tested on macOS, Linux and Windows, but used only on macOS so far.
 
 | | |
 | --- | --- |
 | ![Home screen in the default theme](docs/pictures/home.png) | ![Second page in the orange theme](docs/pictures/home-second-page-orange.png) |
 | The default theme | The orange theme, second page |
+| ![Search](docs/pictures/search.png) | ![Lock screen](docs/pictures/lock.png) |
+| Search | The lock screen |
 
 ## Where it's going
 
 1. **Emulator and home screen** (built)
 2. **The connection to Linux,** which the device needs (built, not tried on a device)
-3. **Automatic builds** for macOS, Linux and Windows (next)
-4. **Search and lock screen**
-5. **One command to make, run and send apps**, with a starter app in four languages
+3. **Automatic builds** for macOS, Linux and Windows (built)
+4. **Search and lock screen** (built)
+5. **One command to make, run and send apps**, with a starter app in four languages (next)
 6. **On the real device:** install it beside the stock launcher, and go back with one command
 7. **Settings, terminal, files, app switcher**
 8. **Tools:** SSH, GPS, LoRa messages, radio listener, NFC reader, and the device as a
@@ -68,6 +71,9 @@ You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
 | To | Do this |
 | --- | --- |
 | move | F X Z C, or the arrow keys |
+| search | Space, then type |
+| lock | hold Tab; then Tab and Enter to unlock |
+| go back, or go home | tap Esc, or hold it |
 | open or close the side panel | right-click the device, or Cmd and . (Ctrl and . on Linux and Windows) |
 | move the window | drag the skin |
 | see the real pixels of the display | choose **device** under **resolution** in the side panel |
@@ -106,8 +112,8 @@ documentation_images`, in `emulator/`, renders the images of the emulator in the
 | `emulator/` | the emulator (Rust) |
 | `scripts/` | `font.py`, which rasterises the font |
 
-Tested on macOS with Zig 0.17.0 and Rust 1.100.1. The system also compiles for Linux, Windows
-and the device, but hasn't been run there.
+Tested on macOS with Zig 0.17.0 and Rust 1.100.1. Every change is also built and
+tested on Linux and Windows, and the system is built for the device.
 
 ## Licence
 

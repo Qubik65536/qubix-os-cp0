@@ -1,7 +1,6 @@
 # The design of Qubix OS
 
-What it looks like, how it behaves, and why. Images marked as a sketch show screens that
-aren't built yet; all others are rendered by the real system. Last change: Dec 18, 2026.
+What it looks like, how it behaves, and why. All images are rendered by the real system or the emulator. Last change: Dec 18, 2026.
 
 **On this page:** [the idea](#the-idea) · [home](#home) · [search](#search) ·
 [lock screen](#lock-screen) · [themes](#themes) · [text and icons](#text-and-icons) ·
@@ -36,7 +35,7 @@ underneath; everything you see is ours.
  what the keys do                            which page ▪ ▪
 ```
 
-- `F X Z C` move, as printed on the keys. Enter opens.
+- `F X Z C` move, as printed on the keys. Enter opens, Space searches.
 - At the right edge you get to the next page, at the left edge to the one before.
 - Apps from the stock store get a group of their own, so nothing is lost by switching.
 
@@ -51,28 +50,28 @@ They do what the stickers on the device say:
 | Esc | back | home |
 | Tab | Tab | lock |
 
+A key counts as held after 0.6 seconds. Unlocking brings back what was open.
+
 ## Search
 
-![Sketch of the search screen: a prompt with the letter s, and three matching apps](pictures/sketch-search.png)
+![The search screen: a prompt with the letter s, and four matching apps](pictures/search.png)
 
-*A sketch, not built yet.*
-
-Space opens a prompt. Type part of a name and press Enter. Moving needs Fn here, because plain
-letters are typed.
+Space opens a prompt. Type part of a name and press Enter. Names that start with your text come
+first. Moving needs Fn here, because plain letters are typed.
 
 **Why not search all the time?** The arrows are on letter keys. Plain letters can either move
 or type, not both. So home moves, and search types.
 
 ## Lock screen
 
-![Sketch of the lock screen: time and date, four lines about the device, and a cube beside them](pictures/sketch-lock.png)
-
-*A sketch, not built yet.*
+| ![The lock screen: time and date, four lines about the device, and a cube beside them](pictures/lock.png) | ![The lock screen in the orange theme, while a layer of the cube turns](pictures/lock-orange.png) |
+| --- | --- |
 
 - Time, day and date, battery, network, cap, and the time since the start.
 - Dates are written `Dec 18, 2026` everywhere.
-- The cube scrambles and solves itself, in the colours of the theme. It stops when the screen
-  goes dark.
+- The cube scrambles and solves itself, in the colours of the theme. Opposite sides have the same
+  colour, so three are enough.
+- *Planned:* the name of the Wi-Fi network, and a cube that stops when the screen goes dark.
 - Tab, then Enter, unlocks. Two keys, so that a pocket can't do it by accident.
 
 ## Themes
@@ -117,7 +116,7 @@ You can add your own themes in a folder on the device.
 ## Text and icons
 
 The font is Monaspace Krypton Medium with an advance width of 8 pixels, so 40 characters fit on a line.
-Only the date on the lock screen is smaller, with 7 pixels. Glyphs are anti-aliased, which keeps their
+On the lock screen the clock is twice as large, and the date smaller, with 7 pixels. Glyphs are anti-aliased, which keeps their
 shape; [font rendering at this size](how-it-works.md#font-rendering-at-this-size) explains the choice.
 
 We draw the icons ourselves, 24 by 24 pixels each. They are text files in which `#` is a pixel,

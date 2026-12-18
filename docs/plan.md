@@ -6,19 +6,11 @@ device.
 
 ## Now
 
-**3. Automatic builds** on macOS, Linux and Windows for every change, with the tests.
+**5. The `./qubix` command,** and a starter app in Zig, C++, Rust and OCaml. The emulator then lets
+you choose the app in its panel. After this, ready-made downloads of the emulator.
 
 ## Next
 
-4. **Search and lock screen,** with the cube.
-   - Space opens search. Type part of a name, press Enter.
-   - Hold Tab to lock, hold Esc to go home. Tab, then Enter, unlocks.
-   - The smaller font for the date.
-
-   ![Sketch of the search screen](pictures/sketch-search.png)
-   ![Sketch of the lock screen](pictures/sketch-lock.png)
-5. **The `./qubix` command,** and a starter app in Zig, C++, Rust and OCaml. The emulator
-   then lets you choose the app in its panel. After this, ready-made downloads of the emulator.
 6. **On the device.** A Debian package that installs beside the stock launcher:
    - After installing, Qubix OS is a tile in the stock launcher. Nothing else changes.
    - One command makes it the default, one command goes back. No stock file is changed.
@@ -41,6 +33,9 @@ device.
 2. **The Linux connection** (Dec 18, 2026). The kit writes into the framebuffer of Linux, reads its key
    events, and gets battery, Wi-Fi and time from it. The emulator offers the app interface of the stock
    system too. Tested with simulated files and with an app made for the stock system, not on a device.
+3. **Automatic builds** (Dec 18, 2026). Every change is built and tested on macOS, Linux and Windows.
+   Nobody has used the emulator on Linux or Windows yet.
+4. **Search and lock screen** (Dec 18, 2026). Space searches, holding Tab locks, holding Esc goes home.
 
 ## Ideas
 
