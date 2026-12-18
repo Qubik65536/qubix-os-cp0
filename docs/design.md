@@ -258,6 +258,22 @@ to the running program. Panning only moves the view. Pass letters, arrow keys,
 Tab, a tap of Esc and control keys through to the shell or foreground program.
 Programs must also be able to receive the function keys used for the view.
 
+#### Optional Fish profile
+
+Terminal will use the user's configured shell by default. Choose the Qubix
+profile to start an interactive [Fish](https://fishshell.com/docs/current/interactive.html)
+session. Keep the profile local to Terminal. Leave the login shell and the
+user's existing shell configuration untouched. Fish draws the prompt itself
+without Starship.
+
+![Sketch of the Fish prompt after a failed command with a suggested continuation for git log](pictures/sketch-terminal-fish.png)
+
+The single-line prompt shows the current folder, abbreviated when needed.
+Use `>` after success and `!` after failure. In the sketch, `demo ! ` leaves
+33 of 40 columns for input. Use the active theme for syntax highlighting
+and dim the suggested continuation. Press Right to accept a suggestion or
+Tab for completions. Enter runs the command.
+
 ### Calculator
 
 | Sketch · History | Sketch · Searchable tools | Sketch · Graph |
