@@ -97,7 +97,7 @@ that the app writes into a [framebuffer](docs/how-it-works.md#the-framebuffer).
 | To read about | Go to |
 | --- | --- |
 | screens, keyboard controls and [planned tools](docs/design.md#tools-in-the-first-version) | [Design](docs/design.md) |
-| completed work, the current step and future releases | [Plan](docs/plan.md) |
+| completed work, the current step and [design review order](docs/plan.md#design-review) | [Plan](docs/plan.md) |
 | the emulator, the app interface and tests | [How it works](docs/how-it-works.md) |
 | hardware, caps and [checks still needed](docs/device.md#to-check) | [Device](docs/device.md) |
 

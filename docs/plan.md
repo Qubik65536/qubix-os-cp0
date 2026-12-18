@@ -4,7 +4,8 @@ One step at a time: agree on it, build it, try it, go on. A step is done when it
 tests pass, the documents match, and it has been tried in the emulator or on the
 device.
 
-[Now](#now) · [Next](#next) · [Later](#later) · [Done](#done) · [Ideas](#ideas)
+[Now](#now) · [Next](#next) · [Later](#later) · [Done](#done) ·
+[Design review](#design-review) · [Ideas](#ideas)
 
 ## Now
 
@@ -43,6 +44,8 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   cursor coordinates after panning and zooming.
 - Open files in [Editor](design.md#text-editor) from Files. Test switching between documents,
   saving when the disk is full and recovering edits after a crash.
+- Test [Simplified Chinese input](design.md#simplified-chinese-input) in shared text fields
+  and Editor. Check mixed text, cursor movement, cancellation and saving as UTF-8.
 
 ## Later
 
@@ -53,7 +56,9 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
 - Check that [Tailscale](design.md#tailscale) opens on the active network's devices.
   Check `S` on online and offline devices. Press `T` and test cancelling and confirming a switch.
 - Build the remaining [tools](design.md#tools-in-the-first-version) one at a time, starting with
-  keyboard mode, then GPS, LoRa messages, the sub-GHz listener and the NFC reader.
+  keyboard mode, then GPS, [LoRa text and voice](design.md#lora-text-and-voice),
+  the sub-GHz listener and the NFC reader. Simulate loss, late packets, a busy channel
+  and an exhausted airtime budget before any tests on two devices.
 
 ### 9. SD card image
 
@@ -71,13 +76,51 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
    Nobody has used the emulator on Linux or Windows yet.
 4. **Search and lock screen** (Dec 18, 2026). Space searches, holding Tab locks, holding Esc goes home.
 
+## Design review
+
+Review these topics in order, starting with infrared. This is the order for discussion.
+The build sequence stays under [Now](#now), [Next](#next) and [Later](#later).
+Keep prior decisions unless we explicitly revisit them. A topic here can still be skipped.
+
+1. Infrared remote
+2. Voice recorder
+3. Audio scope
+4. Chiptune tracker
+5. [Calculator](design.md#calculator)
+6. [LoRa messages and push-to-talk](design.md#lora-text-and-voice)
+7. Terminal, [Settings](design.md#quick-access-to-settings) and [local network details](design.md#network)
+8. [App templates](design.md#apps)
+9. [Network and outbound SSH](design.md#network-ssh-and-tailscale)
+10. [Tailscale](design.md#tailscale)
+11. GPS track logging
+12. Sub-GHz listener and [other CC1101 cap ideas](design.md#cc1101-cap-ideas)
+13. [Editor](design.md#text-editor) and [Pinyin](design.md#simplified-chinese-input)
+14. App switcher
+15. Keyboard and mouse mode
+16. [Quick Controls and settings search](design.md#quick-access-to-settings)
+17. [Switching the default launcher](#6-on-the-device)
+18. [Space search](design.md#search) and [keyboard grid](design.md#home)
+19. Python
+20. Store
+21. Camera
+22. Games and demos
+23. Keyboard guide and setup wizard
+24. Software-defined radio (SDR)
+25. Aircraft tracking (ADS-B)
+26. Satellite passes
+27. Additional file manager features
+28. Camera and USB webcam support
+29. [Local music and Bluetooth receiver](design.md#local-music-and-bluetooth-receiver)
+30. Mouse and HDMI desktop
+31. Key help and screenshots
+32. App menu
+
 ## Ideas
 
 Not decided, just kept:
 
 - **Run the build for the device in the emulator:** the arm64 Linux binary in a container or virtual
   machine, with the same framebuffer and events. It would find bugs that the native build hides.
-- Voice recorder, sound scope, chip tune tracker, infrared remote.
 
 ---
 
