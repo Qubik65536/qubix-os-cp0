@@ -1,0 +1,77 @@
+# Builds and tests everything on macOS, Linux and Windows. Each run keeps the emulator and the
+# system as a download, to try a change on another computer.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos, runner: macos-latest }
+          - { name: linux, runner: ubuntu-24.04 }
+          - { name: windows, runner: windows-latest }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - name: Install the window libraries of Linux
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev \
+            libxkbcommon-x11-dev libvulkan1 mesa-vulkan-drivers
+
+      - name: Build and test the system
+        run: |
+          zig fmt --check build.zig kit system
+          zig build
+          zig build test --summary all
+      - name: Build the system for the device
+        run: zig build -Dtarget=aarch64-linux -Doptimize=ReleaseSafe --prefix zig-out/device
+
+      # rustup installs the version in emulator/rust-toolchain.toml by itself.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: emulator
+      - name: Check and test the emulator
+        working-directory: emulator
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      - name: Build the emulator
+        working-directory: emulator
+        run: cargo build --release --locked
+
+      - name: Collect the programs
+        run: |
+          mkdir download
+          zig build -Doptimize=ReleaseSafe --prefix release
+          cp release/bin/qubix-system* emulator/target/release/qubix-emulator* download/
+          rm -f download/*.d download/*.pdb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qubix-emulator-${{ matrix.name }}
+          path: download
