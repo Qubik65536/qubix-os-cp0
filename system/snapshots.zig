@@ -4,7 +4,7 @@
 //!     zig build snapshots   accepts the new images after a wanted change
 //!
 //! The images in system/snapshots are at scale 1, exactly what the device shows. Those that
-//! the documents use are also rendered at scale 3 into docs/pictures.
+//! the documents use are also rendered at scale 4 into docs/pictures.
 //!
 //! Look at every new image before you accept it.
 
@@ -17,7 +17,7 @@ const differing = "zig-out/snapshots";
 const Output = struct { folder: []const u8, scale: usize, for_documents: bool = false };
 const outputs = [_]Output{
     .{ .folder = "system/snapshots", .scale = 1 },
-    .{ .folder = "docs/pictures", .scale = 3, .for_documents = true },
+    .{ .folder = "docs/pictures", .scale = 4, .for_documents = true },
 };
 
 const Snapshot = struct {
