@@ -6,34 +6,41 @@ device.
 
 ## Now
 
-**2. Search and lock screen,** with the cube.
-
-- Space opens search. Type part of a name, press Enter.
-- Hold Tab to lock, hold Esc to go home. Tab, then Enter, unlocks.
-- The smaller font for the date.
-
-![Sketch of the search screen](pictures/sketch-search.png)
-![Sketch of the lock screen](pictures/sketch-lock.png)
+**3. Automatic builds** on macOS, Linux and Windows for every change, with the tests.
 
 ## Next
 
-3. **The `./qubix` command,** and a starter app in Zig, C++, Rust and OCaml. The emulator
-   then lets you choose the app in its panel.
-4. **On the device.** Install, go back, check the caps and the list in
-   [device.md](device.md).
-5. **Settings, terminal, files, app switcher.**
+4. **Search and lock screen,** with the cube.
+   - Space opens search. Type part of a name, press Enter.
+   - Hold Tab to lock, hold Esc to go home. Tab, then Enter, unlocks.
+   - The smaller font for the date.
+
+   ![Sketch of the search screen](pictures/sketch-search.png)
+   ![Sketch of the lock screen](pictures/sketch-lock.png)
+5. **The `./qubix` command,** and a starter app in Zig, C++, Rust and OCaml. The emulator
+   then lets you choose the app in its panel. After this, ready-made downloads of the emulator.
+6. **On the device.** A Debian package that installs beside the stock launcher:
+   - After installing, Qubix OS is a tile in the stock launcher. Nothing else changes.
+   - One command makes it the default, one command goes back. No stock file is changed.
+   - Removing the package brings the stock launcher back by itself. So does a Qubix OS that
+     keeps crashing when it starts.
+   - Check the caps and the list in [device.md](device.md).
+7. **Settings, terminal, files, app switcher.**
 
 ## Later
 
-6. **The tools,** one at a time: SSH and network, keyboard mode, GPS, LoRa
+8. **The tools,** one at a time: SSH and network, keyboard mode, GPS, LoRa
    messages, sub-GHz listener, NFC reader.
-7. Our own SD card image.
+9. Our own SD card image, made from the same package.
 
 ## Done
 
 1. **Emulator and home** (Dec 18, 2026). The kit, the home screen in both themes, and the emulator with
    both skins, the side panel, the keyboard layers and rendering at the resolution of the monitor.
    Tried on macOS only.
+2. **The Linux connection** (Dec 18, 2026). The kit writes into the framebuffer of Linux, reads its key
+   events, and gets battery, Wi-Fi and time from it. The emulator offers the app interface of the stock
+   system too. Tested with simulated files and with an app made for the stock system, not on a device.
 
 ## Ideas
 

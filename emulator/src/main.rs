@@ -9,6 +9,8 @@ mod emulator;
 mod keyboard;
 mod palette;
 mod panel;
+#[cfg(unix)]
+mod stock_input;
 
 use std::path::PathBuf;
 

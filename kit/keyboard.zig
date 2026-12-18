@@ -1,0 +1,194 @@
+//! Translates the key codes of Linux into key events.
+//!
+//! The keyboard driver of the device handles the Fn and Sym layers itself. Fn with F arrives as
+//! "up". The Sym characters arrive with codes that mean something else on a PC keyboard, so
+//! they need a table of their own.
+
+const std = @import("std");
+const events = @import("event.zig");
+
+const Key = events.Key;
+const KeyEvent = events.KeyEvent;
+
+pub const Layout = enum {
+    /// The keyboard of the CardputerZero.
+    device,
+    /// A PC keyboard with the US layout. The emulator of the stock system sends this one.
+    us,
+};
+
+const left_shift = 42;
+const right_shift = 54;
+const left_ctrl = 29;
+const right_ctrl = 97;
+const left_alt = 56;
+const right_alt = 100;
+
+/// The first code of each row of letters, see input-event-codes.h of Linux.
+const letter_rows = [_]struct { first: u16, letters: []const u8 }{
+    .{ .first = 16, .letters = "qwertyuiop" },
+    .{ .first = 30, .letters = "asdfghjkl" },
+    .{ .first = 44, .letters = "zxcvbnm" },
+};
+
+/// Codes of the Sym layer, from the device reference of the stock system.
+const sym_codes = [_]struct { u16, u8 }{
+    .{ 26, '!' }, .{ 27, '@' },  .{ 39, '#' }, .{ 40, '$' }, .{ 41, '%' }, .{ 43, '^' },  .{ 51, '&' },
+    .{ 52, '*' }, .{ 53, '(' },  .{ 94, ')' }, .{ 55, '~' }, .{ 69, '`' }, .{ 70, '_' },  .{ 71, '-' },
+    .{ 72, '+' }, .{ 73, '=' },  .{ 74, '[' }, .{ 75, ']' }, .{ 76, '{' }, .{ 77, '}' },  .{ 79, ';' },
+    .{ 80, ':' }, .{ 81, '\'' }, .{ 82, '"' }, .{ 83, '<' }, .{ 85, '>' }, .{ 86, '\\' }, .{ 89, '|' },
+    .{ 90, ',' }, .{ 91, '.' },  .{ 92, '/' }, .{ 93, '?' },
+};
+
+/// Codes of a US keyboard: the character, and the one with Shift.
+const us_codes = [_]struct { u16, u8, u8 }{
+    .{ 2, '1', '!' },   .{ 3, '2', '@' },  .{ 4, '3', '#' },   .{ 5, '4', '$' },  .{ 6, '5', '%' },
+    .{ 7, '6', '^' },   .{ 8, '7', '&' },  .{ 9, '8', '*' },   .{ 10, '9', '(' }, .{ 11, '0', ')' },
+    .{ 12, '-', '_' },  .{ 13, '=', '+' }, .{ 26, '[', '{' },  .{ 27, ']', '}' }, .{ 39, ';', ':' },
+    .{ 40, '\'', '"' }, .{ 41, '`', '~' }, .{ 43, '\\', '|' }, .{ 51, ',', '<' }, .{ 52, '.', '>' },
+    .{ 53, '/', '?' },
+};
+
+fn namedKey(code: u16) ?events.NamedKey {
+    return switch (code) {
+        1 => .esc,
+        14 => .backspace,
+        15 => .tab,
+        28 => .enter,
+        57 => .space,
+        59 => .f1,
+        60 => .f2,
+        61 => .f3,
+        62 => .f4,
+        63 => .f5,
+        64 => .f6,
+        65 => .f7,
+        66 => .f8,
+        67 => .f9,
+        68 => .f10,
+        87 => .f11,
+        88 => .f12,
+        99 => .screenshot,
+        102 => .home,
+        103 => .up,
+        104 => .pgup,
+        105 => .left,
+        106 => .right,
+        107 => .end,
+        108 => .down,
+        109 => .pgdn,
+        110 => .insert,
+        111 => .delete,
+        113 => .mute,
+        114 => .quieter,
+        115 => .louder,
+        138 => .help,
+        163 => .next,
+        164 => .play,
+        165 => .previous,
+        224 => .darker,
+        225 => .brighter,
+        else => null,
+    };
+}
+
+fn character(layout: Layout, code: u16, shift: bool) ?u8 {
+    for (letter_rows) |row| {
+        if (code < row.first or code >= row.first + row.letters.len) continue;
+        const letter = row.letters[code - row.first];
+        return if (shift) std.ascii.toUpper(letter) else letter;
+    }
+    switch (layout) {
+        .device => {
+            for (sym_codes) |entry| if (entry[0] == code) return entry[1];
+            if (code >= 2 and code <= 11) return "1234567890"[code - 2];
+        },
+        .us => for (us_codes) |entry| {
+            if (entry[0] == code) return if (shift) entry[2] else entry[1];
+        },
+    }
+    return null;
+}
+
+pub const Decoder = struct {
+    layout: Layout,
+    shift: bool = false,
+    ctrl: bool = false,
+    alt: bool = false,
+    /// What each key was when it went down. A modifier may come up before the key does, and the
+    /// release must still name the same key.
+    pressed: [256]?KeyEvent = @splat(null),
+
+    /// Returns nothing for modifiers and unknown keys. Linux sends value 0 for a release, 1 for
+    /// a press and 2 for a repeat.
+    pub fn decode(self: *Decoder, code: u16, value: i32) ?KeyEvent {
+        const is_down = value != 0;
+        switch (code) {
+            left_shift, right_shift => self.shift = is_down,
+            left_ctrl, right_ctrl => self.ctrl = is_down,
+            left_alt, right_alt => self.alt = is_down,
+            else => {
+                if (code >= self.pressed.len) return null;
+                if (!is_down) {
+                    var event = self.pressed[code] orelse return null;
+                    self.pressed[code] = null;
+                    event.down = false;
+                    return event;
+                }
+                const key: Key = if (namedKey(code)) |named|
+                    .{ .named = named }
+                else
+                    .{ .character = character(self.layout, code, self.shift) orelse return null };
+                self.pressed[code] = .{ .key = key, .down = true, .ctrl = self.ctrl, .alt = self.alt };
+                return self.pressed[code];
+            },
+        }
+        return null;
+    }
+};
+
+test "letters, digits and shift" {
+    var decoder: Decoder = .{ .layout = .device };
+    try std.testing.expectEqual('f', decoder.decode(33, 1).?.key.character);
+    try std.testing.expectEqual('0', decoder.decode(11, 1).?.key.character);
+    try std.testing.expect(decoder.decode(left_shift, 1) == null);
+    try std.testing.expectEqual('M', decoder.decode(50, 1).?.key.character);
+}
+
+test "a release names the key that was pressed, even without its modifier" {
+    var decoder: Decoder = .{ .layout = .device };
+    _ = decoder.decode(left_shift, 1);
+    _ = decoder.decode(35, 1);
+    _ = decoder.decode(left_shift, 0);
+    const release = decoder.decode(35, 0).?;
+    try std.testing.expectEqual('H', release.key.character);
+    try std.testing.expect(!release.down);
+    try std.testing.expect(decoder.decode(35, 0) == null); // it isn't down any more
+}
+
+test "the layers of the device" {
+    var decoder: Decoder = .{ .layout = .device };
+    try std.testing.expect(decoder.decode(103, 1).?.is(.up)); // Fn with F
+    try std.testing.expectEqual('!', decoder.decode(26, 1).?.key.character); // Sym with 1
+    try std.testing.expect(decoder.decode(389, 1) == null); // Fn itself
+}
+
+test "every printable character can be typed in both layouts" {
+    for ([_]Layout{ .device, .us }) |layout| {
+        for ('!'..'~' + 1) |wanted| {
+            const found = for (0..256) |code| {
+                if (namedKey(@intCast(code)) != null) continue;
+                if (character(layout, @intCast(code), false) == @as(u8, @intCast(wanted))) break true;
+                if (character(layout, @intCast(code), true) == @as(u8, @intCast(wanted))) break true;
+            } else false;
+            try std.testing.expect(found);
+        }
+    }
+}
+
+test "ctrl belongs to the key" {
+    var decoder: Decoder = .{ .layout = .us };
+    _ = decoder.decode(left_ctrl, 1);
+    const copy = decoder.decode(46, 1).?;
+    try std.testing.expect(copy.ctrl and copy.key.character == 'c');
+}

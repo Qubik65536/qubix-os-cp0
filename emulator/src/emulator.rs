@@ -173,7 +173,10 @@ impl Emulator {
     }
 
     pub fn send_key(&mut self, name: &str, is_down: bool) {
-        self.send(&format!("key {} {name}", if is_down { "down" } else { "up" }));
+        if let Some(app) = &mut self.app {
+            app.send_key(name, is_down);
+            self.sent_at = Some(Instant::now());
+        }
         self.log(Source::Key, format!("{} {name}", if is_down { "↓" } else { "↑" }));
     }
 

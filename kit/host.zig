@@ -1,0 +1,90 @@
+//! The host of an app: where its events come from and where its frames go.
+//!
+//! Our emulator sets QUBIX_FRAMEBUFFER. Without it the host is Linux, as on the device.
+
+const std = @import("std");
+const events = @import("event.zig");
+const Input = @import("input.zig").Input;
+const Linux = @import("linux.zig").Linux;
+
+const Event = events.Event;
+
+/// Our emulator. Events are lines of text on standard input, frames go into a regular file.
+const Emulator = struct {
+    framebuffer: std.Io.File,
+    input: Input,
+
+    fn open(io: std.Io, path: []const u8) !Emulator {
+        return .{
+            .framebuffer = try std.Io.Dir.cwd().openFile(io, path, .{ .mode = .read_write }),
+            .input = .{ .file = std.Io.File.stdin() },
+        };
+    }
+
+    /// The size of the file tells the emulator the render scale.
+    fn present(self: *Emulator, io: std.Io, frame: []const u8) !void {
+        if (try self.framebuffer.length(io) != frame.len) try self.framebuffer.setLength(io, frame.len);
+        try self.framebuffer.writePositionalAll(io, frame, 0);
+    }
+
+    fn hasPending(self: *const Emulator) bool {
+        return std.mem.indexOfScalar(u8, self.input.unread(), '\n') != null;
+    }
+
+    fn next(self: *Emulator, io: std.Io, timeout_ms: ?i64) !?Event {
+        const timeout: std.Io.Timeout = if (timeout_ms) |wait|
+            .{ .duration = .{ .raw = .fromMilliseconds(wait), .clock = .awake } }
+        else
+            .none;
+        while (!self.hasPending()) if (!try self.input.fill(io, timeout)) return null;
+        const length = std.mem.indexOfScalar(u8, self.input.unread(), '\n').?;
+        const line = self.input.unread()[0..length];
+        defer self.input.skip(length + 1);
+        return Event.parse(line) catch |err| {
+            std.log.warn("ignored event \"{s}\": {t}", .{ std.mem.trim(u8, line, "\r"), err });
+            return null;
+        };
+    }
+};
+
+pub const Host = union(enum) {
+    emulator: Emulator,
+    linux: Linux,
+
+    pub fn open(init: std.process.Init) !Host {
+        if (init.environ_map.get("QUBIX_FRAMEBUFFER")) |path| return .{ .emulator = try .open(init.io, path) };
+        const linux = Linux.open(init.io, init.gpa, init.environ_map) catch |err| {
+            std.log.err("can't use the display and the keyboard of Linux: {t}. On a computer, start this program in the emulator.", .{err});
+            return err;
+        };
+        return .{ .linux = linux };
+    }
+
+    pub fn close(self: *Host, io: std.Io) void {
+        switch (self.*) {
+            .emulator => |*emulator| emulator.framebuffer.close(io),
+            .linux => |*linux| linux.close(io),
+        }
+    }
+
+    pub fn present(self: *Host, io: std.Io, frame: []const u8) !void {
+        switch (self.*) {
+            inline else => |*host| try host.present(io, frame),
+        }
+    }
+
+    /// Whether `next` would return at once.
+    pub fn hasPending(self: *const Host) bool {
+        switch (self.*) {
+            inline else => |*host| return host.hasPending(),
+        }
+    }
+
+    /// Waits for the next event. Returns nothing when the time is up or the input was no event,
+    /// and error.EndOfStream when the host has gone.
+    pub fn next(self: *Host, io: std.Io, timeout_ms: ?i64) !?Event {
+        switch (self.*) {
+            inline else => |*host| return host.next(io, timeout_ms),
+        }
+    }
+};

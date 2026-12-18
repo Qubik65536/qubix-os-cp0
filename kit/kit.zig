@@ -4,7 +4,11 @@ const app = @import("app.zig");
 const canvas = @import("canvas.zig");
 const event = @import("event.zig");
 const font = @import("font.zig");
+const host = @import("host.zig");
 const icon = @import("icon.zig");
+const input = @import("input.zig");
+const keyboard = @import("keyboard.zig");
+const linux = @import("linux.zig");
 const theme = @import("theme.zig");
 
 pub const wallpaper = @import("wallpaper.zig");
@@ -31,5 +35,5 @@ pub const run = app.run;
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, canvas, event, font, icon, theme, wallpaper, widgets };
+    _ = .{ app, canvas, event, font, host, icon, input, keyboard, linux, theme, wallpaper, widgets };
 }

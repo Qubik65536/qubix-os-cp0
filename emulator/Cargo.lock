@@ -5661,6 +5661,7 @@ dependencies = [
  "chrono",
  "gpui-kit",
  "image",
+ "libc",
 ]
 
 [[package]]
