@@ -11,7 +11,7 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 
 **Planned screens** · [Quick Controls](#quick-access-to-settings) ·
 [Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale) ·
-[Infrared remote](#infrared-remote)
+[Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder)
 
 ## The idea
 
@@ -292,8 +292,9 @@ connections. Enter confirms and shows the new network's devices. Esc cancels the
 
 ## Additional designs
 
-The [design review](plan.md#design-review) tracks these features. The infrared layout
-is agreed. The other designs below are proposals. None has been tested on the device.
+The [design review](plan.md#design-review) tracks these features. The infrared remote
+and voice recorder designs are agreed. The others are proposals. None has been tested
+on the device.
 
 ### Infrared remote
 
@@ -311,6 +312,24 @@ Enter sends the selected command. An empty button sends nothing.
 To teach Mute, select it, press `L` and press Mute on the original remote.
 Enter saves the captured command. Esc cancels and keeps any previous command.
 Learning and sending still need [hardware checks](device.md#to-check).
+
+### Voice recorder
+
+*Planned.* Timed Notes lets you replay a sentence by selecting it in the transcript.
+Press `R` to record and `R` again to save. Esc asks before discarding a take.
+The recorder saves the audio first, then automatically transcribes it on the device.
+
+| Sketch · Recording | Sketch · Timed Notes |
+| --- | --- |
+| ![Waveform and elapsed time while recording a note](pictures/sketch-recorder.png) | ![Packing list with the sentence about the spare battery selected at 0:03](pictures/sketch-timed-notes.png) |
+
+Press `F` or `X` to select a line and Enter to play from its timestamp. Enter pauses
+playback. In the example, selecting the second line skips straight to “Bring the spare
+battery.” Press `B` to browse saved recordings.
+
+If transcription is cancelled, fails or needs a missing speech model, keep the audio
+playable. Seek with `Z` and `C` and press `T` to retry transcription. The speech model
+and supported languages remain open pending [device tests](device.md#to-check).
 
 ### LoRa text and voice
 
