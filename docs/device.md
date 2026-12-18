@@ -66,7 +66,8 @@ Each key has up to three legends:
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
 - Check the cap pin assignments against the Zero connector and Linux driver configuration.
-- Check infrared capture, repeat codes and playback with a real remote.
+- Check [infrared learning and sending](design.md#infrared-remote) with a real remote,
+  including held buttons that send repeat codes.
 - Check microphone levels, headphone detection and the Bluetooth audio receiver route.
   Test unplugging headphones while streaming and changing back to local playback.
 - Measure [push-to-talk](design.md#lora-text-and-voice) delay, intelligibility and packet

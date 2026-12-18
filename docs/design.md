@@ -10,7 +10,8 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 [open questions](#open-questions)
 
 **Planned screens** · [Quick Controls](#quick-access-to-settings) ·
-[Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale)
+[Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale) ·
+[Infrared remote](#infrared-remote)
 
 ## The idea
 
@@ -291,8 +292,25 @@ connections. Enter confirms and shows the new network's devices. Esc cancels the
 
 ## Additional designs
 
-These capabilities are requested. The interactions, libraries and packet format below
-are proposals for [review](plan.md#design-review). None has been tested on the device.
+The [design review](plan.md#design-review) tracks these features. The infrared layout
+is agreed. The other designs below are proposals. None has been tested on the device.
+
+### Infrared remote
+
+*Planned.* Each remote has its own pages of six buttons in the same grid as [Home](#home).
+Rename buttons to suit the appliance. Keep frequent actions on the first page and
+use more pages for the rest.
+
+| Sketch · TV controls | Sketch · More buttons on the same remote |
+| --- | --- |
+| ![First page with Mute selected and ready to learn](pictures/sketch-ir.png) | ![Second page with a saved Back command selected](pictures/sketch-ir-more.png) |
+
+Move with `F X Z C`. Press `N` for the next page or `R` for the next remote.
+Enter sends the selected command. An empty button sends nothing.
+
+To teach Mute, select it, press `L` and press Mute on the original remote.
+Enter saves the captured command. Esc cancels and keeps any previous command.
+Learning and sending still need [hardware checks](device.md#to-check).
 
 ### LoRa text and voice
 
