@@ -9,7 +9,7 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 [additional designs](#additional-designs) · [languages](#which-language-for-what) ·
 [open questions](#open-questions)
 
-**Planned screens** · [Quick Controls](#quick-access-to-settings) ·
+**Planned screens** · [Quick Controls](#quick-access-to-settings) · [Terminal](#terminal) ·
 [Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale) ·
 [Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) ·
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
@@ -145,8 +145,8 @@ emulator provide the same two interfaces. [How it works](how-it-works.md#how-an-
 details.
 
 The kit provides the canvas, text, widgets, themes and events. It is written in Zig; C++, Rust and
-OCaml will use it through bindings to its C interface. An app may skip the kit. Command-line programs run in the
-terminal app.
+OCaml will use it through bindings to its C interface. An app may skip the kit. Command-line programs run in
+[Terminal](#terminal).
 
 Each app is one folder with an `app.conf`, an icon and the source. One command does the rest. *This
 is planned, not built yet:*
@@ -190,7 +190,7 @@ The sketches show possible layouts. The list follows the
 | Tool | What it does | Needs |
 | --- | --- | --- |
 | [Settings](#quick-access-to-settings) | change settings and choose the six quick controls | |
-| Terminal | run command-line programs | |
+| [Terminal](#terminal) | open the local interactive Linux shell | |
 | [Calculator](#calculator) | scientific calculations, graphs, programmer tools and unit conversions | |
 | Files | browse files and open them in Editor | |
 | [Text Editor](#text-editor) | edit several files, with syntax highlighting and crash recovery | |
@@ -222,6 +222,26 @@ Esc returns to Home.
 The default order is Wi-Fi, Bluetooth, airplane mode, mute, brightness and volume.
 Settings will let you choose and reorder six of eight controls. The other two are EXT power
 and Grove power. Both still need [hardware checks](device.md#to-check).
+
+### Terminal
+
+*Planned.* Terminal opens the current user's configured interactive shell on the
+CardputerZero. Use installed Linux commands, scripts, pipes, redirection and job
+control with the user's normal permissions. [SSH](#ssh) opens a remote session.
+
+| Sketch · Local shell at 40 columns | Sketch · Columns 26 to 65 of an 80-column report |
+| --- | --- |
+| ![Shell prompt with a pipeline that counts two lines](pictures/sketch-terminal.png) | ![Panned view of the track names and levels in mix.txt](pictures/sketch-terminal-wide.png) |
+
+Start at 40 columns with long lines wrapping. Press F6 (Fn + 6) to switch to 80
+columns at the same font size. Use F4 and F5 to pan left and right. The title
+shows the visible columns. F6 returns to 40 columns without restarting the shell.
+
+Connect the shell through a pseudoterminal (PTY), the Linux interface that lets
+interactive programs use Terminal like a physical terminal. Report width changes
+to the running program. Panning only moves the view. Pass letters, arrow keys,
+Tab, a tap of Esc and control keys through to the shell or foreground program.
+Programs must also be able to receive the function keys used for the view.
 
 ### Calculator
 
