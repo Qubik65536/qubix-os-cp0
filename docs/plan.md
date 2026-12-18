@@ -61,6 +61,8 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   keyboard mode, then GPS, [LoRa text and voice](design.md#lora-text-and-voice),
   the sub-GHz listener and the NFC reader. Simulate loss, late packets, a busy channel
   and an exhausted airtime budget before any tests on two devices.
+- Check that Tab preserves a Chat draft. Send two texts to Radio in quick succession.
+  Verify the latest preview expires without interrupting speech and both texts stay in Chat.
 
 ### 9. SD card image
 
@@ -80,7 +82,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-The next design topic is **6. LoRa messages and push-to-talk**. The list gives the discussion order.
+The next design topic is **7. Terminal**, followed by Settings and local network details.
+The list gives the discussion order.
 The build sequence stays under [Now](#now), [Next](#next) and [Later](#later).
 Keep prior decisions unless we explicitly revisit them. A topic here can still be skipped.
 
@@ -89,8 +92,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 3. [Audio scope](design.md#audio-scope) — tuner, waveform and spectrum with a shared freeze control.
 4. [Chiptune tracker](design.md#chiptune-tracker) — four parts and 16 steps on one screen.
 5. [Calculator](design.md#calculator) — one history with searchable tools and editable examples.
-6. **[LoRa messages and push-to-talk](design.md#lora-text-and-voice)**
-7. Terminal, [Settings](design.md#quick-access-to-settings) and [local network details](design.md#network)
+6. [LoRa messages and push-to-talk](design.md#lora-text-and-voice) — Chat and Radio with a brief incoming text banner.
+7. **Terminal**, [Settings](design.md#quick-access-to-settings) and [local network details](design.md#network)
 8. [App templates](design.md#apps)
 9. [Network and outbound SSH](design.md#network-ssh-and-tailscale)
 10. [Tailscale](design.md#tailscale)

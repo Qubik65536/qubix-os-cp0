@@ -12,7 +12,8 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 **Planned screens** · [Quick Controls](#quick-access-to-settings) ·
 [Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale) ·
 [Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) ·
-[Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker)
+[Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
+[LoRa text and voice](#lora-text-and-voice)
 
 ## The idea
 
@@ -298,8 +299,8 @@ connections. Enter confirms and shows the new network's devices. Esc cancels the
 
 ## Additional designs
 
-The [design review](plan.md#design-review) tracks these features. The first four
-designs are agreed. The others are proposals. None has been tested on the device.
+The [design review](plan.md#design-review) tracks which designs are agreed and which
+are still proposals. None has been tested on the device.
 
 ### Infrared remote
 
@@ -371,10 +372,26 @@ three semitones from E5 to G5, then add a drum hit on step 06.
 
 ### LoRa text and voice
 
-The Messages tile is a placeholder. Keep text available even when voice is unavailable.
-For live speech, use a direct link between two compatible devices with [LoRa caps](device.md#caps).
-Only one person speaks at a time. Hold to talk, release to listen. Show who has the
-channel and how much talk time remains. Queue outgoing text during a talk burst.
+*Planned.* The Messages tile is a placeholder today. Tab will switch between Chat
+and Radio without losing a draft. Both use the [LoRa cap](device.md#caps).
+
+| Sketch · Chat | Sketch · Radio | Sketch · Incoming text in Radio |
+| --- | --- | --- |
+| ![Chat with a draft reply](pictures/sketch-lora-chat.png) | ![Talking with four seconds left and a saved draft](pictures/sketch-lora-radio.png) | ![A temporary text banner below the radio status with a time indicator](pictures/sketch-lora-text.png) |
+
+- **Chat** keeps the conversation. Space inserts a space. Enter sends the message
+  or queues it while the channel is busy. Text can still work on links too slow for voice.
+- **Radio** shows who has the channel and the remaining talk time. Hold Space to talk
+  and release to listen. Only one person speaks at a time.
+- **Incoming text** appears briefly in Radio with the sender and a preview. A newer
+  text replaces the banner and restarts its timer. Keep every message in Chat.
+  The banner leaves the radio status visible and never takes keyboard focus or
+  interrupts push-to-talk. Tab opens Chat immediately.
+
+The sketch uses five seconds for the banner and six seconds per voice turn.
+Both timings are examples.
+
+#### Proposed voice format
 
 Try [Codec 2 at 1,300 bits/s](https://github.com/drowe67/codec2/blob/main/doc/codec2.tex)
 for narrowband speech. Capture mono audio at 8 kHz. Pack four 40 ms frames of 52 bits
