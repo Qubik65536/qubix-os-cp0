@@ -11,15 +11,15 @@
 
 ## Writing
 
-- Short, plain words, in documents, comments and messages. Explain a term the first
-  time.
+- Short, clear sentences. Use the standard technical terms, and explain one briefly where it
+  first appears. Never invent a word for something that has a name.
 - Each source file starts with a line saying what it is for. Comments say why, not
   what.
 - Order code by need: helpers first, the things that use them after, `main` last.
 - Keep it small. No new document, tool or dependency without a reason.
 - Lead with what it is and what works today. Keep built and planned apart, and say where
   something was tested.
-- Show it. Pictures of screens come from `zig build pictures`; a picture of something that
+- Show it. Images of screens come from `zig build snapshots`; an image of something that
   isn't built says that it is a sketch.
 - When a step changes how things work, update [docs/how-it-works.md](docs/how-it-works.md).
 
@@ -28,7 +28,7 @@
 - The system is Zig, the emulator is Rust, scripts are OCaml (then Python, then sh).
 - Before you commit: `zig fmt`, `zig build test`, `zig build`, and in `emulator/`
   `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test`.
-- Never write a colour in code. Ask the theme for it.
+- Never use a literal colour in an app. Use a colour role of the theme.
 - Copy code, fonts or art only if the licence allows it, and list it in the README.
 - A fact about the hardware goes into [docs/device.md](docs/device.md), marked as
   official, checked or to check.

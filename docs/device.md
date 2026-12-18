@@ -2,7 +2,7 @@
 
 ![The front of the CardputerZero as the emulator draws it, with all key labels](pictures/emulator-gray.png)
 
-*The gray body, drawn by the emulator. The Qubix cube stands in for the maker's logo.*
+*The gray skin of the emulator. The Qubix cube stands in for the maker's logo.*
 
 What we know about the hardware. **Official** means M5Stack's documents or product
 photos say so. **To check** means we have not seen it work on our own device yet.
@@ -32,7 +32,7 @@ without its antenna: it can break.**
 
 ## Keyboard
 
-Each key has up to three labels:
+Each key has up to three legends:
 
 | Colour | Layer | Example on F, H and U |
 | --- | --- | --- |
@@ -55,4 +55,4 @@ Each key has up to three labels:
   around a bug in this family of chips. Put it back before we ship, and check
   whether C++ and Zig programs need it too.
 - The emulator on Linux and Windows. On macOS its window and its link to an app work.
-- The colours on the real screen, next to the emulator.
+- The colours and the text on the real display, next to the emulator.
