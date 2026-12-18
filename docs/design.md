@@ -148,12 +148,14 @@ live in `apps/`; the command also takes a path to a folder anywhere else.
 
 ## The emulator
 
-![The gray skin with the orange theme](pictures/emulator-gray.png)
+![The gray skin with the orange theme, and the side panel in the same colours](pictures/panel-orange.png)
 
 It looks like the device alone, with no window frame, because that is the best way to judge how
 something will feel. Everything else is in a side panel that you open when you need it: skin, theme,
-zoom, device pixels, the simulated state of the device, the log and screenshots.
+zoom, resolution, the simulated state of the device, the events, the latency and screenshots.
 
+- The panel looks like the system: the same font, the same brackets, and the colours of the theme that is
+  selected.
 - The skins are vector graphics, so they are sharp at any zoom. There is a transparent black one and a
   gray one.
 - Stickers, key legends and the Fn and Sym layers match the real device, with the Qubix cube in place

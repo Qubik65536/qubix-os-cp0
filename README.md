@@ -17,7 +17,8 @@ The first step is built: **the home screen, and the emulator that runs it.**
 
 - Two pages of tiles that you move through with the keyboard, in two themes.
 - A device skin with all 46 keys, including the Fn and Sym layers.
-- A side panel to change the skin, the theme and the simulated device state.
+- A side panel to change the skin, the theme and the simulated device state, with a live view of events
+  and latency.
 - Text rendered at the resolution of your monitor, or the exact pixels of the device.
 
 The apps behind the tiles are placeholders. **Nothing runs on a real CardputerZero yet**, and
@@ -65,10 +66,10 @@ You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
 | move | F X Z C, or the arrow keys |
 | open or close the side panel | right-click the device, or Cmd and . (Ctrl and . on Linux and Windows) |
 | move the window | drag the skin |
-| see the real pixels of the display | turn on **Device pixels** in the side panel |
+| see the real pixels of the display | choose **device** under **resolution** in the side panel |
 | quit | Cmd Q (Ctrl Q on Linux and Windows) |
 
-![The emulator with its side panel open](docs/pictures/emulator.png)
+![The emulator with its side panel open](docs/pictures/panel.png)
 
 ## How it works
 
@@ -91,7 +92,8 @@ zig build && cd emulator && cargo test      # the emulator, including the real s
 ```
 
 The snapshot tests compare every screen with a saved image. If a screen changes on purpose,
-`zig build snapshots` accepts the new images. Look at them first.
+`zig build snapshots` accepts the new images. Look at them first. `cargo run --example
+documentation_images`, in `emulator/`, renders the images of the emulator in these documents.
 
 | Folder | What is in it |
 | --- | --- |
@@ -105,11 +107,12 @@ and the device, but hasn't been run there.
 
 ## Licence
 
-[Apache-2.0](LICENSE). Two parts have their own licence:
+[Apache-2.0](LICENSE). These parts have their own licence:
 
 | Part | From | Licence |
 | --- | --- | --- |
 | the bitmap fonts in `kit/assets/fonts` | glyphs of Monaspace Krypton, by GitHub | [OFL 1.1](kit/assets/fonts/LICENSE.txt) |
+| the font of the side panel in `emulator/assets/fonts` | Monaspace Krypton, by GitHub | [OFL 1.1](emulator/assets/fonts/LICENSE.txt) |
 | the key legends in `emulator/assets` | glyphs of Montserrat, by the Montserrat project | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
 
 This is a personal project, not made or supported by M5Stack. CardputerZero and M5Stack are
