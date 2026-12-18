@@ -6,10 +6,11 @@
 //!     key down enter        key up enter        key down ctrl+c
 //!     battery 82            charging on         wifi 3
 //!     cap lora              clock 14:07         theme orange
-//!     scale 2
+//!     date 2026-12-18       uptime 192          scale 2
 
 const std = @import("std");
 const BuiltIn = @import("theme.zig").BuiltIn;
+const Date = @import("date.zig").Date;
 
 /// Keys that don't produce a character.
 pub const NamedKey = enum {
@@ -78,6 +79,9 @@ pub const Event = union(enum) {
     wifi: u3,
     cap: Cap,
     clock: [2]u8,
+    date: Date,
+    /// Minutes since the device was started.
+    uptime: u32,
     theme: BuiltIn,
     /// The render scale: real pixels per logical pixel. See canvas.zig.
     scale: u8,
@@ -103,6 +107,8 @@ pub const Event = union(enum) {
         if (std.mem.eql(u8, kind, "cap")) return .{ .cap = std.meta.stringToEnum(Cap, value) orelse return error.UnknownEvent };
         if (std.mem.eql(u8, kind, "theme")) return .{ .theme = std.meta.stringToEnum(BuiltIn, value) orelse return error.UnknownEvent };
         if (std.mem.eql(u8, kind, "clock")) return .{ .clock = try parseClock(value) };
+        if (std.mem.eql(u8, kind, "date")) return .{ .date = Date.parse(value) catch return error.UnknownEvent };
+        if (std.mem.eql(u8, kind, "uptime")) return .{ .uptime = std.fmt.parseInt(u32, value, 10) catch return error.UnknownEvent };
         if (std.mem.eql(u8, kind, "scale")) return .{ .scale = std.fmt.parseInt(u8, value, 10) catch return error.UnknownEvent };
         return error.UnknownEvent;
     }
@@ -154,13 +160,15 @@ test "device state is parsed" {
     try std.testing.expectEqual(Event{ .battery = 100 }, try Event.parse("battery 250"));
     try std.testing.expectEqual(Event{ .wifi = 4 }, try Event.parse("wifi 7"));
     try std.testing.expectEqual(Event{ .clock = .{ 14, 7 } }, try Event.parse("clock 14:07"));
+    try std.testing.expectEqual(Event{ .date = .{ .year = 2026, .month = 12, .day = 18 } }, try Event.parse("date 2026-12-18"));
+    try std.testing.expectEqual(Event{ .uptime = 192 }, try Event.parse("uptime 192"));
     try std.testing.expectEqual(Event{ .theme = .orange }, try Event.parse("theme orange"));
     try std.testing.expectEqual(Event{ .cap = .lora }, try Event.parse("cap lora"));
     try std.testing.expectEqual(Event{ .scale = 3 }, try Event.parse("scale 3"));
 }
 
 test "unknown events are refused" {
-    for ([_][]const u8{ "", "key", "key down", "key sideways a", "key down warp", "battery full", "clock 25:00", "hello there" }) |line| {
+    for ([_][]const u8{ "", "key", "key down", "key sideways a", "key down warp", "battery full", "clock 25:00", "date tomorrow", "uptime -1", "hello there" }) |line| {
         if (Event.parse(line)) |_| return error.ShouldHaveFailed else |_| {}
     }
 }

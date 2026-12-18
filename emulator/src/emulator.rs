@@ -19,6 +19,8 @@ use crate::panel::{self, CAPS, Entry, Source};
 const POLL_INTERVAL: Duration = Duration::from_millis(16);
 const MAX_ENTRIES: usize = 200;
 const MAX_LATENCIES: usize = 40;
+/// A frame that comes later is no answer to the last event, but an animation or a timer.
+const MAX_LATENCY: Duration = Duration::from_millis(500);
 const PANEL_GAP: f32 = 16.0;
 
 /// Zoom levels for standard and for high-density monitors. Each maps a pixel of the display
@@ -84,6 +86,8 @@ pub struct Emulator {
     pub wifi: u8,
     pub cap: usize,
     pub clock: String,
+    /// The simulated device starts with the emulator.
+    started_at: Instant,
 
     keys: Vec<Key>,
     modifiers: StickyModifiers,
@@ -128,6 +132,7 @@ impl Emulator {
             wifi: 3,
             cap: 0,
             clock: String::new(),
+            started_at: Instant::now(),
             keys: keyboard::keys(),
             modifiers: StickyModifiers::default(),
             pressed_by_mouse: HashMap::new(),
@@ -221,9 +226,12 @@ impl Emulator {
             window.resize(self.window_size());
             cx.notify();
         }
-        let clock = chrono::Local::now().format("%H:%M").to_string();
+        let now = chrono::Local::now();
+        let clock = now.format("%H:%M").to_string();
         if clock != self.clock {
             self.send(&format!("clock {clock}"));
+            self.send(&now.format("date %Y-%m-%d").to_string());
+            self.send(&format!("uptime {}", self.started_at.elapsed().as_secs() / 60));
             self.clock = clock;
         }
         let pixels = (self.zoom * window.scale_factor()).round() as usize;
@@ -247,8 +255,10 @@ impl Emulator {
         let is_new = frame.is_some() && frame != self.frame;
         if is_new {
             self.frame = frame;
-            if let Some(sent_at) = self.sent_at.take() {
-                self.latencies.push_back(sent_at.elapsed());
+            if let Some(latency) = self.sent_at.take().map(|sent_at| sent_at.elapsed())
+                && latency < MAX_LATENCY
+            {
+                self.latencies.push_back(latency);
                 let excess = self.latencies.len().saturating_sub(MAX_LATENCIES);
                 self.latencies.drain(..excess);
             }

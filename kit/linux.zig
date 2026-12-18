@@ -7,6 +7,7 @@ const std = @import("std");
 const canvases = @import("canvas.zig");
 const events = @import("event.zig");
 const keyboard = @import("keyboard.zig");
+const Date = @import("date.zig").Date;
 const Input = @import("input.zig").Input;
 
 const Dir = std.Io.Dir;
@@ -85,6 +86,8 @@ const State = struct {
     charging: bool = false,
     wifi: u3 = 0,
     clock: [2]u8 = .{ 0, 0 },
+    date: Date = .{},
+    uptime: u32 = 0,
 
     /// Brings `self` one step closer to `current` and returns that step as an event.
     fn nextChange(self: *State, current: State) ?Event {
@@ -142,10 +145,17 @@ fn utcOffset(zone: std.Tz, seconds: i64) i64 {
     return offset;
 }
 
-fn clockAt(zone: ?std.Tz, seconds: i64) [2]u8 {
+fn setTime(state: *State, zone: ?std.Tz, seconds: i64) void {
     const local = seconds + if (zone) |known| utcOffset(known, seconds) else 0;
     const of_day = @mod(local, std.time.s_per_day);
-    return .{ @intCast(@divTrunc(of_day, 3600)), @intCast(@divTrunc(@mod(of_day, 3600), 60)) };
+    state.clock = .{ @intCast(@divTrunc(of_day, 3600)), @intCast(@divTrunc(@mod(of_day, 3600), 60)) };
+    state.date = .fromDays(@intCast(@max(@divFloor(local, std.time.s_per_day), 0)));
+}
+
+/// Minutes from /proc/uptime, which starts with seconds such as "11520.35".
+fn parseUptime(text: []const u8) u32 {
+    const seconds = std.fmt.parseInt(u32, std.mem.sliceTo(text, '.'), 10) catch return 0;
+    return seconds / 60;
 }
 
 fn loadTimeZone(io: std.Io, gpa: std.mem.Allocator) !std.Tz {
@@ -199,7 +209,8 @@ pub const Linux = struct {
         } else |_| {}
         var buffer: [1024]u8 = undefined;
         self.current.wifi = parseSignal(cwd.readFile(io, "/proc/net/wireless", &buffer) catch "");
-        self.current.clock = clockAt(self.zone, @divTrunc(now_ms, 1000));
+        self.current.uptime = parseUptime(cwd.readFile(io, "/proc/uptime", &buffer) catch "");
+        setTime(&self.current, self.zone, @divTrunc(now_ms, 1000));
         // Wake up at the full minute at the latest, so that the clock is never late.
         self.read_at = now_ms + @min(state_interval_ms, 60_000 - @mod(now_ms, 60_000));
     }
@@ -266,10 +277,19 @@ test "the clock follows the time zone and its changes" {
         .leapseconds = &.{},
         .footer = null,
     };
-    try std.testing.expectEqual([2]u8{ 1, 1 }, clockAt(zone, 60));
-    try std.testing.expectEqual([2]u8{ 3, 0 }, clockAt(zone, 3600));
-    try std.testing.expectEqual([2]u8{ 4, 46 }, clockAt(zone, 100_000));
-    try std.testing.expectEqual([2]u8{ 23, 59 }, clockAt(null, -1));
+    var state: State = .{};
+    for ([_]struct { i64, [2]u8, u8 }{
+        .{ 60, .{ 1, 1 }, 1 }, .{ 3600, .{ 3, 0 }, 1 }, .{ 100_000, .{ 4, 46 }, 2 }, .{ 86_000, .{ 1, 53 }, 2 },
+    }) |expected| {
+        setTime(&state, zone, expected[0]);
+        try std.testing.expectEqual(expected[1], state.clock);
+        try std.testing.expectEqual(expected[2], state.date.day);
+    }
+}
+
+test "the uptime" {
+    try std.testing.expectEqual(192, parseUptime("11520.35 40000.10\n"));
+    try std.testing.expectEqual(0, parseUptime(""));
 }
 
 test "changes are reported one by one" {

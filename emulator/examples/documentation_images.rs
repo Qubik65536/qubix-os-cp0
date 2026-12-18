@@ -44,7 +44,9 @@ fn tap_key(emulator: &mut Emulator, name: &str) {
 /// Sends the fixed time, and keeps the emulator from sending the real one.
 fn fix_clock(emulator: &mut Emulator) {
     emulator.clock = chrono::Local::now().format("%H:%M").to_string();
-    emulator.send(&format!("clock {CLOCK}"));
+    for event in [&format!("clock {CLOCK}"), "date 2026-12-18", "uptime 192"] {
+        emulator.send(event);
+    }
 }
 
 fn fix_entry_times(emulator: &mut Emulator) {

@@ -150,6 +150,49 @@ pub const Canvas = struct {
         }
     }
 
+    /// Fills a convex polygon with anti-aliased edges. Corners are in logical coordinates, in
+    /// clockwise or counter-clockwise order.
+    pub fn fillPolygon(self: *Canvas, corners: []const [2]f32, color: Color) void {
+        const scale: f32 = @floatFromInt(self.scale);
+        var left: f32 = width;
+        var top: f32 = height;
+        var right: f32 = 0;
+        var bottom: f32 = 0;
+        var area: f32 = 0;
+        for (corners, 0..) |corner, index| {
+            const next = corners[(index + 1) % corners.len];
+            area += corner[0] * next[1] - next[0] * corner[1];
+            left = @min(left, corner[0]);
+            right = @max(right, corner[0]);
+            top = @min(top, corner[1]);
+            bottom = @max(bottom, corner[1]);
+        }
+        if (@abs(area) < 0.01) return; // seen from the side
+        const side: f32 = if (area > 0) 1 else -1;
+
+        var y: i32 = @intFromFloat(@floor(@max(top, 0) * scale));
+        while (y < @as(i32, @intFromFloat(@ceil(@min(bottom, height) * scale)))) : (y += 1) {
+            var x: i32 = @intFromFloat(@floor(@max(left, 0) * scale));
+            while (x < @as(i32, @intFromFloat(@ceil(@min(right, width) * scale)))) : (x += 1) {
+                // The distance from the centre of the pixel to the nearest edge tells how much of
+                // the pixel is covered.
+                const px = @as(f32, @floatFromInt(x)) + 0.5;
+                const py = @as(f32, @floatFromInt(y)) + 0.5;
+                var inside: f32 = 1;
+                for (corners, 0..) |corner, index| {
+                    const next = corners[(index + 1) % corners.len];
+                    const dx = (next[0] - corner[0]) * scale;
+                    const dy = (next[1] - corner[1]) * scale;
+                    const length = @sqrt(dx * dx + dy * dy);
+                    if (length == 0) continue;
+                    const distance = (dx * (py - corner[1] * scale) - dy * (px - corner[0] * scale)) / length * side;
+                    inside = @min(inside, distance + 0.5);
+                }
+                if (inside > 0) self.blendPixel(x, y, color, @intFromFloat(@round(inside * 255)));
+            }
+        }
+    }
+
     /// Encodes the canvas as RGB565, little-endian: the format of the device's framebuffer.
     pub fn encodeRgb565(self: *const Canvas, frame: []u8) void {
         std.debug.assert(frame.len == self.frameSize());
@@ -190,6 +233,24 @@ test "drawing is clipped at every scale" {
         test_canvas.blendPixel(-1, 4000, color, 255);
         test_canvas.strokeCorners(.{ .x = 310, .y = 160, .w = 50, .h = 50 }, 6, color);
     }
+}
+
+test "a polygon is filled inside and smooth at its edge" {
+    const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+    const white: Color = .{ .r = 255, .g = 255, .b = 255 };
+    test_canvas.setScale(1);
+    for ([_][4][2]f32{
+        .{ .{ 10, 10 }, .{ 20.5, 10 }, .{ 20.5, 20 }, .{ 10, 20 } },
+        .{ .{ 10, 20 }, .{ 20.5, 20 }, .{ 20.5, 10 }, .{ 10, 10 } }, // the other direction
+    }) |corners| {
+        test_canvas.clear(black);
+        test_canvas.fillPolygon(&corners, white);
+        try std.testing.expectEqual(white, test_canvas.pixels[15 * width + 15]);
+        try std.testing.expectEqual(black, test_canvas.pixels[15 * width + 22]);
+        const edge = test_canvas.pixels[15 * width + 20];
+        try std.testing.expect(edge.r > 0 and edge.r < 255);
+    }
+    test_canvas.fillPolygon(&.{ .{ -50, -50 }, .{ 900, -50 }, .{ 900, 900 } }, white); // clipped
 }
 
 test "the scale stays within what this build supports" {

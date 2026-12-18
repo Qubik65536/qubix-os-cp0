@@ -219,7 +219,7 @@ mod tests {
     fn spawn_system() -> AppProcess {
         let path = find_system().expect("build the system first: run `zig build` in the folder above");
         let mut app = AppProcess::spawn(&path).expect("the system starts");
-        for event in ["clock 14:07", "battery 82", "wifi 3"] {
+        for event in ["clock 14:07", "date 2026-12-18", "uptime 192", "battery 82", "wifi 3"] {
             app.send(event);
         }
         app
@@ -244,6 +244,19 @@ mod tests {
         app.send("scale 4"); // the scale of the images in the documents
         assert!(shows(&app, "docs/pictures/home"));
         app.send("scale 1");
+        assert!(shows(&app, "system/snapshots/home"));
+    }
+
+    #[test]
+    fn holding_tab_locks_in_real_time() {
+        let mut app = spawn_system();
+        app.send_key("tab", true);
+        assert!(shows(&app, "system/snapshots/lock-solved"));
+        app.send_key("tab", false);
+        for key in ["tab", "enter"] {
+            app.send_key(key, true);
+            app.send_key(key, false);
+        }
         assert!(shows(&app, "system/snapshots/home"));
     }
 

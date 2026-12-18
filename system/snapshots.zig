@@ -10,7 +10,7 @@
 
 const std = @import("std");
 const kit = @import("kit");
-const Home = @import("home.zig").Home;
+const System = @import("system.zig").System;
 
 const differing = "zig-out/snapshots";
 
@@ -22,13 +22,15 @@ const outputs = [_]Output{
 
 const Snapshot = struct {
     name: []const u8,
-    /// The events that lead to this screen, in the text protocol.
+    /// The events that lead to this screen, in the text protocol. "wait 600" lets time pass.
     events: []const u8,
     subject: enum { system, colors } = .system,
     in_documents: bool = true,
 };
 
-const device = "clock 14:07\nbattery 82\nwifi 3\n";
+const device = "clock 14:07\ndate 2026-12-18\nuptime 192\nbattery 82\nwifi 3\n";
+const lock = "key down tab\nwait 600\nkey up tab\n";
+const scrambled = "wait 6240\n";
 const second_page = "key down right\nkey down right\nkey down right\n";
 
 const snapshots = [_]Snapshot{
@@ -37,6 +39,13 @@ const snapshots = [_]Snapshot{
     .{ .name = "home-second-page", .events = device ++ second_page },
     .{ .name = "home-second-page-orange", .events = device ++ "theme orange\n" ++ second_page },
     .{ .name = "placeholder", .events = device ++ "key down enter\n", .in_documents = false },
+    .{ .name = "search", .events = device ++ "key down space\nkey down s\n" },
+    .{ .name = "search-orange", .events = device ++ "theme orange\nkey down space\nkey down s\n", .in_documents = false },
+    .{ .name = "search-nothing", .events = device ++ "key down space\nkey down q\n", .in_documents = false },
+    .{ .name = "lock-solved", .events = device ++ lock, .in_documents = false },
+    .{ .name = "lock", .events = device ++ "cap lora\n" ++ lock ++ scrambled },
+    .{ .name = "lock-turning", .events = device ++ "charging on\n" ++ lock ++ scrambled ++ "wait 1030\nkey down tab\n", .in_documents = false },
+    .{ .name = "lock-orange", .events = device ++ "cap lora\ntheme orange\n" ++ lock ++ scrambled ++ "wait 1030\n" },
     .{ .name = "colours", .events = "", .subject = .colors },
     .{ .name = "colours-orange", .events = "theme orange\n", .subject = .colors },
     .{ .name = "full-battery", .events = "clock 00:00\nbattery 100\ncharging on\nwifi 0\n", .in_documents = false },
@@ -73,17 +82,21 @@ fn renderColors(context: kit.Context) void {
 
 /// Renders a snapshot and returns its frame in RGB565.
 fn render(snapshot: Snapshot, scale: usize) ![]const u8 {
-    var home: Home = .{};
+    var system: System = .{};
     var environment: kit.Environment = .init();
     var lines = std.mem.tokenizeScalar(u8, snapshot.events, '\n');
     while (lines.next()) |line| {
+        if (std.mem.cutPrefix(u8, line, "wait ")) |time| {
+            system.tick(try std.fmt.parseInt(u32, time, 10));
+            continue;
+        }
         const event = try kit.Event.parse(line);
         environment.apply(event);
-        if (event == .key) _ = home.handleKey(event.key);
+        if (event == .key) _ = system.handleKey(event.key);
     }
     canvas.setScale(scale);
     switch (snapshot.subject) {
-        .system => home.render(&canvas, environment.context()),
+        .system => system.render(&canvas, environment.context()),
         .colors => renderColors(environment.context()),
     }
     const frame = frame_buffer[0..canvas.frameSize()];

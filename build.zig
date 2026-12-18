@@ -8,7 +8,9 @@ const std = @import("std");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
+    // Not Debug, which is too slow for animations at the resolution of a monitor. This one keeps
+    // every safety check.
+    const optimize = b.option(std.lang.Optimize, "optimize", "Default: safe") orelse .safe;
 
     // The emulator can ask for frames at up to 4 times the resolution of the device. The
     // device never does, so its build leaves out the larger fonts and buffers.

@@ -6,7 +6,10 @@
 //!     pub fn render(self: *const App, canvas: *kit.Canvas, context: kit.Context) void
 //!
 //! The runtime is event-driven. It renders a frame only after an event, so an idle app
-//! doesn't use the CPU.
+//! doesn't use the CPU. An app that needs time, such as for an animation, has two more:
+//!
+//!     pub fn tickInterval(self: *const App) ?u32      milliseconds until the next tick, or none
+//!     pub fn tick(self: *App, elapsed_ms: u32) void   the time since the last tick
 
 const std = @import("std");
 const canvases = @import("canvas.zig");
@@ -28,7 +31,6 @@ pub const Context = struct {
 pub const Environment = struct {
     theme: themes.Theme,
     status: widgets.DeviceStatus = .{},
-    cap: events.Cap = .none,
     scale: u8 = 1,
 
     pub fn init() Environment {
@@ -47,7 +49,9 @@ pub const Environment = struct {
             .charging => |on| self.status.charging = on,
             .wifi => |bars| self.status.wifi = bars,
             .clock => |time| self.status.clock = time,
-            .cap => |cap| self.cap = cap,
+            .date => |date| self.status.date = date,
+            .uptime => |minutes| self.status.uptime = minutes,
+            .cap => |cap| self.status.cap = cap,
             .theme => |name| self.theme = name.load(),
             .scale => |scale| self.scale = scale,
         }
@@ -65,7 +69,10 @@ pub fn run(init: std.process.Init, app: anytype) !void {
     defer host.close(io);
 
     var environment: Environment = .init();
+    const has_ticks = comptime @hasDecl(std.meta.Child(@TypeOf(app)), "tick");
     var needs_frame = true;
+    // When the app got its last tick, while it wants any.
+    var ticked_at: ?i64 = null;
     while (true) {
         // Events that arrived together need only one frame.
         if (needs_frame and !host.hasPending()) {
@@ -76,7 +83,22 @@ pub fn run(init: std.process.Init, app: anytype) !void {
             try host.present(io, frame[0..size]);
             needs_frame = false;
         }
-        const event = host.next(io, null) catch |err| switch (err) {
+        var timeout_ms: ?i64 = null;
+        if (has_ticks) {
+            const now = std.Io.Clock.awake.now(io).toMilliseconds();
+            if (app.tickInterval()) |interval| {
+                const elapsed = now - (ticked_at orelse now);
+                if (ticked_at == null) ticked_at = now;
+                if (elapsed >= interval) {
+                    app.tick(@intCast(elapsed));
+                    ticked_at = now;
+                    needs_frame = true;
+                    continue;
+                }
+                timeout_ms = interval - elapsed;
+            } else ticked_at = null;
+        }
+        const event = host.next(io, timeout_ms) catch |err| switch (err) {
             error.EndOfStream => return,
             else => return err,
         } orelse continue;
