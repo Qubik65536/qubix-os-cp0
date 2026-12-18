@@ -9,8 +9,8 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 [additional designs](#additional-designs) · [languages](#which-language-for-what) ·
 [open questions](#open-questions)
 
-**Planned screens** · [Quick Controls](#quick-access-to-settings) · [Terminal](#terminal) ·
-[Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale) ·
+**Planned screens** · [Settings](#settings) · [Quick Controls](#quick-access-to-settings) ·
+[Terminal](#terminal) · [Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale) ·
 [Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) ·
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
 [LoRa text and voice](#lora-text-and-voice)
@@ -189,7 +189,7 @@ The sketches show possible layouts. The list follows the
 
 | Tool | What it does | Needs |
 | --- | --- | --- |
-| [Settings](#quick-access-to-settings) | change settings and choose the six quick controls | |
+| [Settings](#settings) | browse categories and choose the six [Quick Controls](#quick-access-to-settings) | |
 | [Terminal](#terminal) | open the local interactive Linux shell | |
 | [Calculator](#calculator) | scientific calculations, graphs, programmer tools and unit conversions | |
 | Files | browse files and open them in Editor | |
@@ -206,9 +206,23 @@ The sketches show possible layouts. The list follows the
 
 Of the two cap radios, only LoRa is planned for sending. The Sub-GHz listener receives only.
 
+### Settings
+
+*Planned.* The Settings tile opens a list of categories. Each row summarizes
+current values, so you can check several settings without opening each category.
+
+| Sketch · Categories | Sketch · Display |
+| --- | --- |
+| ![Settings with Display selected and a two-minute timeout](pictures/sketch-settings.png) | ![Display settings with Screen timeout set to two minutes](pictures/sketch-settings-display.png) |
+
+Use `F/X` to select a category and Enter to open it. Inside, use `F/X` to move
+and `Z/C` to change a value in place. Esc returns to the same category with
+its summary updated. Reopening the category restores the selected row.
+The categories and values in the sketches are examples.
+
 ### Quick access to settings
 
-The Settings tile will open the full list. [Home](#home) will also offer two shortcuts.
+[Home](#home) will offer two shortcuts to [Settings](#settings).
 
 - Press `D` to open quick controls for frequent changes.
 - Press Space to [search](#search) settings alongside apps. Selecting a setting opens its page directly.
