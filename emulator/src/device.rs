@@ -22,9 +22,10 @@ const LOG_LINES: usize = 200;
 const PANEL_WIDTH: f32 = 300.0;
 const GAP: f32 = 16.0;
 
-/// Screen sizes to choose from. On a Retina display each one makes whole pixels; on others
-/// 1.5x doesn't, and looks a little soft.
-const SIZES: [(f32, &str); 3] = [(1.0, "1x"), (1.5, "1.5x"), (2.0, "2x")];
+/// Screen sizes to choose from, for displays with one and with two or more pixels per
+/// point. Each makes whole pixels there. Anything in between would blur the picture.
+const SIZES: [(f32, &str); 3] = [(1.0, "1x"), (2.0, "2x"), (3.0, "3x")];
+const FINE_SIZES: [(f32, &str); 3] = [(1.0, "1x"), (1.5, "1.5x"), (2.0, "2x")];
 const THEMES: [&str; 2] = ["default", "orange"];
 const CAPS: [&str; 3] = ["none", "lora", "cc1101"];
 
@@ -45,6 +46,15 @@ impl Colors {
     const TEXT: u32 = 0xCFDAE2;
     const QUIET: u32 = 0x94A9BA;
     const PRESSED: u32 = 0xFF7E30;
+}
+
+fn sizes(pixels_per_point: f32) -> [(f32, &'static str); 3] {
+    if pixels_per_point >= 2.0 { FINE_SIZES } else { SIZES }
+}
+
+/// The size closest to the wanted one that makes whole pixels on this display.
+fn whole(size: f32, pixels_per_point: f32) -> f32 {
+    (size * pixels_per_point).round().max(1.0) / pixels_per_point
 }
 
 pub struct Device {
@@ -176,6 +186,13 @@ impl Device {
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The window may have moved to another display.
+        let size = whole(self.size, window.scale_factor());
+        if size != self.size {
+            self.size = size;
+            window.resize(self.window_size());
+            cx.notify();
+        }
         let clock = chrono::Local::now().format("%H:%M").to_string();
         if clock != self.clock {
             self.send(&format!("clock {clock}"));
@@ -351,7 +368,7 @@ impl Device {
             .on_mouse_down(MouseButton::Right, cx.listener(|device, _, window, cx| device.toggle_panel(window, cx)))
     }
 
-    fn draw_panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn draw_panel(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let heading = |text: &'static str| div().mt_3().mb_1().text_xs().text_color(rgb(Colors::TITLE)).child(text);
         let row = |name: String| div().flex().items_center().justify_between().h_8().child(name);
         let battery = self.battery.read(cx).value().end();
@@ -364,9 +381,10 @@ impl Device {
             device.theme = index;
             device.send(&format!("theme {}", THEMES[index]));
         });
-        let now = SIZES.iter().position(|(size, _)| *size == self.size).unwrap_or(0);
-        let size = choice(SIZES.map(|(_, name)| name), now, cx, |device, index, window| {
-            device.size = SIZES[index].0;
+        let sizes = sizes(window.scale_factor());
+        let now = sizes.iter().position(|(size, _)| *size == self.size).unwrap_or(0);
+        let size = choice(sizes.map(|(_, name)| name), now, cx, move |device, index, window| {
+            device.size = sizes[index].0;
             window.resize(device.window_size());
         });
         let cap = choice(CAPS, self.cap, cx, |device, index, _| {
@@ -493,7 +511,7 @@ impl Render for Device {
             .on_key_up(cx.listener(Self::key_up))
             .on_mouse_up(MouseButton::Left, cx.listener(|device, _, _, cx| device.release_on_body(cx)))
             .child(self.draw_body(cx))
-            .when(self.panel_open, |this| this.child(self.draw_panel(cx)))
+            .when(self.panel_open, |this| this.child(self.draw_panel(window, cx)))
     }
 }
 
@@ -519,6 +537,18 @@ mod tests {
             let key = device.keys[keyboard::find(&device.keys, name).expect("the key exists")];
             point(px(key.x * device.scale()), px(key.y * device.scale()))
         })
+    }
+
+    #[test]
+    fn every_size_makes_whole_pixels() {
+        for display in [1.0, 2.0, 3.0] {
+            for (size, name) in super::sizes(display) {
+                let pixels = super::whole(size, display) * display;
+                assert_eq!(pixels, pixels.round(), "{name} on {display}");
+            }
+        }
+        assert_eq!(super::whole(1.5, 1.0), 2.0);
+        assert_eq!(super::whole(1.5, 2.0), 1.5);
     }
 
     #[gpui_kit::test]
