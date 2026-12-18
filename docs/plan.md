@@ -22,7 +22,8 @@ you choose the app in its panel. After this, ready-made downloads of the emulato
    - Removing the package brings the stock launcher back by itself. So does a Qubix OS that
      keeps crashing when it starts.
    - Check the caps and the list in [device.md](device.md).
-7. **Settings, terminal, files, app switcher.**
+7. **Settings, Terminal, Calculator, Files, Text Editor and the app switcher.**
+   Open a selected file in Editor from Files.
 
 ## Later
 
