@@ -194,7 +194,9 @@ for the first release. The Calculator and Editor sketches show possible layouts 
 | --- | --- | --- |
 | [Calculator](#calculator) | scientific calculations, graphs, programmer tools and unit conversions | |
 | [Text Editor](#text-editor) | edit several files, with syntax highlighting and crash recovery | |
-| SSH and network | saved hosts, addresses, Wi-Fi channels nearby | |
+| Network | local connection details, addresses and nearby Wi-Fi channels | |
+| SSH | open a terminal session on another computer from a saved connection | |
+| Tailscale | manage this device's saved networks and switch between them | Tailscale client |
 | App switcher | jump between open apps, with the memory each one uses | |
 | Keyboard mode | the device as a keyboard and mouse for a computer | |
 | GPS | position, satellites, speed, and a saved track | LoRa cap |
@@ -203,6 +205,18 @@ for the first release. The Calculator and Editor sketches show possible layouts 
 | NFC reader | the type, ID and plain text of a tag | CC1101 cap |
 
 LoRa messages is the only tool that sends by radio, within the rules of the region.
+
+### Network, SSH and Tailscale
+
+Each will have its own tile on the first page of Home. Keyboard mode moves to a later page.
+
+- **Network** shows how the CardputerZero is connected locally.
+- **SSH** is an outbound client. Choose a saved connection to open a shell on another
+  computer. This does not enable incoming SSH access to the CardputerZero.
+- **Tailscale** manages the networks this device has joined. A Tailscale network is
+  called a *tailnet*. Show all accounts saved on this device, mark the active tailnet
+  and let the user switch. The [Linux client](https://tailscale.com/docs/features/client/fast-user-switching)
+  uses one tailnet at a time.
 
 ### Calculator
 

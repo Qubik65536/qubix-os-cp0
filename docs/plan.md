@@ -34,8 +34,10 @@ you choose the app in its panel. After this, ready-made downloads of the emulato
 
 ## Later
 
-8. **The tools,** one at a time: SSH and network, keyboard mode, GPS, LoRa
-   messages, sub-GHz listener, NFC reader.
+8. **The tools.** Give [Network, SSH and Tailscale](design.md#network-ssh-and-tailscale)
+   separate Home tiles. Test local connection details, outbound SSH and switching
+   between saved tailnets with simulated data. Then build keyboard mode, GPS, LoRa
+   messages, the sub-GHz listener and the NFC reader one at a time.
 9. Our own SD card image, made from the same package.
 
 ## Done

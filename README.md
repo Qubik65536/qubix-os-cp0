@@ -47,7 +47,7 @@ The emulator is built and tested on macOS, Linux and Windows, but used only on m
 5. **One command to make, run and send apps**, with a starter app in four languages (next)
 6. **On the device:** keep both launchers installed and make either one the default with one command
 7. **Settings, Terminal, Calculator, Files, Text Editor and the app switcher**
-8. **Tools:** SSH, GPS, LoRa messages, radio listener, NFC reader, and the device as a
+8. **Tools:** Network, SSH, Tailscale, GPS, LoRa messages, radio listener, NFC reader, and the device as a
    keyboard for your computer
 
 [The plan](docs/plan.md) has the details.
