@@ -1,7 +1,7 @@
 # The design of Qubix OS
 
 What it looks like, how it behaves, and why. Screenshots show the running system or emulator.
-Sketches illustrate planned features. Their layouts and key hints are still open. Last change: Dec 18, 2026.
+Sketches illustrate planned features. Last change: Dec 18, 2026.
 
 **On this page:** [the idea](#the-idea) · [home](#home) · [search](#search) ·
 [lock screen](#lock-screen) · [themes](#themes) · [text and icons](#text-and-icons) ·
@@ -73,7 +73,15 @@ or type, not both. So home moves, and search types.
 - Press `D` to open quick controls for frequent changes.
 - Press Space to search settings alongside apps. Selecting a setting opens its page directly.
 
-The list of quick controls and their layout are still open.
+![Sketch of the six default quick controls with brightness selected](pictures/sketch-quick.png)
+
+Quick controls will show six rows at once. Press `F` or `X` to move up or down.
+Press `Z` to turn a switch off or lower a value. Press `C` to turn it on or raise the value.
+Esc returns to Home.
+
+The default order is Wi-Fi, Bluetooth, airplane mode, mute, brightness and volume.
+Settings will let you choose and reorder six of eight controls. The other two are EXT power
+and Grove power. Both still need [hardware checks](device.md#to-check).
 
 ## Lock screen
 
@@ -180,7 +188,7 @@ zoom, resolution, the simulated state of the device, the events, the latency and
 ## Tools in the first version
 
 Search and the lock screen work today. Settings, Terminal, Files and the tools below are planned
-for the first release.
+for the first release. The Calculator and Editor sketches show possible layouts and key hints.
 
 | Tool | What it does | Needs |
 | --- | --- | --- |
