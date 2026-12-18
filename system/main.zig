@@ -1,14 +1,14 @@
-//! Qubix OS, the part you see. It starts with the home screen.
+//! Qubix OS, the part you see.
 
 const std = @import("std");
 const kit = @import("kit");
-const Home = @import("home.zig").Home;
+const System = @import("system.zig").System;
 
 pub fn main(init: std.process.Init) !void {
-    var home: Home = .{};
-    try kit.run(init, &home);
+    var system: System = .{};
+    try kit.run(init, &system);
 }
 
 test {
-    _ = Home;
+    _ = .{ @import("cube.zig"), @import("home.zig"), @import("lock.zig"), @import("search.zig"), System };
 }

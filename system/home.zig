@@ -2,26 +2,10 @@
 
 const std = @import("std");
 const kit = @import("kit");
+const apps = @import("apps.zig");
 
-const App = struct { icon: kit.Icon, name: []const u8 };
-
-/// Placeholders until the real apps exist.
-const groups = [_][]const App{
-    &.{
-        .{ .icon = .settings, .name = "settings" },
-        .{ .icon = .files, .name = "files" },
-        .{ .icon = .terminal, .name = "terminal" },
-        .{ .icon = .network, .name = "network" },
-        .{ .icon = .ssh, .name = "ssh" },
-        .{ .icon = .keyboard, .name = "keyboard" },
-    },
-    &.{
-        .{ .icon = .gps, .name = "gps" },
-        .{ .icon = .messages, .name = "messages" },
-        .{ .icon = .listener, .name = "listener" },
-        .{ .icon = .nfc, .name = "nfc" },
-    },
-};
+const App = apps.App;
+const groups = apps.groups;
 
 const columns = 3;
 const rows = 2;
@@ -69,8 +53,6 @@ fn drawWallpaper(canvas: *kit.Canvas, context: kit.Context, count: usize) void {
 pub const Home = struct {
     group: usize = 0,
     selected: usize = 0,
-    /// The app that is open, if any.
-    open: ?App = null,
 
     fn move(self: *Home, direction: Direction) void {
         const count = groups[self.group].len;
@@ -103,46 +85,27 @@ pub const Home = struct {
         self.selected = if (row * columns > last) @min(column, last) else @min(row * columns + column, last);
     }
 
-    pub fn handleKey(self: *Home, event: kit.KeyEvent) kit.Action {
-        if (!event.down) return .none;
-        if (self.open != null) {
-            if (event.is(.esc) or event.is(.home)) self.open = null;
-            return .none;
-        }
+    /// Returns the app to open, if the key opens one.
+    pub fn handleKey(self: *Home, event: kit.KeyEvent) ?App {
+        if (!event.down) return null;
         if (directionOf(event)) |direction| self.move(direction);
-        if (event.is(.enter)) self.open = groups[self.group][self.selected];
-        return .none;
+        return if (event.is(.enter)) groups[self.group][self.selected] else null;
     }
 
     pub fn render(self: *const Home, canvas: *kit.Canvas, context: kit.Context) void {
-        canvas.clear(context.theme.background);
-        kit.wallpaper.drawDots(canvas, context.theme);
-        if (self.open) |app| drawPlaceholder(canvas, context, app) else self.drawTiles(canvas, context);
-    }
-
-    fn drawTiles(self: *const Home, canvas: *kit.Canvas, context: kit.Context) void {
-        const apps = groups[self.group];
-        drawWallpaper(canvas, context, apps.len);
-        for (apps, 0..) |app, index| {
+        const tiles = groups[self.group];
+        drawWallpaper(canvas, context, tiles.len);
+        for (tiles, 0..) |app, index| {
             kit.widgets.drawTile(canvas, context.theme, tileRect(index), app.icon, app.name, index == self.selected);
         }
         kit.widgets.drawTitleBar(canvas, context.theme, "qubix@cp0:~$", context.status);
         kit.widgets.drawHintBar(canvas, context.theme, &.{
             .{ .key = "ent", .action = "open" },
             .{ .key = "fxzc", .action = "move" },
+            .{ .key = "spc", .action = "find" },
         }, .{ .count = groups.len, .current = self.group });
     }
 };
-
-/// Shown instead of an app that isn't built yet.
-fn drawPlaceholder(canvas: *kit.Canvas, context: kit.Context, app: App) void {
-    kit.wallpaper.draw(canvas, context.theme, kit.widgets.content);
-    app.icon.draw(canvas, 14, 34, context.theme.icon);
-    kit.mono.draw(canvas, 14, 72, app.name, context.theme.name);
-    kit.mono.draw(canvas, 14, 92, "not built yet", context.theme.text);
-    kit.widgets.drawTitleBar(canvas, context.theme, app.name, context.status);
-    kit.widgets.drawHintBar(canvas, context.theme, &.{.{ .key = "esc", .action = "back" }}, null);
-}
 
 fn pressKeys(home: *Home, keys: []const u8) void {
     for (keys) |letter| _ = home.handleKey(.{ .key = .{ .character = letter }, .down = true });
@@ -170,14 +133,11 @@ test "the edge leads to the next page and back" {
     try std.testing.expectEqual(5, home.selected);
 }
 
-test "an app opens with enter and closes with esc" {
+test "enter opens the selected app" {
     var home: Home = .{};
-    _ = home.handleKey(.{ .key = .{ .named = .enter }, .down = true });
-    try std.testing.expectEqualStrings("settings", home.open.?.name);
-    pressKeys(&home, "c"); // the home screen behind it must not move
-    try std.testing.expectEqual(0, home.selected);
-    _ = home.handleKey(.{ .key = .{ .named = .esc }, .down = true });
-    try std.testing.expect(home.open == null);
+    pressKeys(&home, "c");
+    const app = home.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqualStrings("files", app.?.name);
 }
 
 test "key releases are ignored" {

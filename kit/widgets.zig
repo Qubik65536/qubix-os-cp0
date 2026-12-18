@@ -2,7 +2,9 @@
 
 const std = @import("std");
 const canvases = @import("canvas.zig");
+const events = @import("event.zig");
 const font = @import("font.zig");
+const Date = @import("date.zig").Date;
 const icons = @import("icon.zig");
 const themes = @import("theme.zig");
 
@@ -17,12 +19,16 @@ pub const content: Rect = .{ .x = 0, .y = 19, .w = canvases.width, .h = 134 };
 const title_bar_height = 18;
 const hint_bar_top = content.y + content.h;
 
-/// The device state that the title bar shows.
+/// The state of the device that screens can show.
 pub const DeviceStatus = struct {
     battery: u8 = 100,
     charging: bool = false,
     wifi: u3 = 0,
     clock: [2]u8 = .{ 0, 0 },
+    date: Date = .{},
+    /// Minutes since the start.
+    uptime: u32 = 0,
+    cap: events.Cap = .none,
 };
 
 /// A key and its action, for the hint bar.
@@ -126,4 +132,35 @@ pub fn drawTile(
             mono.draw(canvas, name_x, name_y, name, theme.name);
         },
     }
+}
+
+/// One line of a list, with an icon and a name.
+pub fn drawListItem(
+    canvas: *Canvas,
+    theme: *const Theme,
+    rect: Rect,
+    icon: icons.Icon,
+    name: []const u8,
+    is_selected: bool,
+) void {
+    const icon_y = rect.y + @divTrunc(rect.h - icons.size, 2);
+    const name_y = rect.y + @divTrunc(rect.h - mono.cap_height, 2);
+    const is_filled = is_selected and theme.selected == .fill;
+    canvas.fill(rect, if (is_selected) theme.selected_tile else theme.tile);
+    if (is_selected and !is_filled) canvas.stroke(rect, 1, theme.main);
+    icon.draw(canvas, rect.x + 8, icon_y, if (is_filled) theme.text_on_main else theme.icon);
+    mono.draw(canvas, rect.x + 42, name_y, name, if (is_filled) theme.text_on_main else theme.name);
+}
+
+/// A text field: a prompt, the text and the cursor.
+pub fn drawTextField(canvas: *Canvas, theme: *const Theme, rect: Rect, prompt: []const u8, text: []const u8) void {
+    canvas.fill(rect, theme.tile);
+    canvas.strokeCorners(rect, 4, theme.main);
+    const top = rect.y + @divTrunc(rect.h - mono.cap_height, 2);
+    var x = rect.x + 8;
+    mono.draw(canvas, x, top, prompt, theme.highlight);
+    x += mono.measure(prompt) + mono.advance;
+    mono.draw(canvas, x, top, text, theme.name);
+    x += mono.measure(text) + 1;
+    canvas.fill(.{ .x = x, .y = top - 2, .w = mono.advance - 1, .h = mono.cap_height + 4 }, theme.highlight);
 }
