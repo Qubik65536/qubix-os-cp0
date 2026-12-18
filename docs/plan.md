@@ -36,7 +36,10 @@ Install the Debian package alongside the stock launcher.
 
 Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
 
-- Keep the Settings tile. Add [quick controls and settings search](design.md#quick-access-to-settings)
+- Open [Settings](design.md#settings) from its tile. Change the screen timeout in
+  Display, press Esc and verify the category summary updates. Reopen Display and
+  check that the timeout row stays selected.
+- Add [quick controls and settings search](design.md#quick-access-to-settings)
   to Home. Let users choose and reorder six of eight controls in Settings. Test the default
   and custom orders, moving with `F/X` and changing values in place with `Z/C`.
 - Open [Terminal](design.md#terminal) with a real local Linux shell. Check that
@@ -86,7 +89,7 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Continue topic 7 with **Settings**, then local network details. Stop after topic 7.
+Finish topic 7 with **local network details**, then stop.
 Start topic 8 in a new design session.
 The list gives the discussion order.
 The build sequence stays under [Now](#now), [Next](#next) and [Later](#later).
@@ -99,7 +102,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 5. [Calculator](design.md#calculator) — one history with searchable tools and editable examples.
 6. [LoRa messages and push-to-talk](design.md#lora-text-and-voice) — Chat and Radio with a brief incoming text banner.
 7. [Terminal](design.md#terminal) — local Linux shell with 40 columns and a pannable 80-column view.
-   Next, [Settings](design.md#quick-access-to-settings) and [local network details](design.md#network).
+   [Settings](design.md#settings) — categories with summaries and in-place changes.
+   Next, [local network details](design.md#network).
 8. [App templates](design.md#apps)
 9. [Network and outbound SSH](design.md#network-ssh-and-tailscale)
 10. [Tailscale](design.md#tailscale)
