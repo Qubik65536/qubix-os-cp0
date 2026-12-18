@@ -1,21 +1,21 @@
-//! The emulator: a CardputerZero on your desk that runs Qubix OS apps.
+//! An emulator for the CardputerZero that runs Qubix OS apps.
 //!
 //!     cargo run                 runs the system; build it first with `zig build`
 //!     cargo run -- path/to/app  runs another app
 //!     cargo run -- --panel      starts with the side panel open
 
-mod device;
+mod app_process;
+mod emulator;
 mod keyboard;
-mod program;
 
 use std::path::PathBuf;
 
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::*;
 
-use device::Device;
+use emulator::Emulator;
 
-actions!(emulator, [Quit]);
+actions!(qubix_emulator, [Quit]);
 
 fn open_window(path: PathBuf, panel: bool, cx: &mut App) {
     let options = WindowOptions {
@@ -27,9 +27,9 @@ fn open_window(path: PathBuf, panel: bool, cx: &mut App) {
     };
     let opened = cx.open_window(options, move |window, cx| {
         window.set_window_title("Qubix emulator");
-        let device = cx.new(|cx| Device::new(path, panel, window, cx));
-        window.resize(device.read(cx).window_size());
-        device
+        let emulator = cx.new(|cx| Emulator::new(path, panel, window, cx));
+        window.resize(emulator.read(cx).window_size());
+        emulator
     });
     cx.spawn(async move |cx| {
         if let Err(error) = opened.await {
@@ -43,7 +43,7 @@ fn open_window(path: PathBuf, panel: bool, cx: &mut App) {
 fn main() {
     let (options, paths): (Vec<_>, Vec<_>) = std::env::args_os().skip(1).partition(|word| word == "--panel");
     let panel = !options.is_empty();
-    let Some(path) = paths.into_iter().next().map(PathBuf::from).or_else(program::find_system) else {
+    let Some(path) = paths.into_iter().next().map(PathBuf::from).or_else(app_process::find_system) else {
         eprintln!("There is no app to run. Build the system with `zig build`, or give the path of an app.");
         std::process::exit(1);
     };

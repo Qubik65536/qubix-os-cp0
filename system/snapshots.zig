@@ -1,0 +1,190 @@
+//! Snapshot tests: renders screens and compares them with saved images.
+//!
+//!     zig build test        compares; a screen that differs is saved in zig-out/snapshots
+//!     zig build snapshots   accepts the new images after a wanted change
+//!
+//! The images in system/snapshots are at scale 1, exactly what the device shows. Those that
+//! the documents use are also rendered at scale 3 into docs/pictures.
+//!
+//! Look at every new image before you accept it.
+
+const std = @import("std");
+const kit = @import("kit");
+const Home = @import("home.zig").Home;
+
+const differing = "zig-out/snapshots";
+
+const Output = struct { folder: []const u8, scale: usize, for_documents: bool = false };
+const outputs = [_]Output{
+    .{ .folder = "system/snapshots", .scale = 1 },
+    .{ .folder = "docs/pictures", .scale = 3, .for_documents = true },
+};
+
+const Snapshot = struct {
+    name: []const u8,
+    /// The events that lead to this screen, in the text protocol.
+    events: []const u8,
+    subject: enum { system, colors } = .system,
+    in_documents: bool = true,
+};
+
+const device = "clock 14:07\nbattery 82\nwifi 3\n";
+const second_page = "key down right\nkey down right\nkey down right\n";
+
+const snapshots = [_]Snapshot{
+    .{ .name = "home", .events = device },
+    .{ .name = "home-orange", .events = device ++ "theme orange\n", .in_documents = false },
+    .{ .name = "home-second-page", .events = device ++ second_page },
+    .{ .name = "home-second-page-orange", .events = device ++ "theme orange\n" ++ second_page },
+    .{ .name = "placeholder", .events = device ++ "key down enter\n", .in_documents = false },
+    .{ .name = "colours", .events = "", .subject = .colors },
+    .{ .name = "colours-orange", .events = "theme orange\n", .subject = .colors },
+    .{ .name = "full-battery", .events = "clock 00:00\nbattery 100\ncharging on\nwifi 0\n", .in_documents = false },
+};
+
+var canvas: kit.Canvas = .{};
+var frame_buffer: [kit.max_frame_size]u8 = undefined;
+
+/// The name of a role as theme files write it.
+fn roleName(comptime field: []const u8) []const u8 {
+    comptime var name: [field.len]u8 = undefined;
+    inline for (field, 0..) |character, index| name[index] = if (character == '_') '-' else character;
+    const finished = name;
+    return &finished;
+}
+
+/// Renders every colour of a theme next to its role.
+fn renderColors(context: kit.Context) void {
+    const theme = context.theme;
+    canvas.clear(theme.background);
+    comptime var count: i32 = 0;
+    inline for (comptime std.meta.fieldNames(@TypeOf(theme.*))) |field| {
+        if (@FieldType(@TypeOf(theme.*), field) == kit.Color) {
+            const x = 8 + @divTrunc(count, 5) * 158;
+            const y = 8 + @mod(count, 5) * 32;
+            const swatch: kit.Rect = .{ .x = x, .y = y, .w = 26, .h = 26 };
+            canvas.fill(swatch, @field(theme, field));
+            canvas.stroke(swatch, 1, theme.text);
+            kit.mono.draw(&canvas, x + 36, y + 8, comptime roleName(field), theme.name);
+            count += 1;
+        }
+    }
+}
+
+/// Renders a snapshot and returns its frame in RGB565.
+fn render(snapshot: Snapshot, scale: usize) ![]const u8 {
+    var home: Home = .{};
+    var environment: kit.Environment = .init();
+    var lines = std.mem.tokenizeScalar(u8, snapshot.events, '\n');
+    while (lines.next()) |line| {
+        const event = try kit.Event.parse(line);
+        environment.apply(event);
+        if (event == .key) _ = home.handleKey(event.key);
+    }
+    canvas.setScale(scale);
+    switch (snapshot.subject) {
+        .system => home.render(&canvas, environment.context()),
+        .colors => renderColors(environment.context()),
+    }
+    const frame = frame_buffer[0..canvas.frameSize()];
+    canvas.encodeRgb565(frame);
+    return frame;
+}
+
+fn writeChunk(out: *std.Io.Writer, kind: *const [4]u8, data: []const u8) !void {
+    try out.writeInt(u32, @intCast(data.len), .big);
+    try out.writeAll(kind);
+    try out.writeAll(data);
+    var sum = std.hash.Crc32.init();
+    sum.update(kind);
+    sum.update(data);
+    try out.writeInt(u32, sum.final(), .big);
+}
+
+/// Encodes a frame as PNG, with the colours that RGB565 leaves.
+fn encodePng(gpa: std.mem.Allocator, frame: []const u8, scale: usize) ![]u8 {
+    const width = kit.width * scale;
+    const height = kit.height * scale;
+    const stride = 1 + width * 3; // each row starts with its filter type, 0 for none
+    const raw = try gpa.alloc(u8, stride * height);
+    defer gpa.free(raw);
+    for (0..height) |y| {
+        raw[y * stride] = 0;
+        for (0..width) |x| {
+            const value = std.mem.readInt(u16, frame[(y * width + x) * 2 ..][0..2], .little);
+            const red: u8 = @intCast(value >> 11);
+            const green: u8 = @intCast((value >> 5) & 0x3F);
+            const blue: u8 = @intCast(value & 0x1F);
+            raw[y * stride + 1 + x * 3 ..][0..3].* = .{
+                red << 3 | red >> 2,
+                green << 2 | green >> 4,
+                blue << 3 | blue >> 2,
+            };
+        }
+    }
+
+    var packed_data: std.Io.Writer.Allocating = try .initCapacity(gpa, 4096);
+    defer packed_data.deinit();
+    const window = try gpa.alloc(u8, std.compress.flate.max_window_len);
+    defer gpa.free(window);
+    var compress: std.compress.flate.Compress = try .init(&packed_data.writer, window, .zlib, .default);
+    try compress.writer.writeAll(raw);
+    try compress.finish();
+
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    errdefer out.deinit();
+    try out.writer.writeAll("\x89PNG\r\n\x1a\n");
+    var header: [13]u8 = undefined;
+    std.mem.writeInt(u32, header[0..4], @intCast(width), .big);
+    std.mem.writeInt(u32, header[4..8], @intCast(height), .big);
+    header[8..13].* = .{ 8, 2, 0, 0, 0 }; // 8 bits for each of red, green and blue
+    try writeChunk(&out.writer, "IHDR", &header);
+    try writeChunk(&out.writer, "IDAT", packed_data.written());
+    try writeChunk(&out.writer, "IEND", "");
+    return out.toOwnedSlice();
+}
+
+/// Saves a snapshot, or compares it with the saved one. Returns whether it matches.
+fn process(io: std.Io, gpa: std.mem.Allocator, snapshot: Snapshot, output: Output, save: bool) !bool {
+    const here = std.Io.Dir.cwd();
+    const png = try encodePng(gpa, try render(snapshot, output.scale), output.scale);
+    defer gpa.free(png);
+
+    var path_buffer: [128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/{s}.png", .{ output.folder, snapshot.name });
+    if (save) {
+        try here.createDirPath(io, output.folder);
+        try here.writeFile(io, .{ .sub_path = path, .data = png });
+        return true;
+    }
+    const expected = here.readFileAlloc(io, path, gpa, .limited(4 << 20)) catch |err| {
+        std.debug.print("{s}: can't read it ({t})\n", .{ path, err });
+        return false;
+    };
+    defer gpa.free(expected);
+    if (std.mem.eql(u8, expected, png)) return true;
+
+    try here.createDirPath(io, differing);
+    var new_buffer: [128]u8 = undefined;
+    const new_path = try std.fmt.bufPrint(&new_buffer, "{s}/{s}@{d}x.png", .{ differing, snapshot.name, output.scale });
+    try here.writeFile(io, .{ .sub_path = new_path, .data = png });
+    std.debug.print("{s} differs. The new one is {s}\n", .{ path, new_path });
+    return false;
+}
+
+pub fn main(init: std.process.Init) !void {
+    const arguments = try init.minimal.args.toSlice(init.arena.allocator());
+    const save = arguments.len > 1 and std.mem.eql(u8, arguments[1], "save");
+
+    var failures: usize = 0;
+    for (snapshots) |snapshot| {
+        for (outputs) |output| {
+            if (output.for_documents and !snapshot.in_documents) continue;
+            if (!try process(init.io, init.gpa, snapshot, output, save)) failures += 1;
+        }
+    }
+    if (failures > 0) {
+        std.debug.print("{d} snapshots differ. To accept them: zig build snapshots\n", .{failures});
+        std.process.exit(1);
+    }
+}

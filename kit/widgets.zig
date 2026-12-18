@@ -1,0 +1,129 @@
+//! Widgets that screens are composed of: the title bar, the hint bar and tiles.
+
+const std = @import("std");
+const canvases = @import("canvas.zig");
+const font = @import("font.zig");
+const icons = @import("icon.zig");
+const themes = @import("theme.zig");
+
+const Canvas = canvases.Canvas;
+const Rect = canvases.Rect;
+const Theme = themes.Theme;
+const mono = font.mono;
+
+/// The content area between the two bars.
+pub const content: Rect = .{ .x = 0, .y = 19, .w = canvases.width, .h = 134 };
+
+const title_bar_height = 18;
+const hint_bar_top = content.y + content.h;
+
+/// The device state that the title bar shows.
+pub const DeviceStatus = struct {
+    battery: u8 = 100,
+    charging: bool = false,
+    wifi: u3 = 0,
+    clock: [2]u8 = .{ 0, 0 },
+};
+
+/// A key and its action, for the hint bar.
+pub const Hint = struct { key: []const u8, action: []const u8 };
+
+/// The page indicator at the right end of the hint bar.
+pub const PageIndicator = struct { count: usize, current: usize };
+
+fn drawSignalStrength(canvas: *Canvas, theme: *const Theme, x: i32, bottom: i32, strength: u3) void {
+    for (0..4) |index| {
+        const step: i32 = @intCast(index);
+        const height = 3 + step * 2;
+        const color = if (index < strength) theme.text else theme.wallpaper;
+        canvas.fill(.{ .x = x + step * 4, .y = bottom - height, .w = 3, .h = height }, color);
+    }
+}
+
+/// Title on the left; signal strength, time and battery on the right.
+pub fn drawTitleBar(canvas: *Canvas, theme: *const Theme, title: []const u8, status: DeviceStatus) void {
+    canvas.fill(.{ .x = 0, .y = 0, .w = canvases.width, .h = title_bar_height }, theme.background);
+    canvas.fill(.{ .x = 0, .y = title_bar_height, .w = canvases.width, .h = 1 }, theme.main);
+
+    const top = @divTrunc(title_bar_height - mono.cap_height, 2);
+    mono.draw(canvas, 5, top, title, theme.highlight);
+
+    // The battery field is as wide as "100%", so that the clock never moves.
+    const right = canvases.width - 4;
+    var battery_buffer: [8]u8 = undefined;
+    const unit = if (status.charging) "+" else "%";
+    const battery = std.fmt.bufPrint(&battery_buffer, "{d}{s}", .{ status.battery, unit }) catch unreachable;
+    mono.drawRightAligned(canvas, right, top, battery, theme.text);
+
+    const clock_right = right - mono.advance * 4 - 8;
+    var clock_buffer: [5]u8 = undefined;
+    const clock = std.fmt.bufPrint(&clock_buffer, "{d:0>2}:{d:0>2}", .{ status.clock[0], status.clock[1] }) catch unreachable;
+    mono.drawRightAligned(canvas, clock_right, top, clock, theme.text);
+    drawSignalStrength(canvas, theme, clock_right - mono.measure(clock) - 24, top + mono.cap_height, status.wifi);
+}
+
+/// The keys of this screen and their actions, and the page indicator.
+pub fn drawHintBar(canvas: *Canvas, theme: *const Theme, hints: []const Hint, pages: ?PageIndicator) void {
+    const height = canvases.height - hint_bar_top;
+    canvas.fill(.{ .x = 0, .y = hint_bar_top, .w = canvases.width, .h = height }, theme.background);
+    canvas.fill(.{ .x = 0, .y = hint_bar_top, .w = canvases.width, .h = 1 }, theme.main);
+
+    const badge_top = hint_bar_top + 2;
+    const badge_height = mono.cap_height + 5;
+    const text_top = badge_top + 2;
+    var x: i32 = 4;
+    for (hints) |hint| {
+        const badge_width = mono.measure(hint.key) + 8;
+        canvas.fill(.{ .x = x, .y = badge_top, .w = badge_width, .h = badge_height }, theme.main);
+        mono.draw(canvas, x + 4, text_top, hint.key, theme.text_on_main);
+        x += badge_width + 5;
+        mono.draw(canvas, x, text_top, hint.action, theme.text);
+        x += mono.measure(hint.action) + 10;
+    }
+
+    const indicator = pages orelse return;
+    for (0..indicator.count) |page| {
+        const from_right: i32 = @intCast((indicator.count - page) * 8);
+        const color = if (page == indicator.current) theme.highlight else theme.main;
+        canvas.fill(.{ .x = canvases.width - 2 - from_right, .y = hint_bar_top + 8, .w = 4, .h = 4 }, color);
+    }
+}
+
+/// A tile with an icon and a name.
+pub fn drawTile(
+    canvas: *Canvas,
+    theme: *const Theme,
+    rect: Rect,
+    icon: icons.Icon,
+    name: []const u8,
+    is_selected: bool,
+) void {
+    const icon_x = rect.x + 8;
+    const icon_y = rect.y + 8;
+    const name_x = rect.x + 9;
+    const name_y = rect.y + 44;
+
+    if (!is_selected) {
+        canvas.fill(rect, theme.tile);
+        canvas.strokeCorners(rect, 4, theme.main);
+        icon.draw(canvas, icon_x, icon_y, theme.icon);
+        mono.draw(canvas, name_x, name_y, name, theme.name);
+        return;
+    }
+    canvas.fill(rect, theme.selected_tile);
+    switch (theme.selected) {
+        .fill => {
+            canvas.strokeCorners(rect, 4, theme.highlight);
+            icon.draw(canvas, icon_x, icon_y, theme.text_on_main);
+            mono.draw(canvas, name_x, name_y, name, theme.text_on_main);
+        },
+        .frame => {
+            const padding = 2;
+            const side = icons.size + 2 * padding;
+            canvas.stroke(rect, 2, theme.main);
+            canvas.fill(.{ .x = icon_x - padding, .y = icon_y - padding, .w = side, .h = side }, theme.main);
+            icon.draw(canvas, icon_x, icon_y, theme.text_on_main);
+            mono.draw(canvas, name_x, name_y, name, theme.name);
+        },
+    }
+}
