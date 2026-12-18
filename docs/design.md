@@ -11,7 +11,8 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 
 **Planned screens** · [Quick Controls](#quick-access-to-settings) ·
 [Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale) ·
-[Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) · [Audio scope](#audio-scope)
+[Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) ·
+[Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker)
 
 ## The idea
 
@@ -292,9 +293,8 @@ connections. Enter confirms and shows the new network's devices. Esc cancels the
 
 ## Additional designs
 
-The [design review](plan.md#design-review) tracks these features. The infrared remote,
-voice recorder and audio scope designs are agreed. The others are proposals.
-None has been tested on the device.
+The [design review](plan.md#design-review) tracks these features. The first four
+designs are agreed. The others are proposals. None has been tested on the device.
 
 ### Infrared remote
 
@@ -349,6 +349,20 @@ in each view. Press Space again to resume.
 Press `F` or `X` to raise or lower the noise threshold. Hide the note and frequency
 below it. The level is in dBFS, decibels relative to the digital maximum.
 Check the readings with [known signals on the device](device.md#to-check).
+
+### Chiptune tracker
+
+*Planned.* Edit a repeating pattern on one screen. Each row is a musical part.
+The 16 columns are steps in time, read from left to right in groups of four.
+A filled cell plays a note or drum hit. The line below the grid shows the selected
+step, part, pitch and sound.
+
+![Sketch of the four-part step grid with E5 selected on the first step of the lead](pictures/sketch-tracker.png)
+
+Use `F/X` to change parts and `Z/C` to move between steps. Enter adds or removes
+a note. Press `+` or `-` to change the pitch by a semitone or choose a different
+drum sound. Space starts or stops the loop. For example, raise the first note
+three semitones from E5 to G5, then add a drum hit on step 06.
 
 ### LoRa text and voice
 
