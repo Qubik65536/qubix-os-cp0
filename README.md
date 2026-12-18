@@ -16,8 +16,9 @@ Rust or OCaml.
 The first step is built: **the home screen, and the emulator that runs it.**
 
 - Two pages of tiles that you move through with the keyboard, in two themes.
-- The whole device on your desk: 46 keys that you can click, with the Fn and Sym layers.
-- A side panel to change the body, the theme, the battery and more while it runs.
+- A device skin with all 46 keys, including the Fn and Sym layers.
+- A side panel to change the skin, the theme and the simulated device state.
+- Text rendered at the resolution of your monitor, or the exact pixels of the device.
 
 The apps behind the tiles are placeholders. **Nothing runs on a real CardputerZero yet**, and
 the emulator has only been tried on macOS.
@@ -62,17 +63,18 @@ You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
 | To | Do this |
 | --- | --- |
 | move | F X Z C, or the arrow keys |
-| open and close the side panel | right-click the device, or Cmd and . (Ctrl and . on Linux and Windows) |
-| move the window | drag the body |
+| open or close the side panel | right-click the device, or Cmd and . (Ctrl and . on Linux and Windows) |
+| move the window | drag the skin |
+| see the real pixels of the display | turn on **Device pixels** in the side panel |
 | quit | Cmd Q (Ctrl Q on Linux and Windows) |
 
 ![The emulator with its side panel open](docs/pictures/emulator.png)
 
 ## How it works
 
-The emulator starts an ordinary program, sends it keys as lines of text, and shows the picture
-the program writes into a file. [How it works](docs/how-it-works.md) explains this step by step,
-and why letters on a screen this small are hard.
+The emulator runs an app as a child process. It sends input events to the app and displays the frames
+that the app writes into a framebuffer. [How it works](docs/how-it-works.md) describes the framebuffer,
+the event protocol, the render scale and the font rendering.
 
 | To read about | Go to |
 | --- | --- |
@@ -84,19 +86,19 @@ and why letters on a screen this small are hard.
 ## Build and test
 
 ```sh
-zig build test                              # the kit and the home screen
-zig build && cd emulator && cargo test      # the emulator, with the real system in it
+zig build test                              # unit and snapshot tests of the kit and the system
+zig build && cd emulator && cargo test      # the emulator, including the real system
 ```
 
-The tests also compare every screen with a saved picture. If a screen changes on purpose,
-`zig build pictures` saves the new ones. Look at them before you keep them.
+The snapshot tests compare every screen with a saved image. If a screen changes on purpose,
+`zig build snapshots` accepts the new images. Look at them first.
 
 | Folder | What is in it |
 | --- | --- |
-| `kit/` | what every app is built from: screen, text, icons, themes, keys (Zig) |
+| `kit/` | the library for apps: canvas, text, widgets, themes, events (Zig) |
 | `system/` | the home screen (Zig) |
-| `emulator/` | the device on your desk (Rust) |
-| `scripts/` | `font.py`, which makes the font file |
+| `emulator/` | the emulator (Rust) |
+| `scripts/` | `font.py`, which rasterises the font |
 
 Tested on macOS with Zig 0.17.0 and Rust 1.100.1. The system also compiles for Linux, Windows
 and the device, but hasn't been run there.
@@ -107,8 +109,8 @@ and the device, but hasn't been run there.
 
 | Part | From | Licence |
 | --- | --- | --- |
-| the font file in `kit/assets/fonts` | letters of Monaspace Krypton, by GitHub | [OFL 1.1](kit/assets/fonts/LICENSE.txt) |
-| the labels on the device in `emulator/assets` | letters of Montserrat, by the Montserrat project | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
+| the bitmap fonts in `kit/assets/fonts` | glyphs of Monaspace Krypton, by GitHub | [OFL 1.1](kit/assets/fonts/LICENSE.txt) |
+| the key legends in `emulator/assets` | glyphs of Montserrat, by the Montserrat project | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
 
 This is a personal project, not made or supported by M5Stack. CardputerZero and M5Stack are
 names of their owner.

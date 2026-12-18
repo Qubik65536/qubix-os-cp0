@@ -1,7 +1,7 @@
 # The design of Qubix OS
 
-What it looks like, how it behaves, and why. Pictures marked as a sketch show screens that
-aren't built yet; all others come from the real system. Last change: Dec 18, 2026.
+What it looks like, how it behaves, and why. Images marked as a sketch show screens that
+aren't built yet; all others are rendered by the real system. Last change: Dec 18, 2026.
 
 **On this page:** [the idea](#the-idea) · [home](#home) · [search](#search) ·
 [lock screen](#lock-screen) · [themes](#themes) · [text and icons](#text-and-icons) ·
@@ -80,12 +80,12 @@ or type, not both. So home moves, and search types.
 | Default | Orange |
 | --- | --- |
 | ![Second page in the default theme](pictures/home-second-page.png) | ![Second page in the orange theme](pictures/home-second-page-orange.png) |
-| ![The colours of the default theme and their jobs](pictures/colours.png) | ![The colours of the orange theme and their jobs](pictures/colours-orange.png) |
+| ![The colours of the default theme and their roles](pictures/colours.png) | ![The colours of the orange theme and their roles](pictures/colours-orange.png) |
 
-A theme is one small file that gives every **job** a colour. Code asks for "main" or
+A theme is one small file that gives every **colour role** a colour. Code asks for "main" or
 "highlight", never for "blue". So a new theme is a new file, with no change to the code.
 
-| Job | Used for | Default | Orange |
+| Role | Used for | Default | Orange |
 | --- | --- | --- | --- |
 | main | lines, corners, key badges | `#56728B` | `#FF7E30` |
 | text-on-main | text and icons on the main colour | `#FFFFFF` | `#16181A` |
@@ -116,22 +116,21 @@ You can add your own themes in a folder on the device.
 
 ## Text and icons
 
-The font is Monaspace Krypton, 8 pixels per letter, so 40 letters fit on a line. Only the date on
-the lock screen is smaller, 7 pixels. Every stroke is fitted onto whole pixels, which keeps it
-sharp. [Why letters are hard on this screen](how-it-works.md#why-letters-are-hard-on-this-screen)
-shows what that costs.
+The font is Monaspace Krypton Medium with an advance width of 8 pixels, so 40 characters fit on a line.
+Only the date on the lock screen is smaller, with 7 pixels. Glyphs are anti-aliased, which keeps their
+shape; [font rendering at this size](how-it-works.md#font-rendering-at-this-size) explains the choice.
 
 We draw the icons ourselves, 24 by 24 pixels each. They are text files in which `#` is a pixel,
 so you can change them in any editor.
 
 ## Apps
 
-An app gets a screen to draw on and a stream of key presses, and exits when it is done. The device
-and the emulator provide the same two things. [How it works](how-it-works.md#how-an-app-works)
-shows the details.
+An app is a process that writes frames into a framebuffer and reads input events. The device and the
+emulator provide the same two interfaces. [How it works](how-it-works.md#how-an-app-works) shows the
+details.
 
-The kit gives apps the theme, text, lists, key hints and input. It is written in Zig; C++, Rust and
-OCaml will use it through thin wrappers. An app may skip the kit. Command-line programs run in the
+The kit provides the canvas, text, widgets, themes and events. It is written in Zig; C++, Rust and
+OCaml will use it through bindings to its C interface. An app may skip the kit. Command-line programs run in the
 terminal app.
 
 Each app is one folder with an `app.conf`, an icon and the source. One command does the rest. *This
@@ -149,20 +148,20 @@ live in `apps/`; the command also takes a path to a folder anywhere else.
 
 ## The emulator
 
-![The gray body with the orange theme](pictures/emulator-gray.png)
+![The gray skin with the orange theme](pictures/emulator-gray.png)
 
 It looks like the device alone, with no window frame, because that is the best way to judge how
-something will feel. Everything else is in a side panel that you open when you need it: body, theme,
-size, battery, charging, Wi-Fi, cap, the app's log and a button to save the picture.
+something will feel. Everything else is in a side panel that you open when you need it: skin, theme,
+zoom, device pixels, the simulated state of the device, the log and screenshots.
 
-- The body is drawn as shapes, not as a photo, so it is sharp at any size. There is a transparent
-  black one and a gray one.
-- Stickers, key labels and the Fn and Sym layers match the real device, with the Qubix cube in place
+- The skins are vector graphics, so they are sharp at any zoom. There is a transparent black one and a
+  gray one.
+- Stickers, key legends and the Fn and Sym layers match the real device, with the Qubix cube in place
   of the maker's logo.
 - It is made for macOS and Linux first, and for Windows too.
 - Choosing an app in the panel, and recorded files for GPS and radio, come later.
 
-[How the emulator works](how-it-works.md#how-the-emulator-works) explains the inside.
+[What is emulated](how-it-works.md#what-is-emulated) explains how it works inside.
 
 ## Tools in the first version
 
@@ -190,5 +189,7 @@ LoRa messages is the only tool that sends by radio, within the rules of the regi
 
 ## Open questions
 
-- **Smooth or fitted letters?** We compare them on the real screen.
+- **Is the anti-aliased text sharp enough on the real display?** If not, we compare it with a pixel font.
+- **How far should the emulation go?** Today the app runs natively. The emulator could also run the real
+  Linux binary of the device.
 - **The colour for warnings.** It must differ from orange.

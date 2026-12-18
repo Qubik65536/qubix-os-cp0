@@ -32,9 +32,13 @@ device.
 ## Done
 
 1. **Emulator and home** (Dec 18, 2026). The kit, the home screen in both themes, and the emulator with
-   both bodies, the side panel and the real keyboard layers. Tried on macOS only.
+   both skins, the side panel, the keyboard layers and rendering at the resolution of the monitor.
+   Tried on macOS only.
 
 ## Ideas
 
-Not decided, just kept: voice recorder, sound scope, chip tune tracker, infrared
-remote.
+Not decided, just kept:
+
+- **Run the build for the device in the emulator:** the arm64 Linux binary in a container or virtual
+  machine, with the same framebuffer and events. It would find bugs that the native build hides.
+- Voice recorder, sound scope, chip tune tracker, infrared remote.

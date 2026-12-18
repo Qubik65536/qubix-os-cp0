@@ -1,125 +1,144 @@
 # How Qubix OS works
 
-Qubix OS has three parts. Each does one job and knows little about the others.
+Qubix OS has three parts:
 
-| Part | Its job | Language |
+| Part | What it does | Language |
 | --- | --- | --- |
-| **The kit** | draws text, icons and tiles, and reads keys | Zig |
-| **An app** | decides what is on the screen. The home screen is an app too | Zig today |
-| **The emulator** | pretends to be the device | Rust |
+| **The kit** | the library that apps are built with: canvas, text, widgets, themes, events | Zig |
+| **The apps** | the home screen is one; each app is a process of its own | Zig today |
+| **The emulator** | shows the device on your desktop and runs an app in it | Rust |
 
-## How the emulator works
+**On this page:** [what is emulated](#what-is-emulated) · [from a key to a frame](#from-a-key-to-a-frame) ·
+[the framebuffer](#the-framebuffer) · [the event protocol](#the-event-protocol) ·
+[the render scale](#the-render-scale) · [font rendering](#font-rendering-at-this-size) ·
+[how an app works](#how-an-app-works) · [tests](#tests)
 
-The emulator doesn't copy the chip of the CardputerZero. It copies what an app notices of the
-device: **keys come in, a picture goes out.** The app itself runs as a normal program of your
-computer.
+## What is emulated
 
-![You press a key. The emulator sends it to the app as a line of text. The app writes its picture into a file, and the emulator shows it.](pictures/how-it-works.svg)
-
-### What happens when you press a key
-
-Say you click **fn** and then **F** on the body.
-
-1. The emulator looks up which key is under the mouse. It knows the place of all 46.
-2. Fn is a layer: it only changes the next key. F with Fn means "up".
-3. It writes one line to the app: `key down up`. When you let go, it writes `key up up`.
-4. The app reads the line and moves the selection.
-5. It draws the whole screen again and writes the picture into a file.
-6. The emulator looks at that file about 60 times a second. The picture is different, so it
-   takes it.
-7. It makes every pixel larger, by a whole number that fits your display.
-8. You see the selection move.
-
-When you type on your own keyboard, the matching key on the body goes down too.
-
-### The picture
-
-A picture is 320 by 170 pixels. Each takes two bytes, as on the real screen: 5 bits of red, 6 of
-green and 5 of blue. That makes a file of 108,800 bytes, always the same size.
-
-The emulator shows the colours the device can really show. It only enlarges by whole numbers, so
-that a pixel stays a sharp square. This is why the sizes to choose from differ between displays.
-
-### The messages
-
-Keys and the state of the device use the same way in, one line each:
-
-| Message | Means |
-| --- | --- |
-| `key down enter`, `key up enter` | a key goes down, and comes up |
-| `key down ctrl+c` | a key with Ctrl |
-| `battery 82`, `charging on` | the battery |
-| `wifi 3` | bars of signal, 0 to 4; 0 is off |
-| `clock 14:07` | the time, sent every minute |
-| `cap lora` | which cap is plugged in |
-| `theme orange` | which theme to use |
-
-They are plain words on purpose: you can read them, test with them, and write them by hand. All
-of them are in [message.zig](../kit/message.zig).
-
-### Try it without the emulator
-
-An app doesn't notice who is talking to it. This opens the first tile with no window at all:
-
-```sh
-zig build
-head -c 108800 /dev/zero > screen.bin
-printf 'battery 82\nkey down enter\n' | QUBIX_SCREEN=screen.bin zig-out/bin/qubix-system
-```
-
-The picture is now in `screen.bin`. The emulator does just this, and shows it.
-
-### What is real and what is pretend
+An app on the CardputerZero sees two interfaces: a **framebuffer** that it writes frames into, and
+**input events** that it reads. The emulator implements these two. It doesn't emulate the processor:
+the app is compiled for your computer and runs natively.
 
 | | In the emulator |
 | --- | --- |
-| The app | real: the same source code as on the device |
-| Size, colours and pixels of the screen | real |
-| What each key sends | taken from the labels on the device |
-| Battery, charging, Wi-Fi and caps | pretend: you set them in the side panel |
-| Speed | **not real**: your computer is much faster |
-| How the screen looks in your hand | **not real**: a pixel on your monitor is several times larger |
+| Display | 320 x 170 pixels in RGB565, like the device |
+| Keyboard | all 46 keys, with the Fn and Sym layers that are printed on them |
+| Battery, charging, Wi-Fi, caps | simulated: you set them in the side panel |
+| Processor, memory, speed | **not emulated**: your computer is much faster |
+| Linux and the hardware drivers | **not emulated** |
+
+This is the approach of most mobile simulators. It starts fast and is easy to debug, but it can't
+find a bug that only exists in the build for the device. For that, the emulator would have to run the
+real Linux binary of the device. [The plan](plan.md#ideas) has that as an idea.
+
+## From a key to a frame
+
+![The emulator sends key events to the app on standard input. The app renders a frame into the framebuffer file, and the emulator displays it.](pictures/how-it-works.svg)
+
+Say you click **fn** and then **F** on the device skin.
+
+1. The emulator finds the key under the pointer.
+2. Fn is a sticky modifier: it applies to the next key only. On the Fn layer, F is "up".
+3. The emulator writes `key down up` to the standard input of the app. When you release the mouse
+   button, it writes `key up up`.
+4. The app handles the event and moves the selection.
+5. It renders a new frame and writes it into the framebuffer file.
+6. The emulator polls that file about 60 times a second and finds the new frame.
+7. It enlarges the frame to the pixels of your monitor.
+8. It displays the frame on the skin.
+
+## The framebuffer
+
+A framebuffer is memory that holds one frame: the colour of every pixel on the display. On the device,
+Linux provides it as a device file. In the emulator it is a regular file, and the environment variable
+`QUBIX_FRAMEBUFFER` has its path.
+
+The format is **RGB565**, as on the device: 16 bits per pixel, little-endian, with 5 bits for red, 6 for
+green and 5 for blue. A frame at the resolution of the device has 320 x 170 x 2 = 108,800 bytes.
+
+## The event protocol
+
+Events are lines of text on standard input. The protocol is text because it works the same on macOS,
+Linux and Windows, it shows up readable in a log, and you can type it.
+
+| Event | Meaning |
+| --- | --- |
+| `key down enter`, `key up enter` | a key is pressed and released |
+| `key down ctrl+c` | a key with a modifier |
+| `battery 82`, `charging on` | the battery |
+| `wifi 3` | signal strength, 0 to 4; 0 is off |
+| `clock 14:07` | the time, sent every minute |
+| `cap lora` | the cap that is plugged in |
+| `theme orange` | the theme |
+| `scale 2` | the render scale, see below |
+
+[event.zig](../kit/event.zig) is the reference. This opens the first tile without the emulator:
+
+```sh
+zig build
+touch frame.rgb565
+printf 'battery 82\nkey down enter\n' | QUBIX_FRAMEBUFFER=frame.rgb565 zig-out/bin/qubix-system
+```
+
+`frame.rgb565` then contains the last frame.
+
+## The render scale
+
+![The same screen rendered at the resolution of the monitor, and with device pixels](pictures/render-modes.png)
+
+Apps use **logical pixels**: the display always has 320 x 170 of them. The render scale says how many
+real pixels one logical pixel covers in each direction. On the device it is 1.
+
+The emulator asks for a larger scale, so that text is rendered at the resolution of your monitor
+instead of being enlarged afterwards. At scale 2 a frame has 640 x 340 pixels, and the emulator
+recognises the scale by the size of the file.
+
+**Device pixels** in the side panel sets the scale back to 1 and enlarges the frame instead. This shows
+every pixel that the device has. Use it to check a layout before you trust it.
+
+In both modes the emulator enlarges by whole numbers only. Any other factor would blur the frame, which
+is why the zoom levels depend on the pixel density of the monitor.
+
+## Font rendering at this size
+
+A font stores glyphs as outlines. To display one, the outline is *rasterised*: each pixel gets a value
+for how much of it the outline covers. At 8 x 14 pixels per glyph, strokes are 1.4 pixels wide and rarely
+match the pixel grid.
+
+![The letter a as an outline, anti-aliased, and hinted to one bit](pictures/letters.png)
+
+- **Anti-aliasing** keeps the partial coverage as intermediate colours. The shape is right. Enlarged, the
+  edges look blurry.
+- **Hinting** moves the outline onto the pixel grid. With one bit per pixel the result is sharp, but the
+  glyphs are distorted.
+
+We use anti-aliasing, blended in linear light so that thin strokes keep their weight. A pixel of the device
+is only about 0.13 mm wide, so the soft edges should be hard to see there. We still have to check that on
+the real display.
+
+[font.py](../scripts/font.py) rasterises the font once for every scale, so the kit needs no font library
+at run time.
 
 ## How an app works
 
-An app is two functions. One gets a key, the other draws:
+An app implements two functions:
 
 ```zig
-pub fn key(self: *App, press: kit.KeyPress) kit.Next
-pub fn draw(self: *const App, screen: *kit.Screen, look: kit.Look) void
+pub fn handleKey(self: *App, event: kit.KeyEvent) kit.Action
+pub fn render(self: *const App, canvas: *kit.Canvas, context: kit.Context) void
 ```
 
-The kit does the rest: it waits for a message, hands over the key, asks for a drawing and shows
-it. It draws only after something happened, so an app that waits costs almost nothing.
+The runtime of the kit does the rest. It waits for an event, passes key events to the app, and then asks it
+for a new frame. It is event-driven, so an idle app doesn't use the CPU.
 
-`look` holds the theme and the state of the device. An app never picks a colour itself. It asks
-for "the main colour" or "the colour of names", and the theme file answers. A new theme is
+`context` contains the theme and the device status. An app never uses a literal colour. It uses a **colour
+role** such as `theme.main` or `theme.highlight`, and the theme file defines the colour. A new theme is
 therefore a new text file, like [default.theme](../kit/assets/themes/default.theme).
 
-## Why letters are hard on this screen
+## Tests
 
-A font is stored as outlines. To show a letter, its outline is laid over the pixels, and each
-pixel has to decide: on or off?
-
-![The letter a as an outline over a grid, then smooth with gray pixels, then fitted onto whole pixels](pictures/letters.png)
-
-A letter here gets only 8 by 14 pixels, and a stroke should be a little wider than one pixel.
-There are two ways out, and neither is perfect:
-
-- **Smooth:** a pixel that is half covered becomes gray. The shape is right, but enlarged it
-  looks blurry.
-- **Fitted:** strokes move onto whole pixels. It is sharp, but curves turn into steps and the
-  letters look a little crooked.
-
-A normal computer uses the smooth way, with several times more pixels for each letter, so you
-never notice. **Today Qubix OS uses fitted letters.** We will compare both on the real screen,
-where a pixel is only about 0.13 mm wide, before we settle it.
-
-## How we notice mistakes
-
-- **Pictures:** the tests draw every screen and compare it with a saved picture, pixel by pixel.
-  The screens in these documents come from the same run, so they show the real system.
-- **The whole way:** one test starts the real system inside the emulator's code, presses keys and
-  checks the picture that comes out.
-- **The window:** other tests click keys and panel buttons in a window that exists only for the
-  test.
+- **Unit tests** cover the kit, the home screen, the keyboard layers and the protocol.
+- **Snapshot tests** render every screen and compare it, pixel by pixel, with a saved image. The screens in
+  these documents are such images.
+- **Integration tests** start the real system as a child process, send it events and check the frames.
+- **Window tests** click keys and panel controls in a headless window.
