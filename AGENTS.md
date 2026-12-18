@@ -19,7 +19,8 @@
 - Keep it small. No new document, tool or dependency without a reason.
 - Lead with what it is and what works today. Keep built and planned apart, and say where
   something was tested.
-- Show it. Images of screens come from `zig build snapshots`; an image of something that
+- Show it. Images of screens come from `zig build snapshots`, those of the emulator from
+  `cargo run --example documentation_images`; an image of something that
   isn't built says that it is a sketch.
 - When a step changes how things work, update [docs/how-it-works.md](docs/how-it-works.md).
 

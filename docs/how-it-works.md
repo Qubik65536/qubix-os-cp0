@@ -11,25 +11,41 @@ Qubix OS has three parts:
 **On this page:** [what is emulated](#what-is-emulated) · [from a key to a frame](#from-a-key-to-a-frame) ·
 [the framebuffer](#the-framebuffer) · [the event protocol](#the-event-protocol) ·
 [the render scale](#the-render-scale) · [font rendering](#font-rendering-at-this-size) ·
-[how an app works](#how-an-app-works) · [tests](#tests)
+[how an app works](#how-an-app-works) · [the side panel](#the-side-panel) · [tests](#tests)
 
 ## What is emulated
 
-An app on the CardputerZero sees two interfaces: a **framebuffer** that it writes frames into, and
-**input events** that it reads. The emulator implements these two. It doesn't emulate the processor:
-the app is compiled for your computer and runs natively.
+![The emulator with the home screen](pictures/emulator.png)
 
-| | In the emulator |
-| --- | --- |
-| Display | 320 x 170 pixels in RGB565, like the device |
-| Keyboard | all 46 keys, with the Fn and Sym layers that are printed on them |
-| Battery, charging, Wi-Fi, caps | simulated: you set them in the side panel |
-| Processor, memory, speed | **not emulated**: your computer is much faster |
-| Linux and the hardware drivers | **not emulated** |
+**The emulator replaces the hardware at the point where an app meets it.** It doesn't imitate the chips.
 
-This is the approach of most mobile simulators. It starts fast and is easy to debug, but it can't
-find a bug that only exists in the build for the device. For that, the emulator would have to run the
-real Linux binary of the device. [The plan](plan.md#ideas) has that as an idea.
+On the device, an app never talks to a chip. The chips are driven by Linux, and Linux gives programs two
+simple interfaces: a **framebuffer** to write frames into, and **input events** to read. The emulator
+provides its own version of these two. The app can't tell the difference, as long as it uses only them.
+
+| Hardware | On the device | In the emulator |
+| --- | --- | --- |
+| Display | the ST7789v3 shows the framebuffer of Linux | a file with the same size and pixel format, shown in a window |
+| Keyboard | the TCA8418 reports keys to Linux | clicks on the skin and keys of your keyboard, sent as events |
+| Fn and Sym | layers of the keyboard | the same layers, from a table made after the printed legends |
+| Battery | the BQ27220 measures it | a value that you set in the side panel |
+| Wi-Fi | the radio reports the signal strength | a value that you set |
+| Caps | chips on the cap connector | only the name of the cap; no radio, GPS or NFC data yet |
+| Processor and memory | four Cortex-A53 cores, 512 MB | **not emulated**: the app is compiled for your computer and runs natively |
+| Linux and its drivers | a full Linux system | **not emulated** |
+
+The left side is the plan: the part of the kit that connects to Linux on the device is step 4 of
+[the plan](plan.md), and [device.md](device.md) lists what we still have to check.
+
+This is the approach of most mobile simulators. It shows you whether an app looks right and behaves right.
+It **can't** show you:
+
+- whether it is fast enough on the device, or uses too much memory;
+- how colours and text look on the real display;
+- bugs that only exist in the build for the device, or in its drivers.
+
+To find more of these, the emulator would have to run the real Linux binary of the device.
+[The plan](plan.md#ideas) has that as an idea.
 
 ## From a key to a frame
 
@@ -84,7 +100,9 @@ printf 'battery 82\nkey down enter\n' | QUBIX_FRAMEBUFFER=frame.rgb565 zig-out/b
 
 ## The render scale
 
-![The same screen rendered at the resolution of the monitor, and with device pixels](pictures/render-modes.png)
+| ![Part of the home screen with smooth text](pictures/resolution-monitor.png) | ![The same part with visible pixels](pictures/resolution-device.png) |
+| --- | --- |
+| **monitor:** rendered at the resolution of your monitor | **device:** the 320 x 170 pixels of the real display, enlarged |
 
 Apps use **logical pixels**: the display always has 320 x 170 of them. The render scale says how many
 real pixels one logical pixel covers in each direction. On the device it is 1.
@@ -93,7 +111,8 @@ The emulator asks for a larger scale, so that text is rendered at the resolution
 instead of being enlarged afterwards. At scale 2 a frame has 640 x 340 pixels, and the emulator
 recognises the scale by the size of the file.
 
-**Device pixels** in the side panel sets the scale back to 1 and enlarges the frame instead. This shows
+You choose between the two in the side panel, under **resolution**. **device** sets the scale back to 1
+and enlarges the frame instead. This shows
 every pixel that the device has. Use it to check a layout before you trust it.
 
 In both modes the emulator enlarges by whole numbers only. Any other factor would blur the frame, which
@@ -134,6 +153,23 @@ for a new frame. It is event-driven, so an idle app doesn't use the CPU.
 `context` contains the theme and the device status. An app never uses a literal colour. It uses a **colour
 role** such as `theme.main` or `theme.highlight`, and the theme file defines the colour. A new theme is
 therefore a new text file, like [default.theme](../kit/assets/themes/default.theme).
+
+## The side panel
+
+![The side panel next to the device](pictures/panel.png)
+
+| Part | What it shows |
+| --- | --- |
+| **appearance** | the skin, the theme, the zoom and the resolution |
+| **device state** | the simulated battery, Wi-Fi and cap; every change is sent to the app as an event |
+| **events** | what was sent to the app, and what the app wrote into its log |
+| **frame** | the size of the last frame in pixels |
+| **latency** | the time from an event until the emulator has the new frame, with the last 40 as a graph |
+
+The latency includes up to 16 ms of waiting, because the emulator looks for a new frame about 60 times a
+second. It is measured on your computer and says nothing about the speed of the device.
+
+The panel reads its colours from the theme files of the kit, so it always matches the theme on the display.
 
 ## Tests
 
