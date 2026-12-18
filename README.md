@@ -59,7 +59,7 @@ before you keep them.
 
 | Part | From | Licence |
 | --- | --- | --- |
-| the font file in `kit/assets/fonts` | letters of Monaspace Krypton Medium, by GitHub | [OFL 1.1](kit/assets/fonts/LICENSE.txt) |
+| the font file in `kit/assets/fonts` | letters of Monaspace Krypton, by GitHub | [OFL 1.1](kit/assets/fonts/LICENSE.txt) |
 | the labels on the device in `emulator/assets` | letters of Montserrat, by the Montserrat project | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
 
 This is a personal project, not made or supported by M5Stack. CardputerZero and M5Stack
