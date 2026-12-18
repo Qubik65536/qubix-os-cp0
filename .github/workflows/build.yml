@@ -49,27 +49,30 @@ jobs:
           zig build
           zig build test --summary all
       - name: Build the system for the device
-        run: zig build -Dtarget=aarch64-linux -Doptimize=ReleaseSafe --prefix zig-out/device
+        run: zig build -Dtarget=aarch64-linux --prefix zig-out/device
 
       # rustup installs the version in emulator/rust-toolchain.toml by itself.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: emulator
-      - name: Check and test the emulator
+      # Everything uses the release profile, so that the window library is compiled only once.
+      - name: Check the emulator
         working-directory: emulator
         run: |
           cargo fmt --check
-          cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked
+          cargo clippy --release --all-targets --locked -- -D warnings
       - name: Build the emulator
         working-directory: emulator
         run: cargo build --release --locked
+      - name: Test the emulator
+        working-directory: emulator
+        timeout-minutes: 25
+        run: cargo test --release --locked
 
       - name: Collect the programs
         run: |
           mkdir download
-          zig build -Doptimize=ReleaseSafe --prefix release
-          cp release/bin/qubix-system* emulator/target/release/qubix-emulator* download/
+          cp zig-out/bin/qubix-system* emulator/target/release/qubix-emulator* download/
           rm -f download/*.d download/*.pdb
       - uses: actions/upload-artifact@v7
         with:
