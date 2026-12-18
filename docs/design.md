@@ -6,7 +6,8 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 **On this page:** [the idea](#the-idea) · [home](#home) · [search](#search) ·
 [lock screen](#lock-screen) · [themes](#themes) · [text and icons](#text-and-icons) ·
 [apps](#apps) · [the emulator](#the-emulator) · [tools](#tools-in-the-first-version) ·
-[languages](#which-language-for-what) · [open questions](#open-questions)
+[additional designs](#additional-designs) · [languages](#which-language-for-what) ·
+[open questions](#open-questions)
 
 **Planned screens** · [Quick Controls](#quick-access-to-settings) ·
 [Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale)
@@ -178,7 +179,8 @@ zoom, resolution, the simulated state of the device, the events, the latency and
 
 ## Tools in the first version
 
-These tools are planned. The sketches show how they will work. The list follows the
+These tools are planned. The [design review](plan.md#design-review) tracks other candidates.
+The sketches show possible layouts. The list follows the
 [core apps in step 7](plan.md#7-core-apps), then the
 [network and hardware tools in step 8](plan.md#8-network-and-hardware-tools).
 
@@ -195,11 +197,11 @@ These tools are planned. The sketches show how they will work. The list follows 
 | [Tailscale](#tailscale) | browse devices on the active network and switch between saved networks | Tailscale client |
 | Keyboard mode | the device as a keyboard and mouse for a computer | |
 | GPS | position, satellites, speed, and a saved track | [LoRa cap](device.md#caps) |
-| LoRa messages | short texts between two devices | [LoRa cap](device.md#caps) |
+| [LoRa messages](#lora-text-and-voice) | short texts and push-to-talk voice between two devices | [LoRa cap](device.md#caps) |
 | Sub-GHz listener | signal levels, and saving what it hears | [CC1101 cap](device.md#caps) |
 | NFC reader | the type, ID and plain text of a tag | [CC1101 cap](device.md#caps) |
 
-LoRa messages is the only tool that sends by radio, within the rules of the region.
+Of the two cap radios, only LoRa is planned for sending. The Sub-GHz listener receives only.
 
 ### Quick access to settings
 
@@ -286,6 +288,74 @@ online device. Press `T` to list saved networks. The active one is marked.
 
 Choosing another network asks for confirmation because switching can interrupt existing
 connections. Enter confirms and shows the new network's devices. Esc cancels the switch.
+
+## Additional designs
+
+These capabilities are requested. The interactions, libraries and packet format below
+are proposals for [review](plan.md#design-review). None has been tested on the device.
+
+### LoRa text and voice
+
+The Messages tile is a placeholder. Keep text available even when voice is unavailable.
+For live speech, use a direct link between two compatible devices with [LoRa caps](device.md#caps).
+Only one person speaks at a time. Hold to talk, release to listen. Show who has the
+channel and how much talk time remains. Queue outgoing text during a talk burst.
+
+Try [Codec 2 at 1,300 bits/s](https://github.com/drowe67/codec2/blob/main/doc/codec2.tex)
+for narrowband speech. Capture mono audio at 8 kHz. Pack four 40 ms frames of 52 bits
+each into 26 bytes. Allow eight more bytes for packet type, session, sequence and flags.
+These 34 bytes exclude any future authentication overhead. Assume speech is public.
+
+| Simulation setting | Airtime per 160 ms of speech | Share of channel while talking |
+| --- | --- | --- |
+| SF7, 250 kHz | 38.5 ms | 24% |
+| SF7, 125 kHz | 77.1 ms | 48% |
+| SF9, 125 kHz | 246.8 ms | 154% — too slow for live speech |
+
+SF is the spreading factor. A higher value takes more time per symbol. Estimates use
+the [SX126x airtime calculation](https://github.com/Lora-net/sx126x_driver/blob/master/src/sx126x.c)
+with an eight-symbol preamble, explicit header, payload checksum and coding rate 4/5.
+They exclude channel access, turnaround and any control packets. These are simulation
+examples. No transmit frequency, power or region is selected.
+
+Start playback with one packet of extra buffering. Use sequence numbers to detect gaps,
+fade to silence for missing speech and discard late packets. Retrying old speech adds delay.
+Stop on release, timeout or lost focus. Block transmission until a regional profile is
+verified. Check remaining airtime before each packet. If live voice cannot fit, explain
+why and keep text subject to the same limits.
+
+### Simplified Chinese input
+
+Offer offline Pinyin in the shared text input used by Search, Editor, Messages and other
+text fields. Keep English available. While composing, show the spelling and numbered
+candidates. For example, typing `nihao` and choosing `1 你好` inserts 你好. Esc cancels
+the composition before it closes the view. App shortcuts must leave typed letters alone.
+
+Send committed text separately from key presses. Decode UTF-8 and measure visible
+characters instead of bytes. Try a fallback font with Chinese glyphs two cells wide.
+Test editing `A你好B`, wrapping and message byte limits. Do not save or suggest passwords.
+
+### Local music and Bluetooth receiver
+
+Play a single local song from storage without a second device. In receiver mode a
+phone, Mac or PC sends music to the CardputerZero, which plays it through wired
+headphones. Test the [Bluetooth A2DP sink role](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html)
+and [headphone jack](device.md#official). Pause local playback when accepting a stream.
+Mute on unplug to avoid unexpectedly playing through the speaker.
+
+### CC1101 cap ideas
+
+These are candidates for [review topic 12](plan.md#design-review). The
+[cap](device.md#caps) has separate chips for Sub-GHz radio and NFC.
+
+| Idea | Example | What needs checking |
+| --- | --- | --- |
+| Sensor log | Chart temperature from your own outdoor sensor | Support one compatible sensor protocol first |
+| Channel activity | Compare the fraction of time each channel is busy | Calibrate the noise threshold and show gaps between samples |
+| Signal meter | Find your own beacon with a peak marker and optional audio cue | Signal strength varies with reflections and antenna direction |
+| Range diary | Compare reception at named checkpoints during a walk | Use manual labels since the GPS cap uses the same connector |
+| NFC inventory | Tap a tagged parts box to open its local list | Handle unreadable tags and duplicate identifiers |
+| NFC music cards | Tap a tag to preview an album and confirm playback | Map tags to local music only and handle missing tracks |
 
 ## Which language for what
 

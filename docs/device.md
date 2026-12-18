@@ -14,6 +14,8 @@ documents or product photos. See [Keyboard](#keyboard) for the key layers and
 
 ## Official
 
+Source · [M5Stack CardputerZero specifications and pin map](https://docs.m5stack.com/en/CardputerZero)
+
 | | |
 | --- | --- |
 | Chip | RP3A0, four Cortex-A53 cores at 1 GHz, 512 MB of memory |
@@ -22,7 +24,10 @@ documents or product photos. See [Keyboard](#keyboard) for the key layers and
 | Size | 84 x 54 x 23.1 mm |
 | Battery | 1750 mAh, with a BQ27220 gauge |
 | Ports | USB-A, two USB-C, microSD, Grove, audio jack, Ethernet through USB, 14-pin cap connector |
-| Also inside | camera (not in the Lite), motion sensor (not in the Lite), clock, infrared, microphone |
+| Audio | ES8389 codec, MEMS microphone, speaker and 3.5 mm TRRS input/output jack |
+| Wireless | 2.4 GHz Wi-Fi, Bluetooth 4.2 and BLE |
+| Infrared | transmitter and receiver |
+| Also inside | camera (not in the Lite), motion sensor (not in the Lite), clock |
 
 ### Caps
 
@@ -31,13 +36,14 @@ I2C data 2, clock 3 (GPIO numbers).
 
 | Cap | What it does | Chips |
 | --- | --- | --- |
-| LoRa-1262 | LoRa at 868 to 923 MHz, and GPS | SX1262, ATGM336H-6N |
-| CC1101 | radio at 315, 433, 868 and 915 MHz, and NFC | CC1101, ST25R3916 |
+| [LoRa-1262](https://docs.m5stack.com/en/cap/Cap_LoRa-1262) | LoRa at 868 to 923 MHz, and GPS | SX1262, ATGM336H-6N |
+| [CC1101](https://docs.m5stack.com/en/cap/Cap_CC1101) | radio at 315, 433, 868 and 915 MHz, plus NFC at 13.56 MHz | CC1101, ST25R3916 |
 
 **Turn the device off before you plug in or remove a cap. Never power the LoRa cap
 without its antenna: it can break.**
 
-See [which tools need each cap](design.md#tools-in-the-first-version).
+See [which tools need each cap](design.md#tools-in-the-first-version) and the
+[CC1101 cap ideas](design.md#cc1101-cap-ideas).
 
 ## Keyboard
 
@@ -59,8 +65,12 @@ Each key has up to three legends:
 
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
-- Which GPIO numbers the caps really use on this device. M5Stack only lists them for
-  another model.
+- Check the cap pin assignments against the Zero connector and Linux driver configuration.
+- Check infrared capture, repeat codes and playback with a real remote.
+- Check microphone levels, headphone detection and the Bluetooth audio receiver route.
+  Test unplugging headphones while streaming and changing back to local playback.
+- Measure [push-to-talk](design.md#lora-text-and-voice) delay, intelligibility and packet
+  loss on two devices. Check the permitted radio settings and airtime for the intended region.
 - The display: `/dev/fb_lcd`, 320 x 170, 16 bits per pixel, 640 bytes per row.
 - The keyboard: `/dev/input/by-path/platform-3f804000.i2c-event`. Its driver should handle the Fn layer
   itself, so that Fn with F arrives as "up".
