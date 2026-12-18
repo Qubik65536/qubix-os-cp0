@@ -12,6 +12,9 @@ device.
 - Hold Tab to lock, hold Esc to go home. Tab, then Enter, unlocks.
 - The smaller font for the date.
 
+![Sketch of the search screen](pictures/sketch-search.png)
+![Sketch of the lock screen](pictures/sketch-lock.png)
+
 ## Next
 
 3. **The `./qubix` command,** and a starter app in Zig, C++, Rust and OCaml. The emulator
@@ -28,7 +31,7 @@ device.
 
 ## Done
 
-1. **Emulator and home.** The kit, the home screen in both themes, and the emulator with
+1. **Emulator and home** (Dec 18, 2026). The kit, the home screen in both themes, and the emulator with
    both bodies, the side panel and the real keyboard layers. Tried on macOS only.
 
 ## Ideas

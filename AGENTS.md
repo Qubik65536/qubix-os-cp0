@@ -17,6 +17,11 @@
   what.
 - Order code by need: helpers first, the things that use them after, `main` last.
 - Keep it small. No new document, tool or dependency without a reason.
+- Lead with what it is and what works today. Keep built and planned apart, and say where
+  something was tested.
+- Show it. Pictures of screens come from `zig build pictures`; a picture of something that
+  isn't built says that it is a sketch.
+- When a step changes how things work, update [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Code
 

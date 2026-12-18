@@ -1,5 +1,9 @@
 # The device
 
+![The front of the CardputerZero as the emulator draws it, with all key labels](pictures/emulator-gray.png)
+
+*The gray body, drawn by the emulator. The Qubix cube stands in for the maker's logo.*
+
 What we know about the hardware. **Official** means M5Stack's documents or product
 photos say so. **To check** means we have not seen it work on our own device yet.
 
@@ -28,10 +32,17 @@ without its antenna: it can break.**
 
 ## Keyboard
 
-Each key has up to three labels: the letter in the middle, orange with Fn, blue with
-Sym. There are no separate arrow keys: Fn with `F X Z C` is up, down, left, right.
-The two keys beside the screen have a dot for a tap and a bar for holding: Esc and
-Home on the left, Tab and Lock on the right.
+Each key has up to three labels:
+
+| Colour | Layer | Example on F, H and U |
+| --- | --- | --- |
+| black or white | the key itself | `f`, `h`, `u` |
+| orange | with Fn | up, help, darker |
+| blue | with Sym | nothing, `<`, `[` |
+
+- **There are no separate arrow keys.** Fn with `F X Z C` is up, down, left, right.
+- **The two keys beside the screen do two things.** A dot means tap, a bar means hold: Esc and
+  Home on the left, Tab and Lock on the right.
 
 ## To check
 
