@@ -3,11 +3,25 @@
 1. Read [docs/design.md](docs/design.md) and [docs/plan.md](docs/plan.md) first. They
    are the memory of the project, not the chat.
 2. **"continue"** means: do the step under "Now" in the plan.
-3. Build only what is decided. If something is open, explain the options in plain
-   words, recommend one, and ask. One question at a time. Show a picture when it is
-   about looks.
+3. Build only what is decided. Use the [design round](#design-round) for open choices.
 4. When a step is done: tests pass, documents match, say what was tested and what
    wasn't, and name three things to try. Then move the plan on and stop.
+
+## Design round
+
+The agent proposes options. The user chooses or gives feedback. Take one decision at a time.
+
+- Explain what each option does, how someone would use it, its benefits, its drawbacks
+  and what it would take to build. Use the same example to compare the options.
+  Link relevant references in the chat. Recommend one option and explain why.
+- Preview every option before asking. For screens and interactions, provide a working
+  interactive comparison and show a picture. Label unbuilt designs as sketches.
+  For other choices, show a concrete example such as a command and its output.
+- Put the previews and explanations together in the main reply so they remain visible.
+  Use the CLI selector when available and allow free-form feedback.
+- Wait for the user's choice. Revise the previews in response to feedback and ask again
+  if the choice is still open. Record agreed decisions in the design and plan.
+  Keep design-only sessions separate from implementation.
 
 ## Writing
 

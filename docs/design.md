@@ -65,6 +65,15 @@ first. Moving needs Fn here, because plain letters are typed.
 **Why not search all the time?** The arrows are on letter keys. Plain letters can either move
 or type, not both. So home moves, and search types.
 
+### Quick access to settings
+
+*Planned.* The Settings tile will open the full list. Home will also offer two shortcuts.
+
+- Press `D` to open quick controls for frequent changes.
+- Press Space to search settings alongside apps. Selecting a setting opens its page directly.
+
+The list of quick controls and their layout are still open.
+
 ## Lock screen
 
 | ![The lock screen: time and date, four lines about the device, and a cube beside them](pictures/lock.png) | ![The lock screen in the orange theme, while a layer of the cube turns](pictures/lock-orange.png) |
