@@ -8,8 +8,9 @@
 > **Qubix OS has not been tested on a physical CardputerZero yet.**
 > Tests so far use the emulator and simulated Linux files.
 
-**Official** means M5Stack's documents or product photos say so.
-**To check** lists what still needs verification.
+[Official](#official) covers the device and [caps](#caps) as described in M5Stack's
+documents or product photos. See [Keyboard](#keyboard) for the key layers and
+[To check](#to-check) for what still needs verification.
 
 ## Official
 
@@ -23,6 +24,8 @@
 | Ports | USB-A, two USB-C, microSD, Grove, audio jack, Ethernet through USB, 14-pin cap connector |
 | Also inside | camera (not in the Lite), motion sensor (not in the Lite), clock, infrared, microphone |
 
+### Caps
+
 Cap connector: SPI clock 11, data out 10, data in 9, select 7; serial out 14, in 15;
 I2C data 2, clock 3 (GPIO numbers).
 
@@ -33,6 +36,8 @@ I2C data 2, clock 3 (GPIO numbers).
 
 **Turn the device off before you plug in or remove a cap. Never power the LoRa cap
 without its antenna: it can break.**
+
+See [which tools need each cap](design.md#tools-in-the-first-version).
 
 ## Keyboard
 
@@ -52,7 +57,8 @@ Each key has up to three legends:
 
 ## To check
 
-- Whether Linux can read and switch EXT and Grove power independently on the device.
+- Whether Linux can read and switch EXT and Grove power independently for
+  [Quick Controls](design.md#quick-access-to-settings).
 - Which GPIO numbers the caps really use on this device. M5Stack only lists them for
   another model.
 - The display: `/dev/fb_lcd`, 320 x 170, 16 bits per pixel, 640 bytes per row.
@@ -65,3 +71,7 @@ Each key has up to three legends:
   whether C++ and Zig programs need it too.
 - The emulator on Linux and Windows. On macOS its window and its link to an app work.
 - The colours and the text on the real display, next to the emulator.
+
+---
+
+[README](../README.md#documentation) · [Design](design.md) · [Plan](plan.md) · [How it works](how-it-works.md) · **Device**

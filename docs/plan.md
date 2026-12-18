@@ -4,43 +4,60 @@ One step at a time: agree on it, build it, try it, go on. A step is done when it
 tests pass, the documents match, and it has been tried in the emulator or on the
 device.
 
+[Now](#now) · [Next](#next) · [Later](#later) · [Done](#done) · [Ideas](#ideas)
+
 ## Now
 
 > [!IMPORTANT]
 > Qubix OS has not been tested on a physical CardputerZero yet.
-> Use the emulator and simulated Linux files for now. Track hardware checks in [device.md](device.md).
+> Use the emulator and simulated Linux files for now. Track [hardware checks](device.md#to-check).
 
-**5. The `./qubix` command,** and a starter app in Zig, C++, Rust and OCaml. The emulator then lets
-you choose the app in its panel. After this, ready-made downloads of the emulator.
+### 5. The `./qubix` command
+
+Build the [app commands](design.md#apps) and a starter app in Zig, C++, Rust and OCaml.
+Let users choose the app in the [emulator panel](how-it-works.md#the-side-panel).
+After this, offer ready-made downloads of the emulator.
 
 ## Next
 
-6. **On the device.** A Debian package that installs beside the stock launcher:
-   - After installing, Qubix OS is a tile in the stock launcher. Nothing else changes.
-   - One command makes Qubix OS the default. Another restores the stock launcher as the default.
-     Both stay installed. No stock file is changed.
-   - Removing the package brings the stock launcher back by itself. So does a Qubix OS that
-     keeps crashing when it starts.
-   - Check the caps and the list in [device.md](device.md).
-7. **Settings, Terminal, Calculator, Files, Text Editor and the app switcher.**
-   Keep the Settings tile. Add [quick controls and settings search](design.md#quick-access-to-settings)
-   to Home. Let users choose and reorder six of eight controls in Settings. Test the default
-   and custom orders, moving with `F/X` and changing values in place with `Z/C`.
-   Test [Calculator](design.md#calculator) with variables, complex numbers, angles in degrees
-   and radians, bit shifts and unit conversions. Plot a user-defined function and check the
-   cursor coordinates after panning and zooming.
-   Open files in [Editor](design.md#text-editor) from Files. Test switching between documents,
-   saving when the disk is full and recovering edits after a crash.
+### 6. On the device
+
+Install the Debian package alongside the stock launcher.
+
+- After installing, Qubix OS is a tile in the stock launcher. Nothing else changes.
+- One command makes Qubix OS the default. Another restores the stock launcher as the default.
+  Both stay installed. No stock file is changed.
+- Removing the package brings the stock launcher back by itself. So does a Qubix OS that
+  keeps crashing when it starts.
+- Check the [caps](device.md#caps) and finish the [hardware checks](device.md#to-check).
+
+### 7. Core apps
+
+Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
+
+- Keep the Settings tile. Add [quick controls and settings search](design.md#quick-access-to-settings)
+  to Home. Let users choose and reorder six of eight controls in Settings. Test the default
+  and custom orders, moving with `F/X` and changing values in place with `Z/C`.
+- Test [Calculator](design.md#calculator) with variables, complex numbers, angles in degrees
+  and radians, bit shifts and unit conversions. Plot a user-defined function and check the
+  cursor coordinates after panning and zooming.
+- Open files in [Editor](design.md#text-editor) from Files. Test switching between documents,
+  saving when the disk is full and recovering edits after a crash.
 
 ## Later
 
-8. **The tools.** Give [Network, SSH and Tailscale](design.md#network-ssh-and-tailscale)
-   separate Home tiles. Test local connection details and outbound SSH with simulated data.
-   Tailscale opens on the active network's devices. Check `S` on online and offline devices.
-   Press `T` and test cancelling and confirming a switch between saved networks.
-   Then build keyboard mode, GPS, LoRa messages, the sub-GHz listener and the NFC reader
-   one at a time.
-9. Our own SD card image, made from the same package.
+### 8. Network and hardware tools
+
+- Give [Network, SSH and Tailscale](design.md#network-ssh-and-tailscale) separate Home tiles.
+- Test [local connection details](design.md#network) and [outbound SSH](design.md#ssh) with simulated data.
+- Check that [Tailscale](design.md#tailscale) opens on the active network's devices.
+  Check `S` on online and offline devices. Press `T` and test cancelling and confirming a switch.
+- Build the remaining [tools](design.md#tools-in-the-first-version) one at a time, starting with
+  keyboard mode, then GPS, LoRa messages, the sub-GHz listener and the NFC reader.
+
+### 9. SD card image
+
+Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Done
 
@@ -61,3 +78,7 @@ Not decided, just kept:
 - **Run the build for the device in the emulator:** the arm64 Linux binary in a container or virtual
   machine, with the same framebuffer and events. It would find bugs that the native build hides.
 - Voice recorder, sound scope, chip tune tracker, infrared remote.
+
+---
+
+[README](../README.md#documentation) · [Design](design.md) · **Plan** · [How it works](how-it-works.md) · [Device](device.md)

@@ -40,17 +40,19 @@ The emulator is built and tested on macOS, Linux and Windows, but used only on m
 
 ## Where it's going
 
-1. **Emulator and home screen** (built)
-2. **The connection to Linux,** which the device needs (built, not tried on a device)
-3. **Automatic builds** for macOS, Linux and Windows (built)
-4. **Search and lock screen** (built)
-5. **One command to make, run and send apps**, with a starter app in four languages (next)
-6. **On the device:** keep both launchers installed and make either one the default with one command
-7. **Settings, Terminal, Calculator, Files, Text Editor and the app switcher**
-8. **Tools:** Network, SSH, Tailscale, GPS, LoRa messages, radio listener, NFC reader, and the device as a
-   keyboard for your computer
+The [plan](docs/plan.md) tracks each step. [Steps 1–4 are complete](docs/plan.md#done).
 
-[The plan](docs/plan.md) has the details.
+1. [Emulator](docs/design.md#the-emulator) and [home screen](docs/design.md#home).
+2. [The connection to Linux](docs/how-it-works.md#the-two-hosts), tested with simulated files.
+3. [Automatic builds](#build-and-test) for macOS, Linux and Windows.
+4. [Search](docs/design.md#search) and the [lock screen](docs/design.md#lock-screen).
+5. **Now** · [The `./qubix` command](docs/plan.md#now) to create, run and send apps, with starters in four languages.
+6. [Install alongside the stock launcher](docs/plan.md#6-on-the-device) and make either launcher the default with one command.
+7. [Settings and Quick Controls](docs/design.md#quick-access-to-settings), Terminal,
+   [Calculator](docs/design.md#calculator), Files, [Text Editor](docs/design.md#text-editor) and the app switcher.
+8. [Network](docs/design.md#network), [SSH](docs/design.md#ssh), [Tailscale](docs/design.md#tailscale),
+   keyboard mode, GPS, LoRa messages, the sub-GHz listener and the NFC reader.
+9. [An SD card image](docs/plan.md#9-sd-card-image) built from the same package.
 
 ## Try it
 
@@ -88,15 +90,16 @@ You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
 ## How it works
 
 The emulator runs an app as a child process. It sends input events to the app and displays the frames
-that the app writes into a framebuffer. [How it works](docs/how-it-works.md) describes the framebuffer,
-the event protocol, the render scale and the font rendering.
+that the app writes into a [framebuffer](docs/how-it-works.md#the-framebuffer).
+
+## Documentation
 
 | To read about | Go to |
 | --- | --- |
-| how the parts work together | [docs/how-it-works.md](docs/how-it-works.md) |
-| what it looks like, and why | [docs/design.md](docs/design.md) |
-| what is built and what comes next | [docs/plan.md](docs/plan.md) |
-| the device and its caps | [docs/device.md](docs/device.md) |
+| screens, keyboard controls and [planned tools](docs/design.md#tools-in-the-first-version) | [Design](docs/design.md) |
+| completed work, the current step and future releases | [Plan](docs/plan.md) |
+| the emulator, the app interface and tests | [How it works](docs/how-it-works.md) |
+| hardware, caps and [checks still needed](docs/device.md#to-check) | [Device](docs/device.md) |
 
 ## Build and test
 

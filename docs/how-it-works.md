@@ -39,7 +39,7 @@ provides its own version of these two. An app that uses the kit can't tell the d
 | Linux and its drivers | a full Linux system | **not emulated** |
 
 The kit can already use the Linux side, see [the two hosts](#the-two-hosts). We have tested that only with
-simulated files, not on a device. [device.md](device.md) lists what we still have to check.
+simulated files. See the [remaining hardware checks](device.md#to-check).
 
 This is the approach of most mobile simulators. It shows you whether an app looks right and behaves right.
 It **can't** show you:
@@ -113,7 +113,7 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | `uptime 192` | minutes since the start of the device |
 | `cap lora` | the cap that is plugged in |
 | `theme orange` | the theme |
-| `scale 2` | the render scale, see below |
+| `scale 2` | the [render scale](#the-render-scale) |
 
 [event.zig](../kit/event.zig) is the reference. This opens the first tile without the emulator:
 
@@ -138,7 +138,7 @@ The emulator asks for a larger scale, so that text is rendered at the resolution
 instead of being enlarged afterwards. At scale 2 a frame has 640 x 340 pixels, and the emulator
 recognises the scale by the size of the file.
 
-You choose between the two in the side panel, under **resolution**. **device** sets the scale back to 1
+You choose between the two in the [side panel](#the-side-panel), under **resolution**. **device** sets the scale back to 1
 and enlarges the frame instead. This shows
 every pixel that the device has. Use it to check a layout before you trust it.
 
@@ -184,10 +184,10 @@ pub fn tickInterval(self: *const App) ?u32      // milliseconds until the next t
 pub fn tick(self: *App, elapsed_ms: u32) void   // the time since the last tick
 ```
 
-The cube on the lock screen asks for 25 ticks a second while it turns, and for none while it rests.
+The cube on the [lock screen](design.md#lock-screen) asks for 25 ticks a second while it turns, and for none while it rests.
 
-`context` contains the theme and the device status. An app never uses a literal colour. It uses a **colour
-role** such as `theme.main` or `theme.highlight`, and the theme file defines the colour. A new theme is
+`context` contains the theme and the device status. An app never uses a literal colour. It uses a
+[colour role](design.md#themes) such as `theme.main` or `theme.highlight`, and the theme file defines the colour. A new theme is
 therefore a new text file, like [default.theme](../kit/assets/themes/default.theme).
 
 ## The side panel
@@ -211,8 +211,14 @@ The panel reads its colours from the theme files of the kit, so it always matche
 ## Tests
 
 - **Unit tests** cover the kit, the home screen, the keyboard layers and the protocol.
-- **Snapshot tests** render every screen and compare it, pixel by pixel, with a saved image. The screens in
-  these documents are such images.
+- **Snapshot tests** render each built screen and compare it pixel by pixel with a saved image.
+  The [planned tool sketches](design.md#tools-in-the-first-version) are outside these tests.
 - **Integration tests** start the real system as a child process, send it events and check the frames, through
   both app interfaces.
 - **Window tests** click keys and panel controls in a headless window.
+
+See [Build and test](../README.md#build-and-test) for the commands.
+
+---
+
+[README](../README.md#documentation) · [Design](design.md) · [Plan](plan.md) · **How it works** · [Device](device.md)
