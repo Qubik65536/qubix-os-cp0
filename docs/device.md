@@ -4,8 +4,12 @@
 
 *The gray skin of the emulator. The Qubix cube stands in for the maker's logo.*
 
-What we know about the hardware. **Official** means M5Stack's documents or product
-photos say so. **To check** means we have not seen it work on our own device yet.
+> [!IMPORTANT]
+> **Qubix OS has not been tested on a physical CardputerZero yet.**
+> Tests so far use the emulator and simulated Linux files.
+
+**Official** means M5Stack's documents or product photos say so.
+**To check** lists what still needs verification.
 
 ## Official
 

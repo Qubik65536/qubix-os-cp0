@@ -6,6 +6,10 @@ device.
 
 ## Now
 
+> [!IMPORTANT]
+> Qubix OS has not been tested on a physical CardputerZero yet.
+> Use the emulator and simulated Linux files for now. Track hardware checks in [device.md](device.md).
+
 **5. The `./qubix` command,** and a starter app in Zig, C++, Rust and OCaml. The emulator then lets
 you choose the app in its panel. After this, ready-made downloads of the emulator.
 
@@ -13,7 +17,8 @@ you choose the app in its panel. After this, ready-made downloads of the emulato
 
 6. **On the device.** A Debian package that installs beside the stock launcher:
    - After installing, Qubix OS is a tile in the stock launcher. Nothing else changes.
-   - One command makes it the default, one command goes back. No stock file is changed.
+   - One command makes Qubix OS the default. Another restores the stock launcher as the default.
+     Both stay installed. No stock file is changed.
    - Removing the package brings the stock launcher back by itself. So does a Qubix OS that
      keeps crashing when it starts.
    - Check the caps and the list in [device.md](device.md).
