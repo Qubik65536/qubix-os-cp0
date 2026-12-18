@@ -47,10 +47,10 @@ Dates are written `Dec 18, 2026` everywhere.
 One font, square corners, thin lines, a prompt as the title, key hints at the bottom.
 We draw the icons ourselves, 24 by 24 pixels each.
 
-The font is Monaspace Krypton Medium, 8 pixels per letter, 40 letters per line. Only the
-date on the lock screen is smaller, 7 pixels, so that it fits. It isn't a pixel font, so
-its edges are smoothed, and each letter gets the width it was drawn for: squeezing it
-makes it ugly. Judge text at the real size of the screen, 43 mm wide, not enlarged.
+The font is Monaspace Krypton, 8 pixels per letter, 40 letters per line. Only the date on
+the lock screen is smaller, 7 pixels, so that it fits. Every stroke is fitted onto whole
+pixels: a pixel is full or empty, never in between. Soft edges make text look blurry on a
+screen this small.
 
 A theme is one small file: colours named by their job, how the selected tile is
 drawn, and a wallpaper. Code asks for "main" or "highlight", never for "blue". A
