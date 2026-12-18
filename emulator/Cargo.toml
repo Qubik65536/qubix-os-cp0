@@ -1,0 +1,20 @@
+[package]
+name = "qubix-emulator"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Shows a CardputerZero on your desk and runs Qubix OS apps in it"
+publish = false
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+gpui-kit = "=1.0.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]
+gpui-kit = { version = "=1.0.0", features = ["test-support"] }
+
+# Debug builds of the drawing code are too slow to use.
+[profile.dev.package."*"]
+opt-level = 2
