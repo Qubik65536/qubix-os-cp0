@@ -1,0 +1,12 @@
+# The theme Qubix OS starts with. docs/design.md says what each colour is for.
+main = #56728B
+text-on-main = #FFFFFF
+highlight = #FF7E30
+background = #081018
+tile = #182029
+selected-tile = #56728B
+icon = #7490A9
+name = #CFDAE2
+text = #94A9BA
+wallpaper = #2F4252
+selected = fill
