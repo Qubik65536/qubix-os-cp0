@@ -224,13 +224,18 @@ and Grove power. Both still need [hardware checks](device.md#to-check).
 
 ### Calculator
 
-| Sketch · Calculation history | Sketch · Tracing a graph |
-| --- | --- |
-| ![Calculator sketch showing a function, a bitwise operation and a unit conversion](pictures/sketch-calc.png) | ![Graph sketch with the cursor at x = 2, y = 4 on the curve y = x squared](pictures/sketch-graph.png) |
+| Sketch · History | Sketch · Searchable tools | Sketch · Graph |
+| --- | --- | --- |
+| ![History with a function, a bitwise operation and a unit conversion](pictures/sketch-calc.png) | ![Search field and editable examples with Plot graph selected](pictures/sketch-calc-tools.png) | ![Tracing square at x = 2, y = 4](pictures/sketch-graph.png) |
 
 Type an expression and press Enter. Continue with the result or recall an earlier calculation
 from the history, edit it and run it again. Store values in variables and define functions
 to reuse a formula. For example, define `square(x) = x^2` and enter `square(12)` to get `144`.
+
+Press Tab at the prompt to search tools by name or example. Type `plot`, then press
+Enter to insert `plot(square(x))`. Edit the expression or press Enter again to run it.
+Esc closes the list and keeps the draft. Typed expressions and ones inserted from
+the list share one history.
 
 - **Scientific.** Use powers, roots, logarithms, trigonometry and mathematical constants.
   Choose degrees or radians for angles.
