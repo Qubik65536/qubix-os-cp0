@@ -10,7 +10,8 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 [open questions](#open-questions)
 
 **Planned screens** · [Settings](#settings) · [Quick Controls](#quick-access-to-settings) ·
-[Terminal](#terminal) · [Calculator](#calculator) · [Text Editor](#text-editor) · [Tailscale](#tailscale) ·
+[Terminal](#terminal) · [Calculator](#calculator) · [Text Editor](#text-editor) ·
+[Network IP panel](#network) · [Tailscale](#tailscale) ·
 [Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) ·
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
 [LoRa text and voice](#lora-text-and-voice)
@@ -308,7 +309,22 @@ Each will have its own tile on the first page of [Home](#home). Keyboard mode mo
 
 #### Network
 
-Network shows the CardputerZero's local connection, its addresses and nearby Wi-Fi channels.
+*Planned.* The IP panel in Network shows the CardputerZero's local Wi-Fi and
+Ethernet addresses together. Use `F/X` to select a connection. Its network mask,
+gateway and link status appear below the list. Wi-Fi also shows the channel and
+signal strength. The list scrolls if there are more connections.
+
+| Sketch · Wi-Fi selected | Sketch · Wi-Fi disconnected |
+| --- | --- |
+| ![Wi-Fi and Ethernet with Wi-Fi details below the list](pictures/sketch-network-ip.png) | ![The star moves to Ethernet while Wi-Fi stays selected and its old values clear](pictures/sketch-network-link-down.png) |
+
+The sketches mask addresses with `x`. A star marks the default route, the
+connection normally used to reach other networks. If the route changes, move
+the star and keep the selection. When a link goes down, clear its address,
+mask and gateway. If there is no default route, remove the star and show
+`No route`.
+
+Network will also show nearby Wi-Fi channels.
 
 #### SSH
 

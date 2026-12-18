@@ -61,7 +61,12 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
 ### 8. Network and hardware tools
 
 - Give [Network, SSH and Tailscale](design.md#network-ssh-and-tailscale) separate Home tiles.
-- Test [local connection details](design.md#network) and [outbound SSH](design.md#ssh) with simulated data.
+- Test the [IP panel](design.md#network) with simulated Wi-Fi and Ethernet.
+  Select each with `F/X` and check the details below the list. Disconnect the
+  selected connection. Check that its old values clear, the selection stays
+  put and the star follows the default route. Disconnect both and check for
+  `No route`. Reconnect and verify the new values.
+- Test [outbound SSH](design.md#ssh) with simulated data.
 - Check that [Tailscale](design.md#tailscale) opens on the active network's devices.
   Check `S` on online and offline devices. Press `T` and test cancelling and confirming a switch.
 - Build the remaining [tools](design.md#tools-in-the-first-version) one at a time, starting with
@@ -89,8 +94,9 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Finish topic 7 with **local network details**, then stop.
-Start topic 8 in a new design session.
+Topics 1–7 are complete. Resume the design review in a new session with
+**8. [App templates](design.md#apps)**. Follow the [design round](../AGENTS.md#design-round).
+
 The list gives the discussion order.
 The build sequence stays under [Now](#now), [Next](#next) and [Later](#later).
 Keep prior decisions unless we explicitly revisit them. A topic here can still be skipped.
@@ -103,7 +109,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 6. [LoRa messages and push-to-talk](design.md#lora-text-and-voice) — Chat and Radio with a brief incoming text banner.
 7. [Terminal](design.md#terminal) — local Linux shell with 40 columns and a pannable 80-column view.
    [Settings](design.md#settings) — categories with summaries and in-place changes.
-   Next, [local network details](design.md#network).
+   [Network IP panel](design.md#network) — connection list with details below and a star for the default route.
 8. [App templates](design.md#apps)
 9. [Network and outbound SSH](design.md#network-ssh-and-tailscale)
 10. [Tailscale](design.md#tailscale)
