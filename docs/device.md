@@ -72,6 +72,8 @@ Each key has up to three legends:
   Test unplugging headphones while streaming and changing back to local playback.
 - Measure [voice recorder](design.md#voice-recorder) transcription time, peak memory use
   and timestamp accuracy on short and long clips. Check playback after cancelling transcription.
+- Check [Audio Scope](design.md#audio-scope) with silence, 440 Hz and 446 Hz tones and
+  a clipped input. Check that switching views while frozen keeps the same samples.
 - Measure [push-to-talk](design.md#lora-text-and-voice) delay, intelligibility and packet
   loss on two devices. Check the permitted radio settings and airtime for the intended region.
 - The display: `/dev/fb_lcd`, 320 x 170, 16 bits per pixel, 640 bytes per row.
