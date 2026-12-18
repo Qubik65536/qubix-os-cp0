@@ -196,7 +196,7 @@ for the first release. The Calculator and Editor sketches show possible layouts 
 | [Text Editor](#text-editor) | edit several files, with syntax highlighting and crash recovery | |
 | Network | local connection details, addresses and nearby Wi-Fi channels | |
 | SSH | open a terminal session on another computer from a saved connection | |
-| Tailscale | manage this device's saved networks and switch between them | Tailscale client |
+| Tailscale | browse devices on the active network and switch between saved networks | Tailscale client |
 | App switcher | jump between open apps, with the memory each one uses | |
 | Keyboard mode | the device as a keyboard and mouse for a computer | |
 | GPS | position, satellites, speed, and a saved track | LoRa cap |
@@ -213,10 +213,19 @@ Each will have its own tile on the first page of Home. Keyboard mode moves to a 
 - **Network** shows how the CardputerZero is connected locally.
 - **SSH** is an outbound client. Choose a saved connection to open a shell on another
   computer. This does not enable incoming SSH access to the CardputerZero.
-- **Tailscale** manages the networks this device has joined. A Tailscale network is
-  called a *tailnet*. Show all accounts saved on this device, mark the active tailnet
-  and let the user switch. The [Linux client](https://tailscale.com/docs/features/client/fast-user-switching)
-  uses one tailnet at a time.
+- **Tailscale** opens on the devices in the active Tailscale network, called a *tailnet*.
+  The [Linux client](https://tailscale.com/docs/features/client/fast-user-switching)
+  can remember several accounts and uses one tailnet at a time.
+
+| Sketch · Tailscale opens here | Sketch · Saved networks |
+| --- | --- |
+| ![Devices on the active tailnet, with connection paths and latency](pictures/sketch-tailscale-devices.png) | ![Saved networks with the active one marked and a different one selected](pictures/sketch-tailscale-networks.png) |
+
+Press Enter for device details or `S` to open an outbound SSH session to the selected
+online device. Press `T` to list saved networks. The active one is marked.
+
+Choosing another network asks for confirmation because switching can interrupt existing
+connections. Enter confirms and shows the new network's devices. Esc cancels the switch.
 
 ### Calculator
 
