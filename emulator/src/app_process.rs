@@ -110,6 +110,11 @@ impl AppProcess {
         Frame::from_data(data)
     }
 
+    /// The process ID, as long as the app runs.
+    pub fn running_pid(&self) -> Option<u32> {
+        (!self.has_exited).then(|| self.child.id())
+    }
+
     /// New log lines, including one when the app exits.
     pub fn read_log(&mut self) -> Vec<String> {
         let mut lines: Vec<String> = self.log.try_iter().collect();
@@ -195,7 +200,7 @@ mod tests {
     #[test]
     fn the_render_scale_changes_while_the_app_runs() {
         let mut app = spawn_system();
-        app.send("scale 3");
+        app.send("scale 4"); // the scale of the images in the documents
         assert!(shows(&app, "docs/pictures/home"));
         app.send("scale 1");
         assert!(shows(&app, "system/snapshots/home"));

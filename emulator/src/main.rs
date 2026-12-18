@@ -7,10 +7,11 @@
 mod app_process;
 mod emulator;
 mod keyboard;
+mod palette;
+mod panel;
 
 use std::path::PathBuf;
 
-use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::*;
 
 use emulator::Emulator;
@@ -49,13 +50,7 @@ fn main() {
     };
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
-        Theme::change(ThemeMode::Dark, None, cx);
-        Theme::update(cx, |theme| {
-            theme.colors.button_primary = rgb(0x56728B).into();
-            theme.colors.button_primary_hover = rgb(0x6787A3).into();
-            theme.colors.button_primary_active = rgb(0x56728B).into();
-            theme.colors.button_primary_foreground = rgb(0xFFFFFF).into();
-        });
+        panel::load_fonts(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         let quit = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
         cx.bind_keys([KeyBinding::new(quit, Quit, None)]);

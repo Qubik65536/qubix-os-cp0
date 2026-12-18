@@ -1,54 +1,38 @@
-//! The emulator window: the device skin with its display and keyboard, and the side panel.
+//! The emulator window: the device skin with its display and keyboard, and the state behind it.
+//! The side panel is in panel.rs.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image::{Rgba, RgbaImage};
 
 use crate::app_process::{AppProcess, Frame, HEIGHT, MAX_SCALE, WIDTH};
 use crate::keyboard::{self, Key, KeyAction, StickyModifiers};
+use crate::palette::{Palette, THEMES};
+use crate::panel::{self, CAPS, Entry, Source};
 
 /// How often the framebuffer and the log are polled: about 60 times a second.
 const POLL_INTERVAL: Duration = Duration::from_millis(16);
-const MAX_LOG_LINES: usize = 200;
-const PANEL_WIDTH: f32 = 300.0;
+const MAX_ENTRIES: usize = 200;
+const MAX_LATENCIES: usize = 40;
 const PANEL_GAP: f32 = 16.0;
 
 /// Zoom levels for standard and for high-density monitors. Each maps a pixel of the display
 /// to a whole number of monitor pixels; anything else would blur the frame.
 const ZOOM_LEVELS: [(f32, &str); 3] = [(1.0, "1x"), (2.0, "2x"), (3.0, "3x")];
 const HIGH_DENSITY_ZOOM_LEVELS: [(f32, &str); 3] = [(1.0, "1x"), (1.5, "1.5x"), (2.0, "2x")];
-const THEMES: [&str; 2] = ["default", "orange"];
-const CAPS: [&str; 3] = ["none", "lora", "cc1101"];
 
-#[derive(Clone, Copy, PartialEq)]
-enum Skin {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Skin {
     Black,
     Gray,
 }
 
-/// The colours of the panel, taken from the default theme of the system.
-struct Palette;
-impl Palette {
-    const MAIN: u32 = 0x56728B;
-    const PANEL: u32 = 0x141D25;
-    const LINE: u32 = 0x3A4E5F;
-    const LOG: u32 = 0x0B1116;
-    const TITLE: u32 = 0x7490A9;
-    const TEXT: u32 = 0xCFDAE2;
-    const QUIET: u32 = 0x94A9BA;
-    const PRESSED: u32 = 0xFF7E30;
-}
-
-fn zoom_levels(scale_factor: f32) -> [(f32, &'static str); 3] {
+pub fn zoom_levels(scale_factor: f32) -> [(f32, &'static str); 3] {
     if scale_factor >= 2.0 { HIGH_DENSITY_ZOOM_LEVELS } else { ZOOM_LEVELS }
 }
 
@@ -62,28 +46,44 @@ fn render_scale(pixels: usize) -> usize {
     (1..=MAX_SCALE).rev().find(|scale| pixels.is_multiple_of(*scale)).unwrap_or(1)
 }
 
+/// Window points for each unit of the skin images.
+fn skin_scale(zoom: f32) -> f32 {
+    WIDTH as f32 * zoom / keyboard::DISPLAY.2
+}
+
+pub fn window_size(zoom: f32, panel_open: bool) -> Size<Pixels> {
+    let scale = skin_scale(zoom);
+    let panel = if panel_open { PANEL_GAP + panel::WIDTH_OPEN } else { 0.0 };
+    size(px((keyboard::SKIN.0 * scale + panel).ceil()), px((keyboard::SKIN.1 * scale).ceil()))
+}
+
 pub struct Emulator {
-    path: PathBuf,
-    app: Option<AppProcess>,
-    log_lines: Vec<SharedString>,
-    frame: Option<Frame>,
+    pub path: PathBuf,
+    pub app: Option<AppProcess>,
+    pub entries: Vec<Entry>,
+    pub frame: Option<Frame>,
     image: Option<Arc<RenderImage>>,
     /// Monitor pixels for each pixel of the display in `image`.
     image_pixels: usize,
     /// The render scale that the app was asked for last.
     requested_scale: usize,
+    /// When the last event was sent, until a new frame answers it.
+    sent_at: Option<Instant>,
+    /// Times from an event to the next frame. They include the poll interval.
+    pub latencies: VecDeque<Duration>,
 
-    skin: Skin,
-    zoom: f32,
+    pub skin: Skin,
+    pub zoom: f32,
     /// Show the pixels of the real display instead of rendering at the resolution of the monitor.
-    device_pixels: bool,
+    pub device_pixels: bool,
     panel_open: bool,
-    theme: usize,
-    battery: Entity<SliderState>,
-    charging: bool,
-    wifi: bool,
-    cap: usize,
-    clock: String,
+    pub theme: usize,
+    pub battery: u8,
+    pub charging: bool,
+    /// Signal strength, 0 to 4.
+    pub wifi: u8,
+    pub cap: usize,
+    pub clock: String,
 
     keys: Vec<Key>,
     modifiers: StickyModifiers,
@@ -92,21 +92,13 @@ pub struct Emulator {
     pressed_by_mouse: HashMap<usize, String>,
     pressed_by_host: HashMap<String, String>,
 
-    skin_images: [Arc<Image>; 2],
+    pub skin_images: [Arc<Image>; 2],
     focus: FocusHandle,
-    _battery_subscription: Subscription,
     _polling: Task<()>,
 }
 
 impl Emulator {
     pub fn new(path: PathBuf, panel_open: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let battery = cx.new(|_| SliderState::new().min(0.0).max(100.0).step(1.0).default_value(82.0));
-        let battery_subscription = cx.subscribe(&battery, |emulator, _, event: &SliderEvent, cx| {
-            if let SliderEvent::Change(value) = event {
-                emulator.send(&format!("battery {}", value.end()));
-                cx.notify();
-            }
-        });
         let polling = cx.spawn_in(window, async move |emulator, cx| {
             loop {
                 cx.background_executor().timer(POLL_INTERVAL).await;
@@ -119,19 +111,21 @@ impl Emulator {
         let mut emulator = Self {
             path,
             app: None,
-            log_lines: Vec::new(),
+            entries: Vec::new(),
             frame: None,
             image: None,
             image_pixels: 0,
             requested_scale: 1,
+            sent_at: None,
+            latencies: VecDeque::new(),
             skin: Skin::Black,
             device_pixels: false,
             zoom: if window.scale_factor() >= 2.0 { 1.5 } else { 2.0 },
             panel_open,
             theme: 0,
-            battery,
+            battery: 82,
             charging: false,
-            wifi: true,
+            wifi: 3,
             cap: 0,
             clock: String::new(),
             keys: keyboard::keys(),
@@ -140,56 +134,73 @@ impl Emulator {
             pressed_by_host: HashMap::new(),
             skin_images: [svg(include_bytes!("../assets/black.svg")), svg(include_bytes!("../assets/gray.svg"))],
             focus: cx.focus_handle(),
-            _battery_subscription: battery_subscription,
             _polling: polling,
         };
         emulator.restart(cx);
         emulator
     }
 
-    /// The window size for the current zoom and panel state.
     pub fn window_size(&self) -> Size<Pixels> {
-        let scale = self.skin_scale();
-        let panel = if self.panel_open { PANEL_GAP + PANEL_WIDTH } else { 0.0 };
-        size(px((keyboard::SKIN.0 * scale + panel).ceil()), px((keyboard::SKIN.1 * scale).ceil()))
+        window_size(self.zoom, self.panel_open)
     }
 
-    /// Window points for each unit of the skin images.
     fn skin_scale(&self) -> f32 {
-        WIDTH as f32 * self.zoom / keyboard::DISPLAY.2
+        skin_scale(self.zoom)
     }
 
     // App process
 
-    fn log(&mut self, line: impl Into<SharedString>) {
-        self.log_lines.push(line.into());
-        let excess = self.log_lines.len().saturating_sub(MAX_LOG_LINES);
-        self.log_lines.drain(..excess);
+    /// Adds a line to the event stream.
+    fn log(&mut self, source: Source, text: impl Into<SharedString>) {
+        let time = chrono::Local::now().format("%H:%M:%S").to_string().into();
+        self.entries.push(Entry { time, source, text: text.into() });
+        let excess = self.entries.len().saturating_sub(MAX_ENTRIES);
+        self.entries.drain(..excess);
     }
 
-    fn send(&mut self, event: &str) {
+    pub fn send(&mut self, event: &str) {
         if let Some(app) = &mut self.app {
             app.send(event);
+            // Restarts with every event: one that changes nothing gets no frame as an answer.
+            self.sent_at = Some(Instant::now());
+        }
+    }
+
+    /// Sends a change of the device state and logs it.
+    pub fn send_state(&mut self, event: &str) {
+        self.send(event);
+        self.log(Source::State, event.to_string());
+    }
+
+    pub fn send_key(&mut self, name: &str, is_down: bool) {
+        self.send(&format!("key {} {name}", if is_down { "down" } else { "up" }));
+        self.log(Source::Key, format!("{} {name}", if is_down { "↓" } else { "↑" }));
+    }
+
+    pub fn set_battery(&mut self, percent: u8, cx: &mut Context<Self>) {
+        if percent != self.battery {
+            self.battery = percent;
+            self.send_state(&format!("battery {percent}"));
+            cx.notify();
         }
     }
 
     /// Starts or restarts the app and sends it the state of the device.
-    fn restart(&mut self, cx: &mut Context<Self>) {
+    pub fn restart(&mut self, cx: &mut Context<Self>) {
         self.app = None;
         match AppProcess::spawn(&self.path) {
             Ok(app) => {
                 self.app = Some(app);
-                self.log(format!("started {}", self.path.file_name().unwrap_or_default().to_string_lossy()));
+                self.log(Source::Emulator, "started the app");
             }
-            Err(error) => self.log(format!("{error:#}")),
+            Err(error) => self.log(Source::Emulator, format!("{error:#}")),
         }
         self.clock.clear();
-        let battery = self.battery.read(cx).value().end();
         for event in [
             format!("theme {}", THEMES[self.theme]),
-            format!("battery {battery}"),
+            format!("battery {}", self.battery),
             format!("charging {}", if self.charging { "on" } else { "off" }),
-            format!("wifi {}", if self.wifi { 3 } else { 0 }),
+            format!("wifi {}", self.wifi),
             format!("cap {}", CAPS[self.cap]),
             format!("scale {}", self.requested_scale),
         ] {
@@ -226,13 +237,18 @@ impl Emulator {
         let frame = app.read_frame();
         if !lines.is_empty() {
             for line in lines {
-                self.log(line);
+                self.log(Source::App, line);
             }
             cx.notify();
         }
         let is_new = frame.is_some() && frame != self.frame;
         if is_new {
             self.frame = frame;
+            if let Some(sent_at) = self.sent_at.take() {
+                self.latencies.push_back(sent_at.elapsed());
+                let excess = self.latencies.len().saturating_sub(MAX_LATENCIES);
+                self.latencies.drain(..excess);
+            }
         }
         if is_new || pixels != self.image_pixels {
             self.update_image(pixels, window);
@@ -260,7 +276,7 @@ impl Emulator {
         self.image_pixels = pixels;
     }
 
-    fn save_screenshot(&mut self, cx: &mut Context<Self>) {
+    pub fn save_screenshot(&mut self, cx: &mut Context<Self>) {
         let Some(frame) = &self.frame else {
             return;
         };
@@ -274,8 +290,8 @@ impl Emulator {
             .map_err(anyhow::Error::from)
             .and_then(|()| Ok(screenshot.save(directory.join(&name))?));
         match saved {
-            Ok(()) => self.log(format!("saved Pictures/{name}")),
-            Err(error) => self.log(format!("can't save the screenshot: {error}")),
+            Ok(()) => self.log(Source::Emulator, format!("saved Pictures/{name}")),
+            Err(error) => self.log(Source::Emulator, format!("can't save the screenshot: {error}")),
         }
         cx.notify();
     }
@@ -287,7 +303,7 @@ impl Emulator {
             KeyAction::Modify(modifier) => self.modifiers.toggle(modifier),
             action => {
                 if let Some(name) = keyboard::key_name(action, self.modifiers) {
-                    self.send(&format!("key down {name}"));
+                    self.send_key(&name, true);
                     self.pressed_by_mouse.insert(index, name);
                 }
                 self.modifiers = StickyModifiers::default();
@@ -300,7 +316,7 @@ impl Emulator {
     fn release_keys(&mut self, cx: &mut Context<Self>) {
         let names: Vec<String> = self.pressed_by_mouse.drain().map(|(_, name)| name).collect();
         for name in names {
-            self.send(&format!("key up {name}"));
+            self.send_key(&name, false);
             cx.notify();
         }
     }
@@ -317,7 +333,7 @@ impl Emulator {
         }
         let typed = stroke.key_char.as_deref();
         if let Some(name) = keyboard::from_host_key(&stroke.key, typed, modifiers.control, modifiers.alt) {
-            self.send(&format!("key down {name}"));
+            self.send_key(&name, true);
             self.pressed_by_host.insert(stroke.key.clone(), name);
             cx.stop_propagation();
             cx.notify();
@@ -326,7 +342,7 @@ impl Emulator {
 
     fn on_key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(name) = self.pressed_by_host.remove(&event.keystroke.key) {
-            self.send(&format!("key up {name}"));
+            self.send_key(&name, false);
             cx.notify();
         }
     }
@@ -347,6 +363,7 @@ impl Emulator {
             Skin::Black => (0x1B1D20, 0x0C0D0E, 0x3A3D42),
             Skin::Gray => (0x2A2B2D, 0x18191A, 0x47494C),
         };
+        let highlight = Palette::of_theme(0).highlight;
         let travel = if pressed { 1.5 * scale } else { 0.0 };
         div()
             .id(("key", index))
@@ -357,9 +374,9 @@ impl Emulator {
             .h(px(key.height * scale))
             .rounded_full()
             .border_1()
-            .border_color(rgb(if is_latched { Palette::PRESSED } else { edge }))
+            .border_color(if is_latched { highlight } else { rgb(edge) })
             .bg(linear_gradient(180.0, linear_color_stop(rgb(top), 0.0), linear_color_stop(rgb(bottom), 1.0)))
-            .when(pressed, |this| this.bg(rgb(Palette::PRESSED)))
+            .when(pressed, |this| this.bg(highlight))
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
@@ -397,136 +414,6 @@ impl Emulator {
             .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
             .on_mouse_down(MouseButton::Right, cx.listener(|emulator, _, window, cx| emulator.toggle_panel(window, cx)))
     }
-
-    fn render_panel(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let heading = |text: &'static str| div().mt_3().mb_1().text_xs().text_color(rgb(Palette::TITLE)).child(text);
-        let row = |name: String| div().flex().items_center().justify_between().h_8().child(name);
-        let battery = self.battery.read(cx).value().end();
-        let app = self.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-
-        let skin = segmented(["black", "gray"], self.skin as usize, cx, |emulator, index, _| {
-            emulator.skin = if index == 0 { Skin::Black } else { Skin::Gray };
-        });
-        let theme = segmented(THEMES, self.theme, cx, |emulator, index, _| {
-            emulator.theme = index;
-            emulator.send(&format!("theme {}", THEMES[index]));
-        });
-        let levels = zoom_levels(window.scale_factor());
-        let level = levels.iter().position(|(zoom, _)| *zoom == self.zoom).unwrap_or(0);
-        let zoom = segmented(levels.map(|(_, name)| name), level, cx, move |emulator, index, window| {
-            emulator.zoom = levels[index].0;
-            window.resize(emulator.window_size());
-        });
-        let cap = segmented(CAPS, self.cap, cx, |emulator, index, _| {
-            emulator.cap = index;
-            emulator.send(&format!("cap {}", CAPS[index]));
-        });
-
-        div()
-            .id("panel")
-            .flex()
-            .flex_col()
-            .flex_none()
-            .w(px(PANEL_WIDTH))
-            .h_full()
-            .p_4()
-            .rounded_xl()
-            .border_1()
-            .border_color(rgb(Palette::LINE))
-            .bg(rgb(Palette::PANEL))
-            .text_color(rgb(Palette::TEXT))
-            .text_sm()
-            .child(heading("APP").mt_0())
-            .child(
-                row(app).child(
-                    Button::new("restart")
-                        .label("Restart")
-                        .small()
-                        .on_click(cx.listener(|emulator, _, _, cx| emulator.restart(cx))),
-                ),
-            )
-            .child(heading("DEVICE"))
-            .child(row("Skin".into()).child(skin))
-            .child(row("Theme".into()).child(theme))
-            .child(row("Zoom".into()).child(zoom))
-            .child(row("Device pixels".into()).child(
-                Switch::new("device-pixels").color(rgb(Palette::MAIN)).checked(self.device_pixels).on_click(
-                    cx.listener(|emulator, on: &bool, _, cx| {
-                        emulator.device_pixels = *on;
-                        cx.notify();
-                    }),
-                ),
-            ))
-            .child(heading("SIMULATED STATE"))
-            .child(
-                row(format!("Battery {battery}%"))
-                    .child(div().w(px(130.0)).child(Slider::new(&self.battery).bg(rgb(Palette::MAIN)))),
-            )
-            .child(row("Charging".into()).child(
-                Switch::new("charging").color(rgb(Palette::MAIN)).checked(self.charging).on_click(cx.listener(
-                    |emulator, on: &bool, _, cx| {
-                        emulator.charging = *on;
-                        emulator.send(if *on { "charging on" } else { "charging off" });
-                        cx.notify();
-                    },
-                )),
-            ))
-            .child(row("Wi-Fi".into()).child(
-                Switch::new("wifi").color(rgb(Palette::MAIN)).checked(self.wifi).on_click(cx.listener(
-                    |emulator, on: &bool, _, cx| {
-                        emulator.wifi = *on;
-                        emulator.send(if *on { "wifi 3" } else { "wifi 0" });
-                        cx.notify();
-                    },
-                )),
-            ))
-            .child(row("Cap".into()).child(cap))
-            .child(heading("LOG"))
-            .child(
-                div()
-                    .id("log")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .justify_end() // keeps the newest line visible
-                    .p_2()
-                    .rounded_md()
-                    .bg(rgb(Palette::LOG))
-                    .text_xs()
-                    .text_color(rgb(Palette::QUIET))
-                    .children(self.log_lines.iter().cloned().map(|line| div().flex_none().child(line))),
-            )
-            .child(
-                div().mt_3().flex().gap_2().child(
-                    Button::new("screenshot")
-                        .label("Screenshot")
-                        .small()
-                        .on_click(cx.listener(|emulator, _, _, cx| emulator.save_screenshot(cx))),
-                ),
-            )
-    }
-}
-
-/// A segmented control: a row of buttons of which one is selected.
-fn segmented<const N: usize>(
-    names: [&'static str; N],
-    selected: usize,
-    cx: &mut Context<Emulator>,
-    on_select: impl Fn(&mut Emulator, usize, &mut Window) + Clone + 'static,
-) -> Div {
-    let mut row = div().flex().gap_1();
-    for (index, name) in names.into_iter().enumerate() {
-        let on_select = on_select.clone();
-        let button = Button::new(name).label(name).small().on_click(cx.listener(move |emulator, _, window, cx| {
-            on_select(emulator, index, window);
-            cx.notify();
-        }));
-        let button = if index == selected { button.primary() } else { button.ghost() };
-        row = row.child(div().debug_selector(move || name.into()).child(button));
-    }
-    row
 }
 
 impl Focusable for Emulator {
@@ -632,13 +519,14 @@ mod tests {
     #[gpui_kit::test]
     fn the_panel_changes_the_state(cx: &mut TestAppContext) {
         let (emulator, cx) = open(cx);
-        for name in ["gray", "orange", "lora"] {
+        for name in ["gray", "orange", "lora", "battery-25"] {
             let button = cx.debug_bounds(name).expect("the button is in the panel");
             cx.simulate_click(button.center(), Modifiers::default());
         }
         emulator.read_with(cx, |emulator, _| {
             assert!(emulator.skin == Skin::Gray);
             assert_eq!((super::THEMES[emulator.theme], super::CAPS[emulator.cap]), ("orange", "lora"));
+            assert_eq!(emulator.battery, 25);
         });
     }
 
