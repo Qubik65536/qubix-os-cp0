@@ -40,8 +40,10 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   to Home. Let users choose and reorder six of eight controls in Settings. Test the default
   and custom orders, moving with `F/X` and changing values in place with `Z/C`.
 - Test [Calculator](design.md#calculator) with variables, complex numbers, angles in degrees
-  and radians, bit shifts and unit conversions. Plot a user-defined function and check the
-  cursor coordinates after panning and zooming.
+  and radians, bit shifts and unit conversions. Check that Tab finds tools, Enter inserts
+  an editable example and Esc preserves a draft. Compare the history for typed and
+  inserted expressions. Plot a user-defined function and check the cursor coordinates
+  after panning and zooming.
 - Open files in [Editor](design.md#text-editor) from Files. Test switching between documents,
   saving when the disk is full and recovering edits after a crash.
 - Test [Simplified Chinese input](design.md#simplified-chinese-input) in shared text fields
@@ -78,7 +80,7 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-The next design topic is **5. Calculator**. The list gives the discussion order.
+The next design topic is **6. LoRa messages and push-to-talk**. The list gives the discussion order.
 The build sequence stays under [Now](#now), [Next](#next) and [Later](#later).
 Keep prior decisions unless we explicitly revisit them. A topic here can still be skipped.
 
@@ -86,8 +88,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 2. [Voice recorder](design.md#voice-recorder) — Timed Notes with automatic local transcription and playback by sentence.
 3. [Audio scope](design.md#audio-scope) — tuner, waveform and spectrum with a shared freeze control.
 4. [Chiptune tracker](design.md#chiptune-tracker) — four parts and 16 steps on one screen.
-5. **[Calculator](design.md#calculator)** — review navigation between the agreed tools.
-6. [LoRa messages and push-to-talk](design.md#lora-text-and-voice)
+5. [Calculator](design.md#calculator) — one history with searchable tools and editable examples.
+6. **[LoRa messages and push-to-talk](design.md#lora-text-and-voice)**
 7. Terminal, [Settings](design.md#quick-access-to-settings) and [local network details](design.md#network)
 8. [App templates](design.md#apps)
 9. [Network and outbound SSH](design.md#network-ssh-and-tailscale)
