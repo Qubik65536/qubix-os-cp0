@@ -164,49 +164,86 @@ function walkVisibleControls(check) {
     )
   }
   let count = 0
-  for (const id of [...stops.map((s) => s.id), 'switch-fn']) {
-    openStop(d, stopIndex(id === 'switch-fn' ? 'switch' : id))
-    render()
-    if (id === 'switch-fn') $('fnTab').click()
-    const action = (label) => Array.from($('actions').children).find((b) => b.textContent === label)
-    action('How to').click()
-    if (id.startsWith('switch')) {
-      const mod = id === 'switch-fn' ? 'Fn' : 'Alt'
-      check($('steps').textContent.includes('hold ' + mod + ' and tap Tab'), id + ' opening keys')
-    }
-    clean(id)
-    sendKey('Escape')
-    if (id.startsWith('switch')) {
-      sendKey('Escape')
-      clean(id)
-      check($('guide').textContent.includes(d.trial.chord), id + ' paused shortcut')
-      sendKey('Escape')
-    }
-    for (let i = 0; i < 24 && !d.trial.complete; i++) {
-      clean(id)
-      const buttons = document.querySelectorAll('#pad .primary,#actions .primary')
-      check(buttons.length === 1, id + ' step ' + i + ' must have one next action')
-      const button = buttons[0],
-        label = button.textContent
-      if (label === 'Hold Tab' || label === 'Fn+Tab') button.click()
-      else if (label === 'Alt+Tab') sendKey('Tab', { altKey: true })
-      else if (label === 'Ctrl+Space') sendKey(' ', { ctrlKey: true })
-      else if (label === 'Ctrl+Esc') sendKey('Escape', { ctrlKey: true })
-      else if (label === 'Ctrl+F') sendKey('f', { ctrlKey: true })
-      else if (label.startsWith('Esc ·')) sendKey('Escape')
-      else if (label === 'Hold Space' || label === 'Space') sendKey(' ')
-      else if (/^[FXZC] /.test(label)) sendKey(label[0].toLowerCase())
-      else {
-        check(
-          label.length === 1 || ['Enter', 'Tab', 'F6', 'Backspace'].includes(label),
-          id + ' impossible key ' + label,
-        )
-        sendKey(label)
+  for (const liveStart of [false, true]) {
+    d.liveStart = liveStart
+    d.chord = 'Alt+Tab'
+    for (const id of [...stops.map((s) => s.id), 'switch-fn']) {
+      openStop(d, stopIndex(id === 'switch-fn' ? 'switch' : id))
+      render()
+      if (id === 'switch-fn') $('fnTab').click()
+      check(d.trial.intro === !liveStart && !$('steps').hidden, id + ' starting screen')
+      if (id.startsWith('switch')) {
+        const mod = id === 'switch-fn' ? 'Fn' : 'Alt'
+        check($('steps').textContent.includes('hold ' + mod + ' and tap Tab'), id + ' opening keys')
       }
-      count++
+      clean(id)
+      if (id.startsWith('switch')) {
+        sendKey('Escape')
+        clean(id)
+        check($('guide').textContent.includes(d.trial.chord), id + ' paused shortcut')
+        sendKey('Escape')
+      }
+      for (let i = 0; i < 24 && !d.trial.complete; i++) {
+        clean(id)
+        const buttons = document.querySelectorAll('#pad .primary,#actions .primary')
+        check(buttons.length === 1, id + ' step ' + i + ' must have one next action')
+        const button = buttons[0],
+          label = button.textContent
+        if (label === 'Hold Tab' || label === 'Fn+Tab') button.click()
+        else if (label === 'Alt+Tab') sendKey('Tab', { altKey: true })
+        else if (label === 'Ctrl+Space') sendKey(' ', { ctrlKey: true })
+        else if (label === 'Ctrl+Esc') sendKey('Escape', { ctrlKey: true })
+        else if (label === 'Ctrl+F') sendKey('f', { ctrlKey: true })
+        else if (label.startsWith('Esc ·')) sendKey('Escape')
+        else if (label === 'Hold Space' || label === 'Space') sendKey(' ')
+        else if (/^[FXZC] /.test(label)) sendKey(label[0].toLowerCase())
+        else {
+          check(
+            label.length === 1 || ['Enter', 'Tab', 'F6', 'Backspace'].includes(label),
+            id + ' impossible key ' + label,
+          )
+          sendKey(label)
+        }
+        count++
+      }
+      check(d.trial.complete && stopOf(d).id === id.replace('-fn', ''), id + ' visible controls stalled')
+      clean(id)
     }
-    check(d.trial.complete && stopOf(d).id === id.replace('-fn', ''), id + ' visible controls stalled')
-    clean(id)
+  }
+  for (const mode of ['liveStart', 'overview']) {
+    openStop(d, stopIndex('quick'))
+    render()
+    $(mode).click()
+    check(d.trial.intro === (mode === 'overview'), mode + ' starting screen')
+    check(
+      /D.*six rows.*Esc.*Home.*Space.*quick.*Enter.*8 rows.*3.*Airplane.*7.*EXT/.test($('steps').textContent),
+      'complete route',
+    )
+    sendKey('d')
+    check(
+      d.trial.pos === 1 && !d.trial.intro && /Esc.*Home/.test($('guide').textContent),
+      'D opens the panel directly',
+    )
+    sendKey('3')
+    check(d.trial.pos === 1 && /Esc.*Home/.test($('guide').textContent), 'cannot reorder in panel')
+    check(/esc.*Home.*Space/.test(exerciseHints(d)), 'device shows how to leave the panel')
+    sendKey('Escape')
+    check(exerciseHints(d).includes('space|type quick'), 'show search from Home')
+    sendKey(' ')
+    for (const letter of 'quick') sendKey(letter)
+    check(exerciseHints(d).includes('ent|edit all 8 rows'), 'show how to edit')
+    sendKey('Enter')
+    check(exerciseHints(d).includes('3|pick Airplane'), 'name first control')
+    sendKey('3')
+    check(exerciseHints(d).includes('7|swap in EXT power'), 'name spare')
+    sendKey('Escape')
+    check(d.trial.pos === 2 && !d.trial.controls.swapped, 'cancel pick')
+    sendKey('3')
+    sendKey('7')
+    check(
+      d.trial.complete && d.trial.controls.swapped && d.trial.controls.row === 2,
+      'swap without opening help',
+    )
   }
   return count
 }
@@ -342,11 +379,18 @@ function checkSetup() {
     d.browsing = true
     openStop(d, i)
     const trial = d.trial
+    paint(d, $('lcd'))
+    const opening = ctx.getImageData(0, 80, 1280, 528).data
     act(d, 'how')
     check(d.view === 'how' && instructions[stops[i].id].length === 3, 'setup instructions for ' + i)
     for (const step of instructions[stops[i].id])
       check(instructionLines(step).length <= 2, 'instruction fits ' + i)
     paint(d, $('lcd'))
+    const review = ctx.getImageData(0, 80, 1280, 528).data
+    check(
+      opening.every((v, n) => v === review[n]),
+      'steps already on screen ' + i,
+    )
     act(d, 'Escape')
     check(d.view === 'demo' && d.trial === trial, 'back to practice ' + i)
     paint(d, $('lcd'))
@@ -534,7 +578,7 @@ function checkSetup() {
   return (
     'PASS · ' +
     actions +
-    ' visible actions, ' +
+    ' visible actions across both starts, ' +
     pairs +
     ' launcher frame comparisons, 9 setup paths, 24 features and help pages, 2 return modes, 3 typing styles, 12 lessons, review, recovery and input'
   )

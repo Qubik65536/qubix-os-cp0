@@ -237,7 +237,9 @@ only when needed.
 ## Design review
 
 Topic 23 · The [full walkthrough](design.md#compare-the-order) is agreed.
-Open each example directly. After `zig build catalogue`, choose the
+After `zig build catalogue`, compare [how exercises start](design.md#explore-the-launcher)
+in `zig-out/setup.html#quick`. Try replacing Airplane with EXT power using
+only the device screen. Check each step without opening help. Then choose the
 [app switcher shortcut](design.md#app-switcher) in `zig-out/setup.html`.
 Compare Alt+Tab (`#switch`) and Fn+Tab (`#switch-fn`) from Editor.
 Then compare [returning to the guide](design.md#returning-to-the-guide) in
@@ -338,9 +340,9 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     available. Try Ctrl+Space in the same field, the [24 examples](design.md#explore-the-launcher), the [12 keyboard
     exercises](design.md#practise-the-keyboard) and offline OS setup.
     Each example should explain how to open the feature, any setup
-    needed and what to try. Follow the highlighted keys through all 24
-    examples. Keep reference names out of the guide. Check that closing
-    **How to** keeps your place.
+    needed and what to try. Show the first action before any input. Follow
+    the on-device hints through all 24 examples. Keep reference names out
+    of the guide. Check that closing **How to** keeps your place.
     Check that skipping the tour still configures a fresh image, and that
     replaying it never changes Linux or the default launcher.
 24. Software-defined radio (SDR)
