@@ -225,13 +225,18 @@ font, licence and themes in the HTML file. The
 The language selector previews example paths for the
 [planned templates](design.md#app-templates).
 
-The same build writes `zig-out/setup.html`. Open it for the
-[first boot comparison](design.md#first-boot-and-keyboard-guide) or add
-`#guide` to start keyboard practice. Both pages share the [renderer](../catalogue/render.js).
-The [setup sketch](../catalogue/setup.js) draws the launcher, bars and
-focused text fields through Zig. Browser code handles the proposed screens,
-sample values, key exercises and simulated failures. State lasts only in
-the open page. No Linux settings or network connections change.
+The same build writes `zig-out/setup.html`. Open the
+[launcher tour comparison](design.md#compare-the-order). Add `#search`
+for the prompt, `#input` for bilingual typing, `#pinyin` for the open
+candidate list, `#store` for Store or `#guide` for keyboard practice.
+
+Both pages use the [renderer](../catalogue/render.js). The
+[tour](../catalogue/tour.js) runs Home, Search and Lock through Zig.
+Browser code handles the sample Pinyin dictionary and the guided examples
+using the same app sketches as the design document. The
+[setup simulation](../catalogue/setup.js) keeps OS configuration separate
+from the tour and skips it on an existing system. State lasts only in the
+open page. No Linux settings or network connections change.
 
 ## Tests
 
@@ -246,7 +251,8 @@ the open page. No Linux settings or network connections change.
   and in the tab title. They check navigation, shared pixels and text
   inside each message bubble in both themes. Open `setup.html?test` for the
   [setup checks](../catalogue/setup-checks.js). These exercise three layouts
-  across three starting systems, the lessons, validation and failure recovery.
+  across three starting systems, all 18 examples, bilingual input, 12 lessons,
+  validation and failure recovery.
 
 See [Build and test](../README.md#build-and-test) for the commands.
 

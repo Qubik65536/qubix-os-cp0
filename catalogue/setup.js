@@ -1,21 +1,4 @@
 // First-boot design simulator. All state stays in this page, including synthetic failures.
-const flows = [
-  [
-    'Guided tour',
-    'Start with hands-on keys. Continue one screen at a time.',
-    'Best for a new keyboard. The longer introduction can be skipped.',
-  ],
-  [
-    'Essentials first',
-    'Set up the device, then choose lessons and preferences.',
-    'Keep required setup in order and save optional lessons for later.',
-  ],
-  [
-    'Setup checklist',
-    'Visit any section. Review points out missing essentials.',
-    'Flexible for experienced users. More choices on the first screen.',
-  ],
-]
 const sections = {
   guide: [
     'Keyboard guide',
@@ -46,8 +29,8 @@ const sections = {
     'This controls incoming SSH connections to the CardputerZero. The separate SSH app connects out to other computers.',
   ],
   look: [
-    'Qubix preferences',
-    'Preview the theme, select the starting input language and choose key sounds. Ctrl+Space changes input language in text fields.',
+    'Theme and key sounds',
+    'Preview the colours and key sounds. English and Simplified Chinese Pinyin are always available. Ctrl+Space switches in place.',
   ],
   review: [
     'Review and apply',
@@ -55,13 +38,8 @@ const sections = {
   ],
 }
 const systemSteps = ['zone', 'device', 'account', 'network', 'clock', 'ssh']
-const personal = (d) => d.source !== 0 || d.settings
-const steps = (d) =>
-  personal(d)
-    ? ['guide', 'look', 'review']
-    : d.flow === 1
-      ? [...systemSteps, 'guide', 'look', 'review']
-      : ['guide', ...systemSteps, 'look', 'review']
+const personal = (d) => d.source !== 0 || d.applied
+const steps = (d) => (personal(d) ? [] : [...systemSteps, 'review'])
 const lessons = [
   ['Plain letters', 'Type abc', 'a b c', 'Plain keys type letters in a text field.'],
   [
@@ -182,72 +160,71 @@ const offsets = [
 const seasonal = (idx) =>
   [2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 28, 29, 32, 33].includes(idx) ? 60 : idx === 30 ? 30 : 0
 const next = (n, count) => ((n % count) + count) % count
-const fresh = (flow, source) => ({
-  flow,
-  source,
-  view: 'start',
-  row: 0,
-  screen: '',
-  done: new Set(),
-  lesson: 0,
-  part: 0,
-  complete: false,
-  name: '',
-  user: '',
-  password: false,
-  confirm: false,
-  network: '',
-  zone: 12,
-  summer: 0,
-  sync: 0,
-  date: '2026-12-19',
-  time: '12:00',
-  ssh: 0,
-  theme: 0,
-  language: 0,
-  sounds: 1,
-  wifi: 0,
-  manual: '',
-  secret: false,
-  hiddenOpen: 0,
-  staticFields: [0, 0, 0],
-  error: '',
-  fault: '',
-  returnTo: '',
-  settings: false,
-  applied: false,
-  progress: 0,
-  guideHome: false,
-})
+const fresh = (flow, source) => {
+  const d = {
+    flow,
+    source,
+    view: 'start',
+    row: 0,
+    screen: '',
+    done: new Set(),
+    lesson: 0,
+    part: 0,
+    complete: false,
+    name: '',
+    user: '',
+    password: false,
+    confirm: false,
+    network: '',
+    zone: 12,
+    summer: 0,
+    sync: 0,
+    date: '2026-12-19',
+    time: '12:00',
+    ssh: 0,
+    theme: 0,
+    group: 0,
+    seen: new Set(),
+    finished: false,
+    sounds: 1,
+    input: { cn: false, spell: '', candidatePage: 0 },
+    wifi: 0,
+    manual: '',
+    secret: false,
+    hiddenOpen: 0,
+    staticFields: [0, 0, 0],
+    error: '',
+    fault: '',
+    returnTo: '',
+
+    applied: false,
+    progress: 0,
+    returnRow: 0,
+  }
+  startTour(d)
+  return d
+}
 let sessions,
   active = 1
 const current = () => sessions[active]
-const isGuided = (d) => d.flow === 0
 const needed = (d) => (personal(d) ? [] : systemSteps.filter((k) => !d.done.has(k)))
-const phase = (d) => (isGuided(d) ? steps(d) : d.flow === 1 && needed(d).length ? systemSteps : steps(d))
-const isList = (d) => d.settings || d.flow === 2 || (d.flow === 1 && !needed(d).length)
 const values = (d) => ({
-  guide: d.complete ? 'Done' : d.lesson + 1 + ' / ' + lessons.length,
   zone: 'UTC' + offsets[d.zone] + (d.summer ? ' +' + seasonal(d.zone) + 'm' : ''),
   device: d.name.slice(0, 17) || 'Required',
   account: d.user.slice(0, 17) || 'Required',
   network: d.network || 'Choose',
   clock: d.sync ? d.date + ' ' + d.time : 'Network time',
   ssh: d.ssh ? 'Allow' : 'Off',
-  look: (d.theme ? 'Orange' : 'Default') + ' / ' + (d.language ? 'CN' : 'EN'),
-  review: personal(d) ? 'Finish' : 'Check',
 })
 function visit(d, view, row = 0) {
+  d.input.spell = ''
+  d.input.candidatePage = 0
   d.view = view
   d.row = row
   d.error = ''
 }
-function hub(d, k) {
-  const order = steps(d)
-  visit(d, 'list', Math.max(0, order.indexOf(k)))
-}
 function openStep(d, key) {
-  if (!steps(d).includes(key)) return
+  if (!steps(d).includes(key) && !['guide', 'look'].includes(key)) return
   d.screen = key
   if (key === 'guide') {
     if (d.complete) {
@@ -258,36 +235,25 @@ function openStep(d, key) {
   }
   if (key === 'clock' && d.network === 'Offline') d.sync = 1
   // Back and the browser jump links cancel unconfirmed changes.
-  if (key === 'look') d.original = { theme: d.theme, language: d.language, sounds: d.sounds }
+  if (key === 'look') d.original = { theme: d.theme, sounds: d.sounds }
   if (key === 'ssh') d.original = { ssh: d.ssh }
   if (key === 'zone') d.original = { zone: d.zone, summer: d.summer }
   visit(d, key)
 }
+function returnFromExtra(d) {
+  const view = d.returnTo || 'end'
+  d.returnTo = ''
+  visit(d, view, d.returnRow)
+}
 function finish(d) {
   const k = d.screen
   d.original = null
+  if (k === 'guide' || k === 'look') return returnFromExtra(d)
   d.done.add(k)
-  if (d.returnTo) {
-    d.returnTo = ''
-    openStep(d, 'review')
-    return
-  }
-  if (d.guideHome) {
-    d.guideHome = false
-    visit(d, 'home')
-    return
-  }
-  if (isList(d)) {
-    const todo = needed(d)[0] || steps(d).find((s) => !d.done.has(s))
-    hub(d, todo || 'review')
-  } else {
-    const list = phase(d)
-    openStep(d, list[list.indexOf(k) + 1] || 'review')
-  }
-}
-function begin(d) {
-  if (isList(d)) hub(d, 'guide')
-  else openStep(d, phase(d)[0])
+  const order = steps(d)
+  const dest = d.returnTo || order[order.indexOf(k) + 1]
+  d.returnTo = ''
+  openStep(d, dest)
 }
 function cancelDraft(d) {
   if (d.original) Object.assign(d, d.original)
@@ -303,10 +269,6 @@ function back(d) {
     visit(d, 'review', steps(d).length - 1)
     return
   }
-  if (d.view === 'list') {
-    visit(d, d.settings ? 'home' : 'start')
-    return
-  }
   if (d.view === 'wifiForm') {
     visit(d, 'wifi', d.wifi)
     return
@@ -319,24 +281,17 @@ function back(d) {
     visit(d, 'review')
     return
   }
-  if (d.view === 'guide' && d.guideHome) {
-    d.guideHome = false
-    visit(d, 'home')
-    return
-  }
   cancelDraft(d)
+  if (['guide', 'look'].includes(d.view)) return returnFromExtra(d)
   if (d.returnTo) {
     d.returnTo = ''
     openStep(d, 'review')
     return
   }
-  if (isList(d)) hub(d, d.screen)
-  else {
-    const list = phase(d),
-      prev = list.indexOf(d.screen) - 1
-    if (prev >= 0) openStep(d, list[prev])
-    else visit(d, 'start')
-  }
+  const order = steps(d),
+    prev = order.indexOf(d.screen) - 1
+  if (prev >= 0) openStep(d, order[prev])
+  else visit(d, 'end')
 }
 function sample(d, k) {
   if (k === 'name') d.name = 'demo' + String(10 + Math.floor(Math.random() * 90))
@@ -371,7 +326,7 @@ function submit(d) {
       if (!d.password || !d.confirm) return problem(d, 'Confirm the sample password')
       break
     case 'wifiForm':
-      if (d.wifi === 2 && (!d.manual || d.manual.length > 32))
+      if (d.wifi === 2 && (!d.manual || new TextEncoder().encode(d.manual).length > 32))
         return problem(d, 'Network name needs 1 to 32 bytes')
       if (needsPassword(d) && !d.secret) return problem(d, 'Choose the sample credential')
       return connect(d, 'Wi-Fi')
@@ -425,10 +380,6 @@ function fields(d) {
       d[key] ? '********' : 'Sample',
     )
   switch (d.view) {
-    case 'list':
-      return steps(d).map((k) =>
-        action(sections[k][0], () => openStep(d, k), d.done.has(k) ? 'Done' : values(d)[k]),
-      )
     case 'zone': {
       const m = seasonal(d.zone)
       return [
@@ -523,7 +474,7 @@ function fields(d) {
     case 'look':
       return [
         select('Theme', 'theme', ['Default', 'Orange']),
-        select('Input', 'language', ['English', 'Pinyin']),
+
         select('Key sounds', 'sounds', ['Off', 'On']),
         ok,
       ]
@@ -538,11 +489,11 @@ function fields(d) {
                 d.returnTo = 'review'
                 openStep(d, k)
               },
-              d.done.has(k) ? values(d)[k] : k === 'guide' || k === 'look' ? 'Optional' : 'Required',
+              d.done.has(k) ? values(d)[k] : 'Required',
             ),
           ),
         action(
-          needed(d).length ? 'Finish required steps' : personal(d) ? 'Save and go Home' : 'Review changes',
+          needed(d).length ? 'Finish required steps' : 'Review changes',
           () => {
             if (needed(d).length) {
               const first = needed(d)[0]
@@ -567,22 +518,7 @@ function practise(d, k) {
     visit(d, 'reference')
     return
   }
-  if (k === 'skip' || k === '0') {
-    if (d.guideHome) {
-      d.guideHome = false
-      visit(d, 'home')
-      return
-    }
-    if (d.returnTo) {
-      d.returnTo = ''
-      openStep(d, 'review')
-      return
-    }
-    if (isGuided(d) && !d.settings) openStep(d, steps(d)[1])
-    else if (d.flow === 1 && needed(d).length) openStep(d, needed(d)[0])
-    else hub(d, 'look')
-    return
-  }
+  if (k === 'skip' || k === '0') return returnFromExtra(d)
   if (k === 'Backspace') {
     d.part = Math.max(0, d.part - 1)
     return
@@ -613,9 +549,7 @@ function simulateApply(d) {
     return
   }
   d.applied = true
-  const local = personal(d)
-  d.settings = true
-  visit(d, local ? 'home' : 'restart')
+  visit(d, 'restart')
 }
 function act(d, k) {
   const step = d.view
@@ -630,12 +564,8 @@ function act(d, k) {
 }
 function handle(d, k) {
   d.error = ''
+  if (tourViews.includes(d.view)) return tourKey(d, k)
   switch (d.view) {
-    case 'start':
-      if (k === 'Enter') begin(d)
-      else if (k === 'guide' || k === 'g') openStep(d, 'guide')
-      else if (k === 'Escape' && d.source) visit(d, 'home')
-      return
     case 'guide':
       return practise(d, k)
     case 'reference':
@@ -644,13 +574,13 @@ function handle(d, k) {
         d.row = next(d.row + (['f', 'ArrowUp'].includes(k) ? -1 : 1), shortcuts.length)
       return
     case 'home':
-      if (k === 'guide' || k === 'g') {
-        d.guideHome = true
-        openStep(d, 'guide')
+      if (k === 'tour') {
+        startTour(d)
+        return
       }
-      if (k === 'Enter' || k === '1') {
-        d.settings = true
-        openStep(d, 'look')
+      if (k === 'guide' || k === 'g' || k === 'Enter') {
+        d.returnTo = 'home'
+        openStep(d, k === 'Enter' ? 'look' : 'guide')
       }
       return
     case 'confirm':
@@ -679,12 +609,25 @@ function handle(d, k) {
       }
       return
   }
-  if (k === 'Escape') {
-    back(d)
-    return
-  }
   const rows = fields(d),
     selected = rows[d.row]
+  if (selected?.key) {
+    const state = d.input
+    if (
+      k === 'Ctrl+Space' ||
+      k === 'Backspace' ||
+      /^[ -~]$/.test(k) ||
+      (state.spell && ['Enter', 'Escape', 'ArrowLeft', 'ArrowRight'].includes(k))
+    ) {
+      state.typed = d[selected.key]
+      d.error = composer(state, k, 64) || ''
+      d[selected.key] = state.typed
+      return
+    }
+    state.spell = ''
+    state.candidatePage = 0
+  }
+  if (k === 'Escape') return back(d)
   if (!selected) return
   if (k === 'sample' && selected.key) {
     if (selected.key === 'manual') d.manual = 'Example'
@@ -697,10 +640,8 @@ function handle(d, k) {
     else d.row = Math.min(rows.length - 1, d.row + 1)
   } else if (k === 'Tab' || k === 'ArrowDown' || k === 'ArrowUp') {
     d.row = next(d.row + (k === 'ArrowUp' ? -1 : 1), rows.length)
-  } else if (selected.key) {
-    if (k === 'Backspace') d[selected.key] = d[selected.key].slice(0, -1)
-    else if (/^[ -~]$/.test(k) && d[selected.key].length < 64) d[selected.key] += k
-  } else if (k === 'x' || k === 'f') d.row = next(d.row + (k === 'x' ? 1 : -1), rows.length)
+  } else if (!selected.key && (k === 'x' || k === 'f'))
+    d.row = next(d.row + (k === 'x' ? 1 : -1), rows.length)
   else if (selected.change && ['z', 'c', 'ArrowLeft', 'ArrowRight'].includes(k))
     selected.change(['z', 'ArrowLeft'].includes(k) ? -1 : 1)
 }
@@ -715,50 +656,6 @@ function lineAt(y, title, value, selected) {
 function meter(y, n, total) {
   const w = 308 / total
   for (let j = 0; j < total; j++) rect(6 + Math.floor(j * w), y, Math.floor(w) - 2, 3, j < n ? accent : main)
-}
-function welcome(d) {
-  const local = personal(d)
-  bars(
-    local ? 'qubix / welcome' : 'qubix / first boot',
-    local ? 'ent|start|esc|home' : 'ent|start|g|guide',
-    6,
-  )
-  const [title, hint] = [
-    ['Learn the keys', 'Practise first, then configure.'],
-    local
-      ? ['Keep your setup', 'Your Linux settings stay intact.']
-      : ['Set up Qubix', 'Time zone, device, then account.'],
-    ['Your checklist', 'Complete sections in any order.'],
-  ][d.flow]
-  // Use the same colour roles as the device, including for the diagram.
-  if (d.flow === 0) {
-    for (const [i, key] of ['shift', 'sym', 'fn'].entries()) {
-      const x = 10 + i * 101
-      const fg = box(x, 30, 97, 35, i === 0)
-      text(x + 49 - 4 * key.length, 42, key, fg)
-    }
-  } else if (d.flow === 1) {
-    const labels = local ? ['Keys', 'Style', 'Review'] : ['Time', 'Device', 'User']
-    labels.forEach((label, i) => {
-      const x = 10 + i * 104
-      const fg = box(x, 33, 91, 29, i === 0)
-      text(x + 9, 41, String(i + 1), i === 0 ? fg : accent)
-      text(x + 27, 41, label, fg)
-      if (i < 2) rect(x + 91, 47, 13, 1, main)
-    })
-  } else {
-    for (let j = 0; j < 3; j++) {
-      const y = 28 + j * 16
-      rect(10, y, 11, 11, main)
-      rect(12, y + 2, 7, 7, bg)
-      rect(29, y + 3, [80, 125, 94][j], 4, icon)
-    }
-    right(42, steps(d).length + ' sections', accent)
-  }
-  text(10, 85, title, name)
-  text(10, 105, hint, txt)
-  rect(10, 126, 300, 1, main)
-  text(10, 134, ['Fresh image', 'Preconfigured image', 'Installed on stock'][d.source], accent)
 }
 function practiceScreen(d) {
   const [title, task] = lessons[d.lesson],
@@ -839,7 +736,6 @@ function listScreen(d, rows) {
     editing = selected.key
   const title =
     {
-      list: 'setup / checklist',
       review: 'review',
       wifi: 'wi-fi / scan',
       wifiForm: 'wi-fi / join',
@@ -862,16 +758,10 @@ function listScreen(d, rows) {
     9,
     24,
     editing
-      ? selected.title
-      : d.view === 'list'
-        ? needed(d).length
-          ? 'Choose a section'
-          : 'Optional steps or review'
-        : d.view === 'review'
-          ? 'Enter edits a row'
-          : personal(d)
-            ? 'Personal setup'
-            : 'Setup ' + (i + 1) + '/' + steps(d).length,
+      ? selected.title + (d.input.cn ? '  CN' : '  EN')
+      : d.view === 'review'
+        ? 'Enter edits a row'
+        : 'OS setup ' + (i + 1) + '/' + steps(d).length,
     accent,
   )
   right(24, d.row + 1 + ' / ' + rows.length, txt)
@@ -883,6 +773,8 @@ function listScreen(d, rows) {
       ctx.putImageData(img, 0, (y - 54) * 4, 16, 54 * 4, 312 * 4, 23 * 4)
     } else lineAt(y, r.title, r.key ? (d[r.key] || 'Empty').slice(-17) : r.value, hit)
   })
+  if (editing && (d.input.cn || /[^ -~]/.test(d[editing])))
+    composeLine({ ...d.input, typed: d[editing] }, 41 + (d.row - start) * 24)
   const info = {
     device: 'Letters, digits and hyphens',
     account: 'Sample credentials only',
@@ -890,10 +782,9 @@ function listScreen(d, rows) {
     ssh: 'Incoming access to this device',
     clock: d.sync ? 'YYYY-MM-DD   HH:MM' : 'Set from the network',
     zone: 'Standard offset, then season',
-    look: 'Qubix preferences only',
+    look: 'Both EN and CN are available',
     review: needed(d).length + ' required steps left',
     netError: 'Sample network unavailable',
-    list: steps(d).filter((k) => d.done.has(k)).length + ' completed',
   }[d.view]
   text(8, 139, (d.error || info || 'Esc returns to the previous page').slice(0, 38), d.error ? accent : txt)
 }
@@ -903,7 +794,7 @@ function paint(d, cv) {
   orange = !!d.theme
   ;[bg, tile, main, accent, txt, name, icon, on, sel] = palettes[+orange]
   startFrame()
-  if (d.view === 'start') return welcome(d)
+  if (tourViews.includes(d.view)) return tourScreen(d)
   if (d.view === 'guide') return practiceScreen(d)
   if (d.view === 'home') {
     ctx.putImageData(raster(0), 0, 0)
@@ -920,8 +811,8 @@ function paint(d, cv) {
   const [heading, first, second, keys] = {
     confirm: [
       'Apply these choices?',
-      personal(d) ? 'Qubix preferences only.' : 'Create account and save settings.',
-      personal(d) ? 'Keep existing Linux setup.' : 'A restart follows setup.',
+      'Create account and save settings.',
+      'A restart follows setup.',
       'ent|apply|esc|review',
     ],
     applying: ['Applying settings', 'Checking the selected changes...', 'Simulation only.', ''],
@@ -948,7 +839,7 @@ function paint(d, cv) {
 // The surrounding browser controls let reviewers jump past already familiar steps.
 function jump(d, key) {
   cancelDraft(d)
-  d.guideHome = false
+
   d.returnTo = ''
   d.fault = ''
   openStep(d, key)
@@ -992,15 +883,19 @@ function scenario(d, kind) {
   d.fault = kind
 }
 function reopen(d) {
-  if (d.applied || d.view === 'home') {
-    d.guideHome = false
-    d.returnTo = ''
+  cancelDraft(d)
+  d.returnTo = ''
+  if (d.applied || d.view === 'home' || (personal(d) && d.finished)) {
     visit(d, 'home')
     return
   }
-  d.password = d.confirm = d.secret = d.guideHome = false
+  if (!d.finished) {
+    startTour(d)
+    return
+  }
+  d.password = d.confirm = d.secret = false
   d.done.delete('account')
-  jump(d, needed(d)[0] || 'look')
+  jump(d, needed(d)[0] || 'review')
   d.error = 'Resumed. Credentials cleared.'
 }
 function button(parent, label, run, primary = false) {
@@ -1020,6 +915,7 @@ function controls(d) {
   const info = (s) => ($('guide').textContent = s)
   $('actions').replaceChildren()
   $('pad').replaceChildren()
+  if (tourViews.includes(d.view)) return tourControls(d, press, info)
   const keys =
     d.view === 'guide'
       ? ['Backspace', 'Enter', 'Escape']
@@ -1058,18 +954,9 @@ function controls(d) {
     })
     return
   }
-  if (d.view === 'start') {
-    info(
-      personal(d)
-        ? 'Keep the current account, clock, network and SSH settings. Esc goes straight to Home.'
-        : flows[d.flow][1],
-    )
-    press('Start setup', 'Enter', true)
-    press('Try the keyboard', 'guide')
-    return
-  }
   if (d.view === 'home') {
-    info('Setup complete. This Home preview links back to the guide and Qubix preferences in Settings.')
+    info('Setup complete. Replay the tour or open the guide and preferences. Linux setup stays complete.')
+    press('Replay launcher tour', 'tour', true)
     press('Replay guide', 'guide')
     press('Open preferences', 'Enter')
     return
@@ -1079,6 +966,7 @@ function controls(d) {
   if (row?.key) {
     info('Type a fictional value or use the sample. Enter moves on. Backspace removes one character.')
     press('Use sample', 'sample', true)
+    press('Ctrl+Space', 'Ctrl+Space')
     press('Clear', 'clear')
   } else if (row?.change) {
     info('Z/C changes the selected value. F/X moves between rows. Enter moves on.')
@@ -1088,12 +976,10 @@ function controls(d) {
     info(
       d.view === 'review'
         ? 'Enter edits a section. Move to the last row to continue.'
-        : d.view === 'list'
-          ? 'Open a section with Enter. Review checks for missing steps.'
-          : 'F/X moves between rows. Enter selects the highlighted action.',
+        : 'F/X moves between rows. Enter selects the highlighted action.',
     )
     press(row.title, 'Enter', true)
-    if (d.view === 'list' || d.view === 'review')
+    if (d.view === 'review')
       button('actions', 'Go to last row', () => {
         d.row = rows.length - 1
       })
@@ -1115,61 +1001,71 @@ function render() {
   paint(d, $('lcd'))
   Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
   $('title').textContent = 'ABC'[active] + ' / ' + flows[active][0]
-  $('counter').textContent = personal(d) ? 'QUBIX ONLY' : needed(d).length + ' REQUIRED LEFT'
-  $('scope').textContent = personal(d)
-    ? 'System setup is already complete. Settings opens the guide again.'
-    : 'Jump links are for the preview. Review still checks every required section.'
+  controls(d)
+  const touring = tourViews.includes(d.view)
+  const extra = ['guide', 'reference', 'look', 'home'].includes(d.view)
+  $('jump').textContent = touring ? 'Try a feature' : extra ? 'Launcher' : 'Operating system'
+  $('path').textContent = touring ? 'Explore Qubix' : extra ? 'More options' : 'Try a different path'
+  if (touring) return tourPanel(d)
+  $('counter').textContent = extra ? 'QUBIX' : d.applied ? 'SAVED' : needed(d).length + ' REQUIRED LEFT'
+  $('scope').textContent = extra
+    ? 'English and Pinyin are available in the same text fields.'
+    : 'System settings only apply on the first boot of a fresh image.'
   $('chapters').replaceChildren()
-  const order = steps(d)
-  order.forEach((k, i) => {
-    const el = button('chapters', sections[k][0], () => jump(d, k))
-    const label = document.createElement('span')
-    label.textContent = d.done.has(k) ? '✓ ' : String(i + 1).padStart(2, '0')
-    if (d.done.has(k)) label.className = 'done'
-    el.prepend(label)
+  steps(d).forEach((k, i) => {
+    const el = button('chapters', (d.done.has(k) ? '✓ ' : i + 1 + '  ') + sections[k][0], () => jump(d, k))
     el.disabled = busy
-    el.setAttribute('aria-pressed', String(k === d.screen && !['start', 'list', 'home'].includes(d.view)))
+    el.setAttribute('aria-pressed', String(k === d.screen && !extra))
   })
-  const intro = ['start', 'list', 'home'].includes(d.view)
-  $('type').textContent = intro
-    ? 'DESIGN ' + 'ABC'[active]
-    : systemSteps.includes(d.screen)
-      ? 'SYSTEM SETUP'
-      : 'QUBIX'
-  const [title, body] = intro ? [flows[active][0], flows[active][2]] : sections[d.screen]
+  $('type').textContent = extra ? 'LAUNCHER' : 'OS SETUP'
+  const [title, body] =
+    d.view === 'home'
+      ? ['Home', 'Your first launch is complete. You can revisit the launcher tour at any time.']
+      : sections[d.screen]
   $('step').textContent = title
   $('explain').textContent = body
   $('extra').textContent =
     {
-      start: [
-        'Try finishing the typing exercises before entering account details.',
-        'Try going offline and returning to the keyboard guide later.',
-        'Try setting the theme first and reviewing an unfinished setup.',
-      ][active],
-      guide: 'Use the on-screen keys for layers or shortcuts your computer reserves.',
+      guide: 'Use the on-screen keys for combinations your computer reserves.',
       ssh: 'Leave this off unless you intend to sign in remotely.',
-      zone: 'This sketch uses a manual seasonal adjustment.',
-      wifi: 'The demo networks are fictional. Choose Hidden to enter a sample name.',
+      zone: 'The sketch uses a manual seasonal adjustment.',
+      wifi: 'Choose Hidden for a sample network name.',
       static: 'Z/C toggles sample values. DNS is optional.',
       look: 'Esc restores the previous choices.',
-      home: 'Only the two actions below Home are active in this sketch.',
     }[d.view] || ''
-  controls(d)
   $('tests').replaceChildren()
-  const examples = [
-    ['Fill sample and review', ''],
-    ['Apply fails once', 'apply'],
-  ]
-  if (!personal(d))
-    examples.push(
+  if (extra) {
+    $('chapters').replaceChildren()
+    const resume = () => {
+      cancelDraft(d)
+      d.returnTo = ''
+      startTour(d)
+    }
+    button('chapters', 'Launcher tour', resume)
+    button('tests', 'Try bilingual typing', () => {
+      resume()
+      d.browsing = d.flow === 2
+      openStop(d, 4, true)
+    })
+    if (!d.finished)
+      button('tests', 'Continue to ' + tourNext(d), () => {
+        cancelDraft(d)
+        d.returnTo = ''
+        leaveTour(d)
+      })
+  } else if (!d.applied) {
+    const examples = [
+      ['Fill sample and review', ''],
+      ['Apply fails once', 'apply'],
       ['Password mismatch', 'match'],
       ['Empty Wi-Fi scan', 'scan'],
       ['Connection fails once', 'link'],
       ['Offline clock', 'offline'],
       ['Time sync fails once', 'sync'],
       ['Restart fails once', 'restart'],
-    )
-  for (const [label, kind] of examples) button('tests', label, () => scenario(d, kind)).disabled = busy
+    ]
+    for (const [label, kind] of examples) button('tests', label, () => scenario(d, kind)).disabled = busy
+  }
   $('resume').disabled = busy
   if (d.view === 'applying' && !d.timer) {
     d.timer = setInterval(() => {
@@ -1198,7 +1094,7 @@ function resetAll() {
     cv.width = 1280
     cv.height = 680
     const example = fresh(i, source)
-    begin(example)
+
     paint(example, cv)
     const label = document.createElement('div'),
       head = document.createElement('strong'),
@@ -1230,6 +1126,11 @@ const held = new Map()
 document.addEventListener('keyup', (e) => {
   const start = held.get(e.key)
   held.delete(e.key)
+  if (start && start.d === current() && start.d.view === 'demo' && stopOf(start.d).id === 'style') {
+    act(start.d, performance.now() - start.time >= 600 ? 'Hold-Tab' : 'advance')
+    render()
+    return
+  }
   if (!start || start.d !== current() || start.d.view !== 'guide' || start.d.lesson !== 11) return
   const key = e.key === 'Escape' ? 'Esc' : 'Tab'
   act(start.d, performance.now() - start.time >= 600 ? 'Hold-' + key : key)
@@ -1237,9 +1138,26 @@ document.addEventListener('keyup', (e) => {
 })
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.altKey || ![$('lcd'), document.body].includes(e.target)) return
-  if (e.ctrlKey && (e.key !== ' ' || current().view !== 'guide')) return
+  if (e.ctrlKey && e.key !== ' ' && !(current().view === 'demo' && e.key === 'f')) return
   const d = current()
   let k = e.key
+  if (e.ctrlKey && e.key === ' ') {
+    e.preventDefault()
+    if (e.repeat) return
+    k = 'Ctrl+Space'
+  }
+  if (d.view === 'demo') {
+    if (e.ctrlKey) {
+      e.preventDefault()
+      if (e.repeat) return
+      if (k === 'f') k = 'Ctrl+F'
+    } else if (k === 'Tab' && stopOf(d).id === 'style' && e.target === $('lcd') && !e.shiftKey) {
+      e.preventDefault()
+      if (!e.repeat) held.set(k, { d, time: performance.now() })
+      return
+    } else if (['Control', 'Shift'].includes(k)) return
+  }
+
   if (d.view === 'guide') {
     if (d.lesson === 11 && ['Escape', 'Tab'].includes(k) && !e.shiftKey && e.target === $('lcd')) {
       e.preventDefault()
@@ -1256,11 +1174,22 @@ document.addEventListener('keydown', (e) => {
   act(d, k)
   render()
 })
-resetAll()
-// Share a direct link to a section without putting form values in the URL.
-const page = location.hash.slice(1)
-if (steps(current()).includes(page)) {
-  jump(current(), page)
+function startPreview() {
+  resetAll()
+  const page = location.hash.slice(1),
+    d = current()
+  const i = stops.findIndex((s) => s.id === page)
+  if (page === 'pinyin') {
+    openStop(d, 4, true)
+    for (const k of stopOf(d).keys.slice(0, 7)) act(d, k)
+  } else if (i >= 0) {
+    d.browsing = !highlights.includes(i)
+    openStop(d, i, true)
+  } else if (page === 'guide' || page === 'look') tourKey(d, page)
+  else if (steps(d).includes(page)) {
+    leaveTour(d)
+    jump(d, page)
+  }
   render()
   $('lcd').focus({ preventScroll: true })
 }

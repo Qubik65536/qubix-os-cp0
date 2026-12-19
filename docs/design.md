@@ -1202,35 +1202,72 @@ and clears the history. Only keys typed in Key Lab appear in the demo.
 
 ### First boot and keyboard guide
 
+**Agreed.** Introduce the launcher on its first run, regardless of how
+Qubix was installed. After the tour, configure Linux only on the first
+boot of an unconfigured image. Skipping the tour still leads to required
+OS setup. Replaying it from Settings leaves Linux alone.
+
+**English and Simplified Chinese Pinyin are always available.** There is
+no language selection step. Teach [Ctrl+Space](#simplified-chinese-input)
+in a working field. Keep text and focus in place when switching. The
+interface language stays the same. Theme and key sounds are optional
+launcher preferences.
+
 *Interactive sketches.* Run `zig build catalogue` and open
-`zig-out/setup.html`. Use fictional values. The [browser preview](how-it-works.md#browser-catalogue)
-keeps each alternative in memory until you reload or change the starting
-system. Passwords are simulated by pressing Enter. The sketches never
-create a user, contact a network, change the boot launcher or restart Linux.
+`zig-out/setup.html`. The [preview](how-it-works.md#browser-catalogue)
+keeps separate progress for A, B and C until you reload or change the
+starting system. The native tour and OS setup are planned.
+
+| Start from | First launch | After the tour or Skip |
+| --- | --- | --- |
+| Fresh image | Launcher tour | [Configure Linux](#set-up-a-fresh-image), review, apply, restart and reach Home |
+| Preconfigured image | Launcher tour | Go to Home with the existing account, network, clock and SSH settings |
+| Installed on stock | Launcher tour | Go to Home. Preserve the Linux configuration and [default launcher](#switching-the-default-launcher) |
+| Replay from Home | Reopen the tour or the keyboard guide | Return to Home without running system setup again |
 
 The [stock guide](https://docs.m5stack.com/en/compute/cardputerzero/usage)
-teaches the keyboard and walks through first boot. The
+covers first boot and replayable keyboard practice. The
 [flashing guide](https://docs.m5stack.com/en/compute/cardputerzero/image)
-also lets you configure the stock image in advance. These are the proposed
-Qubix paths. Support for importing M5 Imager settings is unverified.
-
-| Start from | What opens | What happens on completion |
-| --- | --- | --- |
-| Fresh image | System setup, keyboard practice and Qubix preferences | Review, confirm, apply, restart and reach Home |
-| Preconfigured image | Optional practice and preferences | Keep the existing Linux setup and go to Home |
-| Installed on stock | The same optional introduction, with Esc to skip it | Keep the current account, network, clock, SSH and [default launcher](#switching-the-default-launcher) |
+also describes configuring the stock image in advance. Support for
+importing M5 Imager settings in Qubix remains unverified.
 
 #### Compare the order
 
-Try the same task in each sketch. Start offline, leave incoming SSH off,
-choose Orange and practise typing `Hi Qubix!`. Select a different letter
-above the preview to compare without losing progress.
+*Open decision.* Try changing `Hello ` to `Hello 世界!`, then find
+Field Notes by share code in Store. All three sketches have the same
+examples and the same rules for entering OS setup.
 
-| Sketch | Route | Trade-off |
+| Sketch | How it works | Trade-off |
 | --- | --- | --- |
-| A · Guided tour | Practise first or press `0` to skip. Continue from time zone to preferences and review. | Teaches the keys before users have to type. A linear sequence needs the fewest navigation rules but takes longer to get through. |
-| B · Essentials first | Go through the six system sections in order. Then choose practice, preferences or review. Press `G` at welcome for early practice. | Keeps setup short for returning users. The wizard needs to hand off to a checklist and remember where to return after practice. |
-| C · Setup checklist | Open any section from the start. Review sends you to missing requirements. | Easy to revisit a choice. Requires tracking dependencies such as rechecking the clock after going offline. |
+| A · Full walkthrough | Follow all 18 examples in order. Enter tries one and Tab moves on. | Simple sequence to build. Covers everything, with a longer path to Store. |
+| B · Four highlights | Try Home, Search, Pinyin and Store. Open the six topic groups at any time. | Teaches the everyday controls quickly. Needs a short route and a separate topic browser. |
+| C · Choose a topic | Start on a grid. Open Typing for Pinyin, then Apps for Store. | Direct access for returning users. Needs group navigation and gives a newcomer less guidance. |
+
+#### Explore the launcher
+
+The tour shows the [Home](#home) layout, status bar, page dots, key hints,
+tile selection and [themes](#themes) in use. Each example opens full screen.
+Esc returns to its introduction. Use **All topics** to browse the groups.
+The [keyboard guide](#practise-the-keyboard) stays available separately.
+
+| Topic | Examples | Try it |
+| --- | --- | --- |
+| Home | [Navigation](#home), [themes and Lock](#lock-screen), [Quick Controls](#quick-access-to-settings) | Cross the right edge, compare Orange and hold Tab. Press D in the controls example. |
+| Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor) | Press Space to get the `~$` prompt. Type `ssh`. In Editor, compare View, Edit and Find. |
+| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher) | Compare visible positions with pinned favourites. Move from Editor to GPS in the switcher. |
+| Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera) | See a message arrive during Radio, preview a shared note and zoom in and out. |
+| Sensors | [GPS](#gps-track-logging), [Audio scope](#audio-scope), [Sub-GHz listener](#sub-ghz-listener) | Use C to compare readings, waveform and spectrum, or recent radio activity. |
+| Tools | [Terminal](#terminal), [Python](#python), [games and demos](#games-and-demos) | Compare terminal widths, inspect script output and see the three standalone apps. |
+
+**Try both inputs.** In the rename example press Ctrl+Space, type
+`shijie`, then choose `1` for 世界. Switch back with Ctrl+Space and add
+`!`. The sketch uses a small sample dictionary and a host font. The
+same switch works in the Search and Store demos and editable setup
+fields. A Linux username still has to pass validation.
+
+**Find an app.** In Store, press C twice to see Installed and Updates.
+Press Space and type `N42` to find Field Notes. The sample search and
+app previews work offline. No apps are installed.
 
 #### Set up a fresh image
 
@@ -1259,20 +1296,19 @@ letters type. Use Tab or the arrow buttons to move. Esc goes back.
 6. **Remote login.** Leave the SSH server off unless you want another
    computer to sign in to the CardputerZero. The [SSH app](#ssh) connects
    in the other direction and works independently of this choice.
-7. **Qubix preferences.** Try Default or Orange, English or Simplified
-   Chinese Pinyin as the starting input method, and key sounds. Esc cancels
-   the preview. Only the theme changes how this browser page draws the LCD.
-8. **Review and apply.** Open any row to correct it. Choose the last row,
-   check the confirmation, then press Enter to apply. Retry a failed apply
-   or return to review. A failed restart retries only the restart.
-9. **Home.** Check the selected theme. Replay the keyboard guide or return
-   to preferences. On hardware, also check the clock, the account and
-   [Network](#network) after restarting. These checks are still pending.
+7. **Review and apply.** Check only the six system sections. Open a row
+   to correct it. Choose the last row and press Enter to confirm. Retry
+   a failed apply or return to review. A failed restart retries only
+   the restart.
+8. **Home.** Replay the launcher tour or keyboard guide. On hardware,
+   check the clock, the account and [Network](#network) after restarting.
+   These checks are still pending.
 
-**Reopen** simulates an interruption in the same tab. The sketch keeps
-non-secret progress, clears credential flags and returns to an unfinished
-step. **Reset** starts the selected alternative over. The jump links and
-failure buttons belong to the browser and would be absent on the device.
+Use fictional values. The preview simulates credentials, network changes
+and restart. **Reopen** simulates an interruption in the same tab.
+During OS setup it clears credential flags and resumes the first
+unfinished section. **Reset** starts the selected alternative over.
+Jump links and failure buttons belong to the browser preview.
 
 #### Practise the keyboard
 
@@ -1291,7 +1327,7 @@ to return. The lesson picker repeats any exercise.
 | 11 · [Pinyin](#simplified-chinese-input) | Press Ctrl+Space, type `nihao` and select `1` | Commit the sample candidate 你好 |
 | 12 · [Esc and Tab](#esc-and-tab) | Tap and hold each key in turn | Back, Home, Tab and Lock stay inside practice |
 
-Use the on-screen keys for combinations the computer reserves. The guide
+Use the on-screen keys for combinations the computer reserves. The keyboard exercise
 simulates modifier states and one Pinyin candidate. Real keyboard indicators,
 input methods and account setup still need [device tests](device.md#to-check).
 

@@ -236,9 +236,11 @@ only when needed.
 
 ## Design review
 
-Topic 23 · Choose the [order of first boot and keyboard practice](design.md#compare-the-order).
-Compare A, B and C in `zig-out/setup.html` after `zig build catalogue`. Keep [installing alongside stock](#6-on-the-device)
-separate from setting up a new [SD card image](#9-sd-card-image).
+Topic 23 · Choose the [launcher tour](design.md#compare-the-order).
+Compare the full walkthrough, four highlights and topic grid in
+`zig-out/setup.html` after `zig build catalogue`. All start with the launcher.
+Only a fresh, unconfigured [SD card image](#9-sd-card-image) needs Linux
+setup afterwards. [Installing alongside stock](#6-on-the-device) keeps the existing configuration.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -322,11 +324,12 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     and completion. In [Bank Shot](design.md#bank-shot), check reflections,
     repeat hits and reset. In [Key Lab](design.md#key-lab), enter ten keys,
     replay the last eight, interrupt playback and clear the history.
-23. [Keyboard guide and setup wizard](design.md#first-boot-and-keyboard-guide).
-    Compare the guided tour, essentials first and checklist. Try all
-    [12 exercises](design.md#practise-the-keyboard), an offline setup,
-    a failed connection and retry. Check that installing on stock leaves
-    the current Linux configuration and default launcher alone.
+23. [Launcher tour, keyboard guide and first boot](design.md#first-boot-and-keyboard-guide).
+    Both inputs are always available. Try Ctrl+Space in the same field,
+    the [18 examples](design.md#explore-the-launcher), the [12 keyboard
+    exercises](design.md#practise-the-keyboard) and offline OS setup.
+    Check that skipping the tour still configures a fresh image, and that
+    replaying it never changes Linux or the default launcher.
 24. Software-defined radio (SDR)
 25. Aircraft tracking (ADS-B)
 26. Satellite passes
