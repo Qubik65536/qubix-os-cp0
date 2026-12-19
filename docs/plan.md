@@ -286,7 +286,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     in every text input. Six numbered candidates appear beside the cursor.
 14. [App switcher](design.md#app-switcher) — `Z/C` browses a horizontal
     preview strip with the selected app's task and memory below. Enter
-    resumes the selection and Esc returns to the original app.
+    resumes the selection and Esc returns to the original app. Choose
+    the opening shortcut before implementation. Gh0st uses `Fn+Tab`.
 15. [Keyboard and mouse](design.md#keyboard-and-mouse) — choose USB or
     Bluetooth LE from one list. Use one destination at a time. Both offer
     five [modes](design.md#session-modes) — Type, Mouse, Media, Slides and Macros.
@@ -334,6 +335,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     beginning, halfway through and at the end. Both inputs are always
     available. Try Ctrl+Space in the same field, the [24 examples](design.md#explore-the-launcher), the [12 keyboard
     exercises](design.md#practise-the-keyboard) and offline OS setup.
+    Each example should explain how to open the feature, any setup
+    needed and what to try. Check that closing **How to** keeps your place.
     Check that skipping the tour still configures a fresh image, and that
     replaying it never changes Linux or the default launcher.
 24. Software-defined radio (SDR)
@@ -344,7 +347,9 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 29. [Local music and Bluetooth receiver](design.md#local-music-and-bluetooth-receiver)
 30. Mouse and HDMI desktop
 31. Key help and screenshots
-32. App menu, including how to assign [Home favourites](design.md#number-keys-on-home)
+32. App menu, including how to assign [Home favourites](design.md#number-keys-on-home).
+    Update the [tour instructions](design.md#explore-the-launcher) once the
+    assignment keys are chosen.
 
 ## Ideas
 

@@ -1014,7 +1014,8 @@ function render() {
   const d = current(),
     busy = ['applying', 'restart'].includes(d.view)
   paint(d, $('lcd'))
-  const practising = ['card', 'demo'].includes(d.view)
+  const practising = ['card', 'demo', 'how'].includes(d.view)
+  $('steps').hidden = !practising
   $('choices').hidden = practising
   $('practice').hidden = !practising
   $('sketch').textContent = practising
@@ -1024,7 +1025,7 @@ function render() {
   $('manual').setAttribute('aria-pressed', String(!d.autoGuide))
   Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
   $('title').textContent = practising
-    ? (d.view === 'card' ? 'Guide' : 'Practice') + ' / ' + stopOf(d).title
+    ? (d.view === 'how' ? 'How to' : d.view === 'card' ? 'Guide' : 'Practice') + ' / ' + stopOf(d).title
     : String(active + 1) + ' / ' + flows[active][0]
   controls(d)
   const touring = tourViews.includes(d.view)

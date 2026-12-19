@@ -237,9 +237,15 @@ the Home page dots. A paused example keeps its selection and input.
 Choosing A or B starts that example over.
 
 Use `#style` for lock practice, `#look` for theme settings, `#pins` for
-number shortcuts, `#quick` for Quick Controls, `#search` for the prompt,
+[number shortcuts](design.md#number-keys-on-home), `#switch` for the
+[app switcher](design.md#app-switcher), `#quick` for Quick Controls, `#search` for the prompt,
 `#input` for bilingual typing, `#pinyin` for the open
 candidate list, `#store` for Store or `#guide` for keyboard practice.
+
+Choose **How to** during an exercise or press `?` on its guide card.
+The same three instructions appear beside the screen. Esc returns to
+the exact step you left. Favourite assignment and the switcher shortcut
+are reference examples pending design decisions.
 
 Both pages use the [renderer](../catalogue/render.js). The
 [tour](../catalogue/tour.js) runs Home, Search and Lock through Zig.
