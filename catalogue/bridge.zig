@@ -50,6 +50,13 @@ export fn previewTile(page: usize, index: usize) void {
     system.home = .{ .group = page, .selected = index };
     _ = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
 }
+var grid_pages: ?kit.widgets.PageIndicator = null;
+
+/// Shows page dots under the next grid, as on Home. A count below two hides them.
+export fn setPages(count: usize, current: usize) void {
+    grid_pages = if (count > 1) .{ .count = count, .current = current } else null;
+}
+
 export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
     canvas.setScale(scale);
     const t = &env.theme;
@@ -68,7 +75,7 @@ export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
             h[n] = .{ .key = key, .action = fields.next() orelse break };
             n += 1;
         }
-        kit.widgets.drawHintBar(c, t, h[0..n], null);
+        kit.widgets.drawHintBar(c, t, h[0..n], if (mode == .grid) grid_pages else null);
         const icons = [_]kit.Icon{ .settings, .keyboard, .files, .messages, .gps, .terminal };
         if (mode == .grid) {
             for (icons, 0..) |ic, i| {

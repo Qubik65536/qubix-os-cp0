@@ -249,7 +249,6 @@ once. Enter continues, Esc resumes and Tab opens all topics.
 
 **Open from the UX review (Dec 19, 2026).** Decide these one at a time:
 
-- Catalogue pages. Tab switches Kit and Components, while Home crosses pages at the edge.
 - Catalogue icons. Categories and examples borrow app icons with other meanings.
 
 The next implementation step is [the app commands and templates](#now).

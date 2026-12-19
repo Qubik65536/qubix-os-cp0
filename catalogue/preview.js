@@ -899,11 +899,13 @@ function renderCatalogue(s) {
   startFrame()
   if (s.view === 'groups') {
     const i = s.group >= 6 ? 6 : 0
+    z.setPages(2, i / 6)
     showNative(1, s.group % 6, [
       i ? 'components' : 'catalogue',
-      'tab|' + (i ? 'kit' : 'more') + '|ent|open|spc|find',
+      'ent|open|fxzc|move|spc|find',
       ...groups.slice(i, i + 6),
     ])
+    z.setPages(0, 0)
   } else if (s.view === 'list') {
     const items = members(s.group),
       first = Math.max(0, s.pos - 4)
@@ -1018,6 +1020,16 @@ function draw() {
   ctx.setTransform(4, 0, 0, 4, 0, 0)
   renderFrame(s)
 }
+// Home rules: stop at the top and bottom, and cross to the other page at the side edges.
+function turnPage(g, k) {
+  const page = g >= 6 ? 6 : 0,
+    col = g % 3,
+    row = Math.floor((g % 6) / 3)
+  if (k === 'up' || k === 'down') return page + (k === 'up' ? 0 : 3) + col
+  if (k === 'right') return col < 2 ? g + 1 : page ? g : 6 + row * 3
+  if (k === 'left') return col > 0 ? g - 1 : page ? row * 3 + 2 : g
+  return g
+}
 function move(p, k, w, h) {
   const dx = k === 'right' ? 1 : k === 'left' ? -1 : 0,
     dy = k === 'down' ? 1 : k === 'up' ? -1 : 0
@@ -1052,8 +1064,7 @@ function nav(s, k) {
     if (k === 'enter') {
       s.view = 'list'
       s.pos = 0
-    } else if (k === 'tab') s.group = (s.group + 6) % 12
-    else s.group = (s.group < 6 ? 0 : 6) + move(s.group % 6, k, 3, 2)
+    } else s.group = turnPage(s.group, k)
   } else if (k === 'enter') openDemo(s, members(s.group)[s.pos])
   else if (s.view === 'list') {
     if (k === 'escape') s.view = 'groups'
@@ -1178,7 +1189,7 @@ function shortcuts(s) {
     return [...(list[id] || ['z', 'c']), 'escape']
   }
   return {
-    groups: ['tab', 'f', 'x', 'z', 'c', 'enter', ' '],
+    groups: ['f', 'x', 'z', 'c', 'enter', ' '],
     list: ['f', 'x', 'enter', ' ', 'escape'],
     filter: ['type text', 'type motion', 'backspace', 'up', 'down', 'enter', 'escape'],
   }[s.view]
@@ -1209,7 +1220,7 @@ function update() {
       ? guide[id] + ' Esc goes back.'
       : {
           groups:
-            'F/X/Z/C selects a category. Enter opens it. Tab switches between the original kit and proposed components. Space searches both.',
+            'F/X/Z/C selects a category. C past the right edge turns to the proposed components, as on Home. Enter opens a category. Space searches both pages.',
           list: 'F/X selects an example. Enter opens it. Space searches all categories.',
           filter:
             'Type a demo, category or kit function. Arrows select a result. Enter opens it. Esc returns.',
@@ -1387,18 +1398,6 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (!liveView && standalone.includes(state().id) && e.key === 'Tab') {
-    e.preventDefault()
-    act('tab')
-    return
-  }
-  if (
-    !liveView &&
-    e.key === 'Tab' &&
-    !e.shiftKey &&
-    state().id < 0 &&
-    state().view === 'groups' &&
-    e.target === document.body
-  ) {
     e.preventDefault()
     act('tab')
     return
