@@ -123,6 +123,12 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   mid-drag. Verify that only the selected computer receives input and no
   held key or queued event carries over. Repeat the [hardware checks](device.md#to-check)
   when a device is available.
+- Try all five [session modes](design.md#session-modes) on both connections.
+  Type `fxzc`, click a target in Mouse, advance a slide and pause music.
+  Check that selecting a macro sends nothing until confirmed. Edit a saved
+  phrase with [Ctrl+Space](design.md#simplified-chinese-input), send a
+  shortcut and interrupt a long text. Check for stray keys after changing
+  modes, cancelling or disconnecting.
 - Continue with [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
   the [Sub-GHz listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc).
   Simulate loss, late packets, a busy channel and an exhausted airtime
@@ -166,8 +172,9 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 15b covers [Keyboard and mouse](design.md#keyboard-and-mouse).
-Choose which modes to offer during a session. Review shortcuts separately.
+Topic 15c covers the [session modes](design.md#session-modes).
+Choose how to open the mode list and send Esc to the connected computer.
+Keep the system's [Home and Lock gestures](design.md#esc-and-tab).
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -210,7 +217,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     preview strip with the selected app's task and memory below. Enter
     resumes the selection and Esc returns to the original app.
 15. [Keyboard and mouse](design.md#keyboard-and-mouse) — choose USB or
-    Bluetooth LE from one list. Use one destination at a time.
+    Bluetooth LE from one list. Use one destination at a time. Both offer
+    five [modes](design.md#session-modes) — Type, Mouse, Media, Slides and Macros.
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
 17. [Switching the default launcher](#6-on-the-device)
 18. [Space search](design.md#search) and [keyboard grid](design.md#home)
