@@ -169,18 +169,29 @@ catalogue of the [Qubix kit](../kit/kit.zig). Run the app in the emulator, try
 a demo, then edit its source in the language you chose. Keep each demo in its
 own module so it is easy to find, adapt or remove.
 
-Use the same [Zig widgets](../kit/widgets.zig) as [Home](#home) and
-[Search](#search) in the catalogue and its examples. Call them through the
-kit bindings in other languages. The title bar demo changes the Wi-Fi signal,
-clock and battery on Home. The key hints demo switches between Home, Search
-and an app placeholder. Show the actual shortcuts and page dots for each
-screen. Keep instructions for trying the demo outside the widget being shown.
+Give every shared launcher, OS and bundled app component its own working
+demo. Use the same [Zig widgets](../kit/widgets.zig) and inputs as the
+original screen. Other languages call them through the kit bindings. Keep
+the size, position, font, colours and spacing. Draw the widget itself on
+the demo page. Put instructions outside its bounds.
 
-| Sketch · Six categories | Sketch · Search across categories |
+| Sketch · Title bar | Sketch · Key hints | Sketch · Page dots |
+| --- | --- | --- |
+| ![Home title bar above its signal control](pictures/sketch-catalogue-title.png) | ![Home key badges and actions drawn by drawHintBar](pictures/sketch-catalogue-hints.png) | ![The same hint bar with the second page active](pictures/sketch-catalogue-dots.png) |
+
+Change the signal, clock, battery and charging state in **Title bar**.
+In **Key hints**, use `Z/C` to compare the shortcuts on [Home](#home),
+[Search](#search) and an app placeholder. Draw the key badges and actions
+with `drawHintBar`. **Page dots** changes its `PageIndicator` argument.
+These two demos share one renderer. In the sketch, Tab switches between
+the isolated widget and its original screen without changing the inputs.
+
+| Sketch · Six categories per page | Sketch · Search across categories |
 | --- | --- |
 | ![Catalogue with Input selected](pictures/sketch-catalogue.png) | ![A search for motion finds the Motion demo](pictures/sketch-catalogue-search.png) |
 
-Use `F/X/Z/C` to select a category. Enter opens its list. Use `F/X` to move
+Use `F/X/Z/C` to select a category. In the sketch, Tab switches between
+the kit and component pages. Enter opens a list. Use `F/X` to move
 and Enter to try a demo. From the grid or a list, press Space to search all
 categories. Type a name such as `motion` or a kit function such as `drawTile`.
 Use Fn with the arrows while typing. Esc returns to the same selection and
@@ -192,17 +203,19 @@ keeps the search text. Esc again closes search.
 
 #### Catalogue coverage
 
-The sketches use 36 examples. Coverage follows the public kit as it grows.
+The catalogue sketch has 72 entries. The 34 kit examples and recipes below
+share an index with the [38 proposed controls](#component-reference).
+Coverage follows the public kit as it grows.
 Each example should give the reader a key to try, a visible result to check
 and a source module to edit. Recipes combine simpler examples into small apps.
 
 | Category | Examples | Try it |
 | --- | --- | --- |
 | [Widgets](../kit/widgets.zig) | Title bar, key hints, tiles, list rows, page dots, empty state | Change page and check the active dot. Empty a list and clear the filter. |
-| [Input](../kit/event.zig) | Text entry, key events, confirmation, choices, modifiers, hold key | Type `fxzc` as text. Compare a tap with a hold and inspect modifier flags. |
+| [Input](../kit/event.zig) | Text entry, key events, modifiers, hold key | Type `fxzc` as text. Compare a tap with a hold and inspect modifier flags. |
 | [Drawing](../kit/canvas.zig) | Shapes, blending, clipping, RGB565, hit test, frame size | Move a shape past an edge. Double the render scale and check that the frame uses four times as many bytes. |
 | [Style](../kit/theme.zig) | Palette, [icons](../kit/icon.zig), [fonts](../kit/font.zig), [wallpaper](../kit/wallpaper.zig), alignment, theme files | Switch themes, browse every colour role and compare missing and duplicate roles. |
-| [Runtime](../kit/app.zig) | Motion, [calendar](../kit/date.zig), battery, caps, device status, app lifecycle | Pause an animation. Change simulated status and check that the next frame reflects the event. |
+| [Runtime](../kit/app.zig) | Motion, [date math](../kit/date.zig), battery, caps, device status, app lifecycle | Pause an animation. Change simulated status and check that the next frame reflects the event. |
 | [Recipes](#apps) | Parts counter, stopwatch, arithmetic, search, form, event log | Cancel a reset. Reject an invalid quantity without losing the last valid value. |
 
 For each public feature, identify the demo that exercises it. A single demo
@@ -213,16 +226,35 @@ for device events so the examples work without hardware.
 
 #### Component reference
 
-*Design review.* Use the [GPUI Kit component catalogue](https://gpui-kit.com/component/)
-as a reference for teaching reusable controls in both the demo app and the
-generated templates. Keep the [existing examples](#catalogue-coverage), including
-drawing, runtime behaviour and the source module for each demo.
+*Planned.* Both the demo app and generated templates use a live control,
+switchable states and a guide. Press `H` for the use case, keys, expected
+result and source path in the selected language. Return to the same state
+and value. Keep letter keys available for typing in text fields.
 
-For example, try a [button](https://gpui-kit.com/component/button/) with Enter
-and show what happens while it is busy. For a [slider](https://gpui-kit.com/component/slider/),
-use `Z/C` to change the value and show what happens at either limit.
-Use the Qubix theme and keyboard on the 320 × 170 display. Distinguish proposed
-controls from those already available in the [Zig kit](../kit/widgets.zig).
+For example, press `C` to raise the [slider](https://gpui-kit.com/component/slider/)
+from 70% to 80%. Use `F/X` to try Fine and Disabled. The same key adds one
+point in Fine and does nothing in Disabled. The Zig guide points to
+`src/slider.zig` in the generated project.
+
+**Proposed controls.** These sketches adapt ideas from the
+[GPUI Kit catalogue](https://gpui-kit.com/component/) to the Qubix keyboard
+and theme. They are separate from the widgets available in the kit today.
+
+| Category | Examples | Try it |
+| --- | --- | --- |
+| Actions | Button, checkbox, switch, clipboard, rating, toolbar | Press a busy button twice. Check that only one save runs. |
+| Fields | Slider, number input, radio, select, time field, colour picker, date picker | Choose one unit. Cancel a selection. Cross midnight. |
+| Navigation | Tabs, menu, accordion, command, steps, scroll view | Expand a section. Try an empty command search. |
+| Feedback | Alert, progress, spinner, notification, badge, skeleton, message | Dismiss a notice. Compare loading, empty and loaded rows. |
+| Views | Dialog, sheet, popover, image, editor, split view | Move focus inside a dialog. Cancel and check where focus returns. |
+| Data | Table, tree, chart, virtual list, diff, description list | Compare changes. Jump through a thousand rows with only visible rows drawn. |
+
+Keep one entry and one example module per control. Index alternative names
+and behaviours as search terms. `Choices` finds Radio, `Toggle` finds the
+pressed state of [Button](https://gpui-kit.com/component/button/), and
+`Confirmation` and `Focus trap` find Dialog. A focus trap keeps keyboard
+focus inside an open dialog. Keep separate demos when the behaviour differs.
+A checkbox marks an item for inclusion. A switch changes a setting immediately.
 
 ## The emulator
 
