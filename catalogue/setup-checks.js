@@ -752,10 +752,28 @@ async function checkSetup() {
     for (const type of ['keydown', 'keyup'])
       $('lcd').dispatchEvent(new KeyboardEvent(type, { key, repeat, bubbles: true }))
   }
-  openStop(current(), 0)
-  current().compareReturn = true
-  render()
+  resetAll()
+  const compare = Array.from($('tests').children).find(
+    (b) => b.textContent === 'Compare returning to the guide',
+  )
+  check(compare, 'comparison available from the greeting')
+  compare.click()
+  check(current().autoGuide && !$('practice').hidden, 'comparison opens on A')
+  const staleReplay = $('replay').onclick()
+  $('manual').click()
+  await staleReplay
+  check(!current().trial.keys.length, 'changing modes cancels playback')
+  const source = $('source').selectedIndex
   for (const mode of ['auto', 'manual']) {
+    $(mode).click()
+    $('reset').click()
+    check(!$('practice').hidden && $(mode).getAttribute('aria-pressed') === 'true', mode + ' after reset')
+    $('source').selectedIndex = mode === 'auto' ? (source + 1) % 3 : source
+    $('source').dispatchEvent(new Event('change'))
+    check(!$('replay').hidden && current().autoGuide === (mode === 'auto'), mode + ' after source change')
+    await $('replay').onclick()
+    check(current().trial.complete && current().trial.page === 1, mode + ' replay reaches page two')
+    check(current().view === (mode === 'auto' ? 'card' : 'demo'), mode + ' replay outcome')
     $(mode).click()
     check(z.homeSelection() === 0 && current().view === 'demo', mode + ' starts on Home')
     press('c')

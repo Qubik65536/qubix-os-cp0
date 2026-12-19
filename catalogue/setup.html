@@ -336,8 +336,8 @@
     </div>
     <div id="choices"></div>
     <nav id="practice" hidden aria-label="Compare guide behaviour">
-      <button id="auto"><strong>A · Guide on success</strong><span>The guide returns once when you finish. See the result until you choose what comes next.</span></button>
-      <button id="manual"><strong>B · Explore freely</strong><span>Keep using the app after you finish. Follow the Esc hint to return when you're ready.</span></button>
+      <button id="auto"><strong>A · Guide on success</strong><span>Finish the task to see the recap automatically. Tab continues and Esc resumes.</span></button>
+      <button id="manual"><strong>B · Explore freely</strong><span>Finish the task and stay in the app. Press Esc to see the recap when ready.</span></button>
     </nav>
     <nav id="starts" hidden aria-label="Compare how exercises start">
       <button id="withGoal"><strong>A · Goal above the app</strong><span>Keep the task in view as you work. The whole app fits below it at 87.5% size. Read the next key at the bottom.</span></button>
@@ -350,7 +350,7 @@
         <p id="scope"></p>
       </aside>
       <article>
-        <div class="line"><strong id="title"></strong><small id="counter"></small></div>
+        <div class="line"><strong id="title"></strong><button id="replay" hidden></button><small id="counter"></small></div>
         <progress id="progress" aria-label="Completed exercises" hidden></progress>
         <p id="goal" hidden></p>
         <canvas

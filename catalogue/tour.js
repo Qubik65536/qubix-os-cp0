@@ -385,6 +385,13 @@ function openStop(d, i) {
   if (stops[i].id === 'input') d.trial.typed = 'Hello '
   visit(d, 'demo')
 }
+function compareReturn(d, auto = true, stop = 0) {
+  d.browsing = false
+  d.compareReturn = true
+  d.compareLayout = false
+  d.autoGuide = auto
+  openStop(d, stop)
+}
 function library(d) {
   d.browsing = true
   visit(d, 'library', d.group)
@@ -1786,12 +1793,8 @@ function tourPanel(d) {
       }
     })
   }
+  button('tests', 'Compare returning to the guide', () => compareReturn(d))
   if (inExample) {
-    button('tests', 'Compare returning to the guide', () => {
-      d.compareReturn = true
-      d.compareLayout = false
-      openStop(d, 0)
-    })
     button('tests', 'Compare app layouts', () => {
       d.compareLayout = true
       d.compareReturn = false
