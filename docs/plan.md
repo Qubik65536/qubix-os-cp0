@@ -232,8 +232,10 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 19 covers Python. Choose what the Python tile opens and how it
-works with [Terminal](design.md#terminal) and [Text Editor](design.md#text-editor).
+Topic 20 covers the Store. Choose how to browse the catalogue, find an
+app and check for updates. Use the
+[stock Store](https://github.com/CardputerZero/Store/blob/1ceeaed715766d336b1a885f58d03d5e4c33d6fa/README.md#L140-L156)
+as the reference.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -298,7 +300,10 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 18. [Home number keys](design.md#number-keys-on-home) open visible tiles
     with `1` to `6` and four fixed favourites with `7` to `0`.
     [Space search](design.md#search) keeps digits as input.
-19. Python
+19. [Python](design.md#python) opens recent scripts, an interactive prompt
+    and New script. Enter runs a selected script and `E` opens it in Editor.
+    Test creating and saving a script, reopening it, editing without running,
+    seeing output and errors, and recalling a command at the prompt.
 20. Store
 21. Camera
 22. Games and demos
