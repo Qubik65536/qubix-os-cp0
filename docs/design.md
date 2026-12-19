@@ -169,15 +169,40 @@ catalogue of the [Qubix kit](../kit/kit.zig). Run the app in the emulator, try
 a demo, then edit its source in the language you chose. Keep each demo in its
 own module so it is easy to find, adapt or remove.
 
+| Sketch · Six categories | Sketch · Search across categories |
+| --- | --- |
+| ![Catalogue with Input selected](pictures/sketch-catalogue.png) | ![A search for motion finds the Runtime demo](pictures/sketch-catalogue-search.png) |
+
+Use `F/X/Z/C` to select a category. Enter opens its list. Use `F/X` to move
+and Enter to try a demo. From the grid or a list, press Space to search all
+categories. Type a name such as `motion` or a kit function such as `drawTile`.
+Use Fn with the arrows while typing. Esc returns to the same selection and
+keeps the search text. Esc again closes search.
+
 | Sketch · Parts counter | Sketch · Palette |
 | --- | --- |
 | ![Parts counter with Washers selected and seven parts in total](pictures/sketch-catalogue-counter.png) | ![Four colour roles in the active theme](pictures/sketch-catalogue-palette.png) |
 
-The catalogue covers the public kit features available to app authors. Include
-small examples of drawing, fonts, icons, theme roles, widgets, key events,
-text entry, motion and device status. Also show how to combine them in working
-tools. For example, the parts counter uses a list, key handling and a running
-total. Switch [themes](#themes) to see the same colour roles in each demo.
+#### Catalogue coverage
+
+The sketches use 36 examples. Coverage follows the public kit as it grows.
+Each example should give the reader a key to try, a visible result to check
+and a source module to edit. Recipes combine simpler examples into small apps.
+
+| Category | Examples | Try it |
+| --- | --- | --- |
+| [Widgets](../kit/widgets.zig) | Title bar, key hints, tiles, list rows, page dots, empty state | Change page and check the active dot. Empty a list and clear the filter. |
+| [Input](../kit/event.zig) | Text entry, key events, confirmation, choices, modifiers, hold key | Type `fxzc` as text. Compare a tap with a hold and inspect modifier flags. |
+| [Drawing](../kit/canvas.zig) | Shapes, blending, clipping, RGB565, hit test, frame size | Move a shape past an edge. Double the render scale and check that the frame uses four times as many bytes. |
+| [Style](../kit/theme.zig) | Palette, [icons](../kit/icon.zig), [fonts](../kit/font.zig), [wallpaper](../kit/wallpaper.zig), alignment, theme files | Switch themes, browse every colour role and compare missing and duplicate roles. |
+| [Runtime](../kit/app.zig) | Motion, [calendar](../kit/date.zig), battery, caps, device status, app lifecycle | Pause an animation. Change simulated status and check that the next frame reflects the event. |
+| [Recipes](#apps) | Parts counter, stopwatch, arithmetic, search, form, event log | Cancel a reset. Reject an invalid quantity without losing the last valid value. |
+
+For each public feature, identify the demo that exercises it. A single demo
+can cover several functions. For example, Shapes should exercise fills, outlines,
+corners and polygons. Keep controls, results and error cases consistent across
+the four languages. Use the [emulator panel](how-it-works.md#the-side-panel)
+for device events so the examples work without hardware.
 
 ## The emulator
 

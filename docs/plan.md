@@ -17,8 +17,16 @@ device.
 
 Build the [app commands](design.md#apps) and the [interactive demo catalogue](design.md#app-templates)
 in Zig, C++, Rust and OCaml. Generate a project in each language and compare
-the demos, controls and results in both themes. Check coverage against the
-[public kit](../kit/kit.zig) as it grows.
+the demos, controls and results in both themes. Check [catalogue coverage](design.md#catalogue-coverage)
+against the [public kit](../kit/kit.zig) as it grows.
+
+- Reach every demo through categories and search. Check an empty search result,
+  return from a demo with Esc and verify the query and selection survive.
+- Exercise the examples with simulated status events and invalid input.
+  Check that paused or closed demos stop requesting animation frames.
+- Change one demo in each language, run its tests and verify that the other
+  demos still open. Check that removing the example and its entry still builds.
+
 Let users choose the app in the [emulator panel](how-it-works.md#the-side-panel).
 After this, offer ready-made downloads of the emulator.
 
@@ -101,8 +109,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topics 1–7 are complete. Continue **8. [App templates](design.md#app-templates)**
-by choosing how to browse the catalogue. Follow the [design round](../AGENTS.md#design-round).
+Topics 1–8 are complete. Continue **9. [Network and outbound SSH](design.md#network-ssh-and-tailscale)**
+with the saved connection list in SSH. Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
 The build sequence stays under [Now](#now), [Next](#next) and [Later](#later).
@@ -118,7 +126,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
    [optional Fish profile](design.md#optional-fish-profile).
    [Settings](design.md#settings) — categories with summaries and in-place changes.
    [Network IP panel](design.md#network) — connection list with details below and a star for the default route.
-8. [App templates](design.md#app-templates) — a full interactive catalogue by default in all four languages.
+8. [App templates](design.md#app-templates) — a full interactive catalogue in all four languages,
+   with six categories and Space to search across them.
 9. [Network and outbound SSH](design.md#network-ssh-and-tailscale)
 10. [Tailscale](design.md#tailscale)
 11. GPS track logging
