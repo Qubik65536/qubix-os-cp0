@@ -1,0 +1,7 @@
+; dune test runs these. The stand-ins replace the kit, which only the app links.
+(test
+ (name test_catalogue)
+ (libraries catalogue_app)
+ (foreign_stubs
+  (language c)
+  (names stand_ins)))

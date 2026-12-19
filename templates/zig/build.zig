@@ -1,7 +1,7 @@
 //! Builds this Qubix app.
 //!
 //!     zig build           the app, for this computer
-//!     zig build test      its tests
+//!     zig build test      its tests, and a run without a screen
 //!     zig build device    a static binary for the CardputerZero, in zig-out/device
 //!
 //! ./qubix run and ./qubix test call these for you.
@@ -22,6 +22,17 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
     });
 }
 
+/// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
+fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const run = b.addRunArtifact(app);
+    run.setCwd(b.tmpPath());
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
+    run.setStdIn(.{ .bytes = "key down enter\nkey down x\nkey down enter\nkey down help\nkey down esc\nkey down esc\n" ++
+        "key down space\nkey down m\nkey down enter\nkey down c\nkey down esc\nkey down esc\nkey down esc\n" });
+    run.expectExitCode(0);
+    return run;
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     // Not Debug, which is too slow for animations. This one keeps every safety check.
@@ -36,5 +47,7 @@ pub fn build(b: *std.Build) void {
     b.step("device", "Build for the CardputerZero").dependOn(&install_device.step);
 
     const tests = b.addTest(.{ .root_module = app.root_module });
-    b.step("test", "Run the tests").dependOn(&b.addRunArtifact(tests).step);
+    const test_step = b.step("test", "Run the tests, then start the app without a screen and press keys");
+    test_step.dependOn(&b.addRunArtifact(tests).step);
+    test_step.dependOn(&addSmokeTest(b, app).step);
 }

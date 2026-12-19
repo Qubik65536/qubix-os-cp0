@@ -1,0 +1,13 @@
+; The app's OCaml code. The library holds everything but app.ml, so that the tests can use it;
+; the executable is built as one object with the OCaml runtime, which build.zig links.
+(include_subdirs unqualified)
+
+(library
+ (name catalogue_app)
+ (modules :standard \ app))
+
+(executable
+ (name app)
+ (modules app)
+ (modes object)
+ (libraries catalogue_app))

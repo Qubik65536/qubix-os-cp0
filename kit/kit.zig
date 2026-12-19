@@ -39,6 +39,21 @@ pub const mono = font.mono;
 pub const run = app.run;
 pub const small = font.small;
 
+/// Whether the C header has the line for a value: "pgdn" in Zig is QUBIX_KEY_PGDN = 15 in C.
+fn headerLists(header: []const u8, prefix: []const u8, name: []const u8, number: usize) !bool {
+    var buffer: [64]u8 = undefined;
+    const line = try @import("std").fmt.bufPrint(&buffer, "{s}{s} = {d},", .{ prefix, name, number });
+    for (line[prefix.len..][0..name.len]) |*character| character.* = @import("std").ascii.toUpper(character.*);
+    return @import("std").mem.indexOf(u8, header, line) != null;
+}
+
+test "the C header lists every key and icon with its number" {
+    const std = @import("std");
+    const header = @embedFile("include/qubix.h");
+    for (std.enums.values(NamedKey), 1..) |key, number| try std.testing.expect(try headerLists(header, "QUBIX_KEY_", @tagName(key), number));
+    for (std.enums.values(Icon), 0..) |drawing, number| try std.testing.expect(try headerLists(header, "QUBIX_ICON_", @tagName(drawing), number));
+}
+
 test {
     @import("std").testing.refAllDecls(@This());
     _ = .{ app, canvas, date, event, font, host, icon, input, keyboard, linux, theme, wallpaper, widgets };

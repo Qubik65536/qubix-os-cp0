@@ -1,0 +1,108 @@
+(* Arithmetic: a tiny calculator. Type an expression, Enter evaluates it. *)
+
+exception Invalid
+
+(* A recursive descent parser: sums of products of factors. *)
+let evaluate text =
+  let at = ref 0 in
+  let rec peek () =
+    if !at < String.length text && text.[!at] = ' ' then begin
+      incr at;
+      peek ()
+    end
+    else if !at < String.length text then Some text.[!at]
+    else None
+  in
+  let rec sum () =
+    let value = ref (product ()) in
+    let rec more () =
+      match peek () with
+      | Some ('+' as sign) | Some ('-' as sign) ->
+          incr at;
+          let right = product () in
+          value := if sign = '+' then !value +. right else !value -. right;
+          more ()
+      | _ -> ()
+    in
+    more ();
+    !value
+  and product () =
+    let value = ref (factor ()) in
+    let rec more () =
+      match peek () with
+      | Some ('*' as sign) | Some ('/' as sign) ->
+          incr at;
+          let right = factor () in
+          if sign = '/' && right = 0.0 then raise Invalid;
+          value := if sign = '*' then !value *. right else !value /. right;
+          more ()
+      | _ -> ()
+    in
+    more ();
+    !value
+  and factor () =
+    match peek () with
+    | Some '-' ->
+        incr at;
+        -.factor ()
+    | Some '(' ->
+        incr at;
+        let value = sum () in
+        if peek () <> Some ')' then raise Invalid;
+        incr at;
+        value
+    | _ ->
+        let start = !at in
+        while !at < String.length text && (match text.[!at] with '0' .. '9' | '.' -> true | _ -> false) do
+          incr at
+        done;
+        if start = !at then raise Invalid;
+        (match float_of_string_opt (String.sub text start (!at - start)) with Some value -> value | None -> raise Invalid)
+  in
+  match sum () with value -> if peek () = None then Some value else None | exception Invalid -> None
+
+let line = ref ""
+let answer = ref ""
+
+let handle_key (key : Qubix.key) : Demo.reply =
+  if not key.down then Stay
+  else
+    match Qubix.character key with
+    | Some character ->
+        if (not key.ctrl) && String.length !line < 28 then line := !line ^ String.make 1 character;
+        Stay
+    | None ->
+        if Qubix.is key Qubix.Key.esc then Leave
+        else begin
+          if Qubix.is key Qubix.Key.space && String.length !line < 28 then line := !line ^ " "
+          else if Qubix.is key Qubix.Key.backspace && !line <> "" then line := String.sub !line 0 (String.length !line - 1)
+          else if Qubix.is key Qubix.Key.enter then
+            answer := (match evaluate !line with Some value -> Printf.sprintf "= %g" value | None -> "? not an expression");
+          Stay
+        end
+
+let render (context : Qubix.context) =
+  let theme = context.theme in
+  Qubix.text_field (Qubix.rect 4 22 312 23) ">" !line;
+  Qubix.text Ui.left 56 !answer theme.highlight;
+  ignore (Ui.paragraph 80 "Try (1 + 2) * 3 / 4, then 1 / 0." theme.text);
+  Qubix.title_bar "arithmetic";
+  Qubix.hint_bar [ ("ent", "evaluate"); ("bksp", "delete"); ("esc", "back") ] 0 0
+
+let demo : Demo.t =
+  {
+    info =
+      {
+        name = "Arithmetic";
+        category = Demo.Recipes;
+        file = "arithmetic";
+        terms = [ "calculator"; "parser"; "expression"; "repl" ];
+        use_case = "A line editor and a small parser: a starting point for a calculator.";
+        keys = "Type (1 + 2) * 3 / 4 and press Enter. Then try 1 / 0.";
+        result = "Precedence and brackets work. Invalid input is refused, not guessed.";
+      };
+    handle_key;
+    render;
+    tick_interval = Demo.resting;
+    tick = Demo.no_tick;
+  }

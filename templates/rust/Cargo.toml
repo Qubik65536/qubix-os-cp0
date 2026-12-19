@@ -1,0 +1,15 @@
+# The app's Rust code, built as a library. Zig builds the program around it: see build.zig.
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+# staticlib for the program, rlib for cargo test.
+crate-type = ["staticlib", "rlib"]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"

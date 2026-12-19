@@ -14,7 +14,9 @@ let conf_with_name name text =
   |> List.map (fun line -> if String.starts_with ~prefix:"name =" line then "name = " ^ name else line)
   |> String.concat "\n"
 
-let zig =
+(* zig build builds every template: Zig directly, C++ with Zig's compiler, and Rust and OCaml
+   through cargo and dune. Each has a build.zig.zon that names the package and the kit. *)
+let zig_built =
   {
     customise =
       (fun ~name ~kit path text ->
@@ -27,14 +29,14 @@ let zig =
     test = [ "zig"; "build"; "test"; "--summary"; "failures" ];
   }
 
-let languages = [ ("zig", zig) ]
-let planned = [ "cpp"; "rust"; "ocaml" ]
+let languages = [ ("zig", zig_built); ("cpp", zig_built); ("rust", zig_built); ("ocaml", zig_built) ]
+let planned = []
 
 let language_named key =
   match List.assoc_opt key languages with
   | Some language -> Ok language
-  | None when List.mem key planned -> Error (key ^ " templates are planned. Use zig for now.")
-  | None -> Error ("unknown language: " ^ key ^ ". Choose zig.")
+  | None when List.mem key planned -> Error (key ^ " templates are planned.")
+  | None -> Error ("unknown language: " ^ key ^ ". Choose zig, cpp, rust or ocaml.")
 
 (* Runs a program in a folder and stops on failure. *)
 let run_in folder command =

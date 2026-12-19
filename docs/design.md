@@ -264,10 +264,10 @@ Expose the same text input events through the kit and its language bindings.
 Apps that draw their own fields can use the same events without using the widgets.
 
 Each app is one folder with an `app.conf`, an icon and the source. One command does the rest.
-`new`, `run` and `test` work for Zig. The other languages and `push` are planned.
+`new`, `run` and `test` work for Zig, C++, Rust and OCaml. `push` is planned.
 
 ```
-./qubix new zig pixel-pet      create apps/pixel-pet with the demo catalogue
+./qubix new rust pixel-pet     create apps/pixel-pet with the demo catalogue
 ./qubix run pixel-pet          build it and open it in the emulator
 ./qubix test pixel-pet         run its tests
 ./qubix push pixel-pet         planned: build it, send it to the device, open it
@@ -278,9 +278,10 @@ live in `apps/`; the command also takes a path to a folder anywhere else.
 
 ### App templates
 
-**Built in Zig.** `./qubix new zig` creates an app with the native catalogue:
-the 34 kit examples and the 38 proposed controls, each in its own file. The
-C++, Rust and OCaml templates are planned. The [offline browser catalogue](how-it-works.md#browser-catalogue)
+**Built.** `./qubix new zig` creates an app with the native catalogue: the 34
+kit examples and the 38 proposed controls, each in its own file. The C++, Rust
+and OCaml templates have the same catalogue with ten of those demos so far: the
+six widgets, Motion, Arithmetic, Slider and Dialog. The others are still to port. The [offline browser catalogue](how-it-works.md#browser-catalogue)
 (`zig build catalogue`) remains the reference for all of them.
 
 *Planned.* Every new Zig, C++, Rust or OCaml app starts with the same interactive

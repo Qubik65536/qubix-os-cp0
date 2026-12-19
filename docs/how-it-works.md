@@ -202,6 +202,8 @@ template, and the changes a Zig manifest needs.
 qubix                     the launcher: runs scripts/qubix
 scripts/qubix/            the command, in OCaml (bin, lib, test)
 kit/                      the kit, a Zig package that apps depend on
+kit/include/qubix.h       the kit's C interface, for C++, Rust and OCaml
+kit/c_app.zig             the main program of an app in those languages
 templates/zig/            what ./qubix new zig copies
   app.conf, icon.txt      the name, language and icon of the app
   build.zig, .zon         zig build, zig build test, zig build device
@@ -212,8 +214,33 @@ templates/zig/            what ./qubix new zig copies
   src/demos/<name>.zig    one demo each
   src/ui.zig              movement keys, page turning and text layout
   src/control.zig         what the proposed controls share: states, result, hints
+templates/cpp/, rust/, ocaml/   the same catalogue in each language
 apps/                     apps made with ./qubix new
 ```
+
+The other templates keep the same parts under the same names: `catalogue`, `demo`,
+`demos` (the index), `ui`, `control` and `src/demos/`. In C++ the index includes each
+demo file, so the build needs no list of its own. In OCaml the List demo is
+`list_screen.ml`, because `list.ml` would hide OCaml's `List` module.
+
+### Apps in C++, Rust and OCaml
+
+The kit stays the main program. [c_app.zig](../kit/c_app.zig) runs the event loop and
+calls five functions that the app provides: `qubix_app_start`, `_handle_key`,
+`_render`, `_tick_interval` and `_tick`. While it renders, the app draws with the
+`qubix_` functions of [qubix.h](../kit/include/qubix.h): shapes, text, icons and the
+launcher's widgets. A kit test checks that the header lists every key and icon with the
+number the kit gives it.
+
+`zig build` builds every template. Zig compiles C++ itself. For Rust it runs cargo,
+which builds the app as a static library. For OCaml it runs dune, which builds the
+program and the OCaml runtime into one object, and compiles the C stubs that connect
+OCaml to the kit. `zig build test` runs the language's own tests, with stand-ins for
+the kit in Rust and OCaml, then a smoke test: the app starts without a screen, gets
+keys on its standard input and must quit cleanly.
+
+`zig build device` makes static binaries for Zig and C++. Rust links against the
+device's glibc. OCaml has no device build yet: it needs an OCaml cross compiler.
 
 A demo is a module with its own state and three things: a description for the list and its
 guide, `handleKey` and `render`. The proposed controls also use `control.zig`: F/X steps

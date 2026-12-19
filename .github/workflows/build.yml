@@ -45,11 +45,16 @@ jobs:
 
       - name: Build and test the system
         run: |
-          zig fmt --check build.zig kit system templates/zig
+          zig fmt --check build.zig kit system templates
           zig build
           zig build test --summary all
       - name: Test the Zig app template
         working-directory: templates/zig
+        run: zig build test --summary all
+      # Windows names libraries differently; the C++ and Rust templates are tried on macOS and Linux.
+      - name: Test the C++ app template
+        if: matrix.name != 'windows'
+        working-directory: templates/cpp
         run: zig build test --summary all
       - name: Build the system for the device
         run: zig build -Dtarget=aarch64-linux --prefix zig-out/device
@@ -73,6 +78,10 @@ jobs:
         working-directory: emulator
         timeout-minutes: 25
         run: cargo test --locked
+      - name: Test the Rust app template
+        if: matrix.name != 'windows'
+        working-directory: templates/rust
+        run: zig build test --summary all
 
       - name: Collect the programs
         run: |

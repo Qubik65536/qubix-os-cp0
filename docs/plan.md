@@ -42,10 +42,11 @@ against the [public kit](../kit/kit.zig) as it grows.
 Let users choose the app in the [emulator panel](how-it-works.md#the-side-panel).
 After this, offer ready-made downloads of the emulator.
 
-**Progress (Dec 19, 2026).** Built: the kit as its own Zig package, `./qubix new`, `run`
-and `test` for Zig, and the [Zig template](how-it-works.md#apps-from-a-template) with all 72
-demos: 34 kit examples and 38 proposed controls. Next: the kit's C interface, the C++, Rust and
-OCaml templates, a first sample app in `apps/`, and choosing the app in the emulator panel.
+**Progress (Dec 19, 2026).** Built: the kit as its own Zig package with a C interface,
+`./qubix new`, `run` and `test` in all four languages, the [Zig template](how-it-works.md#apps-from-a-template)
+with all 72 demos, and the C++, Rust and OCaml templates with ten of them. Next: a first
+sample app in `apps/`, choosing the app in the emulator panel, then the remaining demos in
+C++, Rust and OCaml and an OCaml device build.
 
 ## Next
 

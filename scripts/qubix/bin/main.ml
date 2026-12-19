@@ -3,7 +3,7 @@
 let usage =
   {|usage: ./qubix <command>
 
-  new <language> <app>   create an app with the demo catalogue (language: zig)
+  new <language> <app>   create an app with the demo catalogue (zig, cpp, rust or ocaml)
   run <app>              build it and open it in the emulator
   test <app>             run its tests
   push <app>             planned: build it, send it to the device, open it

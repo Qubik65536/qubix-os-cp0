@@ -16,7 +16,8 @@ const Emulator = struct {
 
     fn open(io: std.Io, path: []const u8) !Emulator {
         return .{
-            .framebuffer = try std.Io.Dir.cwd().openFile(io, path, .{ .mode = .read_write }),
+            // Created if missing, so that a test can run an app without the emulator.
+            .framebuffer = try std.Io.Dir.cwd().createFile(io, path, .{ .read = true, .truncate = false }),
             .input = .{ .file = std.Io.File.stdin() },
         };
     }
