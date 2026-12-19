@@ -563,6 +563,30 @@ End the session before changing destinations. Release held keys and mouse
 buttons on exit. On connection loss, clear the input state and return to
 the list. Never send pending input to a new destination.
 
+#### Session modes
+
+*Planned.* Offer the same five modes over USB and Bluetooth LE. Show all
+five in one list. Switching modes keeps the same computer connected.
+
+| Sketch · All five modes | Sketch · Choose a saved action |
+| --- | --- |
+| ![Type, Mouse, Media, Slides and Macros on one screen](pictures/sketch-keyboard-modes.png) | ![Macros with the text Welcome selected and a shortcut to start a presentation below it](pictures/sketch-keyboard-macros.png) |
+
+| Mode | What it does |
+| --- | --- |
+| Type | Send keystrokes and shortcuts to the computer. |
+| Mouse | Move the pointer, click and drag. |
+| Media | Control playback and volume on the computer. |
+| Slides | Move through a presentation, blank the screen and restore it. |
+| Macros | Choose saved text or a keyboard shortcut, then explicitly send it. |
+
+For example, send `Welcome` from Macros, advance a slide in Slides and
+pause the soundtrack in Media. Moving through the list sends nothing.
+Let users edit saved actions and stop a send in progress. Stop sending
+when the session ends or the connection drops. Use the shared
+[English and Pinyin input](#simplified-chinese-input) when editing local
+text. The receiving computer interprets the keystrokes it gets in Type.
+
 ## Additional designs
 
 The [design review](plan.md#design-review) tracks which designs are agreed and which
