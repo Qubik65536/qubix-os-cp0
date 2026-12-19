@@ -57,7 +57,7 @@ Install the Debian package alongside the stock launcher.
 
 ### 7. Core apps
 
-Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
+Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](design.md#app-switcher).
 
 - Open [Settings](design.md#settings) from its tile. Change the screen timeout in
   Display, press Esc and verify the category summary updates. Reopen Display and
@@ -92,6 +92,10 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   Check all six candidate positions, page changes, an incomplete final page
   and popup placement near the bottom and right edges. Return across a
   blank line and verify that the next word goes in the original column.
+- Try the [app switcher](design.md#app-switcher) with one, two, six and
+  eight apps. Check both ends of the strip and the selected app's preview,
+  task and memory. Resume with Enter. Cancel with Esc and verify that
+  Editor still has its unsaved draft and cursor position.
 
 ## Later
 
@@ -157,8 +161,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 14 covers the [app switcher](design.md#tools-in-the-first-version).
-Choose how to browse open apps and see the memory each one uses.
+Topic 15 covers keyboard and mouse mode. Choose how the CardputerZero
+connects to another device. See the [USB and Bluetooth notes](device.md#official).
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -197,7 +201,9 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 13. [Editor](design.md#text-editor) opens in View. Enter starts editing and
     Esc returns to View. `Ctrl+Space` toggles English and [Pinyin](design.md#simplified-chinese-input)
     in every text input. Six numbered candidates appear beside the cursor.
-14. App switcher
+14. [App switcher](design.md#app-switcher) — `Z/C` browses a horizontal
+    preview strip with the selected app's task and memory below. Enter
+    resumes the selection and Esc returns to the original app.
 15. Keyboard and mouse mode
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
 17. [Switching the default launcher](#6-on-the-device)

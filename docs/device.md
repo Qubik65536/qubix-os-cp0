@@ -29,6 +29,12 @@ Source · [M5Stack CardputerZero specifications and pin map](https://docs.m5stac
 | Infrared | transmitter and receiver |
 | Also inside | camera (not in the Lite), motion sensor (not in the Lite), clock |
 
+For [keyboard and mouse mode](plan.md#design-review), the right USB-C port
+supports USB device mode. M5Stack calls this switch position *Slave*.
+It disconnects the internal hub, so Ethernet, the left USB-A and USB-C
+ports and the expansion bus USB connection are unavailable. Host mode
+reconnects the hub. See [M5Stack's USB 2.0 description](https://docs.m5stack.com/en/CardputerZero).
+
 ### Caps
 
 Cap connector: SPI clock 11, data out 10, data in 9, select 7; serial out 14, in 15;
@@ -72,6 +78,9 @@ Each key has up to three legends:
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
 - Check the cap pin assignments against the Zero connector and Linux driver configuration.
+- Test typing, pointer movement and disconnecting in keyboard and mouse
+  mode with the chosen connection methods. Check that no key or mouse
+  button stays down after leaving a session.
 - Check [NFC](design.md#nfc) on Linux with physical tags. Use a second
   reader to verify both a written tag and a temporary emulated card.
   Record which phones and apps can read each message type.
