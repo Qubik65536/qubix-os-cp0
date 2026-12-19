@@ -588,7 +588,7 @@ the same computer connected.
 | Mode | What it does |
 | --- | --- |
 | Type | Send keystrokes and shortcuts to the computer. |
-| Mouse | Move the pointer, click and drag. |
+| [Mouse](#mouse-controls) | Move the pointer, click, drag and scroll. |
 | Media | Control playback and volume on the computer. |
 | Slides | Move through a presentation, blank the screen and restore it. |
 | Macros | Choose saved text or a keyboard shortcut, then explicitly send it. |
@@ -601,6 +601,33 @@ Let users edit saved actions and stop a send in progress. Stop sending
 when the session ends or the connection drops. Use the shared
 [English and Pinyin input](#simplified-chinese-input) when editing local
 text. The receiving computer interprets the keystrokes it gets in Type.
+
+##### Mouse controls
+
+*Planned.* Press `Ctrl+Esc` then `2` to open Mouse. The movement and
+button keys follow [Gh0st Keyboard](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/docs/keyboard.md#screens).
+Qubix adds a one-handed way to drag.
+
+| Sketch · Ready | Sketch · Moving right during a one-handed drag |
+| --- | --- |
+| ![Mouse controls with both ways to drag](pictures/sketch-mouse-ready.png) | ![C highlighted with a reminder to press D to drop](pictures/sketch-mouse-drag.png) |
+
+| Key | Action on the connected computer |
+| --- | --- |
+| `F/X`, `Z/C` | Move up or down, left or right. |
+| Space or Enter | Tap to left-click. Hold while moving and release to drop. |
+| `D` | Press once to hold the left button down. Move, then press again to drop. |
+| Backspace, `P` | Right-click, middle-click. |
+| `R/V` | Scroll up or down. |
+
+While dragging, show how to drop. Only the method that started the
+drag can finish it. Pressing `D` while holding Space has no effect, and
+tapping Space or Enter during a `D` drag leaves the button down. Ignore
+repeated `D` events until the key comes up.
+
+Release the button when opening Modes, losing focus or leaving the
+session. Clear both drag methods on connection loss. After reconnecting,
+the first click must work without resuming the old drag.
 
 ## Additional designs
 

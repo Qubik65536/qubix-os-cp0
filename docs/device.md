@@ -84,8 +84,9 @@ Each key has up to three legends:
   Home or Lock without sending the tap.
 - Test [keyboard and mouse](design.md#keyboard-and-mouse) over USB and
   Bluetooth LE. Check pairing, reconnection, typing and pointer movement.
-  Unplug the cable or drop the wireless link during a drag. Check that no
-  key or mouse button stays down. Verify that switching back to Host
+  Check movement while holding Space or Enter. Try both [drag methods](design.md#mouse-controls)
+  when unplugging the cable or dropping the wireless link. Check that no
+  key or mouse button stays down and the next click works. Verify that switching back to Host
   restores Ethernet and the USB ports.
 - Check [NFC](design.md#nfc) on Linux with physical tags. Use a second
   reader to verify both a written tag and a temporary emulated card.
