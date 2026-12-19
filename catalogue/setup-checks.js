@@ -67,7 +67,7 @@ function checkControls(check, enter) {
     const messages = ['right', 'right', 'right', 'right', 'enter']
     same(d, messages, '7 opens Messages on page one')
     enter(d, 'Escape', 'c')
-    check(d.seen.has(d.stop) && z.homePage() === 1 && z.homeSelection() === 0, 'shortcut preserved cursor')
+    check(!d.seen.has(d.stop) && z.homePage() === 1 && z.homeSelection() === 0, 'shortcut preserved cursor')
     enter(d, '6')
     check(d.trial.focus === 'home', 'empty position does nothing')
     for (const key of ['2', '7']) {
@@ -75,6 +75,22 @@ function checkControls(check, enter) {
       same(d, messages, key + ' opens Messages on page two')
       enter(d, 'Escape')
     }
+    check(d.seen.has(d.stop), 'tried a favourite and both tile positions')
+    openStop(d, stopIndex('switch'))
+    enter(d, 'Switcher', 'z')
+    check(d.trial.selection === 5, 'from Editor wrap left to Settings')
+    enter(d, 'how', 'Escape', 'c', 'z', 'z')
+    check(d.trial.selection === 4, 'help preserves switcher position')
+    enter(d, 'Escape')
+    check(d.view === 'demo' && d.trial.selection == null && !d.trial.complete, 'cancel back to Editor')
+    enter(d, 'Switcher')
+    for (let i = 0; i < 6; i++) {
+      check(d.trial.selection === i, 'browse all switcher screens')
+      paint(d, cv)
+      enter(d, 'c')
+    }
+    enter(d, 'z', 'z', 'Enter', 'Switcher', 'c', 'Escape')
+    check(d.trial.origin === 4 && d.trial.complete && d.trial.selection == null, 'cancel back to GPS')
     openStop(d, stopIndex('quick'))
     enter(d, 'c', 'd', 'f', 'c', 'c', 'x', 'ArrowRight')
     paint(d, cv)
@@ -109,6 +125,9 @@ function checkControls(check, enter) {
   enter(d, 'Space', ...'fxzc')
   check(d.trial.typed === 'fxzc' && d.trial.tab === 0, 'Store query does not switch tabs')
   openStop(d, stopIndex('input'))
+  enter(d, '?', 'how', 'Escape')
+  check(d.trial.typed === 'Hello ?' && d.view === 'demo', 'question mark stays in the field')
+  act(d, 'Backspace')
   enter(d, 'Ctrl+Space', ...'shijie')
   paint(d, cv)
   // Candidate four begins a new row even if topic groups change size.
@@ -252,6 +271,14 @@ function checkSetup() {
   for (let i = 0; i < stops.length; i++) {
     d.browsing = true
     openStop(d, i)
+    const trial = d.trial
+    act(d, 'how')
+    check(d.view === 'how' && instructions[stops[i].id].length === 3, 'setup instructions for ' + i)
+    for (const step of instructions[stops[i].id])
+      check(instructionLines(step).length <= 2, 'instruction fits ' + i)
+    paint(d, $('lcd'))
+    act(d, 'Escape')
+    check(d.view === 'demo' && d.trial === trial, 'back to practice ' + i)
     paint(d, $('lcd'))
     for (const k of stopOf(d).keys) {
       act(d, k)
@@ -260,6 +287,12 @@ function checkSetup() {
     check(d.view === 'demo' && d.seen.has(i), 'manual example ' + i)
     if (stopOf(d).id === 'input') check(d.trial.typed === 'Hello 世界!' && !d.trial.cn, 'bilingual text')
     if (stopOf(d).id === 'store') check(d.trial.tab === 2 && d.trial.typed === 'n42', 'Store tabs and code')
+    if (escapeTarget(d) === 'guide') {
+      enter(d, 'Escape', '?')
+      check(d.view === 'how', 'guide opens help ' + i)
+      enter(d, 'Escape', 'Escape')
+      check(d.view === 'demo' && d.trial === trial, 'same exercise after help ' + i)
+    }
   }
   openStop(d, stopIndex('input'))
   enter(d, 'Ctrl+Space', 'n', 'i', 'h', 'a', 'o', 'Ctrl+Space')
@@ -429,7 +462,7 @@ function checkSetup() {
   return (
     'PASS · ' +
     pairs +
-    ' launcher frame comparisons, 9 setup paths, 24 features, 2 return modes, 3 typing styles, 12 lessons, review, recovery and input'
+    ' launcher frame comparisons, 9 setup paths, 24 features and help pages, 2 return modes, 3 typing styles, 12 lessons, review, recovery and input'
   )
 }
 loaded

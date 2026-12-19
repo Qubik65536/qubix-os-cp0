@@ -106,6 +106,15 @@ for what each will do and [which network tools will be on the first page](#netwo
 
 These sketches use today's grid and example favourites. Here `2` opens Files
 on page one and Messages on page two. Pressing `7` opens Messages from either.
+Keys `1` to `6` need no setup. Count from left to right across the top row,
+then the bottom row. Look for the filled badge to find a favourite.
+
+**Assigning a favourite is still open.** In the
+[w3z315 app menu](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/src/menu.c#L233-L266),
+select a tile, tap Tab, choose **Put on slot** with Enter and press a digit.
+Qubix will revisit assignment with [the app menu, topic 32](plan.md#design-review).
+The tour supplies Messages on `7` so you can try it immediately.
+
 The [w3z315 grid](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/README.md#L212-L220)
 uses different tabs for these two behaviours. Qubix splits the number row
 so both work on every Home page.
@@ -547,7 +556,16 @@ the first release.
 
 ### App switcher
 
-*Planned.* Open on the current app. Press `Z` or `C` to move through a
+*Planned.* Use the switcher to return to an app you already opened.
+For example, start a GPS recording and open Editor while GPS records in
+the background. There is no list of favourites to set up.
+
+**Opening shortcut still open.** [Gh0st uses Fn+Tab](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/README.md#L160-L170).
+The [tour sketch](#explore-the-launcher) starts in Editor. Choose
+**Preview · Switcher** in the browser to open the strip. This button
+stands in for the undecided key combination.
+
+The strip opens on the current app. Press `Z` or `C` to move through a
 horizontal strip of saved screens. The last and first apps are neighbours.
 Show the selected screen in the centre with part of each neighbour visible.
 The title shows its position and the number of open apps. Below the
@@ -558,8 +576,9 @@ preview, show the app name, current task and memory use.
 | ![Editor selected first of six with main.zig modified and 18 MB shown](pictures/sketch-switch-editor.png) | ![GPS selected fifth of six with recording status and 16 MB shown](pictures/sketch-switch-gps.png) |
 
 Enter resumes the selected app. Esc returns to the app you came from.
-For example, from Editor press `Z` twice to reach GPS in the sequence
-above. Esc returns to the same cursor and draft in Editor.
+From Editor press `Z` once to wrap to Settings, then again to reach GPS.
+Enter resumes GPS. To cancel instead, press Esc before confirming.
+You return to the same cursor and unsaved draft in Editor.
 
 The strip follows [Gh0st's approach to saved screens and memory](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/docs/apps.md#pausing).
 The memory readings in these sketches are examples.
@@ -1293,6 +1312,12 @@ an unfinished spelling, closes Search or returns from an app before it
 opens the [tour guide](#returning-to-the-guide). On Home, one Esc opens it.
 The [keyboard guide](#practise-the-keyboard) stays available separately.
 
+**How to** shows three steps for each example, including where to start,
+what needs setting up and which keys to use. Open it from the browser
+or press `?` on the paused or completed guide card. Esc closes the
+instructions and keeps your place. In a text field, `?` still types.
+The steps describe the planned feature. Each exercise simulates part of it.
+
 **Keys follow the screen.** On Home, `C` moves right, including across
 page boundaries. In Search it types `c`. On an adjustable row, `Z/C`
 changes that row's value. To compare colours, open **Theme and key sounds**
@@ -1303,7 +1328,7 @@ hold Tab for 600 ms to lock. Release it, tap Tab and press Enter to return.
 | --- | --- | --- |
 | Home | [Navigation](#home), [Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Move right, lock and unlock on the same tile. In Quick Controls press D, then C to raise brightness. |
 | Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor), [Calculator](#calculator) | Press Space to get the `~$` prompt. Type `ssh`. In Editor, compare View, Edit and Find. Plot a curve in Calculator. |
-| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Compare visible positions with pinned favourites. Move from Editor to GPS, then compare Network, SSH and Tailscale. |
+| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Try 2 and 7, then 2 on page two. In Editor open the switcher and resume GPS. Compare Network, SSH and Tailscale. |
 | Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera), [keyboard and mouse](#keyboard-and-mouse) | See a message arrive during Radio, preview a shared note and zoom in and out. |
 | Sensors | [GPS](#gps-track-logging), [Audio scope](#audio-scope), [Sub-GHz listener](#sub-ghz-listener), [infrared remote](#infrared-remote) | Use C to compare readings, waveform and spectrum, or recent radio activity. |
 | Tools | [Terminal](#terminal), [Python](#python), [Recorder](#voice-recorder) and [Tracker](#chiptune-tracker), [games and demos](#games-and-demos) | Compare terminal widths, inspect script output, see Timed Notes and a step pattern, then explore the three standalone apps. |
