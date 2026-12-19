@@ -9,7 +9,8 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 [additional designs](#additional-designs) · [languages](#which-language-for-what) ·
 [open questions](#open-questions)
 
-**Planned screens** · [App catalogue](#app-templates) · [Settings](#settings) · [Quick Controls](#quick-access-to-settings) ·
+**Planned screens** · [Settings in search](#settings-in-search) · [App catalogue](#app-templates) ·
+[Settings](#settings) · [Quick Controls](#quick-access-to-settings) ·
 [Terminal](#terminal) · [Calculator](#calculator) · [Text Editor](#text-editor) ·
 [App switcher](#app-switcher) · [Network IP panel](#network) · [SSH](#ssh) · [Tailscale](#tailscale) ·
 [Keyboard and mouse](#keyboard-and-mouse) ·
@@ -82,8 +83,25 @@ first. Moving needs Fn here, because plain letters are typed.
 **Why not search all the time?** The arrows are on letter keys. Plain letters can either move
 or type, not both. So home moves, and search types.
 
-*Planned.* Search will also find [individual settings](#quick-access-to-settings)
-and use the same [input language switch](#simplified-chinese-input) as other text fields.
+### Settings in search
+
+*Planned.* Space will search apps and individual [settings](#settings) together.
+Names that start with the query still come first. Use the same
+[input language switch](#simplified-chinese-input) as in other text fields.
+
+Three results fit on screen. The second line shows **App** or the setting's
+category and current value. The two-line layout comes from the
+[w3z315 launcher](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/src/settings.c#L1700-L1709).
+Qubix adds the value so you can check a setting without opening it.
+
+| Sketch · Search for `s` | Sketch · Return after changing the timeout |
+| --- | --- |
+| ![Settings and SSH appear as apps. Screen timeout shows Settings / Display and 2 min.](pictures/sketch-search-before.png) | ![The query is still s and Screen timeout is selected with its updated value of 5 min.](pictures/sketch-search-after.png) |
+
+In this example, press `Fn+X` twice and Enter to open Display with Screen
+timeout selected. Press `C` to change it from 2 to 5 minutes. Esc returns to
+the same query and selected result with the new value. Use `Fn+F` and `Fn+X`
+to scroll through more matches. Plain letters still type in the search field.
 
 ## Lock screen
 
@@ -353,7 +371,7 @@ The categories and values in the sketches are examples.
 [Home](#home) will offer two shortcuts to [Settings](#settings).
 
 - Press `D` to open quick controls for frequent changes.
-- Press Space to [search](#search) settings alongside apps. Selecting a setting opens its page directly.
+- Press Space to [search settings alongside apps](#settings-in-search). Selecting a setting opens its page directly.
 
 ![Sketch of the six default quick controls with brightness selected](pictures/sketch-quick.png)
 
