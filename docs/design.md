@@ -362,8 +362,26 @@ Press `Z` to turn a switch off or lower a value. Press `C` to turn it on or rais
 Esc returns to Home.
 
 The default order is Wi-Fi, Bluetooth, airplane mode, mute, brightness and volume.
-Settings will let you choose and reorder six of eight controls. The other two are EXT power
-and Grove power. Both still need [hardware checks](device.md#to-check).
+The two spare controls are EXT power and Grove power. Both still need
+[hardware checks](device.md#to-check).
+
+#### Customising Quick Controls
+
+*Planned.* In Settings, all eight controls appear in one numbered list.
+The first six rows appear in the Home `D` panel. A line separates them
+from the two spares.
+
+| Sketch · Pick Airplane | Sketch · Swap with EXT power |
+| --- | --- |
+| ![Eight controls with Airplane selected in row 3](pictures/sketch-quick-order.png) | ![Airplane marked Picked and EXT power highlighted in spare row 7](pictures/sketch-quick-swap.png) |
+
+Press two row numbers to swap their controls. You can also move with `F/X`
+and press Enter on each row. The first row stays marked **Picked** until
+you choose the second or press Esc to cancel.
+
+From the default order, press `3` then `7` to put EXT power in the panel
+and move Airplane to the spares. Press `4` then `5` to exchange Mute and
+Brightness. Swapping rows leaves every setting's value unchanged.
 
 ### Terminal
 

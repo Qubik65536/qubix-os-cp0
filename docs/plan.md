@@ -63,8 +63,12 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   Display, press Esc and verify the category summary updates. Reopen Display and
   check that the timeout row stays selected.
 - Add [quick controls and settings search](design.md#quick-access-to-settings)
-  to Home. Let users choose and reorder six of eight controls in Settings. Test the default
-  and custom orders, moving with `F/X` and changing values in place with `Z/C`.
+  to Home. Test the default and custom orders, moving with `F/X` and changing
+  values in place with `Z/C`.
+- Test [swapping controls](design.md#customising-quick-controls) by number
+  and with `F/X` and Enter. Swap two active rows, swap in a spare and cancel
+  a pending swap. Check that Home shows six distinct controls in order and
+  that adding EXT power while it is off leaves it off.
 - Open [Terminal](design.md#terminal) with a real local Linux shell. Check that
   `printf 'one\ntwo\n' | wc -l` prints 2. Test completion, Ctrl+C, job control and a
   full-screen editor. Check `stty size` at 40 and 80 columns. Pan with F4/F5 and
@@ -215,9 +219,9 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 16a covers [Quick Controls](design.md#quick-access-to-settings).
-Choose how to replace and reorder the six controls in Settings. Keep
-the agreed Home shortcuts, default order and six-row panel.
+Topic 16b covers [settings in Home search](design.md#search).
+Choose how to show individual settings alongside apps in the results.
+Keep Space to search, prefix matches first and Enter to open the setting's page.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -274,7 +278,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     The [editor](design.md#editing-macros) shows the name and action
     together. Tab changes fields and Ctrl+S saves locally.
     Shortcuts store exact keys across computers.
-16. [Quick Controls and settings search](design.md#quick-access-to-settings)
+16. [Customising Quick Controls](design.md#customising-quick-controls) and [settings search](design.md#quick-access-to-settings)
 17. [Switching the default launcher](#6-on-the-device)
 18. [Space search](design.md#search) and [keyboard grid](design.md#home)
 19. Python
