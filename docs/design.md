@@ -714,6 +714,20 @@ Press `Ctrl+S` in either field to save locally. For example, change
 `Back at 3` to `Back at 4` and save. Only an explicit send from the
 [Macros list](#macros) types the new phrase on the connected computer.
 
+**Shortcut** stores the exact key combination. In this field, press
+`1` for Ctrl, `2` for Shift, `3` for Alt or `4` for the system key
+(Super, Win or Cmd). Press a number again to turn that modifier off.
+Type a letter to choose the main key, or use `5` to cycle through
+special keys such as F5, Tab and Esc. Preview the combination below
+the modifiers before saving.
+
+![Sketch of the Shortcut field with Ctrl and Shift selected and Ctrl+Shift+K in the preview](pictures/sketch-macro-keys.png)
+
+For example, with no modifiers selected, press `1`, `2`, then `K` to
+build `Ctrl+Shift+K`. Press `Ctrl+S` to save the form. Switching computers
+keeps the same keys. A saved `Ctrl+S` still sends `Ctrl+S` on a Mac.
+Only the label for the system key changes with the computer profile.
+
 ## Additional designs
 
 The [design review](plan.md#design-review) tracks which designs are agreed and which
