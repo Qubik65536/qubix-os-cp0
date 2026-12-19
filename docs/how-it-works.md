@@ -226,7 +226,12 @@ The language selector previews example paths for the
 [planned templates](design.md#app-templates).
 
 The same build writes `zig-out/setup.html`. Open the
-[launcher tour comparison](design.md#compare-the-order). Add `#search`
+[full walkthrough](design.md#compare-the-order) and compare the
+[typing sketches](../catalogue/typing.js). Use `#opening`, `#middle` or
+`#finale` to jump to an exercise. Pocket tune starts silent. Enable
+notes for synthesised playback with the browser's Web Audio API.
+
+Use `#search`
 for the prompt, `#input` for bilingual typing, `#pinyin` for the open
 candidate list, `#store` for Store or `#guide` for keyboard practice.
 
@@ -250,8 +255,8 @@ open page. No Linux settings or network connections change.
   before any `#` fragment. The result appears at the top of the page
   and in the tab title. They check navigation, shared pixels and text
   inside each message bubble in both themes. Open `setup.html?test` for the
-  [setup checks](../catalogue/setup-checks.js). These exercise three layouts
-  across three starting systems, all 18 examples, bilingual input, 12 lessons,
+  [setup checks](../catalogue/setup-checks.js). These exercise three typing styles
+  across three starting systems, all 24 examples, bilingual input, 12 lessons,
   validation and failure recovery.
 
 See [Build and test](../README.md#build-and-test) for the commands.

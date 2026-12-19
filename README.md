@@ -34,8 +34,9 @@ The emulator is built and tested on macOS, Linux and Windows, but used only on m
 Try the [browser catalogue](docs/how-it-works.md#browser-catalogue) with
 `zig build catalogue` and open `zig-out/catalogue.html`. It runs the Zig
 launcher alongside interactive sketches of proposed components. The build
-needs Zig and Python 3. Open `zig-out/setup.html` to compare the three
-[launcher tours](docs/design.md#compare-the-order) and try first-boot setup.
+needs Zig and Python 3. Open `zig-out/setup.html` to try the full
+[launcher walkthrough](docs/design.md#explore-the-launcher), compare three
+[typing sketches](docs/design.md#typing-in-the-tour) and try first-boot setup.
 Both pages work offline.
 
 | | |

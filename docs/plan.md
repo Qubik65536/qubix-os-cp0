@@ -236,9 +236,9 @@ only when needed.
 
 ## Design review
 
-Topic 23 · Choose the [launcher tour](design.md#compare-the-order).
-Compare the full walkthrough, four highlights and topic grid in
-`zig-out/setup.html` after `zig build catalogue`. All start with the launcher.
+Topic 23 · The [full walkthrough](design.md#compare-the-order) is agreed.
+Choose the [typing feedback](design.md#typing-in-the-tour). Compare the
+cube, tune and robot in `zig-out/setup.html` after `zig build catalogue`.
 Only a fresh, unconfigured [SD card image](#9-sd-card-image) needs Linux
 setup afterwards. [Installing alongside stock](#6-on-the-device) keeps the existing configuration.
 Follow the [design round](../AGENTS.md#design-round).
@@ -325,8 +325,9 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     repeat hits and reset. In [Key Lab](design.md#key-lab), enter ten keys,
     replay the last eight, interrupt playback and clear the history.
 23. [Launcher tour, keyboard guide and first boot](design.md#first-boot-and-keyboard-guide).
-    Both inputs are always available. Try Ctrl+Space in the same field,
-    the [18 examples](design.md#explore-the-launcher), the [12 keyboard
+    Start with the full walkthrough and short typing exercises at the
+    beginning, halfway through and at the end. Both inputs are always
+    available. Try Ctrl+Space in the same field, the [24 examples](design.md#explore-the-launcher), the [12 keyboard
     exercises](design.md#practise-the-keyboard) and offline OS setup.
     Check that skipping the tour still configures a fresh image, and that
     replaying it never changes Linux or the default launcher.

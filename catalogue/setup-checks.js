@@ -15,9 +15,8 @@ function checkSetup() {
   for (const flow of [0, 1, 2])
     for (const source of [0, 1, 2]) {
       const d = fresh(flow, source)
-      check(d.view === ['card', 'start', 'library'][flow], 'launcher before OS')
-      if (flow === 1) act(d, 'Enter')
-      if (flow === 2) enter(d, 'Enter', 'Enter')
+      check(d.view === 'typing' && d.beat === 0, 'launcher greeting before OS')
+      enter(d, 'h', 'i', 'Enter')
       check(d.view === 'card' && d.stop === 0, 'Home first')
       act(d, 'Enter')
       enter(d, 'c', 'c', 'c', 'Tab')
@@ -73,26 +72,47 @@ function checkSetup() {
         enter(tour, ...stops[i].keys, 'Tab')
       }
     }
-    if (flow === 2) {
-      for (let group = 0; group < groups.length; group++) {
-        enter(tour, 'Enter', 'Enter')
-        run(allStops.slice(group * 3, group * 3 + 3))
-        check(tour.view === 'library', 'return to topics')
-        act(tour, 'c')
-      }
-      act(tour, 'Escape')
-    } else {
-      if (flow === 1) act(tour, 'Enter')
-      run(flow === 1 ? highlights : allStops)
-    }
-    check(tour.view === 'end' && tour.seen.size === (flow === 1 ? 4 : 18), 'tour summary')
+    enter(tour, 'x', 'Enter')
+    check(tour.error && tour.letters === '' && tour.view === 'typing', 'typo recovery')
+    enter(tour, 'h', 'i', 'Backspace', 'i', 'Enter')
+    run(allStops.slice(0, allStops.length / 2))
+    check(tour.view === 'typing' && tour.beat === 1, 'midpoint')
+    enter(tour, 'Shift', 'q', 'Enter')
+    run(allStops.slice(allStops.length / 2))
+    check(tour.view === 'typing' && tour.beat === 2, 'finale')
+    enter(tour, 'Shift', 'h', 'i', 'Space', 'Shift', 'q', 'u', 'b', 'i', 'x', 'Sym', '1')
+    check(tour.letters === 'Hi Qubix!', 'final message')
+    act(tour, 'Enter')
+    check(tour.view === 'end' && tour.seen.size === stops.length, 'full walkthrough')
     act(tour, 'Enter')
     check(tour.view === 'zone', 'OS setup follows tour')
+    const quick = fresh(flow, 2)
+    enter(quick, 'Tab')
+    check(quick.view === 'card' && quick.stop === 0, 'skip greeting')
+    openTyping(quick, 1)
+    act(quick, 'Tab')
+    check(quick.stop === allStops.length / 2, 'skip midpoint')
+    openTyping(quick, 2)
+    enter(quick, 'Tab', 'Enter')
+    check(quick.view === 'home', 'skip finale')
     const skip = fresh(flow, 0)
-    act(skip, 'Escape')
-    if (flow !== 1) act(skip, 'Enter')
+    enter(skip, 'Escape', 'Enter')
     check(skip.view === 'zone', 'skipping tour preserves OS setup')
   }
+  const browse = fresh(0, 2)
+  act(browse, 'explore')
+  for (let g = 0; g < groups.length; g++) {
+    enter(browse, 'Enter', 'Enter')
+    for (const n of groupStops(g)) {
+      check(browse.view === 'card' && browse.stop === n, 'topic order')
+      act(browse, 'Tab')
+    }
+    check(browse.view === 'library', 'return to topics')
+    act(browse, 'c')
+  }
+  openTyping(browse, 2)
+  enter(browse, ...'Hi Qubix!', 'Enter', 'Enter')
+  check(browse.view === 'home', 'physical keyboard and stock handoff')
   const d = fresh(0, 0)
   for (let i = 0; i < stops.length; i++) {
     d.browsing = true
@@ -107,12 +127,12 @@ function checkSetup() {
     if (stopOf(d).id === 'input') check(d.trial.typed === 'Hello 世界!' && !d.trial.cn, 'bilingual text')
     if (stopOf(d).id === 'store') check(d.trial.tab === 2 && d.trial.typed === 'n42', 'Store tabs and code')
   }
-  openStop(d, 4, true)
+  openStop(d, stopIndex('input'), true)
   enter(d, 'Ctrl+Space', 'n', 'i', 'h', 'a', 'o', 'Ctrl+Space')
   check(d.trial.cn && d.trial.spell === 'nihao' && d.error, 'pending composition')
   enter(d, '1', 'Ctrl+Space', 'B')
   check(d.trial.typed === 'Hello 你好B', 'keep text')
-  for (const i of [3, 6]) {
+  for (const i of [stopIndex('search'), stopIndex('store')]) {
     openStop(d, i, true)
     enter(d, 'Space', 'Ctrl+Space', ...'nihao', '1', 'Ctrl+Space', 'B')
     check(d.trial.typed === '你好B', 'both inputs in Search and Store')
@@ -214,14 +234,24 @@ function checkSetup() {
   act(r, 'Enter')
   check(r.view === 'home', 'restart retry')
   $('choices').children[0].click()
-  $('lcd').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-  check(current().view === 'demo', 'browser Enter')
+  $('lcd').dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
+  check(current().letters === 'h', 'browser keyboard')
   $('pad').querySelector('button').click()
-  check(current().trial.pos === 1, 'onscreen key')
+  check(current().letters === 'hi', 'onscreen key')
+  openTyping(current(), 1)
+  for (const [type, key] of [
+    ['keydown', 'Shift'],
+    ['keyup', 'Shift'],
+    ['keydown', 'q'],
+  ]) {
+    $('lcd').dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }))
+  }
+  check(current().letters === 'Q', 'tap Shift once')
   $('choices').children[1].click()
-  check(current().view === 'start', 'independent sessions')
+  check(current().view === 'typing' && !current().letters, 'independent sessions')
+  $('choices').children[0].click()
   resetAll()
-  return 'PASS · 9 setup paths, 18 features, 12 lessons, review, recovery and input'
+  return 'PASS · 9 setup paths, 24 features, 3 typing styles, 12 lessons, review, recovery and input'
 }
 loaded
   .then(() => {
