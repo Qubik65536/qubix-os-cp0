@@ -318,7 +318,7 @@ The sketches show possible layouts. The list follows the
 | Keyboard mode | the device as a keyboard and mouse for a computer | |
 | [GPS](#gps-track-logging) | position, satellites, speed, and a saved track | [LoRa cap](device.md#caps) |
 | [LoRa messages](#lora-text-and-voice) | short texts and push-to-talk voice between two devices | [LoRa cap](device.md#caps) |
-| Sub-GHz listener | signal levels, and saving what it hears | [CC1101 cap](device.md#caps) |
+| [Sub-GHz listener](#sub-ghz-listener) | compare channels, follow a signal and save readings | [CC1101 cap](device.md#caps) |
 | NFC reader | the type, ID and plain text of a tag | [CC1101 cap](device.md#caps) |
 
 Of the two cap radios, only LoRa is planned for sending. The Sub-GHz listener receives only.
@@ -644,6 +644,23 @@ and calculate trip statistics from the recorded points.
 If the fix is lost, clear the live readings and count one gap. Resume the
 trail at the next valid point. Exclude the gap from distance, average speed
 and changes in elevation. Elapsed time keeps running.
+
+### Sub-GHz listener
+
+*Planned.* Switch between three views in one receive-only app. For example,
+find a sensor on **Levels**, follow its frequency on **Scope**, then open
+**Bursts** to check when it last transmitted and save the reading.
+
+| Sketch · Levels | Sketch · Scope | Sketch · Bursts |
+| --- | --- | --- |
+| ![Six channels with live levels and peak markers](pictures/sketch-sub-ghz-levels.png) | ![Signal strength over 30 seconds on the selected channel](pictures/sketch-sub-ghz-scope.png) | ![Recent bursts with time, frequency, strength and age](pictures/sketch-sub-ghz-bursts.png) |
+
+Levels compares channels with bars and peak markers, inspired by
+[cp0 Spectrum](https://github.com/samisabik/cp0-launcher/blob/4bd25da05819793bb164f0edf3737278ff94c3ad/projects/APPLaunch/main/ui/page_app/ui_app_spectrum.hpp#L16-L20).
+Scope follows one frequency like
+[cp0 Fox](https://github.com/samisabik/cp0-launcher/blob/4bd25da05819793bb164f0edf3737278ff94c3ad/projects/APPLaunch/main/ui/page_app/ui_app_fox.hpp#L16-L24).
+Bursts keeps a history of signals that crossed a threshold. The sketches
+use simulated readings. The keys shown are one [proposal under review](plan.md#design-review).
 
 ### Simplified Chinese input
 
