@@ -1129,9 +1129,7 @@ function tourKey(d, k) {
   const key = { ArrowUp: 'f', ArrowDown: 'x', ArrowLeft: 'z', ArrowRight: 'c' }[k] || k
   if (k === 'finish') return leaveTour(d)
   if (k === 'explore') return library(d)
-  const review =
-    d.view === 'demo' && !d.trial.search && !['input', 'editor', 'terminal'].includes(stopOf(d).id)
-  if (k === 'how' || ((d.view === 'card' || review) && k === '?')) {
+  if (k === 'how' || (k === 'help' && ['card', 'demo'].includes(d.view))) {
     d.howFrom = d.view
     return visit(d, 'how')
   }
@@ -1326,7 +1324,7 @@ function recap(d) {
   result.getContext('2d').drawImage(ctx.canvas, 0, 0)
   bars(
     'guide ' + step + '/' + list.length + (done ? ' / done' : ' / paused'),
-    'ent|' + (done ? 'next' : 'skip') + '|esc|resume|?|how|tab|all',
+    'ent|' + (done ? 'next' : 'skip') + '|esc|resume|fn+h|how|tab|all',
     6,
   )
   meter(23, step, list.length)
@@ -1717,7 +1715,7 @@ function tourControls(d, press, info) {
     press(done ? 'Enter · Next example' : 'Enter · Skip example', 'Enter', done)
     if (done) button('actions', 'Try again', () => openStop(d, d.stop))
     press('Esc · Resume', 'Escape', !done)
-    press('? · How to', '?')
+    press('Fn+H · How to', 'help')
     press('Tab · All topics', 'Tab')
   } else {
     info(
@@ -1738,7 +1736,7 @@ function tourPanel(d) {
   const stop = inExample ? stopOf(d) : null
   $('counter').textContent = d.seen.size + ' / ' + stops.length + ' COMPLETE'
   $('scope').textContent =
-    'Follow the key hints. Finishing an exercise opens the guide once. Enter continues, Esc resumes and ? reviews the steps.'
+    'Follow the key hints. Finishing an exercise opens the guide once. Enter continues, Esc resumes and Fn+H reviews the steps.'
   $('type').textContent = stop ? 'LAUNCHER · ' + groups[d.group].toUpperCase() : 'LAUNCHER INTRODUCTION'
   $('step').textContent = stop?.title || (d.view === 'typing' ? 'Light the cube' : 'Launcher tour')
   $('explain').textContent =

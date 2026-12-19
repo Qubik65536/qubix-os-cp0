@@ -217,7 +217,7 @@ with Python 3 available as `python3`. No server is needed.
 | Offline demo | Build output | What to try |
 | --- | --- | --- |
 | [First-time setup](walkthrough.html) | `zig-out/setup.html` | Type `hi`, press Enter and follow the highlighted keys in the keyboard guide. |
-| [UI Kit catalogue](catalogue.html) | `zig-out/catalogue.html` | Open `#message`. Press `Z/C` to select a bubble, `F/X` to change its state and `H` for help. |
+| [UI Kit catalogue](catalogue.html) | `zig-out/catalogue.html` | Open `#message`. Press `Z/C` to select a bubble, `F/X` to change its state and `Fn+H` (F1 in a browser) for help. |
 
 To refresh the saved demos after a change, copy the two build outputs to
 `docs/walkthrough.html` and `docs/catalogue.html` respectively.
@@ -290,7 +290,7 @@ Three shortcuts to try in the browser sketches
 - In `#ir`, tap Tab for Sound and again for TV. Press N for the next page.
   Hold Tab to lock without switching remotes.
 
-To review the steps, choose **How to** during practice or press `?` on the guide card.
+To review the steps, choose **How to** or press `Fn+H` (F1 in a browser) during practice or on the guide card.
 The same three instructions appear beside the screen. Esc returns to
 the exact step you left. In `#pins`, select Messages, tap Tab and press
 7 to assign it. Try 7 on the other page.

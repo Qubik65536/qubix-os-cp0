@@ -533,7 +533,7 @@ function target(d) {
 function practise(d, k) {
   const sequence = target(d),
     goal = sequence[d.part]
-  if (k === 'reference' || k === '?') {
+  if (k === 'reference' || k === 'help') {
     visit(d, 'reference')
     return
   }
@@ -700,7 +700,7 @@ function practiceScreen(d) {
     [start, end] = d.range
   bars(
     'keys ' + (d.lesson - start + 1) + '/' + (end - start),
-    ready ? 'ent|next|esc|back' : 'bksp|undo|0|skip|?|help',
+    ready ? 'ent|next|esc|back' : 'bksp|undo|0|skip|fn+h|help',
   )
   meter(22, d.lesson - start + Number(ready), end - start)
   text(9, 33, title, accent)
@@ -1138,7 +1138,7 @@ function render() {
       takeTour(d)
     }
     if (d.view === 'guide' || d.view === 'reference') {
-      $('scope').textContent = 'Follow the highlighted key. Backspace undoes a step. Press ? for shortcuts.'
+      $('scope').textContent = 'Follow the highlighted key. Backspace undoes a step. Fn+H lists shortcuts.'
       $('path').textContent = 'Up next'
       $('step').textContent = lessons[d.lesson][0]
       $('jump').textContent = 'Lessons'
@@ -1285,6 +1285,13 @@ document.addEventListener('keydown', (e) => {
   // Ctrl+Tab or never expose Fn, so each combination also has a screen button.
   if (e.altKey) return
   const fn = e.getModifierState('Fn')
+  // Fn+H is printed as Help on the device. F1 stands in where the browser hides Fn.
+  if (k === 'F1' || (fn && k.toLowerCase() === 'h')) {
+    e.preventDefault()
+    if (!e.repeat && !d.lock) act(d, 'help')
+    render()
+    return
+  }
   const navigation = !d.lock && liveView(d) && d.trial.search && searchNavigation(e)
   if (navigation) {
     e.preventDefault()

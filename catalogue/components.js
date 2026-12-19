@@ -207,7 +207,7 @@ const initWidget = (i) => ({
 })
 function widgetAct(w, k) {
   if (w.help) {
-    if (k === 'h' || k === 'escape') w.help = false
+    if (k === 'guide' || k === 'escape') w.help = false
     return
   }
   if (k === 'escape') {
@@ -218,7 +218,7 @@ function widgetAct(w, k) {
     }
     return 'back'
   }
-  if (k === 'h') {
+  if (k === 'guide') {
     w.help = true
     return
   }
@@ -305,14 +305,14 @@ function optionsFor(w) {
   }[w.i]
 }
 function widgetKeys(w) {
-  if (w.help) return ['h', 'escape']
-  if (w.i === 8) return ['ctrl+tab', 'f', 'x', 'h', 'escape']
+  if (w.help) return ['guide', 'escape']
+  if (w.i === 8) return ['ctrl+tab', 'f', 'x', 'guide', 'escape']
   const action = [25, 32, 0, 1, 2, 3, 10, 12, 14, 15, 17, 18, 21].includes(w.i)
     ? ['enter']
     : [7, 9, 11, 16, 19, 30, 36].includes(w.i)
       ? ['z', 'c', 'enter']
       : ['z', 'c']
-  return [...action, 'f', 'x', 'h', 'escape']
+  return [...action, 'f', 'x', 'guide', 'escape']
 }
 function paintWidget(w, ext) {
   const { i, level, value: v } = w,
@@ -335,7 +335,7 @@ function paintWidget(w, ext) {
     text(9, 104, 'Example module', txt)
     text(9, 124, 'src/' + shortName(i) + '.' + ext, accent)
     hints([
-      ['h', 'live'],
+      ['fn+h', 'live'],
       ['esc', 'back'],
     ])
     return
@@ -548,7 +548,7 @@ function paintWidget(w, ext) {
     ...(keys.includes('z') ? [['z/c', 'edit']] : []),
     ...(keys.includes('enter') ? [['ent', 'act']] : []),
     ['f/x', 'state'],
-    ['h', 'help'],
+    ['fn+h', 'help'],
   ])
 }
 

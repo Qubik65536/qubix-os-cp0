@@ -1832,9 +1832,7 @@ function tourKey(d, k) {
   const key = { ArrowUp: 'f', ArrowDown: 'x', ArrowLeft: 'z', ArrowRight: 'c' }[k] || k
   if (k === 'finish') return leaveTour(d)
   if (k === 'explore') return library(d)
-  const review =
-    d.view === 'demo' && !d.trial.search && !['input', 'editor', 'terminal'].includes(stopOf(d).id)
-  if (k === 'how' || ((d.view === 'card' || review) && k === '?')) {
+  if (k === 'how' || (k === 'help' && ['card', 'demo'].includes(d.view))) {
     d.howFrom = d.view
     return visit(d, 'how')
   }
@@ -2029,7 +2027,7 @@ function recap(d) {
   result.getContext('2d').drawImage(ctx.canvas, 0, 0)
   bars(
     'guide ' + step + '/' + list.length + (done ? ' / done' : ' / paused'),
-    'ent|' + (done ? 'next' : 'skip') + '|esc|resume|?|how|tab|all',
+    'ent|' + (done ? 'next' : 'skip') + '|esc|resume|fn+h|how|tab|all',
     6,
   )
   meter(23, step, list.length)
@@ -2420,7 +2418,7 @@ function tourControls(d, press, info) {
     press(done ? 'Enter · Next example' : 'Enter · Skip example', 'Enter', done)
     if (done) button('actions', 'Try again', () => openStop(d, d.stop))
     press('Esc · Resume', 'Escape', !done)
-    press('? · How to', '?')
+    press('Fn+H · How to', 'help')
     press('Tab · All topics', 'Tab')
   } else {
     info(
@@ -2441,7 +2439,7 @@ function tourPanel(d) {
   const stop = inExample ? stopOf(d) : null
   $('counter').textContent = d.seen.size + ' / ' + stops.length + ' COMPLETE'
   $('scope').textContent =
-    'Follow the key hints. Finishing an exercise opens the guide once. Enter continues, Esc resumes and ? reviews the steps.'
+    'Follow the key hints. Finishing an exercise opens the guide once. Enter continues, Esc resumes and Fn+H reviews the steps.'
   $('type').textContent = stop ? 'LAUNCHER · ' + groups[d.group].toUpperCase() : 'LAUNCHER INTRODUCTION'
   $('step').textContent = stop?.title || (d.view === 'typing' ? 'Light the cube' : 'Launcher tour')
   $('explain').textContent =
@@ -3045,7 +3043,7 @@ function target(d) {
 function practise(d, k) {
   const sequence = target(d),
     goal = sequence[d.part]
-  if (k === 'reference' || k === '?') {
+  if (k === 'reference' || k === 'help') {
     visit(d, 'reference')
     return
   }
@@ -3212,7 +3210,7 @@ function practiceScreen(d) {
     [start, end] = d.range
   bars(
     'keys ' + (d.lesson - start + 1) + '/' + (end - start),
-    ready ? 'ent|next|esc|back' : 'bksp|undo|0|skip|?|help',
+    ready ? 'ent|next|esc|back' : 'bksp|undo|0|skip|fn+h|help',
   )
   meter(22, d.lesson - start + Number(ready), end - start)
   text(9, 33, title, accent)
@@ -3650,7 +3648,7 @@ function render() {
       takeTour(d)
     }
     if (d.view === 'guide' || d.view === 'reference') {
-      $('scope').textContent = 'Follow the highlighted key. Backspace undoes a step. Press ? for shortcuts.'
+      $('scope').textContent = 'Follow the highlighted key. Backspace undoes a step. Fn+H lists shortcuts.'
       $('path').textContent = 'Up next'
       $('step').textContent = lessons[d.lesson][0]
       $('jump').textContent = 'Lessons'
@@ -3797,6 +3795,13 @@ document.addEventListener('keydown', (e) => {
   // Ctrl+Tab or never expose Fn, so each combination also has a screen button.
   if (e.altKey) return
   const fn = e.getModifierState('Fn')
+  // Fn+H is printed as Help on the device. F1 stands in where the browser hides Fn.
+  if (k === 'F1' || (fn && k.toLowerCase() === 'h')) {
+    e.preventDefault()
+    if (!e.repeat && !d.lock) act(d, 'help')
+    render()
+    return
+  }
   const navigation = !d.lock && liveView(d) && d.trial.search && searchNavigation(e)
   if (navigation) {
     e.preventDefault()
@@ -4102,7 +4107,10 @@ function checkControls(check, enter) {
   enter(d, 'Space', ...'fxzc')
   check(d.trial.typed === 'fxzc' && d.trial.tab === 0, 'Store query does not switch tabs')
   openStop(d, stopIndex('input'))
-  enter(d, '?', 'how', 'Escape')
+  act(d, '?')
+  act(d, 'help')
+  check(d.view === 'how', 'Fn+H opens the steps from a text field')
+  act(d, 'Escape')
   check(d.trial.typed === 'Hello ?' && d.view === 'demo', 'question mark stays in the field')
   act(d, 'Backspace')
   enter(d, 'Ctrl+Space', ...'shijie')
@@ -4556,7 +4564,7 @@ async function checkSetup() {
     if (stopOf(d).id === 'input') check(d.trial.typed === 'Hello 世界!' && !d.trial.cn, 'bilingual text')
     if (stopOf(d).id === 'store') check(d.trial.tab === 2 && d.trial.typed === 'n42', 'Store tabs and code')
     if (escapeTarget(d) === 'guide') {
-      enter(d, 'Escape', '?')
+      enter(d, 'Escape', 'help')
       check(d.view === 'how', 'guide opens help ' + i)
       enter(d, 'Escape', 'Escape')
       check(d.view === 'demo' && d.trial === trial, 'same exercise after help ' + i)
@@ -4706,7 +4714,7 @@ async function checkSetup() {
     for (const k of ['h', 'i', 'Enter']) press(k)
     check(current().view === 'guide' && $('chapters').children.length === essentials, 'essential lessons in setup')
     press('a')
-    press('?')
+    press('F1')
     press('Escape')
     check(current().part === 1 && current().view === 'guide', 'reference preserves typing')
     press('0')

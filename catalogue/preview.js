@@ -561,7 +561,7 @@ function project(sc, center, full = false) {
     text(10, 12 + offset, label, name)
     text(10, 35 + offset, sample + '   /   ' + detail, txt)
     text(10, 68 + offset, 'Z/C changes    Tab compares', name)
-    text(10, 89 + offset, 'H opens the guide', txt)
+    text(10, 89 + offset, 'Fn+H opens the guide', txt)
     if (bottom) {
       if (id === 24) text(10, 129, 'LIVE DEMO   /   BOTTOM RIGHT', accent)
       else text(40, 129, 'LIVE DEMO   /   BOTTOM BAR', accent)
@@ -955,7 +955,7 @@ function renderFrame(s) {
   }
   if (s.id < 36 && s.data[s.id].help) {
     startFrame()
-    showNative(8, 0, [names[s.id].toLowerCase(), 'h|live|esc|back'])
+    showNative(8, 0, [names[s.id].toLowerCase(), 'fn+h|live|esc|back'])
     const wrap = (v, y, n) => {
       let line = ''
       for (const word of v.split(' ')) {
@@ -1074,7 +1074,7 @@ function act(raw) {
   const delta = ['up', 'left'].includes(k) ? -1 : ['down', 'right'].includes(k) ? 1 : 0
   s.presses++
   if (fullPage(id)) {
-    const isGuide = raw === 'guide' || (raw === 'h' && d.page === 0 && !d.placeholder)
+    const isGuide = raw === 'guide'
     if (isGuide || (d.help && raw === 'escape')) {
       d.help = !d.help
       update()
@@ -1089,7 +1089,7 @@ function act(raw) {
   if (
     id >= 0 &&
     id < 36 &&
-    (k === 'guide' || (k === 'h' && (!typing(s) || d.help)) || (d.help && k === 'escape'))
+    (k === 'guide' || (d.help && k === 'escape'))
   ) {
     d.help = !d.help
     update()
@@ -1235,7 +1235,7 @@ function update() {
     $('source').textContent = 'View component guide ↗'
     $('lesson').textContent = ex[5] + ' · ' + ex[4]
     if (id >= 36)
-      $('guide').textContent = ex[2] + ' F/X cycles states. H toggles the usage guide. Esc goes back.'
+      $('guide').textContent = ex[2] + ' F/X cycles states. Fn+H toggles the usage guide. Esc goes back.'
   }
   $('keys').replaceChildren()
   function add(key, fn) {
@@ -1284,7 +1284,7 @@ function update() {
     full: '100%',
     tab: 'Tab · Switch',
     'ctrl+tab': 'Ctrl+Tab',
-    h: 'H · Guide',
+    guide: 'Fn+H · Guide',
     enter: 'Enter',
     escape: 'Esc',
     backspace: 'Backspace',
@@ -1320,7 +1320,7 @@ function update() {
       add(d.context ? 'Tab · Component' : 'Tab · Full screen', () => act('tab'))
     }
     add(
-      d.help ? 'Back to demo' : typing(s) || (fullPage(id) && d.page === 1) ? 'F1 · Guide' : 'H · Guide',
+      d.help ? 'Back to demo' : 'Fn+H · Guide',
       () => act('guide'),
     )
   }
@@ -1379,7 +1379,9 @@ document.addEventListener('keydown', (e) => {
     }
     return
   }
-  if (!liveView && e.key === 'F1' && state().id >= 0 && state().id < 36) {
+  // Fn+H is printed as Help on the device. F1 stands in where the browser hides Fn.
+  const help = e.key === 'F1' || (e.getModifierState('Fn') && e.key.toLowerCase() === 'h')
+  if (!liveView && help && state().id >= 0) {
     e.preventDefault()
     act('guide')
     return

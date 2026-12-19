@@ -126,7 +126,7 @@ function runChecks() {
       check(s.id === id, 'open ' + id)
       count++
       let d = s.data[id]
-      act(id >= 36 ? 'h' : 'guide')
+      act('guide')
       check(d.help, 'guide ' + id)
       act('escape')
       check(!d.help && s.id === id, 'back ' + id)

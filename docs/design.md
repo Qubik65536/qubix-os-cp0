@@ -148,6 +148,10 @@ A modified key must not trigger the plain tap or hold action.
 | [Recorder](#voice-recorder) | R or Space | Start or save a recording |
 | [Infrared](#infrared-remote) | Tap Tab / N | Next remote / next page |
 | [Launcher and apps](#esc-and-tab) | Hold Tab / Esc for 0.6 s | Lock / go Home |
+| Everywhere | Fn+H | Help for the current screen |
+
+Help uses Fn+H because the H key prints **help** in orange, the Fn layer.
+It never types, so it works in text fields too. In a browser, F1 stands in.
 
 Opening Search, moving one result, locking and returning Home work in the launcher.
 The remaining shortcuts are planned.
@@ -359,9 +363,9 @@ for device events so the examples work without hardware.
 #### Component reference
 
 *Planned.* Both the demo app and generated templates use a live control,
-switchable states and a guide. Press `H` for the use case, keys, expected
+switchable states and a guide. Press `Fn+H` for the use case, keys, expected
 result and source path in the selected language. Return to the same state
-and value. Keep letter keys available for typing in text fields.
+and value. Fn+H never types, so letter keys stay free for text fields.
 
 For example, press `C` to raise the slider from 70% to 80%. Use `F/X` to try Fine and Disabled. The same key adds one point
 in Fine and does nothing in Disabled. The Zig guide points to
@@ -1329,8 +1333,9 @@ Replay the [keyboard guide](#practise-the-keyboard) from Home or the tour summar
 
 **How to** shows three steps for each example, including where to start,
 what needs setting up and which keys to use. Open it from the browser
-or press `?` on the paused or completed guide card. Esc closes the
-instructions and keeps your place. In a text field, `?` still types.
+or press `Fn+H` during an exercise or on the guide card. Esc closes the
+instructions and keeps your place. Fn+H also works in a text field, where
+`?` types as usual.
 Use the keys shown in the exercise. Keep project names, sources and
 unresolved design questions out of the instructions. In the network,
 audio and games examples, Esc opens a list for that exercise. Select
@@ -1406,7 +1411,7 @@ Jump links and failure buttons belong to the browser preview.
 
 Practise each sequence on the keyboard or use the highlighted key below the
 display. Backspace undoes a step. Enter advances after a correct sequence.
-Press `?` to browse shortcuts and Esc to return to the same step. Select a
+Press `Fn+H` to browse shortcuts and Esc to return to the same step. Select a
 lesson in the sidebar to repeat it. Press `0` to skip the remaining lessons.
 When replaying the guide, finishing or skipping returns to the previous screen.
 
