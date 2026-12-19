@@ -26,6 +26,9 @@ def main():
         'font': encode(font),
         'themes': [palette(default), palette(orange)],
     }
+    # Embed the same approved sketches that illustrate the design document.
+    assets['screens'] = {p.stem[7:]: encode(p) for p in scripts if p.suffix == '.png'}
+    scripts = [p for p in scripts if p.suffix == '.js']
     code = '\n'.join(script.read_text(encoding='utf-8') for script in scripts)
     page = template.read_text(encoding='utf-8')
     page = page.replace('/* ASSETS */', 'const assets = ' + json.dumps(assets) + ';')

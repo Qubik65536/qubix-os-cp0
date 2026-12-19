@@ -35,7 +35,7 @@ Try the [browser catalogue](docs/how-it-works.md#browser-catalogue) with
 `zig build catalogue` and open `zig-out/catalogue.html`. It runs the Zig
 launcher alongside interactive sketches of proposed components. The build
 needs Zig and Python 3. Open `zig-out/setup.html` to compare the three
-[first boot and keyboard guide sketches](docs/design.md#first-boot-and-keyboard-guide).
+[launcher tours](docs/design.md#compare-the-order) and try first-boot setup.
 Both pages work offline.
 
 | | |

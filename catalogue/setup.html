@@ -143,6 +143,19 @@
         gap: 5px;
         margin: 12px 0;
       }
+      summary {
+        cursor: pointer;
+        padding: 7px 4px;
+        font-weight: 600;
+        font-size: 15px;
+      }
+      summary:hover {
+        color: #ffbd8a;
+      }
+      #chapters details button {
+        width: 100%;
+        margin: 4px 0;
+      }
       #chapters button {
         text-align: left;
         font-size: 14px;
@@ -259,7 +272,7 @@
   </head>
   <body>
     <header>
-      <h1><b>23</b> / First boot &amp; keyboard guide</h1>
+      <h1><b>23</b> / Meet Qubix &amp; first boot</h1>
       <nav>
         <label for="source">Start from</label
         ><select id="source">
@@ -277,7 +290,7 @@
     <div id="choices"></div>
     <main>
       <aside>
-        <strong>Jump to a step</strong>
+        <strong id="jump">Try a feature</strong>
         <div id="chapters"></div>
         <p id="scope"></p>
       </aside>
@@ -302,11 +315,11 @@
           <p id="extra"></p>
         </aside>
         <aside>
-          <strong>Try a different path</strong>
+          <strong id="path">Explore Qubix</strong>
           <div id="tests"></div>
           <p>
-            Use the arrow keys for Fn with F/X/Z/C. In a text field, letters type. Tab advances to the next
-            field.
+            Use the on-screen keys for shortcuts your computer reserves. The tour uses sample data and the
+            planned app sketches.
           </p>
         </aside>
       </div>

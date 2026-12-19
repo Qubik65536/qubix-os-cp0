@@ -44,8 +44,20 @@ fn catalogue(b: *std.Build) void {
             "catalogue/preview.js", "catalogue/checks.js",
         } },
         .{ .output = "setup.html", .files = &.{
-            "catalogue/setup.html", "catalogue/render.js", "catalogue/setup.js", "catalogue/setup-checks.js",
+            "catalogue/setup.html", "catalogue/render.js", "catalogue/tour.js", "catalogue/setup.js", "catalogue/setup-checks.js",
         } },
+    };
+    const tour_screens = [_][]const u8{
+        "home-keys",      "home-pins",       "quick",          "quick-order",
+        "quick-swap",     "editor-view",     "editor",         "find",
+        "store-browse",   "store-installed", "store-updates",  "store-find",
+        "switch-editor",  "switch-gps",      "lora-chat",      "lora-radio",
+        "lora-text",      "camera-full",     "camera-zoom",    "nfc-read",
+        "nfc-share",      "gps-track",       "gps-position",   "gps-trip",
+        "scope-tuner",    "scope-wave",      "scope-spectrum", "sub-ghz-levels",
+        "sub-ghz-scope",  "sub-ghz-bursts",  "terminal",       "terminal-wide",
+        "python-scripts", "python-output",   "trace",          "bank-shot",
+        "key-lab",
     };
     for (pages) |page| {
         const bundle = b.addSystemCommand(&.{"python3"});
@@ -58,6 +70,11 @@ fn catalogue(b: *std.Build) void {
             "kit/assets/themes/orange.theme",
         }) |file| bundle.addFileArg(b.path(file));
         for (page.files) |file| bundle.addFileArg(b.path(file));
+        if (std.mem.eql(u8, page.output, "setup.html")) {
+            for (tour_screens) |screen| {
+                bundle.addFileArg(b.path(b.fmt("docs/pictures/sketch-{s}.png", .{screen})));
+            }
+        }
         const install = b.addInstallFile(bundle.addOutputFileArg(page.output), page.output);
         step.dependOn(&install.step);
     }
