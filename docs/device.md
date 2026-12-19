@@ -78,9 +78,10 @@ Each key has up to three legends:
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
 - Check the cap pin assignments against the Zero connector and Linux driver configuration.
-- Check whether Linux reports Fn separately when pressing Fn+Space. Compare
-  a tap and a hold with plain Space before relying on it for
-  [session controls](design.md#session-modes).
+- Check [Ctrl+Esc](design.md#session-modes) with Ctrl released first and
+  with Esc released first. Verify that the computer receives neither key
+  when opening the list. Check that holding Esc or Tab still triggers
+  Home or Lock without sending the tap.
 - Test [keyboard and mouse](design.md#keyboard-and-mouse) over USB and
   Bluetooth LE. Check pairing, reconnection, typing and pointer movement.
   Unplug the cable or drop the wireless link during a drag. Check that no

@@ -129,6 +129,12 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   phrase with [Ctrl+Space](design.md#simplified-chinese-input), send a
   shortcut and interrupt a long text. Check for stray keys after changing
   modes, cancelling or disconnecting.
+- From each mode, open the list with `Ctrl+Esc`. Try numbers, `F/X` and
+  Enter, then cancel with Esc. Verify that the computer receives no part
+  of the menu shortcut or navigation. Check that `Ctrl+Esc` then `0`
+  sends the shortcut once. In Type, compare tapping Esc and Tab with
+  [holding them](design.md#esc-and-tab) through the 0.6 second threshold.
+  Check plain `0`, a held key repeating and releasing Ctrl before Esc.
 - Continue with [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
   the [Sub-GHz listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc).
   Simulate loss, late packets, a busy channel and an exhausted airtime
@@ -172,9 +178,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 15c covers the [session modes](design.md#session-modes).
-Choose how to open the mode list and send Esc to the connected computer.
-Keep the system's [Home and Lock gestures](design.md#esc-and-tab).
+Topic 15d covers Mouse in the [session modes](design.md#session-modes).
+Choose how to move the pointer, click, drag and scroll.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -219,6 +224,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 15. [Keyboard and mouse](design.md#keyboard-and-mouse) — choose USB or
     Bluetooth LE from one list. Use one destination at a time. Both offer
     five [modes](design.md#session-modes) — Type, Mouse, Media, Slides and Macros.
+    `Ctrl+Esc` opens the list. Press `0` there to send Ctrl+Esc to the computer.
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
 17. [Switching the default launcher](#6-on-the-device)
 18. [Space search](design.md#search) and [keyboard grid](design.md#home)
