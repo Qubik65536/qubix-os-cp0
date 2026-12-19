@@ -64,6 +64,10 @@ Install the Debian package alongside the stock launcher.
 
 Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](design.md#app-switcher).
 
+- Test [Home number keys](design.md#number-keys-on-home) on full and partial
+  pages. Check that `1` to `6` follow visible tiles and `7`, `8`, `9` and `0`
+  keep their favourites across pages. Try both keys on a favourite tile.
+  Verify that empty positions open nothing and that Search and apps receive digits.
 - Open [Settings](design.md#settings) from its tile. Change the screen timeout in
   Display, press Esc and verify the category summary updates. Reopen Display and
   check that the timeout row stays selected.
@@ -228,9 +232,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 18 covers [Home](design.md#home) and [Space search](design.md#search).
-Choose how number keys should open apps from the six-tile grid. Keep
-`F/X/Z/C` to move, Enter to open and Space to search apps and settings.
+Topic 19 covers Python. Choose what the Python tile opens and how it
+works with [Terminal](design.md#terminal) and [Text Editor](design.md#text-editor).
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -292,7 +295,9 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     with the category and current value for each setting.
 17. [Switching the default launcher](design.md#switching-the-default-launcher)
     takes effect on the next boot in either direction. Add `--now` to switch immediately.
-18. [Space search](design.md#search) and [keyboard grid](design.md#home)
+18. [Home number keys](design.md#number-keys-on-home) open visible tiles
+    with `1` to `6` and four fixed favourites with `7` to `0`.
+    [Space search](design.md#search) keeps digits as input.
 19. Python
 20. Store
 21. Camera
@@ -306,7 +311,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 29. [Local music and Bluetooth receiver](design.md#local-music-and-bluetooth-receiver)
 30. Mouse and HDMI desktop
 31. Key help and screenshots
-32. App menu
+32. App menu, including how to assign [Home favourites](design.md#number-keys-on-home)
 
 ## Ideas
 
