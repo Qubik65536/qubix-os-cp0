@@ -231,6 +231,13 @@ The same build writes `zig-out/setup.html`. Open the
 `#finale` to jump to an exercise. Pocket tune starts silent. Enable
 notes for synthesised playback with the browser's Web Audio API.
 
+Open `setup.html#quick` to compare [how exercises start](design.md#explore-the-launcher).
+A shows the steps first. B (`#quick-live`) opens on Home. The choice carries
+over to the other examples. Both accept `D` as the first key. Press Esc to
+leave the six controls, then Space on Home. Type `quick` and press Enter
+to open the eight-row list. Press `3` for Airplane, then `7` for EXT power.
+Esc after `3` cancels the selection.
+
 Open `setup.html#practice` to compare [two ways back to the guide](design.md#returning-to-the-guide).
 The sketch draws the kit's key hints over the practice screen and keeps
 the Home page dots. A paused example keeps its selection and input.
@@ -242,7 +249,7 @@ Use `#style` for lock practice, `#look` for theme settings, `#pins` for
 `#input` for bilingual typing, `#pinyin` for the open
 candidate list, `#store` for Store or `#guide` for keyboard practice.
 
-Choose **How to** during an exercise or press `?` on its guide card.
+To review the steps, choose **How to** during practice or press `?` on the guide card.
 The same three instructions appear beside the screen. Esc returns to
 the exact step you left. In `#pins`, select Messages, tap Tab and press
 7 to assign it. Try 7 on the other page. In Editor compare Alt+Tab
@@ -280,7 +287,10 @@ open page. No Linux settings or network connections change.
   validation and failure recovery. A separate pass reads the highlighted
   action, sends browser key events or uses the on-screen control, and
   checks the visible instructions for stray design notes. It tries both
-  switcher shortcuts. The checks also compare the preview pixel by
+  switcher shortcuts. The checks compare the opening instructions with
+  the review screen for all 24 exercises. They try both Quick Controls
+  starts, a misplaced number and cancelling a swap without opening help.
+  The checks also compare the preview pixel by
   pixel with direct launcher input in both themes, including page turns,
   typing, locking and returning to the selected tile.
 

@@ -21,8 +21,8 @@ const stops = [
   [
     'quick',
     'Quick Controls',
-    'Press D. Swap rows 3 and 7.',
-    'Adjust a row with Z/C. To change which six controls appear, close the panel and search for Quick Controls. Swapping rows keeps their values.',
+    'D opens six rows. Esc goes Home.',
+    'Put EXT power where Airplane is now. D opens the six rows you use. Settings lists all eight, including two spares. Moving a control keeps its value.',
     'd Escape Space q u i c k Enter 3 7',
     'live controls quick-order quick-swap quick-result',
   ],
@@ -205,9 +205,9 @@ const stops = [
 // These steps describe the current exercise. Sources and design questions belong in the docs.
 const instructions = {
   home: [
-    'Hold Esc for 0.6 seconds to reach Home.',
-    'Use F/X to change rows and Z/C to move across the grid.',
-    'At the edge, C turns the page. Enter opens the selected tile.',
+    'Start on Home. Press C three times to reach page two.',
+    'Watch the page dots. Z moves left and F/X changes rows.',
+    'Enter opens a tile. Hold Esc for 0.6 seconds to return Home.',
   ],
   style: [
     'Select a tile. Hold Tab for 0.6 seconds to lock.',
@@ -215,13 +215,13 @@ const instructions = {
     'Check that the same tile is selected after unlocking.',
   ],
   quick: [
-    'Press D on Home. F/X selects a row. Z/C adjusts it. Esc goes back.',
-    'Press Space, type quick and press Enter for Quick Controls.',
-    'Press 3 then 7 to swap Airplane and EXT power. Esc cancels a pick.',
+    'On Home, press D to see six rows. Press Esc to go back to Home.',
+    'Press Space, type quick, then press Enter for all 8 rows in Settings.',
+    'Press 3 to pick Airplane. Press 7 to swap in EXT power.',
   ],
   settings: [
-    'Open Settings from Home. Display is selected in this exercise.',
-    'Press Enter. Screen timeout is set to 2 minutes.',
+    'In Settings, press Enter to open Display.',
+    'Screen timeout is selected. It starts at 2 minutes.',
     'Press C for 5 minutes. Esc returns to the updated summary.',
   ],
   search: [
@@ -250,8 +250,8 @@ const instructions = {
     'Esc closes the search and returns to the same tab.',
   ],
   pins: [
-    'Try 2 then Esc. Move right three times. Try 2 then Esc again.',
-    'Move right to Messages. Tap Tab to open Favourites and press 7.',
+    'Press 2 then Esc. Press C three times. Try 2 then Esc again.',
+    'Press C for Messages. Tap Tab to open Favourites and press 7.',
     'Press Z twice to return to page one. Press 7 for Messages, then Esc.',
   ],
   switch: [
@@ -270,8 +270,8 @@ const instructions = {
     'A sample text appears when you release Space. Tab returns to Chat.',
   ],
   nfc: [
-    'Open NFC with the CC1101 cap. The tour supplies a sample tag.',
-    'Read the sample note on screen. Press S to open Share.',
+    'NFC has read a sample note using the CC1101 cap.',
+    'Press S to open Share for this note.',
     'Compare Write a tag and Share by tap. No data is written.',
   ],
   camera: [
@@ -349,8 +349,12 @@ const loaded = Promise.all(
   }),
 )
 const stopOf = (d) => stops[d.stop]
-const practiceTip = (d) =>
-  stopOf(d).id === 'switch' ? d.trial.chord + ' opens the switcher. Z twice, Enter.' : stopOf(d).tip
+function practiceTip(d) {
+  const t = d.trial
+  if (t.chord) return t.chord + ' opens the switcher. Z twice, Enter.'
+  if (t.controls && t.opened) return 'Space, type quick, Enter. 3 picks Airplane. 7 swaps in EXT power.'
+  return stopOf(d).tip
+}
 const route = (d) => (d.browsing ? groupStops(d.group) : allStops)
 const tourNext = (d) => (personal(d) ? 'Home' : 'OS setup')
 const newTrial = () => ({
@@ -368,6 +372,7 @@ function openStop(d, i) {
   d.stop = i
   d.group = Math.floor(i / groupSize)
   d.trial = newTrial()
+  d.trial.intro = !d.liveStart
   if (stops[i].id === 'pins') {
     d.trial.tried = new Set()
     d.trial.favourites = [
@@ -883,6 +888,10 @@ function tryKey(d, k) {
     t.pos = 2
     return
   }
+  if (t.controls && [1, 4].includes(t.pos) && /^[0-9]$/.test(key)) {
+    d.error = 'Use numbers in Settings. Press Esc for Home, then Space, type quick and press Enter.'
+    return
+  }
   if (t.controls && [1, 4].includes(t.pos) && ['f', 'x', 'z', 'c'].includes(key)) {
     const { row, values } = t.controls
     if (key === 'f' || key === 'x') t.controls.row = next(row + (key === 'f' ? -1 : 1), values.length)
@@ -951,7 +960,12 @@ function tourKey(d, k) {
   const key = { ArrowUp: 'f', ArrowDown: 'x', ArrowLeft: 'z', ArrowRight: 'c' }[k] || k
   if (k === 'finish') return leaveTour(d)
   if (k === 'explore') return library(d)
-  if (k === 'how' || (d.view === 'card' && k === '?')) {
+  const review =
+    d.view === 'demo' &&
+    !d.trial.search &&
+    !locked(d.trial) &&
+    !['input', 'editor', 'terminal'].includes(stopOf(d).id)
+  if (k === 'how' || ((d.view === 'card' || review) && k === '?')) {
     d.howFrom = d.view
     return visit(d, 'how')
   }
@@ -986,6 +1000,7 @@ function tourKey(d, k) {
       break
     case 'demo':
       if (k === 'advance') return advance(d)
+      d.trial.intro = false
       return practiseExample(d, k)
     case 'end':
       if (k === 'Escape') library(d)
@@ -1015,18 +1030,21 @@ function practiceHint(d) {
       : id === 'input' && goal && goal.length === 1
         ? goal + '|type shijie'
         : 'del|erase'
-  if (t.controls && [1, 4].includes(t.pos)) return 'f/x|move|z/c|adjust'
+  if (t.controls && [1, 4].includes(t.pos)) return 'f/x|row|z/c|adjust'
   if (t.picker != null) return 'f/x|move|ent|open'
   if (id === 'switch') return t.chord.toLowerCase() + '|switch apps'
   if (t.controls && t.search)
     return goal === 'Enter'
-      ? 'ent|order'
+      ? 'ent|edit all 8 rows'
       : goal === 'Backspace'
         ? 'del|erase'
         : goal
           ? goal + '|type quick'
           : 'del|erase'
-  if (t.controls && t.pos === 3) return '7|swap'
+  if (t.controls && t.pos === 2) return '3|pick Airplane'
+  if (t.controls && t.pos === 3) return '7|swap in EXT power'
+  if (t.controls && t.focus === 'home' && !t.complete)
+    return t.opened ? 'space|type quick' : 'd|see 6 controls'
   if (id === 'messages' && !t.pos) return 'tab|radio'
   if (id === 'messages' && t.pos) return t.talking ? 'spc|release' : 'hold spc|talk|tab|chat'
   if (goal === 'Escape') return ''
@@ -1081,7 +1099,7 @@ function practiceHint(d) {
 const takeaways = {
   home: 'You reached page 2. Z goes back across the edge.',
   style: 'Unlocking keeps your place.',
-  quick: 'Settings lets you swap controls in the six rows.',
+  quick: 'EXT power is now in row 3. Airplane is a spare in row 7.',
   settings: 'Display shows when the screen sleeps.',
   search: 'In Search, letters type. On Home, C moves right.',
   input: 'Ctrl+Space changes input and keeps the same text.',
@@ -1140,14 +1158,19 @@ function recap(d) {
   text(152, y, line, name)
   text(9, 135, 'Next  ' + nextTitle, txt)
 }
+function exerciseHints(d) {
+  if (d.trial.controls && d.trial.pos === 1 && d.error) return 'esc|go Home first, then press Space'
+  const cue = practiceHint(d)
+  const back = d.trial.controls && d.trial.pos === 1 ? 'home > Space' : escapeTarget(d)
+  return (cue ? cue + '|' : '') + 'esc|' + back
+}
 function exerciseScreen(d) {
+  const t = d.trial
+  if (d.view === 'demo' && t.intro) return howScreen(d, exerciseHints(d))
   drawDemo(d)
   if (d.view === 'card') return recap(d)
-  const t = d.trial
   if (locked(t)) return
-  const cue = practiceHint(d)
-  const hints = (cue ? cue + '|' : '') + 'esc|' + escapeTarget(d)
-  const strip = raster(8, 0, ['', hints])
+  const strip = raster(8, 0, ['', exerciseHints(d)])
   const home = t.focus === 'home' && stopOf(d).frames[0] === 'live' && !(t.controls && t.pos)
   // Keep the native page dots at the right end of the hint bar.
   ctx.putImageData(strip, 0, 0, 0, 153 * 4, (home ? 300 : 320) * 4, 17 * 4)
@@ -1161,10 +1184,10 @@ function instructionLines(step) {
   }
   return lines
 }
-function howScreen(d) {
-  const { id, title: label } = stopOf(d)
+function howScreen(d, keys = 'esc|back') {
+  const { title: label } = stopOf(d)
   const title = label.toLowerCase()
-  bars(title, 'esc|back')
+  bars(title, keys)
   howSteps(d).forEach((step, i) => {
     const y = 26 + i * 43
     text(6, y, String(i + 1), accent)
@@ -1215,6 +1238,20 @@ function launcherPad(t) {
   if (t.search) return ['ArrowUp', 'ArrowDown', 'Backspace', 'Ctrl+Space', 'Enter', 'Hold-Tab']
   return ['f', 'x', 'z', 'c', 'Enter', 'Space', 'Hold-Tab']
 }
+function quickPrompt(t, goal) {
+  if (t.search) {
+    if (goal === 'Backspace') return 'Press Backspace to correct the search to quick.'
+    if (goal === 'Enter') return 'Quick Controls is selected. Press Enter for all eight rows in Settings.'
+    return 'Type quick, then press Enter to edit all eight rows.'
+  }
+  if (t.controls.swapped) return 'EXT power is now in row 3. Airplane moved to spare row 7.'
+  if (t.pos === 1)
+    return 'These six rows adjust values. F/X selects a row and Z/C adjusts it. To change the list, press Esc to return Home.'
+  if (t.pos === 2) return 'Settings shows six rows and two spares below the line. Press 3 to pick Airplane.'
+  if (t.pos === 3) return 'Airplane is marked Picked. Press 7 to put EXT power in its place.'
+  if (t.opened) return 'On Home, press Space to search. Type quick and press Enter to edit the list.'
+  return 'Press D to see the six controls on Home. Look for Airplane in row 3.'
+}
 function exercisePrompt(t, stop, goal) {
   if (locked(t))
     return t.focus === 'ready' ? 'Press Enter to unlock.' : 'Release Tab. Tap Tab again, then press Enter.'
@@ -1224,18 +1261,9 @@ function exercisePrompt(t, stop, goal) {
       ? 'Press the same key again to replace the favourite.'
       : 'Press 7 to pin this tile, or Esc to leave it unchanged.'
   if (t.picker != null) return 'Choose ' + t.list[t.destination] + ' with F/X, then press Enter.'
-  if (t.controls && t.search) return 'Type quick and press Enter to open the control order.'
+  if (t.controls) return quickPrompt(t, goal)
   if (t.search && !['search', 'store'].includes(stop.id)) return 'Letters type in Search.'
   if (t.complete) return 'Done. Keep exploring at your own pace.'
-  if (t.controls)
-    return (
-      [
-        'Press D to open Quick Controls.',
-        'Try F/X and Z/C. Press Esc to return to Home.',
-        'Press 3 to pick Airplane.',
-        'Press 7 to swap it with EXT power.',
-      ][t.pos === 0 && t.opened ? 4 : t.pos] || 'Press Space and search for quick.'
-    )
   if (t.talking) return 'Release Space to listen.'
   if (t.list && goal === 'Escape') return 'Press Esc to choose another app in this exercise.'
   if (goal === 'Escape') return 'Press Esc to see the updated summary.'
@@ -1352,7 +1380,7 @@ function tourControls(d, press, info) {
     }
     press(t.complete ? 'Next example' : 'Skip example', 'advance')
     if (target) press('Esc · ' + target, 'Escape', goal === 'Escape' || (t.complete && target === 'guide'))
-    if (!locked(t)) press('How to', 'how')
+    if (!locked(t) && !t.intro) press('How to', 'how')
   } else if (d.view === 'card') {
     const done = d.trial.complete
     info(
@@ -1384,7 +1412,7 @@ function tourPanel(d) {
   const stop = inExample ? stopOf(d) : null
   $('counter').textContent = d.seen.size + ' / ' + stops.length + ' TRIED'
   $('scope').textContent =
-    'Each example opens ready to use. Follow the Esc hint to the guide. Tab moves on from the guide. How to explains the controls.'
+    'Use the first key shown to begin. Follow the hints as they change. Esc takes you back. On the guide, ? reviews the steps and Tab moves on.'
   $('type').textContent = stop ? 'LAUNCHER · ' + groups[d.group].toUpperCase() : 'LAUNCHER INTRODUCTION'
   $('step').textContent = stop?.title || flows[d.flow][0]
   $('explain').textContent = stop?.explain || flows[d.flow][2]

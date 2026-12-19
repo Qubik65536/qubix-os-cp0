@@ -115,17 +115,17 @@
       [hidden] {
         display: none !important;
       }
-      #practice, #chords {
+      #practice, #chords, #starts {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
         gap: 10px;
         margin: 12px 0;
       }
-      #practice button, #chords button {
+      #practice button, #chords button, #starts button {
         text-align: left;
         padding: 11px 14px;
       }
-      #practice span, #chords span {
+      #practice span, #chords span, #starts span {
         display: block;
         font-size: 14px;
         margin-top: 4px;
@@ -317,6 +317,10 @@
     <nav id="practice" hidden aria-label="Compare guide behaviour">
       <button id="auto"><strong>A · Guide on success</strong><span>The guide returns once when you finish. See the result until you choose what comes next.</span></button>
       <button id="manual"><strong>B · Explore freely</strong><span>Keep using the app after you finish. Follow the Esc hint to return when you're ready.</span></button>
+    </nav>
+    <nav id="starts" hidden aria-label="Compare how exercises start">
+      <button id="overview"><strong>A · Show the steps first</strong><span>Read the whole route on the device. Press D right there to open the panel. The hints take over as you go.</span></button>
+      <button id="liveStart"><strong>B · Start on Home</strong><span>Follow the bottom bar one key at a time. You see Home straight away, but only learn about Settings after leaving the panel.</span></button>
     </nav>
     <nav id="chords" hidden aria-label="Compare switcher shortcuts">
       <button id="altTab"><strong>A · Alt+Tab</strong><span>Use the familiar desktop shortcut. If the computer intercepts it, use Alt+Tab below the screen.</span></button>

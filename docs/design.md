@@ -463,8 +463,11 @@ Press two row numbers to swap their controls. You can also move with `F/X`
 and press Enter on each row. The first row stays marked **Picked** until
 you choose the second or press Esc to cancel.
 
-From the default order, press `3` then `7` to put EXT power in the panel
-and move Airplane to the spares. Press `4` then `5` to exchange Mute and
+To try this in the [tour sketch](#explore-the-launcher), press `D` on Home
+to inspect the six controls. Press Esc to return Home. Press Space, type
+`quick` and press Enter to open all eight rows in Settings. Press `3`
+to mark Airplane **Picked**, then `7` to move EXT power into the panel
+and Airplane to the spares. Press `4` then `5` to exchange Mute and
 Brightness. Swapping rows leaves every setting's value unchanged.
 
 ### Terminal
@@ -1317,7 +1320,24 @@ in the browser to compare exercises without repeating the tour.
 #### Explore the launcher
 
 The preview groups 24 examples into six topics. It shows the [Home](#home) layout, status bar, page dots, key hints,
-tile selection and [themes](#themes) in use. Each example opens full screen.
+tile selection and [themes](#themes) in use. Teach the required actions
+on the device before asking for them. The example must work with the
+browser sidebar hidden and without opening help.
+
+*Open decision · instruction sketches.* Compare the same
+[Quick Controls](#customising-quick-controls) exercise in `setup.html#quick`.
+
+- **A · Show the steps first.** All three steps appear on the device.
+  Press `D` right there to open the panel. This explains why you will leave
+  the panel before you can change the list. The initial Home grid is hidden.
+- **B · Start on Home.** The first hint shows `D` on the grid. Each hint
+  leads to the next key. This keeps the initial screen visible and leaves
+  the purpose of later steps until you reach them.
+
+Both accept the first exercise key immediately. After `D`, follow the
+hints through Esc, Space, `quick`, Enter, `3` and `7`. If you try a number
+in the six-row panel, the hint explains how to get back to Home for Search.
+
 Follow the hint bar for the next action and the way back. Esc cancels
 an unfinished spelling, closes Search or returns from an app before it
 opens the [tour guide](#returning-to-the-guide). On Home, one Esc opens it.
@@ -1340,7 +1360,7 @@ hold Tab for 600 ms to lock. Release it, tap Tab and press Enter to return.
 
 | Topic | Examples | Try it |
 | --- | --- | --- |
-| Home | [Navigation](#home), [Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Move right, lock and unlock on the same tile. Press D to open Quick Controls. Esc closes it. Search for `quick`, press Enter, then 3 and 7 to put EXT power in the third row. |
+| Home | [Navigation](#home), [Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Move right, lock and unlock on the same tile. Press D, then Esc to return Home. Press Space, type `quick` and press Enter. Press 3 for Airplane, then 7 for EXT power. |
 | Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor), [Calculator](#calculator) | Press Space to get the `~$` prompt. Type `ssh`. In Editor, compare View, Edit and Find. Plot a curve in Calculator. |
 | Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Try 2 on each page. Tap Tab on Messages, assign 7 and try it from page one. In Editor use the selected switcher shortcut to resume GPS. |
 | Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera), [keyboard and mouse](#keyboard-and-mouse) | Press Tab in Messages. Hold Space and release to see the incoming text. In Keyboard, press Enter for USB, Ctrl+Esc for modes and 2 for Mouse. |

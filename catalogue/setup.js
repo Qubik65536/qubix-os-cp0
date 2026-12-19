@@ -1026,17 +1026,24 @@ function render() {
   $('altTab').setAttribute('aria-pressed', String(d.chord !== 'Fn+Tab'))
   $('fnTab').setAttribute('aria-pressed', String(d.chord === 'Fn+Tab'))
   $('choices').hidden = practising
-  $('practice').hidden = !practising || !$('chords').hidden
+  $('starts').hidden = !practising || stopOf(d).id !== 'quick'
+  $('overview').setAttribute('aria-pressed', String(!d.liveStart))
+  $('liveStart').setAttribute('aria-pressed', String(!!d.liveStart))
+  $('practice').hidden = !practising || !$('chords').hidden || !$('starts').hidden
   $('sketch').textContent = !$('chords').hidden
     ? 'SWITCHER SKETCHES · CHOOSE A SHORTCUT TO RESTART'
-    : practising
-      ? 'GUIDE SKETCHES · CHOOSE A OR B TO RESTART THIS EXAMPLE'
-      : 'TYPING SKETCHES · 320 × 170'
+    : !$('starts').hidden
+      ? 'INSTRUCTION SKETCHES · CHOOSE A OR B TO RESTART'
+      : practising
+        ? 'GUIDE SKETCHES · CHOOSE A OR B TO RESTART THIS EXAMPLE'
+        : 'TYPING SKETCHES · 320 × 170'
   $('auto').setAttribute('aria-pressed', String(d.autoGuide))
   $('manual').setAttribute('aria-pressed', String(!d.autoGuide))
   Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
   $('title').textContent = practising
-    ? (d.view === 'how' ? 'How to' : d.view === 'card' ? 'Guide' : 'Practice') + ' / ' + stopOf(d).title
+    ? (d.view === 'how' ? 'How to' : d.view === 'card' ? 'Guide' : d.trial.intro ? 'Try it' : 'Practice') +
+      ' / ' +
+      stopOf(d).title
     : String(active + 1) + ' / ' + flows[active][0]
   controls(d)
   const touring = tourViews.includes(d.view)
@@ -1155,6 +1162,14 @@ for (const [id, chord] of [
     $('lcd').focus({ preventScroll: true })
   }
 }
+for (const id of ['overview', 'liveStart'])
+  $(id).onclick = () => {
+    const d = current()
+    d.liveStart = id === 'liveStart'
+    openStop(d, d.stop)
+    render()
+    $('lcd').focus({ preventScroll: true })
+  }
 for (const id of ['auto', 'manual'])
   $(id).onclick = () => {
     const d = current()
@@ -1296,6 +1311,9 @@ function startPreview() {
   else if (page === 'practice') {
     d.autoGuide = true
     openStop(d, 0)
+  } else if (page === 'quick-live') {
+    d.liveStart = true
+    openStop(d, stopIndex('quick'))
   } else if (page === 'switch-fn') {
     d.chord = 'Fn+Tab'
     openStop(d, stopIndex('switch'))
