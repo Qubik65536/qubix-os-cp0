@@ -169,9 +169,16 @@ catalogue of the [Qubix kit](../kit/kit.zig). Run the app in the emulator, try
 a demo, then edit its source in the language you chose. Keep each demo in its
 own module so it is easy to find, adapt or remove.
 
+Use the same [Zig widgets](../kit/widgets.zig) as [Home](#home) and
+[Search](#search) in the catalogue and its examples. Call them through the
+kit bindings in other languages. The title bar demo changes the Wi-Fi signal,
+clock and battery on Home. The key hints demo switches between Home, Search
+and an app placeholder. Show the actual shortcuts and page dots for each
+screen. Keep instructions for trying the demo outside the widget being shown.
+
 | Sketch · Six categories | Sketch · Search across categories |
 | --- | --- |
-| ![Catalogue with Input selected](pictures/sketch-catalogue.png) | ![A search for motion finds the Runtime demo](pictures/sketch-catalogue-search.png) |
+| ![Catalogue with Input selected](pictures/sketch-catalogue.png) | ![A search for motion finds the Motion demo](pictures/sketch-catalogue-search.png) |
 
 Use `F/X/Z/C` to select a category. Enter opens its list. Use `F/X` to move
 and Enter to try a demo. From the grid or a list, press Space to search all
