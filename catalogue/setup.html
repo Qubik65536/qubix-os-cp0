@@ -1,0 +1,335 @@
+<!-- Offline comparison of complete first-boot and existing-installation setup flows. -->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Qubix · First boot</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        width: min(1380px, 95vw);
+        background: #0b121a;
+        color: #e5eef7;
+        font:
+          16px/1.43 system-ui,
+          sans-serif;
+      }
+      h1,
+      h2,
+      strong,
+      small,
+      code,
+      b {
+        font-family: ui-monospace, monospace;
+      }
+      h1 {
+        font-size: 25px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 0;
+      }
+      b,
+      small,
+      code {
+        color: #ffae76;
+      }
+      small {
+        letter-spacing: 0.055em;
+      }
+      p {
+        margin: 6px 0;
+        color: #bed0e1;
+      }
+      nav,
+      header,
+      .line {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header,
+      .line {
+        justify-content: space-between;
+      }
+      header {
+        padding: 15px 0 12px;
+        border-bottom: 1px solid #384c60;
+        margin-bottom: 12px;
+      }
+      button,
+      select {
+        border: 1px solid #466079;
+        color: inherit;
+        background: #162534;
+        border-radius: 4px;
+        padding: 7px 11px;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:hover,
+      select:hover,
+      :focus-visible {
+        outline: 2px solid #fdac6d;
+        outline-offset: 1px;
+      }
+      button[aria-pressed='true'],
+      button.primary {
+        color: #ffbd8a;
+        border-color: #ff9957;
+        background: #232933;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      #choices,
+      main {
+        display: grid;
+        gap: 13px;
+        margin: 13px 0;
+      }
+      #choices {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      #choices button {
+        text-align: left;
+        display: grid;
+        grid-template-columns: 35% 1fr;
+        gap: 13px;
+        align-items: center;
+        padding: 10px;
+      }
+      #choices span {
+        display: block;
+        color: #c0d0df;
+        font-size: 14px;
+        margin-top: 4px;
+      }
+      main {
+        grid-template-columns: minmax(190px, 1fr) minmax(420px, 2.8fr) minmax(248px, 1.3fr);
+        align-items: start;
+      }
+      aside,
+      article,
+      .panel {
+        border: 1px solid #354c60;
+        border-radius: 6px;
+        padding: 14px;
+        background: #121f2b;
+        min-width: 0;
+      }
+      canvas {
+        width: 100%;
+        display: block;
+        outline: 1px solid #3e5162;
+      }
+      #lcd {
+        margin: 11px 0;
+        background: #081018;
+        cursor: pointer;
+      }
+      #lcd:focus {
+        outline: 1px solid #7091b1;
+      }
+      #chapters {
+        display: grid;
+        gap: 5px;
+        margin: 12px 0;
+      }
+      #chapters button {
+        text-align: left;
+        font-size: 14px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px;
+      }
+      #chapters span {
+        font:
+          14px ui-monospace,
+          monospace;
+        color: #96b3cb;
+      }
+      #chapters .done {
+        color: #99ddb6;
+      }
+      #pad,
+      #actions {
+        gap: 5px;
+        margin-top: 10px;
+      }
+      #pad button,
+      #actions button {
+        font-size: 14px;
+        padding: 6px 9px;
+      }
+      #guide {
+        min-height: 46px;
+      }
+      #assist {
+        margin: 0 0 12px;
+      }
+      #assist h2 {
+        margin: 7px 0;
+      }
+      #aside p,
+      aside p,
+      footer {
+        font-size: 14px;
+        color: #b8c9d9;
+      }
+      #tests {
+        margin: 10px 0;
+        display: grid;
+        gap: 7px;
+      }
+      #tests button {
+        text-align: left;
+        font-size: 14px;
+      }
+      footer {
+        padding-bottom: 18px;
+      }
+      a {
+        color: #9fcefc;
+      }
+      #result {
+        display: block;
+        color: #a1dfbb;
+      }
+      @media (max-width: 1100px) {
+        main {
+          grid-template-columns: 1fr 2.5fr;
+        }
+        #aside {
+          grid-column: 1/-1;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 10px;
+        }
+        #choices button {
+          display: block;
+        }
+        #choices canvas {
+          margin-bottom: 7px;
+        }
+      }
+      @media (max-width: 740px) {
+        main,
+        #aside {
+          display: flex;
+          flex-direction: column;
+        }
+        main > * {
+          width: 100%;
+        }
+        article {
+          order: -1;
+        }
+        #choices {
+          gap: 5px;
+        }
+        #choices button {
+          padding: 6px;
+        }
+        #choices strong {
+          font-size: 13px;
+        }
+        #choices span {
+          display: none;
+        }
+        #chapters {
+          grid-template-columns: 1fr 1fr;
+        }
+        header nav {
+          width: 100%;
+        }
+        h1 {
+          font-size: 21px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1><b>23</b> / First boot &amp; keyboard guide</h1>
+      <nav>
+        <label for="source">Start from</label
+        ><select id="source">
+          <option>Fresh image</option>
+          <option>Preconfigured image</option>
+          <option>Installed on stock</option>
+        </select>
+        <button id="resume">Reopen</button><button id="reset">Reset</button>
+      </nav>
+    </header>
+    <div class="line">
+      <small>INTERACTIVE SKETCHES · 320 × 170</small
+      ><span>Offline simulation · Use sample data only. Nothing on your device changes.</span>
+    </div>
+    <div id="choices"></div>
+    <main>
+      <aside>
+        <strong>Jump to a step</strong>
+        <div id="chapters"></div>
+        <p id="scope"></p>
+      </aside>
+      <article>
+        <div class="line"><strong id="title"></strong><small id="counter"></small></div>
+        <canvas
+          id="lcd"
+          width="1280"
+          height="680"
+          tabindex="0"
+          aria-label="Simulated Qubix setup screen"
+        ></canvas>
+        <p id="guide" aria-live="polite"></p>
+        <nav id="pad" aria-label="Device controls"></nav>
+        <nav id="actions" aria-label="Actions on this screen"></nav>
+      </article>
+      <div id="aside">
+        <aside id="assist">
+          <small id="type"></small>
+          <h2 id="step"></h2>
+          <p id="explain"></p>
+          <p id="extra"></p>
+        </aside>
+        <aside>
+          <strong>Try a different path</strong>
+          <div id="tests"></div>
+          <p>
+            Use the arrow keys for Fn with F/X/Z/C. In a text field, letters type. Tab advances to the next
+            field.
+          </p>
+        </aside>
+      </div>
+    </main>
+    <output id="result"></output>
+    <footer>
+      Reference material ·
+      <a href="https://docs.m5stack.com/en/compute/cardputerzero/usage">Device guide</a> ·
+      <a href="https://docs.m5stack.com/en/compute/cardputerzero/image">Image setup</a> ·
+      <a href="https://github.com/CardputerZero/Keyboard-Guide/tree/dd0c1bf630ce2eabaca218417763a66fa8efe1cc"
+        >Keyboard Guide</a
+      >
+      ·
+      <a
+        href="https://github.com/CardputerZero/launcher/tree/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/LaunchWizard"
+        >LaunchWizard</a
+      >
+    </footer>
+    <!-- FONT LICENCE -->
+    <script>
+      'use strict'
+      /* ASSETS */
+      /* SCRIPTS */
+    </script>
+  </body>
+</html>

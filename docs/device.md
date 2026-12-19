@@ -35,6 +35,12 @@ It disconnects the internal hub, so Ethernet, the left USB-A and USB-C
 ports and the expansion bus USB connection are unavailable. Host mode
 reconnects the hub. See [M5Stack's USB 2.0 description](https://docs.m5stack.com/en/CardputerZero).
 
+The [official first-use guide](https://docs.m5stack.com/en/compute/cardputerzero/usage)
+says to charge through USB-C2. The Lite ships without a microSD card.
+Prepare one with the [stock flashing guide](https://docs.m5stack.com/en/compute/cardputerzero/image)
+and insert it with power off. Slide the switch right to start. First boot
+can take longer than usual. The Qubix image is [planned](plan.md#9-sd-card-image).
+
 ### Caps
 
 Cap connector: SPI clock 11, data out 10, data in 9, select 7; serial out 14, in 15;
@@ -59,6 +65,11 @@ See [which tools need each cap](design.md#tools-in-the-first-version) and the
 
 ## Keyboard
 
+**Official.** The [keyboard guide](https://docs.m5stack.com/en/compute/cardputerzero/usage)
+describes three ways to use Shift, Sym or Fn. Hold for as long as needed
+(steady indicator), tap for one key (slow flash), or tap twice to lock
+(fast flash). Tap the locked key once to release it.
+
 Each key has up to three legends:
 
 | Colour | Layer | Example on F, H and U |
@@ -79,6 +90,12 @@ Each key has up to three legends:
   Home on the left, Tab and Lock on the right.
 
 ## To check
+
+- Try [first boot](design.md#first-boot-and-keyboard-guide) from a fresh
+  image and an existing installation. Verify keyboard indicator timing,
+  Pinyin selection, Wi-Fi and Ethernet, clock retention, incoming SSH
+  status, restart and recovery after interruption. Check how an existing
+  configuration can be detected without changing it.
 
 - For [Camera](design.md#camera), check the available image formats, aspect
   ratios and orientation. Compare the preview with the saved photo at 1×
