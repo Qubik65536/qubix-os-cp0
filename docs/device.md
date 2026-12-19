@@ -42,6 +42,12 @@ I2C data 2, clock 3 (GPIO numbers).
 **Turn the device off before you plug in or remove a cap. Never power the LoRa cap
 without its antenna: it can break.**
 
+The [CC1101 cap specifications](https://docs.m5stack.com/en/cap/Cap_CC1101)
+list NFC-A, NFC-B, NFC-F and NFC-V for reading and writing tags.
+The [ST25R3916](https://www.st.com/en/nfc/st25r3916.html) also supports
+card emulation for NFC-A and NFC-F. In that mode a reader sees the device
+as a card.
+
 See [which tools need each cap](design.md#tools-in-the-first-version) and the
 [CC1101 cap ideas](design.md#cc1101-cap-ideas).
 
@@ -66,6 +72,8 @@ Each key has up to three legends:
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
 - Check the cap pin assignments against the Zero connector and Linux driver configuration.
+- Check [NFC](design.md#nfc) on Linux with physical tags. Verify each chosen
+  sharing method with a second reader and record which phones can read the message.
 - Check [infrared learning and sending](design.md#infrared-remote) with a real remote,
   including held buttons that send repeat codes.
 - Check microphone levels, headphone detection and the Bluetooth audio receiver route.

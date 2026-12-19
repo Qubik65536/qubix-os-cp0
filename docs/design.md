@@ -319,9 +319,10 @@ The sketches show possible layouts. The list follows the
 | [GPS](#gps-track-logging) | position, satellites, speed, and a saved track | [LoRa cap](device.md#caps) |
 | [LoRa messages](#lora-text-and-voice) | short texts and push-to-talk voice between two devices | [LoRa cap](device.md#caps) |
 | [Sub-GHz listener](#sub-ghz-listener) | compare channels, follow a signal and save readings | [CC1101 cap](device.md#caps) |
-| NFC reader | the type, ID and plain text of a tag | [CC1101 cap](device.md#caps) |
+| [NFC](#nfc) | read tags, share content and play local albums with music cards | [CC1101 cap](device.md#caps) |
 
-Of the two cap radios, only LoRa is planned for sending. The Sub-GHz listener receives only.
+The Sub-GHz listener receives only. NFC sharing uses the cap's separate
+[NFC chip](device.md#caps).
 
 ### Settings
 
@@ -668,6 +669,25 @@ Levels and Scope share the selected frequency. For example, select
 to check the last burst. Keep the log and its selection when switching
 views. Leave gaps in the chart where the receiver took no samples.
 
+### NFC
+
+*Planned.* One app reads tags, shares content and recognises music cards.
+Show the tag type, ID and readable text. The example uses NFC Data Exchange
+Format (NDEF), a standard way to store a message on a tag.
+
+| Sketch · Read a text tag | Sketch · Recognise a music card |
+| --- | --- |
+| ![NFC tag type, sample ID and the text Night Shift](pictures/sketch-nfc-read.png) | ![Night Shift album preview waiting for Enter to play](pictures/sketch-nfc-music.png) |
+
+Link a music card to an album in the [local music library](#local-music-and-bluetooth-receiver).
+Tapping the card previews the album and track count. Enter starts playback.
+Keep the current music playing while previewing another card. If the linked
+album is missing, say so and leave playback alone.
+
+The Share shortcut and sharing method are [under review](plan.md#design-review).
+The example shares the title “Night Shift” as text. The audio and the
+card-to-album link stay on the device.
+
 ### Simplified Chinese input
 
 Offer offline Pinyin in the shared text input used by Search, Editor, Messages and other
@@ -686,11 +706,13 @@ phone, Mac or PC sends music to the CardputerZero, which plays it through wired
 headphones. Test the [Bluetooth A2DP sink role](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html)
 and [headphone jack](device.md#official). Pause local playback when accepting a stream.
 Mute on unplug to avoid unexpectedly playing through the speaker.
+[NFC music cards](#nfc) can open an album for playback.
 
 ### CC1101 cap ideas
 
-These are candidates for [review topic 12](plan.md#design-review). The
-[cap](device.md#caps) has separate chips for Sub-GHz radio and NFC.
+Of the six extras reviewed for the [cap](device.md#caps), only music cards
+are in the plan, as part of [NFC](#nfc). Keep the other ideas here for
+future consideration.
 
 | Idea | Example | What needs checking |
 | --- | --- | --- |
@@ -699,7 +721,6 @@ These are candidates for [review topic 12](plan.md#design-review). The
 | Signal meter | Find your own beacon with a peak marker and optional audio cue | Signal strength varies with reflections and antenna direction |
 | Range diary | Compare reception at named checkpoints during a walk | Use manual labels since the GPS cap uses the same connector |
 | NFC inventory | Tap a tagged parts box to open its local list | Handle unreadable tags and duplicate identifiers |
-| NFC music cards | Tap a tag to preview an album and confirm playback | Map tags to local music only and handle missing tracks |
 
 ## Which language for what
 
