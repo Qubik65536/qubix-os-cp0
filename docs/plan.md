@@ -232,10 +232,9 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 21 covers Camera. Choose how to frame a photo and show camera
-controls on the [device screen](device.md#official). Use the
-[stock Camera](https://github.com/CardputerZero/CameraApp/blob/9e6b5c0be0ee0e1be54d21f1cb964df30ae0b931/src/views/help_popup.cpp#L35-L53)
-as the reference. USB webcam mode comes up in topic 28.
+Topic 21b covers [Camera](design.md#camera). Choose the side controls
+for the agreed full-frame view. Keep the photo clear at every zoom level.
+USB webcam mode comes up in topic 28.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -308,7 +307,10 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     Space searches by name or share code. Test switching tabs, cancelling
     an update, applying the last update and checking the count. Search
     from each tab and return to the same list. Check an empty result.
-21. Camera
+21. [Camera](design.md#camera) shows the entire frame at 1× with controls
+    in the side margins. Test zoom, pan and capture with an asymmetric
+    scene. Check every edge against the saved image and return from the
+    gallery without losing the framing.
 22. Games and demos
 23. Keyboard guide and setup wizard
 24. Software-defined radio (SDR)

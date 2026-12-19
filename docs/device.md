@@ -80,6 +80,9 @@ Each key has up to three legends:
 
 ## To check
 
+- For [Camera](design.md#camera), check the available image formats, aspect
+  ratios and orientation. Compare the preview with the saved photo at 1×
+  and after zooming and panning. Check the missing-camera case on the Lite.
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
 - Check the cap pin assignments against the Zero connector and Linux driver configuration.

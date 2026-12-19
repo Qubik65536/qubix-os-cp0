@@ -20,7 +20,7 @@ Sketches illustrate planned features. Last change: Dec 19, 2026.
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
 [LoRa text and voice](#lora-text-and-voice) · [GPS](#gps-track-logging) ·
 [Sub-GHz listener](#sub-ghz-listener) · [NFC](#nfc) ·
-[Simplified Chinese input](#simplified-chinese-input) · [Python](#python) · [Store](#store)
+[Simplified Chinese input](#simplified-chinese-input) · [Python](#python) · [Store](#store) · [Camera](#camera)
 
 ## The idea
 
@@ -1135,6 +1135,25 @@ to the previous list. The apps and codes shown here are examples.
 The [stock Store](https://github.com/CardputerZero/Store/blob/1ceeaed715766d336b1a885f58d03d5e4c33d6fa/README.md#L140-L156)
 uses categories and an Installed filter. Qubix adds a dedicated Updates
 tab and combines both searches in one field.
+
+### Camera
+
+*Planned.* At 1×, fit the entire photo on the screen. Keep its proportions
+and use the side margins for controls. Leave the image clear from edge to
+edge. The framing you see is what you save.
+
+| Sketch · Full frame at 1× | Sketch · Zoomed to 2× |
+| --- | --- |
+| ![A lighthouse, birds and a boat between the zoom scale and shutter controls](pictures/sketch-camera-full.png) | ![Close view of the lighthouse with the zoom marker at 2×](pictures/sketch-camera-zoom.png) |
+
+The sketches use an illustrated 4∶3 scene. The side controls are a proposed
+style. The [camera's output format and framing](device.md#to-check) still
+need a device check.
+
+The keys follow the [stock Camera](https://github.com/CardputerZero/CameraApp/blob/9e6b5c0be0ee0e1be54d21f1cb964df30ae0b931/src/views/help_popup.cpp#L35-L53).
+Press `7` to zoom in and `5` to zoom out. Pan with `F/X/Z/C` when zoomed in.
+Enter or `6` takes a photo. Press `8` to open the gallery, `Z/C` to browse
+the shots and Esc to return to the same framing.
 
 ### Local music and Bluetooth receiver
 
