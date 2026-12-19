@@ -590,7 +590,7 @@ the same computer connected.
 | Type | Send keystrokes and shortcuts to the computer. |
 | [Mouse](#mouse-controls) | Move the pointer, click, drag and scroll. |
 | [Media](#media-remote) | Control playback and volume on the computer. |
-| Slides | Move through a presentation, blank the screen and restore it. |
+| [Slides](#slides) | Control a presentation with a key guide, elapsed time or a countdown. |
 | Macros | Choose saved text or a keyboard shortcut, then explicitly send it. |
 
 ![Sketch of Macros with Welcome selected and a shortcut to start a presentation below it](pictures/sketch-keyboard-macros.png)
@@ -651,6 +651,32 @@ Highlight the last command sent. The computer determines the playback
 state and volume step. Audio stays on the computer. See [local music
 and Bluetooth reception](#local-music-and-bluetooth-receiver) for listening
 on the CardputerZero.
+
+##### Slides
+
+*Planned.* Press `Ctrl+Esc` then `4` to open Slides. Choose among three
+views during a presentation. All three keep the same slide controls.
+The shortcuts and elapsed timer draw on [Gh0st Slides](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/crates/gh0st-keyboard/src/pages/slides.rs).
+
+| Sketch · Controls only | Sketch · Elapsed time |
+| --- | --- |
+| ![Large previous, next and blank controls](pictures/sketch-slides-keys.png) | ![Eight minutes elapsed](pictures/sketch-slides-elapsed.png) |
+| **Sketch · Countdown** | **Sketch · Countdown after the deadline** |
+| ![Two minutes left in a ten-minute presentation](pictures/sketch-slides-left.png) | ![One minute of overtime](pictures/sketch-slides-over.png) |
+
+- **Controls only** gives the key guide the most space. Press `Z` or
+  Backspace to go back, `C`, Space or Enter to advance, and `B` to blank
+  or restore the presentation.
+- **Elapsed time** counts up from zero. Use `T` to start, pause or resume
+  and `R` to reset the timer.
+- **Countdown** uses the same timer. Adjust the talk length in minutes
+  with `F/X`. At the deadline show **Time up**, then count overtime.
+  The presentation continues until the speaker changes it.
+
+The timer runs locally. Switching views preserves the time, duration and
+running or paused state. For example, eight minutes into a ten-minute
+talk, Elapsed shows `08:00` and Countdown shows `02:00`. Neither changing
+views nor using the timer sends a key to the computer.
 
 ## Additional designs
 
