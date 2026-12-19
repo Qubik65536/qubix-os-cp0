@@ -22,6 +22,9 @@ against the [public kit](../kit/kit.zig) as it grows.
 
 - Reach every demo through categories and search. Check an empty search result,
   return from a demo with Esc and verify the query and selection survive.
+- Compare shared widgets pixel for pixel with the launcher at 1× and 4× in
+  both themes. Use identical inputs. Check the clock at 100% battery, the
+  active page dot, and the hints on Home, Search and an app placeholder.
 - Exercise the examples with simulated status events and invalid input.
   Check that paused or closed demos stop requesting animation frames.
 - Change one demo in each language, run its tests and verify that the other
