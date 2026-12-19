@@ -55,7 +55,7 @@ The [plan](docs/plan.md) tracks each step. [Steps 1–4 are complete](docs/plan.
    [interactive demo catalogue](docs/design.md#app-templates) in four languages.
 6. [Install alongside the stock launcher](docs/plan.md#6-on-the-device) and make either launcher the default with one command.
 7. [Settings](docs/design.md#settings) and [Quick Controls](docs/design.md#quick-access-to-settings), [Terminal](docs/design.md#terminal),
-   [Calculator](docs/design.md#calculator), Files, [Text Editor](docs/design.md#text-editor) and the app switcher.
+   [Calculator](docs/design.md#calculator), Files, [Text Editor](docs/design.md#text-editor) and the [app switcher](docs/design.md#app-switcher).
 8. [Network](docs/design.md#network), [SSH](docs/design.md#ssh), [Tailscale](docs/design.md#tailscale),
    keyboard mode, [GPS](docs/design.md#gps-track-logging), [LoRa messages](docs/design.md#lora-text-and-voice),
    the [Sub-GHz listener](docs/design.md#sub-ghz-listener) and [NFC](docs/design.md#nfc).

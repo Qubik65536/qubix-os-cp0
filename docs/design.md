@@ -11,7 +11,7 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 
 **Planned screens** · [App catalogue](#app-templates) · [Settings](#settings) · [Quick Controls](#quick-access-to-settings) ·
 [Terminal](#terminal) · [Calculator](#calculator) · [Text Editor](#text-editor) ·
-[Network IP panel](#network) · [SSH](#ssh) · [Tailscale](#tailscale) ·
+[App switcher](#app-switcher) · [Network IP panel](#network) · [SSH](#ssh) · [Tailscale](#tailscale) ·
 [Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) ·
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
 [LoRa text and voice](#lora-text-and-voice) · [GPS](#gps-track-logging) ·
@@ -318,7 +318,7 @@ The sketches show possible layouts. The list follows the
 | [Calculator](#calculator) | scientific calculations, graphs, programmer tools and unit conversions | |
 | Files | browse files and open them in Editor | |
 | [Text Editor](#text-editor) | edit several files, with syntax highlighting and crash recovery | |
-| App switcher | jump between open apps, with the memory each one uses | |
+| [App switcher](#app-switcher) | browse saved screens and resume an open app | |
 | [Network](#network) | local connection details, addresses and nearby Wi-Fi channels | |
 | [SSH](#ssh) | open a terminal session on another computer from a saved connection | |
 | [Tailscale](#tailscale) | browse devices on the active network and switch between saved networks | Tailscale client |
@@ -452,6 +452,25 @@ The title and key hints show the current mode.
 
 Folder-wide search, a project browser and a view that compares file versions are outside
 the first release.
+
+### App switcher
+
+*Planned.* Open on the current app. Press `Z` or `C` to move through a
+horizontal strip of saved screens. The last and first apps are neighbours.
+Show the selected screen in the centre with part of each neighbour visible.
+The title shows its position and the number of open apps. Below the
+preview, show the app name, current task and memory use.
+
+| Sketch · Editor with unsaved changes | Sketch · GPS selected |
+| --- | --- |
+| ![Editor selected first of six with main.zig modified and 18 MB shown](pictures/sketch-switch-editor.png) | ![GPS selected fifth of six with recording status and 16 MB shown](pictures/sketch-switch-gps.png) |
+
+Enter resumes the selected app. Esc returns to the app you came from.
+For example, from Editor press `Z` twice to reach GPS in the sequence
+above. Esc returns to the same cursor and draft in Editor.
+
+The strip follows [Gh0st's approach to saved screens and memory](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/docs/apps.md#pausing).
+The memory readings in these sketches are examples.
 
 ### Network, SSH and Tailscale
 
