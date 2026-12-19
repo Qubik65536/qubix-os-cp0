@@ -81,7 +81,9 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   selected connection. Check that its old values clear, the selection stays
   put and the star follows the default route. Disconnect both and check for
   `No route`. Reconnect and verify the new values.
-- Test [outbound SSH](design.md#ssh) with simulated data.
+- Test [outbound SSH](design.md#ssh) with simulated data. Pin and unpin a
+  connection, check selection and ordering, then reopen the app. Verify each
+  entry appears once and `p` reaches the remote shell during a session.
 - Check that [Tailscale](design.md#tailscale) opens on the active network's devices.
   Check `S` on online and offline devices. Press `T` and test cancelling and confirming a switch.
 - Build the remaining [tools](design.md#tools-in-the-first-version) one at a time, starting with
@@ -109,8 +111,9 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topics 1–8 are complete. Continue **9. [Network and outbound SSH](design.md#network-ssh-and-tailscale)**
-with the saved connection list in SSH. Follow the [design round](../AGENTS.md#design-round).
+The SSH list is agreed. Review the [component reference](design.md#component-reference)
+for topic 8, then resume topic 9 with [Wi-Fi channels](design.md#network).
+Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
 The build sequence stays under [Now](#now), [Next](#next) and [Later](#later).
@@ -128,7 +131,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
    [Network IP panel](design.md#network) — connection list with details below and a star for the default route.
 8. [App templates](design.md#app-templates) — a full interactive catalogue in all four languages,
    with six categories and Space to search across them.
-9. [Network and outbound SSH](design.md#network-ssh-and-tailscale)
+9. [Network and outbound SSH](design.md#network-ssh-and-tailscale) — [SSH](design.md#ssh)
+   lists pins first, then other saved connections alphabetically.
 10. [Tailscale](design.md#tailscale)
 11. GPS track logging
 12. Sub-GHz listener and [other CC1101 cap ideas](design.md#cc1101-cap-ideas)
