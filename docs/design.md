@@ -671,22 +671,36 @@ views. Leave gaps in the chart where the receiver took no samples.
 
 ### NFC
 
-*Planned.* One app reads tags, shares content and recognises music cards.
-Show the tag type, ID and readable text. The example uses NFC Data Exchange
-Format (NDEF), a standard way to store a message on a tag.
+*Planned.* Read ordinary tags, share a message or use a music card.
+Reading and sharing work independently of the music library.
 
-| Sketch · Read a text tag | Sketch · Recognise a music card |
-| --- | --- |
-| ![NFC tag type, sample ID and the text Night Shift](pictures/sketch-nfc-read.png) | ![Night Shift album preview waiting for Enter to play](pictures/sketch-nfc-music.png) |
+| Sketch · Read | Sketch · Share | Sketch · Music card |
+| --- | --- | --- |
+| ![Tag type, sample ID and the note Doors open at 6](pictures/sketch-nfc-read.png) | ![Choose to write the note to a tag or share it by tap](pictures/sketch-nfc-share.png) | ![Night Shift album preview waiting for Enter to play](pictures/sketch-nfc-music.png) |
 
-Link a music card to an album in the [local music library](#local-music-and-bluetooth-receiver).
+**Read.** Tap a tag to see its type, ID and readable content. For example,
+the tag above holds “Doors open at 6” in NFC Data Exchange Format (NDEF),
+a standard format for messages on tags. Reading leaves the tag unchanged.
+
+**Share.** Preview a message or press `S` to share the text just read.
+The tag ID stays on the device. Use `F/X` to choose a method and Enter
+to continue. Esc cancels.
+
+- **Write a tag.** Check for a blank, writable tag with enough space.
+  Confirm before writing, then read back the message to verify it.
+  A used or read-only tag stays unchanged.
+- **Share by tap.** Start [card emulation](device.md#caps) to present the
+  message to a compatible reader. Stop after one complete read, after
+  30 seconds or on cancellation, whichever comes first.
+
+Both methods support ordinary text. [Other message types](plan.md#design-review)
+are under review.
+
+**Music cards.** Link a card to an album in the [local music library](#local-music-and-bluetooth-receiver).
 Tapping the card previews the album and track count. Enter starts playback.
 Keep the current music playing while previewing another card. If the linked
-album is missing, say so and leave playback alone.
-
-The Share shortcut and sharing method are [under review](plan.md#design-review).
-The example shares the title “Night Shift” as text. The audio and the
-card-to-album link stay on the device.
+album is missing, say so and leave playback alone. Press `S` to share
+the title as text. The audio and the card-to-album link stay on the device.
 
 ### Simplified Chinese input
 

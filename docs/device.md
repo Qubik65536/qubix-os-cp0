@@ -72,8 +72,9 @@ Each key has up to three legends:
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
 - Check the cap pin assignments against the Zero connector and Linux driver configuration.
-- Check [NFC](design.md#nfc) on Linux with physical tags. Verify each chosen
-  sharing method with a second reader and record which phones can read the message.
+- Check [NFC](design.md#nfc) on Linux with physical tags. Use a second
+  reader to verify both a written tag and a temporary emulated card.
+  Record which phones and apps can read each message type.
 - Check [infrared learning and sending](design.md#infrared-remote) with a real remote,
   including held buttons that send repeat codes.
 - Check microphone levels, headphone detection and the Bluetooth audio receiver route.
