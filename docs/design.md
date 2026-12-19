@@ -20,7 +20,7 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
 [LoRa text and voice](#lora-text-and-voice) · [GPS](#gps-track-logging) ·
 [Sub-GHz listener](#sub-ghz-listener) · [NFC](#nfc) ·
-[Simplified Chinese input](#simplified-chinese-input)
+[Simplified Chinese input](#simplified-chinese-input) · [Python](#python)
 
 ## The idea
 
@@ -1080,6 +1080,31 @@ The sketches use a sample dictionary and a host font.
 Send committed text separately from key presses. Decode UTF-8 and measure visible
 characters instead of bytes. Try a fallback font with Chinese glyphs two cells wide.
 Test editing `A你好B`, wrapping and message byte limits. Do not save or suggest passwords.
+
+### Python
+
+*Planned.* The Python tile opens recent scripts, **Interactive prompt** and
+**New script**. Move with `F/X`. Selecting a script leaves it idle until you
+press Enter to run it or `E` to open it in [Editor](#text-editor).
+
+| Sketch · Python tile | Sketch · Run a recent script |
+| --- | --- |
+| ![Python with convert.py selected above Interactive prompt and New script](pictures/sketch-python-scripts.png) | ![Output from convert.py showing 69.8 and exit status 0](pictures/sketch-python-output.png) |
+
+Run the selected file with `python3` in [Terminal](#terminal). Show the
+output and exit status. Press Esc to return to the script list.
+**New script** starts a Python document in Editor. Save with `Ctrl+S`
+so the file is available from the recent list.
+
+| Sketch · Interactive prompt | Sketch · Edit the saved script |
+| --- | --- |
+| ![Python prompt with a conversion from 21 degrees Celsius and a second expression ready to run](pictures/sketch-python-prompt.png) | ![Editor showing convert.py with an unsaved change from 21 to 25 on line 2](pictures/sketch-python-editor.png) |
+
+**Interactive prompt** opens the same `python3` prompt as the
+[stock Python tile](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/APPLaunch/main/ui/builtin_app_registry.cpp#L79-L80).
+Type an expression and press Enter. Use `Fn+F` to recall a command.
+For example, `21 * 9 / 5 + 32` gives `69.8`. Change `21` to `25` and
+run it again for `77.0`.
 
 ### Local music and Bluetooth receiver
 
