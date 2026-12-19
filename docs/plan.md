@@ -128,8 +128,9 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 11b covers [GPS track logging](design.md#gps-track-logging).
-Choose how to show more readings beside the trail.
+Topic 12 starts with the opening screen for the receive-only
+[Sub-GHz listener](design.md#tools-in-the-first-version). Review the
+[other CC1101 cap ideas](design.md#cc1101-cap-ideas) separately.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -158,7 +159,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 10. [Tailscale](design.md#tailscale) — open on the active network's devices.
     Enter shows the current and previous results and a six-check chart.
 11. [GPS track logging](design.md#gps-track-logging) — trail and distance on
-    the left, more readings on the right. The choice of fields is open.
+    the left. `Z` and `C` cycle through Motion, Position and Trip on the right.
 12. Sub-GHz listener and [other CC1101 cap ideas](design.md#cc1101-cap-ideas)
 13. [Editor](design.md#text-editor) and [Pinyin](design.md#simplified-chinese-input)
 14. App switcher

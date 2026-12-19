@@ -624,17 +624,26 @@ why and keep text subject to the same limits.
 
 ### GPS track logging
 
-*Planned.* Keep the recorded trail and distance on the left. Show speed and
-other readings on the right. Keep the recording state, elapsed time, GPS fix
-and satellite count visible while checking the track.
+*Planned.* Open on **Motion**. Press Enter to start or stop recording. Use
+`Z` and `C` to cycle through three pages of six readings on the right.
+Only the readings and page title change. Keep the trail and distance on
+the left. Above them, show the recording state, elapsed time, GPS fix and
+satellites used out of those in view.
 
-![Sketch of the split GPS screen with example motion readings](pictures/sketch-gps-track.png)
+| Sketch · Motion | Sketch · Position | Sketch · Trip |
+| --- | --- | --- |
+| ![Current speed, altitude, course, average speed, peak speed and elevation gain](pictures/sketch-gps-track.png) | ![Latitude, longitude, altitude, course, HDOP and UTC time](pictures/sketch-gps-position.png) | ![Average and peak speed, elevation gain and loss, recorded points and gaps](pictures/sketch-gps-trip.png) |
 
-The split is agreed. The six readings and page keys in the sketch are one
-proposal for [review](plan.md#design-review). The
+Motion shows the direction of travel as a course in degrees. Position includes
+[HDOP](https://help.fieldsystems.trimble.com/sps/help-status-position.htm),
+which describes how satellite geometry affects horizontal precision. Lower
+is better. Use the live fields from the
 [cp0 logger](https://github.com/samisabik/cp0-launcher/blob/4bd25da05819793bb164f0edf3737278ff94c3ad/projects/APPLaunch/main/ui/model/gps_model.hpp#L16-L32)
-records altitude and course. The app can calculate average speed and elevation
-gain from recorded points.
+and calculate trip statistics from the recorded points.
+
+If the fix is lost, clear the live readings and count one gap. Resume the
+trail at the next valid point. Exclude the gap from distance, average speed
+and changes in elevation. Elapsed time keeps running.
 
 ### Simplified Chinese input
 
