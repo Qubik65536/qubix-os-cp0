@@ -105,7 +105,8 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   verify that the chart keeps the last six checks separately for each device.
 - Build the remaining [tools](design.md#tools-in-the-first-version) one at a time, starting with
   keyboard mode, then [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
-  the sub-GHz listener and the NFC reader. Simulate loss, late packets, a busy channel
+  the [Sub-GHz listener](design.md#sub-ghz-listener) and the NFC reader.
+  Simulate loss, late packets, a busy channel
   and an exhausted airtime budget before any tests on two devices.
 - Check that Tab preserves a Chat draft. Send two texts to Radio in quick succession.
   Verify the latest preview expires without interrupting speech and both texts stay in Chat.
@@ -128,8 +129,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 12 starts with the opening screen for the receive-only
-[Sub-GHz listener](design.md#tools-in-the-first-version). Review the
+Topic 12b covers switching between the three views of the
+[Sub-GHz listener](design.md#sub-ghz-listener). Review the
 [other CC1101 cap ideas](design.md#cc1101-cap-ideas) separately.
 Follow the [design round](../AGENTS.md#design-round).
 
@@ -160,7 +161,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     Enter shows the current and previous results and a six-check chart.
 11. [GPS track logging](design.md#gps-track-logging) — trail and distance on
     the left. `Z` and `C` cycle through Motion, Position and Trip on the right.
-12. Sub-GHz listener and [other CC1101 cap ideas](design.md#cc1101-cap-ideas)
+12. [Sub-GHz listener](design.md#sub-ghz-listener) — switch between Levels,
+    Scope and Bursts. Then review [other CC1101 cap ideas](design.md#cc1101-cap-ideas).
 13. [Editor](design.md#text-editor) and [Pinyin](design.md#simplified-chinese-input)
 14. App switcher
 15. Keyboard and mouse mode
