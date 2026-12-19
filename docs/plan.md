@@ -146,6 +146,12 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   Press `E`, `D`, `Q` and check the order of commands. Hold each key and
   check that only quieter and louder repeat. Verify that opening Modes
   stops repeats and that the CardputerZero's own volume stays unchanged.
+- In [Slides](design.md#slides), advance, go back, blank and restore the
+  presentation in all three views. Switch views while running and paused.
+  Check that eight minutes elapsed leaves two minutes in a ten-minute
+  talk. Cross zero and check for one minute of overtime at eleven minutes.
+  Verify that adjusting the duration, changing views and resetting the
+  timer leave the presentation untouched.
 - Continue with [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
   the [Sub-GHz listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc).
   Simulate loss, late packets, a busy channel and an exhausted airtime
@@ -189,8 +195,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 15f covers Slides in the [session modes](design.md#session-modes).
-Choose what to show while controlling a presentation.
+Topic 15g covers [Slides](design.md#slides). Choose how to switch between
+Controls only, Elapsed time and Countdown during a presentation.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -240,6 +246,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     or tap `D` to start and finish a one-handed drag.
     [Media](design.md#media-remote) uses the printed `Q/W/E` and `A/S/D`
     keys without Fn.
+    [Slides](design.md#slides) offers Controls only, Elapsed time and
+    Countdown with overtime.
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
 17. [Switching the default launcher](#6-on-the-device)
 18. [Space search](design.md#search) and [keyboard grid](design.md#home)
