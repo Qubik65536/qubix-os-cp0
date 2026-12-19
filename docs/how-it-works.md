@@ -243,7 +243,14 @@ The sketch draws the kit's key hints over the practice screen and keeps
 the Home page dots. A paused example keeps its selection and input.
 Choosing A or B starts that example over.
 
-Use `#style` for lock practice, `#look` for theme settings, `#pins` for
+Try [locking](design.md#esc-and-tab) immediately in `#style`, midway
+through Search or in any app example. Focus the screen and hold Tab
+for 0.6 seconds. Release it, tap Tab once and press Enter. The preview
+uses the launcher's lock screen and keeps the current exercise underneath.
+A short Tab still performs the app action. The separate keyboard guide
+keeps its own practice controls.
+
+Use `#look` for theme settings, `#pins` for
 [number shortcuts](design.md#number-keys-on-home), `#switch` for the
 [app switcher](design.md#app-switcher), `#quick` for Quick Controls, `#search` for the prompt,
 `#input` for bilingual typing, `#pinyin` for the open
@@ -292,7 +299,8 @@ open page. No Linux settings or network connections change.
   starts, a misplaced number and cancelling a swap without opening help.
   The checks also compare the preview pixel by
   pixel with direct launcher input in both themes, including page turns,
-  typing, locking and returning to the selected tile.
+  typing, locking and returning to the same query or app. A timed press
+  in Messages checks that locking leaves Chat open and a tap opens Radio.
 
 See [Build and test](../README.md#build-and-test) for the commands.
 

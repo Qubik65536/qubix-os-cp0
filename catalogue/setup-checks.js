@@ -7,7 +7,7 @@ function checkControls(check, enter) {
     paint(d, cv)
     // Compare the complete launcher layer independently of the practice hints.
     const practice = ctx.getImageData(0, 0, cv.width, cv.height)
-    if (d.view === 'demo') drawDemo(d)
+    if (d.view === 'demo' && !d.lock) drawDemo(d)
     const actual = new Uint32Array(ctx.getImageData(0, 0, cv.width, cv.height).data.buffer)
     startFrame()
     for (const key of events) {
@@ -44,14 +44,18 @@ function checkControls(check, enter) {
       enter(d, 'Hold-Tab')
       same(d, ['right', 'lock'], id + ' hold Tab')
       enter(d, 'Enter', 'Tab', 'c', 'Enter')
-      check(d.trial.focus === 'locked', id + ' interrupted unlock')
+      check(d.lock?.focus === 'locked', id + ' interrupted unlock')
       enter(d, 'Tab', 'Enter')
       same(d, ['right'], id + ' unlock preserves tile')
       enter(d, 'Enter')
       same(d, ['right', 'enter'], id + ' Enter opens selection')
+      enter(d, 'Hold-Tab', 'Tab', 'Enter')
+      same(d, ['right', 'enter'], id + ' unlock preserves app')
       enter(d, 'Escape', 'Space', 'f', 'x', 'z', 'c')
       check(d.trial.typed === 'fxzc' && d.trial.search, id + ' letters type in Search')
       same(d, ['right', ' ', 'f', 'x', 'z', 'c'], id + ' text input')
+      enter(d, 'Hold-Tab', 'Tab', 'Enter')
+      same(d, ['right', ' ', 'f', 'x', 'z', 'c'], id + ' unlock preserves query')
       enter(d, 'Escape', 'ArrowRight', 'c')
       same(d, ['right', 'right', 'right'], id + ' page turn')
       check(d.theme === theme, id + ' theme unchanged')
@@ -143,6 +147,54 @@ function checkControls(check, enter) {
   enter(d, 'ArrowRight', '1')
   check(d.trial.typed === 'Hello 十届', 'Fn+C pages through candidates')
   return pairs
+}
+
+// A long press must not trigger the tap action of the app below the lock.
+async function checkLock(check) {
+  const d = current()
+  d.liveStart = true
+  const frame = () => {
+    paint(d, $('lcd'))
+    return new Uint32Array(ctx.getImageData(0, 0, 1280, 680).data.buffer)
+  }
+  for (const [i, stop] of stops.entries()) {
+    openStop(d, i)
+    if (stop.id === 'style') {
+      act(d, 'Hold-Tab')
+      check(d.lock, 'lock before moving')
+      act(d, 'Tab')
+      act(d, 'Enter')
+      check(!d.lock && d.trial.complete, 'unlock without picking a tile')
+      continue
+    }
+    if (stop.id === 'pins') act(d, 'Tab')
+    else for (const key of stop.keys.slice(0, -1)) act(d, key)
+    const before = frame()
+    act(d, 'Hold-Tab')
+    const screen = frame()
+    check(d.lock && screen.some((v, n) => v !== before[n]), stop.id + ' lock')
+    for (const key of ['Enter', 'Escape', 'Tab', 'Enter']) act(d, key)
+    check(!d.lock && frame().every((v, n) => v === before[n]), stop.id + ' restore')
+  }
+  openStop(d, stopIndex('messages'))
+  render()
+  const tab = (type) => $('lcd').dispatchEvent(new KeyboardEvent(type, { key: 'Tab', bubbles: true }))
+  tab('keydown')
+  await new Promise((resolve) => setTimeout(resolve, 650))
+  check(d.lock?.focus === 'locked' && !d.trial.pos, 'holding Tab locks before release without changing chat')
+  tab('keyup')
+  check(d.lock?.focus === 'locked', 'release is not a tap')
+  tab('keydown')
+  tab('keyup')
+  act(d, 'Enter')
+  check(!d.lock && !d.trial.pos, 'return to chat')
+  tab('keydown')
+  tab('keyup')
+  check(d.trial.pos === 1, 'short Tab still opens Radio')
+  act(d, 'Escape')
+  const stop = d.stop
+  for (const k of ['Hold-Tab', 'Tab', 'Enter']) act(d, k)
+  check(!d.lock && d.view === 'card' && d.stop === stop, 'locking on the guide does not skip a lesson')
 }
 
 // Follow the highlighted controls through the browser. Never use the lesson's answer sequence here.
@@ -247,7 +299,7 @@ function walkVisibleControls(check) {
   }
   return count
 }
-function checkSetup() {
+async function checkSetup() {
   const check = (v, msg) => {
     if (!v) throw Error(msg)
   }
@@ -575,6 +627,9 @@ function checkSetup() {
   resetAll()
   const actions = walkVisibleControls(check)
   resetAll()
+  await checkLock(check)
+  resetAll()
+  render()
   return (
     'PASS · ' +
     actions +
@@ -584,10 +639,10 @@ function checkSetup() {
   )
 }
 loaded
-  .then(() => {
+  .then(async () => {
     startPreview()
     if (new URLSearchParams(location.search).has('test')) {
-      document.title = checkSetup()
+      document.title = await checkSetup()
       $('result').textContent = document.title
       document.body.prepend($('result'))
     }
