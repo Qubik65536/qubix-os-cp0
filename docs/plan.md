@@ -232,10 +232,10 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 20 covers the Store. Choose how to browse the catalogue, find an
-app and check for updates. Use the
-[stock Store](https://github.com/CardputerZero/Store/blob/1ceeaed715766d336b1a885f58d03d5e4c33d6fa/README.md#L140-L156)
-as the reference.
+Topic 21 covers Camera. Choose how to frame a photo and show camera
+controls on the [device screen](device.md#official). Use the
+[stock Camera](https://github.com/CardputerZero/CameraApp/blob/9e6b5c0be0ee0e1be54d21f1cb964df30ae0b931/src/views/help_popup.cpp#L35-L53)
+as the reference. USB webcam mode comes up in topic 28.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -304,7 +304,10 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     and New script. Enter runs a selected script and `E` opens it in Editor.
     Test creating and saving a script, reopening it, editing without running,
     seeing output and errors, and recalling a command at the prompt.
-20. Store
+20. [Store](design.md#store) opens on Browse with Installed and Updates tabs.
+    Space searches by name or share code. Test switching tabs, cancelling
+    an update, applying the last update and checking the count. Search
+    from each tab and return to the same list. Check an empty result.
 21. Camera
 22. Games and demos
 23. Keyboard guide and setup wizard
