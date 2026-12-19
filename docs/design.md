@@ -135,7 +135,10 @@ They do what the stickers on the device say:
 | Esc | back | home |
 | Tab | Tab | lock |
 
-A key counts as held after 0.6 seconds. Unlocking brings back what was open.
+Hold Tab for 0.6 seconds anywhere in the launcher, including Search and
+apps. The [lock screen](#lock-screen) appears while Tab is still down.
+Release Tab, tap it once and press Enter to return to the same place.
+You can lock without selecting anything or returning Home.
 In [Type mode](#session-modes), tapping Esc sends it to the connected
 computer. Holding Esc still goes Home.
 
@@ -1355,12 +1358,13 @@ another app with `F/X` and Enter. From the list, Esc opens the guide.
 **Keys follow the screen.** On Home, `C` moves right, including across
 page boundaries. In Search it types `c`. On an adjustable row, `Z/C`
 changes that row's value. To compare colours, open **Theme and key sounds**
-and select **Theme**. Esc cancels the change. In a live launcher example,
-hold Tab for 600 ms to lock. Release it, tap Tab and press Enter to return.
+and select **Theme**. Esc cancels the change. In any launcher example or guide card,
+[hold Tab to lock](#esc-and-tab). A short tap keeps its local action.
+The separate [keyboard exercises](#practise-the-keyboard) simulate holds.
 
 | Topic | Examples | Try it |
 | --- | --- | --- |
-| Home | [Navigation](#home), [Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Move right, lock and unlock on the same tile. Press D, then Esc to return Home. Press Space, type `quick` and press Enter. Press 3 for Airplane, then 7 for EXT power. |
+| Home | [Navigation](#home), [Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Lock during a search and unlock to resume typing. Press D, then Esc to return Home. Press Space, type `quick` and press Enter. Press 3 for Airplane, then 7 for EXT power. |
 | Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor), [Calculator](#calculator) | Press Space to get the `~$` prompt. Type `ssh`. In Editor, compare View, Edit and Find. Plot a curve in Calculator. |
 | Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Try 2 on each page. Tap Tab on Messages, assign 7 and try it from page one. In Editor use the selected switcher shortcut to resume GPS. |
 | Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera), [keyboard and mouse](#keyboard-and-mouse) | Press Tab in Messages. Hold Space and release to see the incoming text. In Keyboard, press Enter for USB, Ctrl+Esc for modes and 2 for Mouse. |

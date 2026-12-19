@@ -13,8 +13,8 @@ const stops = [
   [
     'style',
     'Lock and unlock',
-    'Hold Tab. Tap Tab, then Enter.',
-    'Move right with C. Hold Tab for 0.6 seconds to lock. Release it, then tap Tab and press Enter to return to the same tile. To compare themes, open Theme and key sounds and select the Theme row.',
+    'Hold Tab anywhere. Release it, tap Tab, then Enter.',
+    'Hold Tab for 0.6 seconds on Home, in Search or inside an app. Unlocking brings you back to what you were doing. Try it halfway through a search.',
     'Hold-Tab Tab Enter',
     'live',
   ],
@@ -210,9 +210,9 @@ const instructions = {
     'Enter opens a tile. Hold Esc for 0.6 seconds to return Home.',
   ],
   style: [
-    'Select a tile. Hold Tab for 0.6 seconds to lock.',
-    'Release Tab. Tap it once, then press Enter to unlock.',
-    'Check that the same tile is selected after unlocking.',
+    'Hold Tab for 0.6 seconds to lock from any screen.',
+    'Release Tab. Tap Tab once, then press Enter to unlock.',
+    'You return to the same place, even in the middle of a search.',
   ],
   quick: [
     'On Home, press D to see six rows. Press Esc to go back to Home.',
@@ -560,7 +560,6 @@ const directions = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowR
 const liveView = (d) =>
   d.view === 'home' ||
   (d.view === 'demo' && stopOf(d).frames[Math.min(d.trial.pos, stopOf(d).frames.length - 1)] === 'live')
-const locked = (t) => t.focus === 'locked' || t.focus === 'ready'
 const tileNames = [
   ['Settings', 'Files', 'Terminal', 'Network', 'SSH', 'Keyboard'],
   ['GPS', 'Messages', 'Listener', 'NFC'],
@@ -659,7 +658,7 @@ function launcherKey(d, k) {
     if (raw === '7' && page === 1 && index === 1 && z.homePage() === 0) t.tried.add('7')
     else t.tried.add(page + ':' + raw)
     t.keys.push({ page, index })
-  } else if (k === 'Hold-Tab' || k === 'Hold-Esc') t.keys.push(k)
+  } else if (k === 'Hold-Esc') t.keys.push(k)
   else if (
     before === 'search' &&
     (raw === 'Ctrl+Space' || t.spell || raw === 'Backspace' || raw.length === 1)
@@ -678,21 +677,18 @@ function launcherKey(d, k) {
   else return
   t.focus = restoreLauncher(t)
   t.search = t.focus === 'search'
-  if (t.focus !== 'search' && !locked(t)) {
+  if (t.focus !== 'search') {
     t.typed = ''
     t.cn = false
     t.spell = ''
     t.candidatePage = 0
   }
   if (!id) return
-  if (id === 'style') {
-    if (locked(t)) t.pos = t.focus === 'ready' ? 2 : 1
-    else if (before === 'ready') t.pos = 3
-  } else if ((id === 'home' || id === 'pins') && t.focus === 'home') {
+  if ((id === 'home' || id === 'pins') && t.focus === 'home') {
     t.page = z.homePage()
     t.cursor = z.homeSelection()
     t.pos = t.page ? 3 : z.homeSelection() % 3
-  } else if (id === 'search' && !locked(t)) {
+  } else if (id === 'search') {
     const query = t.typed.toLowerCase()
     t.pos = t.search ? 1 + ('ssh'.startsWith(query) ? query.length : 0) : 0
   }
@@ -929,7 +925,6 @@ function tryKey(d, k) {
 // Preserve the live trial while reading the guide. Esc unwinds the innermost layer first.
 function escapeTarget(d) {
   const t = d.trial
-  if (locked(t)) return ''
   if (t.menu) return 'cancel'
   if (t.list && t.picker == null && !(stopOf(d).id === 'sound' && !t.pos)) return 'list'
   if (t.pos > 0 && ['calc', 'editor', 'python', 'keyboard', 'nfc'].includes(stopOf(d).id)) return 'back'
@@ -950,8 +945,12 @@ function practiseExample(d, k) {
     if (stopOf(d).id === 'settings' && t.pos === 2) t.pos = 3
     else t.pos--
   } else tryKey(d, k)
+  finishExample(d)
+}
+function finishExample(d) {
+  const t = d.trial
   // A new attempt earns its own completion, even on a previously visited topic.
-  if (t.complete || instruction(d) || locked(t)) return
+  if (t.complete || instruction(d)) return
   t.complete = true
   d.seen.add(d.stop)
   if (d.autoGuide) visit(d, 'card')
@@ -961,10 +960,7 @@ function tourKey(d, k) {
   if (k === 'finish') return leaveTour(d)
   if (k === 'explore') return library(d)
   const review =
-    d.view === 'demo' &&
-    !d.trial.search &&
-    !locked(d.trial) &&
-    !['input', 'editor', 'terminal'].includes(stopOf(d).id)
+    d.view === 'demo' && !d.trial.search && !['input', 'editor', 'terminal'].includes(stopOf(d).id)
   if (k === 'how' || ((d.view === 'card' || review) && k === '?')) {
     d.howFrom = d.view
     return visit(d, 'how')
@@ -1021,7 +1017,6 @@ function practiceHint(d) {
   const t = d.trial,
     id = stopOf(d).id,
     goal = instruction(d)
-  if (locked(t)) return ''
   if (t.selection != null) return 'z/c|move|ent|resume'
   if (t.menu) return '7-0|assign'
   if (t.spell)
@@ -1057,6 +1052,7 @@ function practiceHint(d) {
   if (id === 'python' && !t.pos) return 'ent|run'
   if (id === 'editor' && !t.pos) return 'ent|edit'
   if (id === 'keyboard' && t.pos === 2) return '2|mouse'
+  if (id === 'style' && !t.complete) return 'hold tab|lock'
   if (t.focus === 'app') return ''
   if (t.search && !['store', 'search'].includes(id)) return '^spc|input'
   if (t.complete) {
@@ -1070,7 +1066,6 @@ function practiceHint(d) {
       goal
     ]
   if (id === 'home') return 'c|right x' + (3 - t.pos) + '|z|left'
-  if (id === 'style') return 'hold tab|lock'
   if (id === 'search' && t.search)
     return t.typed && !'ssh'.startsWith(t.typed.toLowerCase()) ? 'del|erase' : goal + '|type ssh'
   if (goal === 'Backspace') return 'del|erase'
@@ -1098,7 +1093,7 @@ function practiceHint(d) {
 // Make the mode change visible before Tab and Enter take on guide actions.
 const takeaways = {
   home: 'You reached page 2. Z goes back across the edge.',
-  style: 'Unlocking keeps your place.',
+  style: 'Hold Tab anywhere. Unlocking keeps your place.',
   quick: 'EXT power is now in row 3. Airplane is a spare in row 7.',
   settings: 'Display shows when the screen sleeps.',
   search: 'In Search, letters type. On Home, C moves right.',
@@ -1169,7 +1164,6 @@ function exerciseScreen(d) {
   if (d.view === 'demo' && t.intro) return howScreen(d, exerciseHints(d))
   drawDemo(d)
   if (d.view === 'card') return recap(d)
-  if (locked(t)) return
   const strip = raster(8, 0, ['', exerciseHints(d)])
   const home = t.focus === 'home' && stopOf(d).frames[0] === 'live' && !(t.controls && t.pos)
   // Keep the native page dots at the right end of the hint bar.
@@ -1233,10 +1227,9 @@ const keyLabel = (k, editing = false) =>
   (!editing && { f: 'F ↑', x: 'X ↓', z: 'Z ←', c: 'C →' }[k]) ||
   k
 function launcherPad(t) {
-  if (locked(t)) return ['Tab', 'Enter']
-  if (t.focus === 'app') return ['Hold-Tab']
-  if (t.search) return ['ArrowUp', 'ArrowDown', 'Backspace', 'Ctrl+Space', 'Enter', 'Hold-Tab']
-  return ['f', 'x', 'z', 'c', 'Enter', 'Space', 'Hold-Tab']
+  if (t.focus === 'app') return []
+  if (t.search) return ['ArrowUp', 'ArrowDown', 'Backspace', 'Ctrl+Space', 'Enter']
+  return ['f', 'x', 'z', 'c', 'Enter', 'Space']
 }
 function quickPrompt(t, goal) {
   if (t.search) {
@@ -1253,8 +1246,8 @@ function quickPrompt(t, goal) {
   return 'Press D to see the six controls on Home. Look for Airplane in row 3.'
 }
 function exercisePrompt(t, stop, goal) {
-  if (locked(t))
-    return t.focus === 'ready' ? 'Press Enter to unlock.' : 'Release Tab. Tap Tab again, then press Enter.'
+  if (stop.id === 'style' && !t.complete)
+    return 'Hold Tab here for 0.6 seconds to lock. No need to return Home.'
   if (t.focus === 'app') return 'You opened a tile.'
   if (t.menu)
     return t.replace
@@ -1359,18 +1352,15 @@ function tourControls(d, press, info) {
     if (stop.id === 'quick' && [1, 4].includes(t.pos)) options.push('f', 'x', 'z', 'c')
     if (['gps', 'scope', 'radio'].includes(stop.id)) options.push('z', 'c')
     if (t.search && !live) options.push('Ctrl+Space')
-    if (t.cn && !locked(t)) options.push('shijie', 'nihao', '1')
-    if (t.spell && !locked(t)) options.push('ArrowLeft', 'ArrowRight', '2', '3', '4', '5', '6')
+    options.push('Hold-Tab')
+    if (t.cn) options.push('shijie', 'nihao', '1')
+    if (t.spell) options.push('ArrowLeft', 'ArrowRight', '2', '3', '4', '5', '6')
     const suggested =
       goal === 'Escape'
         ? null
-        : live && locked(t)
-          ? t.focus === 'ready'
-            ? 'Enter'
-            : 'Tab'
-          : live && t.focus !== 'home' && !(t.search && ['search', 'quick'].includes(stop.id))
-            ? null
-            : goal
+        : live && t.focus !== 'home' && !(t.search && ['search', 'quick'].includes(stop.id))
+          ? null
+          : goal
     for (const k of new Set([suggested, ...options].filter(Boolean))) {
       if (['shijie', 'nihao', 'N42', 'quick'].includes(k))
         button('pad', 'Type ' + k, () => {
@@ -1380,7 +1370,7 @@ function tourControls(d, press, info) {
     }
     press(t.complete ? 'Next example' : 'Skip example', 'advance')
     if (target) press('Esc · ' + target, 'Escape', goal === 'Escape' || (t.complete && target === 'guide'))
-    if (!locked(t) && !t.intro) press('How to', 'how')
+    if (!t.intro) press('How to', 'how')
   } else if (d.view === 'card') {
     const done = d.trial.complete
     info(

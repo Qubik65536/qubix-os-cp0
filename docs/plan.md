@@ -341,7 +341,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     exercises](design.md#practise-the-keyboard) and offline OS setup.
     Each example should explain how to open the feature, any setup
     needed and what to try. Show the first action before any input. Follow
-    the on-device hints through all 24 examples. Keep reference names out
+    the on-device hints through all 24 examples. Verify that [holding Tab](design.md#esc-and-tab)
+    locks from each one and unlocking restores the same step. Keep reference names out
     of the guide. Check that closing **How to** keeps your place.
     Check that skipping the tour still configures a fresh image, and that
     replaying it never changes Linux or the default launcher.

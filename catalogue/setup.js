@@ -556,7 +556,23 @@ function simulateApply(d) {
   d.applied = true
   visit(d, 'restart')
 }
+// The launcher owns the lock. Keep the underlying exercise and its key history untouched.
+// The keyboard guide has a separate sandbox for practising the two long presses.
+const canLock = (d) => tourViews.includes(d.view) || ['home', 'look', 'reference'].includes(d.view)
+function lockKey(d, k) {
+  const lock = (d.lock ??= { keys: [] })
+  lock.keys.push({ 'Hold-Tab': 'Hold-Tab', Tab: 'tab', Enter: 'enter' }[k] || 'escape')
+  lock.focus = restoreLauncher(lock)
+  if (lock.focus === 'locked' || lock.focus === 'ready') return
+  d.lock = null
+  if (d.view === 'demo' && stopOf(d).id === 'style') {
+    d.trial.intro = false
+    d.trial.pos = stopOf(d).keys.length
+    finishExample(d)
+  }
+}
 function act(d, k) {
+  if (d.lock || (k === 'Hold-Tab' && canLock(d))) return lockKey(d, k)
   const step = d.view
   const old = [d.name, d.user, d.password, d.confirm, d.date, d.time, d.sync]
   handle(d, k)
@@ -799,6 +815,11 @@ function paint(d, cv) {
   orange = !!d.theme
   ;[bg, tile, main, accent, txt, name, icon, on, sel] = palettes[+orange]
   startFrame()
+  if (d.lock) {
+    restoreLauncher(d.lock)
+    ctx.putImageData(raster(0), 0, 0)
+    return
+  }
   if (tourViews.includes(d.view)) return tourScreen(d)
   if (d.view === 'guide') return practiceScreen(d)
   if (d.view === 'home') return drawDemo(d)
@@ -921,15 +942,20 @@ function controls(d) {
   const info = (s) => ($('guide').textContent = s)
   $('actions').replaceChildren()
   $('pad').replaceChildren()
+  if (d.lock) {
+    const ready = d.lock.focus === 'ready'
+    info(ready ? 'Press Enter to unlock.' : 'Release Tab. Tap Tab again, then press Enter.')
+    press('Tab', 'Tab', !ready)
+    press('Enter', 'Enter', ready)
+    return
+  }
   if (tourViews.includes(d.view)) return tourControls(d, press, info)
   if (d.view === 'home') {
     const t = d.trial
     info(
-      locked(t)
-        ? 'Tap Tab, then press Enter to unlock.'
-        : t.search
-          ? 'Letters type. Use Fn+F and Fn+X to navigate.'
-          : 'Use the launcher keys. The replay and preferences buttons below belong to the preview.',
+      t.search
+        ? 'Letters type. Use Fn+F and Fn+X to navigate.'
+        : 'Use the launcher keys. The replay and preferences buttons below belong to the preview.',
     )
     for (const k of [...launcherPad(t), 'Escape']) button('pad', keyLabel(k, t.search), () => act(d, k))
     press('Replay launcher tour', 'tour')
@@ -1046,6 +1072,7 @@ function render() {
       stopOf(d).title
     : String(active + 1) + ' / ' + flows[active][0]
   controls(d)
+  if (!d.lock && canLock(d) && d.view !== 'demo') button('pad', 'Hold Tab', () => act(d, 'Hold-Tab'))
   const touring = tourViews.includes(d.view)
   const extra = ['guide', 'reference', 'look', 'home'].includes(d.view)
   $('jump').textContent = touring ? 'Try a feature' : extra ? 'Launcher' : 'Operating system'
@@ -1195,6 +1222,22 @@ $('resume').onclick = () => {
 }
 // Measure the two dual-purpose keys without leaving the final lesson.
 const held = new Map()
+const holdMs = 600
+function sameScreen(start) {
+  return start.d === current() && start.view === start.d.view && start.trial === start.d.trial
+}
+function beginHold(d, key) {
+  const start = { d, view: d.view, trial: d.trial, time: performance.now() }
+  held.set(key, start)
+  if (key !== 'Tab') return
+  // A long press locks while the key is still down. Its release must not be an unlock tap.
+  setTimeout(() => {
+    if (held.get(key) !== start || !sameScreen(start)) return
+    held.delete(key)
+    act(d, 'Hold-Tab')
+    render()
+  }, holdMs)
+}
 let tappedShift
 window.addEventListener('blur', () => {
   held.clear()
@@ -1222,15 +1265,15 @@ document.addEventListener('keyup', (e) => {
   }
   const start = held.get(e.key)
   held.delete(e.key)
-  if (start && start.d === current() && liveView(start.d) && start.trial === start.d.trial) {
+  if (start && sameScreen(start)) {
     const key = e.key === 'Tab' ? 'Tab' : 'Esc'
-    act(start.d, performance.now() - start.time >= 600 ? 'Hold-' + key : e.key)
+    act(start.d, performance.now() - start.time >= holdMs ? 'Hold-' + key : e.key)
     render()
     return
   }
   if (!start || start.d !== current() || start.d.view !== 'guide' || start.d.lesson !== 11) return
   const key = e.key === 'Escape' ? 'Esc' : 'Tab'
-  act(start.d, performance.now() - start.time >= 600 ? 'Hold-' + key : key)
+  act(start.d, performance.now() - start.time >= holdMs ? 'Hold-' + key : key)
   render()
 })
 document.addEventListener('keydown', (e) => {
@@ -1247,7 +1290,7 @@ document.addEventListener('keydown', (e) => {
   if (e.altKey) return
   if (e.ctrlKey && k !== ' ' && !(id === 'editor' && k === 'f') && !(id === 'keyboard' && k === 'Escape'))
     return
-  if (id === 'messages' && d.trial.pos && k === ' ') {
+  if (id === 'messages' && d.trial.pos && !d.lock && k === ' ') {
     e.preventDefault()
     d.trial.talking = true
     if (!e.repeat) render()
@@ -1263,16 +1306,17 @@ document.addEventListener('keydown', (e) => {
     if (e.repeat) return
     k = 'Ctrl+Space'
   }
-  if (d.view === 'typing') {
+  if (d.view === 'typing' && !d.lock) {
     if (e.repeat || e.ctrlKey) return
     // A solo Shift tap arms the next key. With a chord the browser already supplies a capital.
     tappedShift = k === 'Shift' ? d : null
     if (tappedShift) return
     if (k === ' ') k = 'Space'
   }
-  if (liveView(d) && ['Tab', 'Escape'].includes(k) && e.target === $('lcd') && !e.shiftKey) {
+  const dualKey = (k === 'Tab' && canLock(d)) || (k === 'Escape' && liveView(d))
+  if (dualKey && e.target === $('lcd') && !e.shiftKey) {
     e.preventDefault()
-    if (!e.repeat) held.set(k, { d, time: performance.now(), trial: d.trial })
+    if (!e.repeat) beginHold(d, k)
     return
   }
   if (d.view === 'demo') {
