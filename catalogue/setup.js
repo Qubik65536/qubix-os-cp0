@@ -499,7 +499,7 @@ function fields(d) {
             ),
           ),
         action(
-          needed(d).length ? 'Finish required steps' : 'Review changes',
+          needed(d).length ? 'Finish required steps' : 'Apply settings',
           () => {
             if (needed(d).length) {
               const first = needed(d)[0]
@@ -811,7 +811,8 @@ function listScreen(d, rows) {
   text(8, 139, (d.error || info || 'Esc returns to the previous page').slice(0, 38), d.error ? accent : txt)
 }
 function paint(d, cv) {
-  ctx = cv.getContext('2d')
+  // Keep one rendering path: Chromium moves a canvas to the CPU after repeated reads, which changes scaled photos.
+  ctx = cv.getContext('2d', { willReadFrequently: true })
   ctx.setTransform(4, 0, 0, 4, 0, 0)
   orange = !!d.theme
   ;[bg, tile, main, accent, txt, name, icon, on, sel] = palettes[+orange]
@@ -1081,7 +1082,7 @@ function render() {
     el.disabled = busy
     el.setAttribute('aria-pressed', String(k === d.screen && !extra))
   })
-  $('type').textContent = extra ? 'LAUNCHER' : 'OS SETUP'
+  $('type').textContent = !extra ? 'OS SETUP' : d.view === 'guide' || d.view === 'reference' ? 'KEYBOARD GUIDE' : 'LAUNCHER'
   const [title, body] =
     d.view === 'home'
       ? ['Home', 'Your first launch is complete. You can revisit the launcher tour at any time.']
@@ -1122,7 +1123,7 @@ function render() {
       }
       $('tests').textContent =
         d.returnTo === 'demo'
-          ? 'Finish or skip the guide to continue with “' + stopOf(d).title + '”.'
+          ? 'After the lessons, the launcher tour starts with “' + stopOf(d).title + '”.'
           : 'Finish or skip to return to the previous screen.'
       return
     }

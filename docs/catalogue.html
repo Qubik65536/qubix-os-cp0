@@ -855,7 +855,7 @@ function paintWidget(w, ext) {
     return
   }
   {
-    ;(i === 0 ? ['Normal', 'Toggle', 'Busy', 'Off'] : ['Normal', ex[3], 'Disabled']).forEach((s, j) => {
+    ;(i === 0 ? ['Normal', 'Toggle', 'Busy', 'Disabled'] : ['Normal', ex[3], 'Disabled']).forEach((s, j) => {
       const size = i === 0 ? 78 : 104
       const ink = box(5 + size * j, 24, size - 3, 20, j === level)
       text(4 + size / 2 + size * j - s.length * 4, 28, s, ink)
