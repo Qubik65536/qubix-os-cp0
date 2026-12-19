@@ -85,6 +85,9 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   when the disk is full and recovering edits after a crash.
 - Test [Simplified Chinese input](design.md#simplified-chinese-input) in shared text fields
   and Editor. Check mixed text, cursor movement, cancellation and saving as UTF-8.
+  Check all six candidate positions, page changes, an incomplete final page
+  and popup placement near the bottom and right edges. Return across a
+  blank line and verify that the next word goes in the original column.
 
 ## Later
 
@@ -147,8 +150,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 13b covers [Pinyin input](design.md#simplified-chinese-input).
-Choose where to show the spelling and numbered candidates while composing.
+Topic 13c covers [input language switching](design.md#simplified-chinese-input).
+Choose how to switch between English and Pinyin before reviewing the app switcher.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -185,7 +188,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     blank tag or present a temporary card.
     The [other cap ideas](design.md#cc1101-cap-ideas) are deferred.
 13. [Editor](design.md#text-editor) opens in View. Enter starts editing and
-    Esc returns to View. Review [Pinyin input](design.md#simplified-chinese-input).
+    Esc returns to View. [Pinyin](design.md#simplified-chinese-input) shows
+    six numbered candidates beside the cursor.
 14. App switcher
 15. Keyboard and mouse mode
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
