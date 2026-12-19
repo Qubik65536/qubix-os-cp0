@@ -37,7 +37,7 @@ reconnects the hub. See [M5Stack's USB 2.0 description](https://docs.m5stack.com
 
 The [official first-use guide](https://docs.m5stack.com/en/compute/cardputerzero/usage)
 says to charge through USB-C2. The Lite ships without a microSD card.
-Prepare one with the [stock flashing guide](https://docs.m5stack.com/en/compute/cardputerzero/image)
+Prepare one with the [official flashing guide](https://docs.m5stack.com/en/compute/cardputerzero/image)
 and insert it with power off. Slide the switch right to start. First boot
 can take longer than usual. The Qubix image is [planned](plan.md#9-sd-card-image).
 
@@ -85,7 +85,7 @@ Each key has up to three legends:
   [emulator keyboard layout](../emulator/src/keyboard.rs) and the planned
   [Media remote](design.md#media-remote).
 - **The Sym characters have codes of their own.** `!` arrives with the code that means `[` on a PC keyboard.
-  [keyboard.zig](../kit/keyboard.zig) has the table, from the device reference of the stock system.
+  [keyboard.zig](../kit/keyboard.zig) maps those codes to their printed symbols.
 - **The two keys beside the screen do two things.** A dot means tap, a bar means hold: Esc and
   Home on the left, Tab and Lock on the right.
 
@@ -103,14 +103,14 @@ Each key has up to three legends:
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
 - Check the cap pin assignments against the Zero connector and Linux driver configuration.
-- Check which events Alt+Tab and Fn+Tab send for the
-  [switcher sketches](design.md#app-switcher). Compare them with a tap
-  and a hold of Tab. The [decoder](../kit/keyboard.zig) tracks Alt and
-  ignores the Fn key itself (code 389).
-- Check [Ctrl+Esc](design.md#session-modes) with Ctrl released first and
-  with Esc released first. Verify that the computer receives neither key
-  when opening the list. Check that holding Esc or Tab still triggers
-  Home or Lock without sending the tap.
+- Check the [shortcuts](design.md#shortcuts) with each release order.
+  The [decoder](../kit/keyboard.zig) ignores Fn itself (code 389).
+  Verify what the driver sends for Fn+Tab, Fn+Space, Fn+Esc and the Page Up and Page Down
+  keys (Fn+L and Fn+M).
+  Check that Ctrl+Tab changes files without inserting a tab or locking.
+  In Type, confirm that Fn+Esc sends one Escape, Esc returns to Devices,
+  and Fn+Space opens Modes locally. Alt+Tab and Ctrl+Esc should reach
+  the computer. Hold plain Esc and Tab to test Home and Lock.
 - Test [keyboard and mouse](design.md#keyboard-and-mouse) over USB and
   Bluetooth LE. Check pairing, reconnection, typing and pointer movement.
   Check movement while holding Space or Enter. Try both [drag methods](design.md#mouse-controls)

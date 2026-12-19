@@ -46,17 +46,17 @@ After this, offer ready-made downloads of the emulator.
 
 ### 6. On the device
 
-Install the Debian package alongside the stock launcher.
+Install the Debian package alongside the existing launcher.
 
-- After installing, Qubix OS is a tile in the stock launcher. Nothing else changes.
+- After installing, Qubix OS is a tile in the existing launcher. Nothing else changes.
 - Test [switching the default launcher](design.md#switching-the-default-launcher)
   in both directions. One command changes the next boot while the current
   session stays open. Verify the running and saved launchers before and after
   rebooting. Check changing back before reboot and repeating the same command.
 - With `--now`, check that the new default takes over the display and keyboard
   immediately and still starts after reboot. Both launchers stay installed.
-  No stock file is changed.
-- Removing the package brings the stock launcher back by itself. So does a Qubix OS that
+  The original launcher files stay untouched.
+- Removing the package brings the existing launcher back by itself. So does a Qubix OS that
   keeps crashing when it starts.
 - Check the [caps](device.md#caps) and finish the [hardware checks](device.md#to-check).
 
@@ -73,7 +73,8 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   check that the timeout row stays selected.
 - Add [settings to Home search](design.md#settings-in-search). Test three
   two-line results, prefix ordering across apps and settings, scrolling to
-  a fourth match and an empty result. Open Screen timeout directly, change
+  a fourth match and an empty result. Test Fn+L and Fn+M with a short list
+  and at both ends of a long list. Open Screen timeout directly, change
   it and press Esc. Check the query, selection and updated value.
 - Add [Quick Controls](design.md#quick-access-to-settings) to Home.
   Test the default and custom orders, moving with `F/X` and changing
@@ -98,7 +99,7 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
 - Open files in [Editor](design.md#text-editor) from Files. Check that `X`
   moves down in View. Press Enter and check that `x` types and `Fn+X`
   moves down. Press Esc to return to View without losing the edit.
-  Verify that Tab preserves each document's cursor and draft. Test saving
+  Verify that Tab indents and Ctrl+Tab preserves each document's cursor and draft. Test saving
   when the disk is full and recovering edits after a crash.
 - Test [Ctrl+Space](design.md#simplified-chinese-input) in every text entry
   path, including Search, Settings, file names, Editor, Find and Replace,
@@ -110,7 +111,7 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   and popup placement near the bottom and right edges. Return across a
   blank line and verify that the next word goes in the original column.
 - Try the [app switcher](design.md#app-switcher) with one, two, six and
-  eight apps. Check both ends of the strip and the selected app's preview,
+  eight apps. Open with Fn+Tab. Check both ends of the strip and the selected app's preview,
   task and memory. Resume with Enter. Cancel with Esc and verify that
   Editor still has its unsaved draft and cursor position.
 
@@ -146,19 +147,19 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   phrase with [Ctrl+Space](design.md#simplified-chinese-input), send a
   shortcut and interrupt a long text. Check for stray keys after changing
   modes, cancelling or disconnecting.
-- From each mode, open the list with `Ctrl+Esc`. Try numbers, `F/X` and
-  Enter, then cancel with Esc. Verify that the computer receives no part
-  of the menu shortcut or navigation. Check that `Ctrl+Esc` then `0`
-  sends the shortcut once. In Type, compare tapping Esc and Tab with
-  [holding them](design.md#esc-and-tab) through the 0.6 second threshold.
-  Check plain `0`, a held key repeating and releasing Ctrl before Esc.
+- Open Modes with `Fn+Space`. Try numbers, `F/X` and Enter. Esc cancels.
+  Check that the computer receives no part of the menu shortcut or navigation.
+  In Type, send `Fn+Esc` and check for one Escape. Check that a tap of Esc
+  returns to Devices. Test `Alt+Tab` and `Ctrl+Esc` on the connected computer.
+  Verify that [holding Esc or Tab](design.md#esc-and-tab) for 0.6 seconds
+  goes Home or locks without sending a tap.
 - In [Mouse](design.md#mouse-controls), click a file, drag it into a
   folder and scroll down. Repeat with Space, Enter and the `D` toggle.
   Try each method during another drag and hold `D` through key repeat.
   Check right and middle clicks and both scroll directions. Interrupt a
   drag with Modes, focus loss and disconnection. Verify that the first
   click after returning works and the button comes up.
-- Open [Media](design.md#media-remote) with `Ctrl+Esc` then `3`.
+- Open [Media](design.md#media-remote) with `Fn+Space` then `3`.
   Test both rows without Fn over simulated USB and Bluetooth LE.
   Press `E`, `D`, `Q` and check the order of commands. Hold each key and
   check that only quieter and louder repeat. Verify that opening Modes
@@ -172,7 +173,7 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   talk. Cross zero and check for one minute of overtime at eleven minutes.
   Verify that adjusting the duration, changing views and resetting the
   timer leave the presentation untouched.
-- Open [Macros](design.md#macros) with `Ctrl+Esc` then `5`. Select different
+- Open [Macros](design.md#macros) with `Fn+Space` then `5`. Select different
   rows in Shortcuts and Text. Alternate `Z` and `C` and verify that each
   tab keeps its own selection and preview. Check that browsing sends
   nothing and holding Enter sends once. Send Welcome, then Start show.
@@ -228,37 +229,36 @@ only when needed.
    both skins, the side panel, the keyboard layers and rendering at the resolution of the monitor.
    Tried on macOS only.
 2. **The Linux connection** (Dec 18, 2026). The kit writes into the framebuffer of Linux, reads its key
-   events, and gets battery, Wi-Fi and time from it. The emulator offers the app interface of the stock
-   system too. Tested with simulated files and with an app made for the stock system, not on a device.
+   events, and gets battery, Wi-Fi and time from it. The emulator also supports the framebuffer and key pipe
+   interface. Tested with simulated files and a compatible app. Device tests are pending.
 3. **Automatic builds** (Dec 18, 2026). Every change is built and tested on macOS, Linux and Windows.
    Nobody has used the emulator on Linux or Windows yet.
 4. **Search and lock screen** (Dec 18, 2026). Space searches, holding Tab locks, holding Esc goes home.
 
 ## Design review
 
-Topic 23 · The [full walkthrough](design.md#compare-the-order) uses
-[B, full-size apps with key hints](design.md#explore-the-launcher).
-Open the [saved walkthrough sketch](walkthrough.html) locally or run
-`zig build catalogue` and open `zig-out/setup.html`.
+Topic 23 · The [full walkthrough](design.md#walkthrough-order) uses
+[full-size apps with key hints](design.md#explore-the-launcher).
+Run `zig build catalogue` and open `zig-out/setup.html` for the
+[current shortcuts](design.md#shortcuts). The [saved walkthrough](walkthrough.html)
+preserves the earlier sketches.
 
-Next, choose the [app switcher shortcut](design.md#app-switcher).
-Compare Alt+Tab (`#switch`) and Fn+Tab (`#switch-fn`) from Editor.
-Then compare [returning to the guide](design.md#returning-to-the-guide) in
+Next, compare [returning to the guide](design.md#returning-to-the-guide) in
 `zig-out/setup.html#practice`. Choose automatic return or free exploration.
 Then choose the [typing feedback](design.md#typing-in-the-tour) in
 `zig-out/setup.html#opening`.
 Check [launcher controls](design.md#explore-the-launcher) in both themes
 with `setup.html?test` when revising the tour.
 Only a fresh, unconfigured [SD card image](#9-sd-card-image) needs Linux
-setup afterwards. [Installing alongside stock](#6-on-the-device) keeps the existing configuration.
+setup afterwards. [Installing on an existing system](#6-on-the-device) keeps the existing configuration.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
 The build sequence stays under [Now](#now), [Next](#next) and [Later](#later).
 Keep prior decisions unless we explicitly revisit them. A topic here can still be skipped.
 
-1. [Infrared remote](design.md#infrared-remote) — agreed on six editable buttons per page.
-2. [Voice recorder](design.md#voice-recorder) — Timed Notes with automatic local transcription and playback by sentence.
+1. [Infrared remote](design.md#infrared-remote) — six buttons per page. Tap Tab to switch remotes and N to change pages.
+2. [Voice recorder](design.md#voice-recorder) — R or Space starts and saves. Timed Notes transcribes locally and plays by sentence.
 3. [Audio scope](design.md#audio-scope) — tuner, waveform and spectrum with a shared freeze control.
 4. [Chiptune tracker](design.md#chiptune-tracker) — four parts and 16 steps on one screen.
 5. [Calculator](design.md#calculator) — one history with searchable tools and editable examples.
@@ -287,16 +287,16 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     blank tag or present a temporary card.
     The [other cap ideas](design.md#cc1101-cap-ideas) are deferred.
 13. [Editor](design.md#text-editor) opens in View. Enter starts editing and
-    Esc returns to View. `Ctrl+Space` toggles English and [Pinyin](design.md#simplified-chinese-input)
+    Esc returns to View. Ctrl+Tab switches files. Tab indents in Edit.
+    `Ctrl+Space` toggles English and [Pinyin](design.md#simplified-chinese-input)
     in every text input. Six numbered candidates appear beside the cursor.
 14. [App switcher](design.md#app-switcher) — `Z/C` browses a horizontal
     preview strip with the selected app's task and memory below. Enter
-    resumes the selection and Esc returns to the original app. Choose
-    between Alt+Tab and Fn+Tab in the tour sketches.
+    resumes the selection and Esc returns to the original app. Use Fn+Tab to open it.
 15. [Keyboard and mouse](design.md#keyboard-and-mouse) — choose USB or
     Bluetooth LE from one list. Use one destination at a time. Both offer
     five [modes](design.md#session-modes) — Type, Mouse, Media, Slides and Macros.
-    `Ctrl+Esc` opens the list. Press `0` there to send Ctrl+Esc to the computer.
+    `Fn+Space` opens the list. In Type, Fn+Esc sends Escape and Esc returns to Devices.
     In [Mouse](design.md#mouse-controls), hold Space or Enter to drag,
     or tap `D` to start and finish a one-handed drag.
     [Media](design.md#media-remote) uses the printed `Q/W/E` and `A/S/D`
@@ -310,12 +310,13 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     Shortcuts store exact keys across computers.
 16. [Quick Controls](design.md#customising-quick-controls) swaps any two of eight rows.
     [Home search](design.md#settings-in-search) shows three two-line results
-    with the category and current value for each setting.
+    with the category and current value for each setting. Fn+F/X moves one
+    result and Fn+L/M moves three. Stop at either end and keep the query.
 17. [Switching the default launcher](design.md#switching-the-default-launcher)
     takes effect on the next boot in either direction. Add `--now` to switch immediately.
 18. [Home number keys](design.md#number-keys-on-home) open visible tiles
     with `1` to `6` and four fixed favourites with `7` to `0`.
-    [Space search](design.md#search) keeps digits as input.
+    [Space search](design.md#search) keeps plain letters and digits as input.
 19. [Python](design.md#python) opens recent scripts, an interactive prompt
     and New script. Enter runs a selected script and `E` opens it in Editor.
     Test creating and saving a script, reopening it, editing without running,
@@ -326,7 +327,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     from each tab and return to the same list. Check an empty result.
 21. [Camera](design.md#camera) shows the entire frame at 1×. The Aperture
     layout puts the zoom scale on the left and the shutter, count and
-    latest shot on the right. Test the moving marker and shutter flash.
+    latest shot on the right. Z/C zooms, Enter or 6 takes a photo and 4
+    opens Gallery. Test the moving marker and shutter flash.
     Verify that the count and thumbnail change only on a successful save.
     Compare each edge of an asymmetric scene with the saved image. Return
     from the gallery without losing the framing.
@@ -344,21 +346,20 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     needed and what to try. Show the full-size app, selection and first action
     together. Keep completion marks clear of key hints and page dots. Follow
     the on-device hints through all 24 examples. Verify that [holding Tab](design.md#esc-and-tab)
-    locks from each one and unlocking restores the same step. Keep reference names out
-    of the guide. Check that closing **How to** keeps your place.
+    locks from each one and unlocking restores the same step.
+    Check that closing **How to** keeps your place.
     Check that skipping the tour still configures a fresh image, and that
     replaying it never changes Linux or the default launcher.
 24. Software-defined radio (SDR)
 25. Aircraft tracking (ADS-B)
 26. Satellite passes
 27. Additional file manager features
-28. Camera and USB webcam support
-29. [Local music and Bluetooth receiver](design.md#local-music-and-bluetooth-receiver)
-30. Mouse and HDMI desktop
-31. Key help and screenshots
-32. App menu, including how to assign [Home favourites](design.md#number-keys-on-home).
-    Review the [tour sketch](design.md#explore-the-launcher) that uses
-    a tap of Tab followed by a number. Holding Tab must still lock.
+28. [Camera](design.md#camera) and USB webcam input.
+29. [Local music and Bluetooth receiver](design.md#local-music-and-bluetooth-receiver).
+30. Mouse and HDMI desktop.
+31. Key help and screenshots.
+32. App menu. Tap Tab on a tile for its menu. Keep the hold for Lock.
+    Include [Home favourites](design.md#number-keys-on-home).
 
 ## Ideas
 

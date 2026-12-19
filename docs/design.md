@@ -4,7 +4,7 @@ What it looks like, how it behaves, and why. Screenshots show the running system
 Sketches illustrate planned features. Last change: Dec 19, 2026.
 
 **On this page:** [the idea](#the-idea) · [default launcher](#switching-the-default-launcher) ·
-[home](#home) · [search](#search) ·
+[home](#home) · [shortcuts](#shortcuts) · [search](#search) ·
 [lock screen](#lock-screen) · [themes](#themes) · [text and icons](#text-and-icons) ·
 [apps](#apps) · [the emulator](#the-emulator) · [tools](#tools-in-the-first-version) ·
 [additional designs](#additional-designs) · [languages](#which-language-for-what) ·
@@ -31,25 +31,23 @@ Sketches illustrate planned features. Last change: Dec 19, 2026.
 The look comes from the terminal: one font, square corners, thin lines, a prompt as the title,
 and the keys you can press always at the bottom.
 
-Our own SD card image may come later, so the launcher brings its own fonts, icons and
-settings and never relies on files from the stock launcher. Linux and its drivers stay
-underneath; everything you see is ours.
+Qubix includes its own fonts, icons and settings. It runs on Linux with the
+device drivers already installed. A Qubix SD card image is planned.
 
 ### Switching the default launcher
 
-*Planned.* Installing the Debian package adds a Qubix OS tile to the stock
-launcher and leaves the default unchanged. You can try Qubix from that tile.
-Both launchers stay installed. Switching leaves the stock files untouched.
+*Planned.* Try Qubix OS from a new tile in your current launcher after installing
+the Debian package. Installation keeps your default. Switching keeps both
+launchers installed and leaves the original files untouched.
 
 One command sets the default in either direction. The change takes effect
 on the **next boot**, so the current session stays open. Change the default
 back before rebooting to cancel a pending switch.
 
-Add **`--now`** to change the default and switch immediately, as in the
-[w3z315 launcher](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/tools/launcher-switch.sh#L34-L56).
+Add **`--now`** to change the default and switch immediately.
 Save your work first. Stopping a launcher may also close apps it started.
 
-Example commands and output with stock running. The command names are provisional.
+These provisional commands use `stock` for the launcher that was already installed.
 
 ```console
 $ qubix launcher set qubix
@@ -60,10 +58,10 @@ Running    Stock
 Next boot  Qubix
 ```
 
-After booting into Qubix, `qubix launcher set stock` schedules a return to
-stock. Use `qubix launcher set stock --now` to return immediately.
-Removing Qubix or repeated Qubix startup failures automatically restore
-stock. See the [device test plan](plan.md#6-on-the-device).
+After booting into Qubix, `qubix launcher set stock` restores the previous
+launcher on the next boot. Use `qubix launcher set stock --now` to return immediately.
+Removing Qubix or repeated startup failures also restore the previous
+launcher. See the [device test plan](plan.md#6-on-the-device).
 
 ## Home
 
@@ -83,7 +81,7 @@ stock. See the [device test plan](plan.md#6-on-the-device).
 
 - `F X Z C` move, as printed on the keys. Enter opens, Space searches.
 - At the right edge you get to the next page, at the left edge to the one before.
-- Apps from the stock store get a group of their own, so nothing is lost by switching.
+- Apps you installed through the store before switching get their own group.
 
 **Why tiles?** They are easy to read and to hit with four keys. For speed there is search.
 
@@ -114,14 +112,8 @@ open **Shortcuts and favourites** (`#pins`). Slot `7` starts empty. Select Messa
 tap Tab and press `7`. Its badge appears on the tile. Press `7` from
 either page to open Messages. For an occupied slot, repeat the number to
 replace it or press Esc to cancel. Holding Tab still locks the device.
-Restarting the exercise resets the badges. Decide the final assignment
-steps with [the app menu, topic 32](plan.md#design-review).
-
-The [reference app menu](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/src/menu.c#L233-L266)
-includes a **Put on slot** command. The
-[w3z315 grid](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/README.md#L212-L220)
-uses different tabs for these two behaviours. Qubix splits the number row
-so both work on every Home page.
+Restarting the exercise resets the badges. Keep a tap of Tab for the
+[app menu](plan.md#design-review) and a hold for Lock.
 
 `F/X/Z/C` and Enter still work. Press Space to [search](#search). In Search,
 numbers type into the query. Apps keep their own number keys.
@@ -139,8 +131,27 @@ Hold Tab for 0.6 seconds anywhere in the launcher, including Search and
 apps. The [lock screen](#lock-screen) appears while Tab is still down.
 Release Tab, tap it once and press Enter to return to the same place.
 You can lock without selecting anything or returning Home.
-In [Type mode](#session-modes), tapping Esc sends it to the connected
-computer. Holding Esc still goes Home.
+A modified key must not trigger the plain tap or hold action.
+
+### Shortcuts
+
+| Where | Keys | Action |
+| --- | --- | --- |
+| [Apps](#app-switcher) | Fn+Tab | Switch apps |
+| [Editor](#text-editor) | Ctrl+Tab | Next file |
+| [Keyboard](#session-modes) | Fn+Space | Choose a mode |
+| Type | Fn+Esc / Esc | Send Esc to the computer / return to Devices |
+| [Media remote](#media-remote) | Q/W/E and A/S/D | Playback and volume |
+| [Camera](#camera) | Z/C, 6 or Enter, 4 | Zoom, shoot, open Gallery |
+| [Home](#home) | Space / tap Tab | Search / open the selected tile’s menu |
+| [Search](#settings-in-search) | Fn+F / Fn+X · Fn+L / Fn+M | Move up / down one result or three results |
+| [Recorder](#voice-recorder) | R or Space | Start or save a recording |
+| [Infrared](#infrared-remote) | Tap Tab / N | Next remote / next page |
+| [Launcher and apps](#esc-and-tab) | Hold Tab / Esc for 0.6 s | Lock / go Home |
+
+Opening Search, moving one result, locking and returning Home work in the launcher.
+The remaining shortcuts are planned.
+Check [modifier events](device.md#to-check) on hardware.
 
 ## Search
 
@@ -159,9 +170,7 @@ Names that start with the query still come first. Use the same
 [input language switch](#simplified-chinese-input) as in other text fields.
 
 Three results fit on screen. The second line shows **App** or the setting's
-category and current value. The two-line layout comes from the
-[w3z315 launcher](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/src/settings.c#L1700-L1709).
-Qubix adds the value so you can check a setting without opening it.
+category and current value. You can check a setting without opening it.
 
 | Sketch · Search for `s` | Sketch · Return after changing the timeout |
 | --- | --- |
@@ -169,8 +178,12 @@ Qubix adds the value so you can check a setting without opening it.
 
 In this example, press `Fn+X` twice and Enter to open Display with Screen
 timeout selected. Tap `C` once to change it from 2 to 5 minutes. Esc returns to
-the same query and selected result with the new value. Use `Fn+F` and `Fn+X`
-to scroll through more matches. Plain letters still type in the search field.
+the same query and selected result with the new value.
+
+Use `Fn+F` or `Fn+X` to move up or down one result. `Fn+L` (Page Up) and
+`Fn+M` (Page Down) move three results at a time, stopping at the first or last
+match. Moving keeps the query intact. Plain letters, including L and M, type
+in the search field.
 
 ## Lock screen
 
@@ -350,14 +363,12 @@ switchable states and a guide. Press `H` for the use case, keys, expected
 result and source path in the selected language. Return to the same state
 and value. Keep letter keys available for typing in text fields.
 
-For example, press `C` to raise the [slider](https://gpui-kit.com/component/slider/)
-from 70% to 80%. Use `F/X` to try Fine and Disabled. The same key adds one
-point in Fine and does nothing in Disabled. The Zig guide points to
+For example, press `C` to raise the slider from 70% to 80%. Use `F/X` to try Fine and Disabled. The same key adds one point
+in Fine and does nothing in Disabled. The Zig guide points to
 `src/slider.zig` in the generated project.
 
-**Proposed controls.** These sketches adapt ideas from the
-[GPUI Kit catalogue](https://gpui-kit.com/component/) to the Qubix keyboard
-and theme. They are separate from the widgets available in the kit today.
+**Proposed controls.** These sketches use the Qubix keyboard and theme.
+They are separate from the widgets available in the kit today.
 
 | Category | Examples | Try it |
 | --- | --- | --- |
@@ -370,8 +381,7 @@ and theme. They are separate from the widgets available in the kit today.
 
 Keep one entry and one example module per control. Index alternative names
 and behaviours as search terms. `Choices` finds Radio, `Toggle` finds the
-pressed state of [Button](https://gpui-kit.com/component/button/), and
-`Confirmation` and `Focus trap` find Dialog. A focus trap keeps keyboard
+pressed state of Button, and `Confirmation` and `Focus trap` find Dialog. A focus trap keeps keyboard
 focus inside an open dialog. Keep separate demos when the behaviour differs.
 A checkbox marks an item for inclusion. A switch changes a setting immediately.
 
@@ -539,8 +549,7 @@ the list share one history.
 
 ### Text Editor
 
-*Planned.* The tile will say **Editor**. Files open in **View**, following
-the [Gh0st Text keyboard model](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/docs/text.md#keys).
+*Planned.* The tile will say **Editor**. Files open in **View**.
 The title and key hints show the current mode.
 
 | Sketch · View | Sketch · Edit | Sketch · Find |
@@ -552,8 +561,8 @@ The title and key hints show the current mode.
 - In Edit, letters type text. Hold Fn with the same four keys to move.
   Esc returns to View and keeps unsaved changes. If a [Pinyin
   composition](#simplified-chinese-input) is active, Esc cancels it first.
-- Open documents from Files. Tab switches documents and preserves each
-  cursor position and draft. `Ctrl+S` saves and `Ctrl+F` finds text.
+- Open documents from Files. `Ctrl+Tab` switches documents and preserves each
+  cursor position and draft. Tab indents in Edit. `Ctrl+S` saves and `Ctrl+F` finds text.
 - Select, cut, copy and paste. Undo and redo changes. Find and replace text in the current file.
 - Show line numbers, jump to a line, indent automatically and highlight matching brackets.
 - Highlight syntax, starting with Zig, C, C++, Rust, OCaml, Python, shell scripts, Markdown,
@@ -570,17 +579,9 @@ the first release.
 For example, start a GPS recording and open Editor while GPS records in
 the background. There is no list of favourites to set up.
 
-**Sketches · opening the switcher.** Start in Editor in the
-[tour](how-it-works.md#browser-catalogue). Hold the modifier, tap Tab,
-then release both. Use the on-screen combination if the computer
-intercepts it. Press `Z` twice to reach GPS. Press Enter to resume GPS or
-Esc to cancel and stay in Editor.
-
-- **A · Alt+Tab** (`#switch`) uses the desktop shortcut. The
-  [input decoder](../kit/keyboard.zig) already reports Alt.
-- **B · Fn+Tab** (`#switch-fn`) follows [Gh0st](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/README.md#L160-L170)
-  and leaves Alt available to apps. The driver handles Fn. Check
-  [what it sends](device.md#to-check) before adding support.
+Hold Fn and tap Tab to open the switcher. Release both keys.
+Try it in the [tour](how-it-works.md#browser-catalogue) using the
+**Fn+Tab** button if the computer intercepts the keys.
 
 The strip opens on the current app. Press `Z` or `C` to move through a
 horizontal strip of saved screens. The last and first apps are neighbours.
@@ -597,7 +598,7 @@ From Editor press `Z` once to wrap to Settings, then again to reach GPS.
 Enter resumes GPS. To cancel instead, press Esc before confirming.
 You return to the same cursor and unsaved draft in Editor.
 
-The strip follows [Gh0st's approach to saved screens and memory](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/docs/apps.md#pausing).
+Use each app's last saved screen as its preview.
 The memory readings in these sketches are examples.
 
 ### Network, SSH and Tailscale
@@ -671,8 +672,7 @@ clear its live readings and disable ping and SSH.
 ### Keyboard and mouse
 
 *Planned.* Use the CardputerZero as another computer's keyboard and mouse.
-Choose a USB cable or Bluetooth Low Energy (LE) from one list, following
-[Gh0st Keyboard](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/docs/keyboard.md#screens).
+Choose a USB cable or Bluetooth Low Energy (LE) from one list.
 Only one destination receives input at a time.
 
 | Sketch · Choose a destination | Sketch · Connect by USB |
@@ -692,23 +692,22 @@ the list. Never send pending input to a new destination.
 
 #### Session modes
 
-*Planned.* Press **Ctrl+Esc** in any of the five modes to open the list.
+*Planned.* Press **Fn+Space** in any of the five modes to open the list.
 The same controls work over USB and Bluetooth LE. Switching modes keeps
 the same computer connected.
 
 | Sketch · Type | Sketch · All five modes |
 | --- | --- |
-| ![Type shows Ctrl+Esc for Modes and Esc for the computer](pictures/sketch-keyboard-type.png) | ![The five modes with a hint to press 0 to send Ctrl+Esc](pictures/sketch-keyboard-modes.png) |
+| ![Type shows Fn+Space for Modes and Fn+Esc for the computer](pictures/sketch-keyboard-type.png) | ![Five modes with 1 to 5 to select and Esc to cancel](pictures/sketch-keyboard-modes.png) |
 
-- In Type, tap Esc or Tab to send that key to the computer. Wait for
-  release so that [holding Esc or Tab](#esc-and-tab) for 0.6 seconds
-  goes Home or locks Qubix without sending a key.
+- In Type, press `Fn+Esc` to send Escape to the computer. Tap Esc to
+  return to Devices. Tap Tab to send Tab. Wait for release so that
+  [holding Esc or Tab](#esc-and-tab) goes Home or locks without a tap.
+- Keep `Fn+Tab` and `Fn+Space` local. Pass `Alt+Tab` and `Ctrl+Esc`
+  through to the computer in Type.
 - In the list, press `1` to `5` to open a mode in the order shown below,
   or select with `F/X` and press Enter. Esc returns to the previous mode.
   Keep these navigation keys local.
-- To send Ctrl+Esc itself, press `Ctrl+Esc` then `0`. Send the shortcut
-  once and return to the previous mode. Outside the list, `0` in Type
-  still types a zero.
 
 | Mode | What it does |
 | --- | --- |
@@ -724,9 +723,7 @@ keystrokes it gets in Type.
 
 ##### Mouse controls
 
-*Planned.* Press `Ctrl+Esc` then `2` to open Mouse. The movement and
-button keys follow [Gh0st Keyboard](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/docs/keyboard.md#screens).
-Qubix adds a one-handed way to drag.
+*Planned.* Press `Fn+Space` then `2` to open Mouse.
 
 | Sketch · Ready | Sketch · Moving right during a one-handed drag |
 | --- | --- |
@@ -751,7 +748,7 @@ the first click must work without resuming the old drag.
 
 ##### Media remote
 
-*Planned.* Press `Ctrl+Esc` then `3` to control the connected computer's
+*Planned.* Press `Fn+Space` then `3` to control the connected computer's
 media player. Use the six keys with orange media symbols **without Fn**.
 The screen follows the [printed rows](device.md#keyboard)
 from left to right.
@@ -774,11 +771,10 @@ on the CardputerZero.
 
 ##### Slides
 
-*Planned.* Press `Ctrl+Esc` then `4` to open Slides. Tap **V** to cycle
+*Planned.* Press `Fn+Space` then `4` to open Slides. Tap **V** to cycle
 from Controls only to Elapsed time, then Countdown and back to Controls
 only. The strip above the key hints names the next view. Holding `V`
 advances just once. All three views keep the same slide controls.
-The shortcuts and elapsed timer draw on [Gh0st Slides](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/crates/gh0st-keyboard/src/pages/slides.rs).
 
 | Sketch · Controls only | Sketch · Elapsed time |
 | --- | --- |
@@ -802,10 +798,8 @@ views nor using the timer sends a key to the computer.
 
 ##### Macros
 
-*Planned.* Press `Ctrl+Esc` then `5` to open Macros. Like
-[Gh0st Macros](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/crates/gh0st-keyboard/src/pages/snippets.rs),
-it sends keyboard shortcuts and saved text to the connected computer.
-Qubix gives each its own tab.
+*Planned.* Press `Fn+Space` then `5` to open Macros. Shortcuts and saved text
+each have a tab.
 
 | Sketch · Z opens Shortcuts | Sketch · C opens Text |
 | --- | --- |
@@ -868,7 +862,9 @@ use more pages for the rest.
 | --- | --- |
 | ![First page with Mute selected and ready to learn](pictures/sketch-ir.png) | ![Second page with a saved Back command selected](pictures/sketch-ir-more.png) |
 
-Move with `F X Z C`. Press `N` for the next page or `R` for the next remote.
+Move with `F X Z C`. Tap Tab to switch remotes. Press `N` for the next page
+on the same remote. Holding Tab for 0.6 seconds [locks the device](#esc-and-tab)
+and leaves the remote selected.
 Enter sends the selected command. An empty button sends nothing.
 
 To teach Mute, select it, press `L` and press Mute on the original remote.
@@ -878,7 +874,8 @@ Learning and sending still need [hardware checks](device.md#to-check).
 ### Voice recorder
 
 *Planned.* Timed Notes lets you replay a sentence by selecting it in the transcript.
-Press `R` to record and `R` again to save. Esc asks before discarding a take.
+Press `R` or Space to start a recording. Press either key again to save.
+Holding the key counts as one press. Esc asks before discarding a take.
 The recorder saves the audio first, then automatically transcribes it on the device.
 
 | Sketch · Recording | Sketch · Timed Notes |
@@ -949,7 +946,7 @@ Both timings are examples.
 
 #### Proposed voice format
 
-Try [Codec 2 at 1,300 bits/s](https://github.com/drowe67/codec2/blob/main/doc/codec2.tex)
+Try Codec 2 at 1,300 bits/s
 for narrowband speech. Capture mono audio at 8 kHz. Pack four 40 ms frames of 52 bits
 each into 26 bytes. Allow eight more bytes for packet type, session, sequence and flags.
 These 34 bytes exclude any future authentication overhead. Assume speech is public.
@@ -961,7 +958,7 @@ These 34 bytes exclude any future authentication overhead. Assume speech is publ
 | SF9, 125 kHz | 246.8 ms | 154% — too slow for live speech |
 
 SF is the spreading factor. A higher value takes more time per symbol. Estimates use
-the [SX126x airtime calculation](https://github.com/Lora-net/sx126x_driver/blob/master/src/sx126x.c)
+the SX126x airtime calculation
 with an eight-symbol preamble, explicit header, payload checksum and coding rate 4/5.
 They exclude channel access, turnaround and any control packets. These are simulation
 examples. No transmit frequency, power or region is selected.
@@ -987,9 +984,7 @@ satellites used out of those in view.
 Motion shows the direction of travel as a course in degrees. Position includes
 [HDOP](https://help.fieldsystems.trimble.com/sps/help-status-position.htm),
 which describes how satellite geometry affects horizontal precision. Lower
-is better. Use the live fields from the
-[cp0 logger](https://github.com/samisabik/cp0-launcher/blob/4bd25da05819793bb164f0edf3737278ff94c3ad/projects/APPLaunch/main/ui/model/gps_model.hpp#L16-L32)
-and calculate trip statistics from the recorded points.
+is better. Calculate trip statistics from the recorded points.
 
 If the fix is lost, clear the live readings and count one gap. Resume the
 trail at the next valid point. Exclude the gap from distance, average speed
@@ -1006,10 +1001,7 @@ browse the log in **Bursts**. Enter saves the selected reading.
 | --- | --- | --- |
 | ![Six channels with live levels and peak markers](pictures/sketch-sub-ghz-levels.png) | ![Signal strength over 30 seconds on the selected channel](pictures/sketch-sub-ghz-scope.png) | ![Recent bursts with time, frequency, strength and age](pictures/sketch-sub-ghz-bursts.png) |
 
-Levels compares channels with bars and peak markers, inspired by
-[cp0 Spectrum](https://github.com/samisabik/cp0-launcher/blob/4bd25da05819793bb164f0edf3737278ff94c3ad/projects/APPLaunch/main/ui/page_app/ui_app_spectrum.hpp#L16-L20).
-Scope follows one frequency like
-[cp0 Fox](https://github.com/samisabik/cp0-launcher/blob/4bd25da05819793bb164f0edf3737278ff94c3ad/projects/APPLaunch/main/ui/page_app/ui_app_fox.hpp#L16-L24).
+Levels compares channels with bars and peak markers. Scope follows one frequency.
 Bursts keeps a history of signals that crossed a threshold. The sketches
 use simulated readings.
 
@@ -1065,7 +1057,7 @@ with its date, time zone and duration.
 Use Tab to inspect the source tag. Check the encoded message size against
 the writable space on the destination tag. If it will not fit, offer a
 larger tag or a temporary tap. The receiving app must understand the
-[record format](https://developer.android.com/reference/android/nfc/NdefRecord).
+NDEF record format.
 
 **Music cards.** Link a card to an album in the [local music library](#local-music-and-bluetooth-receiver).
 Tapping the card previews the album and track count. Enter starts playback.
@@ -1138,8 +1130,7 @@ so the file is available from the recent list.
 | --- | --- |
 | ![Python prompt with a conversion from 21 degrees Celsius and a second expression ready to run](pictures/sketch-python-prompt.png) | ![Editor showing convert.py with an unsaved change from 21 to 25 on line 2](pictures/sketch-python-editor.png) |
 
-**Interactive prompt** opens the same `python3` prompt as the
-[stock Python tile](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/APPLaunch/main/ui/builtin_app_registry.cpp#L79-L80).
+**Interactive prompt** opens `python3`.
 Type an expression and press Enter. Use `Fn+F` to recall a command.
 For example, `21 * 9 / 5 + 32` gives `69.8`. Change `21` to `25` and
 run it again for `77.0`.
@@ -1165,14 +1156,9 @@ the count. Cancelling leaves them unchanged.
 | --- | --- |
 | ![Updates shows one available update for Pocket Timer.](pictures/sketch-store-updates.png) | ![Searching for the example code N42 finds Field Notes.](pictures/sketch-store-find.png) |
 
-Press Space from any tab to search the catalogue by app name or
-[share code](https://github.com/CardputerZero/Store/blob/1ceeaed715766d336b1a885f58d03d5e4c33d6fa/README.md#L205-L209),
-a short identifier for an app. Enter opens the selected result. Esc returns
+Press Space from any tab to search by app name or share code, a short
+identifier for an app. Enter opens the selected result. Esc returns
 to the previous list. The apps and codes shown here are examples.
-
-The [stock Store](https://github.com/CardputerZero/Store/blob/1ceeaed715766d336b1a885f58d03d5e4c33d6fa/README.md#L140-L156)
-uses categories and an Installed filter. Qubix adds a dedicated Updates
-tab and combines both searches in one field.
 
 ### Camera
 
@@ -1187,23 +1173,19 @@ edge. The framing you see is what you save.
 **Aperture** keeps the controls in two narrow strips. A marker on the left
 scale follows the zoom level. On the right, the aperture icon flashes when
 you take a photo. After a successful save, the count increases and the
-thumbnail above `8` shows the latest shot. A failed save leaves both unchanged.
+thumbnail above `4` shows the latest shot. A failed save leaves both unchanged.
 
 The sketches use an illustrated 4∶3 scene and example zoom levels. The
 [camera's output format and framing](device.md#to-check) still need a device check.
 
-The keys follow the [stock Camera](https://github.com/CardputerZero/CameraApp/blob/9e6b5c0be0ee0e1be54d21f1cb964df30ae0b931/src/views/help_popup.cpp#L35-L53).
-Press `7` to zoom in and `5` to zoom out. Pan with `F/X/Z/C` when zoomed in.
-Enter or `6` takes a photo. Press `8` to open the gallery, `Z/C` to browse
-the shots and Esc to return to the same framing.
+Press `C` to zoom in and `Z` to zoom out. Enter or `6` takes a photo.
+Press `4` to open Gallery. Use `Z/C` there to browse the shots.
+Esc returns to the same framing.
 
 ### Games and demos
 
 *Planned.* Trace, Bank Shot and Key Lab each open as a standalone app.
-The [stock launcher](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/APPLaunch/main/ui/builtin_app_registry.cpp#L89-L92)
-includes Snake and Tank. Qubix adapts the growing trail and directional
-controls into two keyboard puzzles. The [developer catalogue](#app-templates)
-remains available separately.
+The [developer catalogue](#app-templates) opens separately.
 
 #### Trace
 
@@ -1227,9 +1209,7 @@ distinct receivers hit. Enter resets the arena.
 
 ![Sketch of Key Lab showing QUBIX in the history, the X key highlighted and its ASCII value of 88](pictures/sketch-key-lab.png)
 
-The [stock UserDemo](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/UserDemo/main/ui/screens/ui_Screen1.c#L43-L89)
-shows a greeting and sample status values. Key Lab lets you explore the
-keyboard. Type a letter or digit to light its key. The panel shows the
+Type a letter or digit to light its key. The panel shows the
 displayed character's ASCII code as a number and as eight bits.
 For example, `X` is 88, or `01011000` in binary.
 
@@ -1259,19 +1239,14 @@ the starting system. The native tour and OS setup are planned.
 | --- | --- | --- |
 | Fresh image | Launcher tour | [Configure Linux](#set-up-a-fresh-image), review, apply, restart and reach Home |
 | Preconfigured image | Launcher tour | Go to Home with the existing account, network, clock and SSH settings |
-| Installed on stock | Launcher tour | Go to Home. Preserve the Linux configuration and [default launcher](#switching-the-default-launcher) |
+| Existing installation | Launcher tour | Go to Home. Preserve the Linux configuration and [default launcher](#switching-the-default-launcher) |
 | Replay from Home | Reopen the tour or the keyboard guide | Return to Home without running system setup again |
 
-The [stock guide](https://docs.m5stack.com/en/compute/cardputerzero/usage)
-covers first boot and replayable keyboard practice. The
-[flashing guide](https://docs.m5stack.com/en/compute/cardputerzero/image)
-also describes configuring the stock image in advance. Support for
-importing M5 Imager settings in Qubix remains unverified.
+Importing settings from a preconfigured image still needs testing.
 
-#### Compare the order
+#### Walkthrough order
 
-The full walkthrough was chosen over four highlights or starting on
-a topic grid. Each example opens ready for the first action. The greeting
+Each example opens ready for the first action. The greeting
 leads straight to Home. **All topics** lets you revisit an example.
 The summary offers the keyboard guide, preferences and the next step
 for this installation.
@@ -1295,8 +1270,6 @@ explore without another automatic interruption.
 
 #### Typing in the tour
 
-The [stock exercises](https://github.com/CardputerZero/Keyboard-Guide/blob/dd0c1bf630ce2eabaca218417763a66fa8efe1cc/src/models/guide_model.cpp#L1255-L1339)
-build from individual keys to a [mixed-case greeting](https://github.com/CardputerZero/Keyboard-Guide/blob/dd0c1bf630ce2eabaca218417763a66fa8efe1cc/src/models/guide_model.cpp#L16).
 Qubix spreads short exercises through the tour. In the sketch, try these
 three moments with the keyboard or the buttons beneath the screen.
 
@@ -1331,7 +1304,7 @@ Each exercise opens on the app with its selection and current values visible.
 Show what the first key will do in the hint bar. The user can act immediately.
 Reserve the full page of instructions for review.
 
-**Chosen · B, full-size app.** Keep text at its usual size and use the
+**Full-size app.** Keep text at its usual size and use the
 existing hint bar for the action and its effect. In [Settings](#settings)
 Display starts highlighted. Press Enter to see Screen timeout at **2 min**.
 Tap `C` once to set it to **5 min**. Press Esc to check the Display summary.
@@ -1341,12 +1314,11 @@ Add **done** only when it fits. Keep the Home page dots visible. In
 [Messages and Radio](#lora-text-and-voice), the check mark alone leaves room for
 all three actions, including **Esc guide**.
 
-The [saved walkthrough sketch](walkthrough.html) shows the task above the
+The [walkthrough sketch](how-it-works.md#browser-catalogue) shows the task above the
 simulated screen. After success it names the next example. **Try again**
-keeps completed exercises in the progress count. Use **Compare app layouts**
-to revisit A, which scaled down the app to fit the goal on the device.
+keeps completed exercises in the progress count.
 
-Try the same layouts in [Quick Controls](#customising-quick-controls).
+In [Quick Controls](#customising-quick-controls), replace Airplane with EXT power.
 After `D`, follow the hints through Esc, Space, `quick`, Enter, `3` and `7`.
 If you try a number in the six-row panel, the hint explains how to get
 back to Home for Search.
@@ -1375,11 +1347,11 @@ The separate [keyboard exercises](#practise-the-keyboard) simulate holds.
 | Topic | Examples | Try it |
 | --- | --- | --- |
 | Home | [Navigation](#home), [Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Lock during a search and unlock to resume typing. Press D, then Esc to return Home. Press Space, type `quick` and press Enter. Press 3 for Airplane, then 7 for EXT power. |
-| Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor), [Calculator](#calculator) | Press Space to get the `~$` prompt. Type `ssh`. In Editor, compare View, Edit and Find. Plot a curve in Calculator. |
-| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Try 2 on each page. Tap Tab on Messages, assign 7 and try it from page one. In Editor use the selected switcher shortcut to resume GPS. |
-| Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera), [keyboard and mouse](#keyboard-and-mouse) | Press Tab in Messages. Hold Space and release to see the incoming text. In Keyboard, press Enter for USB, Ctrl+Esc for modes and 2 for Mouse. |
-| Sensors | [GPS](#gps-track-logging), [Audio scope](#audio-scope), [Sub-GHz listener](#sub-ghz-listener), [infrared remote](#infrared-remote) | Use C to compare readings, waveform and spectrum, or recent radio activity. |
-| Tools | [Terminal](#terminal), [Python](#python), [Recorder](#voice-recorder) and [Tracker](#chiptune-tracker), [games and demos](#games-and-demos) | Compare terminal widths, inspect script output, see Timed Notes and a step pattern, then explore the three standalone apps. |
+| Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor), [Calculator](#calculator) | Press Space to get the `~$` prompt. Press Fn+M, then Fn+L. Type `ssh`. In Editor, press Enter, Ctrl+Tab twice, then Ctrl+F. Plot a curve in Calculator. |
+| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Try 2 on each page. Tap Tab on Messages, assign 7 and try it from page one. In Editor press Fn+Tab, Z twice and Enter to resume GPS. |
+| Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera), [keyboard and mouse](#keyboard-and-mouse) | Press Tab in Messages. Hold Space and release to see the incoming text. In Camera try C, 6, 4, Esc and Z. In Keyboard, press Enter for USB, Fn+Esc to send Escape, Fn+Space for Modes and 2 for Mouse. |
+| Sensors | [GPS](#gps-track-logging), [Audio scope](#audio-scope), [Sub-GHz listener](#sub-ghz-listener), [infrared remote](#infrared-remote) | Use C to compare readings, waveform and spectrum, or recent radio activity. In Infrared, tap Tab for Sound and again for TV. Press N for page two. |
+| Tools | [Terminal](#terminal), [Python](#python), [Recorder](#voice-recorder) and [Tracker](#chiptune-tracker), [games and demos](#games-and-demos) | Compare terminal widths and inspect script output. Press Space to record and R to save. Read Timed Notes, try a step pattern and explore the three standalone apps. |
 
 **Try both inputs.** In the rename example press Ctrl+Space, type
 `shijie`, then choose `1` for 世界. Switch back with Ctrl+Space and add
@@ -1393,8 +1365,7 @@ app previews work offline. No apps are installed.
 
 #### Set up a fresh image
 
-The [stock wizard](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/LaunchWizard/main/ui/wizard_model.h#L17-L32)
-provides the system steps. The sketches use [Settings](#settings) rows,
+The sketches use [Settings](#settings) rows,
 the kit's title and hint bars, and the [Qubix themes](#themes).
 Use `F/X` to move, `Z/C` to change a value and Enter to advance. In a field,
 letters type. Use Tab or the arrow buttons to move. Esc goes back.
@@ -1434,9 +1405,7 @@ Jump links and failure buttons belong to the browser preview.
 
 #### Practise the keyboard
 
-The first eight exercises follow the
-[stock Keyboard Guide](https://github.com/CardputerZero/Keyboard-Guide/blob/dd0c1bf630ce2eabaca218417763a66fa8efe1cc/src/models/guide_model.cpp#L1260-L1330).
-The last four teach Qubix. Practise each sequence on the keyboard or use
+Practise each sequence on the keyboard or use
 the highlighted key below the display. Backspace undoes a step. Enter
 advances after a correct sequence. Press `?` to browse shortcuts and Esc
 to return. The lesson picker repeats any exercise.
@@ -1481,7 +1450,7 @@ future consideration.
 | Part | Language |
 | --- | --- |
 | The system and its tools | Zig |
-| The emulator | Rust, with GPUI and GPUI Kit |
+| The emulator | Rust |
 | Scripts | OCaml; if that can't work, Python; if that can't work, sh |
 
 ## Open questions

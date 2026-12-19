@@ -871,9 +871,7 @@ function renderDemo(s) {
 const launcherIds = [0, 1, 2, 3, 23, 24, 25]
 const kitIds = [14, 15]
 let zoom = 4,
-  liveView = false,
-  liveSearch = false,
-  livePlaceholder = false
+  liveView = false
 const page2 = () => {
   for (let i = 0; i < 3; i++) keyToZig('right')
 }
@@ -935,24 +933,12 @@ function cardsWithKit(s) {
   if (s.id === 15) showNative(6, v, ['wallpaper', 'z/c|pattern|esc|back'])
 }
 function interactiveOS(k) {
-  if (k === 'escape' && !liveSearch && !livePlaceholder) {
-    liveView = false
-    update()
-    return
-  }
-  if (!liveSearch && !livePlaceholder && k === ' ') liveSearch = true
-  if (k === 'escape') {
-    liveSearch = false
-    livePlaceholder = false
-  }
-  if (k === 'enter') livePlaceholder = true
-  keyToZig(k)
+  if (k === 'escape' && z.view() === 0) liveView = false
+  else keyToZig(k)
   update()
 }
 function liveButton() {
   liveView = !liveView
-  liveSearch = false
-  livePlaceholder = false
   if (liveView) startFrame()
   $('live').blur()
   update()
@@ -1245,8 +1231,8 @@ function update() {
   $('source').textContent = 'View kit source ↗'
   if (choice >= 36) {
     const ex = examples[choice - 36]
-    $('source').href = 'https://gpui-kit.com/component/'
-    $('source').textContent = 'GPUI Kit reference ↗'
+    $('source').href = 'https://github.com/Qubik65536/qubix-os-cp0/blob/main/docs/design.md#component-reference'
+    $('source').textContent = 'View component guide ↗'
     $('lesson').textContent = ex[5] + ' · ' + ex[4]
     if (id >= 36)
       $('guide').textContent = ex[2] + ' F/X cycles states. H toggles the usage guide. Esc goes back.'
@@ -1286,6 +1272,10 @@ function update() {
     $('source').href = 'https://github.com/Qubik65536/qubix-os-cp0/blob/main/system/system.zig'
     for (const k of ['up', 'down', 'left', 'right', ' ', 'enter', 'escape'])
       add(k === ' ' ? 'Space' : k, () => act(k))
+    if (z.view() === 1) {
+      add('Fn+L · Page up', () => act('PageUp'))
+      add('Fn+M · Page down', () => act('PageDown'))
+    }
     return
   }
   const labels = {
@@ -1293,6 +1283,7 @@ function update() {
     clock: 'Clock',
     full: '100%',
     tab: 'Tab · Switch',
+    'ctrl+tab': 'Ctrl+Tab',
     h: 'H · Guide',
     enter: 'Enter',
     escape: 'Esc',
@@ -1380,7 +1371,14 @@ groups.forEach((v, g) => {
 })
 document.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return
-  if (e.ctrlKey || e.altKey || e.metaKey || ['BUTTON', 'SELECT'].includes(e.target.tagName)) return
+  if (e.altKey || e.metaKey || ['BUTTON', 'SELECT'].includes(e.target.tagName)) return
+  if (e.ctrlKey) {
+    if (!liveView && state().id === 36 + 8 && e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault()
+      if (!e.repeat) act('ctrl+tab')
+    }
+    return
+  }
   if (!liveView && e.key === 'F1' && state().id >= 0 && state().id < 36) {
     e.preventDefault()
     act('guide')
@@ -1403,6 +1401,7 @@ document.addEventListener('keydown', (e) => {
     act('tab')
     return
   }
+  const navigation = liveView && z.view() === 1 && searchNavigation(e)
   const k =
     {
       Escape: 'escape',
@@ -1412,8 +1411,8 @@ document.addEventListener('keydown', (e) => {
       ArrowDown: 'down',
       ArrowLeft: 'left',
       ArrowRight: 'right',
-    }[e.key] || e.key
-  if (/^[ -~]$/.test(k) || ['escape', 'enter', 'backspace', 'up', 'down', 'left', 'right'].includes(k)) {
+    }[navigation || e.key] || navigation || e.key
+  if (navigation || /^[ -~]$/.test(k) || ['escape', 'enter', 'backspace', 'up', 'down', 'left', 'right'].includes(k)) {
     e.preventDefault()
     act(k)
   }

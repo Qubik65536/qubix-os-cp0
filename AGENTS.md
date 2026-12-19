@@ -14,6 +14,8 @@ The agent proposes options. The user chooses or gives feedback. Take one decisio
 - Explain what each option does, how someone would use it, its benefits, its drawbacks
   and what it would take to build. Use the same example to compare the options.
   Link relevant references in the chat. Recommend one option and explain why.
+  Keep project names and comparisons in chat. Record the chosen Qubix behaviour in
+  the docs. Keep technical sources and licence credits where they belong.
 - Preview every option before asking. For screens and interactions, provide a working
   interactive comparison and show a picture. Label unbuilt designs as sketches.
   For other choices, show a concrete example such as a command and its output.

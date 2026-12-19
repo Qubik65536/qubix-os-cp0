@@ -21,8 +21,8 @@ These parts are built: **the home screen, search, the lock screen, and the emula
 - A side panel to change the skin, the theme and the simulated device state, with a live view of events
   and latency.
 - Text rendered at the resolution of your monitor, or the exact pixels of the device.
-- The emulator also runs apps made for the stock system, if they draw into its framebuffer (macOS and
-  Linux): `cargo run -- path/to/app`.
+- On macOS and Linux, run a [compatible framebuffer app](docs/how-it-works.md)
+  with `cargo run -- path/to/app`.
 
 > [!IMPORTANT]
 > **Qubix OS has not been tested on a physical CardputerZero yet.**
@@ -57,7 +57,7 @@ The [plan](docs/plan.md) tracks each step. [Steps 1–4 are complete](docs/plan.
 4. [Search](docs/design.md#search) and the [lock screen](docs/design.md#lock-screen).
 5. **Now** · [The `./qubix` command](docs/plan.md#now) to create, run and send apps, with an
    [interactive demo catalogue](docs/design.md#app-templates) in four languages.
-6. [Install alongside the stock launcher](docs/plan.md#6-on-the-device).
+6. [Install alongside your current launcher](docs/plan.md#6-on-the-device).
    [Switch the default](docs/design.md#switching-the-default-launcher) in either
    direction on the next boot or immediately with `--now`.
 7. [Settings](docs/design.md#settings) and [Quick Controls](docs/design.md#quick-access-to-settings), [Terminal](docs/design.md#terminal),
