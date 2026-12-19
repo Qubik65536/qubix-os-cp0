@@ -256,7 +256,11 @@ Esc after `3` cancels the selection.
 Open `setup.html#practice` to compare [two ways back to the guide](design.md#returning-to-the-guide).
 The sketch draws the kit's key hints over the practice screen and keeps
 the Home page dots. A paused example keeps its selection and input.
-Choosing A or B starts that example over.
+Choosing A or B starts that example over. In **Turn the page**, use
+**Play A · C × 3** to watch three right moves bring up the recap. Choose
+B and press **Play B · C × 3** to stay on page two. Both buttons use the
+same controls as pressing C yourself. Reset and changing the installation
+type keep the selected mode and restart the example.
 
 Try [locking](design.md#esc-and-tab) immediately in `#style`, midway
 through Search or in any app example. Focus the screen and hold Tab

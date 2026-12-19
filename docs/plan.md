@@ -244,7 +244,8 @@ Run `zig build catalogue` and open `zig-out/setup.html` for the
 preserves the earlier sketches.
 
 Next, compare [returning to the guide](design.md#returning-to-the-guide) in
-`zig-out/setup.html#practice`. Choose automatic return or free exploration.
+`zig-out/setup.html#practice`. Play the same three moves in A and B, then
+choose automatic return or free exploration.
 Then choose the [typing feedback](design.md#typing-in-the-tour) in
 `zig-out/setup.html#opening`.
 Check [launcher controls](design.md#explore-the-launcher) in both themes

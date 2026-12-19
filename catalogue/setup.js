@@ -1053,7 +1053,9 @@ function render() {
   $('starts').hidden = !practising || !d.compareLayout || !['settings', 'quick'].includes(stopOf(d).id)
   $('withGoal').setAttribute('aria-pressed', String(!d.fullSize))
   $('fullSize').setAttribute('aria-pressed', String(!!d.fullSize))
-  $('practice').hidden = !practising || !d.compareReturn || !$('starts').hidden
+  $('practice').hidden = !practising || !!d.lock || !d.compareReturn || !$('starts').hidden
+  $('replay').hidden = $('practice').hidden || stopOf(d).id !== 'home'
+  $('replay').textContent = 'Play ' + (d.autoGuide ? 'A' : 'B') + ' · C × 3'
   $('sketch').textContent = !$('starts').hidden
     ? 'INSTRUCTION SKETCHES · CHOOSE A OR B TO RESTART'
     : !$('practice').hidden
@@ -1072,6 +1074,7 @@ function render() {
       ' / ' +
       stopOf(d).title
     : String(active + 1) + ' / ' + flows[active][0]
+  if (!$('practice').hidden) $('title').textContent = (d.autoGuide ? 'A · ' : 'B · ') + $('title').textContent
   $('title').classList.toggle('complete', !!complete)
   $('goal').hidden = d.view !== 'demo' || !!d.lock
   $('goal').textContent = $('goal').hidden ? '' : complete ? 'Next · ' + nextExample(d) : exerciseGoal(d)
@@ -1200,16 +1203,34 @@ for (const id of ['auto', 'manual'])
     render()
     $('lcd').focus({ preventScroll: true })
   }
-$('source').onchange = () => {
-  resetAll()
+// Run the same key path as a person. Stop if they take over or leave this attempt.
+$('replay').onclick = async () => {
+  const d = current()
+  openStop(d, 0)
+  const trial = d.trial
+  render()
   $('lcd').focus({ preventScroll: true })
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    if (current() !== d || d.trial !== trial || d.view !== 'demo' || d.lock || trial.keys.length !== i) return
+    act(d, 'c')
+    render()
+  }
 }
-$('reset').onclick = () => {
-  clearInterval(current().timer)
-  sessions[active] = fresh(active, $('source').selectedIndex)
+function restartPreview(all) {
+  const previous = current()
+  if (all) resetAll()
+  else {
+    clearInterval(previous.timer)
+    sessions[active] = fresh(active, $('source').selectedIndex)
+  }
+  if (previous.compareReturn && ['demo', 'card', 'how'].includes(previous.view))
+    compareReturn(current(), previous.autoGuide, previous.stop)
   render()
   $('lcd').focus({ preventScroll: true })
 }
+$('source').onchange = () => restartPreview(true)
+$('reset').onclick = () => restartPreview(false)
 $('resume').onclick = () => {
   reopen(current())
   render()
@@ -1366,18 +1387,19 @@ document.addEventListener('keydown', (e) => {
   act(d, k)
   render()
 })
-function startPreview() {
-  resetAll()
+function openPreview() {
   const page = location.hash.slice(1),
     d = current()
   const i = stops.findIndex((s) => s.id === page)
-  if (['opening', 'middle', 'finale'].includes(page))
+  d.lock = null
+  d.compareReturn = false
+  d.compareLayout = false
+  d.autoGuide = false
+  if (!page) startTour(d)
+  else if (['opening', 'middle', 'finale'].includes(page))
     openTyping(d, ['opening', 'middle', 'finale'].indexOf(page))
-  else if (page === 'practice') {
-    d.compareReturn = true
-    d.autoGuide = true
-    openStop(d, 0)
-  } else if (['quick-live', 'settings-live', 'quick-compare', 'settings-compare'].includes(page)) {
+  else if (page === 'practice') compareReturn(d)
+  else if (['quick-live', 'settings-live', 'quick-compare', 'settings-compare'].includes(page)) {
     d.compareLayout = page.endsWith('-compare')
     openStop(d, stopIndex(page.split('-')[0]))
   } else if (page === 'switch-fn') {
@@ -1395,4 +1417,9 @@ function startPreview() {
   }
   render()
   $('lcd').focus({ preventScroll: true })
+}
+function startPreview() {
+  resetAll()
+  openPreview()
+  window.addEventListener('hashchange', openPreview)
 }
