@@ -316,7 +316,7 @@ The sketches show possible layouts. The list follows the
 | [SSH](#ssh) | open a terminal session on another computer from a saved connection | |
 | [Tailscale](#tailscale) | browse devices on the active network and switch between saved networks | Tailscale client |
 | Keyboard mode | the device as a keyboard and mouse for a computer | |
-| GPS | position, satellites, speed, and a saved track | [LoRa cap](device.md#caps) |
+| [GPS](#gps-track-logging) | position, satellites, speed, and a saved track | [LoRa cap](device.md#caps) |
 | [LoRa messages](#lora-text-and-voice) | short texts and push-to-talk voice between two devices | [LoRa cap](device.md#caps) |
 | Sub-GHz listener | signal levels, and saving what it hears | [CC1101 cap](device.md#caps) |
 | NFC reader | the type, ID and plain text of a tag | [CC1101 cap](device.md#caps) |
@@ -621,6 +621,20 @@ fade to silence for missing speech and discard late packets. Retrying old speech
 Stop on release, timeout or lost focus. Block transmission until a regional profile is
 verified. Check remaining airtime before each packet. If live voice cannot fit, explain
 why and keep text subject to the same limits.
+
+### GPS track logging
+
+*Planned.* Keep the recorded trail and distance on the left. Show speed and
+other readings on the right. Keep the recording state, elapsed time, GPS fix
+and satellite count visible while checking the track.
+
+![Sketch of the split GPS screen with example motion readings](pictures/sketch-gps-track.png)
+
+The split is agreed. The six readings and page keys in the sketch are one
+proposal for [review](plan.md#design-review). The
+[cp0 logger](https://github.com/samisabik/cp0-launcher/blob/4bd25da05819793bb164f0edf3737278ff94c3ad/projects/APPLaunch/main/ui/model/gps_model.hpp#L16-L32)
+records altitude and course. The app can calculate average speed and elevation
+gain from recorded points.
 
 ### Simplified Chinese input
 

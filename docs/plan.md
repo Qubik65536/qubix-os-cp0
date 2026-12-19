@@ -104,7 +104,7 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   Press `P` in device details. Check a change from relay to direct and
   verify that the chart keeps the last six checks separately for each device.
 - Build the remaining [tools](design.md#tools-in-the-first-version) one at a time, starting with
-  keyboard mode, then GPS, [LoRa text and voice](design.md#lora-text-and-voice),
+  keyboard mode, then [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
   the sub-GHz listener and the NFC reader. Simulate loss, late packets, a busy channel
   and an exhausted airtime budget before any tests on two devices.
 - Check that Tab preserves a Chat draft. Send two texts to Radio in quick succession.
@@ -128,8 +128,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-The catalogue layouts and Tailscale device details are agreed.
-Review the recording screen for topic 11, GPS track logging.
+Topic 11b covers [GPS track logging](design.md#gps-track-logging).
+Choose how to show more readings beside the trail.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -157,7 +157,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
    readings below the chart.
 10. [Tailscale](design.md#tailscale) — open on the active network's devices.
     Enter shows the current and previous results and a six-check chart.
-11. GPS track logging
+11. [GPS track logging](design.md#gps-track-logging) — trail and distance on
+    the left, more readings on the right. The choice of fields is open.
 12. Sub-GHz listener and [other CC1101 cap ideas](design.md#cc1101-cap-ideas)
 13. [Editor](design.md#text-editor) and [Pinyin](design.md#simplified-chinese-input)
 14. App switcher
