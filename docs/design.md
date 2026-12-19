@@ -14,7 +14,9 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 [Network IP panel](#network) · [SSH](#ssh) · [Tailscale](#tailscale) ·
 [Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) ·
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
-[LoRa text and voice](#lora-text-and-voice)
+[LoRa text and voice](#lora-text-and-voice) · [GPS](#gps-track-logging) ·
+[Sub-GHz listener](#sub-ghz-listener) · [NFC](#nfc) ·
+[Simplified Chinese input](#simplified-chinese-input)
 
 ## The idea
 
@@ -682,7 +684,7 @@ Reading and sharing work independently of the music library.
 the tag above holds “Doors open at 6” in NFC Data Exchange Format (NDEF),
 a standard format for messages on tags. Reading leaves the tag unchanged.
 
-**Share.** Preview a message or press `S` to share the text just read.
+**Share.** Preview a message or press `S` to share the content just read.
 The tag ID stays on the device. Use `F/X` to choose a method and Enter
 to continue. Esc cancels.
 
@@ -693,8 +695,30 @@ to continue. Esc cancels.
   message to a compatible reader. Stop after one complete read, after
   30 seconds or on cancellation, whichever comes first.
 
-Both methods support ordinary text. [Other message types](plan.md#design-review)
-are under review.
+**Content.** Read and share plain text, web links, contact cards, map pins
+and calendar events. Both sharing methods keep the record's format. For
+example, a workshop invitation reaches the reader as a calendar event
+with its date, time zone and duration.
+
+| Sketch · Web link | Sketch · Contact card |
+| --- | --- |
+| ![Workshop guide with a sample link path](pictures/sketch-nfc-link.png) | ![Contact card with a name, group and role](pictures/sketch-nfc-contact.png) |
+| **Sketch · Map pin** | **Sketch · Calendar event** |
+| ![Map pin with simulated coordinates](pictures/sketch-nfc-pin.png) | ![Open workshop invitation with start time and duration](pictures/sketch-nfc-event.png) |
+
+- Display the full destination of a web link before opening it. The sketch
+  shows a fictional path. Reading a tag never opens a link automatically.
+- Preview the fields of a [vCard](https://www.rfc-editor.org/rfc/rfc6350)
+  before sharing a contact.
+- Check the latitude and longitude of a [map pin](https://www.rfc-editor.org/rfc/rfc5870)
+  and show the exact coordinates before sharing.
+- Preview the start time, time zone and duration of an
+  [iCalendar event](https://www.rfc-editor.org/rfc/rfc5545).
+
+Use Tab to inspect the source tag. Check the encoded message size against
+the writable space on the destination tag. If it will not fit, offer a
+larger tag or a temporary tap. The receiving app must understand the
+[record format](https://developer.android.com/reference/android/nfc/NdefRecord).
 
 **Music cards.** Link a card to an album in the [local music library](#local-music-and-bluetooth-receiver).
 Tapping the card previews the album and track count. Enter starts playback.
