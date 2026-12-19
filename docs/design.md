@@ -69,6 +69,8 @@ They do what the stickers on the device say:
 | Tab | Tab | lock |
 
 A key counts as held after 0.6 seconds. Unlocking brings back what was open.
+In [Type mode](#session-modes), tapping Esc sends it to the connected
+computer. Holding Esc still goes Home.
 
 ## Search
 
@@ -565,12 +567,23 @@ the list. Never send pending input to a new destination.
 
 #### Session modes
 
-*Planned.* Offer the same five modes over USB and Bluetooth LE. Show all
-five in one list. Switching modes keeps the same computer connected.
+*Planned.* Press **Ctrl+Esc** in any of the five modes to open the list.
+The same controls work over USB and Bluetooth LE. Switching modes keeps
+the same computer connected.
 
-| Sketch · All five modes | Sketch · Choose a saved action |
+| Sketch · Type | Sketch · All five modes |
 | --- | --- |
-| ![Type, Mouse, Media, Slides and Macros on one screen](pictures/sketch-keyboard-modes.png) | ![Macros with the text Welcome selected and a shortcut to start a presentation below it](pictures/sketch-keyboard-macros.png) |
+| ![Type shows Ctrl+Esc for Modes and Esc for the computer](pictures/sketch-keyboard-type.png) | ![The five modes with a hint to press 0 to send Ctrl+Esc](pictures/sketch-keyboard-modes.png) |
+
+- In Type, tap Esc or Tab to send that key to the computer. Wait for
+  release so that [holding Esc or Tab](#esc-and-tab) for 0.6 seconds
+  goes Home or locks Qubix without sending a key.
+- In the list, press `1` to `5` to open a mode in the order shown below,
+  or select with `F/X` and press Enter. Esc returns to the previous mode.
+  Keep these navigation keys local.
+- To send Ctrl+Esc itself, press `Ctrl+Esc` then `0`. Send the shortcut
+  once and return to the previous mode. Outside the list, `0` in Type
+  still types a zero.
 
 | Mode | What it does |
 | --- | --- |
@@ -579,6 +592,8 @@ five in one list. Switching modes keeps the same computer connected.
 | Media | Control playback and volume on the computer. |
 | Slides | Move through a presentation, blank the screen and restore it. |
 | Macros | Choose saved text or a keyboard shortcut, then explicitly send it. |
+
+![Sketch of Macros with Welcome selected and a shortcut to start a presentation below it](pictures/sketch-keyboard-macros.png)
 
 For example, send `Welcome` from Macros, advance a slide in Slides and
 pause the soundtrack in Media. Moving through the list sends nothing.
