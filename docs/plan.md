@@ -161,6 +161,12 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   nothing and holding Enter sends once. Send Welcome, then Start show.
   Stop a longer phrase with Esc, Modes or a lost connection. Check that
   reconnecting never sends the rest.
+- In the [macro form](design.md#editing-macros), create and edit both
+  kinds of action. Check that Tab preserves each field and Ctrl+S works
+  from either field. Try an empty name and empty text. Use Ctrl+Space
+  in the name and text, cancel composition, then discard a draft.
+  Verify that the original survives cancellation and no editing or
+  saving keystroke reaches the connected computer.
 - Continue with [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
   the [Sub-GHz listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc).
   Simulate loss, late packets, a busy channel and an exhausted airtime
@@ -204,8 +210,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 15i covers [Macros](design.md#macros). Choose how to create and
-edit a saved action locally before sending it.
+Topic 15j covers the [macro form](design.md#editing-macros). Choose how
+to specify the key combination in the Shortcut field.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -259,6 +265,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     Elapsed time and Countdown with overtime.
     [Macros](design.md#macros) keeps separate selections in Shortcuts
     (`Z`) and Text (`C`). Enter sends and Esc stops typing.
+    The [editor](design.md#editing-macros) shows the name and action
+    together. Tab changes fields and Ctrl+S saves locally.
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
 17. [Switching the default launcher](#6-on-the-device)
 18. [Space search](design.md#search) and [keyboard grid](design.md#home)
