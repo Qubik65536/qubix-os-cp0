@@ -1,10 +1,10 @@
-<!-- Offline comparison of complete first-boot and existing-installation setup flows. -->
+<!-- Offline launcher tour and first-boot setup demo. -->
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Qubix · First boot</title>
+    <title>Qubix · First-time setup</title>
     <style>
       * {
         box-sizing: border-box;
@@ -114,22 +114,6 @@
       }
       [hidden] {
         display: none !important;
-      }
-      #practice, #starts {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 10px;
-        margin: 12px 0;
-      }
-      #practice button, #starts button {
-        text-align: left;
-        padding: 11px 14px;
-      }
-      #practice span, #starts span {
-        display: block;
-        font-size: 14px;
-        margin-top: 4px;
-        color: #bed0e1;
       }
       main {
         grid-template-columns: minmax(190px, 1fr) minmax(420px, 2.8fr) minmax(248px, 1.3fr);
@@ -298,9 +282,6 @@
         #choices span {
           display: none;
         }
-        #practice, #starts {
-          grid-template-columns: 1fr;
-        }
         #chapters {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
@@ -315,81 +296,12 @@
           font-size: 21px;
         }
       }
-      #comparison {
-        max-width: 1240px;
-        margin: 0 auto 32px;
-      }
-      #comparison header { margin-bottom: 18px; }
-      #comparison h1 { font-size: clamp(22px, 3vw, 32px); margin-top: 4px; }
-      #comparison h2 { font-size: clamp(16px, 1.6vw, 21px); }
-      #comparison canvas { margin: 14px 0; }
-      #comparison article { padding: clamp(10px, 1.5vw, 20px); }
-      #comparison article:last-child b { color: #8cdcc3; }
-      #comparison article p { min-height: 3em; }
-      #comparison .line { margin: 12px 0 18px; }
-      #comparison .line strong { color: #c7ddf0; }
-      #comparison nav { gap: 8px; }
-      #comparison button { font-size: 15px; }
-      #pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-      #pair article { min-width: 0; }
-      #pair nav { margin-top: 12px; }
-      @media (max-width: 740px) {
-        #pair { grid-template-columns: 1fr; gap: 10px; }
-        #comparison header { gap: 12px; }
-        #comparison article p { min-height: 0; }
-        #comparison canvas { margin: 8px 0; }
-        #comparison button { font-size: 14px; padding: 6px 8px; }
-      }
     </style>
   </head>
   <body>
-    <section id="comparison" hidden aria-label="Compare walkthrough outcomes">
-      <header>
-        <div>
-          <small>QUBIX / 23 · INTERACTIVE SKETCHES</small>
-          <h1>What happens when you reach page two?</h1>
-        </div>
-        <button id="closePair" hidden>Resume walkthrough</button>
-      </header>
-      <div class="line">
-        <nav aria-label="Compare the same moves on both screens">
-          <button id="playPair" class="primary">▶ Replay both</button>
-          <button data-move="0">Start</button>
-          <button data-move="1">C × 1</button>
-          <button data-move="2">C × 2</button>
-          <button data-move="3">C × 3</button>
-        </nav>
-        <strong id="pairStatus" aria-live="polite"></strong>
-      </div>
-      <div id="pair">
-        <article>
-          <h2><b>A</b> · The guide returns automatically</h2>
-          <canvas id="aScreen" width="1280" height="680" aria-label="Automatic recap"></canvas>
-          <p id="aNote" aria-live="polite"></p>
-          <nav>
-            <button id="aEsc"></button>
-            <button id="tryA">Try page turn</button>
-            <button id="fullA" class="primary">Full walkthrough A →</button>
-          </nav>
-        </article>
-        <article>
-          <h2><b>B</b> · Home stays open</h2>
-          <canvas id="bScreen" width="1280" height="680" aria-label="Free exploration"></canvas>
-          <p id="bNote" aria-live="polite"></p>
-          <nav>
-            <button id="bEsc"></button>
-            <button id="tryB">Try page turn</button>
-            <button id="fullB" class="primary">Full walkthrough B →</button>
-          </nav>
-        </article>
-      </div>
-      <p>Use <b>Z</b> and <b>C</b> to step both screens back and forth. Try Esc under either screen to see where it takes you.</p>
-    </section>
-    <div id="walkthrough">
     <header>
-      <h1><b>23</b> / Meet Qubix · Full walkthrough</h1>
+      <h1><b>Qubix</b> / First-time setup</h1>
       <nav>
-        <button id="showPair">Compare A and B</button>
         <label for="source">Start from</label
         ><select id="source">
           <option>Fresh image</option>
@@ -403,15 +315,7 @@
       <small id="sketch">TYPING SKETCHES · 320 × 170</small
       ><span>Offline simulation · Use sample data only. Nothing on your device changes.</span>
     </div>
-    <nav id="practice" hidden aria-label="Return mode for all 24 exercises">
-      <button id="auto"><strong>A · Guide on success</strong><span>Finish the task to see the recap automatically. Tab continues and Esc resumes.</span></button>
-      <button id="manual"><strong>B · Explore freely</strong><span>Finish the task and stay in the app. Press Esc to see the recap when ready.</span></button>
-    </nav>
     <div id="choices"></div>
-    <nav id="starts" hidden aria-label="Compare how exercises start">
-      <button id="withGoal"><strong>A · Goal above the app</strong><span>Keep the task in view as you work. The whole app fits below it at 87.5% size. Read the next key at the bottom.</span></button>
-      <button id="fullSize"><strong>B · Full-size app</strong><span>Use the full screen for the app. The bottom bar names the next key and what it changes. Open How to for the whole task.</span></button>
-    </nav>
     <main>
       <aside>
         <strong id="jump">Try a feature</strong>
@@ -419,7 +323,7 @@
         <p id="scope"></p>
       </aside>
       <article>
-        <div class="line"><strong id="title"></strong><button id="replay" hidden></button><small id="counter"></small></div>
+        <div class="line"><strong id="title"></strong><small id="counter"></small></div>
         <progress id="progress" aria-label="Completed exercises" hidden></progress>
         <p id="goal" hidden></p>
         <canvas
@@ -451,7 +355,6 @@
         </aside>
       </div>
     </main>
-    </div>
     <output id="result"></output>
     <!-- FONT LICENCE -->
     <script>

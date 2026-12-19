@@ -1108,7 +1108,7 @@ function finishExample(d) {
   if (t.complete || instruction(d)) return
   t.complete = true
   d.seen.add(d.stop)
-  if (d.autoGuide) visit(d, 'card')
+  visit(d, 'card')
 }
 function tourKey(d, k) {
   const key = { ArrowUp: 'f', ArrowDown: 'x', ArrowLeft: 'z', ArrowRight: 'c' }[k] || k
@@ -1395,14 +1395,6 @@ function exerciseScreen(d) {
   const t = d.trial
   drawDemo(d)
   if (d.view === 'card') return recap(d)
-  if (!d.fullSize) {
-    // Fit the whole app above the native hint bar, including the title and last row.
-    ctx.drawImage(ctx.canvas, 0, 0, 1280, 612, 20, 19, 280, 134)
-    rect(0, 0, 320, 19, bg)
-    rect(0, 19, 20, 134, bg)
-    rect(300, 19, 20, 134, bg)
-    centered(4, exerciseGoal(d), accent)
-  }
   const strip = raster(8, 0, ['', exerciseHints(d)])
   const home = t.focus === 'home' && stopOf(d).frames[0] === 'live' && !(t.controls && t.pos)
   // Keep the native page dots at the right end of the hint bar.
@@ -1707,6 +1699,7 @@ function tourControls(d, press, info) {
         '. Esc resumes exactly where you left off.',
     )
     press(done ? 'Tab · Next example' : 'Tab · Skip example', 'Tab', done)
+    if (done) button('actions', 'Try again', () => openStop(d, d.stop))
     press('Esc · Resume', 'Escape', !done)
     press('? · How to', '?')
     press('Enter · All topics', 'Enter')
@@ -1729,7 +1722,7 @@ function tourPanel(d) {
   const stop = inExample ? stopOf(d) : null
   $('counter').textContent = d.seen.size + ' / ' + stops.length + ' COMPLETE'
   $('scope').textContent =
-    'Use the first key shown to begin. Follow the hints as they change. Esc takes you back. On the guide, ? reviews the steps and Tab moves on.'
+    'Follow the key hints. Finishing an exercise opens the guide once. Tab continues, Esc resumes and ? reviews the steps.'
   $('type').textContent = stop ? 'LAUNCHER · ' + groups[d.group].toUpperCase() : 'LAUNCHER INTRODUCTION'
   $('step').textContent = stop?.title || flows[d.flow][0]
   $('explain').textContent = stop?.explain || flows[d.flow][2]
@@ -1784,13 +1777,6 @@ function tourPanel(d) {
         d.browsing = false
         openStop(d, i)
       }
-    })
-  }
-  button('tests', 'Compare returning to the guide', showPair)
-  if (inExample) {
-    button('tests', 'Compare app layouts', () => {
-      d.compareLayout = true
-      openStop(d, stopIndex('settings'))
     })
   }
   button('tests', 'Keyboard guide · 12 lessons', () => tourKey(d, 'guide'))

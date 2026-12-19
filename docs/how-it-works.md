@@ -211,10 +211,16 @@ The panel reads its colours from the theme files of the kit, so it always matche
 
 ## Browser catalogue
 
-Run `zig build catalogue` with Python 3 available as `python3`. Open
-`zig-out/catalogue.html` in a browser. No server is needed. Add `#message`
-to the URL to open the Message sketch. Press `Z/C` to select a bubble,
-`F/X` to try an attachment or the disabled state, and `H` for help.
+Download the raw HTML files to run the demos offline, or run `zig build catalogue`
+with Python 3 available as `python3`. No server is needed.
+
+| Offline demo | Build output | What to try |
+| --- | --- | --- |
+| [First-time setup](walkthrough.html) | `zig-out/setup.html` | Type `hi`, press Enter and use `C` three times to reach page two. |
+| [UI Kit catalogue](catalogue.html) | `zig-out/catalogue.html` | Open `#message`. Press `Z/C` to select a bubble, `F/X` to change its state and `H` for help. |
+
+To refresh the saved demos after a change, copy the two build outputs to
+`docs/walkthrough.html` and `docs/catalogue.html` respectively.
 
 The build compiles the [launcher](../system/system.zig) and
 [kit](../kit/kit.zig) to WebAssembly so the browser runs their drawing
@@ -225,9 +231,7 @@ font, licence and themes in the HTML file. The
 The language selector previews example paths for the
 [planned templates](design.md#app-templates).
 
-The same build writes `zig-out/setup.html` with the current [shortcuts](design.md#shortcuts).
-The [saved walkthrough sketch](walkthrough.html) preserves an earlier
-version with different shortcuts. Download that file to open it offline.
+### First-time setup
 
 Open the
 [full walkthrough](design.md#walkthrough-order) and compare the
@@ -236,13 +240,11 @@ Open the
 notes for synthesised playback with the browser's Web Audio API.
 
 Open `#messages` for Messages and Radio. Tap Tab, hold Space, then
-release it to see a new text. The check mark fits beside **Esc guide**.
-Tap Tab to return to the draft. **Try again** resets the exercise and
+release it to see a new text. The recap opens automatically. Press Esc
+to resume and check the mark beside **Esc guide**. Tap Tab to return to the draft. **Try again** resets the exercise and
 keeps your progress. **Next example** continues the tour.
 
-Exercises [start at full size](design.md#explore-the-launcher). Use
-`#settings-compare` or `#quick-compare` to compare the earlier layout
-with a goal above a smaller app. In `#settings`, Display is selected. Press
+Exercises [start at full size](design.md#explore-the-launcher). In `#settings`, Display is selected. Press
 Enter to open Display. Tap C once to change Screen timeout from 2 min to
 5 min. Z and C step through 30 s, 1 min, 2 min and 5 min. Press Esc to see
 the updated summary. Reopen Display to check that the value stayed set.
@@ -253,22 +255,10 @@ leave the six controls, then Space on Home. Type `quick` and press Enter
 to open the eight-row list. Press `3` for Airplane, then `7` for EXT power.
 Esc after `3` cancels the selection.
 
-Open `zig-out/guide-return.html` or choose **Compare A and B** in the
-walkthrough to see [two ways back to the guide](design.md#returning-to-the-guide).
-The shortcut `setup.html#practice` opens the same comparison. Each screen
-runs its own copy of the exercise. **Replay both** sends three C presses
-to each one. After the third press, A shows the recap and B stays on page
-two. Press Z to step back or C to step forward. Esc under one screen
-leaves the other unchanged.
-
-Choose **Full walkthrough A** or **Full walkthrough B** to start a new tour
-at the greeting. **Try page turn** jumps straight to the first exercise.
-**Resume walkthrough** returns to the session you left to compare the two.
-
-The A/B buttons above the typing styles set the return behaviour for all 24
-exercises. Changing the mode during an exercise restarts that exercise.
-Switching typing styles, resetting or changing installation type keeps the
-mode. Opening `setup.html` directly starts the preview in A.
+The [guide](design.md#returning-to-the-guide) returns once when you complete
+each exercise. Tab starts the next one. Esc resumes the exercise with the
+selection and any input intact. You can continue exploring without another
+interruption. Enter opens all topics.
 
 Try [locking](design.md#esc-and-tab) immediately in `#style`, midway
 through Search or in any app example. Focus the screen and hold Tab
@@ -332,17 +322,16 @@ open page. No Linux settings or network connections change.
   and in the tab title. They check navigation, shared pixels and text
   inside each message bubble in both themes. Open `setup.html?test` for the
   [setup checks](../catalogue/setup-checks.js). These exercise three typing styles
-  across three starting systems, both return modes for all 24 examples,
+  across three starting systems, automatic recaps for all 24 examples,
   pausing and resuming, bilingual input, 12 lessons,
   validation and failure recovery. A separate pass reads the highlighted
   action, sends browser key events or uses the on-screen control, and
   checks the visible instructions for stray design notes. It tries the
   switcher, file switching, remote Escape and the camera controls.
   For all 24 exercises, the checks compare the
-  visible app area before the first key with the underlying app in both
-  layouts. In both themes they check the space between the last key hint
-  and the completion mark. They exercise all four screen timeouts, both Quick Controls
-  starts, a misplaced number and cancelling a swap without opening help.
+  visible app area before the first key with the full-size app. In both themes they check the space between the last key hint
+  and the completion mark. They exercise all four screen timeouts, Quick Controls,
+  a misplaced number and cancelling a swap without opening help.
   The checks also compare the preview pixel by
   pixel with direct launcher input in both themes, including page turns,
   typing, locking and returning to the same query or app. A timed press

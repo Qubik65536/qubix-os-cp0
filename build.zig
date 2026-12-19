@@ -117,11 +117,8 @@ fn catalogue(b: *std.Build) void {
                 bundle.addFileArg(b.path(b.fmt("docs/pictures/sketch-{s}.png", .{screen})));
             }
         }
-        const html = bundle.addOutputFileArg(page.output);
-        step.dependOn(&b.addInstallFile(html, page.output).step);
-        // A file opened from the desktop can lose the URL fragment.
-        if (std.mem.eql(u8, page.output, "setup.html"))
-            step.dependOn(&b.addInstallFile(html, "guide-return.html").step);
+        const install = b.addInstallFile(bundle.addOutputFileArg(page.output), page.output);
+        step.dependOn(&install.step);
     }
 }
 

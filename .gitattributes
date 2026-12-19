@@ -4,5 +4,6 @@
 *.pbm binary
 *.png binary
 *.otf binary
-# The offline walkthrough includes embedded fonts, images and WebAssembly.
+# The two offline demos embed fonts, images and WebAssembly.
 docs/walkthrough.html -diff
+docs/catalogue.html -diff

@@ -239,16 +239,12 @@ only when needed.
 
 Topic 23 · The [full walkthrough](design.md#walkthrough-order) uses
 [full-size apps with key hints](design.md#explore-the-launcher).
-Run `zig build catalogue` and open `zig-out/setup.html` for the
-[current shortcuts](design.md#shortcuts). The [saved walkthrough](walkthrough.html)
-preserves the earlier sketches.
+Each exercise [returns to the guide](design.md#returning-to-the-guide)
+once on success. Tab continues and Esc resumes the same attempt.
 
-Next, compare [returning to the guide](design.md#returning-to-the-guide) in
-`zig-out/guide-return.html`. Use **Replay both** to compare the third press
-of C. Try **Full walkthrough A** and **Full walkthrough B** from the greeting
-before choosing automatic return or free exploration.
-Then choose the [typing feedback](design.md#typing-in-the-tour) in
-`zig-out/setup.html#opening`.
+Next, choose [typing feedback](design.md#typing-in-the-tour) in the
+[first-time setup demo](walkthrough.html). The [UI Kit catalogue](catalogue.html)
+is the other [offline demo](how-it-works.md#browser-catalogue).
 Check [launcher controls](design.md#explore-the-launcher) in both themes
 with `setup.html?test` when revising the tour.
 Only a fresh, unconfigured [SD card image](#9-sd-card-image) needs Linux
@@ -349,7 +345,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     together. Keep completion marks clear of key hints and page dots. Follow
     the on-device hints through all 24 examples. Verify that [holding Tab](design.md#esc-and-tab)
     locks from each one and unlocking restores the same step.
-    Check that closing **How to** keeps your place.
+    Check that closing **How to** keeps your place. After the first success,
+    resume with Esc and verify the recap stays closed until you request it.
     Check that skipping the tour still configures a fresh image, and that
     replaying it never changes Linux or the default launcher.
 24. Software-defined radio (SDR)

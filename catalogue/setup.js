@@ -167,7 +167,7 @@ const offsets = [
 const seasonal = (idx) =>
   [2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 28, 29, 32, 33].includes(idx) ? 60 : idx === 30 ? 30 : 0
 const next = (n, count) => ((n % count) + count) % count
-const fresh = (flow, source, autoGuide = true) => {
+const fresh = (flow, source) => {
   const d = {
     flow,
     source,
@@ -192,8 +192,6 @@ const fresh = (flow, source, autoGuide = true) => {
     theme: 0,
     group: 0,
     seen: new Set(),
-    autoGuide,
-    fullSize: true,
     finished: false,
     sounds: 1,
     input: { cn: false, spell: '', candidatePage: 0 },
@@ -1048,32 +1046,20 @@ function render() {
     busy = ['applying', 'restart'].includes(d.view)
   paint(d, $('lcd'))
   const practising = ['card', 'demo', 'how'].includes(d.view)
-  $('showPair').disabled = busy || !!d.lock
   $('steps').hidden = !practising
-  $('choices').hidden = practising
-  $('starts').hidden = !practising || !d.compareLayout || !['settings', 'quick'].includes(stopOf(d).id)
-  $('withGoal').setAttribute('aria-pressed', String(!d.fullSize))
-  $('fullSize').setAttribute('aria-pressed', String(!!d.fullSize))
-  $('practice').hidden = !tourViews.includes(d.view) || !!d.lock || !$('starts').hidden
-  $('replay').hidden = $('practice').hidden || !practising || stopOf(d).id !== 'home'
-  $('replay').textContent = 'Play ' + (d.autoGuide ? 'A' : 'B') + ' · C × 3'
-  $('sketch').textContent = !$('starts').hidden
-    ? 'INSTRUCTION SKETCHES · CHOOSE A OR B TO RESTART'
-    : practising
-      ? 'GUIDE SKETCHES · CHOOSE A OR B TO RESTART THIS EXERCISE'
-      : tourViews.includes(d.view)
-        ? 'AFTER EACH EXERCISE · APPLIES TO ALL 24 EXAMPLES'
-        : 'SETUP SKETCH · 320 × 170'
-  $('auto').setAttribute('aria-pressed', String(d.autoGuide))
-  $('manual').setAttribute('aria-pressed', String(!d.autoGuide))
+  $('choices').hidden = d.view !== 'typing' || !!d.lock
+  $('sketch').textContent = tourViews.includes(d.view)
+    ? 'LAUNCHER TOUR · INTERACTIVE SKETCH · 320 × 170'
+    : 'SETUP · INTERACTIVE SKETCH · 320 × 170'
   Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
   const complete = practising && d.trial.complete && !d.lock
   $('title').textContent = practising
     ? (d.view === 'how' ? 'How to' : d.view === 'card' ? 'Guide' : complete ? '✓ Done' : 'Practice') +
       ' / ' +
       stopOf(d).title
-    : String(active + 1) + ' / ' + flows[active][0]
-  if (!$('practice').hidden) $('title').textContent = (d.autoGuide ? 'A · ' : 'B · ') + $('title').textContent
+    : d.view === 'typing'
+      ? flows[active][0]
+      : { library: 'All topics', topics: groups[d.group], end: 'Tour summary' }[d.view] || 'First-time setup'
   $('title').classList.toggle('complete', !!complete)
   $('goal').hidden = d.view !== 'demo' || !!d.lock
   $('goal').textContent = $('goal').hidden ? '' : complete ? 'Next · ' + nextExample(d) : exerciseGoal(d)
@@ -1102,6 +1088,7 @@ function render() {
     d.view === 'home'
       ? ['Home', 'Your first launch is complete. You can revisit the launcher tour at any time.']
       : sections[d.screen]
+  $('title').textContent = title
   $('step').textContent = title
   $('explain').textContent = body
   $('extra').textContent =
@@ -1161,10 +1148,10 @@ function render() {
     }, 95)
   }
 }
-function resetAll(autoGuide = true) {
+function resetAll() {
   const source = $('source').selectedIndex
   sessions?.forEach((d) => clearInterval(d.timer))
-  sessions = flows.map((_, i) => fresh(i, source, autoGuide))
+  sessions = flows.map((_, i) => fresh(i, source))
   $('choices').replaceChildren()
   flows.forEach(([title, desc], i) => {
     const b = button('choices', '', () => {
@@ -1186,54 +1173,12 @@ function resetAll(autoGuide = true) {
   })
   render()
 }
-for (const id of ['withGoal', 'fullSize'])
-  $(id).onclick = () => {
-    const d = current()
-    d.fullSize = id === 'fullSize'
-    openStop(d, d.stop)
-    render()
-    $('lcd').focus({ preventScroll: true })
-  }
-// Typing styles have separate drafts, but share one return mode for the tour.
-function setReturnMode(auto) {
-  for (const d of sessions) d.autoGuide = auto
-}
-for (const id of ['auto', 'manual'])
-  $(id).onclick = () => {
-    const d = current()
-    setReturnMode(id === 'auto')
-    if (['demo', 'card', 'how'].includes(d.view)) openStop(d, d.stop)
-    render()
-    $('lcd').focus({ preventScroll: true })
-  }
-// Run the same key path as a person. Stop if they take over or leave this attempt.
-$('replay').onclick = async () => {
-  const d = current()
-  openStop(d, 0)
-  const trial = d.trial
-  render()
-  $('lcd').focus({ preventScroll: true })
-  for (let i = 0; i < 3; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    if (
-      !$('comparison').hidden ||
-      current() !== d ||
-      d.trial !== trial ||
-      d.view !== 'demo' ||
-      d.lock ||
-      trial.keys.length !== i
-    )
-      return
-    act(d, 'c')
-    render()
-  }
-}
 function restartPreview(all) {
   const previous = current()
-  if (all) resetAll(previous.autoGuide)
+  if (all) resetAll()
   else {
     clearInterval(previous.timer)
-    sessions[active] = fresh(active, $('source').selectedIndex, previous.autoGuide)
+    sessions[active] = fresh(active, $('source').selectedIndex)
   }
   if (['demo', 'card', 'how'].includes(previous.view)) openStop(current(), previous.stop)
   render()
@@ -1263,94 +1208,6 @@ function beginHold(d, key) {
     act(d, 'Hold-Tab')
     render()
   }, holdMs)
-}
-// Independent trials let each Esc button change just its own screen.
-const pair = ['a', 'b']
-let move = 3,
-  playback
-function drawOutcome(id, d) {
-  const guide = d.view === 'card'
-  paint(d, $(id + 'Screen'))
-  $(id + 'Note').textContent = !d.trial.complete
-    ? 'Both versions start on the same tile. The third C press takes you past Terminal.'
-    : guide
-      ? id === 'a'
-        ? 'The recap opens on the third press. Tab continues to the next exercise. Esc lets you explore page two.'
-        : 'You opened the guide with Esc. Press Esc again to pick up where you left off.'
-      : id === 'a'
-        ? 'You resumed on page two. The guide only interrupts once per exercise.'
-        : 'The check mark beside the page dots means you finished. Keep exploring or press Esc for the recap.'
-  const back = $(id + 'Esc')
-  back.disabled = !d.trial.complete
-  back.textContent = guide ? 'Esc · Resume on page two' : 'Esc · Open guide'
-  back.onclick = () => {
-    act(d, 'Escape')
-    drawOutcome(id, d)
-  }
-}
-function showMove(index) {
-  clearTimeout(playback)
-  move = index
-  for (const button of document.querySelectorAll('[data-move]'))
-    button.setAttribute('aria-pressed', String(Number(button.dataset.move) === move))
-  $('pairStatus').textContent = [
-    'Start · Settings selected',
-    'First press · Files',
-    'Second press · Terminal',
-    'Third press · Page two reached',
-  ][move]
-  for (const id of pair) {
-    const d = fresh(active, $('source').selectedIndex, id === 'a')
-    d.theme = current().theme
-    openStop(d, 0)
-    for (let i = 0; i < move; i++) act(d, 'c')
-    drawOutcome(id, d)
-  }
-}
-function showPair(resume = true) {
-  held.clear()
-  $('closePair').hidden = !resume
-  $('closePair').textContent = 'Resume walkthrough ' + (current().autoGuide ? 'A' : 'B')
-  $('walkthrough').hidden = true
-  $('comparison').hidden = false
-  showMove(3)
-  window.scrollTo(0, 0)
-}
-function hidePair() {
-  clearTimeout(playback)
-  $('comparison').hidden = true
-  $('walkthrough').hidden = false
-  window.scrollTo(0, 0)
-}
-function playPair(index) {
-  showMove(index)
-  if (index < 3) playback = setTimeout(() => playPair(index + 1), 800)
-}
-$('playPair').onclick = () => playPair(0)
-for (const button of document.querySelectorAll('[data-move]'))
-  button.onclick = () => showMove(Number(button.dataset.move))
-$('showPair').onclick = () => showPair()
-$('closePair').onclick = () => {
-  hidePair()
-  render()
-  $('lcd').focus({ preventScroll: true })
-}
-for (const mode of ['A', 'B']) {
-  $('full' + mode).onclick = () => {
-    hidePair()
-    resetAll(mode === 'A')
-    $('lcd').focus({ preventScroll: true })
-  }
-  $('try' + mode).onclick = () => {
-    hidePair()
-    setReturnMode(mode === 'A')
-    const d = current()
-    d.browsing = false
-    d.compareLayout = false
-    openStop(d, 0)
-    render()
-    $('lcd').focus({ preventScroll: true })
-  }
 }
 let tappedShift
 window.addEventListener('blur', () => {
@@ -1391,15 +1248,6 @@ document.addEventListener('keyup', (e) => {
   render()
 })
 document.addEventListener('keydown', (e) => {
-  if (!$('comparison').hidden) {
-    if (e.metaKey || e.ctrlKey || e.altKey) return
-    const delta = { z: -1, c: 1, arrowleft: -1, arrowright: 1 }[e.key.toLowerCase()]
-    if (delta) {
-      e.preventDefault()
-      if (!e.repeat) showMove(move === 3 && delta === 1 ? 1 : Math.max(0, move + delta))
-    }
-    return
-  }
   if (e.metaKey || ![$('lcd'), document.body].includes(e.target)) return
   const d = current()
   let k = e.key
@@ -1497,21 +1345,12 @@ document.addEventListener('keydown', (e) => {
 function openPreview() {
   const page = location.hash.slice(1),
     d = current()
-  if (page === 'practice' || (!page && location.pathname.endsWith('/guide-return.html')))
-    return showPair(false)
-  hidePair()
   const i = stops.findIndex((s) => s.id === page)
   d.lock = null
-  d.compareLayout = false
   if (!page) startTour(d)
   else if (['opening', 'middle', 'finale'].includes(page))
     openTyping(d, ['opening', 'middle', 'finale'].indexOf(page))
-  else if (['quick-live', 'settings-live', 'quick-compare', 'settings-compare'].includes(page)) {
-    d.compareLayout = page.endsWith('-compare')
-    openStop(d, stopIndex(page.split('-')[0]))
-  } else if (page === 'switch-fn') {
-    openStop(d, stopIndex('switch'))
-  } else if (page === 'pinyin') {
+  else if (page === 'pinyin') {
     openStop(d, stopIndex('input'))
     for (const k of stopOf(d).keys.slice(0, 7)) act(d, k)
   } else if (i >= 0) {
