@@ -589,7 +589,7 @@ the same computer connected.
 | --- | --- |
 | Type | Send keystrokes and shortcuts to the computer. |
 | [Mouse](#mouse-controls) | Move the pointer, click, drag and scroll. |
-| Media | Control playback and volume on the computer. |
+| [Media](#media-remote) | Control playback and volume on the computer. |
 | Slides | Move through a presentation, blank the screen and restore it. |
 | Macros | Choose saved text or a keyboard shortcut, then explicitly send it. |
 
@@ -628,6 +628,29 @@ repeated `D` events until the key comes up.
 Release the button when opening Modes, losing focus or leaving the
 session. Clear both drag methods on connection loss. After reconnecting,
 the first click must work without resuming the old drag.
+
+##### Media remote
+
+*Planned.* Press `Ctrl+Esc` then `3` to control the connected computer's
+media player. Use the six keys with orange media symbols **without Fn**.
+The screen follows the [printed rows](device.md#keyboard)
+from left to right.
+
+| Sketch · Ready | Sketch · After pressing Q |
+| --- | --- |
+| ![Media controls arranged as Q W E above A S D](pictures/sketch-media-ready.png) | ![Q highlighted with confirmation that Play/pause was sent](pictures/sketch-media-pause.png) |
+
+| Row | Left | Centre | Right |
+| --- | --- | --- | --- |
+| Playback | `Q` Play or pause | `W` Previous track | `E` Next track |
+| Volume | `A` Mute or unmute | `S` Quieter | `D` Louder |
+
+For example, press `E`, `D`, then `Q` to skip a track, raise the volume
+and toggle playback. Only the volume keys `S` and `D` repeat when held.
+Highlight the last command sent. The computer determines the playback
+state and volume step. Audio stays on the computer. See [local music
+and Bluetooth reception](#local-music-and-bluetooth-receiver) for listening
+on the CardputerZero.
 
 ## Additional designs
 

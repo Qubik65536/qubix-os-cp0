@@ -141,6 +141,11 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   Check right and middle clicks and both scroll directions. Interrupt a
   drag with Modes, focus loss and disconnection. Verify that the first
   click after returning works and the button comes up.
+- Open [Media](design.md#media-remote) with `Ctrl+Esc` then `3`.
+  Test both rows without Fn over simulated USB and Bluetooth LE.
+  Press `E`, `D`, `Q` and check the order of commands. Hold each key and
+  check that only quieter and louder repeat. Verify that opening Modes
+  stops repeats and that the CardputerZero's own volume stays unchanged.
 - Continue with [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
   the [Sub-GHz listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc).
   Simulate loss, late packets, a busy channel and an exhausted airtime
@@ -184,10 +189,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 15e covers Media in the [session modes](design.md#session-modes).
-Choose the keys for playback and volume on the connected computer.
-Review the [local player and Bluetooth receiver](design.md#local-music-and-bluetooth-receiver)
-separately in topic 29.
+Topic 15f covers Slides in the [session modes](design.md#session-modes).
+Choose what to show while controlling a presentation.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -235,6 +238,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     `Ctrl+Esc` opens the list. Press `0` there to send Ctrl+Esc to the computer.
     In [Mouse](design.md#mouse-controls), hold Space or Enter to drag,
     or tap `D` to start and finish a one-handed drag.
+    [Media](design.md#media-remote) uses the printed `Q/W/E` and `A/S/D`
+    keys without Fn.
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
 17. [Switching the default launcher](#6-on-the-device)
 18. [Space search](design.md#search) and [keyboard grid](design.md#home)

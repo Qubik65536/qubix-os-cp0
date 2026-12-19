@@ -68,6 +68,11 @@ Each key has up to three legends:
 | blue | with Sym | nothing, `<`, `[` |
 
 - **There are no separate arrow keys.** Fn with `F X Z C` is up, down, left, right.
+- **Media symbols** (checked against a device photo). The orange symbols
+  on `Q W E` are play/pause, previous and next.
+  On `A S D` they are mute, quieter and louder. See the
+  [emulator keyboard layout](../emulator/src/keyboard.rs) and the planned
+  [Media remote](design.md#media-remote).
 - **The Sym characters have codes of their own.** `!` arrives with the code that means `[` on a PC keyboard.
   [keyboard.zig](../kit/keyboard.zig) has the table, from the device reference of the stock system.
 - **The two keys beside the screen do two things.** A dot means tap, a bar means hold: Esc and
@@ -88,6 +93,9 @@ Each key has up to three legends:
   when unplugging the cable or dropping the wireless link. Check that no
   key or mouse button stays down and the next click works. Verify that switching back to Host
   restores Ethernet and the USB ports.
+- Verify all six [Media remote](design.md#media-remote) keys without Fn
+  on both connections. Check the computer's player and volume and confirm
+  that the CardputerZero's volume stays unchanged.
 - Check [NFC](design.md#nfc) on Linux with physical tags. Use a second
   reader to verify both a written tag and a temporary emulated card.
   Record which phones and apps can read each message type.
