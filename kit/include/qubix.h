@@ -143,6 +143,8 @@ void qubix_stroke_corners(qubix_canvas *canvas, qubix_rect rect, int32_t length,
 /* A convex polygon of up to 16 corners, as x and y pairs. */
 void qubix_fill_polygon(qubix_canvas *canvas, const float *xy, size_t corners, qubix_color color);
 uint32_t qubix_canvas_scale(const qubix_canvas *canvas);
+/* An image of RGB triples, one for each logical pixel of rect, row by row. */
+void qubix_image(qubix_canvas *canvas, qubix_rect rect, const uint8_t *rgb);
 
 /* Text in one of the three fonts. */
 void qubix_text(qubix_canvas *canvas, uint32_t font, int32_t x, int32_t y, const char *text, size_t length, qubix_color color);

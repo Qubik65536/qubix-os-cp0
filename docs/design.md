@@ -276,6 +276,16 @@ Each app is one folder with an `app.conf`, an icon and the source. One command d
 Underneath it uses `zig build`, `cargo`, `dune`, and Zig's compiler for C++. Demos and small apps
 live in `apps/`; the command also takes a path to a folder anywhere else.
 
+### Sample apps
+
+**Christmas tree** (`apps/christmas-tree`, Rust). A turning tree of about 7,000 glowing
+particles around a spiral ribbon, with fairy lights, sparkles, falling snow and shooting
+stars. Every pixel is computed by the app and drawn by the kit as an image. Its colours come
+from the theme: **Dusk** runs from main at the ground to highlight at the top, and Enter
+switches to highlight, icon, name or main alone. Z/C spin it, Space stops it, F/X loosen or
+tighten the cloud, S changes the snow, L turns the lights off and Esc quits. Try it with
+`./qubix run christmas-tree`.
+
 ### App templates
 
 **Built.** `./qubix new zig` creates an app with the native catalogue: the 34

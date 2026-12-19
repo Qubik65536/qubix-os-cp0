@@ -1,0 +1,10 @@
+.{
+    .name = .christmas_tree,
+    .version = "0.1.0",
+    .fingerprint = 0xe18e951c4d1c9b72, // made from the name above, as Zig expects
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .kit = .{ .path = "../../kit" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "app.conf", "icon.txt", "LICENSE", "Cargo.toml", "Cargo.lock", "rustfmt.toml", "src" },
+}

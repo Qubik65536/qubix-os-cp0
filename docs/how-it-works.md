@@ -239,6 +239,10 @@ OCaml to the kit. `zig build test` runs the language's own tests, with stand-ins
 the kit in Rust and OCaml, then a smoke test: the app starts without a screen, gets
 keys on its standard input and must quit cleanly.
 
+Apps that compute every pixel themselves, such as the [Christmas tree](../apps/christmas-tree),
+draw a buffer of RGB values with `qubix_image` (`Canvas.image` in Zig): one value for
+each logical pixel, scaled up by the kit like everything else.
+
 `zig build device` makes static binaries for Zig and C++. Rust links against the
 device's glibc. OCaml has no device build yet: it needs an OCaml cross compiler.
 

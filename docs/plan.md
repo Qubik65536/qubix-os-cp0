@@ -44,9 +44,11 @@ After this, offer ready-made downloads of the emulator.
 
 **Progress (Dec 19, 2026).** Built: the kit as its own Zig package with a C interface,
 `./qubix new`, `run` and `test` in all four languages, the [Zig template](how-it-works.md#apps-from-a-template)
-with all 72 demos, and the C++, Rust and OCaml templates with ten of them. Next: a first
-sample app in `apps/`, choosing the app in the emulator panel, then the remaining demos in
-C++, Rust and OCaml and an OCaml device build.
+with all 72 demos, and the C++, Rust and OCaml templates with ten of them. The first
+sample app, the [Christmas tree](design.md#sample-apps), is in `apps/`. Next: choosing
+the app in the emulator panel, then the remaining demos in C++, Rust and OCaml and an
+OCaml device build. Calculator, Store, Camera and the keyboard guide follow in their own
+steps.
 
 ## Next
 

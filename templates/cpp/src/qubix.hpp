@@ -45,6 +45,10 @@ class Canvas {
     /// A convex polygon, given as x and y pairs.
     void polygon(std::span<const float> xy, Color color) { qubix_fill_polygon(raw_, xy.data(), xy.size() / 2, color); }
     unsigned scale() const { return qubix_canvas_scale(raw_); }
+    /// An image of RGB triples, one for each logical pixel of rect, row by row.
+    void image(Rect rect, std::span<const uint8_t> rgb) {
+        if (rgb.size() >= static_cast<size_t>(rect.w) * static_cast<size_t>(rect.h) * 3) qubix_image(raw_, rect, rgb.data());
+    }
 
     void text(int x, int y, std::string_view text, Color color, Font font = Font::mono) {
         qubix_text(raw_, static_cast<uint32_t>(font), x, y, text.data(), text.size(), color);

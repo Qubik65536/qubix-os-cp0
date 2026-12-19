@@ -45,7 +45,7 @@ jobs:
 
       - name: Build and test the system
         run: |
-          zig fmt --check build.zig kit system templates
+          zig fmt --check build.zig kit system templates apps
           zig build
           zig build test --summary all
       - name: Test the Zig app template
@@ -81,6 +81,10 @@ jobs:
       - name: Test the Rust app template
         if: matrix.name != 'windows'
         working-directory: templates/rust
+        run: zig build test --summary all
+      - name: Test the Christmas tree app
+        if: matrix.name != 'windows'
+        working-directory: apps/christmas-tree
         run: zig build test --summary all
 
       - name: Collect the programs

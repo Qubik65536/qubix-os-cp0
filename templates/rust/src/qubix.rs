@@ -210,6 +210,7 @@ extern "C" {
     fn qubix_stroke_corners(canvas: *mut RawCanvas, rect: Rect, length: i32, color: Color);
     fn qubix_fill_polygon(canvas: *mut RawCanvas, xy: *const f32, corners: usize, color: Color);
     fn qubix_canvas_scale(canvas: *const RawCanvas) -> u32;
+    fn qubix_image(canvas: *mut RawCanvas, rect: Rect, rgb: *const u8);
     fn qubix_text(canvas: *mut RawCanvas, font: u32, x: i32, y: i32, text: *const u8, length: usize, color: Color);
     fn qubix_text_width(font: u32, length: usize) -> i32;
     fn qubix_icon(canvas: *mut RawCanvas, icon: i32, x: i32, y: i32, color: Color);
@@ -261,6 +262,13 @@ impl Canvas<'_> {
     /// A convex polygon, given as x and y pairs.
     pub fn polygon(&mut self, xy: &[f32], color: Color) {
         unsafe { qubix_fill_polygon(self.raw, xy.as_ptr(), xy.len() / 2, color) }
+    }
+
+    /// An image of RGB triples, one for each logical pixel of rect, row by row.
+    pub fn image(&mut self, rect: Rect, rgb: &[u8]) {
+        if rect.w > 0 && rect.h > 0 && rgb.len() >= (rect.w * rect.h * 3) as usize {
+            unsafe { qubix_image(self.raw, rect, rgb.as_ptr()) }
+        }
     }
 
     pub fn scale(&self) -> u32 {
@@ -339,6 +347,8 @@ mod stand_ins {
     extern "C" fn qubix_stroke_corners(_: *mut RawCanvas, _: Rect, _: i32, _: Color) {}
     #[no_mangle]
     extern "C" fn qubix_fill_polygon(_: *mut RawCanvas, _: *const f32, _: usize, _: Color) {}
+    #[no_mangle]
+    extern "C" fn qubix_image(_: *mut RawCanvas, _: Rect, _: *const u8) {}
     #[no_mangle]
     extern "C" fn qubix_canvas_scale(_: *const RawCanvas) -> u32 {
         1

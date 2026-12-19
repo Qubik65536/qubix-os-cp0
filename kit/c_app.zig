@@ -153,6 +153,11 @@ export fn qubix_fill_polygon(canvas: *kit.Canvas, xy: [*]const f32, corners: usi
     canvas.fillPolygon(points[0..count], color(value));
 }
 
+export fn qubix_image(canvas: *kit.Canvas, area: Rect, rgb: [*]const u8) void {
+    if (area.w <= 0 or area.h <= 0) return;
+    canvas.image(rect(area), rgb[0..@intCast(area.w * area.h * 3)]);
+}
+
 export fn qubix_canvas_scale(canvas: *const kit.Canvas) u32 {
     return @intCast(canvas.scale);
 }

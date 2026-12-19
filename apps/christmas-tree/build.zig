@@ -1,0 +1,72 @@
+//! Builds the Christmas tree app, written in Rust. Cargo builds the Rust code as a library, and Zig
+//! links it into a program that the kit runs.
+//!
+//!     zig build           the app, for this computer
+//!     zig build test      cargo test, then a run without a screen
+//!     zig build device    a binary for the CardputerZero, in zig-out/device
+//!                         (needs: rustup target add aarch64-unknown-linux-gnu)
+//!
+//! ./qubix run and ./qubix test call these for you.
+
+const std = @import("std");
+const manifest = @import("build.zig.zon");
+
+/// Builds the Rust library for a Rust target, or for this computer.
+fn cargo(b: *std.Build, rust_target: ?[]const u8) struct { step: *std.Build.Step, library: std.Build.LazyPath } {
+    const run = b.addSystemCommand(&.{ "cargo", "build", "--release", "--quiet" });
+    run.setCwd(b.path("."));
+    if (rust_target) |triple| run.addArgs(&.{ "--target", triple });
+    // Cargo knows when the library is up to date, so let it decide each time.
+    run.has_side_effects = true;
+    const library = if (rust_target) |triple| b.fmt("target/{s}/release/libapp.a", .{triple}) else "target/release/libapp.a";
+    return .{ .step = &run.step, .library = b.path(library) };
+}
+
+fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, rust_target: ?[]const u8) *std.Build.Step.Compile {
+    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize });
+    const rust = cargo(b, rust_target);
+    const root = b.createModule(.{
+        .root_source_file = kit.path("c_app.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "kit", .module = kit.module("kit") }},
+        .link_libc = true,
+    });
+    root.addObjectFile(rust.library);
+    // Rust's standard library unwinds with libunwind, which Zig links together with libc++.
+    if (rust_target != null) root.link_libcpp = true;
+    const app = b.addExecutable(.{ .name = @tagName(manifest.name), .root_module = root });
+    app.step.dependOn(rust.step);
+    return app;
+}
+
+/// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
+fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const run = b.addRunArtifact(app);
+    run.setCwd(b.tmpPath());
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
+    run.setStdIn(.{ .bytes = "key down enter\nkey down x\nkey down enter\nkey down help\nkey down esc\nkey down esc\n" ++
+        "key down space\nkey down m\nkey down enter\nkey down c\nkey down esc\nkey down esc\nkey down esc\n" });
+    run.expectExitCode(0);
+    return run;
+}
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.option(std.lang.Optimize, "optimize", "Default: safe") orelse .safe;
+
+    const app = addApp(b, target, optimize, null);
+    b.installArtifact(app);
+
+    const device_target = b.resolveTargetQuery(.{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .gnu });
+    const device = addApp(b, device_target, optimize, "aarch64-unknown-linux-gnu");
+    const install_device = b.addInstallArtifact(device, .{ .dest_dir = .{ .override = .{ .custom = "device" } } });
+    b.step("device", "Build for the CardputerZero").dependOn(&install_device.step);
+
+    const unit_tests = b.addSystemCommand(&.{ "cargo", "test", "--quiet" });
+    unit_tests.setCwd(b.path("."));
+    unit_tests.has_side_effects = true;
+    const test_step = b.step("test", "Run cargo test, then start the app without a screen and press keys");
+    test_step.dependOn(&unit_tests.step);
+    test_step.dependOn(&addSmokeTest(b, app).step);
+}

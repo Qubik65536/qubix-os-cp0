@@ -150,6 +150,20 @@ pub const Canvas = struct {
         }
     }
 
+    /// Draws an image of RGB triples, one for each logical pixel, row by row. Parts outside the
+    /// canvas are clipped.
+    pub fn image(self: *Canvas, rect: Rect, rgb: []const u8) void {
+        if (rect.w <= 0 or rect.h <= 0 or rgb.len < @as(usize, @intCast(rect.w * rect.h * 3))) return;
+        var row: i32 = 0;
+        while (row < rect.h) : (row += 1) {
+            var column: i32 = 0;
+            while (column < rect.w) : (column += 1) {
+                const at: usize = @intCast((row * rect.w + column) * 3);
+                self.fill(.{ .x = rect.x + column, .y = rect.y + row, .w = 1, .h = 1 }, .{ .r = rgb[at], .g = rgb[at + 1], .b = rgb[at + 2] });
+            }
+        }
+    }
+
     /// Fills a convex polygon with anti-aliased edges. Corners are in logical coordinates, in
     /// clockwise or counter-clockwise order.
     pub fn fillPolygon(self: *Canvas, corners: []const [2]f32, color: Color) void {
@@ -233,6 +247,18 @@ test "drawing is clipped at every scale" {
         test_canvas.blendPixel(-1, 4000, color, 255);
         test_canvas.strokeCorners(.{ .x = 310, .y = 160, .w = 50, .h = 50 }, 6, color);
     }
+}
+
+test "an image fills one logical pixel per triple, clipped at the edge" {
+    test_canvas.setScale(2);
+    test_canvas.clear(.{ .r = 0, .g = 0, .b = 0 });
+    const rgb = [_]u8{ 10, 20, 30, 40, 50, 60 };
+    test_canvas.image(.{ .x = 319, .y = 0, .w = 2, .h = 1 }, &rgb);
+    // Logical pixel 319 is real pixels 638 and 639 at scale 2; the second triple is off screen.
+    try std.testing.expectEqual(Color{ .r = 10, .g = 20, .b = 30 }, test_canvas.pixels[639]);
+    try std.testing.expectEqual(Color{ .r = 10, .g = 20, .b = 30 }, test_canvas.pixels[640 + 638]);
+    test_canvas.image(.{ .x = 0, .y = 0, .w = 2, .h = 2 }, &rgb); // too few triples: nothing drawn
+    try std.testing.expectEqual(Color{ .r = 0, .g = 0, .b = 0 }, test_canvas.pixels[0]);
 }
 
 test "a polygon is filled inside and smooth at its edge" {

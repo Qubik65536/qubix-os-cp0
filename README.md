@@ -152,6 +152,7 @@ tested on Linux and Windows, and the system is built for the device.
 | the bitmap fonts in `kit/assets/fonts` | glyphs of Monaspace Krypton, by GitHub | [OFL 1.1](kit/assets/fonts/LICENSE.txt) |
 | the font of the side panel in `emulator/assets/fonts` | Monaspace Krypton, by GitHub | [OFL 1.1](emulator/assets/fonts/LICENSE.txt) |
 | the key legends in `emulator/assets` | glyphs of Montserrat, by the Montserrat project | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
+| the Christmas tree app in `apps/christmas-tree` | adapted from code © 2026 M5Stack Technology CO LTD | [MIT](apps/christmas-tree/LICENSE) |
 
 This is a personal project, not made or supported by M5Stack. CardputerZero and M5Stack are
 names of their owner.
