@@ -103,6 +103,10 @@ Each key has up to three legends:
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
 - Check the cap pin assignments against the Zero connector and Linux driver configuration.
+- Check which events Alt+Tab and Fn+Tab send for the
+  [switcher sketches](design.md#app-switcher). Compare them with a tap
+  and a hold of Tab. The [decoder](../kit/keyboard.zig) tracks Alt and
+  ignores the Fn key itself (code 389).
 - Check [Ctrl+Esc](design.md#session-modes) with Ctrl released first and
   with Esc released first. Verify that the computer receives neither key
   when opening the list. Check that holding Esc or Tab still triggers

@@ -64,32 +64,36 @@ function checkControls(check, enter) {
     enter(d, '2')
     same(d, ['right', 'enter'], 'position 2 opens Files')
     enter(d, 'Escape', '7')
+    check(d.trial.focus === 'home' && d.error, 'unassigned key')
     const messages = ['right', 'right', 'right', 'right', 'enter']
-    same(d, messages, '7 opens Messages on page one')
-    enter(d, 'Escape', 'c')
-    check(!d.seen.has(d.stop) && z.homePage() === 1 && z.homeSelection() === 0, 'shortcut preserved cursor')
-    enter(d, '6')
-    check(d.trial.focus === 'home', 'empty position does nothing')
-    for (const key of ['2', '7']) {
-      enter(d, key)
-      same(d, messages, key + ' opens Messages on page two')
-      enter(d, 'Escape')
-    }
-    check(d.seen.has(d.stop), 'tried a favourite and both tile positions')
+    enter(d, 'c', '6')
+    check(d.trial.focus === 'home' && z.homePage() === 1, 'unoccupied tile')
+    enter(d, '2')
+    same(d, messages, '2 opens Messages on page two')
+    enter(d, 'Escape', 'c', 'Tab', '8', 'Escape')
+    check(d.trial.favourites[0][4] === '8' && !d.trial.menu, 'cancel replacement')
+    enter(d, 'Tab', '7', 'z', 'z', '7')
+    same(d, messages, '7 opens pinned Messages on page one')
+    enter(d, 'Escape')
+    check(d.seen.has(d.stop), 'tried assigned favourite and both tile positions')
+    enter(d, 'c', '7')
+    same(d, messages, '7 still opens Messages on page two')
+    enter(d, 'Escape', 'c', 'Tab', '8', '8')
+    check(d.trial.favourites[1][1] === '8' && d.trial.favourites[0][4] === '', 'confirm replacement')
     openStop(d, stopIndex('switch'))
-    enter(d, 'Switcher', 'z')
+    enter(d, 'Alt+Tab', 'z')
     check(d.trial.selection === 5, 'from Editor wrap left to Settings')
     enter(d, 'how', 'Escape', 'c', 'z', 'z')
     check(d.trial.selection === 4, 'help preserves switcher position')
     enter(d, 'Escape')
     check(d.view === 'demo' && d.trial.selection == null && !d.trial.complete, 'cancel back to Editor')
-    enter(d, 'Switcher')
+    enter(d, 'Alt+Tab')
     for (let i = 0; i < 6; i++) {
       check(d.trial.selection === i, 'browse all switcher screens')
       paint(d, cv)
       enter(d, 'c')
     }
-    enter(d, 'z', 'z', 'Enter', 'Switcher', 'c', 'Escape')
+    enter(d, 'z', 'z', 'Enter', 'Alt+Tab', 'c', 'Escape')
     check(d.trial.origin === 4 && d.trial.complete && d.trial.selection == null, 'cancel back to GPS')
     openStop(d, stopIndex('quick'))
     enter(d, 'c', 'd', 'f', 'c', 'c', 'x', 'ArrowRight')
@@ -112,7 +116,7 @@ function checkControls(check, enter) {
   act(d, 'Escape')
   check(!d.theme && d.sounds, 'cancel preferences')
   openStop(d, stopIndex('messages'))
-  enter(d, 'Tab', 'Incoming', 'Tab')
+  enter(d, 'Tab', 'Hold-Space', 'Tab')
   check(d.view === 'demo' && stopOf(d).id === 'messages' && !d.trial.pos, 'Tab returns to chat')
   for (const id of ['gps', 'scope', 'radio', 'store']) {
     openStop(d, stopIndex(id))
@@ -141,6 +145,71 @@ function checkControls(check, enter) {
   return pairs
 }
 
+// Follow the highlighted controls through the browser. Never use the lesson's answer sequence here.
+function walkVisibleControls(check) {
+  const d = current()
+  const sendKey = (key, mods = {}) => {
+    for (const type of ['keydown', 'keyup'])
+      $('lcd').dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, ...mods }))
+  }
+  const clean = (id) => {
+    const copy = [$('guide'), $('assist'), $('actions'), $('pad'), $('scope')]
+      .map((el) => el.textContent)
+      .join(' ')
+    check(
+      !/gh0st|w3z315|CardPuterZeroOS|cp0-launcher|LaunchWizard|github[.]com|M5Stack|preview ·|undecided|undefined|example only|still open/i.test(
+        copy,
+      ),
+      id + ' leaked design notes',
+    )
+  }
+  let count = 0
+  for (const id of [...stops.map((s) => s.id), 'switch-fn']) {
+    openStop(d, stopIndex(id === 'switch-fn' ? 'switch' : id))
+    render()
+    if (id === 'switch-fn') $('fnTab').click()
+    const action = (label) => Array.from($('actions').children).find((b) => b.textContent === label)
+    action('How to').click()
+    if (id.startsWith('switch')) {
+      const mod = id === 'switch-fn' ? 'Fn' : 'Alt'
+      check($('steps').textContent.includes('hold ' + mod + ' and tap Tab'), id + ' opening keys')
+    }
+    clean(id)
+    sendKey('Escape')
+    if (id.startsWith('switch')) {
+      sendKey('Escape')
+      clean(id)
+      check($('guide').textContent.includes(d.trial.chord), id + ' paused shortcut')
+      sendKey('Escape')
+    }
+    for (let i = 0; i < 24 && !d.trial.complete; i++) {
+      clean(id)
+      const buttons = document.querySelectorAll('#pad .primary,#actions .primary')
+      check(buttons.length === 1, id + ' step ' + i + ' must have one next action')
+      const button = buttons[0],
+        label = button.textContent
+      if (label === 'Hold Tab' || label === 'Fn+Tab') button.click()
+      else if (label === 'Alt+Tab') sendKey('Tab', { altKey: true })
+      else if (label === 'Ctrl+Space') sendKey(' ', { ctrlKey: true })
+      else if (label === 'Ctrl+Esc') sendKey('Escape', { ctrlKey: true })
+      else if (label === 'Ctrl+F') sendKey('f', { ctrlKey: true })
+      else if (label.startsWith('Esc ·')) sendKey('Escape')
+      else if (label === 'Hold Space' || label === 'Space') sendKey(' ')
+      else if (/^[FXZC] /.test(label)) sendKey(label[0].toLowerCase())
+      else {
+        check(
+          label.length === 1 || ['Enter', 'Tab', 'F6', 'Backspace'].includes(label),
+          id + ' impossible key ' + label,
+        )
+        sendKey(label)
+      }
+      count++
+    }
+    check(d.trial.complete && stopOf(d).id === id.replace('-fn', ''), id + ' visible controls stalled')
+    clean(id)
+  }
+  return count
+}
 function checkSetup() {
   const check = (v, msg) => {
     if (!v) throw Error(msg)
@@ -259,7 +328,8 @@ function checkSetup() {
     enter(browse, 'Enter', 'Enter')
     for (const n of groupStops(g)) {
       check(browse.view === 'demo' && browse.stop === n, 'topic order')
-      enter(browse, 'Escape', 'Tab')
+      for (let j = 0; j < 4 && browse.view === 'demo'; j++) act(browse, 'Escape')
+      act(browse, 'Tab')
     }
     check(browse.view === 'library', 'return to topics')
     act(browse, 'c')
@@ -459,8 +529,12 @@ function checkSetup() {
     openStop(current(), 0)
   }
   resetAll()
+  const actions = walkVisibleControls(check)
+  resetAll()
   return (
     'PASS · ' +
+    actions +
+    ' visible actions, ' +
     pairs +
     ' launcher frame comparisons, 9 setup paths, 24 features and help pages, 2 return modes, 3 typing styles, 12 lessons, review, recovery and input'
   )

@@ -244,14 +244,18 @@ candidate list, `#store` for Store or `#guide` for keyboard practice.
 
 Choose **How to** during an exercise or press `?` on its guide card.
 The same three instructions appear beside the screen. Esc returns to
-the exact step you left. Favourite assignment and the switcher shortcut
-are reference examples pending design decisions.
+the exact step you left. In `#pins`, select Messages, tap Tab and press
+7 to assign it. Try 7 on the other page. In Editor compare Alt+Tab
+(`#switch`) and Fn+Tab (`#switch-fn`). Use the matching on-screen key
+if the computer reserves the shortcut. Press Z twice and Enter for GPS.
+These bindings are still sketches.
 
 Both pages use the [renderer](../catalogue/render.js). The
 [tour](../catalogue/tour.js) runs Home, Search and Lock through Zig.
 Each live example replays its own keys through the launcher so that drawing
 another preview leaves its selection intact. The browser simulates number
-shortcuts and Quick Controls. Buttons labelled **Preview** advance a sketch.
+shortcuts, the switcher and Quick Controls. In grouped examples Esc
+opens a practice list. Use F/X and Enter to choose another app.
 Browser code handles the sample Pinyin dictionary and the guided examples
 using the same app sketches as the design document. The
 [setup simulation](../catalogue/setup.js) keeps OS configuration separate
@@ -273,7 +277,10 @@ open page. No Linux settings or network connections change.
   [setup checks](../catalogue/setup-checks.js). These exercise three typing styles
   across three starting systems, both return modes for all 24 examples,
   pausing and resuming, bilingual input, 12 lessons,
-  validation and failure recovery. They also compare the preview pixel by
+  validation and failure recovery. A separate pass reads the highlighted
+  action, sends browser key events or uses the on-screen control, and
+  checks the visible instructions for stray design notes. It tries both
+  switcher shortcuts. The checks also compare the preview pixel by
   pixel with direct launcher input in both themes, including page turns,
   typing, locking and returning to the selected tile.
 

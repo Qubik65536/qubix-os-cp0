@@ -237,8 +237,10 @@ only when needed.
 ## Design review
 
 Topic 23 · The [full walkthrough](design.md#compare-the-order) is agreed.
-Open each example directly. After `zig build catalogue`, compare
-[returning to the guide](design.md#returning-to-the-guide) in
+Open each example directly. After `zig build catalogue`, choose the
+[app switcher shortcut](design.md#app-switcher) in `zig-out/setup.html`.
+Compare Alt+Tab (`#switch`) and Fn+Tab (`#switch-fn`) from Editor.
+Then compare [returning to the guide](design.md#returning-to-the-guide) in
 `zig-out/setup.html#practice`. Choose automatic return or free exploration.
 Then choose the [typing feedback](design.md#typing-in-the-tour) in
 `zig-out/setup.html#opening`.
@@ -287,7 +289,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 14. [App switcher](design.md#app-switcher) — `Z/C` browses a horizontal
     preview strip with the selected app's task and memory below. Enter
     resumes the selection and Esc returns to the original app. Choose
-    the opening shortcut before implementation. Gh0st uses `Fn+Tab`.
+    between Alt+Tab and Fn+Tab in the tour sketches.
 15. [Keyboard and mouse](design.md#keyboard-and-mouse) — choose USB or
     Bluetooth LE from one list. Use one destination at a time. Both offer
     five [modes](design.md#session-modes) — Type, Mouse, Media, Slides and Macros.
@@ -336,7 +338,9 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     available. Try Ctrl+Space in the same field, the [24 examples](design.md#explore-the-launcher), the [12 keyboard
     exercises](design.md#practise-the-keyboard) and offline OS setup.
     Each example should explain how to open the feature, any setup
-    needed and what to try. Check that closing **How to** keeps your place.
+    needed and what to try. Follow the highlighted keys through all 24
+    examples. Keep reference names out of the guide. Check that closing
+    **How to** keeps your place.
     Check that skipping the tour still configures a fresh image, and that
     replaying it never changes Linux or the default launcher.
 24. Software-defined radio (SDR)
@@ -348,8 +352,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 30. Mouse and HDMI desktop
 31. Key help and screenshots
 32. App menu, including how to assign [Home favourites](design.md#number-keys-on-home).
-    Update the [tour instructions](design.md#explore-the-launcher) once the
-    assignment keys are chosen.
+    Review the [tour sketch](design.md#explore-the-launcher) that uses
+    a tap of Tab followed by a number. Holding Tab must still lock.
 
 ## Ideas
 
