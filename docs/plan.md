@@ -239,6 +239,8 @@ only when needed.
 Topic 23 · The [full walkthrough](design.md#compare-the-order) is agreed.
 Choose the [typing feedback](design.md#typing-in-the-tour). Compare the
 cube, tune and robot in `zig-out/setup.html` after `zig build catalogue`.
+Check [launcher controls](design.md#explore-the-launcher) in both themes
+with `setup.html?test` when revising the tour.
 Only a fresh, unconfigured [SD card image](#9-sd-card-image) needs Linux
 setup afterwards. [Installing alongside stock](#6-on-the-device) keeps the existing configuration.
 Follow the [design round](../AGENTS.md#design-round).

@@ -12,19 +12,19 @@ const stops = [
   ],
   [
     'style',
-    'Themes and Lock',
-    'Change colours. Hold Tab to lock.',
-    'Compare the same Home screen in Default and Orange. Hold Tab for 0.6 seconds to see the clock, status and Qubix cube. This demo leaves your preferences alone.',
-    'c Hold-Tab',
+    'Lock and unlock',
+    'Hold Tab. Tap Tab, then Enter.',
+    'Move right with C. Hold Tab for 0.6 seconds to lock. Release it, then tap Tab and press Enter to return to the same tile. To compare themes, open Theme and key sounds and select the Theme row.',
+    'Hold-Tab Tab Enter',
     'live',
   ],
   [
     'quick',
     'Quick Controls',
     'D opens six controls on Home.',
-    'Open the panel with D. In Settings you can swap one of the first six rows with a spare. This example shows selecting Airplane and highlighting EXT power.',
+    'Press D. Use F/X to move and Z/C to adjust the selected row. Esc returns to the same tile. Preview Settings shows how to swap Airplane with EXT power.',
     'd Settings 3',
-    'live quick quick-order quick-swap',
+    'live controls quick-order quick-swap',
   ],
   [
     'settings',
@@ -77,10 +77,10 @@ const stops = [
   [
     'pins',
     'Shortcuts and favourites',
-    'Compare the badges on both pages.',
-    'Keys 1–6 follow the six visible tiles. Favourites 7–0 stay assigned across pages. Notice how tile 2 changes while Messages keeps its favourite shortcut.',
-    'Page',
-    'home-keys home-pins',
+    'Try 2 and 7. Move right three times.',
+    'Try 2, then Esc. Press C three times and try 2 again. Keys 1–6 follow the visible tiles. Favourites 7–0 stay assigned across pages. Try 7 for Messages on either page.',
+    'c c c',
+    'live',
   ],
   [
     'switch',
@@ -133,7 +133,7 @@ const stops = [
   [
     'gps',
     'GPS track',
-    'C changes the six readings.',
+    'Z/C moves between data pages.',
     'The trail stays visible as you move between Motion, Position and Trip. This example uses simulated data for the LoRa cap.',
     'c c',
     'gps-track gps-position gps-trip',
@@ -222,20 +222,23 @@ const loaded = Promise.all(
 const stopOf = (d) => stops[d.stop]
 const route = (d) => (d.browsing ? groupStops(d.group) : allStops)
 const tourNext = (d) => (personal(d) ? 'Home' : 'OS setup')
+const newTrial = () => ({
+  pos: 0,
+  typed: '',
+  cn: false,
+  spell: '',
+  candidatePage: 0,
+  keys: [],
+  focus: 'home',
+  search: false,
+  tab: 0,
+})
 function openStop(d, i, trial = false) {
   d.stop = i
   d.group = Math.floor(i / groupSize)
-  d.trial = {
-    pos: 0,
-    typed: stops[i].id === 'input' ? 'Hello ' : '',
-    cn: false,
-    spell: '',
-    candidatePage: 0,
-    keys: [],
-    search: false,
-
-    tab: 0,
-  }
+  d.trial = newTrial()
+  if (stops[i].id === 'quick') d.trial.controls = { row: 4, values: [1, 0, 0, 0, 70, 40] }
+  if (stops[i].id === 'input') d.trial.typed = 'Hello '
   visit(d, trial ? 'demo' : 'card')
 }
 function library(d) {
@@ -343,7 +346,7 @@ function composeLine(t, y, x = 36) {
   }
   words.slice(t.candidatePage * 6, t.candidatePage * 6 + 6).forEach((word, i) => {
     const left = x + 6 + (i % 3) * 60,
-      top = 104 + Math.floor(i / groupSize) * 20
+      top = 104 + Math.floor(i / 3) * 20
     if (!i) rect(left - 2, top - 2, 55, 19, sel)
     const ink = !i && !orange ? on : name
     text(left, top, String(i + 1), i ? accent : ink)
@@ -355,12 +358,122 @@ function composeLine(t, y, x = 36) {
 function picture(key) {
   ctx.drawImage(pictures[key], 0, 0, 320, 170)
 }
+// All examples depicting the running Home screen route device input through Zig.
+// Keep a separate history for each sketch since painting a card resets the renderer.
+const directions = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
+const liveView = (d) =>
+  d.view === 'home' ||
+  (d.view === 'demo' && stopOf(d).frames[Math.min(d.trial.pos, stopOf(d).frames.length - 1)] === 'live')
+const locked = (t) => t.focus === 'locked' || t.focus === 'ready'
+const favourites = [
+  ['', '0', '9', '', '8', ''],
+  ['', '7', '', ''],
+]
+function badges() {
+  favourites[z.homePage()].forEach((key, i) => {
+    const x = 4 + (i % 3) * 105,
+      y = 22 + Math.floor(i / 3) * 66
+    text(x + 84, y + 6, String(i + 1), i === z.homeSelection() && !orange ? on : txt)
+    if (key) {
+      rect(x + 56, y + 4, 18, 18, accent)
+      text(x + 61, y + 6, key, bg)
+    }
+  })
+}
+function restoreLauncher(t) {
+  startFrame()
+  for (const k of t.keys) {
+    if (typeof k === 'object') z.previewTile(k.page, k.index)
+    else if (k === 'Hold-Tab' || k === 'Hold-Esc') {
+      const name = k === 'Hold-Tab' ? 'tab' : 'esc'
+      send('key down ' + name)
+      z.wait(600)
+      send('key up ' + name)
+    } else keyToZig(k)
+  }
+  return ['home', 'search', 'app', 'locked', 'ready'][z.view()]
+}
+function launcherKey(d, k) {
+  const t = d.trial
+  const id = d.view === 'home' ? null : stopOf(d).id
+  const before = t.focus
+  const raw = k === 'Space' ? ' ' : k
+  const native = directions[k] || raw.toLowerCase()
+  if (before === 'home' && id === 'quick' && native === 'd') {
+    t.pos = 1
+    return
+  }
+  if (before === 'home' && id === 'pins' && /^[0-9]$/.test(raw)) {
+    restoreLauncher(t)
+    const page = /^[1-6]$/.test(raw) ? z.homePage() : favourites.findIndex((row) => row.includes(raw))
+    const index = /^[1-6]$/.test(raw) ? Number(raw) - 1 : favourites[page].indexOf(raw)
+    if (index >= favourites[page].length) return
+    t.keys.push({ page, index })
+  } else if (k === 'Hold-Tab' || k === 'Hold-Esc') t.keys.push(k)
+  else if (
+    before === 'search' &&
+    (raw === 'Ctrl+Space' || t.spell || raw === 'Backspace' || raw.length === 1)
+  ) {
+    const previous = t.typed
+    d.error = composer(t, raw) || ''
+    if (d.error) return
+    if (t.typed !== previous) {
+      if (raw === 'Backspace') t.keys.push('backspace')
+      else
+        for (const ch of t.typed.slice(previous.length))
+          t.keys.push(ch.charCodeAt(0) < 128 ? ch.toLowerCase() : '?')
+    }
+  } else if (native.length === 1 || directions[k] || ['enter', 'tab', 'escape', 'backspace'].includes(native))
+    t.keys.push(native)
+  else return
+  t.focus = restoreLauncher(t)
+  t.search = t.focus === 'search'
+  if (t.focus !== 'search' && !locked(t)) {
+    t.typed = ''
+    t.cn = false
+    t.spell = ''
+    t.candidatePage = 0
+  }
+  if (!id) return
+  if (id === 'style') {
+    if (locked(t)) t.pos = t.focus === 'ready' ? 2 : 1
+    else if (before === 'ready') t.pos = 3
+  } else if ((id === 'home' || id === 'pins') && t.focus === 'home')
+    t.pos = z.homePage() ? 3 : z.homeSelection() % 3
+  else if (id === 'search' && !locked(t)) {
+    const query = t.typed.toLowerCase()
+    t.pos = t.search ? 1 + ('ssh'.startsWith(query) ? query.length : 0) : 0
+  }
+  if (!instruction(d)) d.seen.add(d.stop)
+}
+function quickPanel({ row, values }) {
+  bars('quick controls', 'f/x|move|z/c|adjust|esc|back')
+  const labels = ['wi-fi', 'bluetooth', 'airplane', 'mute', 'brightness', 'volume']
+  values.forEach((v, i) => {
+    const y = 21 + i * 22,
+      hit = i === row,
+      fg = box(4, y, 312, 20, hit)
+    text(14, y + 4, labels[i], fg)
+    if (i < 4) {
+      rect(225, y + 4, 25, 11, bg)
+      rect(v ? 239 : 227, y + 6, 9, 7, v ? accent : txt)
+      text(281, y + 4, v ? 'on' : 'off', fg)
+    } else {
+      const width = Math.round((129 * v) / 100)
+      rect(122, y + 8, 129, 5, bg)
+      rect(122, y + 8, width, 5, hit ? accent : icon)
+      rect(120 + width, y + 6, 4, 9, fg)
+      text(305 - String(v + '%').length * 8, y + 4, v + '%', fg)
+    }
+  })
+}
 function drawDemo(d) {
   const t = d.trial,
-    stop = stopOf(d)
-  if (stop.id === 'input') return inputPicture(t)
+    stop = d.view === 'home' ? null : stopOf(d)
+  if (stop?.id === 'input') return inputPicture(t)
+  if (stop?.id === 'quick' && t.pos === 1) return quickPanel(t.controls)
   if (t.search && (t.cn || /[^ -~]/.test(t.typed))) {
-    const title = stop.id === 'store' ? 'store / find' : 'search'
+    const title = stop?.id === 'store' ? 'store / find' : 'search'
     ctx.putImageData(
       raster(3, 0, [
         title + (t.cn ? ' CN' : ' EN'),
@@ -373,6 +486,12 @@ function drawDemo(d) {
     rect(0, 46, 320, 106, bg)
     text(10, 110, 'No matching sample', txt)
     composeLine(t, 22)
+    return
+  }
+  if (!stop || stop.frames[Math.min(t.pos, stop.frames.length - 1)] === 'live') {
+    restoreLauncher(t)
+    ctx.putImageData(raster(0), 0, 0)
+    if (stop?.id === 'pins' && t.focus === 'home') badges()
     return
   }
   if (stop.id === 'store') {
@@ -388,24 +507,11 @@ function drawDemo(d) {
     if (!match) text(10, 60, t.typed ? 'No matching sample' : 'Type N42 or Field Notes', txt)
     return
   }
-  const frame = stop.frames[Math.min(t.pos, stop.frames.length - 1)]
-  if (frame !== 'live') {
-    picture(frame)
-    if (stop.id === 'switch' && t.pos === 1) {
-      rect(53, 69, 214, 29, tile)
-      centered(78, 'One more Z for GPS', accent)
-    }
-    return
+  picture(stop.frames[Math.min(t.pos, stop.frames.length - 1)])
+  if (stop.id === 'switch' && t.pos === 1) {
+    rect(53, 69, 214, 29, tile)
+    centered(78, 'One more Z for GPS', accent)
   }
-  for (const k of t.keys) {
-    if (k === 'Hold-Tab') {
-      send('key down tab')
-      z.wait(600)
-      send('key up tab')
-    } else if (stop.id === 'style') send('theme orange')
-    else keyToZig(k)
-  }
-  ctx.putImageData(raster(0), 0, 0)
 }
 function tryKey(d, k) {
   const t = d.trial,
@@ -415,6 +521,14 @@ function tryKey(d, k) {
   const move = { ArrowUp: 'f', ArrowDown: 'x', ArrowLeft: 'z', ArrowRight: 'c' }
   const key = (move[raw] || raw).toLowerCase()
   const match = expect && (expect === 'Space' ? raw === ' ' : key === expect.toLowerCase())
+  if (stop.id === 'quick' && t.pos === 1 && ['f', 'x', 'z', 'c'].includes(key)) {
+    const { row, values } = t.controls
+    if (key === 'f' || key === 'x') t.controls.row = next(row + (key === 'f' ? -1 : 1), values.length)
+    else
+      values[row] =
+        row < 4 ? Number(key === 'c') : Math.max(0, Math.min(100, values[row] + (key === 'c' ? 10 : -10)))
+    return
+  }
   if (stop.id === 'input' || t.search) {
     if (raw === 'Escape' && !t.spell) {
       t.search = false
@@ -426,29 +540,23 @@ function tryKey(d, k) {
     }
     d.error = composer(t, raw) || ''
     if (d.error) return
-    if (t.search && stop.id !== 'store') {
-      // Replay the committed text in the real launcher. Composition stays in the sketch.
-      if (move[raw] && !t.spell) t.keys.push({ f: 'up', x: 'down', z: 'left', c: 'right' }[key])
-      else t.keys = [' ', ...t.typed.toLowerCase()]
-    }
+  } else if (stop.id === 'messages' && raw === 'Tab') {
+    t.pos = t.pos ? 0 : 1
+    return
   } else if (stop.id === 'store') {
     if (raw === ' ') t.search = true
     else if (['z', 'c'].includes(key)) t.tab = next(t.tab + (key === 'z' ? -1 : 1), 3)
-  } else if (stop.id === 'home' || stop.id === 'search') {
-    if (raw === ' ') {
-      t.search = true
-      t.keys = [' ']
-    } else if (['f', 'x', 'z', 'c'].includes(key) && t.keys.length < 100)
-      t.keys.push({ f: 'up', x: 'down', z: 'left', c: 'right' }[key])
+  } else if (['gps', 'radio', 'scope'].includes(stop.id) && ['c', 'z'].includes(key)) {
+    t.pos = next(t.pos + (key === 'c' ? 1 : -1), stop.frames.length)
+    if (!instruction(d)) d.seen.add(d.stop)
+    return
   } else if (!match) {
     if (expect) d.error = 'Try ' + expect + ' for this example.'
     return
-  } else if (stop.id === 'style') t.keys.push(k)
+  }
   if (stop.id === 'store') {
     const code = t.typed.toLowerCase()
     t.pos = t.search ? 3 + (code === 'field notes' ? 3 : 'n42'.startsWith(code) ? code.length : 0) : t.tab
-  } else if (stop.id === 'search') {
-    t.pos = t.search ? 1 + ('ssh'.startsWith(t.typed.toLowerCase()) ? t.typed.length : 0) : 0
   } else if (match) t.pos++
   if (!instruction(d)) d.seen.add(d.stop)
 }
@@ -485,7 +593,15 @@ function tourKey(d, k) {
       else if (k === 'Enter') openStop(d, d.stop, true)
       break
     case 'demo':
-      if (k === 'advance' || (k === 'Tab' && instruction(d) !== 'Tab')) return advance(d)
+      if (k === 'advance') return advance(d)
+      if (liveView(d)) {
+        if (k === 'Escape' && d.trial.focus === 'home') return openStop(d, d.stop)
+        return launcherKey(d, k)
+      }
+      if (k === 'Escape' && stopOf(d).id === 'quick') {
+        d.trial.pos--
+        return
+      }
       if (k === 'Escape' && !d.trial.spell && !d.trial.search) return openStop(d, d.stop)
       tryKey(d, k)
       break
@@ -554,36 +670,79 @@ function tourScreen(d) {
     return
   }
 }
+const keyLabel = (k, editing = false) =>
+  ({
+    ArrowUp: 'Fn+F',
+    ArrowDown: 'Fn+X',
+    ArrowLeft: 'Fn+Z',
+    ArrowRight: 'Fn+C',
+    'Hold-Tab': 'Hold Tab',
+    'Hold-Esc': 'Hold Esc',
+  })[k] ||
+  (!editing && { f: 'F ↑', x: 'X ↓', z: 'Z ←', c: 'C →' }[k]) ||
+  k
+function launcherPad(t) {
+  if (locked(t)) return ['Tab', 'Enter']
+  if (t.focus === 'app') return ['Hold-Tab']
+  if (t.search) return ['ArrowUp', 'ArrowDown', 'Backspace', 'Ctrl+Space', 'Enter', 'Hold-Tab']
+  return ['f', 'x', 'z', 'c', 'Enter', 'Space', 'Hold-Tab']
+}
 function tourControls(d, press, info) {
   const nextLabel = 'Continue to ' + tourNext(d)
   if (d.view === 'typing') return typingControls(d, press, info)
   const testing = d.view === 'demo'
   if (testing) {
+    const live = liveView(d)
+
     const stop = stopOf(d),
       goal = instruction(d)
+    const t = d.trial
+    const viewer = goal && /^[A-Z][a-z]+$|^SSH$/.test(goal) && !['Tab', 'Space', 'Enter'].includes(goal)
     info(
       d.error ||
-        (goal
-          ? 'Next key · ' + goal + '    /    ' + stop.tip
-          : 'Example complete. Try other keys here or continue to the next stop.'),
+        (live && locked(t)
+          ? t.focus === 'ready'
+            ? 'Press Enter to unlock.'
+            : 'Release Tab. Tap Tab again, then press Enter.'
+          : live && t.focus === 'app'
+            ? 'Esc returns to Home.'
+            : live && t.search && stop.id !== 'search'
+              ? 'Letters type in Search. Esc returns to the same tile.'
+              : viewer
+                ? 'Choose “' + goal + '” below to advance the sketch. This is a preview control.'
+                : goal
+                  ? 'Next key · ' + goal + '    /    ' + stop.tip
+                  : 'Example complete. Try other keys here or continue to the next stop.'),
     )
     const options =
       {
         input: ['Ctrl+Space', 'shijie', 'nihao', '1', '!', 'Backspace'],
         store: ['z', 'c', 'Space', 'N42', 'Backspace'],
-        home: ['f', 'x', 'z', 'c'],
-        search: ['Space', 's', 'h', 'Backspace'],
-        style: ['c', 'Hold-Tab'],
+        search: t.search ? ['Space', 's', 'h', 'Backspace'] : [],
+        messages: ['Tab'],
       }[stop.id] || []
-    if (d.trial.search) options.push('Ctrl+Space')
-    if (d.trial.cn) options.push('shijie', 'nihao', '1')
-    if (d.trial.spell) options.push('ArrowLeft', 'ArrowRight', '2', '3', '4', '5', '6')
-    for (const k of new Set([goal, ...options].filter(Boolean))) {
+    if (live) options.push(...launcherPad(t))
+    if (stop.id === 'pins' && t.focus === 'home') options.push('2', '7')
+    if (stop.id === 'quick' && t.pos === 1) options.push('f', 'x', 'z', 'c')
+    if (['gps', 'scope', 'radio'].includes(stop.id)) options.push('z', 'c')
+    if (t.search && !live) options.push('Ctrl+Space')
+    if (t.cn && !locked(t)) options.push('shijie', 'nihao', '1')
+    if (t.spell && !locked(t)) options.push('ArrowLeft', 'ArrowRight', '2', '3', '4', '5', '6')
+    const suggested =
+      live && locked(t)
+        ? t.focus === 'ready'
+          ? 'Enter'
+          : 'Tab'
+        : live && t.focus !== 'home' && !(t.search && stop.id === 'search')
+          ? null
+          : goal
+    for (const k of new Set([suggested, ...options].filter(Boolean))) {
       if (['shijie', 'nihao', 'N42'].includes(k))
         button('pad', 'Type ' + k, () => {
           for (const letter of k) act(d, letter)
         })
-      else button('pad', { ArrowLeft: 'Fn+Z', ArrowRight: 'Fn+C' }[k] || k, () => act(d, k), k === goal)
+      else if (viewer && k === goal) press('Preview · ' + k, k, true)
+      else button('pad', keyLabel(k, t.search || stop.id === 'input'), () => act(d, k), k === goal)
     }
     press('Next example', 'advance', !goal)
     button('actions', 'Restart example', () => openStop(d, d.stop, true))
@@ -611,7 +770,8 @@ function tourPanel(d) {
   const inExample = ['card', 'demo'].includes(d.view)
   const stop = inExample ? stopOf(d) : null
   $('counter').textContent = d.seen.size + ' / ' + stops.length + ' TRIED'
-  $('scope').textContent = 'Jump directly into any example. Tab advances. Esc returns to its introduction.'
+  $('scope').textContent =
+    'Tab skips an introduction. In a live example, use Next example to advance. Preview buttons show sample screens.'
   $('type').textContent = stop ? 'LAUNCHER · ' + groups[d.group].toUpperCase() : 'LAUNCHER INTRODUCTION'
   $('step').textContent = stop?.title || flows[d.flow][0]
   $('explain').textContent = stop?.explain || flows[d.flow][2]

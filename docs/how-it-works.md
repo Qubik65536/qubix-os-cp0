@@ -231,12 +231,16 @@ The same build writes `zig-out/setup.html`. Open the
 `#finale` to jump to an exercise. Pocket tune starts silent. Enable
 notes for synthesised playback with the browser's Web Audio API.
 
-Use `#search`
-for the prompt, `#input` for bilingual typing, `#pinyin` for the open
+Use `#style` for lock practice, `#look` for theme settings, `#pins` for
+number shortcuts, `#quick` for Quick Controls, `#search` for the prompt,
+`#input` for bilingual typing, `#pinyin` for the open
 candidate list, `#store` for Store or `#guide` for keyboard practice.
 
 Both pages use the [renderer](../catalogue/render.js). The
 [tour](../catalogue/tour.js) runs Home, Search and Lock through Zig.
+Each live example replays its own keys through the launcher so that drawing
+another preview leaves its selection intact. The browser simulates number
+shortcuts and Quick Controls. Buttons labelled **Preview** advance a sketch.
 Browser code handles the sample Pinyin dictionary and the guided examples
 using the same app sketches as the design document. The
 [setup simulation](../catalogue/setup.js) keeps OS configuration separate
@@ -257,7 +261,9 @@ open page. No Linux settings or network connections change.
   inside each message bubble in both themes. Open `setup.html?test` for the
   [setup checks](../catalogue/setup-checks.js). These exercise three typing styles
   across three starting systems, all 24 examples, bilingual input, 12 lessons,
-  validation and failure recovery.
+  validation and failure recovery. They also compare the preview pixel by
+  pixel with direct launcher input in both themes, including page turns,
+  typing, locking and returning to the selected tile.
 
 See [Build and test](../README.md#build-and-test) for the commands.
 

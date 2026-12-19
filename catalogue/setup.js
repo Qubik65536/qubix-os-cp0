@@ -219,6 +219,7 @@ const values = (d) => ({
 function visit(d, view, row = 0) {
   d.input.spell = ''
   d.input.candidatePage = 0
+  if (view === 'home') d.trial = d.desktop ??= newTrial()
   d.view = view
   d.row = row
   d.error = ''
@@ -538,7 +539,8 @@ function practise(d, k) {
     }
     return
   }
-  const pressed = { ' ': 'Space', Escape: 'Esc', ArrowUp: 'f', ArrowDown: 'x' }[k] || k
+  const pressed =
+    { ' ': 'Space', Escape: 'Esc', ArrowUp: 'f', ArrowDown: 'x', ArrowLeft: 'z', ArrowRight: 'c' }[k] || k
   if (pressed.toLowerCase() !== goal.toLowerCase()) return problem(d, 'Try ' + goal + ' next')
   d.part++
 }
@@ -578,10 +580,10 @@ function handle(d, k) {
         startTour(d)
         return
       }
-      if (k === 'guide' || k === 'g' || k === 'Enter') {
+      if (k === 'guide' || k === 'look') {
         d.returnTo = 'home'
-        openStep(d, k === 'Enter' ? 'look' : 'guide')
-      }
+        openStep(d, k)
+      } else launcherKey(d, k)
       return
     case 'confirm':
       if (k === 'Escape') back(d)
@@ -796,10 +798,7 @@ function paint(d, cv) {
   startFrame()
   if (tourViews.includes(d.view)) return tourScreen(d)
   if (d.view === 'guide') return practiceScreen(d)
-  if (d.view === 'home') {
-    ctx.putImageData(raster(0), 0, 0)
-    return
-  }
+  if (d.view === 'home') return drawDemo(d)
   if (d.view === 'reference') {
     bars('keys / reference', 'f/x|move|esc|guide')
     const first = Math.max(0, Math.min(d.row - 2, shortcuts.length - 5))
@@ -916,6 +915,21 @@ function controls(d) {
   $('actions').replaceChildren()
   $('pad').replaceChildren()
   if (tourViews.includes(d.view)) return tourControls(d, press, info)
+  if (d.view === 'home') {
+    const t = d.trial
+    info(
+      locked(t)
+        ? 'Tap Tab, then press Enter to unlock.'
+        : t.search
+          ? 'Letters type. Use Fn+F and Fn+X to navigate.'
+          : 'Use the launcher keys. The replay and preferences buttons below belong to the preview.',
+    )
+    for (const k of [...launcherPad(t), 'Escape']) button('pad', keyLabel(k, t.search), () => act(d, k))
+    press('Replay launcher tour', 'tour')
+    press('Replay guide', 'guide')
+    press('Open preferences', 'look')
+    return
+  }
   const keys =
     d.view === 'guide'
       ? ['Backspace', 'Enter', 'Escape']
@@ -928,7 +942,14 @@ function controls(d) {
     Escape: 'Esc',
     Backspace: 'Undo',
   }
-  for (const k of keys) button('pad', labels[k] || k, () => act(d, k), k === 'Enter')
+  const typingField = fields(d)[d.row]?.key
+  for (const k of keys)
+    button(
+      'pad',
+      typingField && directions[k] ? keyLabel(k, true) : labels[k] || k,
+      () => act(d, k),
+      k === 'Enter',
+    )
   if (d.view === 'guide') {
     const goal = target(d)[d.part]
     info(lessons[d.lesson][3])
@@ -952,13 +973,6 @@ function controls(d) {
       d.part = 0
       d.error = ''
     })
-    return
-  }
-  if (d.view === 'home') {
-    info('Setup complete. Replay the tour or open the guide and preferences. Linux setup stays complete.')
-    press('Replay launcher tour', 'tour', true)
-    press('Replay guide', 'guide')
-    press('Open preferences', 'Enter')
     return
   }
   const rows = fields(d),
@@ -1139,8 +1153,9 @@ document.addEventListener('keyup', (e) => {
   }
   const start = held.get(e.key)
   held.delete(e.key)
-  if (start && start.d === current() && start.d.view === 'demo' && stopOf(start.d).id === 'style') {
-    act(start.d, performance.now() - start.time >= 600 ? 'Hold-Tab' : 'advance')
+  if (start && start.d === current() && liveView(start.d) && start.trial === start.d.trial) {
+    const key = e.key === 'Tab' ? 'Tab' : 'Esc'
+    act(start.d, performance.now() - start.time >= 600 ? 'Hold-' + key : e.key)
     render()
     return
   }
@@ -1166,18 +1181,20 @@ document.addEventListener('keydown', (e) => {
     if (tappedShift) return
     if (k === ' ') k = 'Space'
   }
+  if (liveView(d) && ['Tab', 'Escape'].includes(k) && e.target === $('lcd') && !e.shiftKey) {
+    e.preventDefault()
+    if (!e.repeat) held.set(k, { d, time: performance.now(), trial: d.trial })
+    return
+  }
   if (d.view === 'demo') {
     if (e.ctrlKey) {
       e.preventDefault()
       if (e.repeat) return
       if (k === 'f') k = 'Ctrl+F'
-    } else if (k === 'Tab' && stopOf(d).id === 'style' && e.target === $('lcd') && !e.shiftKey) {
-      e.preventDefault()
-      if (!e.repeat) held.set(k, { d, time: performance.now() })
-      return
     } else if (['Control', 'Shift'].includes(k)) return
   }
 
+  if (d.view === 'home' && ['Control', 'Shift'].includes(k)) return
   if (d.view === 'guide') {
     if (d.lesson === 11 && ['Escape', 'Tab'].includes(k) && !e.shiftKey && e.target === $('lcd')) {
       e.preventDefault()
