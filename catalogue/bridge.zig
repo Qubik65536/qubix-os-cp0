@@ -53,8 +53,8 @@ export fn previewTile(page: usize, index: usize) void {
 var grid_pages: ?kit.widgets.PageIndicator = null;
 var icon_set: u32 = 0;
 
-/// 0 is the tour's topic grid. 1 and 2 are the catalogue's kit and component pages,
-/// whose lists show names only.
+/// 0 borrows app icons. 1 and 2 are the catalogue's kit and component pages, whose
+/// lists show names only. 3 is the tour's topic grid.
 export fn setIconSet(set: u32) void {
     icon_set = set;
 }
@@ -86,6 +86,7 @@ export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
         const icons = switch (icon_set) {
             1 => [_]kit.Icon{ .widgets, .keyboard, .drawing, .style, .runtime, .recipes },
             2 => [_]kit.Icon{ .actions, .fields, .navigation, .feedback, .views, .data },
+            3 => [_]kit.Icon{ .home, .keyboard, .apps, .share, .sensors, .tools },
             else => [_]kit.Icon{ .settings, .keyboard, .files, .messages, .gps, .terminal },
         };
         if (mode == .grid) {

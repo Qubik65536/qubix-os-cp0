@@ -28,6 +28,12 @@ pub const Icon = enum {
     feedback,
     views,
     data,
+    // Tour topics.
+    home,
+    apps,
+    share,
+    sensors,
+    tools,
 
     fn rows(self: Icon) []const u8 {
         return switch (self) {

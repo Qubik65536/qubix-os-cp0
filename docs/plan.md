@@ -247,9 +247,9 @@ offers the tour: seven more lessons and the [24 launcher examples](design.md#exp
 Each successful exercise [returns to the guide](design.md#returning-to-the-guide)
 once. Enter continues, Esc resumes and Tab opens all topics.
 
-**Open from the UX review (Dec 19, 2026).** Decide these one at a time:
-
-- Tour topic icons. The tour's topic grid still borrows app icons, as the catalogue did.
+**UX review (Dec 19, 2026) done.** Five lessons, then setup, then the tour;
+Enter for the next example; Fn+H for help; time zone by place; catalogue
+pages that turn as on Home; and catalogue and tour topics with their own icons.
 
 The next implementation step is [the app commands and templates](#now).
 The [UI Kit catalogue](catalogue.html) and the walkthrough are the two

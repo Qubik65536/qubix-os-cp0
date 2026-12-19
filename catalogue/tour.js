@@ -1439,7 +1439,10 @@ function tourScreen(d) {
   if (d.view === 'typing') return typingScreen(d)
   if (d.view === 'demo' || d.view === 'card') return exerciseScreen(d)
   if (d.view === 'library') {
-    ctx.putImageData(raster(1, d.row, ['explore qubix', 'f/x|move|ent|open|esc|done', ...groups]), 0, 0)
+    // Topics have their own icons, so no tile suggests an app.
+    z.setIconSet(3)
+    ctx.putImageData(raster(1, d.row, ['explore qubix', 'fxzc|move|ent|open|esc|done', ...groups]), 0, 0)
+    z.setIconSet(0)
     return
   }
   if (d.view === 'topics') {
