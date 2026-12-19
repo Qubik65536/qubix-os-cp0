@@ -792,7 +792,7 @@ function drawDemo(d) {
     text(10, 112, 'Enter to draw the curve', txt)
     return
   }
-  if (stop?.id === 'messages' && t.pos === 1) {
+  if (stop?.id === 'messages' && (t.pos === 1 || t.talking)) {
     if (t.talking) return picture('lora-radio')
     picture('lora-text')
     rect(0, 103, 320, 50, bg)
@@ -1135,7 +1135,7 @@ const takeaways = {
   pins: 'Key 2 follows the page. Key 7 stays with Messages.',
   switch: 'GPS keeps tracking while you edit.',
   connections: 'T shows your saved networks.',
-  messages: 'Chat can reach you during a call.',
+  messages: 'Radio shows new texts. Tab returns to Chat.',
   nfc: 'You can read a tag or share a note.',
   camera: 'Use 7 to zoom in and 5 to zoom out.',
   keyboard: 'Switch modes to control a pointer or type.',
@@ -1148,15 +1148,17 @@ const takeaways = {
   sound: 'Timed notes link text to a moment in a recording.',
   games: 'Key Lab shows the keys you press.',
 }
+function nextExample(d) {
+  const list = route(d)
+  const step = list.indexOf(d.stop) + 1
+  if (!d.browsing && step === list.length / 2) return 'A capital Q'
+  return stops[list[step]]?.title || (d.browsing ? 'All topics' : 'One last hello')
+}
 function recap(d) {
   const stop = stopOf(d),
     done = d.trial.complete
   const list = route(d),
     step = list.indexOf(d.stop) + 1
-  const nextTitle =
-    !d.browsing && step === allStops.length / 2
-      ? 'A capital Q'
-      : stops[list[step]]?.title || (d.browsing ? 'All topics' : 'One last hello')
   // Capture the exact selection, including any edits made during free practice.
   const result = document.createElement('canvas')
   result.width = ctx.canvas.width
@@ -1182,7 +1184,7 @@ function recap(d) {
     line += word + ' '
   }
   text(152, y, line, name)
-  text(9, 135, 'Next  ' + nextTitle, txt)
+  text(9, 135, 'Next  ' + nextExample(d), txt)
 }
 function exerciseHints(d) {
   if (d.trial.controls && d.trial.pos === 1 && d.error) return 'esc|go Home first, then press Space'
@@ -1227,6 +1229,24 @@ function exerciseGoal(d) {
   }
   return tasksToTry[stopOf(d).id]
 }
+// Read the rendered bar so changes to the kit's key spacing cannot cover a hint.
+function drawCompletion(strip, edge) {
+  const pixels = new Uint32Array(strip.data.buffer)
+  const room = (width) => {
+    for (let y = 154 * 4; y < strip.height; y++) {
+      const row = y * strip.width
+      for (let x = (edge - width) * 4; x < edge * 4; x++) if (pixels[row + x] !== pixels[row]) return false
+    }
+    return true
+  }
+  if (!room(22)) return
+  const label = room(58)
+  const x = edge - (label ? 52 : 16)
+  // A check remains recognisable at native resolution when the word won't fit.
+  for (let i = 0; i < 4; i++) rect(x + i, 160 + i, 2, 2, accent)
+  for (let i = 0; i < 8; i++) rect(x + 3 + i, 163 - i, 2, 2, accent)
+  if (label) text(x + 16, 157, 'done', accent)
+}
 function exerciseScreen(d) {
   const t = d.trial
   drawDemo(d)
@@ -1242,8 +1262,9 @@ function exerciseScreen(d) {
   const strip = raster(8, 0, ['', exerciseHints(d)])
   const home = t.focus === 'home' && stopOf(d).frames[0] === 'live' && !(t.controls && t.pos)
   // Keep the native page dots at the right end of the hint bar.
-  ctx.putImageData(strip, 0, 0, 0, 153 * 4, (home ? 300 : 320) * 4, 17 * 4)
-  if (t.complete && escapeTarget(d) === 'guide') right(156, 'done  ', accent)
+  const edge = home ? 300 : 320
+  ctx.putImageData(strip, 0, 0, 0, 153 * 4, edge * 4, 17 * 4)
+  if (t.complete) drawCompletion(strip, edge)
 }
 function instructionLines(step) {
   const lines = ['']
@@ -1338,8 +1359,13 @@ function exercisePrompt(t, stop, goal) {
     return 'Tap C once to change Screen timeout from ' + value + ' to ' + timeoutChoices[t.timeout + 1] + '.'
   }
   if (t.search && !['search', 'store'].includes(stop.id)) return 'Letters type in Search.'
-  if (t.complete) return 'Done. Keep exploring at your own pace.'
   if (t.talking) return 'Release Space to listen.'
+  if (stop.id === 'messages') {
+    if (!t.pos) return 'Press Tab to open Radio. Your chat draft stays here.'
+    if (t.pos === 1) return 'Hold Space to talk. Release it to listen and see the incoming text.'
+    return 'A text arrived while Radio was open. Press Tab to return to Chat.'
+  }
+  if (t.complete) return takeaways[stop.id]
   if (t.list && goal === 'Escape') return 'Press Esc to choose another app in this exercise.'
 
   if (stop.id === 'switch' && t.selection == null)
@@ -1409,7 +1435,11 @@ function tourControls(d, press, info) {
       store: 'Esc closes Search, then Esc opens the guide.',
       back: 'Esc goes back one screen.',
     }
-    info([d.error || guidance, goal === 'Escape' || t.menu ? null : back[target]].filter(Boolean).join(' '))
+    info(
+      [d.error || guidance, (!t.complete && goal === 'Escape') || t.menu ? null : back[target]]
+        .filter(Boolean)
+        .join(' '),
+    )
     const options =
       {
         input: ['Ctrl+Space', 'shijie', 'nihao', '1', '!', 'Backspace'],
@@ -1449,10 +1479,17 @@ function tourControls(d, press, info) {
         button('pad', 'Type ' + k, () => {
           for (const letter of k) act(d, letter)
         })
-      else button('pad', keyLabel(k, t.search || stop.id === 'input'), () => act(d, k), k === goal)
+      else
+        button(
+          'pad',
+          keyLabel(k, t.search || stop.id === 'input'),
+          () => act(d, k),
+          !t.complete && k === goal,
+        )
     }
-    press(t.complete ? 'Next example' : 'Skip example', 'advance')
-    if (target) press('Esc · ' + target, 'Escape', goal === 'Escape' || (t.complete && target === 'guide'))
+    press(t.complete ? 'Next example' : 'Skip example', 'advance', !!t.complete)
+    if (t.complete) button('actions', 'Try again', () => openStop(d, d.stop))
+    if (target) press('Esc · ' + target, 'Escape', !t.complete && goal === 'Escape')
     press('How to', 'how')
   } else if (d.view === 'card') {
     const done = d.trial.complete
@@ -1483,7 +1520,7 @@ function tourControls(d, press, info) {
 function tourPanel(d) {
   const inExample = ['card', 'demo', 'how'].includes(d.view)
   const stop = inExample ? stopOf(d) : null
-  $('counter').textContent = d.seen.size + ' / ' + stops.length + ' TRIED'
+  $('counter').textContent = d.seen.size + ' / ' + stops.length + ' COMPLETE'
   $('scope').textContent =
     'Use the first key shown to begin. Follow the hints as they change. Esc takes you back. On the guide, ? reviews the steps and Tab moves on.'
   $('type').textContent = stop ? 'LAUNCHER · ' + groups[d.group].toUpperCase() : 'LAUNCHER INTRODUCTION'
@@ -1540,6 +1577,18 @@ function tourPanel(d) {
         d.browsing = false
         openStop(d, i)
       }
+    })
+  }
+  if (inExample) {
+    button('tests', 'Compare returning to the guide', () => {
+      d.compareReturn = true
+      d.compareLayout = false
+      openStop(d, 0)
+    })
+    button('tests', 'Compare app layouts', () => {
+      d.compareLayout = true
+      d.compareReturn = false
+      openStop(d, stopIndex('settings'))
     })
   }
   button('tests', 'Keyboard guide · 12 lessons', () => tourKey(d, 'guide'))

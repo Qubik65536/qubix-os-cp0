@@ -202,6 +202,20 @@
         font-size: 14px;
         padding: 6px 9px;
       }
+      #progress {
+        width: 100%;
+        height: 6px;
+        display: block;
+        margin-top: 10px;
+        accent-color: #8cdcc3;
+      }
+      #title.complete {
+        color: #99e0c6;
+      }
+      #goal {
+        margin: 12px 0;
+        color: #f1f6fb;
+      }
       #guide {
         min-height: 46px;
       }
@@ -284,8 +298,15 @@
         #choices span {
           display: none;
         }
+        #practice, #starts, #chords {
+          grid-template-columns: 1fr;
+        }
         #chapters {
-          grid-template-columns: 1fr 1fr;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        #chapters details {
+          min-width: 0;
+          overflow-wrap: anywhere;
         }
         header nav {
           width: 100%;
@@ -334,6 +355,8 @@
       </aside>
       <article>
         <div class="line"><strong id="title"></strong><small id="counter"></small></div>
+        <progress id="progress" aria-label="Completed exercises" hidden></progress>
+        <p id="goal" hidden></p>
         <canvas
           id="lcd"
           width="1280"
