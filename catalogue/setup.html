@@ -115,17 +115,17 @@
       [hidden] {
         display: none !important;
       }
-      #practice {
+      #practice, #chords {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
         gap: 10px;
         margin: 12px 0;
       }
-      #practice button {
+      #practice button, #chords button {
         text-align: left;
         padding: 11px 14px;
       }
-      #practice span {
+      #practice span, #chords span {
         display: block;
         font-size: 14px;
         margin-top: 4px;
@@ -318,6 +318,10 @@
       <button id="auto"><strong>A · Guide on success</strong><span>The guide returns once when you finish. See the result until you choose what comes next.</span></button>
       <button id="manual"><strong>B · Explore freely</strong><span>Keep using the app after you finish. Follow the Esc hint to return when you're ready.</span></button>
     </nav>
+    <nav id="chords" hidden aria-label="Compare switcher shortcuts">
+      <button id="altTab"><strong>A · Alt+Tab</strong><span>Use the familiar desktop shortcut. If the computer intercepts it, use Alt+Tab below the screen.</span></button>
+      <button id="fnTab"><strong>B · Fn+Tab</strong><span>Use the function layer. Try Fn+Tab below the screen if your keyboard does not send Fn.</span></button>
+    </nav>
     <main>
       <aside>
         <strong id="jump">Try a feature</strong>
@@ -356,19 +360,6 @@
       </div>
     </main>
     <output id="result"></output>
-    <footer>
-      Reference material ·
-      <a href="https://docs.m5stack.com/en/compute/cardputerzero/usage">Device guide</a> ·
-      <a href="https://docs.m5stack.com/en/compute/cardputerzero/image">Image setup</a> ·
-      <a href="https://github.com/CardputerZero/Keyboard-Guide/tree/dd0c1bf630ce2eabaca218417763a66fa8efe1cc"
-        >Keyboard Guide</a
-      >
-      ·
-      <a
-        href="https://github.com/CardputerZero/launcher/tree/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/LaunchWizard"
-        >LaunchWizard</a
-      >
-    </footer>
     <!-- FONT LICENCE -->
     <script>
       'use strict'

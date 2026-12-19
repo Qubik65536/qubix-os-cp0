@@ -109,13 +109,17 @@ on page one and Messages on page two. Pressing `7` opens Messages from either.
 Keys `1` to `6` need no setup. Count from left to right across the top row,
 then the bottom row. Look for the filled badge to find a favourite.
 
-**Assigning a favourite is still open.** In the
-[w3z315 app menu](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/src/menu.c#L233-L266),
-select a tile, tap Tab, choose **Put on slot** with Enter and press a digit.
-Qubix will revisit assignment with [the app menu, topic 32](plan.md#design-review).
-The tour supplies Messages on `7` so you can try it immediately.
+**Sketch · assigning a favourite.** In the [tour](#explore-the-launcher)
+open **Shortcuts and favourites** (`#pins`). Slot `7` starts empty. Select Messages,
+tap Tab and press `7`. Its badge appears on the tile. Press `7` from
+either page to open Messages. For an occupied slot, repeat the number to
+replace it or press Esc to cancel. Holding Tab still locks the device.
+Restarting the exercise resets the badges. Decide the final assignment
+steps with [the app menu, topic 32](plan.md#design-review).
 
-The [w3z315 grid](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/README.md#L212-L220)
+The [reference app menu](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/src/menu.c#L233-L266)
+includes a **Put on slot** command. The
+[w3z315 grid](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/README.md#L212-L220)
 uses different tabs for these two behaviours. Qubix splits the number row
 so both work on every Home page.
 
@@ -560,10 +564,17 @@ the first release.
 For example, start a GPS recording and open Editor while GPS records in
 the background. There is no list of favourites to set up.
 
-**Opening shortcut still open.** [Gh0st uses Fn+Tab](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/README.md#L160-L170).
-The [tour sketch](#explore-the-launcher) starts in Editor. Choose
-**Preview · Switcher** in the browser to open the strip. This button
-stands in for the undecided key combination.
+**Sketches · opening the switcher.** Start in Editor in the
+[tour](how-it-works.md#browser-catalogue). Hold the modifier, tap Tab,
+then release both. Use the on-screen combination if the computer
+intercepts it. Press `Z` twice to reach GPS. Press Enter to resume GPS or
+Esc to cancel and stay in Editor.
+
+- **A · Alt+Tab** (`#switch`) uses the desktop shortcut. The
+  [input decoder](../kit/keyboard.zig) already reports Alt.
+- **B · Fn+Tab** (`#switch-fn`) follows [Gh0st](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/README.md#L160-L170)
+  and leaves Alt available to apps. The driver handles Fn. Check
+  [what it sends](device.md#to-check) before adding support.
 
 The strip opens on the current app. Press `Z` or `C` to move through a
 horizontal strip of saved screens. The last and first apps are neighbours.
@@ -1316,7 +1327,10 @@ The [keyboard guide](#practise-the-keyboard) stays available separately.
 what needs setting up and which keys to use. Open it from the browser
 or press `?` on the paused or completed guide card. Esc closes the
 instructions and keeps your place. In a text field, `?` still types.
-The steps describe the planned feature. Each exercise simulates part of it.
+Use the keys shown in the exercise. Keep project names, sources and
+unresolved design questions out of the instructions. In the network,
+audio and games examples, Esc opens a list for that exercise. Select
+another app with `F/X` and Enter. From the list, Esc opens the guide.
 
 **Keys follow the screen.** On Home, `C` moves right, including across
 page boundaries. In Search it types `c`. On an adjustable row, `Z/C`
@@ -1326,10 +1340,10 @@ hold Tab for 600 ms to lock. Release it, tap Tab and press Enter to return.
 
 | Topic | Examples | Try it |
 | --- | --- | --- |
-| Home | [Navigation](#home), [Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Move right, lock and unlock on the same tile. In Quick Controls press D, then C to raise brightness. |
+| Home | [Navigation](#home), [Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Move right, lock and unlock on the same tile. Press D to open Quick Controls. Esc closes it. Search for `quick`, press Enter, then 3 and 7 to put EXT power in the third row. |
 | Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor), [Calculator](#calculator) | Press Space to get the `~$` prompt. Type `ssh`. In Editor, compare View, Edit and Find. Plot a curve in Calculator. |
-| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Try 2 and 7, then 2 on page two. In Editor open the switcher and resume GPS. Compare Network, SSH and Tailscale. |
-| Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera), [keyboard and mouse](#keyboard-and-mouse) | See a message arrive during Radio, preview a shared note and zoom in and out. |
+| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Try 2 on each page. Tap Tab on Messages, assign 7 and try it from page one. In Editor use the selected switcher shortcut to resume GPS. |
+| Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera), [keyboard and mouse](#keyboard-and-mouse) | Press Tab in Messages. Hold Space and release to see the incoming text. In Keyboard, press Enter for USB, Ctrl+Esc for modes and 2 for Mouse. |
 | Sensors | [GPS](#gps-track-logging), [Audio scope](#audio-scope), [Sub-GHz listener](#sub-ghz-listener), [infrared remote](#infrared-remote) | Use C to compare readings, waveform and spectrum, or recent radio activity. |
 | Tools | [Terminal](#terminal), [Python](#python), [Recorder](#voice-recorder) and [Tracker](#chiptune-tracker), [games and demos](#games-and-demos) | Compare terminal widths, inspect script output, see Timed Notes and a step pattern, then explore the three standalone apps. |
 

@@ -117,6 +117,8 @@ const shortcuts = [
   ['On Home, D', 'Quick Controls'],
   ['On Home, 1-6', 'Visible tiles'],
   ['On Home, 7-0', 'Favourites'],
+  ['Tab on a tile', 'Pin favourite'],
+  ['Alt+Tab', 'Switch apps'],
   ['Ctrl + Space', 'EN / CN input'],
 ]
 const offsets = [
@@ -803,7 +805,11 @@ function paint(d, cv) {
   if (d.view === 'reference') {
     bars('keys / reference', 'f/x|move|esc|guide')
     const first = Math.max(0, Math.min(d.row - 2, shortcuts.length - 5))
-    shortcuts.slice(first, first + 5).forEach(([k, v], i) => lineAt(25 + 25 * i, k, v, d.row === first + i))
+    shortcuts
+      .slice(first, first + 5)
+      .forEach(([k, v], i) =>
+        lineAt(25 + 25 * i, k === 'Alt+Tab' && d.chord ? d.chord : k, v, d.row === first + i),
+      )
     return
   }
   const rows = fields(d)
@@ -1016,11 +1022,16 @@ function render() {
   paint(d, $('lcd'))
   const practising = ['card', 'demo', 'how'].includes(d.view)
   $('steps').hidden = !practising
+  $('chords').hidden = !practising || stopOf(d).id !== 'switch'
+  $('altTab').setAttribute('aria-pressed', String(d.chord !== 'Fn+Tab'))
+  $('fnTab').setAttribute('aria-pressed', String(d.chord === 'Fn+Tab'))
   $('choices').hidden = practising
-  $('practice').hidden = !practising
-  $('sketch').textContent = practising
-    ? 'GUIDE SKETCHES · CHOOSE A OR B TO RESTART THIS EXAMPLE'
-    : 'TYPING SKETCHES · 320 × 170'
+  $('practice').hidden = !practising || !$('chords').hidden
+  $('sketch').textContent = !$('chords').hidden
+    ? 'SWITCHER SKETCHES · CHOOSE A SHORTCUT TO RESTART'
+    : practising
+      ? 'GUIDE SKETCHES · CHOOSE A OR B TO RESTART THIS EXAMPLE'
+      : 'TYPING SKETCHES · 320 × 170'
   $('auto').setAttribute('aria-pressed', String(d.autoGuide))
   $('manual').setAttribute('aria-pressed', String(!d.autoGuide))
   Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
@@ -1132,6 +1143,18 @@ function resetAll() {
   })
   render()
 }
+for (const [id, chord] of [
+  ['altTab', 'Alt+Tab'],
+  ['fnTab', 'Fn+Tab'],
+]) {
+  $(id).onclick = () => {
+    const d = current()
+    d.chord = chord
+    openStop(d, stopIndex('switch'))
+    render()
+    $('lcd').focus({ preventScroll: true })
+  }
+}
 for (const id of ['auto', 'manual'])
   $(id).onclick = () => {
     const d = current()
@@ -1161,8 +1184,19 @@ let tappedShift
 window.addEventListener('blur', () => {
   held.clear()
   tappedShift = null
+  const d = current()
+  if (d?.trial?.talking) {
+    d.trial.talking = false
+    render()
+  }
 })
 document.addEventListener('keyup', (e) => {
+  const d = current()
+  if (e.key === ' ' && d.view === 'demo' && d.trial.talking) {
+    act(d, 'Hold-Space')
+    render()
+    return
+  }
   if (e.key === 'Shift' && tappedShift) {
     if (tappedShift === current() && current().view === 'typing') {
       act(current(), 'Shift')
@@ -1185,10 +1219,25 @@ document.addEventListener('keyup', (e) => {
   render()
 })
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.altKey || ![$('lcd'), document.body].includes(e.target)) return
-  if (e.ctrlKey && e.key !== ' ' && !(current().view === 'demo' && e.key === 'f')) return
+  if (e.metaKey || ![$('lcd'), document.body].includes(e.target)) return
   const d = current()
   let k = e.key
+  const id = d.view === 'demo' ? stopOf(d).id : null
+  if (id === 'switch' && k === 'Tab' && (e.altKey || e.getModifierState('Fn'))) {
+    e.preventDefault()
+    if (!e.repeat) act(d, e.altKey ? 'Alt+Tab' : 'Fn+Tab')
+    render()
+    return
+  }
+  if (e.altKey) return
+  if (e.ctrlKey && k !== ' ' && !(id === 'editor' && k === 'f') && !(id === 'keyboard' && k === 'Escape'))
+    return
+  if (id === 'messages' && d.trial.pos && k === ' ') {
+    e.preventDefault()
+    d.trial.talking = true
+    if (!e.repeat) render()
+    return
+  }
   // A held key must never confirm the next lesson.
   if (e.repeat && (d.view === 'card' || (d.view === 'demo' && ['Tab', 'Enter', 'Escape'].includes(k)))) {
     e.preventDefault()
@@ -1216,6 +1265,7 @@ document.addEventListener('keydown', (e) => {
       e.preventDefault()
       if (e.repeat) return
       if (k === 'f') k = 'Ctrl+F'
+      if (k === 'Escape') k = 'Ctrl+Esc'
     } else if (['Control', 'Shift'].includes(k)) return
   }
 
@@ -1246,6 +1296,9 @@ function startPreview() {
   else if (page === 'practice') {
     d.autoGuide = true
     openStop(d, 0)
+  } else if (page === 'switch-fn') {
+    d.chord = 'Fn+Tab'
+    openStop(d, stopIndex('switch'))
   } else if (page === 'pinyin') {
     openStop(d, stopIndex('input'))
     for (const k of stopOf(d).keys.slice(0, 7)) act(d, k)
