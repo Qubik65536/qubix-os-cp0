@@ -1202,8 +1202,9 @@ and clears the history. Only keys typed in Key Lab appear in the demo.
 
 ### First boot and keyboard guide
 
-**Agreed.** Introduce the launcher on its first run, regardless of how
-Qubix was installed. After the tour, configure Linux only on the first
+**Agreed · A, full walkthrough.** On first launch, introduce Qubix
+with short typing exercises and a guided tour of the launcher and its
+apps. After the tour, configure Linux only on the first
 boot of an unconfigured image. Skipping the tour still leads to required
 OS setup. Replaying it from Settings leaves Linux alone.
 
@@ -1215,8 +1216,8 @@ launcher preferences.
 
 *Interactive sketches.* Run `zig build catalogue` and open
 `zig-out/setup.html`. The [preview](how-it-works.md#browser-catalogue)
-keeps separate progress for A, B and C until you reload or change the
-starting system. The native tour and OS setup are planned.
+keeps separate progress for each typing style until you reload or change
+the starting system. The native tour and OS setup are planned.
 
 | Start from | First launch | After the tour or Skip |
 | --- | --- | --- |
@@ -1233,31 +1234,54 @@ importing M5 Imager settings in Qubix remains unverified.
 
 #### Compare the order
 
-*Open decision.* Try changing `Hello ` to `Hello 世界!`, then find
-Field Notes by share code in Store. All three sketches have the same
-examples and the same rules for entering OS setup.
+The full walkthrough was chosen over four highlights or starting on
+a topic grid. Everyone gets to see the range of apps. Enter tries the
+current example. Tab moves on. **All topics** remains a shortcut for
+revisiting an example. The summary offers the keyboard guide, preferences
+and the next step for this installation.
 
-| Sketch | How it works | Trade-off |
+#### Typing in the tour
+
+The [stock exercises](https://github.com/CardputerZero/Keyboard-Guide/blob/dd0c1bf630ce2eabaca218417763a66fa8efe1cc/src/models/guide_model.cpp#L1255-L1339)
+build from individual keys to a [mixed-case greeting](https://github.com/CardputerZero/Keyboard-Guide/blob/dd0c1bf630ce2eabaca218417763a66fa8efe1cc/src/models/guide_model.cpp#L16).
+Qubix spreads short exercises through the tour. In the sketch, try these
+three moments with the keyboard or the buttons beneath the screen.
+
+1. **Opening.** Type `hi` and press Enter to start the walkthrough.
+2. **Halfway.** After the network tools, hold Shift and press Q. The
+   on-screen Shift button also works as a one-shot modifier.
+3. **Finale.** After Games, type `Hi Qubix!`. Use Shift for the capitals,
+   Space between the words and Sym then 1 for the exclamation mark.
+   Enter opens the summary.
+
+There is no timer. A wrong key leaves correct letters in place. Backspace
+undoes the last input. Tab skips the exercise. Esc opens the summary.
+Skipping never bypasses required Linux setup. Use the three jump buttons
+in the browser to compare exercises without repeating the tour.
+
+*Open decision.* Which feedback should accompany the letters?
+
+| Sketch | What changes as you type | Trade-off |
 | --- | --- | --- |
-| A · Full walkthrough | Follow all 18 examples in order. Enter tries one and Tab moves on. | Simple sequence to build. Covers everything, with a longer path to Store. |
-| B · Four highlights | Try Home, Search, Pinyin and Store. Open the six topic groups at any time. | Teaches the everyday controls quickly. Needs a short route and a separate topic browser. |
-| C · Choose a topic | Start on a grid. Open Typing for Pinyin, then Apps for Store. | Direct access for returning users. Needs group navigation and gives a newcomer less guidance. |
+| 1 · Light the cube | Each exercise lights another face of the Qubix cube. Each character of the final greeting fills one square. | Reuses the lock screen motif and works silently. Needs a progress drawing for each face. |
+| 2 · Pocket tune | A note appears for every key in a miniature sequencer. Enable notes to hear the melody and replay it. | Introduces the Tracker idea. Needs audio scheduling as well as a silent display. |
+| 3 · Robot mail | A pixel robot receives the greeting, introduces itself as Q and replies to the final line. | Encourages practice with a character. Needs new poses and replies. Everything stays local. |
 
 #### Explore the launcher
 
-The tour shows the [Home](#home) layout, status bar, page dots, key hints,
+The preview groups 24 examples into six topics. It shows the [Home](#home) layout, status bar, page dots, key hints,
 tile selection and [themes](#themes) in use. Each example opens full screen.
 Esc returns to its introduction. Use **All topics** to browse the groups.
 The [keyboard guide](#practise-the-keyboard) stays available separately.
 
 | Topic | Examples | Try it |
 | --- | --- | --- |
-| Home | [Navigation](#home), [themes and Lock](#lock-screen), [Quick Controls](#quick-access-to-settings) | Cross the right edge, compare Orange and hold Tab. Press D in the controls example. |
-| Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor) | Press Space to get the `~$` prompt. Type `ssh`. In Editor, compare View, Edit and Find. |
-| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher) | Compare visible positions with pinned favourites. Move from Editor to GPS in the switcher. |
-| Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera) | See a message arrive during Radio, preview a shared note and zoom in and out. |
-| Sensors | [GPS](#gps-track-logging), [Audio scope](#audio-scope), [Sub-GHz listener](#sub-ghz-listener) | Use C to compare readings, waveform and spectrum, or recent radio activity. |
-| Tools | [Terminal](#terminal), [Python](#python), [games and demos](#games-and-demos) | Compare terminal widths, inspect script output and see the three standalone apps. |
+| Home | [Navigation](#home), [themes and Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Cross the right edge, compare Orange and hold Tab. Press D in the controls example. |
+| Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor), [Calculator](#calculator) | Press Space to get the `~$` prompt. Type `ssh`. In Editor, compare View, Edit and Find. Plot a curve in Calculator. |
+| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Compare visible positions with pinned favourites. Move from Editor to GPS, then compare Network, SSH and Tailscale. |
+| Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera), [keyboard and mouse](#keyboard-and-mouse) | See a message arrive during Radio, preview a shared note and zoom in and out. |
+| Sensors | [GPS](#gps-track-logging), [Audio scope](#audio-scope), [Sub-GHz listener](#sub-ghz-listener), [infrared remote](#infrared-remote) | Use C to compare readings, waveform and spectrum, or recent radio activity. |
+| Tools | [Terminal](#terminal), [Python](#python), [Recorder](#voice-recorder) and [Tracker](#chiptune-tracker), [games and demos](#games-and-demos) | Compare terminal widths, inspect script output, see Timed Notes and a step pattern, then explore the three standalone apps. |
 
 **Try both inputs.** In the rename example press Ctrl+Space, type
 `shijie`, then choose `1` for 世界. Switch back with Ctrl+Space and add

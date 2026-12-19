@@ -164,7 +164,7 @@ const fresh = (flow, source) => {
   const d = {
     flow,
     source,
-    view: 'start',
+    view: 'typing',
     row: 0,
     screen: '',
     done: new Set(),
@@ -205,7 +205,7 @@ const fresh = (flow, source) => {
   return d
 }
 let sessions,
-  active = 1
+  active = 0
 const current = () => sessions[active]
 const needed = (d) => (personal(d) ? [] : systemSteps.filter((k) => !d.done.has(k)))
 const values = (d) => ({
@@ -1000,7 +1000,7 @@ function render() {
     busy = ['applying', 'restart'].includes(d.view)
   paint(d, $('lcd'))
   Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
-  $('title').textContent = 'ABC'[active] + ' / ' + flows[active][0]
+  $('title').textContent = String(active + 1) + ' / ' + flows[active][0]
   controls(d)
   const touring = tourViews.includes(d.view)
   const extra = ['guide', 'reference', 'look', 'home'].includes(d.view)
@@ -1044,8 +1044,8 @@ function render() {
     button('chapters', 'Launcher tour', resume)
     button('tests', 'Try bilingual typing', () => {
       resume()
-      d.browsing = d.flow === 2
-      openStop(d, 4, true)
+      d.browsing = false
+      openStop(d, stopIndex('input'), true)
     })
     if (!d.finished)
       button('tests', 'Continue to ' + tourNext(d), () => {
@@ -1099,7 +1099,7 @@ function resetAll() {
     const label = document.createElement('div'),
       head = document.createElement('strong'),
       detail = document.createElement('span')
-    head.textContent = 'ABC'[i] + ' / ' + title
+    head.textContent = String(i + 1) + ' / ' + title
     detail.textContent = desc
     label.append(head, detail)
     b.append(cv, label)
@@ -1123,7 +1123,20 @@ $('resume').onclick = () => {
 }
 // Measure the two dual-purpose keys without leaving the final lesson.
 const held = new Map()
+let tappedShift
+window.addEventListener('blur', () => {
+  held.clear()
+  tappedShift = null
+})
 document.addEventListener('keyup', (e) => {
+  if (e.key === 'Shift' && tappedShift) {
+    if (tappedShift === current() && current().view === 'typing') {
+      act(current(), 'Shift')
+      render()
+    }
+    tappedShift = null
+    return
+  }
   const start = held.get(e.key)
   held.delete(e.key)
   if (start && start.d === current() && start.d.view === 'demo' && stopOf(start.d).id === 'style') {
@@ -1145,6 +1158,13 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault()
     if (e.repeat) return
     k = 'Ctrl+Space'
+  }
+  if (d.view === 'typing') {
+    if (e.repeat || e.ctrlKey) return
+    // A solo Shift tap arms the next key. With a chord the browser already supplies a capital.
+    tappedShift = k === 'Shift' ? d : null
+    if (tappedShift) return
+    if (k === ' ') k = 'Space'
   }
   if (d.view === 'demo') {
     if (e.ctrlKey) {
@@ -1179,11 +1199,13 @@ function startPreview() {
   const page = location.hash.slice(1),
     d = current()
   const i = stops.findIndex((s) => s.id === page)
-  if (page === 'pinyin') {
-    openStop(d, 4, true)
+  if (['opening', 'middle', 'finale'].includes(page))
+    openTyping(d, ['opening', 'middle', 'finale'].indexOf(page))
+  else if (page === 'pinyin') {
+    openStop(d, stopIndex('input'), true)
     for (const k of stopOf(d).keys.slice(0, 7)) act(d, k)
   } else if (i >= 0) {
-    d.browsing = !highlights.includes(i)
+    d.browsing = false
     openStop(d, i, true)
   } else if (page === 'guide' || page === 'look') tourKey(d, page)
   else if (steps(d).includes(page)) {

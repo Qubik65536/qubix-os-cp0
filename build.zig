@@ -44,20 +44,24 @@ fn catalogue(b: *std.Build) void {
             "catalogue/preview.js", "catalogue/checks.js",
         } },
         .{ .output = "setup.html", .files = &.{
-            "catalogue/setup.html", "catalogue/render.js", "catalogue/tour.js", "catalogue/setup.js", "catalogue/setup-checks.js",
+            "catalogue/setup.html", "catalogue/render.js", "catalogue/typing.js", "catalogue/tour.js", "catalogue/setup.js", "catalogue/setup-checks.js",
         } },
     };
     const tour_screens = [_][]const u8{
-        "home-keys",      "home-pins",       "quick",          "quick-order",
-        "quick-swap",     "editor-view",     "editor",         "find",
-        "store-browse",   "store-installed", "store-updates",  "store-find",
-        "switch-editor",  "switch-gps",      "lora-chat",      "lora-radio",
-        "lora-text",      "camera-full",     "camera-zoom",    "nfc-read",
-        "nfc-share",      "gps-track",       "gps-position",   "gps-trip",
-        "scope-tuner",    "scope-wave",      "scope-spectrum", "sub-ghz-levels",
-        "sub-ghz-scope",  "sub-ghz-bursts",  "terminal",       "terminal-wide",
-        "python-scripts", "python-output",   "trace",          "bank-shot",
-        "key-lab",
+        "home-keys",         "home-pins",          "quick",            "quick-order",
+        "quick-swap",        "editor-view",        "editor",           "find",
+        "store-browse",      "store-installed",    "store-updates",    "store-find",
+        "switch-editor",     "switch-gps",         "lora-chat",        "lora-radio",
+        "lora-text",         "camera-full",        "camera-zoom",      "nfc-read",
+        "nfc-share",         "gps-track",          "gps-position",     "gps-trip",
+        "scope-tuner",       "scope-wave",         "scope-spectrum",   "sub-ghz-levels",
+        "sub-ghz-scope",     "sub-ghz-bursts",     "terminal",         "terminal-wide",
+        "python-scripts",    "python-output",      "trace",            "bank-shot",
+        "key-lab",           "settings",           "settings-display", "calc",
+        "calc-tools",        "graph",              "network-ip",       "ssh-saved",
+        "tailscale-devices", "tailscale-networks", "keyboard-devices", "keyboard-usb",
+        "keyboard-modes",    "ir",                 "ir-more",          "recorder",
+        "timed-notes",       "tracker",
     };
     for (pages) |page| {
         const bundle = b.addSystemCommand(&.{"python3"});

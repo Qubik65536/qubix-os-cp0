@@ -1,21 +1,4 @@
 // Launcher tour sketches. Keep the feature examples separate from Linux setup.
-const flows = [
-  [
-    'Full walkthrough',
-    'Follow all 18 stops, one example at a time.',
-    'A single route introduces every feature. Skip a stop with Tab or finish the tour at any point.',
-  ],
-  [
-    'Four highlights',
-    'Try Home, Search, Pinyin and Store. Explore more if you like.',
-    'Four short exercises teach the common controls. The other 14 examples are available in Explore.',
-  ],
-  [
-    'Choose a topic',
-    'Open any of six groups and try just the features you want.',
-    'The grid gives every topic equal weight. New users have to decide where to begin.',
-  ],
-]
 const groups = ['Home', 'Typing', 'Apps', 'Sharing', 'Sensors', 'Tools']
 // Each stop has a short explanation that also fits the device at 320 × 170.
 const stops = [
@@ -44,6 +27,14 @@ const stops = [
     'live quick quick-order quick-swap',
   ],
   [
+    'settings',
+    'Settings',
+    'Open Display. Check the timeout.',
+    'Each category shows its current values. Open Display and look at the timeout before changing it.',
+    'Enter',
+    'settings settings-display',
+  ],
+  [
     'search',
     'The Qubix prompt',
     'Space opens Search. Type ssh.',
@@ -66,6 +57,14 @@ const stops = [
     'View uses letters for navigation. Enter changes to Edit. Try finding the next occurrence of square in a Zig document.',
     'Enter Ctrl+F',
     'editor-view editor find',
+  ],
+  [
+    'calc',
+    'Calculator',
+    'Open the tools and plot a curve.',
+    'History keeps earlier expressions. Follow the sample from the tools list to a graph of the square function, then read the value at x = 2.',
+    'Tab Plot',
+    'calc calc-tools graph',
   ],
   [
     'store',
@@ -92,6 +91,14 @@ const stops = [
     'switch-editor switch-editor switch-gps',
   ],
   [
+    'connections',
+    'Network tools',
+    'Local IP, SSH and Tailscale.',
+    'Compare local network status, saved outbound SSH connections and Tailscale devices. T shows the saved networks. These are example screens.',
+    'SSH Tailscale t',
+    'network-ip ssh-saved tailscale-devices tailscale-networks',
+  ],
+  [
     'messages',
     'Messages and Radio',
     'Tab changes from Chat to Radio.',
@@ -114,6 +121,14 @@ const stops = [
     'Compare the framing and the zoom marker. The unobstructed centre is the viewfinder. The right strip holds the shutter and last photo.',
     '7 5',
     'camera-full camera-zoom camera-full',
+  ],
+  [
+    'keyboard',
+    'Keyboard and mouse',
+    'Try a USB keyboard connection.',
+    'Choose a USB cable or a Bluetooth destination, then compare the remote control modes. No keys leave this sketch.',
+    'Enter Modes',
+    'keyboard-devices keyboard-usb keyboard-modes',
   ],
   [
     'gps',
@@ -140,6 +155,14 @@ const stops = [
     'sub-ghz-levels sub-ghz-scope sub-ghz-bursts',
   ],
   [
+    'ir',
+    'Infrared remote',
+    'N opens the next six buttons.',
+    'Each remote has its own pages. Compare an empty Mute button with a saved Back command. The example sends no infrared signal.',
+    'n',
+    'ir ir-more',
+  ],
+  [
     'terminal',
     'Linux terminal',
     'F6 switches between 40 and 80 cols.',
@@ -154,6 +177,14 @@ const stops = [
     'Run the sample conversion and read the exit status. The real design opens a script in Editor with E. No code runs here.',
     'Enter',
     'python-scripts python-output',
+  ],
+  [
+    'sound',
+    'Recorder and Tracker',
+    'Save a take. Try a step pattern.',
+    'Follow a simulated recording into Timed Notes, where a line points back to audio. Then look at how the tracker arranges four parts over 16 steps.',
+    'r Tracker',
+    'recorder timed-notes tracker',
   ],
   [
     'games',
@@ -171,9 +202,11 @@ const stops = [
   keys: sequence.split(' '),
   frames: frames.split(' '),
 }))
-const highlights = [0, 3, 4, 6]
+const stopIndex = (id) => stops.findIndex((stop) => stop.id === id)
 const allStops = stops.map((_, i) => i)
-const tourViews = ['start', 'library', 'topics', 'card', 'demo', 'end']
+const groupSize = stops.length / groups.length
+const groupStops = (i) => allStops.slice(i * groupSize, (i + 1) * groupSize)
+const tourViews = ['typing', 'library', 'topics', 'card', 'demo', 'end']
 const pictures = {}
 const loaded = Promise.all(
   Object.entries(assets.screens).map(([key, src]) => {
@@ -187,15 +220,14 @@ const loaded = Promise.all(
   }),
 )
 const stopOf = (d) => stops[d.stop]
-const route = (d) =>
-  d.browsing ? [0, 1, 2].map((i) => 3 * d.group + i) : d.flow === 0 ? allStops : highlights
+const route = (d) => (d.browsing ? groupStops(d.group) : allStops)
 const tourNext = (d) => (personal(d) ? 'Home' : 'OS setup')
 function openStop(d, i, trial = false) {
   d.stop = i
-  d.group = Math.floor(i / 3)
+  d.group = Math.floor(i / groupSize)
   d.trial = {
     pos: 0,
-    typed: i === 4 ? 'Hello ' : '',
+    typed: stops[i].id === 'input' ? 'Hello ' : '',
     cn: false,
     spell: '',
     candidatePage: 0,
@@ -213,9 +245,7 @@ function library(d) {
 function startTour(d) {
   d.browsing = false
   d.group = 0
-  if (d.flow === 0) openStop(d, 0)
-  else if (d.flow === 1) visit(d, 'start')
-  else library(d)
+  openTyping(d, 0)
 }
 function leaveTour(d) {
   d.finished = true
@@ -225,9 +255,10 @@ function leaveTour(d) {
 function advance(d) {
   const list = route(d),
     i = list.indexOf(d.stop)
-  if (i >= 0 && i + 1 < list.length) openStop(d, list[i + 1])
+  if (!d.browsing && i + 1 === list.length / 2) openTyping(d, 1)
+  else if (i >= 0 && i + 1 < list.length) openStop(d, list[i + 1])
   else if (d.browsing) library(d)
-  else visit(d, 'end')
+  else openTyping(d, 2)
 }
 function instruction(d) {
   const t = d.trial
@@ -312,7 +343,7 @@ function composeLine(t, y, x = 36) {
   }
   words.slice(t.candidatePage * 6, t.candidatePage * 6 + 6).forEach((word, i) => {
     const left = x + 6 + (i % 3) * 60,
-      top = 104 + Math.floor(i / 3) * 20
+      top = 104 + Math.floor(i / groupSize) * 20
     if (!i) rect(left - 2, top - 2, 55, 19, sel)
     const ink = !i && !orange ? on : name
     text(left, top, String(i + 1), i ? accent : ink)
@@ -432,12 +463,8 @@ function tourKey(d, k) {
     return
   }
   switch (d.view) {
-    case 'start':
-      if (k === 'Escape') leaveTour(d)
-      if (k === 'Enter') openStop(d, highlights[d.row])
-      else if (['z', 'c'].includes(key)) d.row = next(d.row + (key === 'c' ? 1 : -1), 4)
-      if (key === 'x') library(d)
-      break
+    case 'typing':
+      return typingKey(d, k)
     case 'library':
       if (k === 'Escape') visit(d, 'end')
       else if (k === 'Enter') {
@@ -447,12 +474,12 @@ function tourKey(d, k) {
       break
     case 'topics':
       if (k === 'Escape') library(d)
-      else if (k === 'Enter') openStop(d, d.group * 3 + d.row)
-      else if (['f', 'x'].includes(key)) d.row = next(d.row + (key === 'x' ? 1 : -1), 3)
+      else if (k === 'Enter') openStop(d, d.group * groupSize + d.row)
+      else if (['f', 'x'].includes(key)) d.row = next(d.row + (key === 'x' ? 1 : -1), groupSize)
       break
     case 'card':
       if (k === 'Escape') {
-        if (d.browsing) visit(d, 'topics', d.stop % 3)
+        if (d.browsing) visit(d, 'topics', d.stop % groupSize)
         else visit(d, 'end')
       } else if (k === 'Tab') advance(d)
       else if (k === 'Enter') openStop(d, d.stop, true)
@@ -472,6 +499,7 @@ function tourKey(d, k) {
   }
 }
 function tourScreen(d) {
+  if (d.view === 'typing') return typingScreen(d)
   if (d.view === 'demo') return drawDemo(d)
   if (d.view === 'library') {
     ctx.putImageData(raster(1, d.row, ['explore qubix', 'f/x|move|ent|open|esc|done', ...groups]), 0, 0)
@@ -481,7 +509,7 @@ function tourScreen(d) {
     bars('tour / ' + groups[d.group].toLowerCase(), 'f/x|move|ent|try|esc|back')
     text(9, 30, 'Choose an example', accent)
     route(d).forEach((n, i) =>
-      lineAt(54 + 30 * i, stops[n].title, d.seen.has(n) ? 'Done' : 'Try', i === d.row),
+      lineAt(50 + 25 * i, stops[n].title, d.seen.has(n) ? 'Done' : 'Try', i === d.row),
     )
     return
   }
@@ -489,7 +517,8 @@ function tourScreen(d) {
     bars('your qubix', 'f/x|move|ent|select|esc|more', 6)
     text(10, 26, d.seen.size + ' of ' + stops.length + ' examples tried', accent)
     ;['Continue to ' + tourNext(d), 'Explore all topics', 'Keyboard guide', 'Theme and key sounds'].forEach(
-      (title, i) => lineAt(47 + 26 * i, title, ['', '18', '12', ''][i], i === d.row),
+      (title, i) =>
+        lineAt(47 + 26 * i, title, ['', String(stops.length), String(lessons.length), ''][i], i === d.row),
     )
     return
   }
@@ -524,18 +553,10 @@ function tourScreen(d) {
     text(9, 135, 'Enter to try. Tab moves on.', txt)
     return
   }
-  bars('welcome / qubix', 'ent|start|x|explore|esc|skip', 6)
-  text(9, 30, 'Meet your launcher', accent)
-  ;['Home', 'Search', 'EN / CN', 'Store'].forEach((s, i) => {
-    const x = 8 + 77 * i,
-      fg = box(x, 55, 73, 36, d.row === i)
-    text(x + 36 - 4 * s.length, 67, s, fg)
-  })
-  text(10, 103, 'Z/C selects where to start.', name)
-  text(10, 128, 'Then continue to ' + tourNext(d) + '.', txt)
 }
 function tourControls(d, press, info) {
   const nextLabel = 'Continue to ' + tourNext(d)
+  if (d.view === 'typing') return typingControls(d, press, info)
   const testing = d.view === 'demo'
   if (testing) {
     const stop = stopOf(d),
@@ -567,11 +588,6 @@ function tourControls(d, press, info) {
     press('Next example', 'advance', !goal)
     button('actions', 'Restart example', () => openStop(d, d.stop, true))
     press('Esc', 'Escape')
-  } else if (d.view === 'start') {
-    info('Start with four short examples, or open all six topics. Both input methods are already available.')
-    press('Z ←', 'z')
-    press('C →', 'c')
-    press(d.row ? 'Start here' : 'Start tour', 'Enter', true)
   } else if (d.view === 'card') {
     info(stopOf(d).explain)
     press('Try it', 'Enter', true)
@@ -580,7 +596,7 @@ function tourControls(d, press, info) {
   } else {
     info(
       d.view === 'library'
-        ? 'Choose a group with F/X/Z/C. Enter opens its three examples.'
+        ? 'Choose a group with F/X/Z/C. Enter opens its four examples.'
         : 'F/X moves between rows. Enter opens the selection.',
     )
     for (const k of d.view === 'library' ? ['f', 'x', 'z', 'c'] : ['f', 'x'])
@@ -610,10 +626,10 @@ function tourPanel(d) {
     row.append(head)
     row.open = inExample ? d.group === i : d.view === 'topics' ? d.group === i : i === 1
     $('chapters').append(row)
-    for (let n = i * 3; n < i * 3 + 3; n++) {
+    for (const n of groupStops(i)) {
       const item = stops[n]
       const el = button('chapters', (d.seen.has(n) ? '✓ ' : '') + item.title, () => {
-        d.browsing = d.flow !== 0 && !(d.flow === 1 && highlights.includes(n))
+        d.browsing = false
         openStop(d, n, true)
       })
       el.setAttribute('aria-pressed', String(item === stop))
@@ -621,15 +637,24 @@ function tourPanel(d) {
     }
   })
   $('tests').replaceChildren()
+  if (d.view === 'typing') {
+    $('type').textContent = 'FULL WALKTHROUGH · ' + (d.beat + 1) + ' / 3'
+    $('scope').textContent =
+      'All three typing styles use the same 24 examples. Jump to a feature or try each greeting on the right.'
+  }
+  moments.forEach(([label], i) => {
+    const el = button('tests', label, () => openTyping(d, i))
+    el.setAttribute('aria-pressed', String(d.view === 'typing' && d.beat === i))
+  })
   for (const [label, i] of [
-    ['Try bilingual typing', 4],
-    ['Find an app in Store', 6],
-    ['Explore all 18 examples', -1],
+    ['Try bilingual typing', stopIndex('input')],
+    ['Find an app in Store', stopIndex('store')],
+    ['Explore all 24 examples', -1],
   ]) {
     button('tests', label, () => {
       if (i < 0) library(d)
       else {
-        d.browsing = d.flow === 2
+        d.browsing = false
         openStop(d, i, true)
       }
     })
