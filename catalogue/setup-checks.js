@@ -31,7 +31,7 @@ function checkControls(check, enter) {
   }
   for (const theme of [0, 1]) {
     for (const id of ['home', 'style', 'quick', 'search', 'desktop']) {
-      const d = fresh(0, 2)
+      const d = fresh(2)
       d.theme = theme
       if (id === 'desktop') act(d, 'finish')
       else openStop(d, stopIndex(id))
@@ -62,7 +62,7 @@ function checkControls(check, enter) {
       same(d, ['right', 'right', 'right'], id + ' page turn')
       check(d.theme === theme, id + ' theme unchanged')
     }
-    const d = fresh(0, 2)
+    const d = fresh(2)
     d.theme = theme
     openStop(d, stopIndex('search'))
     enter(d, 'Space', 'PageDown')
@@ -165,7 +165,7 @@ function checkControls(check, enter) {
     enter(d, 'Hold-Esc')
     same(d, [], 'hold Esc resets Home')
   }
-  const d = fresh(0, 2)
+  const d = fresh(2)
   act(d, 'look')
   enter(d, 'x', 'c')
   check(!d.theme && !d.sounds, 'C affects only the selected row')
@@ -417,7 +417,7 @@ function walkVisibleControls(check) {
 }
 // Compare the finished bar against the unmodified key hints at the LCD scale.
 function checkCompletionBars(check, enter) {
-  const d = fresh(0, 2)
+  const d = fresh(2)
   let bars = 0
   for (const theme of [0, 1]) {
     d.theme = theme
@@ -463,65 +463,66 @@ async function checkSetup() {
     check(d.view === k, k + ' expected, saw ' + d.view)
     paint(d, $('lcd'))
   }
-  for (const flow of [0, 1, 2])
-    for (const source of [0, 1, 2]) {
-      const d = fresh(flow, source)
-      check(d.view === 'typing' && d.beat === 0, 'launcher greeting before OS')
-      enter(d, 'h', 'i', 'Enter')
-      check(d.view === 'demo' && d.stop === 0, 'Home ready after greeting')
-      enter(d, 'c', 'Escape')
-      check(d.view === 'card' && !d.seen.has(0), 'pause without credit')
-      enter(d, 'Escape', 'c', 'c')
-      check(d.view === 'card' && d.trial.complete, 'resuming and finishing opens recap')
-      enter(d, 'Escape', 'z', 'c')
-      check(d.view === 'demo' && d.trial.page === 1, 'no repeated interruption')
-      act(d, 'Escape')
-      check(d.seen.has(0) && d.view === 'card', 'first exercise')
-      act(d, 'look')
-      check(fields(d).length === 3 && !fields(d).some((r) => r.title === 'Input'), 'both inputs')
-      enter(d, 'c', 'Enter', 'c', 'Enter', 'Enter')
-      check(d.theme && !d.sounds && d.view === 'card', 'preferences and return')
-      act(d, 'finish')
-      if (source) {
-        check(d.view === 'home' && steps(d).length === 0, 'Linux already configured')
-        openStep(d, 'account')
-        check(d.view === 'home', 'no account changes')
-      } else {
-        section(d, 'zone')
-        last(d)
-        section(d, 'device')
-        enter(d, 'sample', 'Enter', 'Enter')
-        section(d, 'account')
-        enter(d, 'sample', 'Enter', 'Enter', 'Enter', 'Enter')
-        section(d, 'network')
-        last(d)
-        section(d, 'clock')
-        check(d.sync === 1, 'offline clock')
-        last(d)
-        section(d, 'ssh')
-        check(!d.ssh, 'incoming SSH')
-        last(d)
-        section(d, 'review')
-        check(fields(d).length === 7, 'only OS fields')
-        last(d)
-        check(d.view === 'confirm', 'review choices')
-        enter(d, 'Escape', 'Enter', 'Enter')
-        check(d.view === 'applying', 'apply')
-        simulateApply(d)
-        check(d.view === 'restart', 'restart')
-        act(d, 'Enter')
-      }
-      check(d.view === 'home', 'home')
-      enter(d, 'tour', 'finish')
-      check(d.view === 'home', 'tour replay cannot configure Linux')
-      enter(d, 'guide', 'skip')
-      check(d.view === 'home', 'replay')
-      act(d, 'look')
-      check(d.view === 'look' && steps(d).length === 0, 'preferences after setup')
+  for (const source of [0, 1, 2]) {
+    const d = fresh(source)
+    check(d.view === 'typing' && d.beat === 0, 'launcher greeting before OS')
+    enter(d, 'h', 'i', 'Enter')
+    check(d.view === 'guide' && !d.lesson, 'keyboard guide after greeting')
+    enter(d, 'a', '0')
+    check(d.view === 'demo' && !d.stop && !d.complete, 'skip only the keyboard guide')
+    enter(d, 'c', 'Escape')
+    check(d.view === 'card' && !d.seen.has(0), 'pause without credit')
+    enter(d, 'Escape', 'c', 'c')
+    check(d.view === 'card' && d.trial.complete, 'resuming and finishing opens recap')
+    enter(d, 'Escape', 'z', 'c')
+    check(d.view === 'demo' && d.trial.page === 1, 'no repeated interruption')
+    act(d, 'Escape')
+    check(d.seen.has(0) && d.view === 'card', 'first exercise')
+    act(d, 'look')
+    check(fields(d).length === 3 && !fields(d).some((r) => r.title === 'Input'), 'both inputs')
+    enter(d, 'c', 'Enter', 'c', 'Enter', 'Enter')
+    check(d.theme && !d.sounds && d.view === 'card', 'preferences and return')
+    act(d, 'finish')
+    if (source) {
+      check(d.view === 'home' && steps(d).length === 0, 'Linux already configured')
+      openStep(d, 'account')
+      check(d.view === 'home', 'no account changes')
+    } else {
+      section(d, 'zone')
+      last(d)
+      section(d, 'device')
+      enter(d, 'sample', 'Enter', 'Enter')
+      section(d, 'account')
+      enter(d, 'sample', 'Enter', 'Enter', 'Enter', 'Enter')
+      section(d, 'network')
+      last(d)
+      section(d, 'clock')
+      check(d.sync === 1, 'offline clock')
+      last(d)
+      section(d, 'ssh')
+      check(!d.ssh, 'incoming SSH')
+      last(d)
+      section(d, 'review')
+      check(fields(d).length === 7, 'only OS fields')
+      last(d)
+      check(d.view === 'confirm', 'review choices')
+      enter(d, 'Escape', 'Enter', 'Enter')
+      check(d.view === 'applying', 'apply')
+      simulateApply(d)
+      check(d.view === 'restart', 'restart')
+      act(d, 'Enter')
     }
-  for (const flow of [0, 1, 2]) {
+    check(d.view === 'home', 'home')
+    enter(d, 'tour', 'finish')
+    check(d.view === 'home', 'tour replay cannot configure Linux')
+    enter(d, 'guide', 'skip')
+    check(d.view === 'home', 'replay')
+    act(d, 'look')
+    check(d.view === 'look' && steps(d).length === 0, 'preferences after setup')
+  }
+  for (const source of [0, 1, 2]) {
+    $('source').selectedIndex = source
     resetAll()
-    $('choices').children[flow].click()
     const tour = current()
     check(tour.view === 'typing' && !tour.beat, 'tour starts at greeting')
     const run = (indices) => {
@@ -541,6 +542,17 @@ async function checkSetup() {
     enter(tour, 'x', 'Enter')
     check(tour.error && tour.letters === '' && tour.view === 'typing', 'typo recovery')
     enter(tour, 'h', 'i', 'Backspace', 'i', 'Enter')
+    check(tour.view === 'guide' && tour.lesson === 0, 'keyboard guide starts before Home')
+    render()
+    for (let i = 0; i < lessons.length; i++) {
+      check(tour.lesson === i && tour.view === 'guide', 'guided lesson ' + i)
+      for (let n = 0; n < 20 && tour.lesson === i && tour.view === 'guide'; n++) {
+        const next = document.querySelectorAll('#pad .primary,#actions .primary')
+        check(next.length === 1, 'one highlighted key in lesson ' + i)
+        next[0].click()
+      }
+    }
+    check(tour.complete && tour.view === 'demo' && !tour.stop && !tour.seen.size, 'lessons lead to Home')
     run(allStops.slice(0, allStops.length / 2))
     check(tour.view === 'typing' && tour.beat === 1, 'midpoint')
     enter(tour, 'Shift', 'q', 'Enter')
@@ -551,21 +563,29 @@ async function checkSetup() {
     act(tour, 'Enter')
     check(tour.view === 'end' && tour.seen.size === stops.length, 'full walkthrough')
     act(tour, 'Enter')
-    check(tour.view === 'zone', 'OS setup follows tour')
-    const quick = fresh(flow, 2)
+    check(tour.view === (source ? 'home' : 'zone'), 'only a fresh image needs OS setup')
+    const quick = fresh(2)
     enter(quick, 'Tab')
-    check(quick.view === 'demo' && quick.stop === 0, 'skip greeting')
+    check(quick.view === 'guide', 'skip greeting still teaches keyboard')
+    enter(quick, 'skip')
+    check(quick.view === 'demo' && quick.stop === 0, 'skip keyboard leads to Home')
     openTyping(quick, 1)
     act(quick, 'Tab')
     check(quick.stop === allStops.length / 2, 'skip midpoint')
     openTyping(quick, 2)
     enter(quick, 'Tab', 'Enter')
     check(quick.view === 'home', 'skip finale')
-    const skip = fresh(flow, 0)
+    const skip = fresh(0)
     enter(skip, 'Escape', 'Enter')
     check(skip.view === 'zone', 'skipping tour preserves OS setup')
   }
-  const browse = fresh(0, 2)
+  const shortcut = fresh(2)
+  enter(shortcut, 'guide', 'skip')
+  check(
+    shortcut.view === 'demo' && !shortcut.stop,
+    'opening shortcut leads to Home without repeating the guide',
+  )
+  const browse = fresh(2)
   act(browse, 'explore')
   for (let g = 0; g < groups.length; g++) {
     enter(browse, 'Enter', 'Enter')
@@ -580,7 +600,7 @@ async function checkSetup() {
   openTyping(browse, 2)
   enter(browse, ...'Hi Qubix!', 'Enter', 'Enter')
   check(browse.view === 'home', 'keyboard and existing installation')
-  const d = fresh(0, 0)
+  const d = fresh(0)
   for (let i = 0; i < stops.length; i++) {
     d.browsing = true
     openStop(d, i)
@@ -619,7 +639,7 @@ async function checkSetup() {
     enter(d, 'Space', 'Ctrl+Space', ...'nihao', '1', 'Ctrl+Space', 'B')
     check(d.trial.typed === '你好B', 'both inputs in Search and Store')
   }
-  const draft = fresh(1, 0)
+  const draft = fresh(0)
   act(draft, 'finish')
   openStep(draft, 'device')
   enter(draft, 'Ctrl+Space', ...'nihao', '1', 'Enter', 'Enter')
@@ -706,7 +726,7 @@ async function checkSetup() {
   act(d, 'Enter')
   simulateApply(d)
   check(d.view === 'restart', 'apply retry')
-  const r = fresh(1, 0)
+  const r = fresh(0)
   act(r, 'finish')
   scenario(r, 'restart')
   enter(r, 'Enter', 'Enter')
@@ -716,7 +736,6 @@ async function checkSetup() {
   act(r, 'Enter')
   check(r.view === 'home', 'restart retry')
   resetAll()
-  $('choices').children[0].click()
   $('lcd').dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
   check(current().letters === 'h', 'browser keyboard')
   $('pad').querySelector('button').click()
@@ -730,9 +749,6 @@ async function checkSetup() {
     $('lcd').dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }))
   }
   check(current().letters === 'Q', 'tap Shift once')
-  $('choices').children[1].click()
-  check(current().view === 'typing' && !current().letters, 'independent sessions')
-  $('choices').children[0].click()
   resetAll()
   openStop(current(), stopIndex('style'))
   render()
@@ -754,7 +770,13 @@ async function checkSetup() {
     $('source').selectedIndex = source
     $('source').dispatchEvent(new Event('change'))
     $('reset').click()
-    for (const k of ['h', 'i', 'Enter', 'c', 'Escape']) press(k)
+    for (const k of ['h', 'i', 'Enter']) press(k)
+    check(current().view === 'guide' && $('chapters').children.length === 12, 'keyboard guide in setup')
+    press('a')
+    press('?')
+    press('Escape')
+    check(current().part === 1 && current().view === 'guide', 'reference preserves typing')
+    for (const k of ['0', 'c', 'Escape']) press(k)
     check(current().view === 'card' && !current().trial.complete, 'pause before finishing')
     for (const k of ['Escape', 'c', 'c']) press(k)
     press('Enter', true)
@@ -780,7 +802,7 @@ async function checkSetup() {
     bars +
     ' completion bars, ' +
     pairs +
-    ' launcher frame comparisons, 9 setup paths, 24 features and help pages, automatic recaps, 3 typing styles, 12 lessons, review, recovery and input'
+    ' launcher frame comparisons, 3 installation types, 24 features and help pages, automatic recaps, 3 cube faces, 12 lessons, review, recovery and input'
   )
 }
 loaded

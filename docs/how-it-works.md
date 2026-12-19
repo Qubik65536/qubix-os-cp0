@@ -216,7 +216,7 @@ with Python 3 available as `python3`. No server is needed.
 
 | Offline demo | Build output | What to try |
 | --- | --- | --- |
-| [First-time setup](walkthrough.html) | `zig-out/setup.html` | Type `hi`, press Enter and use `C` three times to reach page two. |
+| [First-time setup](walkthrough.html) | `zig-out/setup.html` | Type `hi`, press Enter and follow the highlighted keys in the keyboard guide. |
 | [UI Kit catalogue](catalogue.html) | `zig-out/catalogue.html` | Open `#message`. Press `Z/C` to select a bubble, `F/X` to change its state and `H` for help. |
 
 To refresh the saved demos after a change, copy the two build outputs to
@@ -233,11 +233,14 @@ The language selector previews example paths for the
 
 ### First-time setup
 
-Open the
-[full walkthrough](design.md#walkthrough-order) and compare the
-[typing sketches](../catalogue/typing.js). Use `#opening`, `#middle` or
-`#finale` to jump to an exercise. Pocket tune starts silent. Enable
-notes for synthesised playback with the browser's Web Audio API.
+The [full walkthrough](design.md#walkthrough-order) begins with
+[Light the cube](../catalogue/typing.js). Type `hi` and press Enter for the
+[12 keyboard lessons](design.md#practise-the-keyboard). Complete the lessons
+or press `0` to go straight to Home. Press `C` three times for the first recap.
+
+Each typing break lights another face of the cube. Use `#opening`, `#middle`
+or `#finale` to jump to a break. The keyboard guide is also available from
+the tour summary and Home.
 
 Open `#messages` for Messages and Radio. Tap Tab, hold Space, then
 release it to see a new text. The recap opens automatically. Press Esc
@@ -264,8 +267,8 @@ Try [locking](design.md#esc-and-tab) immediately in `#style`, midway
 through Search or in any app example. Focus the screen and hold Tab
 for 0.6 seconds. Release it, tap Tab once and press Enter. The preview
 uses the launcher's lock screen and keeps the current exercise underneath.
-A short Tab still performs the app action. The separate keyboard guide
-keeps its own practice controls.
+A short Tab still performs the app action. The keyboard guide simulates these actions
+inside the final lesson.
 
 Use `#look` for theme settings, `#pins` for
 [number shortcuts](design.md#number-keys-on-home), `#switch` for the
@@ -321,9 +324,9 @@ open page. No Linux settings or network connections change.
   before any `#` fragment. The result appears at the top of the page
   and in the tab title. They check navigation, shared pixels and text
   inside each message bubble in both themes. Open `setup.html?test` for the
-  [setup checks](../catalogue/setup-checks.js). These exercise three typing styles
-  across three starting systems, automatic recaps for all 24 examples,
-  pausing and resuming, bilingual input, 12 lessons,
+  [setup checks](../catalogue/setup-checks.js). These cover three starting systems,
+  all three cube faces, completing and skipping the keyboard guide,
+  automatic recaps for all 24 examples, pausing and resuming, bilingual input,
   validation and failure recovery. A separate pass reads the highlighted
   action, sends browser key events or uses the on-screen control, and
   checks the visible instructions for stray design notes. It tries the

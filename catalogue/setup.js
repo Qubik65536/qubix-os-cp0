@@ -167,9 +167,8 @@ const offsets = [
 const seasonal = (idx) =>
   [2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 28, 29, 32, 33].includes(idx) ? 60 : idx === 30 ? 30 : 0
 const next = (n, count) => ((n % count) + count) % count
-const fresh = (flow, source) => {
+const fresh = (source) => {
   const d = {
-    flow,
     source,
     view: 'typing',
     row: 0,
@@ -211,9 +210,8 @@ const fresh = (flow, source) => {
   startTour(d)
   return d
 }
-let sessions,
-  active = 0
-const current = () => sessions[active]
+let session
+const current = () => session
 const needed = (d) => (personal(d) ? [] : systemSteps.filter((k) => !d.done.has(k)))
 const values = (d) => ({
   zone: 'UTC' + offsets[d.zone] + (d.summer ? ' +' + seasonal(d.zone) + 'm' : ''),
@@ -980,27 +978,21 @@ function controls(d) {
       'pad',
       typingField && directions[k] ? keyLabel(k, true) : labels[k] || k,
       () => act(d, k),
-      k === 'Enter',
+      k === 'Enter' && (d.view !== 'guide' || d.part === target(d).length),
     )
   if (d.view === 'guide') {
     const goal = target(d)[d.part]
-    info(lessons[d.lesson][3])
+    info(
+      goal
+        ? 'Next key · ' + goal + '   /   ' + lessons[d.lesson][1]
+        : d.lesson === lessons.length - 1
+          ? 'Press Enter to finish the keyboard guide.'
+          : 'Press Enter for the next lesson.',
+    )
     if (goal) press('Press ' + goal, goal, true)
     for (const k of ['Shift', 'Sym', 'Fn', 'Ctrl+Space', 'Hold-Esc', 'Hold-Tab']) if (k !== goal) press(k, k)
     press('Key reference', 'reference')
     press('Skip guide', 'skip')
-    const menu = document.createElement('select')
-    menu.setAttribute('aria-label', 'Practise a lesson')
-    lessons.forEach(([title], i) => menu.add(new Option(i + 1 + ' / ' + title, i)))
-    menu.value = d.lesson
-    menu.onchange = () => {
-      d.lesson = +menu.value
-      d.part = 0
-      d.error = ''
-      render()
-      $('lcd').focus()
-    }
-    $('actions').append(menu)
     button('actions', 'Restart lesson', () => {
       d.part = 0
       d.error = ''
@@ -1047,18 +1039,17 @@ function render() {
   paint(d, $('lcd'))
   const practising = ['card', 'demo', 'how'].includes(d.view)
   $('steps').hidden = !practising
-  $('choices').hidden = d.view !== 'typing' || !!d.lock
-  $('sketch').textContent = tourViews.includes(d.view)
-    ? 'LAUNCHER TOUR · INTERACTIVE SKETCH · 320 × 170'
-    : 'SETUP · INTERACTIVE SKETCH · 320 × 170'
-  Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
+  $('sketch').textContent =
+    tourViews.includes(d.view) || ['guide', 'reference'].includes(d.view)
+      ? 'LAUNCHER TOUR · INTERACTIVE SKETCH · 320 × 170'
+      : 'SETUP · INTERACTIVE SKETCH · 320 × 170'
   const complete = practising && d.trial.complete && !d.lock
   $('title').textContent = practising
     ? (d.view === 'how' ? 'How to' : d.view === 'card' ? 'Guide' : complete ? '✓ Done' : 'Practice') +
       ' / ' +
       stopOf(d).title
     : d.view === 'typing'
-      ? flows[active][0]
+      ? 'Light the cube'
       : { library: 'All topics', topics: groups[d.group], end: 'Tour summary' }[d.view] || 'First-time setup'
   $('title').classList.toggle('complete', !!complete)
   $('goal').hidden = d.view !== 'demo' || !!d.lock
@@ -1073,7 +1064,14 @@ function render() {
   $('jump').textContent = touring ? 'Try a feature' : extra ? 'Launcher' : 'Operating system'
   $('path').textContent = touring ? 'Explore Qubix' : extra ? 'More options' : 'Try a different path'
   if (touring) return tourPanel(d)
-  $('counter').textContent = extra ? 'QUBIX' : d.applied ? 'SAVED' : needed(d).length + ' REQUIRED LEFT'
+  $('counter').textContent =
+    d.view === 'guide'
+      ? 'LESSON ' + (d.lesson + 1) + ' / ' + lessons.length
+      : extra
+        ? 'QUBIX'
+        : d.applied
+          ? 'SAVED'
+          : needed(d).length + ' REQUIRED LEFT'
   $('scope').textContent = extra
     ? 'English and Pinyin are available in the same text fields.'
     : 'System settings only apply on the first boot of a fresh image.'
@@ -1093,7 +1091,7 @@ function render() {
   $('explain').textContent = body
   $('extra').textContent =
     {
-      guide: 'Use the on-screen keys for combinations your computer reserves.',
+      guide: 'Press Enter after each sequence. Press 0 to skip the rest of the keyboard guide.',
       ssh: 'Leave this off unless you intend to sign in remotely.',
       zone: 'The sketch uses a manual seasonal adjustment.',
       wifi: 'Choose Hidden for a sample network name.',
@@ -1107,6 +1105,26 @@ function render() {
       cancelDraft(d)
       d.returnTo = ''
       startTour(d)
+    }
+    if (d.view === 'guide' || d.view === 'reference') {
+      $('scope').textContent = 'Follow the highlighted key. Backspace undoes a step. Press ? for shortcuts.'
+      $('path').textContent = 'Up next'
+      $('step').textContent = lessons[d.lesson][0]
+      $('jump').textContent = 'Lessons'
+      $('explain').textContent = lessons[d.lesson][3]
+      for (const [index, lesson] of lessons.entries()) {
+        const b = button('chapters', lesson[0], () => {
+          d.lesson = index
+          d.part = 0
+          visit(d, 'guide')
+        })
+        b.setAttribute('aria-pressed', String(index === d.lesson))
+      }
+      $('tests').textContent =
+        d.returnTo === 'demo'
+          ? 'Finish or skip the guide to continue with “' + stopOf(d).title + '”.'
+          : 'Finish or skip to return to the previous screen.'
+      return
     }
     button('chapters', 'Launcher tour', resume)
     button('tests', 'Try bilingual typing', () => {
@@ -1149,43 +1167,19 @@ function render() {
   }
 }
 function resetAll() {
-  const source = $('source').selectedIndex
-  sessions?.forEach((d) => clearInterval(d.timer))
-  sessions = flows.map((_, i) => fresh(i, source))
-  $('choices').replaceChildren()
-  flows.forEach(([title, desc], i) => {
-    const b = button('choices', '', () => {
-      active = i
-    })
-    const cv = document.createElement('canvas')
-    cv.width = 1280
-    cv.height = 680
-    const example = fresh(i, source)
-
-    paint(example, cv)
-    const label = document.createElement('div'),
-      head = document.createElement('strong'),
-      detail = document.createElement('span')
-    head.textContent = String(i + 1) + ' / ' + title
-    detail.textContent = desc
-    label.append(head, detail)
-    b.append(cv, label)
-  })
+  clearInterval(session?.timer)
+  session = fresh($('source').selectedIndex)
   render()
 }
-function restartPreview(all) {
+function restartPreview() {
   const previous = current()
-  if (all) resetAll()
-  else {
-    clearInterval(previous.timer)
-    sessions[active] = fresh(active, $('source').selectedIndex)
-  }
+  resetAll()
   if (['demo', 'card', 'how'].includes(previous.view)) openStop(current(), previous.stop)
   render()
   $('lcd').focus({ preventScroll: true })
 }
-$('source').onchange = () => restartPreview(true)
-$('reset').onclick = () => restartPreview(false)
+$('source').onchange = restartPreview
+$('reset').onclick = restartPreview
 $('resume').onclick = () => {
   reopen(current())
   render()
