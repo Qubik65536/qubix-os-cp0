@@ -419,7 +419,9 @@ zoom, resolution, the simulated state of the device, the events, the latency and
 - Stickers, key legends and the Fn and Sym layers match the real device, with the Qubix cube in place
   of the maker's logo.
 - It is made for macOS and Linux first, and for Windows too.
-- Choosing an app in the panel, and recorded files for GPS and radio, come later.
+- The panel lists Qubix OS and every app in `apps/` that has been built. Choosing one restarts
+  the emulator with it and keeps the simulated device state.
+- Recorded files for GPS and radio come later.
 
 [What is emulated](how-it-works.md#what-is-emulated) explains how it works inside.
 

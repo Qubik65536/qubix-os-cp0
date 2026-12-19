@@ -266,6 +266,7 @@ needs no libc, so it runs on any image.
 
 | Part | What it shows |
 | --- | --- |
+| **app** | Qubix OS and every built app in `apps/`; choosing one restarts the emulator with it |
 | **appearance** | the skin, the theme, the zoom and the resolution |
 | **device state** | the simulated battery, Wi-Fi and cap; every change is sent to the app as an event |
 | **events** | what was sent to the app, and what the app wrote into its log |

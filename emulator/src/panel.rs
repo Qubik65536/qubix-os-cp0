@@ -1,4 +1,5 @@
-//! The side panel: appearance, simulated device state, the event stream and the latency.
+//! The side panel: the app to run, appearance, simulated device state, the event stream and the
+//! latency.
 
 use std::borrow::Cow;
 use std::time::Duration;
@@ -196,6 +197,41 @@ impl Emulator {
                             .on_click(cx.listener(|emulator, _, _, cx| emulator.restart(cx))),
                     ),
             )
+    }
+
+    /// Qubix OS and every built app. Choosing one restarts the emulator with it.
+    fn render_apps(&self, palette: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let mut choices = div().flex().flex_wrap().gap_1();
+        for choice in &self.choices {
+            let name: SharedString = choice.name.clone().into();
+            let path = choice.path.clone();
+            let is_selected = self.path == choice.path;
+            let select =
+                cx.listener(move |emulator: &mut Self, _: &ClickEvent, _, cx| emulator.switch_to(path.clone(), cx));
+            choices = choices.child(
+                div()
+                    .id(name.clone())
+                    .px_2()
+                    .h(px(22.0))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .map(|this| {
+                        if is_selected {
+                            this.bg(palette.main).text_color(palette.text_on_main)
+                        } else {
+                            this.bg(palette.tile)
+                                .text_color(palette.text)
+                                .hover(move |style| style.text_color(palette.name))
+                        }
+                    })
+                    .child(name)
+                    .on_click(select),
+            );
+        }
+        div().child(choices).child(
+            div().mt_1().text_size(px(11.0)).text_color(palette.text).child("./qubix run <app> adds an app here"),
+        )
     }
 
     fn render_appearance(&self, palette: Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -419,6 +455,8 @@ impl Emulator {
                     .flex_col()
                     .overflow_y_scroll()
                     .child(self.render_header(palette, cx))
+                    .child(heading(palette, "app"))
+                    .child(self.render_apps(palette, cx))
                     .child(heading(palette, "appearance"))
                     .child(self.render_appearance(palette, window, cx))
                     .child(heading(palette, "device state"))

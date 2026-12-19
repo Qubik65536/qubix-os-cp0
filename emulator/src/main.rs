@@ -3,8 +3,11 @@
 //!     cargo run                 runs the system; build it first with `zig build`
 //!     cargo run -- path/to/app  runs another app
 //!     cargo run -- --panel      starts with the side panel open
+//!
+//! The panel also offers every app in apps/ that has been built, for example with ./qubix run.
 
 mod app_process;
+mod apps;
 mod emulator;
 mod keyboard;
 mod palette;

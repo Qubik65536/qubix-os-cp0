@@ -10,7 +10,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image::{Rgba, RgbaImage};
 
-use crate::app_process::{AppProcess, Frame, HEIGHT, MAX_SCALE, WIDTH};
+use crate::app_process::{self, AppProcess, Frame, HEIGHT, MAX_SCALE, WIDTH};
+use crate::apps::{self, Choice};
 use crate::keyboard::{self, Key, KeyAction, StickyModifiers};
 use crate::palette::{Palette, THEMES};
 use crate::panel::{self, CAPS, Entry, Source};
@@ -61,6 +62,8 @@ pub fn window_size(zoom: f32, panel_open: bool) -> Size<Pixels> {
 
 pub struct Emulator {
     pub path: PathBuf,
+    /// What the panel offers to run: Qubix OS and the built apps.
+    pub choices: Vec<Choice>,
     pub app: Option<AppProcess>,
     pub entries: Vec<Entry>,
     pub frame: Option<Frame>,
@@ -114,6 +117,7 @@ impl Emulator {
         let svg = |bytes: &'static [u8]| Arc::new(Image::from_bytes(ImageFormat::Svg, bytes.to_vec()));
         let mut emulator = Self {
             path,
+            choices: Vec::new(),
             app: None,
             entries: Vec::new(),
             frame: None,
@@ -193,8 +197,15 @@ impl Emulator {
         }
     }
 
-    /// Starts or restarts the app and sends it the state of the device.
+    /// Runs another app instead, with the same device state.
+    pub fn switch_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.path = path;
+        self.restart(cx);
+    }
+
+    /// Starts or restarts the app and sends it the state of the device. Looks again for built apps.
     pub fn restart(&mut self, cx: &mut Context<Self>) {
+        self.choices = apps::find(app_process::find_system());
         self.app = None;
         match AppProcess::spawn(&self.path) {
             Ok(app) => {

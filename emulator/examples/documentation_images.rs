@@ -6,6 +6,8 @@
 
 #[path = "../src/app_process.rs"]
 mod app_process;
+#[path = "../src/apps.rs"]
+mod apps;
 #[path = "../src/emulator.rs"]
 mod emulator;
 #[path = "../src/keyboard.rs"]
