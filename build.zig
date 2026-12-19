@@ -3,10 +3,60 @@
 //!     zig build             the system, for this computer
 //!     zig build test        unit tests and snapshot tests
 //!     zig build snapshots   accepts new snapshots after a wanted change
+//!     zig build catalogue   the offline browser preview
 
 const std = @import("std");
 
+fn catalogue(b: *std.Build) void {
+    // The browser previews both the device pixels and the monitor's 4× render.
+    const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
+    const config = b.addOptions();
+    config.addOption(u8, "max_scale", 4);
+    const kit = b.createModule(.{
+        .root_source_file = b.path("kit/kit.zig"),
+        .target = target,
+        .optimize = .small,
+    });
+    kit.addOptions("config", config);
+    const launcher = b.createModule(.{
+        .root_source_file = b.path("system/system.zig"),
+        .target = target,
+        .optimize = .small,
+    });
+    launcher.addImport("kit", kit);
+    const wasm = b.addExecutable(.{
+        .name = "catalogue",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("catalogue/bridge.zig"),
+            .target = target,
+            .optimize = .small,
+        }),
+    });
+    wasm.root_module.addImport("kit", kit);
+    wasm.root_module.addImport("launcher", launcher);
+    wasm.entry = .disabled;
+    wasm.rdynamic = true;
+
+    const bundle = b.addSystemCommand(&.{"python3"});
+    bundle.addFileArg(b.path("catalogue/bundle.py"));
+    bundle.addFileArg(wasm.getEmittedBin());
+    for ([_][]const u8{
+        "kit/assets/fonts/qubix-mono-8@4x.font",
+        "kit/assets/fonts/LICENSE.txt",
+        "kit/assets/themes/default.theme",
+        "kit/assets/themes/orange.theme",
+        "catalogue/index.html",
+        "catalogue/components.js",
+        "catalogue/preview.js",
+        "catalogue/checks.js",
+    }) |file| bundle.addFileArg(b.path(file));
+    const page = bundle.addOutputFileArg("catalogue.html");
+    const install = b.addInstallFile(page, "catalogue.html");
+    b.step("catalogue", "Build the offline browser catalogue").dependOn(&install.step);
+}
+
 pub fn build(b: *std.Build) void {
+    catalogue(b);
     const target = b.standardTargetOptions(.{});
     // Not Debug, which is too slow for animations at the resolution of a monitor. This one keeps
     // every safety check.

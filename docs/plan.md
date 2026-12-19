@@ -15,6 +15,9 @@ device.
 
 ### 5. The `./qubix` command
 
+The [browser catalogue](how-it-works.md#browser-catalogue) is available
+with `zig build catalogue`. Use it as a reference for the native templates.
+
 Build the [app commands](design.md#apps) and the [interactive demo catalogue](design.md#app-templates)
 in Zig, C++, Rust and OCaml. Generate a project in each language and compare
 the demos, controls and results in both themes. Check [catalogue coverage](design.md#catalogue-coverage)
@@ -98,6 +101,8 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   entry appears once and `p` reaches the remote shell during a session.
 - Check that [Tailscale](design.md#tailscale) opens on the active network's devices.
   Check `S` on online and offline devices. Press `T` and test cancelling and confirming a switch.
+  Press `P` in device details. Check a change from relay to direct and
+  verify that the chart keeps the last six checks separately for each device.
 - Build the remaining [tools](design.md#tools-in-the-first-version) one at a time, starting with
   keyboard mode, then GPS, [LoRa text and voice](design.md#lora-text-and-voice),
   the sub-GHz listener and the NFC reader. Simulate loss, late packets, a busy channel
@@ -123,8 +128,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-The catalogue layouts and Wi-Fi chart are agreed. Review the
-[Tailscale](design.md#tailscale) device details for topic 10.
+The catalogue layouts and Tailscale device details are agreed.
+Review the recording screen for topic 11, GPS track logging.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -151,7 +156,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
    [Wi-Fi channels](design.md#wi-fi-channels) keeps the selected channel's
    readings below the chart.
 10. [Tailscale](design.md#tailscale) — open on the active network's devices.
-    Review what appears after pressing Enter on a device.
+    Enter shows the current and previous results and a six-check chart.
 11. GPS track logging
 12. Sub-GHz listener and [other CC1101 cap ideas](design.md#cc1101-cap-ideas)
 13. [Editor](design.md#text-editor) and [Pinyin](design.md#simplified-chinese-input)
