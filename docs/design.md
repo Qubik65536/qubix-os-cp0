@@ -1,7 +1,7 @@
 # The design of Qubix OS
 
 What it looks like, how it behaves, and why. Screenshots show the running system or emulator.
-Sketches illustrate planned features. Last change: Dec 18, 2026.
+Sketches illustrate planned features. Last change: Dec 19, 2026.
 
 **On this page:** [the idea](#the-idea) · [default launcher](#switching-the-default-launcher) ·
 [home](#home) · [search](#search) ·
@@ -20,7 +20,7 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
 [LoRa text and voice](#lora-text-and-voice) · [GPS](#gps-track-logging) ·
 [Sub-GHz listener](#sub-ghz-listener) · [NFC](#nfc) ·
-[Simplified Chinese input](#simplified-chinese-input) · [Python](#python)
+[Simplified Chinese input](#simplified-chinese-input) · [Python](#python) · [Store](#store)
 
 ## The idea
 
@@ -1105,6 +1105,36 @@ so the file is available from the recent list.
 Type an expression and press Enter. Use `Fn+F` to recall a command.
 For example, `21 * 9 / 5 + 32` gives `69.8`. Change `21` to `25` and
 run it again for `77.0`.
+
+### Store
+
+*Planned.* The Store opens on **Browse**. Press `Z/C` to change tabs,
+`F/X` to move through apps and Enter to open details. Four apps fit on
+screen. Each row shows whether you can install the app, already have it
+or can update it.
+
+| Sketch · Browse | Sketch · Installed |
+| --- | --- |
+| ![Browse lists four apps. Pocket Timer has an update.](pictures/sketch-store-browse.png) | ![Installed lists Wave Log, Pocket Timer and Trail Log.](pictures/sketch-store-installed.png) |
+
+**Installed** shows the apps you have. **Updates** lists only apps with
+a newer version available. Its tab shows the count even while you browse.
+In this example, press `C` twice from Browse and Enter to see the update
+for Pocket Timer. After a successful update, refresh all three lists and
+the count. Cancelling leaves them unchanged.
+
+| Sketch · Updates | Sketch · Search by share code |
+| --- | --- |
+| ![Updates shows one available update for Pocket Timer.](pictures/sketch-store-updates.png) | ![Searching for the example code N42 finds Field Notes.](pictures/sketch-store-find.png) |
+
+Press Space from any tab to search the catalogue by app name or
+[share code](https://github.com/CardputerZero/Store/blob/1ceeaed715766d336b1a885f58d03d5e4c33d6fa/README.md#L205-L209),
+a short identifier for an app. Enter opens the selected result. Esc returns
+to the previous list. The apps and codes shown here are examples.
+
+The [stock Store](https://github.com/CardputerZero/Store/blob/1ceeaed715766d336b1a885f58d03d5e4c33d6fa/README.md#L140-L156)
+uses categories and an Installed filter. Qubix adds a dedicated Updates
+tab and combines both searches in one field.
 
 ### Local music and Bluetooth receiver
 
