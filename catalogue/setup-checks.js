@@ -1,9 +1,125 @@
 // Exercise the complete first-boot sketches in the browser with ?test.
+// The tour script is not the oracle. Compare its output to independent Zig input sequences.
+function checkControls(check, enter) {
+  const cv = $('lcd')
+  let pairs = 0
+  function same(d, events, label) {
+    paint(d, cv)
+    const actual = new Uint32Array(ctx.getImageData(0, 0, cv.width, cv.height).data.buffer)
+    startFrame()
+    for (const key of events) {
+      if (key === 'lock') {
+        send('key down tab')
+        z.wait(600)
+        send('key up tab')
+      } else keyToZig(key)
+    }
+    const expected = new Uint32Array(raster(0).data.buffer)
+    check(
+      actual.every((v, i) => v === expected[i]),
+      label + ' in theme ' + d.theme,
+    )
+    pairs++
+  }
+  for (const theme of [0, 1]) {
+    for (const id of ['home', 'style', 'quick', 'search', 'desktop']) {
+      const d = fresh(0, 2)
+      d.theme = theme
+      if (id === 'desktop') act(d, 'finish')
+      else openStop(d, stopIndex(id), true)
+      enter(d, 'c')
+      same(d, ['right'], id + ' C goes right')
+      enter(d, 'ArrowLeft', 'x', 'ArrowRight', 'f')
+      same(d, ['right'], id + ' arrows and plain keys')
+      enter(d, 'Tab')
+      same(d, ['right'], id + ' tap Tab')
+      enter(d, 'Hold-Tab')
+      same(d, ['right', 'lock'], id + ' hold Tab')
+      enter(d, 'Enter', 'Tab', 'c', 'Enter')
+      check(d.trial.focus === 'locked', id + ' interrupted unlock')
+      enter(d, 'Tab', 'Enter')
+      same(d, ['right'], id + ' unlock preserves tile')
+      enter(d, 'Enter')
+      same(d, ['right', 'enter'], id + ' Enter opens selection')
+      enter(d, 'Escape', 'Space', 'f', 'x', 'z', 'c')
+      check(d.trial.typed === 'fxzc' && d.trial.search, id + ' letters type in Search')
+      same(d, ['right', ' ', 'f', 'x', 'z', 'c'], id + ' text input')
+      enter(d, 'Escape', 'ArrowRight', 'c')
+      same(d, ['right', 'right', 'right'], id + ' page turn')
+      check(d.theme === theme, id + ' theme unchanged')
+    }
+    const d = fresh(0, 2)
+    d.theme = theme
+    openStop(d, stopIndex('pins'), true)
+    enter(d, 'c', 'z', 'c', 'c')
+    check(!d.seen.has(d.stop) && z.homeSelection() === 2, 'page progress follows the cursor')
+    enter(d, '2')
+    same(d, ['right', 'enter'], 'position 2 opens Files')
+    enter(d, 'Escape', '7')
+    const messages = ['right', 'right', 'right', 'right', 'enter']
+    same(d, messages, '7 opens Messages on page one')
+    enter(d, 'Escape', 'c')
+    check(d.seen.has(d.stop) && z.homePage() === 1 && z.homeSelection() === 0, 'shortcut preserved cursor')
+    enter(d, '6')
+    check(d.trial.focus === 'home', 'empty position does nothing')
+    for (const key of ['2', '7']) {
+      enter(d, key)
+      same(d, messages, key + ' opens Messages on page two')
+      enter(d, 'Escape')
+    }
+    openStop(d, stopIndex('quick'), true)
+    enter(d, 'c', 'd', 'f', 'c', 'c', 'x', 'ArrowRight')
+    paint(d, cv)
+    check(d.trial.controls.values.join() === '1,0,0,1,80,40' && d.theme === theme, 'mute and brightness')
+    enter(d, 'z', 'Escape')
+    check(d.trial.controls.values[4] === 70, 'Z lowers brightness')
+    same(d, ['right'], 'closing controls preserves tile')
+    enter(d, 'Space', 'Ctrl+Space', 's', 'Hold-Tab', 'Tab', 'Enter')
+    check(d.trial.search && d.trial.spell === 's', 'lock preserves composition')
+    enter(d, 'Hold-Esc')
+    same(d, [], 'hold Esc resets Home')
+  }
+  const d = fresh(0, 2)
+  act(d, 'look')
+  enter(d, 'x', 'c')
+  check(!d.theme && !d.sounds, 'C affects only the selected row')
+  enter(d, 'f', 'c')
+  check(d.theme === 1, 'Theme row changes theme')
+  act(d, 'Escape')
+  check(!d.theme && d.sounds, 'cancel preferences')
+  openStop(d, stopIndex('messages'), true)
+  enter(d, 'Tab', 'Incoming', 'Tab')
+  check(d.view === 'demo' && stopOf(d).id === 'messages' && !d.trial.pos, 'Tab returns to chat')
+  for (const id of ['gps', 'scope', 'radio', 'store']) {
+    openStop(d, stopIndex(id), true)
+    const position = () => (id === 'store' ? d.trial.tab : d.trial.pos)
+    enter(d, 'c', 'ArrowRight')
+    check(position() === 2, id + ' next view')
+    enter(d, 'z', 'ArrowLeft')
+    check(position() === 0, id + ' previous view')
+  }
+  enter(d, 'Space', ...'fxzc')
+  check(d.trial.typed === 'fxzc' && d.trial.tab === 0, 'Store query does not switch tabs')
+  openStop(d, stopIndex('input'), true)
+  enter(d, 'Ctrl+Space', ...'shijie')
+  paint(d, cv)
+  // Candidate four begins a new row even if topic groups change size.
+  const cell = ctx.getImageData(98 * 4, 124 * 4, 50 * 4, 17 * 4).data
+  check(
+    cell.some((value, index) => index % 4 === 0 && value > 150),
+    'second candidate row',
+  )
+  enter(d, 'ArrowRight', '1')
+  check(d.trial.typed === 'Hello 十届', 'Fn+C pages through candidates')
+  return pairs
+}
+
 function checkSetup() {
   const check = (v, msg) => {
     if (!v) throw Error(msg)
   }
   const enter = (d, ...keys) => keys.forEach((k) => act(d, k))
+  const pairs = checkControls(check, enter)
   const last = (d) => {
     d.row = fields(d).length - 1
     act(d, 'Enter')
@@ -19,7 +135,7 @@ function checkSetup() {
       enter(d, 'h', 'i', 'Enter')
       check(d.view === 'card' && d.stop === 0, 'Home first')
       act(d, 'Enter')
-      enter(d, 'c', 'c', 'c', 'Tab')
+      enter(d, 'c', 'c', 'c', 'advance')
       check(d.seen.has(0) && d.view === 'card', 'first exercise')
       act(d, 'look')
       check(fields(d).length === 3 && !fields(d).some((r) => r.title === 'Input'), 'both inputs')
@@ -60,7 +176,7 @@ function checkSetup() {
       check(d.view === 'home', 'tour replay cannot configure Linux')
       enter(d, 'guide', 'skip')
       check(d.view === 'home', 'replay')
-      act(d, 'Enter')
+      act(d, 'look')
       check(d.view === 'look' && steps(d).length === 0, 'preferences after setup')
     }
   for (const flow of [0, 1, 2]) {
@@ -69,7 +185,7 @@ function checkSetup() {
       for (const i of indices) {
         check(tour.view === 'card' && tour.stop === i, 'wrong stop ' + i)
         act(tour, 'Enter')
-        enter(tour, ...stops[i].keys, 'Tab')
+        enter(tour, ...stops[i].keys, 'advance')
       }
     }
     enter(tour, 'x', 'Enter')
@@ -251,7 +367,23 @@ function checkSetup() {
   check(current().view === 'typing' && !current().letters, 'independent sessions')
   $('choices').children[0].click()
   resetAll()
-  return 'PASS · 9 setup paths, 24 features, 3 typing styles, 12 lessons, review, recovery and input'
+  openStop(current(), stopIndex('style'), true)
+  render()
+  $('lcd').dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true }))
+  check(z.homeSelection() === 1 && !current().theme, 'physical C on lock lesson')
+  Array.from($('pad').children)
+    .find((b) => b.textContent === 'C →')
+    .click()
+  check(z.homeSelection() === 2 && !current().theme, 'on-screen C on lock lesson')
+  for (const type of ['keydown', 'keyup'])
+    $('lcd').dispatchEvent(new KeyboardEvent(type, { key: 'Tab', bubbles: true }))
+  check(current().view === 'demo' && current().trial.focus === 'home', 'short Tab stays in launcher')
+  resetAll()
+  return (
+    'PASS · ' +
+    pairs +
+    ' launcher frame comparisons, 9 setup paths, 24 features, 3 typing styles, 12 lessons, review, recovery and input'
+  )
 }
 loaded
   .then(() => {

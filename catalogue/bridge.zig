@@ -25,6 +25,31 @@ export fn event(len: usize) void {
 export fn wait(ms: u32) void {
     system.tick(ms);
 }
+// Let the tour follow the launcher's real input focus, including both unlock steps.
+const View = enum(u32) { home, search, app, locked, ready };
+export fn view() View {
+    if (system.lock) |lock| return if (lock.is_ready) .ready else .locked;
+    return switch (system.screen) {
+        .home => .home,
+        .search => .search,
+        .app => .app,
+    };
+}
+export fn homePage() usize {
+    return system.home.group;
+}
+export fn homeSelection() usize {
+    return system.home.selected;
+}
+// Number shortcuts are a sketch. Open the sample app without moving the cursor.
+export fn previewTile(page: usize, index: usize) void {
+    const counts = [_]usize{ 6, 4 };
+    if (view() != .home or page >= counts.len or index >= counts[page]) return;
+    const previous = system.home;
+    defer system.home = previous;
+    system.home = .{ .group = page, .selected = index };
+    _ = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+}
 export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
     canvas.setScale(scale);
     const t = &env.theme;

@@ -1235,8 +1235,8 @@ importing M5 Imager settings in Qubix remains unverified.
 #### Compare the order
 
 The full walkthrough was chosen over four highlights or starting on
-a topic grid. Everyone gets to see the range of apps. Enter tries the
-current example. Tab moves on. **All topics** remains a shortcut for
+a topic grid. Everyone gets to see the range of apps. On each introduction
+card, Enter tries the example and Tab skips it. **All topics** remains a shortcut for
 revisiting an example. The summary offers the keyboard guide, preferences
 and the next step for this installation.
 
@@ -1271,12 +1271,19 @@ in the browser to compare exercises without repeating the tour.
 
 The preview groups 24 examples into six topics. It shows the [Home](#home) layout, status bar, page dots, key hints,
 tile selection and [themes](#themes) in use. Each example opens full screen.
-Esc returns to its introduction. Use **All topics** to browse the groups.
+Esc backs out one level. From Home it returns to the introduction.
+Use **Next example** in the browser to move on from a running example.
 The [keyboard guide](#practise-the-keyboard) stays available separately.
+
+**Keys follow the screen.** On Home, `C` moves right, including across
+page boundaries. In Search it types `c`. On an adjustable row, `Z/C`
+changes that row's value. To compare colours, open **Theme and key sounds**
+and select **Theme**. Esc cancels the change. In a live launcher example,
+hold Tab for 600 ms to lock. Release it, tap Tab and press Enter to return.
 
 | Topic | Examples | Try it |
 | --- | --- | --- |
-| Home | [Navigation](#home), [themes and Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Cross the right edge, compare Orange and hold Tab. Press D in the controls example. |
+| Home | [Navigation](#home), [Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Move right, lock and unlock on the same tile. In Quick Controls press D, then C to raise brightness. |
 | Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor), [Calculator](#calculator) | Press Space to get the `~$` prompt. Type `ssh`. In Editor, compare View, Edit and Find. Plot a curve in Calculator. |
 | Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Compare visible positions with pinned favourites. Move from Editor to GPS, then compare Network, SSH and Tailscale. |
 | Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera), [keyboard and mouse](#keyboard-and-mouse) | See a message arrive during Radio, preview a shared note and zoom in and out. |
