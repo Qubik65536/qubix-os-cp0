@@ -112,6 +112,25 @@
         font-size: 14px;
         margin-top: 4px;
       }
+      [hidden] {
+        display: none !important;
+      }
+      #practice {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin: 12px 0;
+      }
+      #practice button {
+        text-align: left;
+        padding: 11px 14px;
+      }
+      #practice span {
+        display: block;
+        font-size: 14px;
+        margin-top: 4px;
+        color: #bed0e1;
+      }
       main {
         grid-template-columns: minmax(190px, 1fr) minmax(420px, 2.8fr) minmax(248px, 1.3fr);
         align-items: start;
@@ -284,10 +303,14 @@
       </nav>
     </header>
     <div class="line">
-      <small>TYPING SKETCHES · 320 × 170</small
+      <small id="sketch">TYPING SKETCHES · 320 × 170</small
       ><span>Offline simulation · Use sample data only. Nothing on your device changes.</span>
     </div>
     <div id="choices"></div>
+    <nav id="practice" hidden aria-label="Compare guide behaviour">
+      <button id="auto"><strong>A · Guide on success</strong><span>The guide returns once when you finish. See the result until you choose what comes next.</span></button>
+      <button id="manual"><strong>B · Explore freely</strong><span>Keep using the app after you finish. Follow the Esc hint to return when you're ready.</span></button>
+    </nav>
     <main>
       <aside>
         <strong id="jump">Try a feature</strong>

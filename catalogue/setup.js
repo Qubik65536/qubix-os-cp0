@@ -185,6 +185,7 @@ const fresh = (flow, source) => {
     theme: 0,
     group: 0,
     seen: new Set(),
+    autoGuide: false,
     finished: false,
     sounds: 1,
     input: { cn: false, spell: '', candidatePage: 0 },
@@ -1013,8 +1014,18 @@ function render() {
   const d = current(),
     busy = ['applying', 'restart'].includes(d.view)
   paint(d, $('lcd'))
+  const practising = ['card', 'demo'].includes(d.view)
+  $('choices').hidden = practising
+  $('practice').hidden = !practising
+  $('sketch').textContent = practising
+    ? 'GUIDE SKETCHES · CHOOSE A OR B TO RESTART THIS EXAMPLE'
+    : 'TYPING SKETCHES · 320 × 170'
+  $('auto').setAttribute('aria-pressed', String(d.autoGuide))
+  $('manual').setAttribute('aria-pressed', String(!d.autoGuide))
   Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
-  $('title').textContent = String(active + 1) + ' / ' + flows[active][0]
+  $('title').textContent = practising
+    ? (d.view === 'card' ? 'Guide' : 'Practice') + ' / ' + stopOf(d).title
+    : String(active + 1) + ' / ' + flows[active][0]
   controls(d)
   const touring = tourViews.includes(d.view)
   const extra = ['guide', 'reference', 'look', 'home'].includes(d.view)
@@ -1059,7 +1070,7 @@ function render() {
     button('tests', 'Try bilingual typing', () => {
       resume()
       d.browsing = false
-      openStop(d, stopIndex('input'), true)
+      openStop(d, stopIndex('input'))
     })
     if (!d.finished)
       button('tests', 'Continue to ' + tourNext(d), () => {
@@ -1120,6 +1131,14 @@ function resetAll() {
   })
   render()
 }
+for (const id of ['auto', 'manual'])
+  $(id).onclick = () => {
+    const d = current()
+    d.autoGuide = id === 'auto'
+    openStop(d, d.stop)
+    render()
+    $('lcd').focus({ preventScroll: true })
+  }
 $('source').onchange = () => {
   resetAll()
   $('lcd').focus({ preventScroll: true })
@@ -1169,6 +1188,11 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.key !== ' ' && !(current().view === 'demo' && e.key === 'f')) return
   const d = current()
   let k = e.key
+  // A held key must never confirm the next lesson.
+  if (e.repeat && (d.view === 'card' || (d.view === 'demo' && ['Tab', 'Enter', 'Escape'].includes(k)))) {
+    e.preventDefault()
+    return
+  }
   if (e.ctrlKey && e.key === ' ') {
     e.preventDefault()
     if (e.repeat) return
@@ -1218,12 +1242,15 @@ function startPreview() {
   const i = stops.findIndex((s) => s.id === page)
   if (['opening', 'middle', 'finale'].includes(page))
     openTyping(d, ['opening', 'middle', 'finale'].indexOf(page))
-  else if (page === 'pinyin') {
-    openStop(d, stopIndex('input'), true)
+  else if (page === 'practice') {
+    d.autoGuide = true
+    openStop(d, 0)
+  } else if (page === 'pinyin') {
+    openStop(d, stopIndex('input'))
     for (const k of stopOf(d).keys.slice(0, 7)) act(d, k)
   } else if (i >= 0) {
     d.browsing = false
-    openStop(d, i, true)
+    openStop(d, i)
   } else if (page === 'guide' || page === 'look') tourKey(d, page)
   else if (steps(d).includes(page)) {
     leaveTour(d)

@@ -231,6 +231,11 @@ The same build writes `zig-out/setup.html`. Open the
 `#finale` to jump to an exercise. Pocket tune starts silent. Enable
 notes for synthesised playback with the browser's Web Audio API.
 
+Open `setup.html#practice` to compare [two ways back to the guide](design.md#returning-to-the-guide).
+The sketch draws the kit's key hints over the practice screen and keeps
+the Home page dots. A paused example keeps its selection and input.
+Choosing A or B starts that example over.
+
 Use `#style` for lock practice, `#look` for theme settings, `#pins` for
 number shortcuts, `#quick` for Quick Controls, `#search` for the prompt,
 `#input` for bilingual typing, `#pinyin` for the open
@@ -260,7 +265,8 @@ open page. No Linux settings or network connections change.
   and in the tab title. They check navigation, shared pixels and text
   inside each message bubble in both themes. Open `setup.html?test` for the
   [setup checks](../catalogue/setup-checks.js). These exercise three typing styles
-  across three starting systems, all 24 examples, bilingual input, 12 lessons,
+  across three starting systems, both return modes for all 24 examples,
+  pausing and resuming, bilingual input, 12 lessons,
   validation and failure recovery. They also compare the preview pixel by
   pixel with direct launcher input in both themes, including page turns,
   typing, locking and returning to the selected tile.
