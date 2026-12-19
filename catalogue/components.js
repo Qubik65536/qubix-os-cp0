@@ -333,7 +333,7 @@ function paintWidget(w, ext) {
     text(9, 54, ex[2], name)
     text(9, 77, ex[4], name)
     text(9, 104, 'Example module', txt)
-    text(9, 124, 'src/' + shortName(i) + '.' + ext, accent)
+    text(9, 124, 'src/demos/' + shortName(i) + '.' + ext, accent)
     hints([
       ['fn+h', 'live'],
       ['esc', 'back'],

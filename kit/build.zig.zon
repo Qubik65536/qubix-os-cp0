@@ -1,0 +1,8 @@
+.{
+    .name = .qubix_kit,
+    .version = "0.1.0",
+    .fingerprint = 0x2baaaa621f6a93c4, // made from the name above, as Zig expects
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{},
+    .paths = .{ "build.zig", "build.zig.zon", "kit.zig", "app.zig", "canvas.zig", "date.zig", "event.zig", "font.zig", "host.zig", "icon.zig", "input.zig", "keyboard.zig", "linux.zig", "theme.zig", "wallpaper.zig", "widgets.zig", "assets" },
+}

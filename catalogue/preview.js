@@ -975,7 +975,7 @@ function renderFrame(s) {
     }
     text(9, 28, topics[s.id], accent)
     wrap(guide[s.id], 54, 4)
-    text(9, 130, 'src/' + slug(s.id) + '.' + $('language').value, accent)
+    text(9, 130, 'src/demos/' + slug(s.id) + '.' + $('language').value, accent)
     return
   }
   if (fullPage(s.id)) {
@@ -1231,7 +1231,7 @@ function update() {
   $('meta').textContent =
     choice == null
       ? groups[s.group] + '  /  ' + list.length + ' examples'
-      : 'src/' + slug(choice) + '.' + $('language').value + '   ·   ' + topics[choice]
+      : 'src/demos/' + slug(choice) + '.' + $('language').value + '   ·   ' + topics[choice]
   $('lesson').textContent = choice == null ? list.map((i) => names[i]).join('  ·  ') : info[choice][1]
   if (s.view === 'filter' && choice == null) {
     $('meta').textContent = 'No matches'

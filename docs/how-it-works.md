@@ -191,6 +191,41 @@ The cube on the [lock screen](design.md#lock-screen) asks for 25 ticks a second 
 [colour role](design.md#themes) such as `theme.main` or `theme.highlight`, and the theme file defines the colour. A new theme is
 therefore a new text file, like [default.theme](../kit/assets/themes/default.theme).
 
+## Apps from a template
+
+`./qubix` is a small shell launcher. It runs the [command](../scripts/qubix/bin/main.ml),
+written in OCaml and built by dune on first use. The command creates, builds, runs and tests
+apps. Its work lives in [lib](../scripts/qubix/lib): app names and `app.conf`, copying a
+template, and the changes a Zig manifest needs.
+
+```
+qubix                     the launcher: runs scripts/qubix
+scripts/qubix/            the command, in OCaml (bin, lib, test)
+kit/                      the kit, a Zig package that apps depend on
+templates/zig/            what ./qubix new zig copies
+  app.conf, icon.txt      the name, language and icon of the app
+  build.zig, .zon         zig build, zig build test, zig build device
+  src/main.zig            starts the catalogue
+  src/catalogue.zig       categories, lists, search and the guide
+  src/demo.zig            what a demo gives the catalogue
+  src/demos.zig           the index: one line per demo
+  src/demos/<name>.zig    one demo each
+  src/ui.zig              movement keys, page turning and text layout
+apps/                     apps made with ./qubix new
+```
+
+A demo is a module with its own state and three things: a description for the list and its
+guide, `handleKey` and `render`. An animated demo adds `tickInterval` and `tick`. The
+catalogue asks for ticks only while a demo is open and its guide is closed, so a closed or
+paused demo costs nothing. Delete a demo's file and its line in `src/demos.zig`, and the app
+still builds. Tests check that every guide fits on the screen and that each file is named
+after its demo.
+
+`./qubix new` copies the template into `apps/<name>`, or any folder given as a path. It
+renames the Zig package, makes a new fingerprint from the name as Zig requires, and points
+`build.zig.zon` at the kit. `zig build device` makes a static binary for the device: Zig
+needs no libc, so it runs on any image.
+
 ## The side panel
 
 ![The side panel next to the device](pictures/panel.png)

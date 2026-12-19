@@ -10,14 +10,7 @@ const std = @import("std");
 fn catalogue(b: *std.Build) void {
     // The browser previews both the device pixels and the monitor's 4× render.
     const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
-    const config = b.addOptions();
-    config.addOption(u8, "max_scale", 4);
-    const kit = b.createModule(.{
-        .root_source_file = b.path("kit/kit.zig"),
-        .target = target,
-        .optimize = .small,
-    });
-    kit.addOptions("config", config);
+    const kit = b.dependency("kit", .{ .target = target, .optimize = .small, .@"max-scale" = @as(u8, 4) }).module("kit");
     const launcher = b.createModule(.{
         .root_source_file = b.path("system/system.zig"),
         .target = target,
@@ -129,20 +122,9 @@ pub fn build(b: *std.Build) void {
     // every safety check.
     const optimize = b.option(std.lang.Optimize, "optimize", "Default: safe") orelse .safe;
 
-    // The emulator can ask for frames at up to 4 times the resolution of the device. The
-    // device never does, so its build leaves out the larger fonts and buffers.
-    const is_device = target.result.os.tag == .linux and target.result.cpu.arch == .aarch64;
-    const max_scale = b.option(u8, "max-scale", "Largest render scale, 1 to 4") orelse
-        @as(u8, if (is_device) 1 else 4);
-    const config = b.addOptions();
-    config.addOption(u8, "max_scale", max_scale);
-
-    const kit = b.addModule("kit", .{
-        .root_source_file = b.path("kit/kit.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    kit.addOptions("config", config);
+    // The kit picks the largest render scale for the target. See kit/build.zig.
+    const max_scale = b.option(u8, "max-scale", "Largest render scale, 1 to 4");
+    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .@"max-scale" = max_scale }).module("kit");
     const imports = [_]std.Build.Module.Import{.{ .name = "kit", .module = kit }};
 
     const system = b.addExecutable(.{

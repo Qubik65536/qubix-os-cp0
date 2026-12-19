@@ -1,0 +1,4 @@
+; dune test runs these.
+(test
+ (name test_qubix)
+ (libraries qubix))

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs the ./qubix command (OCaml, in scripts/qubix) from anywhere in the repository.
+root=$(cd "$(dirname "$0")" && pwd)
+QUBIX_ROOT="$root" QUBIX_CWD="$PWD" exec dune exec --root "$root/scripts/qubix" --display quiet -- ./bin/main.exe "$@"

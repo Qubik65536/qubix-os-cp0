@@ -1,0 +1,4 @@
+; The ./qubix command. The launcher at the root of the repository runs it.
+(executable
+ (name main)
+ (libraries qubix))

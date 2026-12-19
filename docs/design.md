@@ -263,14 +263,14 @@ OCaml will use it through bindings to its C interface. An app may skip the kit. 
 Expose the same text input events through the kit and its language bindings.
 Apps that draw their own fields can use the same events without using the widgets.
 
-Each app is one folder with an `app.conf`, an icon and the source. One command does the rest. *This
-is planned, not built yet:*
+Each app is one folder with an `app.conf`, an icon and the source. One command does the rest.
+`new`, `run` and `test` work for Zig. The other languages and `push` are planned.
 
 ```
-./qubix new rust pixel-pet     create an app with the demo catalogue
-./qubix run pixel-pet          open it in the emulator
+./qubix new zig pixel-pet      create apps/pixel-pet with the demo catalogue
+./qubix run pixel-pet          build it and open it in the emulator
 ./qubix test pixel-pet         run its tests
-./qubix push pixel-pet         build it, send it to the device, open it
+./qubix push pixel-pet         planned: build it, send it to the device, open it
 ```
 
 Underneath it uses `zig build`, `cargo`, `dune`, and Zig's compiler for C++. Demos and small apps
@@ -278,9 +278,10 @@ live in `apps/`; the command also takes a path to a folder anywhere else.
 
 ### App templates
 
-**Try the design today.** Build the [offline browser catalogue](how-it-works.md#browser-catalogue)
-with `zig build catalogue`. It combines the working launcher with
-interactive sketches. The native templates are still planned.
+**Built in Zig.** `./qubix new zig` creates an app with the native catalogue
+and all 34 kit examples. The proposed controls and the C++, Rust and OCaml
+templates are planned. The [offline browser catalogue](how-it-works.md#browser-catalogue)
+(`zig build catalogue`) remains the reference for all of them.
 
 *Planned.* Every new Zig, C++, Rust or OCaml app starts with the same interactive
 catalogue of the [Qubix kit](../kit/kit.zig). Run the app in the emulator, try
@@ -372,7 +373,7 @@ and value. Fn+H never types, so letter keys stay free for text fields.
 
 For example, press `C` to raise the slider from 70% to 80%. Use `F/X` to try Fine and Disabled. The same key adds one point
 in Fine and does nothing in Disabled. The Zig guide points to
-`src/slider.zig` in the generated project.
+`src/demos/slider.zig` in the generated project.
 
 **Proposed controls.** These sketches use the Qubix keyboard and theme.
 They are separate from the widgets available in the kit today.

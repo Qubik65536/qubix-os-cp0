@@ -1,0 +1,4 @@
+; What the ./qubix command does, kept apart from its arguments so the tests can call it.
+(library
+ (name qubix)
+ (libraries unix))
