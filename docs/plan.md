@@ -245,7 +245,8 @@ preserves the earlier sketches.
 
 Next, compare [returning to the guide](design.md#returning-to-the-guide) in
 `zig-out/guide-return.html`. Use **Replay both** to compare the third press
-of C, then choose automatic return or free exploration.
+of C. Try **Full walkthrough A** and **Full walkthrough B** from the greeting
+before choosing automatic return or free exploration.
 Then choose the [typing feedback](design.md#typing-in-the-tour) in
 `zig-out/setup.html#opening`.
 Check [launcher controls](design.md#explore-the-launcher) in both themes

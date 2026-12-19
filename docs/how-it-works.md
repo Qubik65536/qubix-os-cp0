@@ -261,9 +261,14 @@ to each one. After the third press, A shows the recap and B stays on page
 two. Press Z to step back or C to step forward. Esc under one screen
 leaves the other unchanged.
 
-Choose **Try A yourself** or **Try B yourself** to use the full walkthrough.
-A paused example keeps its selection and input. Reset and changing the
-installation type keep the selected mode and restart the example.
+Choose **Full walkthrough A** or **Full walkthrough B** to start a new tour
+at the greeting. **Try page turn** jumps straight to the first exercise.
+**Resume walkthrough** returns to the session you left to compare the two.
+
+The A/B buttons above the typing styles set the return behaviour for all 24
+exercises. Changing the mode during an exercise restarts that exercise.
+Switching typing styles, resetting or changing installation type keeps the
+mode. Opening `setup.html` directly starts the preview in A.
 
 Try [locking](design.md#esc-and-tab) immediately in `#style`, midway
 through Search or in any app example. Focus the screen and hold Tab

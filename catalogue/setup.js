@@ -167,7 +167,7 @@ const offsets = [
 const seasonal = (idx) =>
   [2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 28, 29, 32, 33].includes(idx) ? 60 : idx === 30 ? 30 : 0
 const next = (n, count) => ((n % count) + count) % count
-const fresh = (flow, source) => {
+const fresh = (flow, source, autoGuide = true) => {
   const d = {
     flow,
     source,
@@ -192,7 +192,7 @@ const fresh = (flow, source) => {
     theme: 0,
     group: 0,
     seen: new Set(),
-    autoGuide: false,
+    autoGuide,
     fullSize: true,
     finished: false,
     sounds: 1,
@@ -1054,18 +1054,16 @@ function render() {
   $('starts').hidden = !practising || !d.compareLayout || !['settings', 'quick'].includes(stopOf(d).id)
   $('withGoal').setAttribute('aria-pressed', String(!d.fullSize))
   $('fullSize').setAttribute('aria-pressed', String(!!d.fullSize))
-  $('practice').hidden = !practising || !!d.lock || !d.compareReturn || !$('starts').hidden
-  $('replay').hidden = $('practice').hidden || stopOf(d).id !== 'home'
+  $('practice').hidden = !tourViews.includes(d.view) || !!d.lock || !$('starts').hidden
+  $('replay').hidden = $('practice').hidden || !practising || stopOf(d).id !== 'home'
   $('replay').textContent = 'Play ' + (d.autoGuide ? 'A' : 'B') + ' · C × 3'
   $('sketch').textContent = !$('starts').hidden
     ? 'INSTRUCTION SKETCHES · CHOOSE A OR B TO RESTART'
-    : !$('practice').hidden
-      ? 'GUIDE SKETCHES · CHOOSE A OR B TO RESTART THIS EXAMPLE'
-      : practising
-        ? 'WALKTHROUGH SKETCH · 320 × 170'
-        : d.view === 'typing'
-          ? 'TYPING SKETCHES · 320 × 170'
-          : 'SETUP SKETCH · 320 × 170'
+    : practising
+      ? 'GUIDE SKETCHES · CHOOSE A OR B TO RESTART THIS EXERCISE'
+      : tourViews.includes(d.view)
+        ? 'AFTER EACH EXERCISE · APPLIES TO ALL 24 EXAMPLES'
+        : 'SETUP SKETCH · 320 × 170'
   $('auto').setAttribute('aria-pressed', String(d.autoGuide))
   $('manual').setAttribute('aria-pressed', String(!d.autoGuide))
   Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
@@ -1163,10 +1161,10 @@ function render() {
     }, 95)
   }
 }
-function resetAll() {
+function resetAll(autoGuide = true) {
   const source = $('source').selectedIndex
   sessions?.forEach((d) => clearInterval(d.timer))
-  sessions = flows.map((_, i) => fresh(i, source))
+  sessions = flows.map((_, i) => fresh(i, source, autoGuide))
   $('choices').replaceChildren()
   flows.forEach(([title, desc], i) => {
     const b = button('choices', '', () => {
@@ -1196,11 +1194,15 @@ for (const id of ['withGoal', 'fullSize'])
     render()
     $('lcd').focus({ preventScroll: true })
   }
+// Typing styles have separate drafts, but share one return mode for the tour.
+function setReturnMode(auto) {
+  for (const d of sessions) d.autoGuide = auto
+}
 for (const id of ['auto', 'manual'])
   $(id).onclick = () => {
     const d = current()
-    d.autoGuide = id === 'auto'
-    openStop(d, d.stop)
+    setReturnMode(id === 'auto')
+    if (['demo', 'card', 'how'].includes(d.view)) openStop(d, d.stop)
     render()
     $('lcd').focus({ preventScroll: true })
   }
@@ -1228,13 +1230,12 @@ $('replay').onclick = async () => {
 }
 function restartPreview(all) {
   const previous = current()
-  if (all) resetAll()
+  if (all) resetAll(previous.autoGuide)
   else {
     clearInterval(previous.timer)
-    sessions[active] = fresh(active, $('source').selectedIndex)
+    sessions[active] = fresh(active, $('source').selectedIndex, previous.autoGuide)
   }
-  if (previous.compareReturn && ['demo', 'card', 'how'].includes(previous.view))
-    compareReturn(current(), previous.autoGuide, previous.stop)
+  if (['demo', 'card', 'how'].includes(previous.view)) openStop(current(), previous.stop)
   render()
   $('lcd').focus({ preventScroll: true })
 }
@@ -1299,15 +1300,17 @@ function showMove(index) {
     'Third press · Page two reached',
   ][move]
   for (const id of pair) {
-    const d = fresh(active, $('source').selectedIndex)
+    const d = fresh(active, $('source').selectedIndex, id === 'a')
     d.theme = current().theme
-    compareReturn(d, id === 'a')
+    openStop(d, 0)
     for (let i = 0; i < move; i++) act(d, 'c')
     drawOutcome(id, d)
   }
 }
-function showPair() {
+function showPair(resume = true) {
   held.clear()
+  $('closePair').hidden = !resume
+  $('closePair').textContent = 'Resume walkthrough ' + (current().autoGuide ? 'A' : 'B')
   $('walkthrough').hidden = true
   $('comparison').hidden = false
   showMove(3)
@@ -1326,19 +1329,29 @@ function playPair(index) {
 $('playPair').onclick = () => playPair(0)
 for (const button of document.querySelectorAll('[data-move]'))
   button.onclick = () => showMove(Number(button.dataset.move))
-$('showPair').onclick = showPair
+$('showPair').onclick = () => showPair()
 $('closePair').onclick = () => {
   hidePair()
   render()
   $('lcd').focus({ preventScroll: true })
 }
-for (const id of pair)
-  $('try' + id.toUpperCase()).onclick = () => {
+for (const mode of ['A', 'B']) {
+  $('full' + mode).onclick = () => {
     hidePair()
-    compareReturn(current(), id === 'a')
+    resetAll(mode === 'A')
+    $('lcd').focus({ preventScroll: true })
+  }
+  $('try' + mode).onclick = () => {
+    hidePair()
+    setReturnMode(mode === 'A')
+    const d = current()
+    d.browsing = false
+    d.compareLayout = false
+    openStop(d, 0)
     render()
     $('lcd').focus({ preventScroll: true })
   }
+}
 let tappedShift
 window.addEventListener('blur', () => {
   held.clear()
@@ -1484,13 +1497,12 @@ document.addEventListener('keydown', (e) => {
 function openPreview() {
   const page = location.hash.slice(1),
     d = current()
-  if (page === 'practice' || (!page && location.pathname.endsWith('/guide-return.html'))) return showPair()
+  if (page === 'practice' || (!page && location.pathname.endsWith('/guide-return.html')))
+    return showPair(false)
   hidePair()
   const i = stops.findIndex((s) => s.id === page)
   d.lock = null
-  d.compareReturn = false
   d.compareLayout = false
-  d.autoGuide = false
   if (!page) startTour(d)
   else if (['opening', 'middle', 'finale'].includes(page))
     openTyping(d, ['opening', 'middle', 'finale'].indexOf(page))

@@ -349,7 +349,7 @@
           <small>QUBIX / 23 · INTERACTIVE SKETCHES</small>
           <h1>What happens when you reach page two?</h1>
         </div>
-        <button id="closePair">Full walkthrough</button>
+        <button id="closePair" hidden>Resume walkthrough</button>
       </header>
       <div class="line">
         <nav aria-label="Compare the same moves on both screens">
@@ -366,13 +366,21 @@
           <h2><b>A</b> · The guide returns automatically</h2>
           <canvas id="aScreen" width="1280" height="680" aria-label="Automatic recap"></canvas>
           <p id="aNote" aria-live="polite"></p>
-          <nav><button id="aEsc"></button><button id="tryA">Try A yourself →</button></nav>
+          <nav>
+            <button id="aEsc"></button>
+            <button id="tryA">Try page turn</button>
+            <button id="fullA" class="primary">Full walkthrough A →</button>
+          </nav>
         </article>
         <article>
           <h2><b>B</b> · Home stays open</h2>
           <canvas id="bScreen" width="1280" height="680" aria-label="Free exploration"></canvas>
           <p id="bNote" aria-live="polite"></p>
-          <nav><button id="bEsc"></button><button id="tryB">Try B yourself →</button></nav>
+          <nav>
+            <button id="bEsc"></button>
+            <button id="tryB">Try page turn</button>
+            <button id="fullB" class="primary">Full walkthrough B →</button>
+          </nav>
         </article>
       </div>
       <p>Use <b>Z</b> and <b>C</b> to step both screens back and forth. Try Esc under either screen to see where it takes you.</p>
@@ -395,11 +403,11 @@
       <small id="sketch">TYPING SKETCHES · 320 × 170</small
       ><span>Offline simulation · Use sample data only. Nothing on your device changes.</span>
     </div>
-    <div id="choices"></div>
-    <nav id="practice" hidden aria-label="Compare guide behaviour">
+    <nav id="practice" hidden aria-label="Return mode for all 24 exercises">
       <button id="auto"><strong>A · Guide on success</strong><span>Finish the task to see the recap automatically. Tab continues and Esc resumes.</span></button>
       <button id="manual"><strong>B · Explore freely</strong><span>Finish the task and stay in the app. Press Esc to see the recap when ready.</span></button>
     </nav>
+    <div id="choices"></div>
     <nav id="starts" hidden aria-label="Compare how exercises start">
       <button id="withGoal"><strong>A · Goal above the app</strong><span>Keep the task in view as you work. The whole app fits below it at 87.5% size. Read the next key at the bottom.</span></button>
       <button id="fullSize"><strong>B · Full-size app</strong><span>Use the full screen for the app. The bottom bar names the next key and what it changes. Open How to for the whole task.</span></button>
