@@ -49,8 +49,13 @@ After this, offer ready-made downloads of the emulator.
 Install the Debian package alongside the stock launcher.
 
 - After installing, Qubix OS is a tile in the stock launcher. Nothing else changes.
-- One command makes Qubix OS the default. Another restores the stock launcher as the default.
-  Both stay installed. No stock file is changed.
+- Test [switching the default launcher](design.md#switching-the-default-launcher)
+  in both directions. One command changes the next boot while the current
+  session stays open. Verify the running and saved launchers before and after
+  rebooting. Check changing back before reboot and repeating the same command.
+- With `--now`, check that the new default takes over the display and keyboard
+  immediately and still starts after reboot. Both launchers stay installed.
+  No stock file is changed.
 - Removing the package brings the stock launcher back by itself. So does a Qubix OS that
   keeps crashing when it starts.
 - Check the [caps](device.md#caps) and finish the [hardware checks](device.md#to-check).
@@ -223,9 +228,9 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 17 covers [switching the default launcher](#6-on-the-device).
-Choose when a change of default takes effect. Keep one command in each
-direction, both launchers installed and automatic recovery to stock.
+Topic 18 covers [Home](design.md#home) and [Space search](design.md#search).
+Choose how number keys should open apps from the six-tile grid. Keep
+`F/X/Z/C` to move, Enter to open and Space to search apps and settings.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -285,7 +290,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 16. [Quick Controls](design.md#customising-quick-controls) swaps any two of eight rows.
     [Home search](design.md#settings-in-search) shows three two-line results
     with the category and current value for each setting.
-17. [Switching the default launcher](#6-on-the-device)
+17. [Switching the default launcher](design.md#switching-the-default-launcher)
+    takes effect on the next boot in either direction. Add `--now` to switch immediately.
 18. [Space search](design.md#search) and [keyboard grid](design.md#home)
 19. Python
 20. Store
