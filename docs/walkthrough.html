@@ -1039,6 +1039,8 @@ const allStops = stops.map((_, i) => i)
 const groupSize = stops.length / groups.length
 const groupStops = (i) => allStops.slice(i * groupSize, (i + 1) * groupSize)
 const tourViews = ['typing', 'library', 'topics', 'card', 'demo', 'how', 'end']
+// After an exercise, the keyboard ignores Enter this long so a double press cannot skip the next one.
+const cardSettle = 300
 const pictures = {}
 const loaded = Promise.all(
   Object.entries(assets.screens).map(([key, src]) => {
@@ -1802,7 +1804,10 @@ function escapeTarget(d) {
 }
 function practiseExample(d, k) {
   const t = d.trial
-  if (k === 'Escape' && escapeTarget(d) === 'guide') return visit(d, 'card')
+  if (k === 'Escape' && escapeTarget(d) === 'guide') {
+    d.cardAt = 0
+    return visit(d, 'card')
+  }
   if (t.notes && k === 'Escape') t.notes = false
   else if (stopOf(d).id === 'keyboard' && k === 'Hold-Esc') return openStop(d, stopIndex('home'))
   else if (stopOf(d).id === 'keyboard' && k === 'Escape') {
@@ -1820,6 +1825,7 @@ function finishExample(d) {
   if (t.complete || instruction(d)) return
   t.complete = true
   d.seen.add(d.stop)
+  d.cardAt = performance.now()
   visit(d, 'card')
 }
 function tourKey(d, k) {
@@ -1859,8 +1865,8 @@ function tourKey(d, k) {
       break
     case 'card':
       if (k === 'Escape') visit(d, 'demo')
-      else if (k === 'Tab' || k === 'advance') advance(d)
-      else if (k === 'Enter') library(d)
+      else if (k === 'Enter' || k === 'advance') advance(d)
+      else if (k === 'Tab') library(d)
       break
     case 'demo':
       if (k === 'advance') return advance(d)
@@ -2023,7 +2029,7 @@ function recap(d) {
   result.getContext('2d').drawImage(ctx.canvas, 0, 0)
   bars(
     'guide ' + step + '/' + list.length + (done ? ' / done' : ' / paused'),
-    'tab|' + (done ? 'next' : 'skip') + '|esc|resume|?|how|ent|all',
+    'ent|' + (done ? 'next' : 'skip') + '|esc|resume|?|how|tab|all',
     6,
   )
   meter(23, step, list.length)
@@ -2407,15 +2413,15 @@ function tourControls(d, press, info) {
     const done = d.trial.complete
     info(
       (done ? 'Done. ' : 'Paused. ' + practiceTip(d) + ' ') +
-        'Tab ' +
+        'Enter ' +
         (done ? 'continues' : 'skips this example') +
         '. Esc resumes exactly where you left off.',
     )
-    press(done ? 'Tab · Next example' : 'Tab · Skip example', 'Tab', done)
+    press(done ? 'Enter · Next example' : 'Enter · Skip example', 'Enter', done)
     if (done) button('actions', 'Try again', () => openStop(d, d.stop))
     press('Esc · Resume', 'Escape', !done)
     press('? · How to', '?')
-    press('Enter · All topics', 'Enter')
+    press('Tab · All topics', 'Tab')
   } else {
     info(
       d.view === 'library'
@@ -2435,7 +2441,7 @@ function tourPanel(d) {
   const stop = inExample ? stopOf(d) : null
   $('counter').textContent = d.seen.size + ' / ' + stops.length + ' COMPLETE'
   $('scope').textContent =
-    'Follow the key hints. Finishing an exercise opens the guide once. Tab continues, Esc resumes and ? reviews the steps.'
+    'Follow the key hints. Finishing an exercise opens the guide once. Enter continues, Esc resumes and ? reviews the steps.'
   $('type').textContent = stop ? 'LAUNCHER · ' + groups[d.group].toUpperCase() : 'LAUNCHER INTRODUCTION'
   $('step').textContent = stop?.title || (d.view === 'typing' ? 'Light the cube' : 'Launcher tour')
   $('explain').textContent =
@@ -3833,6 +3839,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
+  if (d.view === 'card' && k === 'Enter' && performance.now() - (d.cardAt || 0) < cardSettle) return
   if (e.ctrlKey && e.key === ' ') {
     e.preventDefault()
     if (e.repeat) return
@@ -4242,7 +4249,7 @@ function walkVisibleControls(check) {
         count++
       }
       check(d.trial.complete && d.view === 'card' && stopOf(d).id === id, id + ' opens recap')
-      check($('actions').querySelector('.primary').textContent === 'Tab · Next example', id + ' next key')
+      check($('actions').querySelector('.primary').textContent === 'Enter · Next example', id + ' next key')
       sendKey('Escape')
       check(d.view === 'demo' && d.trial.complete, id + ' resumes the completed exercise')
       check(
@@ -4448,7 +4455,7 @@ async function checkSetup() {
         check(tour.view === 'demo' && tour.trial === trial, 'resume ' + i)
         for (let n = 0; n < 5 && tour.view === 'demo'; n++) act(tour, 'Escape')
         check(tour.view === 'card', 'return from nested view ' + i)
-        act(tour, 'Tab')
+        act(tour, 'Enter')
       }
     }
     enter(tour, 'x', 'Enter')
@@ -4518,7 +4525,7 @@ async function checkSetup() {
     for (const n of groupStops(g)) {
       check(browse.view === 'demo' && browse.stop === n, 'topic order')
       for (let j = 0; j < 4 && browse.view === 'demo'; j++) act(browse, 'Escape')
-      act(browse, 'Tab')
+      act(browse, 'Enter')
     }
     check(browse.view === 'library', 'return to topics')
     act(browse, 'c')
@@ -4712,13 +4719,18 @@ async function checkSetup() {
     for (const k of ['Escape', 'c', 'c']) press(k)
     press('Enter', true)
     check(current().view === 'card' && current().trial.complete, 'guide ignores repeat')
+    press('Enter')
+    check(current().view === 'card', 'a quick second Enter stays on the guide')
     press('Escape')
     press('z')
     press('c')
     check(current().view === 'demo' && z.homePage() === 1, 'no repeated interruption')
     press('Escape')
-    press('Tab')
-    check(current().stop === 1 && current().view === 'demo', 'Tab advances directly')
+    press('Enter')
+    check(current().stop === 1 && current().view === 'demo', 'Enter advances directly')
+    openStop(current(), 0)
+    enter(current(), 'c', 'c', 'c', 'Tab')
+    check(current().view === 'library', 'Tab opens all topics')
     resetAll()
   }
   const actions = walkVisibleControls(check)

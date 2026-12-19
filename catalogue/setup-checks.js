@@ -335,7 +335,7 @@ function walkVisibleControls(check) {
         count++
       }
       check(d.trial.complete && d.view === 'card' && stopOf(d).id === id, id + ' opens recap')
-      check($('actions').querySelector('.primary').textContent === 'Tab · Next example', id + ' next key')
+      check($('actions').querySelector('.primary').textContent === 'Enter · Next example', id + ' next key')
       sendKey('Escape')
       check(d.view === 'demo' && d.trial.complete, id + ' resumes the completed exercise')
       check(
@@ -541,7 +541,7 @@ async function checkSetup() {
         check(tour.view === 'demo' && tour.trial === trial, 'resume ' + i)
         for (let n = 0; n < 5 && tour.view === 'demo'; n++) act(tour, 'Escape')
         check(tour.view === 'card', 'return from nested view ' + i)
-        act(tour, 'Tab')
+        act(tour, 'Enter')
       }
     }
     enter(tour, 'x', 'Enter')
@@ -611,7 +611,7 @@ async function checkSetup() {
     for (const n of groupStops(g)) {
       check(browse.view === 'demo' && browse.stop === n, 'topic order')
       for (let j = 0; j < 4 && browse.view === 'demo'; j++) act(browse, 'Escape')
-      act(browse, 'Tab')
+      act(browse, 'Enter')
     }
     check(browse.view === 'library', 'return to topics')
     act(browse, 'c')
@@ -805,13 +805,18 @@ async function checkSetup() {
     for (const k of ['Escape', 'c', 'c']) press(k)
     press('Enter', true)
     check(current().view === 'card' && current().trial.complete, 'guide ignores repeat')
+    press('Enter')
+    check(current().view === 'card', 'a quick second Enter stays on the guide')
     press('Escape')
     press('z')
     press('c')
     check(current().view === 'demo' && z.homePage() === 1, 'no repeated interruption')
     press('Escape')
-    press('Tab')
-    check(current().stop === 1 && current().view === 'demo', 'Tab advances directly')
+    press('Enter')
+    check(current().stop === 1 && current().view === 'demo', 'Enter advances directly')
+    openStop(current(), 0)
+    enter(current(), 'c', 'c', 'c', 'Tab')
+    check(current().view === 'library', 'Tab opens all topics')
     resetAll()
   }
   const actions = walkVisibleControls(check)

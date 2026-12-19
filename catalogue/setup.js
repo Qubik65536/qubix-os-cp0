@@ -1327,6 +1327,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
+  if (d.view === 'card' && k === 'Enter' && performance.now() - (d.cardAt || 0) < cardSettle) return
   if (e.ctrlKey && e.key === ' ') {
     e.preventDefault()
     if (e.repeat) return

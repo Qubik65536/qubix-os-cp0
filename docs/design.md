@@ -1266,8 +1266,10 @@ learned and the next example. For example, pressing `C` three times on Home
 reaches page two. The recap shows the selected GPS tile and explains how
 to cross the page boundary with `Z`.
 
-There is no countdown. Tab starts the next exercise, Esc resumes the same
-attempt and Enter opens all topics. After resuming, you can keep exploring
+There is no countdown. Enter starts the next exercise, as it moves on in
+the greeting, lessons and setup. Esc resumes the same attempt and Tab
+opens all topics. For 0.3 seconds after the guide opens, the keyboard
+ignores Enter, so a double press cannot skip an example. After resuming, you can keep exploring
 without another automatic interruption. Returning early shows **paused**.
 Skipping leaves that exercise incomplete.
 

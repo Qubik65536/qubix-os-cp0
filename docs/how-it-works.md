@@ -262,9 +262,10 @@ to open the eight-row list. Press `3` for Airplane, then `7` for EXT power.
 Esc after `3` cancels the selection.
 
 The [guide](design.md#returning-to-the-guide) returns once when you complete
-each exercise. Tab starts the next one. Esc resumes the exercise with the
+each exercise. Enter starts the next one. Esc resumes the exercise with the
 selection and any input intact. You can continue exploring without another
-interruption. Enter opens all topics.
+interruption. Tab opens all topics. Enter pressed within 0.3 seconds of
+the guide opening is ignored, so a double press stays on the guide.
 
 Try [locking](design.md#esc-and-tab) immediately in `#style`, midway
 through Search or in any app example. Focus the screen and hold Tab

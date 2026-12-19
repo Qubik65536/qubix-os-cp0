@@ -243,11 +243,10 @@ breaks. The greeting leads to [five keyboard lessons](design.md#practise-the-key
 then [OS setup](design.md#set-up-a-fresh-image) on a fresh image. Home then
 offers the tour: seven more lessons and the [24 launcher examples](design.md#explore-the-launcher).
 Each successful exercise [returns to the guide](design.md#returning-to-the-guide)
-once. Tab continues and Esc resumes.
+once. Enter continues, Esc resumes and Tab opens all topics.
 
 **Open from the UX review (Dec 19, 2026).** Decide these one at a time:
 
-- Guide card keys. The greeting and lessons use Enter for next, the guide card uses Tab.
 - One help key. The catalogue uses `H`, the tour `?`, and the keyboard prints Fn+H as help.
 - Time zone by place instead of a UTC offset with a manual summer time switch.
 - Catalogue pages. Tab switches Kit and Components, while Home crosses pages at the edge.
