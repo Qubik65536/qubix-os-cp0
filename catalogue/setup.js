@@ -1048,6 +1048,7 @@ function render() {
     busy = ['applying', 'restart'].includes(d.view)
   paint(d, $('lcd'))
   const practising = ['card', 'demo', 'how'].includes(d.view)
+  $('showPair').disabled = busy || !!d.lock
   $('steps').hidden = !practising
   $('choices').hidden = practising
   $('starts').hidden = !practising || !d.compareLayout || !['settings', 'quick'].includes(stopOf(d).id)
@@ -1212,7 +1213,15 @@ $('replay').onclick = async () => {
   $('lcd').focus({ preventScroll: true })
   for (let i = 0; i < 3; i++) {
     await new Promise((resolve) => setTimeout(resolve, 400))
-    if (current() !== d || d.trial !== trial || d.view !== 'demo' || d.lock || trial.keys.length !== i) return
+    if (
+      !$('comparison').hidden ||
+      current() !== d ||
+      d.trial !== trial ||
+      d.view !== 'demo' ||
+      d.lock ||
+      trial.keys.length !== i
+    )
+      return
     act(d, 'c')
     render()
   }
@@ -1254,6 +1263,82 @@ function beginHold(d, key) {
     render()
   }, holdMs)
 }
+// Independent trials let each Esc button change just its own screen.
+const pair = ['a', 'b']
+let move = 3,
+  playback
+function drawOutcome(id, d) {
+  const guide = d.view === 'card'
+  paint(d, $(id + 'Screen'))
+  $(id + 'Note').textContent = !d.trial.complete
+    ? 'Both versions start on the same tile. The third C press takes you past Terminal.'
+    : guide
+      ? id === 'a'
+        ? 'The recap opens on the third press. Tab continues to the next exercise. Esc lets you explore page two.'
+        : 'You opened the guide with Esc. Press Esc again to pick up where you left off.'
+      : id === 'a'
+        ? 'You resumed on page two. The guide only interrupts once per exercise.'
+        : 'The check mark beside the page dots means you finished. Keep exploring or press Esc for the recap.'
+  const back = $(id + 'Esc')
+  back.disabled = !d.trial.complete
+  back.textContent = guide ? 'Esc · Resume on page two' : 'Esc · Open guide'
+  back.onclick = () => {
+    act(d, 'Escape')
+    drawOutcome(id, d)
+  }
+}
+function showMove(index) {
+  clearTimeout(playback)
+  move = index
+  for (const button of document.querySelectorAll('[data-move]'))
+    button.setAttribute('aria-pressed', String(Number(button.dataset.move) === move))
+  $('pairStatus').textContent = [
+    'Start · Settings selected',
+    'First press · Files',
+    'Second press · Terminal',
+    'Third press · Page two reached',
+  ][move]
+  for (const id of pair) {
+    const d = fresh(active, $('source').selectedIndex)
+    d.theme = current().theme
+    compareReturn(d, id === 'a')
+    for (let i = 0; i < move; i++) act(d, 'c')
+    drawOutcome(id, d)
+  }
+}
+function showPair() {
+  held.clear()
+  $('walkthrough').hidden = true
+  $('comparison').hidden = false
+  showMove(3)
+  window.scrollTo(0, 0)
+}
+function hidePair() {
+  clearTimeout(playback)
+  $('comparison').hidden = true
+  $('walkthrough').hidden = false
+  window.scrollTo(0, 0)
+}
+function playPair(index) {
+  showMove(index)
+  if (index < 3) playback = setTimeout(() => playPair(index + 1), 800)
+}
+$('playPair').onclick = () => playPair(0)
+for (const button of document.querySelectorAll('[data-move]'))
+  button.onclick = () => showMove(Number(button.dataset.move))
+$('showPair').onclick = showPair
+$('closePair').onclick = () => {
+  hidePair()
+  render()
+  $('lcd').focus({ preventScroll: true })
+}
+for (const id of pair)
+  $('try' + id.toUpperCase()).onclick = () => {
+    hidePair()
+    compareReturn(current(), id === 'a')
+    render()
+    $('lcd').focus({ preventScroll: true })
+  }
 let tappedShift
 window.addEventListener('blur', () => {
   held.clear()
@@ -1293,6 +1378,15 @@ document.addEventListener('keyup', (e) => {
   render()
 })
 document.addEventListener('keydown', (e) => {
+  if (!$('comparison').hidden) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    const delta = { z: -1, c: 1, arrowleft: -1, arrowright: 1 }[e.key.toLowerCase()]
+    if (delta) {
+      e.preventDefault()
+      if (!e.repeat) showMove(move === 3 && delta === 1 ? 1 : Math.max(0, move + delta))
+    }
+    return
+  }
   if (e.metaKey || ![$('lcd'), document.body].includes(e.target)) return
   const d = current()
   let k = e.key
@@ -1390,6 +1484,8 @@ document.addEventListener('keydown', (e) => {
 function openPreview() {
   const page = location.hash.slice(1),
     d = current()
+  if (page === 'practice' || (!page && location.pathname.endsWith('/guide-return.html'))) return showPair()
+  hidePair()
   const i = stops.findIndex((s) => s.id === page)
   d.lock = null
   d.compareReturn = false
@@ -1398,7 +1494,6 @@ function openPreview() {
   if (!page) startTour(d)
   else if (['opening', 'middle', 'finale'].includes(page))
     openTyping(d, ['opening', 'middle', 'finale'].indexOf(page))
-  else if (page === 'practice') compareReturn(d)
   else if (['quick-live', 'settings-live', 'quick-compare', 'settings-compare'].includes(page)) {
     d.compareLayout = page.endsWith('-compare')
     openStop(d, stopIndex(page.split('-')[0]))

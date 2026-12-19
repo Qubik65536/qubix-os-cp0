@@ -758,7 +758,26 @@ async function checkSetup() {
   )
   check(compare, 'comparison available from the greeting')
   compare.click()
-  check(current().autoGuide && !$('practice').hidden, 'comparison opens on A')
+  check(!$('comparison').hidden && $('walkthrough').hidden, 'both outcomes visible immediately')
+  const screen = (id) => $(id + 'Screen').toDataURL()
+  const recapFrame = screen('a'),
+    homeFrame = screen('b')
+  check(recapFrame !== homeFrame && $('aEsc').textContent.includes('Resume'), 'A shows the recap')
+  $('aEsc').click()
+  check(screen('a') === homeFrame && screen('b') === homeFrame, 'resume A without changing B')
+  $('bEsc').click()
+  check(screen('b') === recapFrame && screen('a') === homeFrame, 'open B guide without changing A')
+  $('playPair').click()
+  check(screen('a') === screen('b') && move === 0, 'replay from the same Home selection')
+  document.querySelector('[data-move="2"]').click()
+  check(screen('a') === screen('b') && move === 2, 'same selection before page turn')
+  press('c')
+  check(screen('a') === recapFrame && screen('b') === homeFrame, 'third C shows different outcomes')
+  $('tryB').click()
+  check(!current().autoGuide && $('comparison').hidden, 'try B in the full walkthrough')
+  $('showPair').click()
+  $('tryA').click()
+  check(current().autoGuide && !$('practice').hidden, 'try A in the full walkthrough')
   const staleReplay = $('replay').onclick()
   $('manual').click()
   await staleReplay
@@ -817,6 +836,7 @@ loaded
   .then(async () => {
     startPreview()
     if (new URLSearchParams(location.search).has('test')) {
+      hidePair()
       document.title = await checkSetup()
       $('result').textContent = document.title
       document.body.prepend($('result'))

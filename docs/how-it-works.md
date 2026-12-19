@@ -253,14 +253,17 @@ leave the six controls, then Space on Home. Type `quick` and press Enter
 to open the eight-row list. Press `3` for Airplane, then `7` for EXT power.
 Esc after `3` cancels the selection.
 
-Open `setup.html#practice` to compare [two ways back to the guide](design.md#returning-to-the-guide).
-The sketch draws the kit's key hints over the practice screen and keeps
-the Home page dots. A paused example keeps its selection and input.
-Choosing A or B starts that example over. In **Turn the page**, use
-**Play A · C × 3** to watch three right moves bring up the recap. Choose
-B and press **Play B · C × 3** to stay on page two. Both buttons use the
-same controls as pressing C yourself. Reset and changing the installation
-type keep the selected mode and restart the example.
+Open `zig-out/guide-return.html` or choose **Compare A and B** in the
+walkthrough to see [two ways back to the guide](design.md#returning-to-the-guide).
+The shortcut `setup.html#practice` opens the same comparison. Each screen
+runs its own copy of the exercise. **Replay both** sends three C presses
+to each one. After the third press, A shows the recap and B stays on page
+two. Press Z to step back or C to step forward. Esc under one screen
+leaves the other unchanged.
+
+Choose **Try A yourself** or **Try B yourself** to use the full walkthrough.
+A paused example keeps its selection and input. Reset and changing the
+installation type keep the selected mode and restart the example.
 
 Try [locking](design.md#esc-and-tab) immediately in `#style`, midway
 through Search or in any app example. Focus the screen and hold Tab

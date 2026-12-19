@@ -1253,10 +1253,11 @@ for this installation.
 
 #### Returning to the guide
 
-*Open decision · interactive sketches.* Open `zig-out/setup.html#practice`.
-Choose A or B above the screen to restart the current example. In **Turn the page**,
-press `C` three times to cross the right edge of Home or use the Play button
-to simulate the three presses.
+*Open decision · interactive sketches.* Open `zig-out/guide-return.html` to see
+both screens after the third press of `C`. **Replay both** shows the same moves
+from Settings to Files, Terminal and page two. Try Esc under either screen
+to see how you return to the guide or resume exploring. **Try A yourself**
+and **Try B yourself** start the full exercise.
 
 | Sketch | On reaching page two | Trade-off |
 | --- | --- | --- |
