@@ -172,8 +172,12 @@ own module so it is easy to find, adapt or remove.
 Give every shared launcher, OS and bundled app component its own working
 demo. Use the same [Zig widgets](../kit/widgets.zig) and inputs as the
 original screen. Other languages call them through the kit bindings. Keep
-the size, position, font, colours and spacing. Draw the widget itself on
-the demo page. Put instructions outside its bounds.
+the size, font, colours and spacing. Put instructions outside the widget.
+
+**In place.** Show the component once at its original position. Point to
+it with a `LIVE DEMO` label and an arrow outside its bounds. Use this for
+Title bar, Key hints, Page dots, Text field, Empty state, Battery, Caps
+and Device status. Tab shows the original screen with the same inputs.
 
 | Sketch · Title bar | Sketch · Key hints | Sketch · Page dots |
 | --- | --- | --- |
@@ -183,8 +187,22 @@ Change the signal, clock, battery and charging state in **Title bar**.
 In **Key hints**, use `Z/C` to compare the shortcuts on [Home](#home),
 [Search](#search) and an app placeholder. Draw the key badges and actions
 with `drawHintBar`. **Page dots** changes its `PageIndicator` argument.
-These two demos share one renderer. In the sketch, Tab switches between
-the isolated widget and its original screen without changing the inputs.
+These two demos share one renderer. Show **Battery** in the title bar and
+**Caps** and **Device status** in the [lock screen](#lock-screen) panel.
+Move the arrow to the reading affected by the simulated event.
+
+| Sketch · Icons | Sketch · Tiles | Sketch · List |
+| --- | --- | --- |
+| ![Settings icon centred at its original size](pictures/sketch-catalogue-icon.png) | ![Full Home grid with Settings selected](pictures/home.png) | ![Scrolled Search list with SSH selected](pictures/sketch-catalogue-list.png) |
+
+**Centred.** Show one icon at its original size in the middle of the
+screen. Use `Z/C` to browse icons and Tab to see one in its app placeholder.
+
+**Full screen.** Tiles shows the complete Home grid. Use `F/X/Z/C` to move
+between tiles and across pages. List shows the full Search screen. Type
+to filter and use Fn with the up and down arrows to scroll. In either demo,
+Enter opens a placeholder and Esc restores the selection. Keep instructions
+in the guide so the demo uses the entire display.
 
 | Sketch · Six categories per page | Sketch · Search across categories |
 | --- | --- |
@@ -211,7 +229,7 @@ and a source module to edit. Recipes combine simpler examples into small apps.
 
 | Category | Examples | Try it |
 | --- | --- | --- |
-| [Widgets](../kit/widgets.zig) | Title bar, key hints, tiles, list rows, page dots, empty state | Change page and check the active dot. Empty a list and clear the filter. |
+| [Widgets](../kit/widgets.zig) | Title bar, key hints, page dots, tiles, list, empty state | Change page and check the active dot. Empty a list and clear the filter. |
 | [Input](../kit/event.zig) | Text entry, key events, modifiers, hold key | Type `fxzc` as text. Compare a tap with a hold and inspect modifier flags. |
 | [Drawing](../kit/canvas.zig) | Shapes, blending, clipping, RGB565, hit test, frame size | Move a shape past an edge. Double the render scale and check that the frame uses four times as many bytes. |
 | [Style](../kit/theme.zig) | Palette, [icons](../kit/icon.zig), [fonts](../kit/font.zig), [wallpaper](../kit/wallpaper.zig), alignment, theme files | Switch themes, browse every colour role and compare missing and duplicate roles. |
