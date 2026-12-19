@@ -225,21 +225,31 @@ font, licence and themes in the HTML file. The
 The language selector previews example paths for the
 [planned templates](design.md#app-templates).
 
-The same build writes `zig-out/setup.html`. Open the
+The same build writes `zig-out/setup.html`. For the design review version,
+download the [saved walkthrough sketch](walkthrough.html) and open the file
+locally. It includes the renderer, fonts and examples. Rebuilding leaves
+this copy unchanged. Both versions accept the shortcuts below.
+
+Open the
 [full walkthrough](design.md#compare-the-order) and compare the
 [typing sketches](../catalogue/typing.js). Use `#opening`, `#middle` or
 `#finale` to jump to an exercise. Pocket tune starts silent. Enable
 notes for synthesised playback with the browser's Web Audio API.
 
-Open `setup.html#settings` to compare [how exercises start](design.md#explore-the-launcher).
-Both show Display selected. A adds a goal above the app. B (`#settings-live`)
-keeps the full app area. The choice carries over to other examples. Press
+Open `#messages` for Messages and Radio. Tap Tab, hold Space, then
+release it to see a new text. The check mark fits beside **Esc guide**.
+Tap Tab to return to the draft. **Try again** resets the exercise and
+keeps your progress. **Next example** continues the tour.
+
+Exercises [start at full size](design.md#explore-the-launcher). Use
+`#settings-compare` or `#quick-compare` to compare the earlier layout
+with a goal above a smaller app. In `#settings`, Display is selected. Press
 Enter to open Display. Tap C once to change Screen timeout from 2 min to
 5 min. Z and C step through 30 s, 1 min, 2 min and 5 min. Press Esc to see
 the updated summary. Reopen Display to check that the value stayed set.
 These changes last only for the exercise.
 
-In `#quick` or `#quick-live`, press D, then Esc to
+In `#quick`, press D, then Esc to
 leave the six controls, then Space on Home. Type `quick` and press Enter
 to open the eight-row list. Press `3` for Airplane, then `7` for EXT power.
 Esc after `3` cancels the selection.
@@ -302,7 +312,8 @@ open page. No Linux settings or network connections change.
   checks the visible instructions for stray design notes. It tries both
   switcher shortcuts. For all 24 exercises, the checks compare the
   visible app area before the first key with the underlying app in both
-  layouts. They exercise all four screen timeouts, both Quick Controls
+  layouts. In both themes they check the space between the last key hint
+  and the completion mark. They exercise all four screen timeouts, both Quick Controls
   starts, a misplaced number and cancelling a swap without opening help.
   The checks also compare the preview pixel by
   pixel with direct launcher input in both themes, including page turns,

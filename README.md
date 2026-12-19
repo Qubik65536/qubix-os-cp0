@@ -37,7 +37,8 @@ launcher alongside interactive sketches of proposed components. The build
 needs Zig and Python 3. Open `zig-out/setup.html` to try the full
 [launcher walkthrough](docs/design.md#explore-the-launcher), compare three
 [typing sketches](docs/design.md#typing-in-the-tour) and try first-boot setup.
-Both pages work offline.
+Both pages work offline. To try the [saved walkthrough sketch](docs/walkthrough.html)
+without building, download the raw HTML file and open it in a browser.
 
 | | |
 | --- | --- |

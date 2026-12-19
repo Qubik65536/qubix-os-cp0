@@ -188,6 +188,7 @@ const fresh = (flow, source) => {
     group: 0,
     seen: new Set(),
     autoGuide: false,
+    fullSize: true,
     finished: false,
     sounds: 1,
     input: { cn: false, spell: '', candidatePage: 0 },
@@ -1051,23 +1052,36 @@ function render() {
   $('altTab').setAttribute('aria-pressed', String(d.chord !== 'Fn+Tab'))
   $('fnTab').setAttribute('aria-pressed', String(d.chord === 'Fn+Tab'))
   $('choices').hidden = practising
-  $('starts').hidden = !practising || !['settings', 'quick'].includes(stopOf(d).id)
+  $('starts').hidden = !practising || !d.compareLayout || !['settings', 'quick'].includes(stopOf(d).id)
   $('withGoal').setAttribute('aria-pressed', String(!d.fullSize))
   $('fullSize').setAttribute('aria-pressed', String(!!d.fullSize))
-  $('practice').hidden = !practising || !$('chords').hidden || !$('starts').hidden
+  $('practice').hidden = !practising || !d.compareReturn || !$('chords').hidden || !$('starts').hidden
   $('sketch').textContent = !$('chords').hidden
     ? 'SWITCHER SKETCHES · CHOOSE A SHORTCUT TO RESTART'
     : !$('starts').hidden
       ? 'INSTRUCTION SKETCHES · CHOOSE A OR B TO RESTART'
-      : practising
+      : !$('practice').hidden
         ? 'GUIDE SKETCHES · CHOOSE A OR B TO RESTART THIS EXAMPLE'
-        : 'TYPING SKETCHES · 320 × 170'
+        : practising
+          ? 'WALKTHROUGH SKETCH · 320 × 170'
+          : d.view === 'typing'
+            ? 'TYPING SKETCHES · 320 × 170'
+            : 'SETUP SKETCH · 320 × 170'
   $('auto').setAttribute('aria-pressed', String(d.autoGuide))
   $('manual').setAttribute('aria-pressed', String(!d.autoGuide))
   Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
+  const complete = practising && d.trial.complete && !d.lock
   $('title').textContent = practising
-    ? (d.view === 'how' ? 'How to' : d.view === 'card' ? 'Guide' : 'Practice') + ' / ' + stopOf(d).title
+    ? (d.view === 'how' ? 'How to' : d.view === 'card' ? 'Guide' : complete ? '✓ Done' : 'Practice') +
+      ' / ' +
+      stopOf(d).title
     : String(active + 1) + ' / ' + flows[active][0]
+  $('title').classList.toggle('complete', !!complete)
+  $('goal').hidden = d.view !== 'demo' || !!d.lock
+  $('goal').textContent = $('goal').hidden ? '' : complete ? 'Next · ' + nextExample(d) : exerciseGoal(d)
+  $('progress').hidden = !practising
+  $('progress').max = stops.length
+  $('progress').value = d.seen.size
   controls(d)
   if (!d.lock && canLock(d) && d.view !== 'demo') button('pad', 'Hold Tab', () => act(d, 'Hold-Tab'))
   const touring = tourViews.includes(d.view)
@@ -1350,10 +1364,11 @@ function startPreview() {
   if (['opening', 'middle', 'finale'].includes(page))
     openTyping(d, ['opening', 'middle', 'finale'].indexOf(page))
   else if (page === 'practice') {
+    d.compareReturn = true
     d.autoGuide = true
     openStop(d, 0)
-  } else if (['quick-live', 'settings-live'].includes(page)) {
-    d.fullSize = true
+  } else if (['quick-live', 'settings-live', 'quick-compare', 'settings-compare'].includes(page)) {
+    d.compareLayout = page.endsWith('-compare')
     openStop(d, stopIndex(page.split('-')[0]))
   } else if (page === 'switch-fn') {
     d.chord = 'Fn+Tab'

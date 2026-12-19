@@ -32,7 +32,6 @@ function checkControls(check, enter) {
   for (const theme of [0, 1]) {
     for (const id of ['home', 'style', 'quick', 'search', 'desktop']) {
       const d = fresh(0, 2)
-      d.fullSize = true
       d.theme = theme
       if (id === 'desktop') act(d, 'finish')
       else openStop(d, stopIndex(id))
@@ -62,7 +61,6 @@ function checkControls(check, enter) {
       check(d.theme === theme, id + ' theme unchanged')
     }
     const d = fresh(0, 2)
-    d.fullSize = true
     d.theme = theme
     openStop(d, stopIndex('pins'))
     enter(d, 'c', 'z', 'c', 'c')
@@ -154,7 +152,6 @@ function checkControls(check, enter) {
 // A long press must not trigger the tap action of the app below the lock.
 async function checkLock(check) {
   const d = current()
-  d.fullSize = true
   const frame = () => {
     paint(d, $('lcd'))
     return new Uint32Array(ctx.getImageData(0, 0, 1280, 680).data.buffer)
@@ -280,9 +277,23 @@ function walkVisibleControls(check) {
         count++
       }
       check(d.trial.complete && stopOf(d).id === id.replace('-fn', ''), id + ' visible controls stalled')
+      check(
+        $('progress').value === d.seen.size && $('goal').textContent.includes(nextExample(d)),
+        id + ' progress and next example',
+      )
+      if (id === 'messages') {
+        const seen = d.seen.size
+        sendKey('Tab')
+        check(!d.trial.pos && d.trial.complete, 'return to chat after talking')
+        Array.from($('actions').children)
+          .find((b) => b.textContent === 'Try again')
+          .click()
+        check(!d.trial.complete && d.seen.size === seen, 'retry keeps tour progress')
+      }
       clean(id)
     }
   }
+  d.compareLayout = true
   for (const mode of ['fullSize', 'withGoal']) {
     openStop(d, stopIndex('settings'))
     render()
@@ -347,12 +358,46 @@ function walkVisibleControls(check) {
   }
   return count
 }
+// Compare the finished bar against the unmodified key hints at the LCD scale.
+function checkCompletionBars(check, enter) {
+  const d = fresh(0, 2)
+  check(d.fullSize, 'start with full-size apps')
+  let bars = 0
+  for (const theme of [0, 1]) {
+    d.theme = theme
+    for (const [i, stop] of stops.entries()) {
+      openStop(d, i)
+      enter(d, ...stop.keys)
+      check(d.trial.complete, stop.id + ' finished')
+      paint(d, $('lcd'))
+      const native = new Uint32Array(raster(8, 0, ['', exerciseHints(d)]).data.buffer)
+      const actual = new Uint32Array(ctx.getImageData(0, 154 * 4, 1280, 16 * 4).data.buffer)
+      const edge = ['home', 'style', 'pins'].includes(stop.id) ? 300 : 320
+      let lastHint = 0,
+        firstChange = 1280
+      for (let n = 0; n < actual.length; n++) {
+        const x = n % 1280
+        if (x >= edge * 4) continue
+        const at = n + 154 * 4 * 1280
+        if (native[at] !== native[at - x]) lastHint = Math.max(lastHint, x)
+        if (native[at] !== actual[n]) firstChange = Math.min(firstChange, x)
+      }
+      check(
+        firstChange < edge * 4 && firstChange - lastHint >= 4 * 4,
+        stop.id + ' completion fits after hints',
+      )
+      bars++
+    }
+  }
+  return bars
+}
 async function checkSetup() {
   const check = (v, msg) => {
     if (!v) throw Error(msg)
   }
   const enter = (d, ...keys) => keys.forEach((k) => act(d, k))
   const pairs = checkControls(check, enter)
+  const bars = checkCompletionBars(check, enter)
   const last = (d) => {
     d.row = fields(d).length - 1
     act(d, 'Enter')
@@ -642,6 +687,8 @@ async function checkSetup() {
       $('lcd').dispatchEvent(new KeyboardEvent(type, { key, repeat, bubbles: true }))
   }
   openStop(current(), 0)
+  current().compareReturn = true
+  render()
   for (const mode of ['auto', 'manual']) {
     $(mode).click()
     check(z.homeSelection() === 0 && current().view === 'demo', mode + ' starts on Home')
@@ -676,6 +723,8 @@ async function checkSetup() {
     'PASS · ' +
     actions +
     ' visible actions across both starts, ' +
+    bars +
+    ' completion bars, ' +
     pairs +
     ' launcher frame comparisons, 9 setup paths, 24 features and help pages, 2 return modes, 3 typing styles, 12 lessons, review, recovery and input'
   )

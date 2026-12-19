@@ -1285,7 +1285,7 @@ Choose A or B above the screen to restart the current example. Press
 | Sketch | On reaching page two | Trade-off |
 | --- | --- | --- |
 | A · Guide on success | The guide returns once. It shows your result, what you learned and what comes next. | Saves a key press. Each exercise needs a clear success condition. The recap interrupts free exploration. |
-| B · Explore freely | Page two stays live. The hint bar shows **done** and **Esc guide**. Press Esc when ready. | Gives time to explore. You have to notice the hint and return yourself. |
+| B · Explore freely | Page two stays live. The hint bar shows **Esc guide** and a check mark beside the page dots. Press Esc when ready. | Gives time to explore. You have to notice the hint and return yourself. |
 
 Both sketches wait for you. There is no countdown. From the guide,
 Tab goes straight to the next example, Esc resumes the same attempt
@@ -1331,18 +1331,20 @@ Each exercise opens on the app with its selection and current values visible.
 Show what the first key will do in the hint bar. The user can act immediately.
 Reserve the full page of instructions for review.
 
-*Open decision · instruction sketches.* Compare the same
-[Settings](#settings) exercise in `setup.html#settings`. Both start with
-Display highlighted. Press Enter to see Screen timeout at **2 min**.
+**Chosen · B, full-size app.** Keep text at its usual size and use the
+existing hint bar for the action and its effect. In [Settings](#settings)
+Display starts highlighted. Press Enter to see Screen timeout at **2 min**.
 Tap `C` once to set it to **5 min**. Press Esc to check the Display summary.
 
-- **A · Goal above the app.** Fit the app into 280 × 134 pixels between a
-  one-line goal and the normal hint bar. The goal explains why to open
-  Display and changes when the timeout reaches five minutes. Text is smaller
-  and the preview needs an extra drawing pass to scale the app.
-- **B · Full-size app.** Keep the original app area and use the existing
-  hint bar. Text stays at its usual size. Each hint names the next action,
-  so the overall goal may take longer to discover.
+On success, leave space between the last key hint and the check mark.
+Add **done** only when it fits. Keep the Home page dots visible. In
+[Messages and Radio](#lora-text-and-voice), the check mark alone leaves room for
+all three actions, including **Esc guide**.
+
+The [saved walkthrough sketch](walkthrough.html) shows the task above the
+simulated screen. After success it names the next example. **Try again**
+keeps completed exercises in the progress count. Use **Compare app layouts**
+to revisit A, which scaled down the app to fit the goal on the device.
 
 Try the same layouts in [Quick Controls](#customising-quick-controls).
 After `D`, follow the hints through Esc, Space, `quick`, Enter, `3` and `7`.
