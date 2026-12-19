@@ -32,6 +32,7 @@ function checkControls(check, enter) {
   for (const theme of [0, 1]) {
     for (const id of ['home', 'style', 'quick', 'search', 'desktop']) {
       const d = fresh(0, 2)
+      d.fullSize = true
       d.theme = theme
       if (id === 'desktop') act(d, 'finish')
       else openStop(d, stopIndex(id))
@@ -61,6 +62,7 @@ function checkControls(check, enter) {
       check(d.theme === theme, id + ' theme unchanged')
     }
     const d = fresh(0, 2)
+    d.fullSize = true
     d.theme = theme
     openStop(d, stopIndex('pins'))
     enter(d, 'c', 'z', 'c', 'c')
@@ -152,7 +154,7 @@ function checkControls(check, enter) {
 // A long press must not trigger the tap action of the app below the lock.
 async function checkLock(check) {
   const d = current()
-  d.liveStart = true
+  d.fullSize = true
   const frame = () => {
     paint(d, $('lcd'))
     return new Uint32Array(ctx.getImageData(0, 0, 1280, 680).data.buffer)
@@ -215,15 +217,34 @@ function walkVisibleControls(check) {
       id + ' leaked design notes',
     )
   }
+  const view = $('lcd')
+  const expected = document.createElement('canvas')
+  expected.width = view.width
+  expected.height = view.height
+  const sample = expected.getContext('2d')
   let count = 0
-  for (const liveStart of [false, true]) {
-    d.liveStart = liveStart
+  for (const fullSize of [false, true]) {
+    d.fullSize = fullSize
     d.chord = 'Alt+Tab'
     for (const id of [...stops.map((s) => s.id), 'switch-fn']) {
       openStop(d, stopIndex(id === 'switch-fn' ? 'switch' : id))
       render()
       if (id === 'switch-fn') $('fnTab').click()
-      check(d.trial.intro === !liveStart && !$('steps').hidden, id + ' starting screen')
+      check(!$('steps').hidden && tasksToTry[stopOf(d).id].length <= 38, id + ' starting screen')
+      // Before the first key, the title and all app rows must be visible.
+      const x = fullSize ? 0 : 80,
+        y = fullSize ? 0 : 76
+      const width = view.width - 2 * x,
+        height = 612 - y
+      const opening = new Uint32Array(ctx.getImageData(x, y, width, height).data.buffer)
+      drawDemo(d)
+      sample.drawImage(view, 0, 0, view.width, 612, x, y, width, height)
+      const app = new Uint32Array(sample.getImageData(x, y, width, height).data.buffer)
+      check(
+        opening.every((v, n) => v === app[n]),
+        id + ' visible app before input',
+      )
+      render()
       if (id.startsWith('switch')) {
         const mod = id === 'switch-fn' ? 'Fn' : 'Alt'
         check($('steps').textContent.includes('hold ' + mod + ' and tap Tab'), id + ' opening keys')
@@ -262,20 +283,47 @@ function walkVisibleControls(check) {
       clean(id)
     }
   }
-  for (const mode of ['liveStart', 'overview']) {
+  for (const mode of ['fullSize', 'withGoal']) {
+    openStop(d, stopIndex('settings'))
+    render()
+    $(mode).click()
+    check(exerciseHints(d).includes('open Display'), 'name the selected category')
+    check($('steps').textContent.includes('Tap C once'), 'distinguish key tap from timeout duration')
+    sendKey('c')
+    check(!d.trial.pos && !d.trial.complete, 'changing the timeout requires opening Display')
+    sendKey('Enter')
+    check(
+      timeoutChoices[d.trial.timeout] === '2 min' && /Tap C once.*2 min.*5 min/.test($('guide').textContent),
+      'timeout starts at 2 min',
+    )
+    sendKey('c')
+    check(timeoutChoices[d.trial.timeout] === '5 min' && !d.trial.complete, 'one tap sets 5 min')
+    sendKey('Escape')
+    check(
+      d.trial.complete && !d.trial.pos && timeoutChoices[d.trial.timeout] === '5 min',
+      'summary keeps 5 min',
+    )
+    sendKey('Enter')
+    for (const n of [2, 1, 0, 0]) {
+      sendKey('z')
+      check(d.trial.timeout === n, 'step down through timeout choices')
+    }
+    sendKey('Escape')
+    sendKey('Enter')
+    for (const n of [1, 2, 3, 3]) {
+      sendKey('c')
+      check(d.trial.timeout === n, 'step up through timeout choices')
+    }
     openStop(d, stopIndex('quick'))
     render()
     $(mode).click()
-    check(d.trial.intro === (mode === 'overview'), mode + ' starting screen')
+    check(d.fullSize === (mode === 'fullSize'), mode + ' starting screen')
     check(
       /D.*six rows.*Esc.*Home.*Space.*quick.*Enter.*8 rows.*3.*Airplane.*7.*EXT/.test($('steps').textContent),
       'complete route',
     )
     sendKey('d')
-    check(
-      d.trial.pos === 1 && !d.trial.intro && /Esc.*Home/.test($('guide').textContent),
-      'D opens the panel directly',
-    )
+    check(d.trial.pos === 1 && /Esc.*Home/.test($('guide').textContent), 'D opens the panel directly')
     sendKey('3')
     check(d.trial.pos === 1 && /Esc.*Home/.test($('guide').textContent), 'cannot reorder in panel')
     check(/esc.*Home.*Space/.test(exerciseHints(d)), 'device shows how to leave the panel')
@@ -432,17 +480,11 @@ async function checkSetup() {
     openStop(d, i)
     const trial = d.trial
     paint(d, $('lcd'))
-    const opening = ctx.getImageData(0, 80, 1280, 528).data
     act(d, 'how')
     check(d.view === 'how' && instructions[stops[i].id].length === 3, 'setup instructions for ' + i)
     for (const step of instructions[stops[i].id])
       check(instructionLines(step).length <= 2, 'instruction fits ' + i)
     paint(d, $('lcd'))
-    const review = ctx.getImageData(0, 80, 1280, 528).data
-    check(
-      opening.every((v, n) => v === review[n]),
-      'steps already on screen ' + i,
-    )
     act(d, 'Escape')
     check(d.view === 'demo' && d.trial === trial, 'back to practice ' + i)
     paint(d, $('lcd'))

@@ -238,8 +238,10 @@ only when needed.
 
 Topic 23 · The [full walkthrough](design.md#compare-the-order) is agreed.
 After `zig build catalogue`, compare [how exercises start](design.md#explore-the-launcher)
-in `zig-out/setup.html#quick`. Try replacing Airplane with EXT power using
-only the device screen. Check each step without opening help. Then choose the
+in `zig-out/setup.html#settings`. Choose a goal above the app or a full-size
+app with key hints. In both, check the starting selection before pressing
+Enter. Change the timeout with one tap of C. Try replacing Airplane with
+EXT power in `#quick` without opening help. Then choose the
 [app switcher shortcut](design.md#app-switcher) in `zig-out/setup.html`.
 Compare Alt+Tab (`#switch`) and Fn+Tab (`#switch-fn`) from Editor.
 Then compare [returning to the guide](design.md#returning-to-the-guide) in
@@ -340,7 +342,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     available. Try Ctrl+Space in the same field, the [24 examples](design.md#explore-the-launcher), the [12 keyboard
     exercises](design.md#practise-the-keyboard) and offline OS setup.
     Each example should explain how to open the feature, any setup
-    needed and what to try. Show the first action before any input. Follow
+    needed and what to try. Show the app, selection and first action together. Follow
     the on-device hints through all 24 examples. Verify that [holding Tab](design.md#esc-and-tab)
     locks from each one and unlocking restores the same step. Keep reference names out
     of the guide. Check that closing **How to** keeps your place.

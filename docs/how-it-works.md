@@ -231,9 +231,15 @@ The same build writes `zig-out/setup.html`. Open the
 `#finale` to jump to an exercise. Pocket tune starts silent. Enable
 notes for synthesised playback with the browser's Web Audio API.
 
-Open `setup.html#quick` to compare [how exercises start](design.md#explore-the-launcher).
-A shows the steps first. B (`#quick-live`) opens on Home. The choice carries
-over to the other examples. Both accept `D` as the first key. Press Esc to
+Open `setup.html#settings` to compare [how exercises start](design.md#explore-the-launcher).
+Both show Display selected. A adds a goal above the app. B (`#settings-live`)
+keeps the full app area. The choice carries over to other examples. Press
+Enter to open Display. Tap C once to change Screen timeout from 2 min to
+5 min. Z and C step through 30 s, 1 min, 2 min and 5 min. Press Esc to see
+the updated summary. Reopen Display to check that the value stayed set.
+These changes last only for the exercise.
+
+In `#quick` or `#quick-live`, press D, then Esc to
 leave the six controls, then Space on Home. Type `quick` and press Enter
 to open the eight-row list. Press `3` for Airplane, then `7` for EXT power.
 Esc after `3` cancels the selection.
@@ -294,8 +300,9 @@ open page. No Linux settings or network connections change.
   validation and failure recovery. A separate pass reads the highlighted
   action, sends browser key events or uses the on-screen control, and
   checks the visible instructions for stray design notes. It tries both
-  switcher shortcuts. The checks compare the opening instructions with
-  the review screen for all 24 exercises. They try both Quick Controls
+  switcher shortcuts. For all 24 exercises, the checks compare the
+  visible app area before the first key with the underlying app in both
+  layouts. They exercise all four screen timeouts, both Quick Controls
   starts, a misplaced number and cancelling a swap without opening help.
   The checks also compare the preview pixel by
   pixel with direct launcher input in both themes, including page turns,
