@@ -654,15 +654,17 @@ on the CardputerZero.
 
 ##### Slides
 
-*Planned.* Press `Ctrl+Esc` then `4` to open Slides. Choose among three
-views during a presentation. All three keep the same slide controls.
+*Planned.* Press `Ctrl+Esc` then `4` to open Slides. Tap **V** to cycle
+from Controls only to Elapsed time, then Countdown and back to Controls
+only. The strip above the key hints names the next view. Holding `V`
+advances just once. All three views keep the same slide controls.
 The shortcuts and elapsed timer draw on [Gh0st Slides](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/crates/gh0st-keyboard/src/pages/slides.rs).
 
 | Sketch · Controls only | Sketch · Elapsed time |
 | --- | --- |
-| ![Large previous, next and blank controls](pictures/sketch-slides-keys.png) | ![Eight minutes elapsed](pictures/sketch-slides-elapsed.png) |
+| ![Previous, next and blank controls with V for Elapsed](pictures/sketch-slides-keys.png) | ![Eight minutes elapsed with V for Countdown](pictures/sketch-slides-elapsed.png) |
 | **Sketch · Countdown** | **Sketch · Countdown after the deadline** |
-| ![Two minutes left in a ten-minute presentation](pictures/sketch-slides-left.png) | ![One minute of overtime](pictures/sketch-slides-over.png) |
+| ![Two minutes left with V for Controls](pictures/sketch-slides-left.png) | ![One minute of overtime with V for Controls](pictures/sketch-slides-over.png) |
 
 - **Controls only** gives the key guide the most space. Press `Z` or
   Backspace to go back, `C`, Space or Enter to advance, and `B` to blank
