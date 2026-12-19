@@ -12,6 +12,7 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 **Planned screens** · [App catalogue](#app-templates) · [Settings](#settings) · [Quick Controls](#quick-access-to-settings) ·
 [Terminal](#terminal) · [Calculator](#calculator) · [Text Editor](#text-editor) ·
 [App switcher](#app-switcher) · [Network IP panel](#network) · [SSH](#ssh) · [Tailscale](#tailscale) ·
+[Keyboard and mouse](#keyboard-and-mouse) ·
 [Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) ·
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
 [LoRa text and voice](#lora-text-and-voice) · [GPS](#gps-track-logging) ·
@@ -322,7 +323,7 @@ The sketches show possible layouts. The list follows the
 | [Network](#network) | local connection details, addresses and nearby Wi-Fi channels | |
 | [SSH](#ssh) | open a terminal session on another computer from a saved connection | |
 | [Tailscale](#tailscale) | browse devices on the active network and switch between saved networks | Tailscale client |
-| Keyboard mode | the device as a keyboard and mouse for a computer | |
+| [Keyboard and mouse](#keyboard-and-mouse) | type and move the pointer on another computer | USB data cable or Bluetooth LE |
 | [GPS](#gps-track-logging) | position, satellites, speed, and a saved track | [LoRa cap](device.md#caps) |
 | [LoRa messages](#lora-text-and-voice) | short texts and push-to-talk voice between two devices | [LoRa cap](device.md#caps) |
 | [Sub-GHz listener](#sub-ghz-listener) | compare channels, follow a signal and save readings | [CC1101 cap](device.md#caps) |
@@ -474,7 +475,7 @@ The memory readings in these sketches are examples.
 
 ### Network, SSH and Tailscale
 
-Each will have its own tile on the first page of [Home](#home). Keyboard mode moves to a later page.
+Each will have its own tile on the first page of [Home](#home). [Keyboard and mouse](#keyboard-and-mouse) moves to a later page.
 
 #### Network
 
@@ -539,6 +540,28 @@ Highlight the newest reading on the right. When a device goes offline,
 clear its live readings and disable ping and SSH.
 
 ![Sketch of device details showing a direct connection at 9 ms after a relayed connection at 42 ms](pictures/sketch-tailscale-history.png)
+
+### Keyboard and mouse
+
+*Planned.* Use the CardputerZero as another computer's keyboard and mouse.
+Choose a USB cable or Bluetooth Low Energy (LE) from one list, following
+[Gh0st Keyboard](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/docs/keyboard.md#screens).
+Only one destination receives input at a time.
+
+| Sketch · Choose a destination | Sketch · Connect by USB |
+| --- | --- |
+| ![USB cable and Bluetooth LE in one list](pictures/sketch-keyboard-devices.png) | ![USB setup with a warning about the hub and Ethernet](pictures/sketch-keyboard-usb.png) |
+
+- **USB** uses a data cable in the right USB-C port. Show the
+  [effect on the USB hub and Ethernet](device.md#official) before asking
+  the user to set the switch to Slave. Unplugging the cable leaves the
+  switch in place. Set it back to Host to restore the hub.
+- **Bluetooth LE** lets you pair a computer or reconnect to a saved one.
+  Leave the switch in Host mode to keep the hub available.
+
+End the session before changing destinations. Release held keys and mouse
+buttons on exit. On connection loss, clear the input state and return to
+the list. Never send pending input to a new destination.
 
 ## Additional designs
 
