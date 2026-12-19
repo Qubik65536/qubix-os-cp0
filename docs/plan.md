@@ -135,6 +135,12 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   sends the shortcut once. In Type, compare tapping Esc and Tab with
   [holding them](design.md#esc-and-tab) through the 0.6 second threshold.
   Check plain `0`, a held key repeating and releasing Ctrl before Esc.
+- In [Mouse](design.md#mouse-controls), click a file, drag it into a
+  folder and scroll down. Repeat with Space, Enter and the `D` toggle.
+  Try each method during another drag and hold `D` through key repeat.
+  Check right and middle clicks and both scroll directions. Interrupt a
+  drag with Modes, focus loss and disconnection. Verify that the first
+  click after returning works and the button comes up.
 - Continue with [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
   the [Sub-GHz listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc).
   Simulate loss, late packets, a busy channel and an exhausted airtime
@@ -178,8 +184,10 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 15d covers Mouse in the [session modes](design.md#session-modes).
-Choose how to move the pointer, click, drag and scroll.
+Topic 15e covers Media in the [session modes](design.md#session-modes).
+Choose the keys for playback and volume on the connected computer.
+Review the [local player and Bluetooth receiver](design.md#local-music-and-bluetooth-receiver)
+separately in topic 29.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -225,6 +233,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     Bluetooth LE from one list. Use one destination at a time. Both offer
     five [modes](design.md#session-modes) — Type, Mouse, Media, Slides and Macros.
     `Ctrl+Esc` opens the list. Press `0` there to send Ctrl+Esc to the computer.
+    In [Mouse](design.md#mouse-controls), hold Space or Enter to drag,
+    or tap `D` to start and finish a one-handed drag.
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
 17. [Switching the default launcher](#6-on-the-device)
 18. [Space search](design.md#search) and [keyboard grid](design.md#home)
