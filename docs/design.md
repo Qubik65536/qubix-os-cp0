@@ -3,7 +3,8 @@
 What it looks like, how it behaves, and why. Screenshots show the running system or emulator.
 Sketches illustrate planned features. Last change: Dec 18, 2026.
 
-**On this page:** [the idea](#the-idea) · [home](#home) · [search](#search) ·
+**On this page:** [the idea](#the-idea) · [default launcher](#switching-the-default-launcher) ·
+[home](#home) · [search](#search) ·
 [lock screen](#lock-screen) · [themes](#themes) · [text and icons](#text-and-icons) ·
 [apps](#apps) · [the emulator](#the-emulator) · [tools](#tools-in-the-first-version) ·
 [additional designs](#additional-designs) · [languages](#which-language-for-what) ·
@@ -27,13 +28,39 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 The look comes from the terminal: one font, square corners, thin lines, a prompt as the title,
 and the keys you can press always at the bottom.
 
-We plan to ship Qubix OS as a Debian package. Installing it will add a tile to the stock launcher
-and leave the default unchanged. One command will make Qubix OS the default. Another will make
-the stock launcher the default again. Both will stay installed.
-
 Our own SD card image may come later, so the launcher brings its own fonts, icons and
 settings and never relies on files from the stock launcher. Linux and its drivers stay
 underneath; everything you see is ours.
+
+### Switching the default launcher
+
+*Planned.* Installing the Debian package adds a Qubix OS tile to the stock
+launcher and leaves the default unchanged. You can try Qubix from that tile.
+Both launchers stay installed. Switching leaves the stock files untouched.
+
+One command sets the default in either direction. The change takes effect
+on the **next boot**, so the current session stays open. Change the default
+back before rebooting to cancel a pending switch.
+
+Add **`--now`** to change the default and switch immediately, as in the
+[w3z315 launcher](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/tools/launcher-switch.sh#L34-L56).
+Save your work first. Stopping a launcher may also close apps it started.
+
+Example commands and output with stock running. The command names are provisional.
+
+```console
+$ qubix launcher set qubix
+Default is Qubix.
+Applies on next boot.
+$ qubix launcher status
+Running    Stock
+Next boot  Qubix
+```
+
+After booting into Qubix, `qubix launcher set stock` schedules a return to
+stock. Use `qubix launcher set stock --now` to return immediately.
+Removing Qubix or repeated Qubix startup failures automatically restore
+stock. See the [device test plan](plan.md#6-on-the-device).
 
 ## Home
 
