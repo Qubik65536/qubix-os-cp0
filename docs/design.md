@@ -736,10 +736,25 @@ the title as text. The audio and the card-to-album link stay on the device.
 
 ### Simplified Chinese input
 
-Offer offline Pinyin in the shared text input used by Search, Editor, Messages and other
-text fields. Keep English available. While composing, show the spelling and numbered
-candidates. For example, typing `nihao` and choosing `1 你好` inserts 你好. Esc cancels
-the composition before it closes the view. App shortcuts must leave typed letters alone.
+*Planned.* Offer offline Simplified Chinese Pinyin and English in the shared
+text input used by Search, [Editor](#text-editor), Messages and other fields.
+Show `EN` for English or `CN` for Pinyin while editing. The keyboard shortcut
+for switching input languages is [under review](plan.md#design-review).
+
+| Sketch · Candidates below the cursor | Sketch · Candidates above the last line |
+| --- | --- |
+| ![Six numbered choices beside the underlined spelling shijie](pictures/sketch-pinyin.png) | ![The popup moves above the cursor on the last line](pictures/sketch-pinyin-bottom.png) |
+
+Underline the spelling at the cursor. Show up to six numbered candidates
+in two rows of three. Keep the popup inside the screen and above the key
+hints. If there is too little room below the line, place it above. Keep
+the document in place.
+
+Press `1` through `6` to insert a candidate or Space for the first on the
+current page. Use `Fn+Z` and `Fn+C` to change pages. Backspace edits the
+spelling. Esc cancels it before leaving Edit. App shortcuts must leave
+typed letters alone. For example, type `nihao` and press `1` to insert 你好.
+The sketches use a sample dictionary and a host font.
 
 Send committed text separately from key presses. Decode UTF-8 and measure visible
 characters instead of bytes. Try a fallback font with Chinese glyphs two cells wide.
