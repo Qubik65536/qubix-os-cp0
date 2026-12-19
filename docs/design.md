@@ -694,8 +694,25 @@ typing finishes, press `Z` then Enter to send `F5`.
 
 Show progress while typing. Esc stops the remaining text. Opening Modes,
 ending the session or losing the connection also stops the send. Never
-resume it on reconnect. Let users edit saved actions with the shared
-[English and Pinyin input](#simplified-chinese-input) in local text fields.
+resume it on reconnect.
+
+###### Editing macros
+
+Use one form to create or edit a macro. Show **Name** above **Text** or
+**Shortcut**, depending on the tab. Tab moves between the two fields.
+Highlight the active field and keep the other value visible.
+
+| Sketch · Editing the name | Sketch · Editing the text |
+| --- | --- |
+| ![Name focused with Break above Back at 3](pictures/sketch-macro-name.png) | ![Text focused after changing Back at 3 to Back at 4](pictures/sketch-macro-value.png) |
+
+Use [Ctrl+Space](#simplified-chinese-input) in both the name and saved
+text. While composing Pinyin, Esc cancels the spelling first. Otherwise
+Esc discards the draft. Require a name and a nonempty text or shortcut.
+
+Press `Ctrl+S` in either field to save locally. For example, change
+`Back at 3` to `Back at 4` and save. Only an explicit send from the
+[Macros list](#macros) types the new phrase on the connected computer.
 
 ## Additional designs
 
