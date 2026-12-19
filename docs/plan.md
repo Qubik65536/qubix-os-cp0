@@ -105,13 +105,17 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   verify that the chart keeps the last six checks separately for each device.
 - Build the remaining [tools](design.md#tools-in-the-first-version) one at a time, starting with
   keyboard mode, then [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
-  the [Sub-GHz listener](design.md#sub-ghz-listener) and the NFC reader.
+  the [Sub-GHz listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc).
   Simulate loss, late packets, a busy channel and an exhausted airtime
   budget before any tests on two devices.
 - In the listener, select a channel with `F/X` and press `C` to follow it in
   Scope. Tune a different channel and press `Z` to check the selection in
   Levels. Press `Z` again to open Bursts. Select an older burst, switch away
   and back, then check that Enter saves the same reading.
+- Simulate a text tag, an unreadable tag and a linked music card in NFC.
+  Check that a second tap or a missing album leaves playback unchanged.
+  Test playback with the [local player](design.md#local-music-and-bluetooth-receiver)
+  once available.
 - Check that Tab preserves a Chat draft. Send two texts to Radio in quick succession.
   Verify the latest preview expires without interrupting speech and both texts stay in Chat.
 
@@ -133,8 +137,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 12c covers the [additional CC1101 cap ideas](design.md#cc1101-cap-ideas).
-Choose which radio and NFC tools to include alongside the listener and NFC reader.
+Topic 12d covers [NFC](design.md#nfc). Choose how to share a message with
+another reader.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -166,7 +170,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     the left. `Z` and `C` cycle through Motion, Position and Trip on the right.
 12. [Sub-GHz listener](design.md#sub-ghz-listener) — `Z/C` switches between
     Levels, Scope and Bursts. `F/X` selects a channel or burst.
-    Review [other CC1101 cap ideas](design.md#cc1101-cap-ideas).
+    [NFC](design.md#nfc) combines reading, sharing and music cards.
+    The [other cap ideas](design.md#cc1101-cap-ideas) are deferred.
 13. [Editor](design.md#text-editor) and [Pinyin](design.md#simplified-chinese-input)
 14. App switcher
 15. Keyboard and mouse mode
