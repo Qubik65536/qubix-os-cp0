@@ -10,7 +10,8 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 [additional designs](#additional-designs) · [languages](#which-language-for-what) ·
 [open questions](#open-questions)
 
-**Planned screens** · [Settings in search](#settings-in-search) · [App catalogue](#app-templates) ·
+**Planned screens** · [Home number keys](#number-keys-on-home) · [Settings in search](#settings-in-search) ·
+[App catalogue](#app-templates) ·
 [Settings](#settings) · [Quick Controls](#quick-access-to-settings) ·
 [Terminal](#terminal) · [Calculator](#calculator) · [Text Editor](#text-editor) ·
 [App switcher](#app-switcher) · [Network IP panel](#network) · [SSH](#ssh) · [Tailscale](#tailscale) ·
@@ -86,6 +87,29 @@ stock. See the [device test plan](plan.md#6-on-the-device).
 
 The tiles are placeholders today. See [the planned tools](#tools-in-the-first-version)
 for what each will do and [which network tools will be on the first page](#network-ssh-and-tailscale).
+
+### Number keys on Home
+
+*Planned.* Press a number to open an app directly from Home.
+
+- **`1` to `6`** follow the visible tiles, left to right across the top row,
+  then the bottom row. Each tile shows its position in the top right.
+- **`7`, `8`, `9` and `0`** each open a favourite from any Home page.
+  A filled badge beside the position shows the favourite key. Either key
+  opens the app when its tile is visible.
+
+| Sketch · Page one | Sketch · Page two |
+| --- | --- |
+| ![Files has position 2 and favourite key 0 on the first page.](pictures/sketch-home-keys.png) | ![Messages has position 2 and favourite key 7 on the second page.](pictures/sketch-home-pins.png) |
+
+These sketches use today's grid and example favourites. Here `2` opens Files
+on page one and Messages on page two. Pressing `7` opens Messages from either.
+The [w3z315 grid](https://github.com/w3z315/cardputerzero-launcher/blob/48d1f31920a0675636ad96c841e28e2cda08407b/README.md#L212-L220)
+uses different tabs for these two behaviours. Qubix splits the number row
+so both work on every Home page.
+
+`F/X/Z/C` and Enter still work. Press Space to [search](#search). In Search,
+numbers type into the query. Apps keep their own number keys.
 
 ### Esc and Tab
 
