@@ -5,6 +5,9 @@ function checkControls(check, enter) {
   let pairs = 0
   function same(d, events, label) {
     paint(d, cv)
+    // Compare the complete launcher layer independently of the practice hints.
+    const practice = ctx.getImageData(0, 0, cv.width, cv.height)
+    if (d.view === 'demo') drawDemo(d)
     const actual = new Uint32Array(ctx.getImageData(0, 0, cv.width, cv.height).data.buffer)
     startFrame()
     for (const key of events) {
@@ -15,6 +18,11 @@ function checkControls(check, enter) {
       } else keyToZig(key)
     }
     const expected = new Uint32Array(raster(0).data.buffer)
+    const visible = new Uint32Array(practice.data.buffer)
+    check(
+      visible.every((v, i) => v === expected[i] || (d.view === 'demo' && i >= 153 * 4 * cv.width)),
+      label + ' live screen',
+    )
     check(
       actual.every((v, i) => v === expected[i]),
       label + ' in theme ' + d.theme,
@@ -26,7 +34,7 @@ function checkControls(check, enter) {
       const d = fresh(0, 2)
       d.theme = theme
       if (id === 'desktop') act(d, 'finish')
-      else openStop(d, stopIndex(id), true)
+      else openStop(d, stopIndex(id))
       enter(d, 'c')
       same(d, ['right'], id + ' C goes right')
       enter(d, 'ArrowLeft', 'x', 'ArrowRight', 'f')
@@ -50,7 +58,7 @@ function checkControls(check, enter) {
     }
     const d = fresh(0, 2)
     d.theme = theme
-    openStop(d, stopIndex('pins'), true)
+    openStop(d, stopIndex('pins'))
     enter(d, 'c', 'z', 'c', 'c')
     check(!d.seen.has(d.stop) && z.homeSelection() === 2, 'page progress follows the cursor')
     enter(d, '2')
@@ -67,7 +75,7 @@ function checkControls(check, enter) {
       same(d, messages, key + ' opens Messages on page two')
       enter(d, 'Escape')
     }
-    openStop(d, stopIndex('quick'), true)
+    openStop(d, stopIndex('quick'))
     enter(d, 'c', 'd', 'f', 'c', 'c', 'x', 'ArrowRight')
     paint(d, cv)
     check(d.trial.controls.values.join() === '1,0,0,1,80,40' && d.theme === theme, 'mute and brightness')
@@ -87,11 +95,11 @@ function checkControls(check, enter) {
   check(d.theme === 1, 'Theme row changes theme')
   act(d, 'Escape')
   check(!d.theme && d.sounds, 'cancel preferences')
-  openStop(d, stopIndex('messages'), true)
+  openStop(d, stopIndex('messages'))
   enter(d, 'Tab', 'Incoming', 'Tab')
   check(d.view === 'demo' && stopOf(d).id === 'messages' && !d.trial.pos, 'Tab returns to chat')
   for (const id of ['gps', 'scope', 'radio', 'store']) {
-    openStop(d, stopIndex(id), true)
+    openStop(d, stopIndex(id))
     const position = () => (id === 'store' ? d.trial.tab : d.trial.pos)
     enter(d, 'c', 'ArrowRight')
     check(position() === 2, id + ' next view')
@@ -100,7 +108,7 @@ function checkControls(check, enter) {
   }
   enter(d, 'Space', ...'fxzc')
   check(d.trial.typed === 'fxzc' && d.trial.tab === 0, 'Store query does not switch tabs')
-  openStop(d, stopIndex('input'), true)
+  openStop(d, stopIndex('input'))
   enter(d, 'Ctrl+Space', ...'shijie')
   paint(d, cv)
   // Candidate four begins a new row even if topic groups change size.
@@ -133,9 +141,12 @@ function checkSetup() {
       const d = fresh(flow, source)
       check(d.view === 'typing' && d.beat === 0, 'launcher greeting before OS')
       enter(d, 'h', 'i', 'Enter')
-      check(d.view === 'card' && d.stop === 0, 'Home first')
-      act(d, 'Enter')
-      enter(d, 'c', 'c', 'c', 'advance')
+      check(d.view === 'demo' && d.stop === 0, 'Home ready after greeting')
+      enter(d, 'c', 'Escape')
+      check(d.view === 'card' && !d.seen.has(0), 'pause without credit')
+      enter(d, 'Escape', 'c', 'c')
+      check(d.view === 'demo' && d.trial.complete, 'resume on same tile and keep exploring')
+      act(d, 'Escape')
       check(d.seen.has(0) && d.view === 'card', 'first exercise')
       act(d, 'look')
       check(fields(d).length === 3 && !fields(d).some((r) => r.title === 'Input'), 'both inputs')
@@ -181,11 +192,19 @@ function checkSetup() {
     }
   for (const flow of [0, 1, 2]) {
     const tour = fresh(flow, 0)
+    tour.autoGuide = true
     const run = (indices) => {
       for (const i of indices) {
-        check(tour.view === 'card' && tour.stop === i, 'wrong stop ' + i)
-        act(tour, 'Enter')
-        enter(tour, ...stops[i].keys, 'advance')
+        check(tour.view === 'demo' && tour.stop === i, 'wrong stop ' + i)
+        enter(tour, ...stops[i].keys)
+        check(tour.view === 'card' && tour.trial.complete, 'return after success ' + i)
+        paint(tour, $('lcd'))
+        const trial = tour.trial
+        enter(tour, 'Escape')
+        check(tour.view === 'demo' && tour.trial === trial, 'resume ' + i)
+        for (let n = 0; n < 5 && tour.view === 'demo'; n++) act(tour, 'Escape')
+        check(tour.view === 'card', 'return from nested view ' + i)
+        act(tour, 'Tab')
       }
     }
     enter(tour, 'x', 'Enter')
@@ -204,7 +223,7 @@ function checkSetup() {
     check(tour.view === 'zone', 'OS setup follows tour')
     const quick = fresh(flow, 2)
     enter(quick, 'Tab')
-    check(quick.view === 'card' && quick.stop === 0, 'skip greeting')
+    check(quick.view === 'demo' && quick.stop === 0, 'skip greeting')
     openTyping(quick, 1)
     act(quick, 'Tab')
     check(quick.stop === allStops.length / 2, 'skip midpoint')
@@ -220,8 +239,8 @@ function checkSetup() {
   for (let g = 0; g < groups.length; g++) {
     enter(browse, 'Enter', 'Enter')
     for (const n of groupStops(g)) {
-      check(browse.view === 'card' && browse.stop === n, 'topic order')
-      act(browse, 'Tab')
+      check(browse.view === 'demo' && browse.stop === n, 'topic order')
+      enter(browse, 'Escape', 'Tab')
     }
     check(browse.view === 'library', 'return to topics')
     act(browse, 'c')
@@ -234,22 +253,21 @@ function checkSetup() {
     d.browsing = true
     openStop(d, i)
     paint(d, $('lcd'))
-    act(d, 'Enter')
     for (const k of stopOf(d).keys) {
       act(d, k)
       paint(d, $('lcd'))
     }
-    check(d.seen.has(i), 'example ' + i)
+    check(d.view === 'demo' && d.seen.has(i), 'manual example ' + i)
     if (stopOf(d).id === 'input') check(d.trial.typed === 'Hello 世界!' && !d.trial.cn, 'bilingual text')
     if (stopOf(d).id === 'store') check(d.trial.tab === 2 && d.trial.typed === 'n42', 'Store tabs and code')
   }
-  openStop(d, stopIndex('input'), true)
+  openStop(d, stopIndex('input'))
   enter(d, 'Ctrl+Space', 'n', 'i', 'h', 'a', 'o', 'Ctrl+Space')
   check(d.trial.cn && d.trial.spell === 'nihao' && d.error, 'pending composition')
   enter(d, '1', 'Ctrl+Space', 'B')
   check(d.trial.typed === 'Hello 你好B', 'keep text')
   for (const i of [stopIndex('search'), stopIndex('store')]) {
-    openStop(d, i, true)
+    openStop(d, i)
     enter(d, 'Space', 'Ctrl+Space', ...'nihao', '1', 'Ctrl+Space', 'B')
     check(d.trial.typed === '你好B', 'both inputs in Search and Store')
   }
@@ -367,7 +385,7 @@ function checkSetup() {
   check(current().view === 'typing' && !current().letters, 'independent sessions')
   $('choices').children[0].click()
   resetAll()
-  openStop(current(), stopIndex('style'), true)
+  openStop(current(), stopIndex('style'))
   render()
   $('lcd').dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true }))
   check(z.homeSelection() === 1 && !current().theme, 'physical C on lock lesson')
@@ -378,11 +396,40 @@ function checkSetup() {
   for (const type of ['keydown', 'keyup'])
     $('lcd').dispatchEvent(new KeyboardEvent(type, { key: 'Tab', bubbles: true }))
   check(current().view === 'demo' && current().trial.focus === 'home', 'short Tab stays in launcher')
+  const press = (key, repeat = false) => {
+    for (const type of ['keydown', 'keyup'])
+      $('lcd').dispatchEvent(new KeyboardEvent(type, { key, repeat, bubbles: true }))
+  }
+  openStop(current(), 0)
+  for (const mode of ['auto', 'manual']) {
+    $(mode).click()
+    check(z.homeSelection() === 0 && current().view === 'demo', mode + ' starts on Home')
+    press('c')
+    press('Escape')
+    check(current().view === 'card' && !current().trial.complete, mode + ' pause')
+    press('Escape')
+    press('c')
+    press('c')
+    if (mode === 'manual') {
+      check(current().view === 'demo' && z.homePage() === 1, 'manual exploration')
+      press('Escape')
+    }
+    press('Enter', true)
+    check(current().view === 'card' && current().trial.complete, 'guide ignores repeat')
+    press('Escape')
+    press('z')
+    press('c')
+    check(current().view === 'demo' && z.homePage() === 1, 'no repeated interruption')
+    press('Escape')
+    press('Tab')
+    check(current().stop === 1 && current().view === 'demo', 'Tab advances directly')
+    openStop(current(), 0)
+  }
   resetAll()
   return (
     'PASS · ' +
     pairs +
-    ' launcher frame comparisons, 9 setup paths, 24 features, 3 typing styles, 12 lessons, review, recovery and input'
+    ' launcher frame comparisons, 9 setup paths, 24 features, 2 return modes, 3 typing styles, 12 lessons, review, recovery and input'
   )
 }
 loaded

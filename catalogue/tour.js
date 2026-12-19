@@ -4,7 +4,7 @@ const groups = ['Home', 'Typing', 'Apps', 'Sharing', 'Sensors', 'Tools']
 const stops = [
   [
     'home',
-    'Read the launcher',
+    'Turn the page',
     'Move with F X Z C. Cross the edge.',
     'The title bar shows status. Look below the six tiles for key hints and page dots. Move right three times to see the next page.',
     'c c c',
@@ -233,13 +233,13 @@ const newTrial = () => ({
   search: false,
   tab: 0,
 })
-function openStop(d, i, trial = false) {
+function openStop(d, i) {
   d.stop = i
   d.group = Math.floor(i / groupSize)
   d.trial = newTrial()
   if (stops[i].id === 'quick') d.trial.controls = { row: 4, values: [1, 0, 0, 0, 70, 40] }
   if (stops[i].id === 'input') d.trial.typed = 'Hello '
-  visit(d, trial ? 'demo' : 'card')
+  visit(d, 'demo')
 }
 function library(d) {
   d.browsing = true
@@ -444,7 +444,6 @@ function launcherKey(d, k) {
     const query = t.typed.toLowerCase()
     t.pos = t.search ? 1 + ('ssh'.startsWith(query) ? query.length : 0) : 0
   }
-  if (!instruction(d)) d.seen.add(d.stop)
 }
 function quickPanel({ row, values }) {
   bars('quick controls', 'f/x|move|z/c|adjust|esc|back')
@@ -548,7 +547,6 @@ function tryKey(d, k) {
     else if (['z', 'c'].includes(key)) t.tab = next(t.tab + (key === 'z' ? -1 : 1), 3)
   } else if (['gps', 'radio', 'scope'].includes(stop.id) && ['c', 'z'].includes(key)) {
     t.pos = next(t.pos + (key === 'c' ? 1 : -1), stop.frames.length)
-    if (!instruction(d)) d.seen.add(d.stop)
     return
   } else if (!match) {
     if (expect) d.error = 'Try ' + expect + ' for this example.'
@@ -558,7 +556,28 @@ function tryKey(d, k) {
     const code = t.typed.toLowerCase()
     t.pos = t.search ? 3 + (code === 'field notes' ? 3 : 'n42'.startsWith(code) ? code.length : 0) : t.tab
   } else if (match) t.pos++
-  if (!instruction(d)) d.seen.add(d.stop)
+}
+// Preserve the live trial while reading the guide. Esc unwinds the innermost layer first.
+function escapeTarget(d) {
+  const t = d.trial
+  if (locked(t)) return ''
+  if (t.spell) return 'cancel'
+  if (t.search) return stopOf(d).id === 'store' ? 'store' : 'home'
+  if (t.focus === 'app') return 'home'
+  if (t.controls && t.pos) return t.pos === 1 ? 'home' : 'back'
+  return 'guide'
+}
+function practiseExample(d, k) {
+  const t = d.trial
+  if (k === 'Escape' && escapeTarget(d) === 'guide') return visit(d, 'card')
+  if (liveView(d)) launcherKey(d, k)
+  else if (k === 'Escape' && t.controls) t.pos--
+  else tryKey(d, k)
+  // A new attempt earns its own completion, even on a previously visited topic.
+  if (t.complete || instruction(d) || locked(t)) return
+  t.complete = true
+  d.seen.add(d.stop)
+  if (d.autoGuide) visit(d, 'card')
 }
 function tourKey(d, k) {
   const key = { ArrowUp: 'f', ArrowDown: 'x', ArrowLeft: 'z', ArrowRight: 'c' }[k] || k
@@ -586,25 +605,13 @@ function tourKey(d, k) {
       else if (['f', 'x'].includes(key)) d.row = next(d.row + (key === 'x' ? 1 : -1), groupSize)
       break
     case 'card':
-      if (k === 'Escape') {
-        if (d.browsing) visit(d, 'topics', d.stop % groupSize)
-        else visit(d, 'end')
-      } else if (k === 'Tab') advance(d)
-      else if (k === 'Enter') openStop(d, d.stop, true)
+      if (k === 'Escape') visit(d, 'demo')
+      else if (k === 'Tab' || k === 'advance') advance(d)
+      else if (k === 'Enter') library(d)
       break
     case 'demo':
       if (k === 'advance') return advance(d)
-      if (liveView(d)) {
-        if (k === 'Escape' && d.trial.focus === 'home') return openStop(d, d.stop)
-        return launcherKey(d, k)
-      }
-      if (k === 'Escape' && stopOf(d).id === 'quick') {
-        d.trial.pos--
-        return
-      }
-      if (k === 'Escape' && !d.trial.spell && !d.trial.search) return openStop(d, d.stop)
-      tryKey(d, k)
-      break
+      return practiseExample(d, k)
     case 'end':
       if (k === 'Escape') library(d)
       else if (k === 'Enter') {
@@ -614,9 +621,128 @@ function tourKey(d, k) {
       } else if (['f', 'x'].includes(key)) d.row = next(d.row + (key === 'x' ? 1 : -1), 4)
   }
 }
+const isPreview = (k) => k && /^(?:[A-Z][a-z]+|SSH)$/.test(k) && !['Tab', 'Space', 'Enter'].includes(k)
+function practiceHint(d) {
+  const t = d.trial,
+    id = stopOf(d).id,
+    goal = instruction(d)
+  if (locked(t)) return ''
+  if (t.spell) return syllables[t.spell] ? '1-6|pick|fn z/c|page' : 'del|erase'
+  if (t.focus === 'app') return ''
+  if (t.search && !['store', 'search'].includes(id)) return '^spc|input'
+  if (t.controls && t.pos === 1) return 'f/x|move|z/c|adjust'
+  if (t.complete) {
+    if (t.search) return 'del|erase'
+    if (stopOf(d).frames[0] === 'live' && !(t.controls && t.pos)) return 'fxzc|move|ent|open'
+    if (['gps', 'scope', 'radio', 'store'].includes(id)) return 'z/c|views'
+    return ''
+  }
+  if (id === 'home' || id === 'pins') return 'c|right x' + (3 - t.pos) + '|z|left'
+  if (id === 'style') return 'hold tab|lock'
+  if (id === 'search' && t.search)
+    return t.typed && !'ssh'.startsWith(t.typed.toLowerCase()) ? 'del|erase' : goal + '|type ssh'
+  if (id === 'input' && t.cn && !t.typed.includes('世界')) return 's|start shijie'
+  if (id === 'input' || (id === 'store' && t.search))
+    return goal === 'Ctrl+Space' ? '^spc|switch' : goal + '|type'
+  if (isPreview(goal)) return ''
+  const action = {
+    Space: 'search',
+    Enter: 'open',
+    Tab: 'switch',
+    d: 'controls',
+    c: 'next',
+    z: 'left',
+    'Ctrl+F': 'find',
+    F6: 'width',
+    s: 'share',
+    n: 'next',
+    r: 'record',
+    t: 'networks',
+    7: 'zoom in',
+    5: 'zoom out',
+    3: 'select',
+  }
+  return goal.toLowerCase() + '|' + (action[goal] || 'try')
+}
+// Make the mode change visible before Tab and Enter take on guide actions.
+const takeaways = {
+  home: 'You reached page 2. Z goes back across the edge.',
+  style: 'Unlocking keeps your place.',
+  quick: 'Settings lets you swap controls in the six rows.',
+  settings: 'Display shows when the screen sleeps.',
+  search: 'In Search, letters type. On Home, C moves right.',
+  input: 'Ctrl+Space changes input and keeps the same text.',
+  editor: 'Ctrl+F finds text while editing.',
+  calc: 'The curve shows y = 4 at x = 2.',
+  store: 'A share code can find an app by itself.',
+  pins: 'Key 2 follows the page. Key 7 stays with Messages.',
+  switch: 'GPS keeps tracking while you edit.',
+  connections: 'T shows your saved networks.',
+  messages: 'Chat can reach you during a call.',
+  nfc: 'You can read a tag or share a note.',
+  camera: 'Use 7 to zoom in and 5 to zoom out.',
+  keyboard: 'Switch modes to control a pointer or type.',
+  gps: 'The trail stays in view across pages.',
+  scope: 'Spectrum shows the frequency peaks.',
+  radio: 'Compare bursts with signal levels.',
+  ir: 'Each remote has its own pages.',
+  terminal: 'F6 switches the terminal width.',
+  python: 'Check the output and exit status after each run.',
+  sound: 'Timed notes link text to a moment in a recording.',
+  games: 'Key Lab shows the keys you press.',
+}
+function recap(d) {
+  const stop = stopOf(d),
+    done = d.trial.complete
+  const list = route(d),
+    step = list.indexOf(d.stop) + 1
+  const nextTitle =
+    !d.browsing && step === allStops.length / 2
+      ? 'A capital Q'
+      : stops[list[step]]?.title || (d.browsing ? 'All topics' : 'One last hello')
+  // Capture the exact selection, including any edits made during free practice.
+  const result = document.createElement('canvas')
+  result.width = ctx.canvas.width
+  result.height = ctx.canvas.height
+  result.getContext('2d').drawImage(ctx.canvas, 0, 0)
+  bars(
+    'guide ' + step + '/' + list.length + (done ? ' / done' : ' / paused'),
+    'tab|' + (done ? 'next' : 'skip') + '|esc|resume|ent|topics',
+    6,
+  )
+  meter(23, step, list.length)
+  text(9, 34, stop.title, accent)
+  rect(8, 54, 134, 73, main)
+  ctx.drawImage(result, 9, 55, 132, 71)
+  let line = '',
+    y = 55
+  for (const word of (done ? takeaways[stop.id] : stop.tip).split(' ')) {
+    if ((line + word).length > 19) {
+      text(152, y, line, name)
+      line = ''
+      y += 18
+    }
+    line += word + ' '
+  }
+  text(152, y, line, name)
+  text(9, 135, 'Next  ' + nextTitle, txt)
+}
+function exerciseScreen(d) {
+  drawDemo(d)
+  if (d.view === 'card') return recap(d)
+  const t = d.trial
+  if (locked(t)) return
+  const cue = practiceHint(d)
+  const hints = (cue ? cue + '|' : '') + 'esc|' + escapeTarget(d)
+  const strip = raster(8, 0, ['', hints])
+  const home = t.focus === 'home' && stopOf(d).frames[0] === 'live' && !(t.controls && t.pos)
+  // Keep the native page dots at the right end of the hint bar.
+  ctx.putImageData(strip, 0, 0, 0, 153 * 4, (home ? 300 : 320) * 4, 17 * 4)
+  if (t.complete && escapeTarget(d) === 'guide') right(156, 'done  ', accent)
+}
 function tourScreen(d) {
   if (d.view === 'typing') return typingScreen(d)
-  if (d.view === 'demo') return drawDemo(d)
+  if (d.view === 'demo' || d.view === 'card') return exerciseScreen(d)
   if (d.view === 'library') {
     ctx.putImageData(raster(1, d.row, ['explore qubix', 'f/x|move|ent|open|esc|done', ...groups]), 0, 0)
     return
@@ -636,37 +762,6 @@ function tourScreen(d) {
       (title, i) =>
         lineAt(47 + 26 * i, title, ['', String(stops.length), String(lessons.length), ''][i], i === d.row),
     )
-    return
-  }
-  if (d.view === 'card') {
-    const stop = stopOf(d),
-      list = route(d),
-      index = list.indexOf(d.stop)
-    bars('tour / ' + (index + 1) + ' of ' + list.length, 'ent|try|tab|next|esc|back', 6)
-    meter(23, index + 1, list.length)
-    text(9, 35, stop.title, accent)
-    const slot = document.createElement('canvas')
-    slot.width = 1280
-    slot.height = 680
-    const outer = ctx
-    ctx = slot.getContext('2d')
-    ctx.scale(4, 4)
-    drawDemo(d)
-    ctx = outer
-    rect(8, 55, 134, 73, main)
-    ctx.drawImage(slot, 9, 56, 132, 71)
-    let line = '',
-      y = 57
-    for (const word of stop.tip.split(' ')) {
-      if ((line + word).length > 19) {
-        text(152, y, line, name)
-        line = ''
-        y += 18
-      }
-      line += word + ' '
-    }
-    text(152, y, line, name)
-    text(9, 135, 'Enter to try. Tab moves on.', txt)
     return
   }
 }
@@ -697,23 +792,34 @@ function tourControls(d, press, info) {
     const stop = stopOf(d),
       goal = instruction(d)
     const t = d.trial
-    const viewer = goal && /^[A-Z][a-z]+$|^SSH$/.test(goal) && !['Tab', 'Space', 'Enter'].includes(goal)
-    info(
-      d.error ||
-        (live && locked(t)
-          ? t.focus === 'ready'
-            ? 'Press Enter to unlock.'
-            : 'Release Tab. Tap Tab again, then press Enter.'
-          : live && t.focus === 'app'
-            ? 'Esc returns to Home.'
-            : live && t.search && stop.id !== 'search'
-              ? 'Letters type in Search. Esc returns to the same tile.'
-              : viewer
-                ? 'Choose “' + goal + '” below to advance the sketch. This is a preview control.'
-                : goal
-                  ? 'Next key · ' + goal + '    /    ' + stop.tip
-                  : 'Example complete. Try other keys here or continue to the next stop.'),
-    )
+    const viewer = isPreview(goal)
+    const target = escapeTarget(d)
+    const guidance = locked(t)
+      ? t.focus === 'ready'
+        ? 'Press Enter to unlock.'
+        : 'Release Tab. Tap Tab again, then press Enter.'
+      : t.focus === 'app'
+        ? 'You opened a tile.'
+        : t.search && !['search', 'store'].includes(stop.id)
+          ? 'Letters type in Search.'
+          : t.complete
+            ? 'Done. Keep exploring at your own pace.'
+            : viewer
+              ? 'Choose Preview · ' + goal + ' below to see the next screen.'
+              : stop.id === 'home' || stop.id === 'pins'
+                ? 'Move right to page 2. Press C ' +
+                  (3 - t.pos) +
+                  (t.pos ? ' more ' : ' ') +
+                  (t.pos === 2 ? 'time.' : 'times.')
+                : 'Next key · ' + keyLabel(goal, t.search || stop.id === 'input') + '    /    ' + stop.tip
+    const back = {
+      guide: 'Esc returns to the guide.',
+      cancel: 'Esc cancels spelling.',
+      home: 'Esc returns to Home, then Esc opens the guide.',
+      store: 'Esc closes Search, then Esc opens the guide.',
+      back: 'Esc goes back one screen.',
+    }
+    info([d.error || guidance, back[target]].filter(Boolean).join(' '))
     const options =
       {
         input: ['Ctrl+Space', 'shijie', 'nihao', '1', '!', 'Backspace'],
@@ -744,14 +850,19 @@ function tourControls(d, press, info) {
       else if (viewer && k === goal) press('Preview · ' + k, k, true)
       else button('pad', keyLabel(k, t.search || stop.id === 'input'), () => act(d, k), k === goal)
     }
-    press('Next example', 'advance', !goal)
-    button('actions', 'Restart example', () => openStop(d, d.stop, true))
-    press('Esc', 'Escape')
+    press(t.complete ? 'Next example' : 'Skip example', 'advance')
+    if (target) press('Esc · ' + target, 'Escape', t.complete && target === 'guide')
   } else if (d.view === 'card') {
-    info(stopOf(d).explain)
-    press('Try it', 'Enter', true)
-    press('Next example', 'Tab')
-    press('Back', 'Escape')
+    const done = d.trial.complete
+    info(
+      (done ? 'Done. ' : 'Paused. ' + stopOf(d).tip + ' ') +
+        'Tab ' +
+        (done ? 'continues' : 'skips this example') +
+        '. Esc resumes exactly where you left off.',
+    )
+    press(done ? 'Tab · Next example' : 'Tab · Skip example', 'Tab', done)
+    press('Esc · Resume', 'Escape', !done)
+    press('Enter · All topics', 'Enter')
   } else {
     info(
       d.view === 'library'
@@ -763,15 +874,15 @@ function tourControls(d, press, info) {
     press('Enter', 'Enter', true)
     press('Back', 'Escape')
   }
-  if (d.view !== 'library') press('All topics', 'explore')
-  press(nextLabel, 'finish')
+  if (!['library', 'card'].includes(d.view)) press('All topics', 'explore')
+  if (!['demo', 'card'].includes(d.view)) press(nextLabel, 'finish')
 }
 function tourPanel(d) {
   const inExample = ['card', 'demo'].includes(d.view)
   const stop = inExample ? stopOf(d) : null
   $('counter').textContent = d.seen.size + ' / ' + stops.length + ' TRIED'
   $('scope').textContent =
-    'Tab skips an introduction. In a live example, use Next example to advance. Preview buttons show sample screens.'
+    'Each example opens ready to use. Follow the Esc hint to the guide. Tab moves on from the guide. Preview buttons show sample screens.'
   $('type').textContent = stop ? 'LAUNCHER · ' + groups[d.group].toUpperCase() : 'LAUNCHER INTRODUCTION'
   $('step').textContent = stop?.title || flows[d.flow][0]
   $('explain').textContent = stop?.explain || flows[d.flow][2]
@@ -790,7 +901,7 @@ function tourPanel(d) {
       const item = stops[n]
       const el = button('chapters', (d.seen.has(n) ? '✓ ' : '') + item.title, () => {
         d.browsing = false
-        openStop(d, n, true)
+        openStop(d, n)
       })
       el.setAttribute('aria-pressed', String(item === stop))
       row.append(el)
@@ -815,7 +926,7 @@ function tourPanel(d) {
       if (i < 0) library(d)
       else {
         d.browsing = false
-        openStop(d, i, true)
+        openStop(d, i)
       }
     })
   }

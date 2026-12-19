@@ -1235,10 +1235,27 @@ importing M5 Imager settings in Qubix remains unverified.
 #### Compare the order
 
 The full walkthrough was chosen over four highlights or starting on
-a topic grid. Everyone gets to see the range of apps. On each introduction
-card, Enter tries the example and Tab skips it. **All topics** remains a shortcut for
-revisiting an example. The summary offers the keyboard guide, preferences
-and the next step for this installation.
+a topic grid. Each example opens ready for the first action. The greeting
+leads straight to Home. **All topics** lets you revisit an example.
+The summary offers the keyboard guide, preferences and the next step
+for this installation.
+
+#### Returning to the guide
+
+*Open decision · interactive sketches.* Open `zig-out/setup.html#practice`.
+Choose A or B above the screen to restart the current example. Press
+`C` three times to cross the right edge of Home.
+
+| Sketch | On reaching page two | Trade-off |
+| --- | --- | --- |
+| A · Guide on success | The guide returns once. It shows your result, what you learned and what comes next. | Saves a key press. Each exercise needs a clear success condition. The recap interrupts free exploration. |
+| B · Explore freely | Page two stays live. The hint bar shows **done** and **Esc guide**. Press Esc when ready. | Gives time to explore. You have to notice the hint and return yourself. |
+
+Both sketches wait for you. There is no countdown. From the guide,
+Tab goes straight to the next example, Esc resumes the same attempt
+and Enter opens all topics. Returning early shows **paused**. Skipping
+leaves that exercise uncompleted. Resuming after success lets you
+explore without another automatic interruption.
 
 #### Typing in the tour
 
@@ -1271,8 +1288,9 @@ in the browser to compare exercises without repeating the tour.
 
 The preview groups 24 examples into six topics. It shows the [Home](#home) layout, status bar, page dots, key hints,
 tile selection and [themes](#themes) in use. Each example opens full screen.
-Esc backs out one level. From Home it returns to the introduction.
-Use **Next example** in the browser to move on from a running example.
+Follow the hint bar for the next action and the way back. Esc cancels
+an unfinished spelling, closes Search or returns from an app before it
+opens the [tour guide](#returning-to-the-guide). On Home, one Esc opens it.
 The [keyboard guide](#practise-the-keyboard) stays available separately.
 
 **Keys follow the screen.** On Home, `C` moves right, including across
