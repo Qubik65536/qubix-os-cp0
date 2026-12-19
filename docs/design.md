@@ -647,9 +647,10 @@ and changes in elevation. Elapsed time keeps running.
 
 ### Sub-GHz listener
 
-*Planned.* Switch between three views in one receive-only app. For example,
-find a sensor on **Levels**, follow its frequency on **Scope**, then open
-**Bursts** to check when it last transmitted and save the reading.
+*Planned.* Use `Z` for the previous view and `C` for the next in this
+receive-only app. The views wrap around, so either other view is one key
+away. Use `F/X` to select a channel in **Levels**, tune **Scope** or
+browse the log in **Bursts**. Enter saves the selected reading.
 
 | Sketch · Levels | Sketch · Scope | Sketch · Bursts |
 | --- | --- | --- |
@@ -660,7 +661,12 @@ Levels compares channels with bars and peak markers, inspired by
 Scope follows one frequency like
 [cp0 Fox](https://github.com/samisabik/cp0-launcher/blob/4bd25da05819793bb164f0edf3737278ff94c3ad/projects/APPLaunch/main/ui/page_app/ui_app_fox.hpp#L16-L24).
 Bursts keeps a history of signals that crossed a threshold. The sketches
-use simulated readings. The keys shown are one [proposal under review](plan.md#design-review).
+use simulated readings.
+
+Levels and Scope share the selected frequency. For example, select
+433.92 MHz in Levels and press `C` to follow it in Scope. Press `C` again
+to check the last burst. Keep the log and its selection when switching
+views. Leave gaps in the chart where the receiver took no samples.
 
 ### Simplified Chinese input
 
