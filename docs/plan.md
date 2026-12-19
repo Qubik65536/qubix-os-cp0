@@ -167,6 +167,11 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   in the name and text, cancel composition, then discard a draft.
   Verify that the original survives cancellation and no editing or
   saving keystroke reaches the connected computer.
+- In the [Shortcut field](design.md#editing-macros), toggle each modifier
+  on and off. Build `Ctrl+Shift+K`, save and reopen it. Try F5, Tab and Esc
+  as the main key. Switch between simulated Linux, Windows and macOS
+  profiles. Check that stored keys stay fixed and that Ctrl never turns
+  into Cmd. Test saving a literal `Ctrl+S` and sending it from the list.
 - Continue with [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
   the [Sub-GHz listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc).
   Simulate loss, late packets, a busy channel and an exhausted airtime
@@ -210,8 +215,9 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 15j covers the [macro form](design.md#editing-macros). Choose how
-to specify the key combination in the Shortcut field.
+Topic 16a covers [Quick Controls](design.md#quick-access-to-settings).
+Choose how to replace and reorder the six controls in Settings. Keep
+the agreed Home shortcuts, default order and six-row panel.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -267,6 +273,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     (`Z`) and Text (`C`). Enter sends and Esc stops typing.
     The [editor](design.md#editing-macros) shows the name and action
     together. Tab changes fields and Ctrl+S saves locally.
+    Shortcuts store exact keys across computers.
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
 17. [Switching the default launcher](#6-on-the-device)
 18. [Space search](design.md#search) and [keyboard grid](design.md#home)
