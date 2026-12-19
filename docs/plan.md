@@ -22,10 +22,12 @@ against the [public kit](../kit/kit.zig) as it grows.
 
 - Reach every demo through categories and search. Check an empty search result,
   return from a demo with Esc and verify the query and selection survive.
-- Render each shared widget in its own demo. Compare its pixels with the
-  launcher, OS or bundled app at 1× and 4× in both themes with identical
-  inputs. Check the clock at 100% battery, the active page dot and the
-  hints on Home, Search and an app placeholder.
+- Check the [three demo layouts](design.md#app-templates) at 1× and 4×
+  in both themes. Compare shared widgets pixel for pixel with the OS or
+  bundled app using the same inputs. Keep pointers outside the widget,
+  check the centred icon at its original size and compare the entire
+  screen for Tiles and List. Turn a page, scroll past the fourth row and
+  verify that Esc from a placeholder restores the selection and filter.
 - Check that aliases such as `Choices` open one example, Radio. Try each
   [component state](design.md#component-reference), open its guide, verify
   the source path and return without losing the current value or focus.
@@ -121,8 +123,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-The SSH list and Wi-Fi channel chart are agreed. Review how the
-[catalogue](design.md#app-templates) identifies the live component in each demo.
+The catalogue layouts and Wi-Fi chart are agreed. Review the
+[Tailscale](design.md#tailscale) device details for topic 10.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -142,12 +144,14 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 8. [App templates](design.md#app-templates) — a full interactive catalogue in all four languages,
    with six categories per page and Space to search across them. Each
    [component](design.md#component-reference) has a live demo, states and
-   a guide. Shared widgets use the same renderer as their original screen.
+   a guide. Mark shared widgets in place, centre icons and use the full
+   display for Tiles and List.
 9. [Network and outbound SSH](design.md#network-ssh-and-tailscale) — [SSH](design.md#ssh)
    lists pins first, then other saved connections alphabetically.
    [Wi-Fi channels](design.md#wi-fi-channels) keeps the selected channel's
    readings below the chart.
-10. [Tailscale](design.md#tailscale)
+10. [Tailscale](design.md#tailscale) — open on the active network's devices.
+    Review what appears after pressing Enter on a device.
 11. GPS track logging
 12. Sub-GHz listener and [other CC1101 cap ideas](design.md#cc1101-cap-ideas)
 13. [Editor](design.md#text-editor) and [Pinyin](design.md#simplified-chinese-input)
