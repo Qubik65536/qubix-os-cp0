@@ -12,7 +12,8 @@ Qubix OS has three parts:
 [from a key to a frame](#from-a-key-to-a-frame) ·
 [the framebuffer](#the-framebuffer) · [the event protocol](#the-event-protocol) ·
 [the render scale](#the-render-scale) · [font rendering](#font-rendering-at-this-size) ·
-[how an app works](#how-an-app-works) · [the side panel](#the-side-panel) · [tests](#tests)
+[how an app works](#how-an-app-works) · [the side panel](#the-side-panel) ·
+[browser catalogue](#browser-catalogue) · [tests](#tests)
 
 ## What is emulated
 
@@ -208,6 +209,22 @@ second. It is measured on your computer and says nothing about the speed of the 
 
 The panel reads its colours from the theme files of the kit, so it always matches the theme on the display.
 
+## Browser catalogue
+
+Run `zig build catalogue` with Python 3 available as `python3`. Open
+`zig-out/catalogue.html` in a browser. No server is needed. Add `#message`
+to the URL to open the Message sketch. Press `Z/C` to select a bubble,
+`F/X` to try an attachment or the disabled state, and `H` for help.
+
+The build compiles the [launcher](../system/system.zig) and
+[kit](../kit/kit.zig) to WebAssembly so the browser runs their drawing
+code. The [adapter](../catalogue/bridge.zig) supplies simulated events
+and frames. The [bundler](../catalogue/bundle.py) includes the code,
+font, licence and themes in the HTML file. The
+[proposed controls](../catalogue/components.js) are interactive sketches.
+The language selector previews example paths for the
+[planned templates](design.md#app-templates).
+
 ## Tests
 
 - **Unit tests** cover the kit, the home screen, the keyboard layers and the protocol.
@@ -216,6 +233,10 @@ The panel reads its colours from the theme files of the kit, so it always matche
 - **Integration tests** start the real system as a child process, send it events and check the frames, through
   both app interfaces.
 - **Window tests** click keys and panel controls in a headless window.
+- **Browser checks** run when you append `?test` to the catalogue URL
+  before any `#` fragment. The result appears at the top of the page
+  and in the tab title. They check navigation, shared pixels and text
+  inside each message bubble in both themes.
 
 See [Build and test](../README.md#build-and-test) for the commands.
 

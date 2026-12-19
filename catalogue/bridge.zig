@@ -1,0 +1,92 @@
+//! Render launcher screens and shared kit widgets for the browser catalogue.
+const kit = @import("kit");
+const System = @import("launcher").System;
+const std = @import("std");
+
+const Mode = enum(u32) { launcher = 0, grid = 1, list = 2, search = 3, fonts = 5, wallpaper = 6, bars = 8, arithmetic = 9, form = 10 };
+var system: System = .{};
+var canvas: kit.Canvas = .{};
+var frame: [kit.max_frame_size]u8 = undefined;
+var data: [2048]u8 = undefined;
+var env: kit.Environment = undefined;
+export fn input() [*]u8 {
+    return &data;
+}
+export fn start() void {
+    system = .{};
+    env = kit.Environment.init();
+    env.status = .{ .clock = .{ 14, 7 }, .battery = 82, .wifi = 3, .date = .{ .year = 2026, .month = 12, .day = 18 }, .uptime = 192 };
+}
+export fn event(len: usize) void {
+    const e = kit.Event.parse(data[0..len]) catch return;
+    env.apply(e);
+    if (e == .key) _ = system.handleKey(e.key);
+}
+export fn wait(ms: u32) void {
+    system.tick(ms);
+}
+export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
+    canvas.setScale(scale);
+    const t = &env.theme;
+    const c = &canvas;
+    var lines = std.mem.splitScalar(u8, data[0..len], '\n');
+    if (mode == .launcher) system.render(c, env.context()) else {
+        c.clear(t.background);
+        kit.wallpaper.drawDots(c, t);
+        const title = lines.next() orelse "";
+        kit.widgets.drawTitleBar(c, t, title, env.status);
+        var h: [6]kit.widgets.Hint = undefined;
+        var n: usize = 0;
+        var fields = std.mem.tokenizeScalar(u8, lines.next() orelse "", '|');
+        while (fields.next()) |key| {
+            if (n == h.len) break;
+            h[n] = .{ .key = key, .action = fields.next() orelse break };
+            n += 1;
+        }
+        kit.widgets.drawHintBar(c, t, h[0..n], null);
+        const icons = [_]kit.Icon{ .settings, .keyboard, .files, .messages, .gps, .terminal };
+        if (mode == .grid) {
+            for (icons, 0..) |ic, i| {
+                kit.widgets.drawTile(c, t, .{ .x = 4 + 105 * @as(i32, @intCast(i % 3)), .y = 22 + 66 * @as(i32, @intCast(i / 3)), .w = 102, .h = 62 }, ic, lines.next() orelse "", selected == i);
+            }
+        }
+        if (mode == .list or mode == .search) {
+            if (mode == .search) kit.widgets.drawTextField(c, t, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$", lines.next() orelse "");
+            for (0..if (mode == .search) @as(usize, 4) else 5) |i| {
+                const label = lines.next() orelse break;
+                if (label.len == 0) break;
+                kit.widgets.drawListItem(c, t, .{ .x = 4, .y = (if (mode == .search) @as(i32, 48) else 22) + 26 * @as(i32, @intCast(i)), .w = 312, .h = 26 }, icons[i], label, i == selected);
+            }
+        }
+        if (mode == .arithmetic or mode == .form) kit.widgets.drawTextField(c, t, .{ .x = 4, .y = if (mode == .arithmetic) 29 else 54, .w = 312, .h = 23 }, "~$", lines.next() orelse "");
+        if (mode == .fonts) {
+            const font = ([_]@TypeOf(kit.mono){ kit.small, kit.mono, kit.clock })[selected];
+            const sample = "14:07";
+            font.draw(c, @divTrunc(320 - font.measure(sample), 2), 58, sample, t.name);
+            kit.mono.draw(c, 80, 110, lines.next() orelse "", t.text);
+        }
+        if (mode == .wallpaper and selected == 0) kit.wallpaper.draw(c, t, kit.widgets.content);
+    }
+    c.encodeRgb565(frame[0..c.frameSize()]);
+    return &frame;
+}
+// Separate demo state keeps help and catalogue navigation from changing the selection.
+var pages: [2]System = .{ .{}, .{} };
+export fn loadPage(index: usize, reset: bool) void {
+    if (reset) {
+        pages[index] = .{};
+        if (index == 1) _ = pages[index].handleKey(.{ .key = .{ .named = .space }, .down = true });
+    }
+    system = pages[index];
+}
+export fn savePage(index: usize) u32 {
+    pages[index] = system;
+    return switch (system.screen) {
+        .home => 0,
+        .search => 1,
+        .app => 2,
+    };
+}
+export fn isApp() bool {
+    return system.screen == .app;
+}

@@ -31,6 +31,11 @@ These parts are built: **the home screen, search, the lock screen, and the emula
 The apps behind the tiles are placeholders.
 The emulator is built and tested on macOS, Linux and Windows, but used only on macOS so far.
 
+Try the [browser catalogue](docs/how-it-works.md#browser-catalogue) with
+`zig build catalogue` and open `zig-out/catalogue.html`. It runs the Zig
+launcher alongside interactive sketches of proposed components. The build
+needs Zig and Python 3. The page works offline.
+
 | | |
 | --- | --- |
 | ![Home screen in the default theme](docs/pictures/home.png) | ![Second page in the orange theme](docs/pictures/home-second-page-orange.png) |
@@ -118,6 +123,7 @@ documentation_images`, in `emulator/`, renders the images of the emulator in the
 | `kit/` | the library for apps: canvas, text, widgets, themes, events (Zig) |
 | `system/` | the home screen (Zig) |
 | `emulator/` | the emulator (Rust) |
+| `catalogue/` | the browser preview, Zig adapter and browser checks |
 | `scripts/` | `font.py`, which rasterises the font |
 
 Tested on macOS with Zig 0.17.0 and Rust 1.100.1. Every change is also built and

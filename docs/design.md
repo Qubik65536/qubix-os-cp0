@@ -164,6 +164,10 @@ live in `apps/`; the command also takes a path to a folder anywhere else.
 
 ### App templates
 
+**Try the design today.** Build the [offline browser catalogue](how-it-works.md#browser-catalogue)
+with `zig build catalogue`. It combines the working launcher with
+interactive sketches. The native templates are still planned.
+
 *Planned.* Every new Zig, C++, Rust or OCaml app starts with the same interactive
 catalogue of the [Qubix kit](../kit/kit.zig). Run the app in the emulator, try
 a demo, then edit its source in the language you chose. Keep each demo in its
@@ -490,6 +494,14 @@ online device. Press `T` to list saved networks. The active one is marked.
 
 Choosing another network asks for confirmation because switching can interrupt existing
 connections. Enter confirms and shows the new network's devices. Esc cancels the switch.
+
+On an online device's details screen, press `P` to check the connection.
+Keep the current and previous path and round-trip time above a chart of
+the last six checks for that device. Taller bars mean longer times.
+Highlight the newest reading on the right. When a device goes offline,
+clear its live readings and disable ping and SSH.
+
+![Sketch of device details showing a direct connection at 9 ms after a relayed connection at 42 ms](pictures/sketch-tailscale-history.png)
 
 ## Additional designs
 
