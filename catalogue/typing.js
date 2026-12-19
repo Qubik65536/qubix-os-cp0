@@ -15,11 +15,14 @@ function openTyping(d, beat) {
 function afterTyping(d) {
   if (d.beat === 2) return visit(d, 'end')
   if (d.beat === 1) return openStop(d, allStops.length / 2)
-  // Prepare Home underneath the guide so completing and skipping share a destination.
-  openStop(d, 0)
-  d.lesson = 0
-  d.returnTo = 'demo'
-  openStep(d, 'guide')
+  // Teach only what setup needs now. Home offers the tour afterwards.
+  d.offer = true
+  openGuide(d, [0, essentials], 'setup')
+}
+function skipWelcome(d) {
+  d.offer = true
+  d.returnTo = 'setup'
+  returnFromExtra(d)
 }
 const nextLetter = (d) => moments[d.beat][1][d.letters.length]
 function nextPress(d) {
@@ -32,6 +35,7 @@ function nextPress(d) {
 }
 function typingKey(d, k) {
   if (k === 'Escape') {
+    if (d.beat === 0) return skipWelcome(d)
     visit(d, 'end')
     return
   }
@@ -120,7 +124,8 @@ function typingScreen(d) {
   const [, target, title, hint] = moments[d.beat]
   const goal = nextLetter(d),
     progress = d.letters.length / target.length
-  bars('qubix / ' + title, goal ? 'bksp|undo|tab|skip|esc|end' : 'ent|next|bksp|undo|esc|end')
+  const leave = d.beat ? 'end' : personal(d) ? 'home' : 'setup'
+  bars('qubix / ' + title, goal ? 'bksp|undo|tab|skip|esc|' + leave : 'ent|next|bksp|undo|esc|' + leave)
   meter(22, d.beat + Number(!goal), 3)
   text(10, 36, goal ? hint : replies[d.beat], accent)
   const prompt = target
@@ -166,5 +171,5 @@ function typingControls(d, press, info) {
   button('actions', 'Try again', () => openTyping(d, d.beat))
   press('Skip exercise', 'Tab')
   press('All topics', 'explore')
-  press('End tour', 'Escape')
+  press(d.beat ? 'End tour' : 'Skip to ' + (personal(d) ? 'Home' : 'OS setup'), 'Escape')
 }

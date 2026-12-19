@@ -239,10 +239,19 @@ only when needed.
 
 **First-time setup design complete.** The [offline walkthrough](walkthrough.html)
 uses [Light the cube](design.md#typing-in-the-tour) for all three typing
-breaks. The greeting leads to [12 keyboard lessons](design.md#practise-the-keyboard).
-Completing or skipping the lessons starts the [24 launcher examples](design.md#explore-the-launcher).
+breaks. The greeting leads to [five keyboard lessons](design.md#practise-the-keyboard),
+then [OS setup](design.md#set-up-a-fresh-image) on a fresh image. Home then
+offers the tour: seven more lessons and the [24 launcher examples](design.md#explore-the-launcher).
 Each successful exercise [returns to the guide](design.md#returning-to-the-guide)
 once. Tab continues and Esc resumes.
+
+**Open from the UX review (Dec 19, 2026).** Decide these one at a time:
+
+- Guide card keys. The greeting and lessons use Enter for next, the guide card uses Tab.
+- One help key. The catalogue uses `H`, the tour `?`, and the keyboard prints Fn+H as help.
+- Time zone by place instead of a UTC offset with a manual summer time switch.
+- Catalogue pages. Tab switches Kit and Components, while Home crosses pages at the edge.
+- Catalogue icons. Categories and examples borrow app icons with other meanings.
 
 The next implementation step is [the app commands and templates](#now).
 The [UI Kit catalogue](catalogue.html) and the walkthrough are the two
@@ -341,9 +350,11 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     replay the last eight, interrupt playback and clear the history.
 23. [Launcher tour, keyboard guide and first boot](design.md#first-boot-and-keyboard-guide).
     Type `hi` to light the first cube face. Press Enter to begin the
-    [12 keyboard lessons](design.md#practise-the-keyboard). Test completing
-    and skipping them on all three installation types. Both paths lead
-    to Home. Try Ctrl+Space in the same field, the [24 examples](design.md#explore-the-launcher),
+    [five essential lessons](design.md#practise-the-keyboard). Test completing
+    and skipping them on all three installation types. A fresh image
+    continues to OS setup. Every path reaches Home, which offers the tour
+    once. Check Enter and Esc on the offer, and that the tour starts with
+    the other seven lessons. Try Ctrl+Space in the same field, the [24 examples](design.md#explore-the-launcher),
     the remaining two typing breaks and offline OS setup.
     Each example should explain how to open the feature, any setup
     needed and what to try. Show the full-size app, selection and first action
@@ -352,7 +363,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     locks from each one and unlocking restores the same step.
     Check that closing **How to** keeps your place. After the first success,
     resume with Esc and verify the recap stays closed until you request it.
-    Check that skipping the tour still configures a fresh image, and that
+    Check that skipping the welcome still configures a fresh image, and that
     replaying it never changes Linux or the default launcher.
 24. Software-defined radio (SDR)
 25. Aircraft tracking (ADS-B)

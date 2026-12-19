@@ -394,8 +394,17 @@ function startTour(d) {
   d.group = 0
   openTyping(d, 0)
 }
+// The tour begins with the remaining keyboard lessons, now that Home is on screen.
+function takeTour(d) {
+  d.offer = false
+  d.browsing = false
+  d.group = 0
+  openStop(d, 0)
+  openGuide(d, [essentials, lessons.length], 'demo')
+}
 function leaveTour(d) {
   d.finished = true
+  d.offer = false
   if (personal(d)) visit(d, 'home')
   else openStep(d, needed(d)[0] || 'review')
 }
@@ -1729,7 +1738,9 @@ function tourPanel(d) {
   $('explain').textContent =
     stop?.explain ||
     (d.view === 'typing'
-      ? 'Each typing break lights one face of the cube. The opening greeting leads to the keyboard guide, then the Home screen.'
+      ? 'Each typing break lights one face of the cube. The greeting leads to five keyboard lessons, then ' +
+        (personal(d) ? 'Home' : 'OS setup') +
+        '.'
       : 'Choose a topic to practise, or continue to ' + tourNext(d) + '.')
   $('steps').replaceChildren()
   if (stop)
@@ -1741,8 +1752,8 @@ function tourPanel(d) {
   $('extra').textContent = stop
     ? ''
     : personal(d)
-      ? 'After the tour, Home opens with your current Linux configuration.'
-      : 'Only this fresh image needs Linux setup after the tour.'
+      ? 'Home keeps your current Linux configuration.'
+      : 'A fresh image is set up right after the first five lessons.'
   $('chapters').replaceChildren()
   groups.forEach((label, i) => {
     const row = document.createElement('details')
@@ -1765,7 +1776,7 @@ function tourPanel(d) {
   if (d.view === 'typing') {
     $('type').textContent = 'TYPING BREAK · ' + (d.beat + 1) + ' / 3'
     $('scope').textContent =
-      'Start with the highlighted letter. The keyboard guide teaches the controls before you try the 24 examples.'
+      'Start with the highlighted letter. Five lessons teach the keys that setup needs. The other seven open the tour.'
   }
   moments.forEach(([label], i) => {
     const el = button('tests', label, () => openTyping(d, i))

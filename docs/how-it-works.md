@@ -235,8 +235,11 @@ The language selector previews example paths for the
 
 The [full walkthrough](design.md#walkthrough-order) begins with
 [Light the cube](../catalogue/typing.js). Type `hi` and press Enter for the
-[12 keyboard lessons](design.md#practise-the-keyboard). Complete the lessons
-or press `0` to go straight to Home. Press `C` three times for the first recap.
+first five [keyboard lessons](design.md#practise-the-keyboard). Complete them
+or press `0`. On a fresh image, OS setup follows. **Fill sample and review**
+jumps to the review. After the simulated restart, Home offers the tour.
+Press Enter for the other seven lessons, then press `C` three times on Home
+for the first recap. Esc on the offer keeps Home and closes it.
 
 Each typing break lights another face of the cube. Use `#opening`, `#middle`
 or `#finale` to jump to a break. The keyboard guide is also available from
