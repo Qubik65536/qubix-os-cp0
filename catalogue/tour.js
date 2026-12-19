@@ -14,7 +14,7 @@ const stops = [
     'style',
     'Lock and unlock',
     'Hold Tab anywhere. Release it, tap Tab, then Enter.',
-    'Hold Tab for 0.6 seconds on Home, in Search or inside an app. Unlocking brings you back to what you were doing. Try it halfway through a search.',
+    'Hold Tab on Home, in Search or inside an app until the screen locks. Unlocking brings you back to what you were doing. Try it halfway through a search.',
     'Hold-Tab Tab Enter',
     'live',
   ],
@@ -207,10 +207,10 @@ const instructions = {
   home: [
     'Start on Home. Press C three times to reach page two.',
     'Watch the page dots. Z moves left and F/X changes rows.',
-    'Enter opens a tile. Hold Esc for 0.6 seconds to return Home.',
+    'Enter opens a tile. Hold Esc to return Home.',
   ],
   style: [
-    'Hold Tab for 0.6 seconds to lock from any screen.',
+    'Hold Tab until the screen locks. This works on any screen.',
     'Release Tab. Tap Tab once, then press Enter to unlock.',
     'You return to the same place, even in the middle of a search.',
   ],
@@ -1490,7 +1490,7 @@ function quickPrompt(t, goal) {
 }
 function exercisePrompt(t, stop, goal) {
   if (stop.id === 'style' && !t.complete)
-    return 'Hold Tab here for 0.6 seconds to lock. No need to return Home.'
+    return 'Hold Tab here until the screen locks. No need to return Home.'
   if (t.focus === 'app') return 'You opened a tile.'
   if (t.menu)
     return t.replace
