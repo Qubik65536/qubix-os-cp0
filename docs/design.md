@@ -591,16 +591,11 @@ the same computer connected.
 | [Mouse](#mouse-controls) | Move the pointer, click, drag and scroll. |
 | [Media](#media-remote) | Control playback and volume on the computer. |
 | [Slides](#slides) | Control a presentation with a key guide, elapsed time or a countdown. |
-| Macros | Choose saved text or a keyboard shortcut, then explicitly send it. |
-
-![Sketch of Macros with Welcome selected and a shortcut to start a presentation below it](pictures/sketch-keyboard-macros.png)
+| [Macros](#macros) | Choose saved text or a keyboard shortcut, then explicitly send it. |
 
 For example, send `Welcome` from Macros, advance a slide in Slides and
-pause the soundtrack in Media. Moving through the list sends nothing.
-Let users edit saved actions and stop a send in progress. Stop sending
-when the session ends or the connection drops. Use the shared
-[English and Pinyin input](#simplified-chinese-input) when editing local
-text. The receiving computer interprets the keystrokes it gets in Type.
+pause the soundtrack in Media. The receiving computer interprets the
+keystrokes it gets in Type.
 
 ##### Mouse controls
 
@@ -679,6 +674,28 @@ The timer runs locally. Switching views preserves the time, duration and
 running or paused state. For example, eight minutes into a ten-minute
 talk, Elapsed shows `08:00` and Countdown shows `02:00`. Neither changing
 views nor using the timer sends a key to the computer.
+
+##### Macros
+
+*Planned.* Press `Ctrl+Esc` then `5` to open Macros. Like
+[Gh0st Macros](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/crates/gh0st-keyboard/src/pages/snippets.rs),
+it sends keyboard shortcuts and saved text to the connected computer.
+Qubix gives each its own tab.
+
+| Sketch · Z opens Shortcuts | Sketch · C opens Text |
+| --- | --- |
+| ![Shortcuts with Start show selected and F5 in the preview](pictures/sketch-keyboard-macros.png) | ![Text with Welcome selected and its contents below the list](pictures/sketch-macro-text.png) |
+
+Press `F/X` to move within a tab. Each tab remembers its selected item.
+Preview the selected shortcut or text below the list. Browsing sends
+nothing. Press Enter to send the selection once. For example, with the
+selections shown above, press `C` then Enter to type `Welcome`. Once
+typing finishes, press `Z` then Enter to send `F5`.
+
+Show progress while typing. Esc stops the remaining text. Opening Modes,
+ending the session or losing the connection also stops the send. Never
+resume it on reconnect. Let users edit saved actions with the shared
+[English and Pinyin input](#simplified-chinese-input) in local text fields.
 
 ## Additional designs
 

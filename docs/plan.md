@@ -155,6 +155,12 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   talk. Cross zero and check for one minute of overtime at eleven minutes.
   Verify that adjusting the duration, changing views and resetting the
   timer leave the presentation untouched.
+- Open [Macros](design.md#macros) with `Ctrl+Esc` then `5`. Select different
+  rows in Shortcuts and Text. Alternate `Z` and `C` and verify that each
+  tab keeps its own selection and preview. Check that browsing sends
+  nothing and holding Enter sends once. Send Welcome, then Start show.
+  Stop a longer phrase with Esc, Modes or a lost connection. Check that
+  reconnecting never sends the rest.
 - Continue with [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
   the [Sub-GHz listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc).
   Simulate loss, late packets, a busy channel and an exhausted airtime
@@ -198,8 +204,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 15h covers Macros in the [session modes](design.md#session-modes).
-Choose how to browse saved text and shortcuts before sending them.
+Topic 15i covers [Macros](design.md#macros). Choose how to create and
+edit a saved action locally before sending it.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -251,6 +257,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     keys without Fn.
     In [Slides](design.md#slides), `V` cycles through Controls only,
     Elapsed time and Countdown with overtime.
+    [Macros](design.md#macros) keeps separate selections in Shortcuts
+    (`Z`) and Text (`C`). Enter sends and Esc stops typing.
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
 17. [Switching the default launcher](#6-on-the-device)
 18. [Space search](design.md#search) and [keyboard grid](design.md#home)
