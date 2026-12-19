@@ -16,6 +16,18 @@ pub const Icon = enum {
     messages,
     listener,
     nfc,
+    // Catalogue categories.
+    widgets,
+    drawing,
+    style,
+    runtime,
+    recipes,
+    actions,
+    fields,
+    navigation,
+    feedback,
+    views,
+    data,
 
     fn rows(self: Icon) []const u8 {
         return switch (self) {

@@ -51,6 +51,13 @@ export fn previewTile(page: usize, index: usize) void {
     _ = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
 }
 var grid_pages: ?kit.widgets.PageIndicator = null;
+var icon_set: u32 = 0;
+
+/// 0 is the tour's topic grid. 1 and 2 are the catalogue's kit and component pages,
+/// whose lists show names only.
+export fn setIconSet(set: u32) void {
+    icon_set = set;
+}
 
 /// Shows page dots under the next grid, as on Home. A count below two hides them.
 export fn setPages(count: usize, current: usize) void {
@@ -76,7 +83,11 @@ export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
             n += 1;
         }
         kit.widgets.drawHintBar(c, t, h[0..n], if (mode == .grid) grid_pages else null);
-        const icons = [_]kit.Icon{ .settings, .keyboard, .files, .messages, .gps, .terminal };
+        const icons = switch (icon_set) {
+            1 => [_]kit.Icon{ .widgets, .keyboard, .drawing, .style, .runtime, .recipes },
+            2 => [_]kit.Icon{ .actions, .fields, .navigation, .feedback, .views, .data },
+            else => [_]kit.Icon{ .settings, .keyboard, .files, .messages, .gps, .terminal },
+        };
         if (mode == .grid) {
             for (icons, 0..) |ic, i| {
                 kit.widgets.drawTile(c, t, .{ .x = 4 + 105 * @as(i32, @intCast(i % 3)), .y = 22 + 66 * @as(i32, @intCast(i / 3)), .w = 102, .h = 62 }, ic, lines.next() orelse "", selected == i);
@@ -87,7 +98,7 @@ export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
             for (0..if (mode == .search) @as(usize, 4) else 5) |i| {
                 const label = lines.next() orelse break;
                 if (label.len == 0) break;
-                kit.widgets.drawListItem(c, t, .{ .x = 4, .y = (if (mode == .search) @as(i32, 48) else 22) + 26 * @as(i32, @intCast(i)), .w = 312, .h = 26 }, icons[i], label, i == selected);
+                kit.widgets.drawListItem(c, t, .{ .x = 4, .y = (if (mode == .search) @as(i32, 48) else 22) + 26 * @as(i32, @intCast(i)), .w = 312, .h = 26 }, if (icon_set == 0) icons[i] else null, label, i == selected);
             }
         }
         if (mode == .arithmetic or mode == .form) kit.widgets.drawTextField(c, t, .{ .x = 4, .y = if (mode == .arithmetic) 29 else 54, .w = 312, .h = 23 }, "~$", lines.next() orelse "");

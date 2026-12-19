@@ -134,12 +134,12 @@ pub fn drawTile(
     }
 }
 
-/// One line of a list, with an icon and a name.
+/// One line of a list: an optional icon and a name. Without an icon the name moves left.
 pub fn drawListItem(
     canvas: *Canvas,
     theme: *const Theme,
     rect: Rect,
-    icon: icons.Icon,
+    icon: ?icons.Icon,
     name: []const u8,
     is_selected: bool,
 ) void {
@@ -148,8 +148,9 @@ pub fn drawListItem(
     const is_filled = is_selected and theme.selected == .fill;
     canvas.fill(rect, if (is_selected) theme.selected_tile else theme.tile);
     if (is_selected and !is_filled) canvas.stroke(rect, 1, theme.main);
-    icon.draw(canvas, rect.x + 8, icon_y, if (is_filled) theme.text_on_main else theme.icon);
-    mono.draw(canvas, rect.x + 42, name_y, name, if (is_filled) theme.text_on_main else theme.name);
+    if (icon) |shown| shown.draw(canvas, rect.x + 8, icon_y, if (is_filled) theme.text_on_main else theme.icon);
+    const name_x: i32 = if (icon == null) 9 else 42;
+    mono.draw(canvas, rect.x + name_x, name_y, name, if (is_filled) theme.text_on_main else theme.name);
 }
 
 /// A text field: a prompt, the text and the cursor.

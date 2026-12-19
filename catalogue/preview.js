@@ -897,6 +897,8 @@ function osExample(s) {
 }
 function renderCatalogue(s) {
   startFrame()
+  // Categories have their own icons. Example lists show names only, so no icon suggests an app.
+  z.setIconSet(s.view === 'groups' ? 1 + Number(s.group >= 6) : 1)
   if (s.view === 'groups') {
     const i = s.group >= 6 ? 6 : 0
     z.setPages(2, i / 6)

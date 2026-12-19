@@ -329,7 +329,8 @@ in the guide so the demo uses the entire display.
 Use `F/X/Z/C` to select a category. The kit and the proposed components
 are two pages that turn as on [Home](#home): `C` past the right edge
 opens the components, `Z` comes back, and page dots show where you are.
-Tab has no job here. Enter opens a list. Use `F/X` to move
+Tab has no job here. Each category has its own icon. Example lists show
+names only, because an icon in Qubix stands for an app. Enter opens a list. Use `F/X` to move
 and Enter to try a demo. From the grid or a list, press Space to search all
 categories. Type a name such as `motion` or a kit function such as `drawTile`.
 Use Fn with the arrows while typing. Esc returns to the same selection and
