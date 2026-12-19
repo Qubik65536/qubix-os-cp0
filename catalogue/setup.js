@@ -112,13 +112,18 @@ const shortcuts = [
   ['Fn + H', 'Help'],
   ['Fn + J', 'Screenshot'],
   ['Fn + K / N', 'Home / End'],
-  ['Fn + L / M', 'Page up / down'],
+  ['Fn + L / M', 'Search up/down 3'],
+  ['Recorder R / Space', 'Record / save'],
+  ['Remote Tab / N', 'Remote / page'],
   ['Fn + B', 'Insert'],
   ['On Home, D', 'Quick Controls'],
   ['On Home, 1-6', 'Visible tiles'],
   ['On Home, 7-0', 'Favourites'],
   ['Tab on a tile', 'Pin favourite'],
-  ['Alt+Tab', 'Switch apps'],
+  ['Fn+Tab', 'Switch apps'],
+  ['Ctrl+Tab', 'Editor files'],
+  ['Fn+Space', 'Keyboard modes'],
+  ['Fn+Esc', 'Send Esc in Type'],
   ['Ctrl + Space', 'EN / CN input'],
 ]
 const offsets = [
@@ -826,11 +831,7 @@ function paint(d, cv) {
   if (d.view === 'reference') {
     bars('keys / reference', 'f/x|move|esc|guide')
     const first = Math.max(0, Math.min(d.row - 2, shortcuts.length - 5))
-    shortcuts
-      .slice(first, first + 5)
-      .forEach(([k, v], i) =>
-        lineAt(25 + 25 * i, k === 'Alt+Tab' && d.chord ? d.chord : k, v, d.row === first + i),
-      )
+    shortcuts.slice(first, first + 5).forEach(([k, v], i) => lineAt(25 + 25 * i, k, v, d.row === first + i))
     return
   }
   const rows = fields(d)
@@ -1048,25 +1049,20 @@ function render() {
   paint(d, $('lcd'))
   const practising = ['card', 'demo', 'how'].includes(d.view)
   $('steps').hidden = !practising
-  $('chords').hidden = !practising || stopOf(d).id !== 'switch'
-  $('altTab').setAttribute('aria-pressed', String(d.chord !== 'Fn+Tab'))
-  $('fnTab').setAttribute('aria-pressed', String(d.chord === 'Fn+Tab'))
   $('choices').hidden = practising
   $('starts').hidden = !practising || !d.compareLayout || !['settings', 'quick'].includes(stopOf(d).id)
   $('withGoal').setAttribute('aria-pressed', String(!d.fullSize))
   $('fullSize').setAttribute('aria-pressed', String(!!d.fullSize))
-  $('practice').hidden = !practising || !d.compareReturn || !$('chords').hidden || !$('starts').hidden
-  $('sketch').textContent = !$('chords').hidden
-    ? 'SWITCHER SKETCHES · CHOOSE A SHORTCUT TO RESTART'
-    : !$('starts').hidden
-      ? 'INSTRUCTION SKETCHES · CHOOSE A OR B TO RESTART'
-      : !$('practice').hidden
-        ? 'GUIDE SKETCHES · CHOOSE A OR B TO RESTART THIS EXAMPLE'
-        : practising
-          ? 'WALKTHROUGH SKETCH · 320 × 170'
-          : d.view === 'typing'
-            ? 'TYPING SKETCHES · 320 × 170'
-            : 'SETUP SKETCH · 320 × 170'
+  $('practice').hidden = !practising || !d.compareReturn || !$('starts').hidden
+  $('sketch').textContent = !$('starts').hidden
+    ? 'INSTRUCTION SKETCHES · CHOOSE A OR B TO RESTART'
+    : !$('practice').hidden
+      ? 'GUIDE SKETCHES · CHOOSE A OR B TO RESTART THIS EXAMPLE'
+      : practising
+        ? 'WALKTHROUGH SKETCH · 320 × 170'
+        : d.view === 'typing'
+          ? 'TYPING SKETCHES · 320 × 170'
+          : 'SETUP SKETCH · 320 × 170'
   $('auto').setAttribute('aria-pressed', String(d.autoGuide))
   $('manual').setAttribute('aria-pressed', String(!d.autoGuide))
   Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
@@ -1188,18 +1184,6 @@ function resetAll() {
   })
   render()
 }
-for (const [id, chord] of [
-  ['altTab', 'Alt+Tab'],
-  ['fnTab', 'Fn+Tab'],
-]) {
-  $(id).onclick = () => {
-    const d = current()
-    d.chord = chord
-    openStop(d, stopIndex('switch'))
-    render()
-    $('lcd').focus({ preventScroll: true })
-  }
-}
 for (const id of ['withGoal', 'fullSize'])
   $(id).onclick = () => {
     const d = current()
@@ -1292,15 +1276,41 @@ document.addEventListener('keydown', (e) => {
   const d = current()
   let k = e.key
   const id = d.view === 'demo' ? stopOf(d).id : null
-  if (id === 'switch' && k === 'Tab' && (e.altKey || e.getModifierState('Fn'))) {
+  // Resolve combinations before the tap/hold handler. The browser may reserve
+  // Ctrl+Tab or never expose Fn, so each combination also has a screen button.
+  if (e.altKey) return
+  const fn = e.getModifierState('Fn')
+  const navigation = !d.lock && liveView(d) && d.trial.search && searchNavigation(e)
+  if (navigation) {
     e.preventDefault()
-    if (!e.repeat) act(d, e.altKey ? 'Alt+Tab' : 'Fn+Tab')
+    act(d, navigation)
     render()
     return
   }
-  if (e.altKey) return
-  if (e.ctrlKey && k !== ' ' && !(id === 'editor' && k === 'f') && !(id === 'keyboard' && k === 'Escape'))
+  if (id === 'sound' && e.repeat && ['r', 'R', ' '].includes(k)) {
+    e.preventDefault()
     return
+  }
+  if (fn || (e.ctrlKey && k === 'Tab')) {
+    const shortcut = fn
+      ? id === 'switch' && k === 'Tab'
+        ? 'Fn+Tab'
+        : id === 'keyboard' && k === ' '
+          ? 'Fn+Space'
+          : id === 'keyboard' && k === 'Escape'
+            ? 'Fn+Esc'
+            : null
+      : id === 'editor'
+        ? 'Ctrl+Tab'
+        : null
+    if (shortcut && !d.lock) {
+      e.preventDefault()
+      if (!e.repeat) act(d, shortcut)
+      render()
+    }
+    if (shortcut || ['Tab', 'Escape', ' '].includes(k)) return
+  }
+  if (e.ctrlKey && k !== ' ' && !(id === 'editor' && k === 'f')) return
   if (id === 'messages' && d.trial.pos && !d.lock && k === ' ') {
     e.preventDefault()
     d.trial.talking = true
@@ -1324,7 +1334,8 @@ document.addEventListener('keydown', (e) => {
     if (tappedShift) return
     if (k === ' ') k = 'Space'
   }
-  const dualKey = (k === 'Tab' && canLock(d)) || (k === 'Escape' && liveView(d))
+  const dualKey =
+    (k === 'Tab' && canLock(d)) || (k === 'Escape' && (liveView(d) || (id === 'keyboard' && !d.lock)))
   if (dualKey && e.target === $('lcd') && !e.shiftKey) {
     e.preventDefault()
     if (!e.repeat) beginHold(d, k)
@@ -1335,7 +1346,6 @@ document.addEventListener('keydown', (e) => {
       e.preventDefault()
       if (e.repeat) return
       if (k === 'f') k = 'Ctrl+F'
-      if (k === 'Escape') k = 'Ctrl+Esc'
     } else if (['Control', 'Shift'].includes(k)) return
   }
 
@@ -1371,7 +1381,6 @@ function startPreview() {
     d.compareLayout = page.endsWith('-compare')
     openStop(d, stopIndex(page.split('-')[0]))
   } else if (page === 'switch-fn') {
-    d.chord = 'Fn+Tab'
     openStop(d, stopIndex('switch'))
   } else if (page === 'pinyin') {
     openStop(d, stopIndex('input'))

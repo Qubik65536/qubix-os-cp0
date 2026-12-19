@@ -325,7 +325,7 @@
         ><select id="source">
           <option>Fresh image</option>
           <option>Preconfigured image</option>
-          <option>Installed on stock</option>
+          <option>Existing installation</option>
         </select>
         <button id="resume">Reopen</button><button id="reset">Reset</button>
       </nav>
@@ -4041,7 +4041,7 @@ function walkVisibleControls(check) {
       .map((el) => el.textContent)
       .join(' ')
     check(
-      !/gh0st|w3z315|CardPuterZeroOS|cp0-launcher|LaunchWizard|github[.]com|M5Stack|preview ·|undecided|undefined|example only|still open/i.test(
+      !/https?:\/\/|reference project|github[.]com|M5Stack|preview ·|undecided|undefined|example only|still open/i.test(
         copy,
       ),
       id + ' leaked design notes',
@@ -4351,7 +4351,7 @@ async function checkSetup() {
   }
   openTyping(browse, 2)
   enter(browse, ...'Hi Qubix!', 'Enter', 'Enter')
-  check(browse.view === 'home', 'physical keyboard and stock handoff')
+  check(browse.view === 'home', 'keyboard and existing installation')
   const d = fresh(0, 0)
   for (let i = 0; i < stops.length; i++) {
     d.browsing = true

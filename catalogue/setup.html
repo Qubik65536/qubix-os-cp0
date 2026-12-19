@@ -115,17 +115,17 @@
       [hidden] {
         display: none !important;
       }
-      #practice, #chords, #starts {
+      #practice, #starts {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
         gap: 10px;
         margin: 12px 0;
       }
-      #practice button, #chords button, #starts button {
+      #practice button, #starts button {
         text-align: left;
         padding: 11px 14px;
       }
-      #practice span, #chords span, #starts span {
+      #practice span, #starts span {
         display: block;
         font-size: 14px;
         margin-top: 4px;
@@ -298,7 +298,7 @@
         #choices span {
           display: none;
         }
-        #practice, #starts, #chords {
+        #practice, #starts {
           grid-template-columns: 1fr;
         }
         #chapters {
@@ -325,7 +325,7 @@
         ><select id="source">
           <option>Fresh image</option>
           <option>Preconfigured image</option>
-          <option>Installed on stock</option>
+          <option>Existing installation</option>
         </select>
         <button id="resume">Reopen</button><button id="reset">Reset</button>
       </nav>
@@ -342,10 +342,6 @@
     <nav id="starts" hidden aria-label="Compare how exercises start">
       <button id="withGoal"><strong>A · Goal above the app</strong><span>Keep the task in view as you work. The whole app fits below it at 87.5% size. Read the next key at the bottom.</span></button>
       <button id="fullSize"><strong>B · Full-size app</strong><span>Use the full screen for the app. The bottom bar names the next key and what it changes. Open How to for the whole task.</span></button>
-    </nav>
-    <nav id="chords" hidden aria-label="Compare switcher shortcuts">
-      <button id="altTab"><strong>A · Alt+Tab</strong><span>Use the familiar desktop shortcut. If the computer intercepts it, use Alt+Tab below the screen.</span></button>
-      <button id="fnTab"><strong>B · Fn+Tab</strong><span>Use the function layer. Try Fn+Tab below the screen if your keyboard does not send Fn.</span></button>
     </nav>
     <main>
       <aside>

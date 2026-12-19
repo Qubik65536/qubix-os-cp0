@@ -69,9 +69,21 @@ function send(t) {
   z.event(sendBuf(t))
 }
 function keyToZig(k) {
+  // The planned two-line result list fits three matches. Reuse the
+  // launcher's single-row movement so short lists stop at the edge.
+  if (k === 'PageUp' || k === 'PageDown') {
+    for (let step = 0; step < 3; step++) keyToZig(k === 'PageUp' ? 'up' : 'down')
+    return
+  }
   const key = k === ' ' ? 'space' : k === 'escape' ? 'esc' : k
   send('key down ' + key)
   send('key up ' + key)
+}
+function searchNavigation(event) {
+  if (event.getModifierState('Fn')) {
+    return { f: 'ArrowUp', x: 'ArrowDown', l: 'PageUp', m: 'PageDown' }[event.key.toLowerCase()]
+  }
+  if (['PageUp', 'PageDown'].includes(event.key)) return event.key
 }
 function startFrame() {
   z.start()

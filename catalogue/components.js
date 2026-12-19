@@ -68,7 +68,7 @@ const examples = [
   [
     'Tabs',
     'Documents',
-    'Z/C switches documents.',
+    'Ctrl+Tab switches documents.',
     'Modified',
     'An asterisk marks a modified tab.',
     'Editor / switch documents',
@@ -234,7 +234,7 @@ function widgetAct(w, k) {
   }
   const i = w.i,
     a = w.level === 1,
-    d = k === 'right' ? 1 : k === 'left' ? -1 : 0,
+    d = i === 8 ? Number(k === 'ctrl+tab') : k === 'right' ? 1 : k === 'left' ? -1 : 0,
     enter = k === 'enter'
   if (i === 0 && w.level === 3) return
   if (w.level === 2) {
@@ -306,6 +306,7 @@ function optionsFor(w) {
 }
 function widgetKeys(w) {
   if (w.help) return ['h', 'escape']
+  if (w.i === 8) return ['ctrl+tab', 'f', 'x', 'h', 'escape']
   const action = [25, 32, 0, 1, 2, 3, 10, 12, 14, 15, 17, 18, 21].includes(w.i)
     ? ['enter']
     : [7, 9, 11, 16, 19, 30, 36].includes(w.i)
@@ -543,6 +544,7 @@ function paintWidget(w, ext) {
   center(132, status, tone)
   const keys = widgetKeys(w)
   hints([
+    ...(i === 8 ? [['ctrl+tab', 'file']] : []),
     ...(keys.includes('z') ? [['z/c', 'edit']] : []),
     ...(keys.includes('enter') ? [['ent', 'act']] : []),
     ['f/x', 'state'],

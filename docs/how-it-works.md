@@ -69,10 +69,10 @@ The code of the app is the same for both. [host.zig](../kit/host.zig) makes the 
 [linux.zig](../kit/linux.zig) talks to Linux, and [keyboard.zig](../kit/keyboard.zig) translates its key
 codes.
 
-**The stock system has an app interface too.** It names the framebuffer in `CARDPUTER_FB` and a pipe with key
-events in `CARDPUTER_INPUT`. The kit and our emulator both understand it, except on Windows. So apps made for
-the stock system can run in our emulator, and our apps can run in the stock emulator. Those apps always
-render at the resolution of the device.
+**Compatible framebuffer apps.** On macOS and Linux, the emulator sets
+`CARDPUTER_FB` to the framebuffer path and `CARDPUTER_INPUT` to the pipe
+that carries key events. The kit can also read these variables when another
+program starts a Qubix app. This interface always uses the device resolution.
 
 ## From a key to a frame
 
@@ -225,13 +225,12 @@ font, licence and themes in the HTML file. The
 The language selector previews example paths for the
 [planned templates](design.md#app-templates).
 
-The same build writes `zig-out/setup.html`. For the design review version,
-download the [saved walkthrough sketch](walkthrough.html) and open the file
-locally. It includes the renderer, fonts and examples. Rebuilding leaves
-this copy unchanged. Both versions accept the shortcuts below.
+The same build writes `zig-out/setup.html` with the current [shortcuts](design.md#shortcuts).
+The [saved walkthrough sketch](walkthrough.html) preserves an earlier
+version with different shortcuts. Download that file to open it offline.
 
 Open the
-[full walkthrough](design.md#compare-the-order) and compare the
+[full walkthrough](design.md#walkthrough-order) and compare the
 [typing sketches](../catalogue/typing.js). Use `#opening`, `#middle` or
 `#finale` to jump to an exercise. Pocket tune starts silent. Enable
 notes for synthesised playback with the browser's Web Audio API.
@@ -272,13 +271,29 @@ Use `#look` for theme settings, `#pins` for
 `#input` for bilingual typing, `#pinyin` for the open
 candidate list, `#store` for Store or `#guide` for keyboard practice.
 
+Three shortcuts to try in the browser sketches
+
+- In `#search`, press Space, then Fn+M and Fn+L. Page Down and Page Up work
+  too. The browser sends three single steps to the launcher. The native
+  launcher still moves one row at a time.
+- In `#sound`, press Space to start and R to save, or use the same key twice.
+  The example shows a sample recording. It never opens the microphone.
+- In `#ir`, tap Tab for Sound and again for TV. Press N for the next page.
+  Hold Tab to lock without switching remotes.
+
 To review the steps, choose **How to** during practice or press `?` on the guide card.
 The same three instructions appear beside the screen. Esc returns to
 the exact step you left. In `#pins`, select Messages, tap Tab and press
-7 to assign it. Try 7 on the other page. In Editor compare Alt+Tab
-(`#switch`) and Fn+Tab (`#switch-fn`). Use the matching on-screen key
-if the computer reserves the shortcut. Press Z twice and Enter for GPS.
-These bindings are still sketches.
+7 to assign it. Try 7 on the other page.
+
+Use the on-screen buttons if the browser reserves a shortcut.
+
+- In `#switch`, press Fn+Tab, Z twice and Enter to resume GPS.
+- In `#editor`, press Enter, Ctrl+Tab twice and Ctrl+F to find `square`.
+- In `#keyboard`, press Enter to connect. Fn+Esc sends Escape to the
+  simulated laptop. Fn+Space opens Modes. Press 2 for Mouse.
+- In `#camera`, press C to zoom, 6 to take a sample photo and 4 to
+  open it. Esc restores the viewfinder. Z zooms out.
 
 Both pages use the [renderer](../catalogue/render.js). The
 [tour](../catalogue/tour.js) runs Home, Search and Lock through Zig.
@@ -309,8 +324,9 @@ open page. No Linux settings or network connections change.
   pausing and resuming, bilingual input, 12 lessons,
   validation and failure recovery. A separate pass reads the highlighted
   action, sends browser key events or uses the on-screen control, and
-  checks the visible instructions for stray design notes. It tries both
-  switcher shortcuts. For all 24 exercises, the checks compare the
+  checks the visible instructions for stray design notes. It tries the
+  switcher, file switching, remote Escape and the camera controls.
+  For all 24 exercises, the checks compare the
   visible app area before the first key with the underlying app in both
   layouts. In both themes they check the space between the last key hint
   and the completion mark. They exercise all four screen timeouts, both Quick Controls

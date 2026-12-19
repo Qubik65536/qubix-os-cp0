@@ -26,6 +26,11 @@ function runChecks() {
   }
   $('lookup').value = ''
   $('lookup').oninput()
+  const tabs = initWidget(8)
+  widgetAct(tabs,'right')
+  check(tabs.value===0,'plain C leaves the file selected')
+  widgetAct(tabs,'ctrl+tab')
+  check(tabs.value===1,'Ctrl+Tab selects the next file')
   for (let t = 0; t < 2; t++) {
     reset()
     for (const zoomLevel of [1, 4]) {
@@ -161,6 +166,16 @@ function runChecks() {
     }
     $('theme').click()
   }
+  open(36)
+  check($('source').href.endsWith('/docs/design.md#component-reference'), 'component guide')
+  liveButton()
+  act(' ')
+  const pageKeys = () => Array.from($('keys').children).filter((b) => b.textContent.includes('Page'))
+  check(pageKeys().length === 2, 'page keys in launcher search')
+  pageKeys()[1].click()
+  act('enter')
+  check(z.view() === 2 && !pageKeys().length, 'hide page keys inside an app')
+  liveButton()
   return 'PASS ' + count + ' routes, ' + pairs + ' pixel pairs and 18 message rows'
 }
 if (new URLSearchParams(location.search).has('test')) {

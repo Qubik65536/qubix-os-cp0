@@ -62,6 +62,27 @@ function checkControls(check, enter) {
     }
     const d = fresh(0, 2)
     d.theme = theme
+    openStop(d, stopIndex('search'))
+    enter(d, 'Space', 'PageDown')
+    same(d, [' ', 'down', 'down', 'down'], 'page down three results')
+    enter(d, 'PageUp', 'PageUp')
+    same(d, [' '], 'stop at first result')
+    enter(d, 's', 's', 'PageDown')
+    same(d, [' ', 's', 's', 'down'], 'stop at last result on a short page')
+    enter(d, 'l', 'm')
+    check(d.trial.typed === 'sslm', 'plain L and M type in Search')
+    openStop(d, stopIndex('ir'))
+    enter(d, 'r')
+    check(!d.trial.soundRemote, 'R leaves the remote alone')
+    enter(d, 'Tab', 'Hold-Tab', 'Tab', 'Enter')
+    check(d.trial.soundRemote && !d.lock, 'lock preserves Sound remote')
+    enter(d, 'Tab', 'n')
+    check(d.trial.complete && d.trial.pos === 1, 'TV page two')
+    openStop(d, stopIndex('sound'))
+    enter(d, 'r', 'Space')
+    check(!d.trial.recording && d.trial.pos === 1, 'record with R and save with Space')
+    enter(d, 'Space', 'r')
+    check(!d.trial.recording && d.trial.pos === 1, 'record with Space and save with R')
     openStop(d, stopIndex('pins'))
     enter(d, 'c', 'z', 'c', 'c')
     check(!d.seen.has(d.stop) && z.homeSelection() === 2, 'page progress follows the cursor')
@@ -84,20 +105,51 @@ function checkControls(check, enter) {
     same(d, messages, '7 still opens Messages on page two')
     enter(d, 'Escape', 'c', 'Tab', '8', '8')
     check(d.trial.favourites[1][1] === '8' && d.trial.favourites[0][4] === '', 'confirm replacement')
+    openStop(d, stopIndex('keyboard'))
+    enter(d, 'Enter', 'Ctrl+Esc')
+    check(d.trial.pos === 1 && !d.trial.sentEsc, 'Ctrl+Esc does not open Modes')
+    enter(d, 'Fn+Esc', 'Fn+Space', 'Escape')
+    check(d.trial.sentEsc && d.trial.pos === 1, 'send Escape and cancel Modes')
+    enter(d, 'Escape')
+    check(!d.trial.pos && !d.trial.sentEsc, 'Esc returns to Devices')
+    enter(d, 'Enter', 'Fn+Space', '2', 'Fn+Space', 'Escape')
+    check(d.trial.pos === 3, 'cancel back to Mouse')
+    enter(d, 'Hold-Esc')
+    check(stopOf(d).id === 'home', 'hold Escape goes Home')
+    openStop(d, stopIndex('editor'))
+    enter(d, 'Enter', 'Tab')
+    check(!d.trial.notes && d.trial.pos === 1, 'plain Tab keeps the file')
+    enter(d, 'Ctrl+Tab', 'Hold-Tab', 'Tab', 'Enter')
+    check(!d.lock && d.trial.notes, 'notes survive lock')
+    enter(d, 'Ctrl+Tab', 'Ctrl+F')
+    check(!d.trial.notes && d.trial.complete, 'return to draft and find')
+    openStop(d, stopIndex('camera'))
+    enter(d, '7', '8')
+    check(!d.trial.zoomed && !d.trial.gallery, 'retired camera shortcuts')
+    enter(d, 'c', 'Enter', '4')
+    check(d.trial.gallery === 4 && d.trial.photos.at(-1) === 'camera-zoom', 'review saved zoom')
+    enter(d, 'z')
+    check(d.trial.gallery === 3 && d.trial.zoomed, 'gallery navigation keeps the viewfinder zoom')
+    enter(d, 'Escape')
+    check(!d.trial.gallery && d.trial.zoomed, 'close gallery keeps framing')
+    enter(d, 'z')
+    check(!d.trial.zoomed && d.trial.complete, 'full frame')
     openStop(d, stopIndex('switch'))
-    enter(d, 'Alt+Tab', 'z')
+    enter(d, 'Alt+Tab')
+    check(d.trial.selection == null, 'Alt+Tab is free')
+    enter(d, 'Fn+Tab', 'z')
     check(d.trial.selection === 5, 'from Editor wrap left to Settings')
     enter(d, 'how', 'Escape', 'c', 'z', 'z')
     check(d.trial.selection === 4, 'help preserves switcher position')
     enter(d, 'Escape')
     check(d.view === 'demo' && d.trial.selection == null && !d.trial.complete, 'cancel back to Editor')
-    enter(d, 'Alt+Tab')
+    enter(d, 'Fn+Tab')
     for (let i = 0; i < 6; i++) {
       check(d.trial.selection === i, 'browse all switcher screens')
       paint(d, cv)
       enter(d, 'c')
     }
-    enter(d, 'z', 'z', 'Enter', 'Alt+Tab', 'c', 'Escape')
+    enter(d, 'z', 'z', 'Enter', 'Fn+Tab', 'c', 'Escape')
     check(d.trial.origin === 4 && d.trial.complete && d.trial.selection == null, 'cancel back to GPS')
     openStop(d, stopIndex('quick'))
     enter(d, 'c', 'd', 'f', 'c', 'c', 'x', 'ArrowRight')
@@ -208,7 +260,7 @@ function walkVisibleControls(check) {
       .map((el) => el.textContent)
       .join(' ')
     check(
-      !/gh0st|w3z315|CardPuterZeroOS|cp0-launcher|LaunchWizard|github[.]com|M5Stack|preview ·|undecided|undefined|example only|still open/i.test(
+      !/https?:\/\/|reference project|github[.]com|M5Stack|preview ·|undecided|undefined|example only|still open/i.test(
         copy,
       ),
       id + ' leaked design notes',
@@ -222,11 +274,9 @@ function walkVisibleControls(check) {
   let count = 0
   for (const fullSize of [false, true]) {
     d.fullSize = fullSize
-    d.chord = 'Alt+Tab'
-    for (const id of [...stops.map((s) => s.id), 'switch-fn']) {
-      openStop(d, stopIndex(id === 'switch-fn' ? 'switch' : id))
+    for (const { id } of stops) {
+      openStop(d, stopIndex(id))
       render()
-      if (id === 'switch-fn') $('fnTab').click()
       check(!$('steps').hidden && tasksToTry[stopOf(d).id].length <= 38, id + ' starting screen')
       // Before the first key, the title and all app rows must be visible.
       const x = fullSize ? 0 : 80,
@@ -242,15 +292,25 @@ function walkVisibleControls(check) {
         id + ' visible app before input',
       )
       render()
-      if (id.startsWith('switch')) {
-        const mod = id === 'switch-fn' ? 'Fn' : 'Alt'
-        check($('steps').textContent.includes('hold ' + mod + ' and tap Tab'), id + ' opening keys')
-      }
       clean(id)
-      if (id.startsWith('switch')) {
+      if (id === 'search') {
+        sendKey(' ')
+        for (const key of ['x', 'f', 'm', 'l']) sendKey(key, { modifierFn: true })
+        check(!d.trial.typed && d.trial.pagedUp, 'Fn navigation preserves the query')
+        sendKey('Escape')
+        openStop(d, stopIndex(id))
+        render()
+      }
+      if (id === 'sound') {
+        sendKey(' ', { repeat: true })
+        sendKey('r', { repeat: true })
+        check(!d.trial.recording && !d.trial.pos, 'held recorder keys do not toggle')
+      }
+      if (id === 'switch') {
+        check($('steps').textContent.includes('hold Fn and tap Tab'), 'switch opening keys')
         sendKey('Escape')
         clean(id)
-        check($('guide').textContent.includes(d.trial.chord), id + ' paused shortcut')
+        check($('guide').textContent.includes('Fn+Tab'), id + ' paused shortcut')
         sendKey('Escape')
       }
       for (let i = 0; i < 24 && !d.trial.complete; i++) {
@@ -259,11 +319,17 @@ function walkVisibleControls(check) {
         check(buttons.length === 1, id + ' step ' + i + ' must have one next action')
         const button = buttons[0],
           label = button.textContent
-        if (label === 'Hold Tab' || label === 'Fn+Tab') button.click()
-        else if (label === 'Alt+Tab') sendKey('Tab', { altKey: true })
+        if (label === 'Hold Tab') button.click()
         else if (label === 'Ctrl+Space') sendKey(' ', { ctrlKey: true })
-        else if (label === 'Ctrl+Esc') sendKey('Escape', { ctrlKey: true })
-        else if (label === 'Ctrl+F') sendKey('f', { ctrlKey: true })
+        else if (label.startsWith('Fn+') || label === 'Ctrl+Tab') {
+          if (!fullSize) button.click()
+          else if (label === 'Ctrl+Tab') sendKey('Tab', { ctrlKey: true })
+          else
+            sendKey(
+              { 'Fn+L': 'l', 'Fn+M': 'm', 'Fn+Esc': 'Escape', 'Fn+Tab': 'Tab', 'Fn+Space': ' ' }[label],
+              { modifierFn: true },
+            )
+        } else if (label === 'Ctrl+F') sendKey('f', { ctrlKey: true })
         else if (label.startsWith('Esc ·')) sendKey('Escape')
         else if (label === 'Hold Space' || label === 'Space') sendKey(' ')
         else if (/^[FXZC] /.test(label)) sendKey(label[0].toLowerCase())
@@ -276,7 +342,7 @@ function walkVisibleControls(check) {
         }
         count++
       }
-      check(d.trial.complete && stopOf(d).id === id.replace('-fn', ''), id + ' visible controls stalled')
+      check(d.trial.complete && stopOf(d).id === id, id + ' visible controls stalled')
       check(
         $('progress').value === d.seen.size && $('goal').textContent.includes(nextExample(d)),
         id + ' progress and next example',
@@ -518,7 +584,7 @@ async function checkSetup() {
   }
   openTyping(browse, 2)
   enter(browse, ...'Hi Qubix!', 'Enter', 'Enter')
-  check(browse.view === 'home', 'physical keyboard and stock handoff')
+  check(browse.view === 'home', 'keyboard and existing installation')
   const d = fresh(0, 0)
   for (let i = 0; i < stops.length; i++) {
     d.browsing = true
