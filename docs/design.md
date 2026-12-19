@@ -1218,10 +1218,11 @@ and clears the history. Only keys typed in Key Lab appear in the demo.
 
 ### First boot and keyboard guide
 
-**Full walkthrough.** First launch starts with a greeting, 12 keyboard
-lessons and a guided tour of the launcher and its apps. After the tour, configure Linux only on the first
-boot of an unconfigured image. Skipping the tour still leads to required
-OS setup. Replaying it from Settings leaves Linux alone.
+**Full walkthrough.** First launch starts with a greeting and five keyboard
+lessons, which teach the keys that setup needs. A fresh image then
+configures Linux and restarts. On the first arrival, Home offers the
+launcher tour. It begins with the other seven lessons. Esc declines it.
+Replaying the tour leaves Linux alone.
 
 **English and Simplified Chinese Pinyin are always available.** There is
 no language selection step. Teach [Ctrl+Space](#simplified-chinese-input)
@@ -1234,21 +1235,29 @@ launcher preferences.
 The [preview](how-it-works.md#first-time-setup) simulates the tour and
 system setup. Native implementation is planned.
 
-| Start from | First launch | After the tour or Skip |
+| Start from | First launch | After the five lessons or Skip |
 | --- | --- | --- |
-| Fresh image | Launcher tour | [Configure Linux](#set-up-a-fresh-image), review, apply, restart and reach Home |
-| Preconfigured image | Launcher tour | Go to Home with the existing account, network, clock and SSH settings |
-| Existing installation | Launcher tour | Go to Home. Preserve the Linux configuration and [default launcher](#switching-the-default-launcher) |
+| Fresh image | Greeting and five lessons | [Configure Linux](#set-up-a-fresh-image), review, apply and restart. Home offers the tour |
+| Preconfigured image | Greeting and five lessons | Home offers the tour. Keep the existing account, network, clock and SSH settings |
+| Existing installation | Greeting and five lessons | Home offers the tour. Preserve the Linux configuration and [default launcher](#switching-the-default-launcher) |
 | Replay from Home | Reopen the tour or the keyboard guide | Return to Home without running system setup again |
 
 Importing settings from a preconfigured image still needs testing.
 
 #### Walkthrough order
 
-The greeting leads into the [keyboard guide](#practise-the-keyboard).
-Finishing it or pressing `0` to skip the lessons starts **Turn the page**
-on Home. **All topics** lets you revisit an example. The summary offers
-keyboard practice, preferences and the next step for this installation.
+The greeting leads to the first five [keyboard lessons](#practise-the-keyboard):
+letters, Shift, Sym, the arrows, and Esc and Tab. Finishing them or
+pressing `0` continues to [OS setup](#set-up-a-fresh-image) on a fresh
+image and to Home otherwise. On the first arrival, Home offers the tour
+with **Enter tour** and **Esc later**. The tour starts with the remaining
+seven lessons, then **Turn the page**. **All topics** lets you revisit an
+example. The summary offers the full keyboard guide, preferences and Home.
+
+**Why this order?** People switch on a new device to use it. Setup needs
+only letters, Shift, Sym and the arrows, so the device works after about
+25 key presses. The Home and Search lessons make sense once Home is on
+screen, and the tour runs with the right clock and network.
 
 #### Returning to the guide
 
@@ -1268,7 +1277,7 @@ Skipping leaves that exercise incomplete.
 Correct letters fill in the face as you type. Each character of the final
 greeting lights one square. Use the keyboard or the buttons beneath the screen.
 
-1. **Opening.** Type `hi` and press Enter to start the keyboard guide.
+1. **Opening.** Type `hi` and press Enter to start the first five lessons.
 2. **Halfway.** After the network tools, hold Shift and press Q. The
    on-screen Shift button also works as a one-shot modifier.
 3. **Finale.** After Games, type `Hi Qubix!`. Use Shift for the capitals,
@@ -1276,9 +1285,9 @@ greeting lights one square. Use the keyboard or the buttons beneath the screen.
    Enter opens the summary.
 
 There is no timer. A wrong key leaves correct letters in place. Backspace
-undoes the last input. Tab skips the exercise. Esc opens the summary.
-Skipping the greeting still opens the keyboard guide. Skipping the entire
-tour still leads to required Linux setup. Use the three jump buttons in the
+undoes the last input. Tab skips the exercise. In the opening, Esc skips
+the greeting and lessons and goes to setup or Home. In the later breaks,
+Esc opens the summary. Skipping the greeting still opens the five lessons. Use the three jump buttons in the
 browser to practise the greetings without repeating the tour.
 
 #### Explore the launcher
@@ -1399,13 +1408,18 @@ Press `?` to browse shortcuts and Esc to return to the same step. Select a
 lesson in the sidebar to repeat it. Press `0` to skip the remaining lessons.
 When replaying the guide, finishing or skipping returns to the previous screen.
 
+Lessons 1–5 come before setup. Lessons 6–12 open the launcher tour.
+Replaying the guide runs all twelve.
+
 | Exercises | Try it | Expected result |
 | --- | --- | --- |
-| 1–5 · Letters and Shift | Type `abc`, hold Shift for `A`, tap once before `ab`, tap twice before `abc`, then unlock and type `a` | `abc`, `A`, `Ab`, `ABC`, `a` |
-| 6–8 · Symbols and functions | Tap Sym before each of `1 2 3`. Try Fn with `F X S D`. Combine the layers. | `!@#`, up, down, quieter, louder, then `Hi Qubix!` |
-| 9–10 · Home and Search | Press `C`, Space, then type `f` and press Fn with `X` | Move right, open Search, type a letter and move down through results |
-| 11 · [Pinyin](#simplified-chinese-input) | Press Ctrl+Space, type `nihao` and select `1` | Commit the sample candidate 你好 |
-| 12 · [Esc and Tab](#esc-and-tab) | Tap and hold each key in turn | Back, Home, Tab and Lock stay inside practice |
+| 1–2 · Letters and Shift | Type `abc`, then hold Shift for `A` | `abc`, `A` |
+| 3–4 · Symbols and functions | Tap Sym before each of `1 2 3`. Try Fn with `F X S D` | `!@#`, up, down, quieter, louder |
+| 5 · [Esc and Tab](#esc-and-tab) | Tap and hold each key in turn | Back, Home, Tab and Lock stay inside practice |
+| 6–8 · Shift modes | Tap once before `ab`, tap twice before `abc`, then unlock and type `a` | `Ab`, `ABC`, `a` |
+| 9 · Mix the layers | Type `Hi Qubix!` with Shift and Sym | `Hi Qubix!` |
+| 10–11 · Home and Search | Press `C`, Space, then type `f` and press Fn with `X` | Move right, open Search, type a letter and move down through results |
+| 12 · [Pinyin](#simplified-chinese-input) | Press Ctrl+Space, type `nihao` and select `1` | Commit the sample candidate 你好 |
 
 Use the on-screen keys for combinations the computer reserves. The keyboard exercise
 simulates modifier states and one Pinyin candidate. Real keyboard indicators,

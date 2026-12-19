@@ -48,14 +48,6 @@ const lessons = [
     'Shift+A',
     'Hold Shift while you type. Releasing it ends the modifier.',
   ],
-  ['Tap Shift', 'Tap Shift, then type a b', 'Shift a b', 'A single tap applies Shift to just the next key.'],
-  [
-    'Lock Shift',
-    'Tap twice, then type a b c',
-    'Shift Shift a b c',
-    'Double-tapping keeps Shift on until you release the lock.',
-  ],
-  ['Unlock', 'Tap Shift, then type a', 'Shift a', 'Tap the locked modifier once to return to lowercase.'],
   [
     'Blue symbols',
     'Type ! @ # with Sym',
@@ -68,6 +60,20 @@ const lessons = [
     'Fn f Fn x Fn s Fn d',
     'Fn selects the orange legends. Volume changes are simulated.',
   ],
+  [
+    'Esc and Tab',
+    'Try tap and hold',
+    'Esc Hold-Esc Tab Hold-Tab',
+    'Tap Esc for Back. Hold it for Home. Tap Tab to change fields or hold it to lock. These actions stay inside practice.',
+  ],
+  ['Tap Shift', 'Tap Shift, then type a b', 'Shift a b', 'A single tap applies Shift to just the next key.'],
+  [
+    'Lock Shift',
+    'Tap twice, then type a b c',
+    'Shift Shift a b c',
+    'Double-tapping keeps Shift on until you release the lock.',
+  ],
+  ['Unlock', 'Tap Shift, then type a', 'Shift a', 'Tap the locked modifier once to return to lowercase.'],
   [
     'Mix the layers',
     'Type Hi Qubix!',
@@ -92,13 +98,12 @@ const lessons = [
     'Ctrl+Space n i h a o 1',
     'Ctrl+Space changes the input language. Pick the first Simplified Chinese candidate.',
   ],
-  [
-    'Home and lock',
-    'Try tap and hold',
-    'Esc Hold-Esc Tab Hold-Tab',
-    'Tap Esc for Back. Hold it for Home. Tap Tab to change fields or hold it to lock. These actions stay inside practice.',
-  ],
 ]
+// The first five lessons cover the keys that OS setup needs. The rest open the launcher tour.
+const essentials = 5
+const allLessons = [0, lessons.length]
+const holdLesson = lessons.findIndex(([title]) => title === 'Esc and Tab')
+const pinyinLesson = lessons.findIndex(([title]) => title === 'Input language')
 const shortcuts = [
   ['Fn + 1 ... 0', 'F1 ... F10'],
   ['Fn + O / P', 'F11 / F12'],
@@ -202,6 +207,8 @@ const fresh = (source) => {
     error: '',
     fault: '',
     returnTo: '',
+    range: [0, essentials],
+    offer: false,
 
     applied: false,
     progress: 0,
@@ -232,13 +239,8 @@ function visit(d, view, row = 0) {
 function openStep(d, key) {
   if (!steps(d).includes(key) && !['guide', 'look'].includes(key)) return
   d.screen = key
-  if (key === 'guide') {
-    if (d.complete) {
-      d.lesson = 0
-      d.complete = false
-    }
-    d.part = 0
-  }
+  // Replays from Home, the summary or the browser cover every lesson.
+  if (key === 'guide') return openGuide(d, allLessons, d.returnTo)
   if (key === 'clock' && d.network === 'Offline') d.sync = 1
   // Back and the browser jump links cancel unconfirmed changes.
   if (key === 'look') d.original = { theme: d.theme, sounds: d.sounds }
@@ -246,9 +248,20 @@ function openStep(d, key) {
   if (key === 'zone') d.original = { zone: d.zone, summer: d.summer }
   visit(d, key)
 }
+function openGuide(d, range, returnTo) {
+  d.range = range
+  d.lesson = range[0]
+  d.part = 0
+  d.complete = false
+  d.returnTo = returnTo
+  d.screen = 'guide'
+  visit(d, 'guide')
+}
 function returnFromExtra(d) {
   const view = d.returnTo || 'end'
   d.returnTo = ''
+  // After the essentials, a fresh image continues with OS setup. Other installations go Home.
+  if (view === 'setup') return personal(d) ? visit(d, 'home') : openStep(d, needed(d)[0] || 'review')
   visit(d, view, d.returnRow)
 }
 function finish(d) {
@@ -535,7 +548,7 @@ function practise(d, k) {
   }
   if (d.part === sequence.length) {
     if (k !== 'Enter') return
-    if (d.lesson === lessons.length - 1) {
+    if (d.lesson === d.range[1] - 1) {
       d.complete = true
       finish(d)
     } else {
@@ -596,13 +609,14 @@ function handle(d, k) {
         d.row = next(d.row + (['f', 'ArrowUp'].includes(k) ? -1 : 1), shortcuts.length)
       return
     case 'home':
-      if (k === 'tour') {
-        startTour(d)
-        return
-      }
+      if (k === 'tour') return takeTour(d)
       if (k === 'guide' || k === 'look') {
         d.returnTo = 'home'
         openStep(d, k)
+      } else if (d.offer) {
+        // The first arrival on Home offers the tour. Enter accepts and Esc declines.
+        if (k === 'Enter') takeTour(d)
+        if (k === 'Escape') d.offer = false
       } else launcherKey(d, k)
       return
     case 'confirm':
@@ -682,16 +696,18 @@ function meter(y, n, total) {
 function practiceScreen(d) {
   const [title, task] = lessons[d.lesson],
     keys = target(d),
-    ready = d.part === keys.length
+    ready = d.part === keys.length,
+    [start, end] = d.range
   bars(
-    'keys ' + (d.lesson + 1) + '/' + lessons.length,
+    'keys ' + (d.lesson - start + 1) + '/' + (end - start),
     ready ? 'ent|next|esc|back' : 'bksp|undo|0|skip|?|help',
   )
-  meter(22, d.lesson + Number(ready), lessons.length)
+  meter(22, d.lesson - start + Number(ready), end - start)
   text(9, 33, title, accent)
   text(9, 53, task, name)
-  const from = d.lesson === 11 ? Math.max(0, d.part - 1) : Math.max(0, Math.min(d.part - 2, keys.length - 4))
-  const shown = keys.slice(from, from + (d.lesson === 11 ? 3 : 4))
+  const hold = d.lesson === holdLesson
+  const from = hold ? Math.max(0, d.part - 1) : Math.max(0, Math.min(d.part - 2, keys.length - 4))
+  const shown = keys.slice(from, from + (hold ? 3 : 4))
   let x = 8
   for (const [i, k] of shown.entries()) {
     const hit = i + from === d.part,
@@ -703,25 +719,26 @@ function practiceScreen(d) {
   const feedback = [
     'abc',
     'A',
+    '!@#',
+    'Up Down - +',
+    'Back Home Tab Lock',
     'Ab',
     'ABC',
     'a',
-    '!@#',
-    'Up Down - +',
     'Hi Qubix!',
     'Files selected / Search',
     'f / Down',
     'CN / candidate 1',
-    'Back Home Tab Lock',
   ]
   const progress = [
     ['a', 'ab'],
     [],
+    ['Sym once', '!', '!  Sym', '!@', '!@  Sym'],
+    ['Fn', 'Up', 'Up   Fn', 'Up Down', 'Up Down  Fn', 'Volume -', 'Volume -  Fn'],
+    ['Back', 'Home', 'Tab'],
     ['Shift once', 'A'],
     ['Shift once', 'Shift locked', 'A', 'AB'],
     ['Shift off'],
-    ['Sym once', '!', '!  Sym', '!@', '!@  Sym'],
-    ['Fn', 'Up', 'Up   Fn', 'Up Down', 'Up Down  Fn', 'Volume -', 'Volume -  Fn'],
     [
       'Shift',
       'H',
@@ -738,7 +755,6 @@ function practiceScreen(d) {
     ['Files selected'],
     ['f', 'f  Fn'],
     ['CN', 'CN', 'CN', 'CN', 'CN', 'CN'],
-    ['Back', 'Home', 'Tab'],
   ][d.lesson]
   text(
     9,
@@ -746,7 +762,7 @@ function practiceScreen(d) {
     d.error || (ready ? feedback[d.lesson] : progress[d.part - 1] || 'Next  ' + keys[d.part]),
     d.error ? accent : name,
   )
-  if (d.lesson === 10 && d.part > 0 && !d.error) {
+  if (d.lesson === pinyinLesson && d.part > 0 && !d.error) {
     ctx.fillStyle = accent
     ctx.font = '12px system-ui'
     ctx.fillText(ready ? '你好' : 'nihao'.slice(0, d.part - 1) + (d.part === 6 ? '  1 你好' : ''), 205, 125)
@@ -810,6 +826,14 @@ function listScreen(d, rows) {
   }[d.view]
   text(8, 139, (d.error || info || 'Esc returns to the previous page').slice(0, 38), d.error ? accent : txt)
 }
+function tourOffer() {
+  bars('qubix@cp0:~$', 'ent|tour|esc|later')
+  rect(16, 30, 288, 104, bg)
+  box(20, 34, 280, 96, false)
+  text(34, 46, 'Home is ready', accent)
+  text(34, 72, 'Take the launcher tour?', name)
+  text(34, 94, '7 key lessons, 24 examples', txt)
+}
 function paint(d, cv) {
   // Keep one rendering path: Chromium moves a canvas to the CPU after repeated reads, which changes scaled photos.
   ctx = cv.getContext('2d', { willReadFrequently: true })
@@ -824,7 +848,11 @@ function paint(d, cv) {
   }
   if (tourViews.includes(d.view)) return tourScreen(d)
   if (d.view === 'guide') return practiceScreen(d)
-  if (d.view === 'home') return drawDemo(d)
+  if (d.view === 'home') {
+    drawDemo(d)
+    if (d.offer) tourOffer()
+    return
+  }
   if (d.view === 'reference') {
     bars('keys / reference', 'f/x|move|esc|guide')
     const first = Math.max(0, Math.min(d.row - 2, shortcuts.length - 5))
@@ -951,9 +979,11 @@ function controls(d) {
   if (d.view === 'home') {
     const t = d.trial
     info(
-      t.search
-        ? 'Letters type. Use Fn+F and Fn+X to navigate.'
-        : 'Use the launcher keys. The replay and preferences buttons below belong to the preview.',
+      d.offer
+        ? 'Enter starts the launcher tour. Esc closes the offer and keeps Home.'
+        : t.search
+          ? 'Letters type. Use Fn+F and Fn+X to navigate.'
+          : 'Use the launcher keys. The replay and preferences buttons below belong to the preview.',
     )
     for (const k of [...launcherPad(t), 'Escape']) button('pad', keyLabel(k, t.search), () => act(d, k))
     press('Replay launcher tour', 'tour')
@@ -986,14 +1016,14 @@ function controls(d) {
     info(
       goal
         ? 'Next key · ' + goal + '   /   ' + lessons[d.lesson][1]
-        : d.lesson === lessons.length - 1
-          ? 'Press Enter to finish the keyboard guide.'
+        : d.lesson === d.range[1] - 1
+          ? 'Press Enter to finish these lessons.'
           : 'Press Enter for the next lesson.',
     )
     if (goal) press('Press ' + goal, goal, true)
     for (const k of ['Shift', 'Sym', 'Fn', 'Ctrl+Space', 'Hold-Esc', 'Hold-Tab']) if (k !== goal) press(k, k)
     press('Key reference', 'reference')
-    press('Skip guide', 'skip')
+    press('Skip lessons', 'skip')
     button('actions', 'Restart lesson', () => {
       d.part = 0
       d.error = ''
@@ -1067,7 +1097,7 @@ function render() {
   if (touring) return tourPanel(d)
   $('counter').textContent =
     d.view === 'guide'
-      ? 'LESSON ' + (d.lesson + 1) + ' / ' + lessons.length
+      ? 'LESSON ' + (d.lesson - d.range[0] + 1) + ' / ' + (d.range[1] - d.range[0])
       : extra
         ? 'QUBIX'
         : d.applied
@@ -1092,7 +1122,7 @@ function render() {
   $('explain').textContent = body
   $('extra').textContent =
     {
-      guide: 'Press Enter after each sequence. Press 0 to skip the rest of the keyboard guide.',
+      guide: 'Press Enter after each sequence. Press 0 to skip the remaining lessons.',
       ssh: 'Leave this off unless you intend to sign in remotely.',
       zone: 'The sketch uses a manual seasonal adjustment.',
       wifi: 'Choose Hidden for a sample network name.',
@@ -1105,7 +1135,7 @@ function render() {
     const resume = () => {
       cancelDraft(d)
       d.returnTo = ''
-      startTour(d)
+      takeTour(d)
     }
     if (d.view === 'guide' || d.view === 'reference') {
       $('scope').textContent = 'Follow the highlighted key. Backspace undoes a step. Press ? for shortcuts.'
@@ -1113,8 +1143,8 @@ function render() {
       $('step').textContent = lessons[d.lesson][0]
       $('jump').textContent = 'Lessons'
       $('explain').textContent = lessons[d.lesson][3]
-      for (const [index, lesson] of lessons.entries()) {
-        const b = button('chapters', lesson[0], () => {
+      for (let index = d.range[0]; index < d.range[1]; index++) {
+        const b = button('chapters', lessons[index][0], () => {
           d.lesson = index
           d.part = 0
           visit(d, 'guide')
@@ -1123,8 +1153,12 @@ function render() {
       }
       $('tests').textContent =
         d.returnTo === 'demo'
-          ? 'After the lessons, the launcher tour starts with “' + stopOf(d).title + '”.'
-          : 'Finish or skip to return to the previous screen.'
+          ? 'After these lessons, the launcher tour starts with “' + stopOf(d).title + '”.'
+          : d.returnTo !== 'setup'
+            ? 'Finish or skip to return to the previous screen.'
+            : personal(d)
+              ? 'After these lessons, Home opens and offers the launcher tour.'
+              : 'After these lessons, set up this device. Home then offers the launcher tour.'
       return
     }
     button('chapters', 'Launcher tour', resume)
@@ -1237,7 +1271,7 @@ document.addEventListener('keyup', (e) => {
     render()
     return
   }
-  if (!start || start.d !== current() || start.d.view !== 'guide' || start.d.lesson !== 11) return
+  if (!start || start.d !== current() || start.d.view !== 'guide' || start.d.lesson !== holdLesson) return
   const key = e.key === 'Escape' ? 'Esc' : 'Tab'
   act(start.d, performance.now() - start.time >= holdMs ? 'Hold-' + key : key)
   render()
@@ -1322,7 +1356,7 @@ document.addEventListener('keydown', (e) => {
 
   if (d.view === 'home' && ['Control', 'Shift'].includes(k)) return
   if (d.view === 'guide') {
-    if (d.lesson === 11 && ['Escape', 'Tab'].includes(k) && !e.shiftKey && e.target === $('lcd')) {
+    if (d.lesson === holdLesson && ['Escape', 'Tab'].includes(k) && !e.shiftKey && e.target === $('lcd')) {
       e.preventDefault()
       if (!e.repeat) held.set(k, { d, time: performance.now() })
       return

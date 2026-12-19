@@ -36,8 +36,8 @@ The emulator is built and tested on macOS, Linux and Windows, but used only on m
 Download either HTML file from GitHub with **Download raw file** and open it in a browser.
 
 - [First-time setup](docs/walkthrough.html) starts with a greeting. Type `hi` to light
-  the first face of the cube. Press Enter for 12 keyboard lessons, then try the
-  launcher tour. Only a fresh image continues to simulated Linux setup.
+  the first face of the cube. Press Enter for five keyboard lessons. A fresh image
+  continues to simulated Linux setup. Home then offers the launcher tour.
 - [UI Kit catalogue](docs/catalogue.html) runs the Zig launcher and widgets alongside
   interactive component sketches. Press Space to search for a component.
 
