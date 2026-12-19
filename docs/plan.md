@@ -106,8 +106,12 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
 - Build the remaining [tools](design.md#tools-in-the-first-version) one at a time, starting with
   keyboard mode, then [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
   the [Sub-GHz listener](design.md#sub-ghz-listener) and the NFC reader.
-  Simulate loss, late packets, a busy channel
-  and an exhausted airtime budget before any tests on two devices.
+  Simulate loss, late packets, a busy channel and an exhausted airtime
+  budget before any tests on two devices.
+- In the listener, select a channel with `F/X` and press `C` to follow it in
+  Scope. Tune a different channel and press `Z` to check the selection in
+  Levels. Press `Z` again to open Bursts. Select an older burst, switch away
+  and back, then check that Enter saves the same reading.
 - Check that Tab preserves a Chat draft. Send two texts to Radio in quick succession.
   Verify the latest preview expires without interrupting speech and both texts stay in Chat.
 
@@ -129,9 +133,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 12b covers switching between the three views of the
-[Sub-GHz listener](design.md#sub-ghz-listener). Review the
-[other CC1101 cap ideas](design.md#cc1101-cap-ideas) separately.
+Topic 12c covers the [additional CC1101 cap ideas](design.md#cc1101-cap-ideas).
+Choose which radio and NFC tools to include alongside the listener and NFC reader.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -161,8 +164,9 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     Enter shows the current and previous results and a six-check chart.
 11. [GPS track logging](design.md#gps-track-logging) — trail and distance on
     the left. `Z` and `C` cycle through Motion, Position and Trip on the right.
-12. [Sub-GHz listener](design.md#sub-ghz-listener) — switch between Levels,
-    Scope and Bursts. Then review [other CC1101 cap ideas](design.md#cc1101-cap-ideas).
+12. [Sub-GHz listener](design.md#sub-ghz-listener) — `Z/C` switches between
+    Levels, Scope and Bursts. `F/X` selects a channel or burst.
+    Review [other CC1101 cap ideas](design.md#cc1101-cap-ideas).
 13. [Editor](design.md#text-editor) and [Pinyin](design.md#simplified-chinese-input)
 14. App switcher
 15. Keyboard and mouse mode
