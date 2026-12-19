@@ -566,7 +566,6 @@ function lockKey(d, k) {
   if (lock.focus === 'locked' || lock.focus === 'ready') return
   d.lock = null
   if (d.view === 'demo' && stopOf(d).id === 'style') {
-    d.trial.intro = false
     d.trial.pos = stopOf(d).keys.length
     finishExample(d)
   }
@@ -1052,9 +1051,9 @@ function render() {
   $('altTab').setAttribute('aria-pressed', String(d.chord !== 'Fn+Tab'))
   $('fnTab').setAttribute('aria-pressed', String(d.chord === 'Fn+Tab'))
   $('choices').hidden = practising
-  $('starts').hidden = !practising || stopOf(d).id !== 'quick'
-  $('overview').setAttribute('aria-pressed', String(!d.liveStart))
-  $('liveStart').setAttribute('aria-pressed', String(!!d.liveStart))
+  $('starts').hidden = !practising || !['settings', 'quick'].includes(stopOf(d).id)
+  $('withGoal').setAttribute('aria-pressed', String(!d.fullSize))
+  $('fullSize').setAttribute('aria-pressed', String(!!d.fullSize))
   $('practice').hidden = !practising || !$('chords').hidden || !$('starts').hidden
   $('sketch').textContent = !$('chords').hidden
     ? 'SWITCHER SKETCHES · CHOOSE A SHORTCUT TO RESTART'
@@ -1067,9 +1066,7 @@ function render() {
   $('manual').setAttribute('aria-pressed', String(!d.autoGuide))
   Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
   $('title').textContent = practising
-    ? (d.view === 'how' ? 'How to' : d.view === 'card' ? 'Guide' : d.trial.intro ? 'Try it' : 'Practice') +
-      ' / ' +
-      stopOf(d).title
+    ? (d.view === 'how' ? 'How to' : d.view === 'card' ? 'Guide' : 'Practice') + ' / ' + stopOf(d).title
     : String(active + 1) + ' / ' + flows[active][0]
   controls(d)
   if (!d.lock && canLock(d) && d.view !== 'demo') button('pad', 'Hold Tab', () => act(d, 'Hold-Tab'))
@@ -1189,10 +1186,10 @@ for (const [id, chord] of [
     $('lcd').focus({ preventScroll: true })
   }
 }
-for (const id of ['overview', 'liveStart'])
+for (const id of ['withGoal', 'fullSize'])
   $(id).onclick = () => {
     const d = current()
-    d.liveStart = id === 'liveStart'
+    d.fullSize = id === 'fullSize'
     openStop(d, d.stop)
     render()
     $('lcd').focus({ preventScroll: true })
@@ -1355,9 +1352,9 @@ function startPreview() {
   else if (page === 'practice') {
     d.autoGuide = true
     openStop(d, 0)
-  } else if (page === 'quick-live') {
-    d.liveStart = true
-    openStop(d, stopIndex('quick'))
+  } else if (['quick-live', 'settings-live'].includes(page)) {
+    d.fullSize = true
+    openStop(d, stopIndex(page.split('-')[0]))
   } else if (page === 'switch-fn') {
     d.chord = 'Fn+Tab'
     openStop(d, stopIndex('switch'))

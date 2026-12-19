@@ -168,7 +168,7 @@ Qubix adds the value so you can check a setting without opening it.
 | ![Settings and SSH appear as apps. Screen timeout shows Settings / Display and 2 min.](pictures/sketch-search-before.png) | ![The query is still s and Screen timeout is selected with its updated value of 5 min.](pictures/sketch-search-after.png) |
 
 In this example, press `Fn+X` twice and Enter to open Display with Screen
-timeout selected. Press `C` to change it from 2 to 5 minutes. Esc returns to
+timeout selected. Tap `C` once to change it from 2 to 5 minutes. Esc returns to
 the same query and selected result with the new value. Use `Fn+F` and `Fn+X`
 to scroll through more matches. Plain letters still type in the search field.
 
@@ -1327,19 +1327,27 @@ tile selection and [themes](#themes) in use. Teach the required actions
 on the device before asking for them. The example must work with the
 browser sidebar hidden and without opening help.
 
+Each exercise opens on the app with its selection and current values visible.
+Show what the first key will do in the hint bar. The user can act immediately.
+Reserve the full page of instructions for review.
+
 *Open decision · instruction sketches.* Compare the same
-[Quick Controls](#customising-quick-controls) exercise in `setup.html#quick`.
+[Settings](#settings) exercise in `setup.html#settings`. Both start with
+Display highlighted. Press Enter to see Screen timeout at **2 min**.
+Tap `C` once to set it to **5 min**. Press Esc to check the Display summary.
 
-- **A · Show the steps first.** All three steps appear on the device.
-  Press `D` right there to open the panel. This explains why you will leave
-  the panel before you can change the list. The initial Home grid is hidden.
-- **B · Start on Home.** The first hint shows `D` on the grid. Each hint
-  leads to the next key. This keeps the initial screen visible and leaves
-  the purpose of later steps until you reach them.
+- **A · Goal above the app.** Fit the app into 280 × 134 pixels between a
+  one-line goal and the normal hint bar. The goal explains why to open
+  Display and changes when the timeout reaches five minutes. Text is smaller
+  and the preview needs an extra drawing pass to scale the app.
+- **B · Full-size app.** Keep the original app area and use the existing
+  hint bar. Text stays at its usual size. Each hint names the next action,
+  so the overall goal may take longer to discover.
 
-Both accept the first exercise key immediately. After `D`, follow the
-hints through Esc, Space, `quick`, Enter, `3` and `7`. If you try a number
-in the six-row panel, the hint explains how to get back to Home for Search.
+Try the same layouts in [Quick Controls](#customising-quick-controls).
+After `D`, follow the hints through Esc, Space, `quick`, Enter, `3` and `7`.
+If you try a number in the six-row panel, the hint explains how to get
+back to Home for Search.
 
 Follow the hint bar for the next action and the way back. Esc cancels
 an unfinished spelling, closes Search or returns from an app before it

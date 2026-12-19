@@ -5,7 +5,7 @@ const stops = [
   [
     'home',
     'Turn the page',
-    'Move with F X Z C. Cross the edge.',
+    'Press C three times to reach page two.',
     'The title bar shows status. Look below the six tiles for key hints and page dots. Move right three times to see the next page.',
     'c c c',
     'live',
@@ -29,10 +29,10 @@ const stops = [
   [
     'settings',
     'Settings',
-    'Enter opens Display. C adds time.',
-    'Choose Display. The timeout row is already selected. Change the delay before the screen sleeps, then check the category summary.',
+    'Enter opens Display. Tap C once to set a 5 min timeout.',
+    'Display shows brightness and the time before the screen sleeps. Change the timeout from 2 minutes to 5 minutes. Brightness stays at 70%.',
     'Enter c Escape',
-    'settings settings-display settings-display settings',
+    'settings settings-display',
   ],
   [
     'search',
@@ -220,9 +220,9 @@ const instructions = {
     'Press 3 to pick Airplane. Press 7 to swap in EXT power.',
   ],
   settings: [
-    'In Settings, press Enter to open Display.',
-    'Screen timeout is selected. It starts at 2 minutes.',
-    'Press C for 5 minutes. Esc returns to the updated summary.',
+    'Display is highlighted. Press Enter to open it.',
+    'Tap C once to change Screen timeout from 2 min to 5 min.',
+    'Press Esc. Check that Display now shows 70% / 5 min.',
   ],
   search: [
     'Press Space on Home and type part of a name, such as ssh.',
@@ -251,7 +251,7 @@ const instructions = {
   ],
   pins: [
     'Press 2 then Esc. Press C three times. Try 2 then Esc again.',
-    'Press C for Messages. Tap Tab to open Favourites and press 7.',
+    'Tap C to select Messages. Tap Tab for Favourites, then press 7.',
     'Press Z twice to return to page one. Press 7 for Messages, then Esc.',
   ],
   switch: [
@@ -286,13 +286,13 @@ const instructions = {
   ],
   gps: [
     'Open GPS with the LoRa cap. Check the fix on Motion.',
-    'This example is recording. Press C for Position.',
-    'Press C again for Trip. Z goes back. The trail stays visible.',
+    'This example is recording. Tap C to see Position.',
+    'Tap C again to see Trip. Z goes back. The trail stays visible.',
   ],
   scope: [
     'Open Audio scope. The microphone supplies all three views.',
-    'Press C for Waveform and look for the flat peaks.',
-    'Press C again for Spectrum. Z returns to Waveform.',
+    'Tap C to see Waveform. Look for the flat peaks.',
+    'Tap C again to see Spectrum. Z returns to Waveform.',
   ],
   radio: [
     'Open the Sub-GHz listener with the CC1101 cap.',
@@ -372,7 +372,7 @@ function openStop(d, i) {
   d.stop = i
   d.group = Math.floor(i / groupSize)
   d.trial = newTrial()
-  d.trial.intro = !d.liveStart
+  if (stops[i].id === 'settings') d.trial.timeout = 2
   if (stops[i].id === 'pins') {
     d.trial.tried = new Set()
     d.trial.favourites = [
@@ -412,9 +412,15 @@ function searchGoal(t, word) {
   const value = t.typed.toLowerCase()
   return word.startsWith(value) ? word[value.length] || 'Enter' : 'Backspace'
 }
+const timeoutChoices = ['30 s', '1 min', '2 min', '5 min']
+const goalTimeout = timeoutChoices.length - 1
 function instruction(d) {
   const t = d.trial
   const id = stopOf(d).id
+  if (id === 'settings') {
+    if (t.pos) return t.timeout === goalTimeout ? 'Escape' : 'c'
+    return t.timeout === goalTimeout ? undefined : 'Enter'
+  }
   if (id === 'switch' && t.selection == null && t.pos !== 4) return t.chord
   if (t.list) {
     if (t.picker != null) return t.picker === t.destination ? 'Enter' : 'x'
@@ -766,6 +772,19 @@ function drawDemo(d) {
   if (stop?.id === 'input') return inputPicture(t)
   if (stop?.id === 'switch') return switcherScreen(t)
   if (t.controls && [1, 4].includes(t.pos)) return quickPanel(t.controls)
+  // Camera uses the bottom of the viewfinder for controls instead of a hint bar.
+  if (stop?.id === 'camera') {
+    rect(0, 0, 320, 170, bg)
+    ctx.drawImage(pictures[stop.frames[t.pos]], 16, 0, 288, 153)
+    return
+  }
+  if (stop?.id === 'calc' && !t.pos) {
+    picture('calc')
+    // Start with an empty prompt so inserting the plot expression has a visible effect.
+    const empty = raster(3, 0, ['', '', ''])
+    ctx.putImageData(empty, 0, 104 * 4, 4 * 4, 22 * 4, 312 * 4, 23 * 4)
+    return
+  }
   if (stop?.id === 'calc' && t.pos === 2) {
     bars('calc / expression', 'ent|run|esc|tools')
     text(10, 38, 'Plot graph', name)
@@ -780,13 +799,14 @@ function drawDemo(d) {
     text(9, 120, 'Hold Space to talk', name)
     return
   }
-  if (stop?.id === 'settings' && t.pos >= 2) {
+  if (stop?.id === 'settings') {
     picture(stop.frames[t.pos])
-    const display = t.pos === 2
+    const display = t.pos === 1
     const y = display ? 46 : 24
     const fg = box(4, y, 310, 19, true)
     text(10, y + 4, display ? 'Screen timeout' : 'Display', fg)
-    const value = display ? '5 min' : '70% / 5 min >'
+    const timeout = timeoutChoices[t.timeout]
+    const value = display ? timeout : '70% / ' + timeout + ' >'
     text(306 - 8 * value.length, y + 4, value, fg)
     return
   }
@@ -876,12 +896,10 @@ function tryKey(d, k) {
     t.pos = 4
     return
   }
-  if (stop.id === 'settings' && t.pos === 2 && key === 'z') {
-    t.pos = 1
-    return
-  }
-  if (stop.id === 'settings' && t.pos === 3 && key === 'enter') {
-    t.pos = 2
+  if (stop.id === 'settings') {
+    if (!t.pos && key === 'enter') t.pos = 1
+    else if (t.pos && key === 'z') t.timeout = Math.max(0, t.timeout - 1)
+    else if (t.pos && key === 'c') t.timeout = Math.min(timeoutChoices.length - 1, t.timeout + 1)
     return
   }
   if (t.controls && [1, 4].includes(t.pos) && /^[0-9]$/.test(key)) {
@@ -927,8 +945,8 @@ function escapeTarget(d) {
   const t = d.trial
   if (t.menu) return 'cancel'
   if (t.list && t.picker == null && !(stopOf(d).id === 'sound' && !t.pos)) return 'list'
-  if (t.pos > 0 && ['calc', 'editor', 'python', 'keyboard', 'nfc'].includes(stopOf(d).id)) return 'back'
-  if (stopOf(d).id === 'settings' && [1, 2].includes(t.pos)) return 'back'
+  if (t.pos > 0 && ['calc', 'editor', 'python', 'keyboard', 'nfc', 'settings'].includes(stopOf(d).id))
+    return 'back'
   if (t.selection != null) return 'cancel'
   if (t.spell) return 'cancel'
   if (t.search) return stopOf(d).id === 'store' ? 'store' : 'home'
@@ -941,10 +959,8 @@ function practiseExample(d, k) {
   if (k === 'Escape' && escapeTarget(d) === 'guide') return visit(d, 'card')
   if (liveView(d)) launcherKey(d, k)
   else if (k === 'Escape' && t.controls) t.pos = t.pos === 3 ? 2 : 0
-  else if (k === 'Escape' && escapeTarget(d) === 'back') {
-    if (stopOf(d).id === 'settings' && t.pos === 2) t.pos = 3
-    else t.pos--
-  } else tryKey(d, k)
+  else if (k === 'Escape' && escapeTarget(d) === 'back') t.pos--
+  else tryKey(d, k)
   finishExample(d)
 }
 function finishExample(d) {
@@ -996,7 +1012,6 @@ function tourKey(d, k) {
       break
     case 'demo':
       if (k === 'advance') return advance(d)
-      d.trial.intro = false
       return practiseExample(d, k)
     case 'end':
       if (k === 'Escape') library(d)
@@ -1042,14 +1057,26 @@ function practiceHint(d) {
     return t.opened ? 'space|type quick' : 'd|see 6 controls'
   if (id === 'messages' && !t.pos) return 'tab|radio'
   if (id === 'messages' && t.pos) return t.talking ? 'spc|release' : 'hold spc|talk|tab|chat'
+  if (id === 'settings') {
+    if (!t.pos) return 'ent|open Display'
+    if (goal === 'Escape') return ''
+    return 'c|set to ' + timeoutChoices[t.timeout + 1] + (t.timeout ? '|z|shorter' : '')
+  }
   if (goal === 'Escape') return ''
+  if (id === 'store' && !t.search && !t.complete)
+    return t.tab === 2 ? 'space|find by code' : t.tab === 1 ? 'c|see Updates' : 'c|see Installed'
+  if (id === 'input' && goal === 'Ctrl+Space') return t.cn ? '^spc|use English' : '^spc|use Pinyin'
+  if (id === 'terminal') return t.pos ? 'F6|40 columns' : 'F6|80 columns'
+  if (!t.complete && ['gps', 'scope', 'radio'].includes(id)) {
+    const views = { gps: ['Position', 'Trip'], scope: ['Waveform', 'Spectrum'], radio: ['Scope', 'Bursts'] }
+    return 'c|see ' + views[id][t.pos]
+  }
   if (goal === 'Ctrl+Esc') return 'ctrl+esc|modes'
   if (id === 'calc' && !t.pos) return 'tab|tools'
-  if (id === 'keyboard' && !t.pos) return 'ent|usb'
+  if (id === 'keyboard' && !t.pos) return 'ent|connect USB'
   if (id === 'calc' && t.pos === 1) return 'ent|insert'
   if (id === 'calc' && t.pos === 2) return 'ent|run'
-  if (id === 'settings' && t.pos === 1) return 'c|5 minutes'
-  if (id === 'python' && !t.pos) return 'ent|run'
+  if (id === 'python' && !t.pos) return 'ent|run convert.py'
   if (id === 'editor' && !t.pos) return 'ent|edit'
   if (id === 'keyboard' && t.pos === 2) return '2|mouse'
   if (id === 'style' && !t.complete) return 'hold tab|lock'
@@ -1062,9 +1089,14 @@ function practiceHint(d) {
     return ''
   }
   if (id === 'pins')
-    return { 2: '2|tile two', 7: '7|messages', Tab: 'tab|pin to key', f: 'f|up', c: 'c|right', z: 'z|left' }[
-      goal
-    ]
+    return {
+      2: t.page ? '2|open Messages' : '2|open Files',
+      7: '7|messages',
+      Tab: 'tab|pin to key',
+      f: 'f|up',
+      c: 'c|right',
+      z: 'z|left',
+    }[goal]
   if (id === 'home') return 'c|right x' + (3 - t.pos) + '|z|left'
   if (id === 'search' && t.search)
     return t.typed && !'ssh'.startsWith(t.typed.toLowerCase()) ? 'del|erase' : goal + '|type ssh'
@@ -1079,10 +1111,9 @@ function practiceHint(d) {
     c: 'next',
     z: 'left',
     'Ctrl+F': 'find',
-    F6: 'width',
-    s: 'share',
-    n: 'next',
-    r: 'save',
+    s: 'share note',
+    n: 'next buttons',
+    r: 'save recording',
     t: 'networks',
     7: 'zoom in',
     5: 'zoom out',
@@ -1156,14 +1187,58 @@ function recap(d) {
 function exerciseHints(d) {
   if (d.trial.controls && d.trial.pos === 1 && d.error) return 'esc|go Home first, then press Space'
   const cue = practiceHint(d)
+  if (stopOf(d).id === 'settings' && d.trial.pos)
+    return cue ? cue + '|esc|summary' : 'esc|check summary|z|shorter'
   const back = d.trial.controls && d.trial.pos === 1 ? 'home > Space' : escapeTarget(d)
   return (cue ? cue + '|' : '') + 'esc|' + back
 }
+// The task stays visible while the key hint explains the next action.
+const tasksToTry = {
+  home: 'Move to the second page of Home.',
+  style: 'Lock, then return to the same place.',
+  quick: 'Replace Airplane with EXT power.',
+  settings: 'Set Screen timeout to 5 min.',
+  search: 'Find SSH from Home.',
+  input: 'Add a Chinese word after Hello.',
+  editor: 'Find square in the open file.',
+  calc: 'Plot the function square(x).',
+  store: 'Find Field Notes by code N42.',
+  pins: 'Pin Messages to 7 on both pages.',
+  switch: 'Resume GPS without closing Editor.',
+  connections: 'Explore Network, SSH and Tailscale.',
+  messages: 'Talk on Radio while Chat stays open.',
+  nfc: 'Share the note from this tag.',
+  camera: 'Zoom in and return to full view.',
+  keyboard: 'Switch from typing to mouse control.',
+  gps: 'Check position and trip distance.',
+  scope: 'Look for clipping in the waveform.',
+  radio: 'Find recent radio bursts.',
+  ir: 'Find Back on the next remote page.',
+  terminal: 'Compare 40 and 80 column views.',
+  python: 'Check the output of convert.py.',
+  sound: 'Save this take, then open Tracker.',
+  games: 'Explore all three games and demos.',
+}
+function exerciseGoal(d) {
+  const t = d.trial
+  if (stopOf(d).id === 'settings') {
+    if (t.timeout === goalTimeout) return t.pos ? '5 min set. Check the summary.' : 'Display now shows 5 min.'
+    if (t.pos) return 'Tap C once to set ' + timeoutChoices[t.timeout + 1] + '.'
+  }
+  return tasksToTry[stopOf(d).id]
+}
 function exerciseScreen(d) {
   const t = d.trial
-  if (d.view === 'demo' && t.intro) return howScreen(d, exerciseHints(d))
   drawDemo(d)
   if (d.view === 'card') return recap(d)
+  if (!d.fullSize) {
+    // Fit the whole app above the native hint bar, including the title and last row.
+    ctx.drawImage(ctx.canvas, 0, 0, 1280, 612, 20, 19, 280, 134)
+    rect(0, 0, 320, 19, bg)
+    rect(0, 19, 20, 134, bg)
+    rect(300, 19, 20, 134, bg)
+    centered(4, exerciseGoal(d), accent)
+  }
   const strip = raster(8, 0, ['', exerciseHints(d)])
   const home = t.focus === 'home' && stopOf(d).frames[0] === 'live' && !(t.controls && t.pos)
   // Keep the native page dots at the right end of the hint bar.
@@ -1178,10 +1253,10 @@ function instructionLines(step) {
   }
   return lines
 }
-function howScreen(d, keys = 'esc|back') {
+function howScreen(d) {
   const { title: label } = stopOf(d)
   const title = label.toLowerCase()
-  bars(title, keys)
+  bars(title, 'esc|back')
   howSteps(d).forEach((step, i) => {
     const y = 26 + i * 43
     text(6, y, String(i + 1), accent)
@@ -1255,11 +1330,18 @@ function exercisePrompt(t, stop, goal) {
       : 'Press 7 to pin this tile, or Esc to leave it unchanged.'
   if (t.picker != null) return 'Choose ' + t.list[t.destination] + ' with F/X, then press Enter.'
   if (t.controls) return quickPrompt(t, goal)
+  if (stop.id === 'settings') {
+    const value = timeoutChoices[t.timeout]
+    if (!t.pos && t.timeout === goalTimeout) return 'Display now shows 5 min. Brightness stayed at 70%.'
+    if (!t.pos) return 'Display is selected. Press Enter to see the current timeout of ' + value + '.'
+    if (goal === 'Escape') return 'Screen timeout is now 5 min. Press Esc to check the Display summary.'
+    return 'Tap C once to change Screen timeout from ' + value + ' to ' + timeoutChoices[t.timeout + 1] + '.'
+  }
   if (t.search && !['search', 'store'].includes(stop.id)) return 'Letters type in Search.'
   if (t.complete) return 'Done. Keep exploring at your own pace.'
   if (t.talking) return 'Release Space to listen.'
   if (t.list && goal === 'Escape') return 'Press Esc to choose another app in this exercise.'
-  if (goal === 'Escape') return 'Press Esc to see the updated summary.'
+
   if (stop.id === 'switch' && t.selection == null)
     return (
       'Press ' +
@@ -1345,6 +1427,7 @@ function tourControls(d, press, info) {
       else options.push('Tab', '2', '7', '8', '9', '0')
     }
     if (t.picker != null) options.push('f', 'x', 'Enter')
+    if (stop.id === 'settings' && t.pos && t.timeout > 0) options.push('z')
     if (stop.id === 'terminal') options.push('F6')
     if (stop.id === 'messages' && t.pos) options.push('Hold-Space')
     if (stop.id === 'keyboard' && t.pos > 0) options.push('Ctrl+Esc')
@@ -1370,7 +1453,7 @@ function tourControls(d, press, info) {
     }
     press(t.complete ? 'Next example' : 'Skip example', 'advance')
     if (target) press('Esc · ' + target, 'Escape', goal === 'Escape' || (t.complete && target === 'guide'))
-    if (!t.intro) press('How to', 'how')
+    press('How to', 'how')
   } else if (d.view === 'card') {
     const done = d.trial.complete
     info(
