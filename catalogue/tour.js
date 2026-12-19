@@ -1120,6 +1120,7 @@ function tourKey(d, k) {
     d.howFrom = d.view
     return visit(d, 'how')
   }
+  if (k === 'guide' && d.view === 'typing' && d.beat === 0) return afterTyping(d)
   if (k === 'guide' || k === 'look') {
     d.returnTo = d.view
     d.returnRow = d.row
@@ -1724,8 +1725,12 @@ function tourPanel(d) {
   $('scope').textContent =
     'Follow the key hints. Finishing an exercise opens the guide once. Tab continues, Esc resumes and ? reviews the steps.'
   $('type').textContent = stop ? 'LAUNCHER · ' + groups[d.group].toUpperCase() : 'LAUNCHER INTRODUCTION'
-  $('step').textContent = stop?.title || flows[d.flow][0]
-  $('explain').textContent = stop?.explain || flows[d.flow][2]
+  $('step').textContent = stop?.title || (d.view === 'typing' ? 'Light the cube' : 'Launcher tour')
+  $('explain').textContent =
+    stop?.explain ||
+    (d.view === 'typing'
+      ? 'Each typing break lights one face of the cube. The opening greeting leads to the keyboard guide, then the Home screen.'
+      : 'Choose a topic to practise, or continue to ' + tourNext(d) + '.')
   $('steps').replaceChildren()
   if (stop)
     for (const step of howSteps(d)) {
@@ -1736,7 +1741,7 @@ function tourPanel(d) {
   $('extra').textContent = stop
     ? ''
     : personal(d)
-      ? 'Next up is Home. The current Linux configuration stays intact.'
+      ? 'After the tour, Home opens with your current Linux configuration.'
       : 'Only this fresh image needs Linux setup after the tour.'
   $('chapters').replaceChildren()
   groups.forEach((label, i) => {
@@ -1758,9 +1763,9 @@ function tourPanel(d) {
   })
   $('tests').replaceChildren()
   if (d.view === 'typing') {
-    $('type').textContent = 'FULL WALKTHROUGH · ' + (d.beat + 1) + ' / 3'
+    $('type').textContent = 'TYPING BREAK · ' + (d.beat + 1) + ' / 3'
     $('scope').textContent =
-      'All three typing styles use the same 24 examples. Jump to a feature or try each greeting on the right.'
+      'Start with the highlighted letter. The keyboard guide teaches the controls before you try the 24 examples.'
   }
   moments.forEach(([label], i) => {
     const el = button('tests', label, () => openTyping(d, i))

@@ -237,14 +237,18 @@ only when needed.
 
 ## Design review
 
-Topic 23 · The [full walkthrough](design.md#walkthrough-order) uses
-[full-size apps with key hints](design.md#explore-the-launcher).
-Each exercise [returns to the guide](design.md#returning-to-the-guide)
-once on success. Tab continues and Esc resumes the same attempt.
+**First-time setup design complete.** The [offline walkthrough](walkthrough.html)
+uses [Light the cube](design.md#typing-in-the-tour) for all three typing
+breaks. The greeting leads to [12 keyboard lessons](design.md#practise-the-keyboard).
+Completing or skipping the lessons starts the [24 launcher examples](design.md#explore-the-launcher).
+Each successful exercise [returns to the guide](design.md#returning-to-the-guide)
+once. Tab continues and Esc resumes.
 
-Next, choose [typing feedback](design.md#typing-in-the-tour) in the
-[first-time setup demo](walkthrough.html). The [UI Kit catalogue](catalogue.html)
-is the other [offline demo](how-it-works.md#browser-catalogue).
+The next implementation step is [the app commands and templates](#now).
+The [UI Kit catalogue](catalogue.html) and the walkthrough are the two
+[offline demos](how-it-works.md#browser-catalogue). Native setup is still planned.
+Topics 24–32 remain for later design sessions. Some already have partial decisions.
+
 Check [launcher controls](design.md#explore-the-launcher) in both themes
 with `setup.html?test` when revising the tour.
 Only a fresh, unconfigured [SD card image](#9-sd-card-image) needs Linux
@@ -336,10 +340,11 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     repeat hits and reset. In [Key Lab](design.md#key-lab), enter ten keys,
     replay the last eight, interrupt playback and clear the history.
 23. [Launcher tour, keyboard guide and first boot](design.md#first-boot-and-keyboard-guide).
-    Start with the full walkthrough and short typing exercises at the
-    beginning, halfway through and at the end. Both inputs are always
-    available. Try Ctrl+Space in the same field, the [24 examples](design.md#explore-the-launcher), the [12 keyboard
-    exercises](design.md#practise-the-keyboard) and offline OS setup.
+    Type `hi` to light the first cube face. Press Enter to begin the
+    [12 keyboard lessons](design.md#practise-the-keyboard). Test completing
+    and skipping them on all three installation types. Both paths lead
+    to Home. Try Ctrl+Space in the same field, the [24 examples](design.md#explore-the-launcher),
+    the remaining two typing breaks and offline OS setup.
     Each example should explain how to open the feature, any setup
     needed and what to try. Show the full-size app, selection and first action
     together. Keep completion marks clear of key hints and page dots. Follow

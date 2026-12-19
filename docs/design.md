@@ -1218,9 +1218,8 @@ and clears the history. Only keys typed in Key Lab appear in the demo.
 
 ### First boot and keyboard guide
 
-**Full walkthrough.** On first launch, introduce Qubix
-with short typing exercises and a guided tour of the launcher and its
-apps. After the tour, configure Linux only on the first
+**Full walkthrough.** First launch starts with a greeting, 12 keyboard
+lessons and a guided tour of the launcher and its apps. After the tour, configure Linux only on the first
 boot of an unconfigured image. Skipping the tour still leads to required
 OS setup. Replaying it from Settings leaves Linux alone.
 
@@ -1231,9 +1230,9 @@ interface language stays the same. Theme and key sounds are optional
 launcher preferences.
 
 *Interactive sketches.* Run `zig build catalogue` and open
-`zig-out/setup.html`. The [preview](how-it-works.md#browser-catalogue)
-keeps separate progress for each typing style until you reload or change
-the starting system. The native tour and OS setup are planned.
+`zig-out/setup.html`, or download the [offline demo](walkthrough.html).
+The [preview](how-it-works.md#first-time-setup) simulates the tour and
+system setup. Native implementation is planned.
 
 | Start from | First launch | After the tour or Skip |
 | --- | --- | --- |
@@ -1246,10 +1245,10 @@ Importing settings from a preconfigured image still needs testing.
 
 #### Walkthrough order
 
-Each example opens ready for the first action. The greeting
-leads straight to Home. **All topics** lets you revisit an example.
-The summary offers the keyboard guide, preferences and the next step
-for this installation.
+The greeting leads into the [keyboard guide](#practise-the-keyboard).
+Finishing it or pressing `0` to skip the lessons starts **Turn the page**
+on Home. **All topics** lets you revisit an example. The summary offers
+keyboard practice, preferences and the next step for this installation.
 
 #### Returning to the guide
 
@@ -1265,10 +1264,11 @@ Skipping leaves that exercise incomplete.
 
 #### Typing in the tour
 
-Qubix spreads short exercises through the tour. In the sketch, try these
-three moments with the keyboard or the buttons beneath the screen.
+**Light the cube.** Each typing break lights one face of the Qubix cube.
+Correct letters fill in the face as you type. Each character of the final
+greeting lights one square. Use the keyboard or the buttons beneath the screen.
 
-1. **Opening.** Type `hi` and press Enter to start the walkthrough.
+1. **Opening.** Type `hi` and press Enter to start the keyboard guide.
 2. **Halfway.** After the network tools, hold Shift and press Q. The
    on-screen Shift button also works as a one-shot modifier.
 3. **Finale.** After Games, type `Hi Qubix!`. Use Shift for the capitals,
@@ -1277,16 +1277,9 @@ three moments with the keyboard or the buttons beneath the screen.
 
 There is no timer. A wrong key leaves correct letters in place. Backspace
 undoes the last input. Tab skips the exercise. Esc opens the summary.
-Skipping never bypasses required Linux setup. Use the three jump buttons
-in the browser to compare exercises without repeating the tour.
-
-*Open decision.* Which feedback should accompany the letters?
-
-| Sketch | What changes as you type | Trade-off |
-| --- | --- | --- |
-| 1 · Light the cube | Each exercise lights another face of the Qubix cube. Each character of the final greeting fills one square. | Reuses the lock screen motif and works silently. Needs a progress drawing for each face. |
-| 2 · Pocket tune | A note appears for every key in a miniature sequencer. Enable notes to hear the melody and replay it. | Introduces the Tracker idea. Needs audio scheduling as well as a silent display. |
-| 3 · Robot mail | A pixel robot receives the greeting, introduces itself as Q and replies to the final line. | Encourages practice with a character. Needs new poses and replies. Everything stays local. |
+Skipping the greeting still opens the keyboard guide. Skipping the entire
+tour still leads to required Linux setup. Use the three jump buttons in the
+browser to practise the greetings without repeating the tour.
 
 #### Explore the launcher
 
@@ -1321,7 +1314,7 @@ back to Home for Search.
 Follow the hint bar for the next action and the way back. Esc cancels
 an unfinished spelling, closes Search or returns from an app before it
 opens the [tour guide](#returning-to-the-guide). On Home, one Esc opens it.
-The [keyboard guide](#practise-the-keyboard) stays available separately.
+Replay the [keyboard guide](#practise-the-keyboard) from Home or the tour summary.
 
 **How to** shows three steps for each example, including where to start,
 what needs setting up and which keys to use. Open it from the browser
@@ -1337,7 +1330,7 @@ page boundaries. In Search it types `c`. On an adjustable row, `Z/C`
 changes that row's value. To compare colours, open **Theme and key sounds**
 and select **Theme**. Esc cancels the change. In any launcher example or guide card,
 [hold Tab to lock](#esc-and-tab). A short tap keeps its local action.
-The separate [keyboard exercises](#practise-the-keyboard) simulate holds.
+During [keyboard practice](#practise-the-keyboard), holds are simulated.
 
 | Topic | Examples | Try it |
 | --- | --- | --- |
@@ -1395,15 +1388,16 @@ letters type. Use Tab or the arrow buttons to move. Esc goes back.
 Use fictional values. The preview simulates credentials, network changes
 and restart. **Reopen** simulates an interruption in the same tab.
 During OS setup it clears credential flags and resumes the first
-unfinished section. **Reset** starts the selected alternative over.
+unfinished section. **Reset** restarts the current example or returns to the opening greeting.
 Jump links and failure buttons belong to the browser preview.
 
 #### Practise the keyboard
 
-Practise each sequence on the keyboard or use
-the highlighted key below the display. Backspace undoes a step. Enter
-advances after a correct sequence. Press `?` to browse shortcuts and Esc
-to return. The lesson picker repeats any exercise.
+Practise each sequence on the keyboard or use the highlighted key below the
+display. Backspace undoes a step. Enter advances after a correct sequence.
+Press `?` to browse shortcuts and Esc to return to the same step. Select a
+lesson in the sidebar to repeat it. Press `0` to skip the remaining lessons.
+When replaying the guide, finishing or skipping returns to the previous screen.
 
 | Exercises | Try it | Expected result |
 | --- | --- | --- |

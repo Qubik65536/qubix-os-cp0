@@ -89,28 +89,10 @@
         opacity: 0.45;
         cursor: default;
       }
-      #choices,
       main {
         display: grid;
         gap: 13px;
         margin: 13px 0;
-      }
-      #choices {
-        grid-template-columns: repeat(3, 1fr);
-      }
-      #choices button {
-        text-align: left;
-        display: grid;
-        grid-template-columns: 35% 1fr;
-        gap: 13px;
-        align-items: center;
-        padding: 10px;
-      }
-      #choices span {
-        display: block;
-        color: #c0d0df;
-        font-size: 14px;
-        margin-top: 4px;
       }
       [hidden] {
         display: none !important;
@@ -251,12 +233,6 @@
           grid-template-columns: 1fr 1fr;
           gap: 10px;
         }
-        #choices button {
-          display: block;
-        }
-        #choices canvas {
-          margin-bottom: 7px;
-        }
       }
       @media (max-width: 740px) {
         main,
@@ -269,18 +245,6 @@
         }
         article {
           order: -1;
-        }
-        #choices {
-          gap: 5px;
-        }
-        #choices button {
-          padding: 6px;
-        }
-        #choices strong {
-          font-size: 13px;
-        }
-        #choices span {
-          display: none;
         }
         #chapters {
           grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -315,7 +279,6 @@
       <small id="sketch">TYPING SKETCHES · 320 × 170</small
       ><span>Offline simulation · Use sample data only. Nothing on your device changes.</span>
     </div>
-    <div id="choices"></div>
     <main>
       <aside>
         <strong id="jump">Try a feature</strong>

@@ -89,28 +89,10 @@
         opacity: 0.45;
         cursor: default;
       }
-      #choices,
       main {
         display: grid;
         gap: 13px;
         margin: 13px 0;
-      }
-      #choices {
-        grid-template-columns: repeat(3, 1fr);
-      }
-      #choices button {
-        text-align: left;
-        display: grid;
-        grid-template-columns: 35% 1fr;
-        gap: 13px;
-        align-items: center;
-        padding: 10px;
-      }
-      #choices span {
-        display: block;
-        color: #c0d0df;
-        font-size: 14px;
-        margin-top: 4px;
       }
       [hidden] {
         display: none !important;
@@ -251,12 +233,6 @@
           grid-template-columns: 1fr 1fr;
           gap: 10px;
         }
-        #choices button {
-          display: block;
-        }
-        #choices canvas {
-          margin-bottom: 7px;
-        }
       }
       @media (max-width: 740px) {
         main,
@@ -269,18 +245,6 @@
         }
         article {
           order: -1;
-        }
-        #choices {
-          gap: 5px;
-        }
-        #choices button {
-          padding: 6px;
-        }
-        #choices strong {
-          font-size: 13px;
-        }
-        #choices span {
-          display: none;
         }
         #chapters {
           grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -315,7 +279,6 @@
       <small id="sketch">TYPING SKETCHES · 320 × 170</small
       ><span>Offline simulation · Use sample data only. Nothing on your device changes.</span>
     </div>
-    <div id="choices"></div>
     <main>
       <aside>
         <strong id="jump">Try a feature</strong>
@@ -562,34 +525,13 @@ function raster(mode, sel = 0, lines = [], scale = 4) {
   return img
 }
 
-// Three feedback sketches for the same short typing breaks in the launcher tour.
-const flows = [
-  [
-    'Light the cube',
-    'Correct letters light up the Qubix cube, one face at a time.',
-    'Each exercise lights a new face. The cube echoes the lock screen and needs no sound. The changing faces give less detail about individual keys.',
-  ],
-  [
-    'Pocket tune',
-    'Turn the greeting into a melody. Play it back when you finish.',
-    'Each key adds a note to a tiny step sequencer. You can follow the notes silently. Sound needs audio support and starts only when you enable it.',
-  ],
-  [
-    'Robot mail',
-    'Send a greeting to a tiny robot and get a reply.',
-    'A local robot reads your first greeting, learns its initial and answers your last message. The character needs several poses. Nothing is sent or saved.',
-  ],
-]
+// Three typing breaks light the faces of the Qubix cube.
 const moments = [
   ['Opening · hi', 'hi', 'welcome', 'Say hi to Qubix'],
   ['Halfway · Q', 'Q', 'halfway', 'A capital Q'],
   ['Finale · Hi Qubix!', 'Hi Qubix!', 'finale', 'One last hello'],
 ]
-const replies = [
-  ['First face lit!', 'Two faces lit!', 'Cube complete!'],
-  ['Two notes!', 'A high note!', 'Song complete!'],
-  ['hi, human!', 'Call me Q.', 'Hi, friend!'],
-]
+const replies = ['First face lit!', 'Two faces lit!', 'Cube complete!']
 function openTyping(d, beat) {
   d.browsing = false
   d.beat = beat
@@ -598,8 +540,13 @@ function openTyping(d, beat) {
   visit(d, 'typing')
 }
 function afterTyping(d) {
-  if (d.beat === 2) visit(d, 'end')
-  else openStop(d, d.beat === 0 ? 0 : allStops.length / 2)
+  if (d.beat === 2) return visit(d, 'end')
+  if (d.beat === 1) return openStop(d, allStops.length / 2)
+  // Prepare Home underneath the guide so completing and skipping share a destination.
+  openStop(d, 0)
+  d.lesson = 0
+  d.returnTo = 'demo'
+  openStep(d, 'guide')
 }
 const nextLetter = (d) => moments[d.beat][1][d.letters.length]
 function nextPress(d) {
@@ -609,27 +556,6 @@ function nextPress(d) {
   if (c === '!') return d.layer === 'Sym' ? '1' : 'Sym'
   if (/[A-Z]/.test(c)) return d.layer === 'Shift' ? c.toLowerCase() : 'Shift'
   return c
-}
-const notes = [0, 2, 4, 7, 9, 7, 4, 2, 12]
-let audio
-function playNote(index, delay = 0) {
-  if (!window.AudioContext) return
-  audio ??= new AudioContext()
-  if (audio.state === 'suspended') audio.resume()
-  const oscillator = audio.createOscillator(),
-    gain = audio.createGain()
-  const at = audio.currentTime + delay
-  oscillator.type = 'triangle'
-  oscillator.frequency.value = 330 * Math.pow(2, notes[index] / 12)
-  gain.gain.setValueAtTime(0, at)
-  gain.gain.linearRampToValueAtTime(0.08, at + 0.008)
-  gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.16)
-  oscillator.connect(gain).connect(audio.destination)
-  oscillator.start(at)
-  oscillator.stop(at + 0.17)
-}
-function noteIndex(d, index) {
-  return d.beat === 1 ? 8 : index
 }
 function typingKey(d, k) {
   if (k === 'Escape') {
@@ -664,7 +590,6 @@ function typingKey(d, k) {
     d.error = 'Try ' + nextPress(d) + ' again'
     return
   }
-  if (d.flow === 1 && d.music && d.sounds) playNote(noteIndex(d, d.letters.length))
   d.letters += k
 }
 function spark(x, y, size, c) {
@@ -718,60 +643,13 @@ function cube(d, progress) {
     spark(211, 121, 3, name)
   }
 }
-function sequencer(d) {
-  for (let i = 0; i < 9; i++) {
-    const x = 193 + 13 * i
-    const used = i < d.letters.length
-    const pitch = d.beat === 1 && i === 0 ? 12 : notes[i]
-    for (let j = 0; j < 7; j++) rect(x, 37 + 10 * j, 10, 8, tile)
-    rect(x, 97 - 10 * Math.round(pitch / 2), 10, 8, used ? accent : main)
-    rect(x, 110, 10, 16, used ? name : icon)
-    if ([0, 1, 3, 4, 5, 7].includes(i)) rect(x + 9, 110, 5, 9, bg)
-  }
-}
-function robot(d, progress) {
-  const happy = progress === 1
-  const lift = happy ? -5 : 0
-  ctx.save()
-  ctx.translate(246, 75 + lift)
-  rect(-2, -38, 4, 15, icon)
-  rect(-6, -42, 12, 10, happy ? accent : main)
-  rect(-45, -10, 90, 22, main)
-  rect(-37, -25, 74, 52, name)
-  rect(-31, -19, 62, 39, bg)
-  for (const x of [-16, 16]) {
-    if (happy) {
-      rect(x - 7, -4, 14, 4, accent)
-      rect(x - 7, 0, 4, 4, accent)
-      rect(x + 3, 0, 4, 4, accent)
-    } else rect(x - 6 + Math.round(progress * 5), -9, 8, 12, accent)
-  }
-  rect(-5, 9, 10, 3, icon)
-  if (happy) {
-    rect(-8, 6, 3, 3, icon)
-    rect(5, 6, 3, 3, icon)
-  }
-  rect(-23, 30, 46, 20, main)
-  rect(-37, 35, 11, 10, icon)
-  rect(26, 35, 11, 10, icon)
-  rect(-17, 32, 34, 20, name)
-  for (let j = 0; j < 8; j++) {
-    rect(-17 + j * 2, 32 + j, 3, 2, main)
-    rect(14 - j * 2, 32 + j, 3, 2, main)
-  }
-  if (happy) {
-    spark(49, -23, 5, accent)
-    spark(-50, 23, 3, name)
-  }
-  ctx.restore()
-}
 function typingScreen(d) {
   const [, target, title, hint] = moments[d.beat]
   const goal = nextLetter(d),
     progress = d.letters.length / target.length
   bars('qubix / ' + title, goal ? 'bksp|undo|tab|skip|esc|end' : 'ent|next|bksp|undo|esc|end')
   meter(22, d.beat + Number(!goal), 3)
-  text(10, 36, goal ? hint : replies[d.flow][d.beat], accent)
+  text(10, 36, goal ? hint : replies[d.beat], accent)
   const prompt = target
   for (let i = 0; i < prompt.length; i++) {
     const x = 10 + 18 * i,
@@ -788,9 +666,14 @@ function typingScreen(d) {
   if (d.layer) help = d.layer + ' + ' + nextPress(d)
   else if (goal === '!') help = 'Sym then 1'
   else if (goal && /[A-Z]/.test(goal)) help = 'Shift + ' + goal
-  text(10, 99, d.error || (!goal ? 'Enter to continue' : help), d.error ? accent : name)
+  text(
+    10,
+    99,
+    d.error || (!goal ? (d.beat === 0 ? 'Enter for keyboard guide' : 'Enter to continue') : help),
+    d.error ? accent : name,
+  )
   text(10, 130, ['01   Welcome', '02   Halfway', '03   Finale'][d.beat], txt)
-  ;[cube, sequencer, robot][d.flow](d, progress)
+  cube(d, progress)
 }
 function typingControls(d, press, info) {
   const goal = nextPress(d)
@@ -803,20 +686,10 @@ function typingControls(d, press, info) {
     nextLetter(d)
       ? instructions[d.beat]
       : 'Press Enter to ' +
-          ['start the walkthrough.', 'continue the walkthrough.', 'see the tour summary.'][d.beat],
+          ['open the keyboard guide.', 'continue the walkthrough.', 'see the tour summary.'][d.beat],
   )
   const keys = ['Shift', 'Sym', '1', 'Space', 'Backspace']
   for (const k of new Set([goal, ...keys])) button('pad', k, () => act(d, k), k === goal)
-  if (d.flow === 1 && d.sounds && window.AudioContext) {
-    button('actions', d.music ? 'Mute notes' : 'Enable notes', () => {
-      d.music = !d.music
-      if (d.music) playNote(0)
-    })
-    if (d.music && d.letters.length)
-      button('actions', 'Replay', () =>
-        Array.from(d.letters).forEach((_, i) => playNote(noteIndex(d, i), 0.19 * i)),
-      )
-  }
   button('actions', 'Try again', () => openTyping(d, d.beat))
   press('Skip exercise', 'Tab')
   press('All topics', 'explore')
@@ -1945,6 +1818,7 @@ function tourKey(d, k) {
     d.howFrom = d.view
     return visit(d, 'how')
   }
+  if (k === 'guide' && d.view === 'typing' && d.beat === 0) return afterTyping(d)
   if (k === 'guide' || k === 'look') {
     d.returnTo = d.view
     d.returnRow = d.row
@@ -2549,8 +2423,12 @@ function tourPanel(d) {
   $('scope').textContent =
     'Follow the key hints. Finishing an exercise opens the guide once. Tab continues, Esc resumes and ? reviews the steps.'
   $('type').textContent = stop ? 'LAUNCHER · ' + groups[d.group].toUpperCase() : 'LAUNCHER INTRODUCTION'
-  $('step').textContent = stop?.title || flows[d.flow][0]
-  $('explain').textContent = stop?.explain || flows[d.flow][2]
+  $('step').textContent = stop?.title || (d.view === 'typing' ? 'Light the cube' : 'Launcher tour')
+  $('explain').textContent =
+    stop?.explain ||
+    (d.view === 'typing'
+      ? 'Each typing break lights one face of the cube. The opening greeting leads to the keyboard guide, then the Home screen.'
+      : 'Choose a topic to practise, or continue to ' + tourNext(d) + '.')
   $('steps').replaceChildren()
   if (stop)
     for (const step of howSteps(d)) {
@@ -2561,7 +2439,7 @@ function tourPanel(d) {
   $('extra').textContent = stop
     ? ''
     : personal(d)
-      ? 'Next up is Home. The current Linux configuration stays intact.'
+      ? 'After the tour, Home opens with your current Linux configuration.'
       : 'Only this fresh image needs Linux setup after the tour.'
   $('chapters').replaceChildren()
   groups.forEach((label, i) => {
@@ -2583,9 +2461,9 @@ function tourPanel(d) {
   })
   $('tests').replaceChildren()
   if (d.view === 'typing') {
-    $('type').textContent = 'FULL WALKTHROUGH · ' + (d.beat + 1) + ' / 3'
+    $('type').textContent = 'TYPING BREAK · ' + (d.beat + 1) + ' / 3'
     $('scope').textContent =
-      'All three typing styles use the same 24 examples. Jump to a feature or try each greeting on the right.'
+      'Start with the highlighted letter. The keyboard guide teaches the controls before you try the 24 examples.'
   }
   moments.forEach(([label], i) => {
     const el = button('tests', label, () => openTyping(d, i))
@@ -2779,9 +2657,8 @@ const offsets = [
 const seasonal = (idx) =>
   [2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 28, 29, 32, 33].includes(idx) ? 60 : idx === 30 ? 30 : 0
 const next = (n, count) => ((n % count) + count) % count
-const fresh = (flow, source) => {
+const fresh = (source) => {
   const d = {
-    flow,
     source,
     view: 'typing',
     row: 0,
@@ -2823,9 +2700,8 @@ const fresh = (flow, source) => {
   startTour(d)
   return d
 }
-let sessions,
-  active = 0
-const current = () => sessions[active]
+let session
+const current = () => session
 const needed = (d) => (personal(d) ? [] : systemSteps.filter((k) => !d.done.has(k)))
 const values = (d) => ({
   zone: 'UTC' + offsets[d.zone] + (d.summer ? ' +' + seasonal(d.zone) + 'm' : ''),
@@ -3592,27 +3468,21 @@ function controls(d) {
       'pad',
       typingField && directions[k] ? keyLabel(k, true) : labels[k] || k,
       () => act(d, k),
-      k === 'Enter',
+      k === 'Enter' && (d.view !== 'guide' || d.part === target(d).length),
     )
   if (d.view === 'guide') {
     const goal = target(d)[d.part]
-    info(lessons[d.lesson][3])
+    info(
+      goal
+        ? 'Next key · ' + goal + '   /   ' + lessons[d.lesson][1]
+        : d.lesson === lessons.length - 1
+          ? 'Press Enter to finish the keyboard guide.'
+          : 'Press Enter for the next lesson.',
+    )
     if (goal) press('Press ' + goal, goal, true)
     for (const k of ['Shift', 'Sym', 'Fn', 'Ctrl+Space', 'Hold-Esc', 'Hold-Tab']) if (k !== goal) press(k, k)
     press('Key reference', 'reference')
     press('Skip guide', 'skip')
-    const menu = document.createElement('select')
-    menu.setAttribute('aria-label', 'Practise a lesson')
-    lessons.forEach(([title], i) => menu.add(new Option(i + 1 + ' / ' + title, i)))
-    menu.value = d.lesson
-    menu.onchange = () => {
-      d.lesson = +menu.value
-      d.part = 0
-      d.error = ''
-      render()
-      $('lcd').focus()
-    }
-    $('actions').append(menu)
     button('actions', 'Restart lesson', () => {
       d.part = 0
       d.error = ''
@@ -3659,18 +3529,17 @@ function render() {
   paint(d, $('lcd'))
   const practising = ['card', 'demo', 'how'].includes(d.view)
   $('steps').hidden = !practising
-  $('choices').hidden = d.view !== 'typing' || !!d.lock
-  $('sketch').textContent = tourViews.includes(d.view)
-    ? 'LAUNCHER TOUR · INTERACTIVE SKETCH · 320 × 170'
-    : 'SETUP · INTERACTIVE SKETCH · 320 × 170'
-  Array.from($('choices').children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)))
+  $('sketch').textContent =
+    tourViews.includes(d.view) || ['guide', 'reference'].includes(d.view)
+      ? 'LAUNCHER TOUR · INTERACTIVE SKETCH · 320 × 170'
+      : 'SETUP · INTERACTIVE SKETCH · 320 × 170'
   const complete = practising && d.trial.complete && !d.lock
   $('title').textContent = practising
     ? (d.view === 'how' ? 'How to' : d.view === 'card' ? 'Guide' : complete ? '✓ Done' : 'Practice') +
       ' / ' +
       stopOf(d).title
     : d.view === 'typing'
-      ? flows[active][0]
+      ? 'Light the cube'
       : { library: 'All topics', topics: groups[d.group], end: 'Tour summary' }[d.view] || 'First-time setup'
   $('title').classList.toggle('complete', !!complete)
   $('goal').hidden = d.view !== 'demo' || !!d.lock
@@ -3685,7 +3554,14 @@ function render() {
   $('jump').textContent = touring ? 'Try a feature' : extra ? 'Launcher' : 'Operating system'
   $('path').textContent = touring ? 'Explore Qubix' : extra ? 'More options' : 'Try a different path'
   if (touring) return tourPanel(d)
-  $('counter').textContent = extra ? 'QUBIX' : d.applied ? 'SAVED' : needed(d).length + ' REQUIRED LEFT'
+  $('counter').textContent =
+    d.view === 'guide'
+      ? 'LESSON ' + (d.lesson + 1) + ' / ' + lessons.length
+      : extra
+        ? 'QUBIX'
+        : d.applied
+          ? 'SAVED'
+          : needed(d).length + ' REQUIRED LEFT'
   $('scope').textContent = extra
     ? 'English and Pinyin are available in the same text fields.'
     : 'System settings only apply on the first boot of a fresh image.'
@@ -3705,7 +3581,7 @@ function render() {
   $('explain').textContent = body
   $('extra').textContent =
     {
-      guide: 'Use the on-screen keys for combinations your computer reserves.',
+      guide: 'Press Enter after each sequence. Press 0 to skip the rest of the keyboard guide.',
       ssh: 'Leave this off unless you intend to sign in remotely.',
       zone: 'The sketch uses a manual seasonal adjustment.',
       wifi: 'Choose Hidden for a sample network name.',
@@ -3719,6 +3595,26 @@ function render() {
       cancelDraft(d)
       d.returnTo = ''
       startTour(d)
+    }
+    if (d.view === 'guide' || d.view === 'reference') {
+      $('scope').textContent = 'Follow the highlighted key. Backspace undoes a step. Press ? for shortcuts.'
+      $('path').textContent = 'Up next'
+      $('step').textContent = lessons[d.lesson][0]
+      $('jump').textContent = 'Lessons'
+      $('explain').textContent = lessons[d.lesson][3]
+      for (const [index, lesson] of lessons.entries()) {
+        const b = button('chapters', lesson[0], () => {
+          d.lesson = index
+          d.part = 0
+          visit(d, 'guide')
+        })
+        b.setAttribute('aria-pressed', String(index === d.lesson))
+      }
+      $('tests').textContent =
+        d.returnTo === 'demo'
+          ? 'Finish or skip the guide to continue with “' + stopOf(d).title + '”.'
+          : 'Finish or skip to return to the previous screen.'
+      return
     }
     button('chapters', 'Launcher tour', resume)
     button('tests', 'Try bilingual typing', () => {
@@ -3761,43 +3657,19 @@ function render() {
   }
 }
 function resetAll() {
-  const source = $('source').selectedIndex
-  sessions?.forEach((d) => clearInterval(d.timer))
-  sessions = flows.map((_, i) => fresh(i, source))
-  $('choices').replaceChildren()
-  flows.forEach(([title, desc], i) => {
-    const b = button('choices', '', () => {
-      active = i
-    })
-    const cv = document.createElement('canvas')
-    cv.width = 1280
-    cv.height = 680
-    const example = fresh(i, source)
-
-    paint(example, cv)
-    const label = document.createElement('div'),
-      head = document.createElement('strong'),
-      detail = document.createElement('span')
-    head.textContent = String(i + 1) + ' / ' + title
-    detail.textContent = desc
-    label.append(head, detail)
-    b.append(cv, label)
-  })
+  clearInterval(session?.timer)
+  session = fresh($('source').selectedIndex)
   render()
 }
-function restartPreview(all) {
+function restartPreview() {
   const previous = current()
-  if (all) resetAll()
-  else {
-    clearInterval(previous.timer)
-    sessions[active] = fresh(active, $('source').selectedIndex)
-  }
+  resetAll()
   if (['demo', 'card', 'how'].includes(previous.view)) openStop(current(), previous.stop)
   render()
   $('lcd').focus({ preventScroll: true })
 }
-$('source').onchange = () => restartPreview(true)
-$('reset').onclick = () => restartPreview(false)
+$('source').onchange = restartPreview
+$('reset').onclick = restartPreview
 $('resume').onclick = () => {
   reopen(current())
   render()
@@ -4015,7 +3887,7 @@ function checkControls(check, enter) {
   }
   for (const theme of [0, 1]) {
     for (const id of ['home', 'style', 'quick', 'search', 'desktop']) {
-      const d = fresh(0, 2)
+      const d = fresh(2)
       d.theme = theme
       if (id === 'desktop') act(d, 'finish')
       else openStop(d, stopIndex(id))
@@ -4046,7 +3918,7 @@ function checkControls(check, enter) {
       same(d, ['right', 'right', 'right'], id + ' page turn')
       check(d.theme === theme, id + ' theme unchanged')
     }
-    const d = fresh(0, 2)
+    const d = fresh(2)
     d.theme = theme
     openStop(d, stopIndex('search'))
     enter(d, 'Space', 'PageDown')
@@ -4149,7 +4021,7 @@ function checkControls(check, enter) {
     enter(d, 'Hold-Esc')
     same(d, [], 'hold Esc resets Home')
   }
-  const d = fresh(0, 2)
+  const d = fresh(2)
   act(d, 'look')
   enter(d, 'x', 'c')
   check(!d.theme && !d.sounds, 'C affects only the selected row')
@@ -4401,7 +4273,7 @@ function walkVisibleControls(check) {
 }
 // Compare the finished bar against the unmodified key hints at the LCD scale.
 function checkCompletionBars(check, enter) {
-  const d = fresh(0, 2)
+  const d = fresh(2)
   let bars = 0
   for (const theme of [0, 1]) {
     d.theme = theme
@@ -4447,65 +4319,66 @@ async function checkSetup() {
     check(d.view === k, k + ' expected, saw ' + d.view)
     paint(d, $('lcd'))
   }
-  for (const flow of [0, 1, 2])
-    for (const source of [0, 1, 2]) {
-      const d = fresh(flow, source)
-      check(d.view === 'typing' && d.beat === 0, 'launcher greeting before OS')
-      enter(d, 'h', 'i', 'Enter')
-      check(d.view === 'demo' && d.stop === 0, 'Home ready after greeting')
-      enter(d, 'c', 'Escape')
-      check(d.view === 'card' && !d.seen.has(0), 'pause without credit')
-      enter(d, 'Escape', 'c', 'c')
-      check(d.view === 'card' && d.trial.complete, 'resuming and finishing opens recap')
-      enter(d, 'Escape', 'z', 'c')
-      check(d.view === 'demo' && d.trial.page === 1, 'no repeated interruption')
-      act(d, 'Escape')
-      check(d.seen.has(0) && d.view === 'card', 'first exercise')
-      act(d, 'look')
-      check(fields(d).length === 3 && !fields(d).some((r) => r.title === 'Input'), 'both inputs')
-      enter(d, 'c', 'Enter', 'c', 'Enter', 'Enter')
-      check(d.theme && !d.sounds && d.view === 'card', 'preferences and return')
-      act(d, 'finish')
-      if (source) {
-        check(d.view === 'home' && steps(d).length === 0, 'Linux already configured')
-        openStep(d, 'account')
-        check(d.view === 'home', 'no account changes')
-      } else {
-        section(d, 'zone')
-        last(d)
-        section(d, 'device')
-        enter(d, 'sample', 'Enter', 'Enter')
-        section(d, 'account')
-        enter(d, 'sample', 'Enter', 'Enter', 'Enter', 'Enter')
-        section(d, 'network')
-        last(d)
-        section(d, 'clock')
-        check(d.sync === 1, 'offline clock')
-        last(d)
-        section(d, 'ssh')
-        check(!d.ssh, 'incoming SSH')
-        last(d)
-        section(d, 'review')
-        check(fields(d).length === 7, 'only OS fields')
-        last(d)
-        check(d.view === 'confirm', 'review choices')
-        enter(d, 'Escape', 'Enter', 'Enter')
-        check(d.view === 'applying', 'apply')
-        simulateApply(d)
-        check(d.view === 'restart', 'restart')
-        act(d, 'Enter')
-      }
-      check(d.view === 'home', 'home')
-      enter(d, 'tour', 'finish')
-      check(d.view === 'home', 'tour replay cannot configure Linux')
-      enter(d, 'guide', 'skip')
-      check(d.view === 'home', 'replay')
-      act(d, 'look')
-      check(d.view === 'look' && steps(d).length === 0, 'preferences after setup')
+  for (const source of [0, 1, 2]) {
+    const d = fresh(source)
+    check(d.view === 'typing' && d.beat === 0, 'launcher greeting before OS')
+    enter(d, 'h', 'i', 'Enter')
+    check(d.view === 'guide' && !d.lesson, 'keyboard guide after greeting')
+    enter(d, 'a', '0')
+    check(d.view === 'demo' && !d.stop && !d.complete, 'skip only the keyboard guide')
+    enter(d, 'c', 'Escape')
+    check(d.view === 'card' && !d.seen.has(0), 'pause without credit')
+    enter(d, 'Escape', 'c', 'c')
+    check(d.view === 'card' && d.trial.complete, 'resuming and finishing opens recap')
+    enter(d, 'Escape', 'z', 'c')
+    check(d.view === 'demo' && d.trial.page === 1, 'no repeated interruption')
+    act(d, 'Escape')
+    check(d.seen.has(0) && d.view === 'card', 'first exercise')
+    act(d, 'look')
+    check(fields(d).length === 3 && !fields(d).some((r) => r.title === 'Input'), 'both inputs')
+    enter(d, 'c', 'Enter', 'c', 'Enter', 'Enter')
+    check(d.theme && !d.sounds && d.view === 'card', 'preferences and return')
+    act(d, 'finish')
+    if (source) {
+      check(d.view === 'home' && steps(d).length === 0, 'Linux already configured')
+      openStep(d, 'account')
+      check(d.view === 'home', 'no account changes')
+    } else {
+      section(d, 'zone')
+      last(d)
+      section(d, 'device')
+      enter(d, 'sample', 'Enter', 'Enter')
+      section(d, 'account')
+      enter(d, 'sample', 'Enter', 'Enter', 'Enter', 'Enter')
+      section(d, 'network')
+      last(d)
+      section(d, 'clock')
+      check(d.sync === 1, 'offline clock')
+      last(d)
+      section(d, 'ssh')
+      check(!d.ssh, 'incoming SSH')
+      last(d)
+      section(d, 'review')
+      check(fields(d).length === 7, 'only OS fields')
+      last(d)
+      check(d.view === 'confirm', 'review choices')
+      enter(d, 'Escape', 'Enter', 'Enter')
+      check(d.view === 'applying', 'apply')
+      simulateApply(d)
+      check(d.view === 'restart', 'restart')
+      act(d, 'Enter')
     }
-  for (const flow of [0, 1, 2]) {
+    check(d.view === 'home', 'home')
+    enter(d, 'tour', 'finish')
+    check(d.view === 'home', 'tour replay cannot configure Linux')
+    enter(d, 'guide', 'skip')
+    check(d.view === 'home', 'replay')
+    act(d, 'look')
+    check(d.view === 'look' && steps(d).length === 0, 'preferences after setup')
+  }
+  for (const source of [0, 1, 2]) {
+    $('source').selectedIndex = source
     resetAll()
-    $('choices').children[flow].click()
     const tour = current()
     check(tour.view === 'typing' && !tour.beat, 'tour starts at greeting')
     const run = (indices) => {
@@ -4525,6 +4398,17 @@ async function checkSetup() {
     enter(tour, 'x', 'Enter')
     check(tour.error && tour.letters === '' && tour.view === 'typing', 'typo recovery')
     enter(tour, 'h', 'i', 'Backspace', 'i', 'Enter')
+    check(tour.view === 'guide' && tour.lesson === 0, 'keyboard guide starts before Home')
+    render()
+    for (let i = 0; i < lessons.length; i++) {
+      check(tour.lesson === i && tour.view === 'guide', 'guided lesson ' + i)
+      for (let n = 0; n < 20 && tour.lesson === i && tour.view === 'guide'; n++) {
+        const next = document.querySelectorAll('#pad .primary,#actions .primary')
+        check(next.length === 1, 'one highlighted key in lesson ' + i)
+        next[0].click()
+      }
+    }
+    check(tour.complete && tour.view === 'demo' && !tour.stop && !tour.seen.size, 'lessons lead to Home')
     run(allStops.slice(0, allStops.length / 2))
     check(tour.view === 'typing' && tour.beat === 1, 'midpoint')
     enter(tour, 'Shift', 'q', 'Enter')
@@ -4535,21 +4419,29 @@ async function checkSetup() {
     act(tour, 'Enter')
     check(tour.view === 'end' && tour.seen.size === stops.length, 'full walkthrough')
     act(tour, 'Enter')
-    check(tour.view === 'zone', 'OS setup follows tour')
-    const quick = fresh(flow, 2)
+    check(tour.view === (source ? 'home' : 'zone'), 'only a fresh image needs OS setup')
+    const quick = fresh(2)
     enter(quick, 'Tab')
-    check(quick.view === 'demo' && quick.stop === 0, 'skip greeting')
+    check(quick.view === 'guide', 'skip greeting still teaches keyboard')
+    enter(quick, 'skip')
+    check(quick.view === 'demo' && quick.stop === 0, 'skip keyboard leads to Home')
     openTyping(quick, 1)
     act(quick, 'Tab')
     check(quick.stop === allStops.length / 2, 'skip midpoint')
     openTyping(quick, 2)
     enter(quick, 'Tab', 'Enter')
     check(quick.view === 'home', 'skip finale')
-    const skip = fresh(flow, 0)
+    const skip = fresh(0)
     enter(skip, 'Escape', 'Enter')
     check(skip.view === 'zone', 'skipping tour preserves OS setup')
   }
-  const browse = fresh(0, 2)
+  const shortcut = fresh(2)
+  enter(shortcut, 'guide', 'skip')
+  check(
+    shortcut.view === 'demo' && !shortcut.stop,
+    'opening shortcut leads to Home without repeating the guide',
+  )
+  const browse = fresh(2)
   act(browse, 'explore')
   for (let g = 0; g < groups.length; g++) {
     enter(browse, 'Enter', 'Enter')
@@ -4564,7 +4456,7 @@ async function checkSetup() {
   openTyping(browse, 2)
   enter(browse, ...'Hi Qubix!', 'Enter', 'Enter')
   check(browse.view === 'home', 'keyboard and existing installation')
-  const d = fresh(0, 0)
+  const d = fresh(0)
   for (let i = 0; i < stops.length; i++) {
     d.browsing = true
     openStop(d, i)
@@ -4603,7 +4495,7 @@ async function checkSetup() {
     enter(d, 'Space', 'Ctrl+Space', ...'nihao', '1', 'Ctrl+Space', 'B')
     check(d.trial.typed === '你好B', 'both inputs in Search and Store')
   }
-  const draft = fresh(1, 0)
+  const draft = fresh(0)
   act(draft, 'finish')
   openStep(draft, 'device')
   enter(draft, 'Ctrl+Space', ...'nihao', '1', 'Enter', 'Enter')
@@ -4690,7 +4582,7 @@ async function checkSetup() {
   act(d, 'Enter')
   simulateApply(d)
   check(d.view === 'restart', 'apply retry')
-  const r = fresh(1, 0)
+  const r = fresh(0)
   act(r, 'finish')
   scenario(r, 'restart')
   enter(r, 'Enter', 'Enter')
@@ -4700,7 +4592,6 @@ async function checkSetup() {
   act(r, 'Enter')
   check(r.view === 'home', 'restart retry')
   resetAll()
-  $('choices').children[0].click()
   $('lcd').dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
   check(current().letters === 'h', 'browser keyboard')
   $('pad').querySelector('button').click()
@@ -4714,9 +4605,6 @@ async function checkSetup() {
     $('lcd').dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }))
   }
   check(current().letters === 'Q', 'tap Shift once')
-  $('choices').children[1].click()
-  check(current().view === 'typing' && !current().letters, 'independent sessions')
-  $('choices').children[0].click()
   resetAll()
   openStop(current(), stopIndex('style'))
   render()
@@ -4738,7 +4626,13 @@ async function checkSetup() {
     $('source').selectedIndex = source
     $('source').dispatchEvent(new Event('change'))
     $('reset').click()
-    for (const k of ['h', 'i', 'Enter', 'c', 'Escape']) press(k)
+    for (const k of ['h', 'i', 'Enter']) press(k)
+    check(current().view === 'guide' && $('chapters').children.length === 12, 'keyboard guide in setup')
+    press('a')
+    press('?')
+    press('Escape')
+    check(current().part === 1 && current().view === 'guide', 'reference preserves typing')
+    for (const k of ['0', 'c', 'Escape']) press(k)
     check(current().view === 'card' && !current().trial.complete, 'pause before finishing')
     for (const k of ['Escape', 'c', 'c']) press(k)
     press('Enter', true)
@@ -4764,7 +4658,7 @@ async function checkSetup() {
     bars +
     ' completion bars, ' +
     pairs +
-    ' launcher frame comparisons, 9 setup paths, 24 features and help pages, automatic recaps, 3 typing styles, 12 lessons, review, recovery and input'
+    ' launcher frame comparisons, 3 installation types, 24 features and help pages, automatic recaps, 3 cube faces, 12 lessons, review, recovery and input'
   )
 }
 loaded
