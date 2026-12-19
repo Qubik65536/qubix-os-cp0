@@ -113,6 +113,10 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   Levels. Press `Z` again to open Bursts. Select an older burst, switch away
   and back, then check that Enter saves the same reading.
 - Simulate a text tag, an unreadable tag and a linked music card in NFC.
+  Read a note without a music library. Share just the note by both methods.
+  Check write confirmation and verification, a used, read-only or undersized
+  tag, and removal during writing. Check that a temporary share ends after
+  one complete read, after 30 seconds or on cancellation.
   Check that a second tap or a missing album leaves playback unchanged.
   Test playback with the [local player](design.md#local-music-and-bluetooth-receiver)
   once available.
@@ -137,8 +141,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 12d covers [NFC](design.md#nfc). Choose how to share a message with
-another reader.
+Topic 12e covers [NFC](design.md#nfc). Choose which content types to read
+and share alongside plain text.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -170,7 +174,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     the left. `Z` and `C` cycle through Motion, Position and Trip on the right.
 12. [Sub-GHz listener](design.md#sub-ghz-listener) — `Z/C` switches between
     Levels, Scope and Bursts. `F/X` selects a channel or burst.
-    [NFC](design.md#nfc) combines reading, sharing and music cards.
+    [NFC](design.md#nfc) reads tags and recognises music cards. Share
+    a message by writing a blank tag or presenting a temporary card.
     The [other cap ideas](design.md#cc1101-cap-ideas) are deferred.
 13. [Editor](design.md#text-editor) and [Pinyin](design.md#simplified-chinese-input)
 14. App switcher
