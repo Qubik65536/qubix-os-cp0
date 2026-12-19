@@ -11,7 +11,7 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 
 **Planned screens** · [App catalogue](#app-templates) · [Settings](#settings) · [Quick Controls](#quick-access-to-settings) ·
 [Terminal](#terminal) · [Calculator](#calculator) · [Text Editor](#text-editor) ·
-[Network IP panel](#network) · [Tailscale](#tailscale) ·
+[Network IP panel](#network) · [SSH](#ssh) · [Tailscale](#tailscale) ·
 [Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) ·
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
 [LoRa text and voice](#lora-text-and-voice)
@@ -204,6 +204,19 @@ corners and polygons. Keep controls, results and error cases consistent across
 the four languages. Use the [emulator panel](how-it-works.md#the-side-panel)
 for device events so the examples work without hardware.
 
+#### Component reference
+
+*Design review.* Use the [GPUI Kit component catalogue](https://gpui-kit.com/component/)
+as a reference for teaching reusable controls in both the demo app and the
+generated templates. Keep the [existing examples](#catalogue-coverage), including
+drawing, runtime behaviour and the source module for each demo.
+
+For example, try a [button](https://gpui-kit.com/component/button/) with Enter
+and show what happens while it is busy. For a [slider](https://gpui-kit.com/component/slider/),
+use `Z/C` to change the value and show what happens at either limit.
+Use the Qubix theme and keyboard on the 320 × 170 display. Distinguish proposed
+controls from those already available in the [Zig kit](../kit/widgets.zig).
+
 ## The emulator
 
 ![The gray skin with the orange theme, and the side panel in the same colours](pictures/panel-orange.png)
@@ -386,8 +399,16 @@ Network will also show nearby Wi-Fi channels.
 
 #### SSH
 
-SSH is an outbound client. Choose a saved connection to open a shell on another
-computer. This does not enable incoming SSH access to the CardputerZero.
+*Planned.* SSH is an outbound client. It opens a shell on another computer
+without enabling incoming SSH access to the CardputerZero.
+
+![Sketch of saved SSH connections with two pinned entries above the alphabetical list](pictures/sketch-ssh-saved.png)
+
+Use `F/X` to select a saved connection and Enter to open it. Press `P` to pin
+or unpin the selected connection. Show pins first, followed by the remaining
+entries in alphabetical order. Keep the same connection selected when it moves,
+show it only once and remember pins between launches. While the remote shell
+is open, typing `p` sends it to the shell.
 
 #### Tailscale
 
