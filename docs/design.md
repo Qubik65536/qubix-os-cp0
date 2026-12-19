@@ -79,7 +79,8 @@ first. Moving needs Fn here, because plain letters are typed.
 **Why not search all the time?** The arrows are on letter keys. Plain letters can either move
 or type, not both. So home moves, and search types.
 
-*Planned.* Search will also find [individual settings](#quick-access-to-settings).
+*Planned.* Search will also find [individual settings](#quick-access-to-settings)
+and use the same [input language switch](#simplified-chinese-input) as other text fields.
 
 ## Lock screen
 
@@ -150,6 +151,10 @@ details.
 The kit provides the canvas, text, widgets, themes and events. It is written in Zig; C++, Rust and
 OCaml will use it through bindings to its C interface. An app may skip the kit. Command-line programs run in
 [Terminal](#terminal).
+
+*Planned.* All Qubix text inputs share [English and Pinyin input](#simplified-chinese-input).
+Expose the same text input events through the kit and its language bindings.
+Apps that draw their own fields can use the same events without using the widgets.
 
 Each app is one folder with an `app.conf`, an icon and the source. One command does the rest. *This
 is planned, not built yet:*
@@ -236,7 +241,7 @@ and a source module to edit. Recipes combine simpler examples into small apps.
 | Category | Examples | Try it |
 | --- | --- | --- |
 | [Widgets](../kit/widgets.zig) | Title bar, key hints, page dots, tiles, list, empty state | Change page and check the active dot. Empty a list and clear the filter. |
-| [Input](../kit/event.zig) | Text entry, key events, modifiers, hold key | Type `fxzc` as text. Compare a tap with a hold and inspect modifier flags. |
+| [Input](../kit/event.zig) | Text entry, key events, modifiers, hold key | Type `fxzc` as text. Switch input with `Ctrl+Space` and enter `A你好B`. Compare a tap with a hold and inspect modifier flags. |
 | [Drawing](../kit/canvas.zig) | Shapes, blending, clipping, RGB565, hit test, frame size | Move a shape past an edge. Double the render scale and check that the frame uses four times as many bytes. |
 | [Style](../kit/theme.zig) | Palette, [icons](../kit/icon.zig), [fonts](../kit/font.zig), [wallpaper](../kit/wallpaper.zig), alignment, theme files | Switch themes, browse every colour role and compare missing and duplicate roles. |
 | [Runtime](../kit/app.zig) | Motion, [date math](../kit/date.zig), battery, caps, device status, app lifecycle | Pause an animation. Change simulated status and check that the next frame reflects the event. |
@@ -374,7 +379,9 @@ shows the visible columns. F6 returns to 40 columns without restarting the shell
 Connect the shell through a pseudoterminal (PTY), the Linux interface that lets
 interactive programs use Terminal like a physical terminal. Report width changes
 to the running program. Panning only moves the view. Pass letters, arrow keys,
-Tab, a tap of Esc and control keys through to the shell or foreground program.
+Tab, a tap of Esc and control keys through to the shell or foreground program
+unless [text input](#simplified-chinese-input) consumes them. Keep a way
+to send reserved shortcuts, including `Ctrl+Space`, to the program.
 Programs must also be able to receive the function keys used for the view.
 
 #### Optional Fish profile
@@ -736,10 +743,25 @@ the title as text. The audio and the card-to-album link stay on the device.
 
 ### Simplified Chinese input
 
-*Planned.* Offer offline Simplified Chinese Pinyin and English in the shared
-text input used by Search, [Editor](#text-editor), Messages and other fields.
-Show `EN` for English or `CN` for Pinyin while editing. The keyboard shortcut
-for switching input languages is [under review](plan.md#design-review).
+*Planned.* Press **Ctrl+Space** in any Qubix text input to switch directly
+between English (`EN`) and offline Simplified Chinese Pinyin (`CN`). Show
+the active input language while editing. Keep the cursor, selection and
+existing text in place. The interface language stays the same.
+
+| Sketch · English in Files | Sketch · After switching and inserting 世界 |
+| --- | --- |
+| ![Renaming a folder with the EN indicator and Ctrl+Space hint](pictures/sketch-input-en.png) | ![The same field in CN with the name Hello 世界](pictures/sketch-input-cn.png) |
+
+Use one input method across the launcher, bundled apps and app kit. This
+includes Search, Settings, file names, Editor and its Find and Replace
+fields, Messages, NFC, forms and dialogs. In [Terminal](#terminal) and
+[SSH](#ssh), send committed UTF-8 text to the session. Preserve each
+field's validation rules and byte limits.
+
+Only the focused input handles the shortcut. Consume the key press and
+its repeats once, without inserting a space or activating an app command.
+Outside text entry, keep the usual navigation and shortcuts. Discard
+unfinished spelling on focus loss so it cannot enter a different field.
 
 | Sketch · Candidates below the cursor | Sketch · Candidates above the last line |
 | --- | --- |
@@ -752,8 +774,13 @@ the document in place.
 
 Press `1` through `6` to insert a candidate or Space for the first on the
 current page. Use `Fn+Z` and `Fn+C` to change pages. Backspace edits the
-spelling. Esc cancels it before leaving Edit. App shortcuts must leave
-typed letters alone. For example, type `nihao` and press `1` to insert 你好.
+spelling. Enter keeps the Latin spelling without submitting the field.
+Esc cancels it before leaving Edit. If `Ctrl+Space` is pressed mid-word,
+keep the spelling and show how to finish or cancel it before switching.
+App shortcuts must leave typed letters alone.
+
+For example, type `A`, press `Ctrl+Space`, type `nihao`, choose `1 你好`,
+press `Ctrl+Space` again and type `B`. The result is `A你好B`.
 The sketches use a sample dictionary and a host font.
 
 Send committed text separately from key presses. Decode UTF-8 and measure visible
