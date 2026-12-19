@@ -15,7 +15,10 @@ device.
 
 ### 5. The `./qubix` command
 
-Build the [app commands](design.md#apps) and a starter app in Zig, C++, Rust and OCaml.
+Build the [app commands](design.md#apps) and the [interactive demo catalogue](design.md#app-templates)
+in Zig, C++, Rust and OCaml. Generate a project in each language and compare
+the demos, controls and results in both themes. Check coverage against the
+[public kit](../kit/kit.zig) as it grows.
 Let users choose the app in the [emulator panel](how-it-works.md#the-side-panel).
 After this, offer ready-made downloads of the emulator.
 
@@ -98,8 +101,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topics 1–7 are complete. Resume the design review in a new session with
-**8. [App templates](design.md#apps)**. Follow the [design round](../AGENTS.md#design-round).
+Topics 1–7 are complete. Continue **8. [App templates](design.md#app-templates)**
+by choosing how to browse the catalogue. Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
 The build sequence stays under [Now](#now), [Next](#next) and [Later](#later).
@@ -115,7 +118,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
    [optional Fish profile](design.md#optional-fish-profile).
    [Settings](design.md#settings) — categories with summaries and in-place changes.
    [Network IP panel](design.md#network) — connection list with details below and a star for the default route.
-8. [App templates](design.md#apps)
+8. [App templates](design.md#app-templates) — a full interactive catalogue by default in all four languages.
 9. [Network and outbound SSH](design.md#network-ssh-and-tailscale)
 10. [Tailscale](design.md#tailscale)
 11. GPS track logging

@@ -46,7 +46,8 @@ The [plan](docs/plan.md) tracks each step. [Steps 1–4 are complete](docs/plan.
 2. [The connection to Linux](docs/how-it-works.md#the-two-hosts), tested with simulated files.
 3. [Automatic builds](#build-and-test) for macOS, Linux and Windows.
 4. [Search](docs/design.md#search) and the [lock screen](docs/design.md#lock-screen).
-5. **Now** · [The `./qubix` command](docs/plan.md#now) to create, run and send apps, with starters in four languages.
+5. **Now** · [The `./qubix` command](docs/plan.md#now) to create, run and send apps, with an
+   [interactive demo catalogue](docs/design.md#app-templates) in four languages.
 6. [Install alongside the stock launcher](docs/plan.md#6-on-the-device) and make either launcher the default with one command.
 7. [Settings](docs/design.md#settings) and [Quick Controls](docs/design.md#quick-access-to-settings), [Terminal](docs/design.md#terminal),
    [Calculator](docs/design.md#calculator), Files, [Text Editor](docs/design.md#text-editor) and the app switcher.

@@ -9,7 +9,7 @@ Sketches illustrate planned features. Last change: Dec 18, 2026.
 [additional designs](#additional-designs) · [languages](#which-language-for-what) ·
 [open questions](#open-questions)
 
-**Planned screens** · [Settings](#settings) · [Quick Controls](#quick-access-to-settings) ·
+**Planned screens** · [App catalogue](#app-templates) · [Settings](#settings) · [Quick Controls](#quick-access-to-settings) ·
 [Terminal](#terminal) · [Calculator](#calculator) · [Text Editor](#text-editor) ·
 [Network IP panel](#network) · [Tailscale](#tailscale) ·
 [Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) ·
@@ -153,7 +153,7 @@ Each app is one folder with an `app.conf`, an icon and the source. One command d
 is planned, not built yet:*
 
 ```
-./qubix new rust pixel-pet     make a working app
+./qubix new rust pixel-pet     create an app with the demo catalogue
 ./qubix run pixel-pet          open it in the emulator
 ./qubix test pixel-pet         run its tests
 ./qubix push pixel-pet         build it, send it to the device, open it
@@ -161,6 +161,23 @@ is planned, not built yet:*
 
 Underneath it uses `zig build`, `cargo`, `dune`, and Zig's compiler for C++. Demos and small apps
 live in `apps/`; the command also takes a path to a folder anywhere else.
+
+### App templates
+
+*Planned.* Every new Zig, C++, Rust or OCaml app starts with the same interactive
+catalogue of the [Qubix kit](../kit/kit.zig). Run the app in the emulator, try
+a demo, then edit its source in the language you chose. Keep each demo in its
+own module so it is easy to find, adapt or remove.
+
+| Sketch · Parts counter | Sketch · Palette |
+| --- | --- |
+| ![Parts counter with Washers selected and seven parts in total](pictures/sketch-catalogue-counter.png) | ![Four colour roles in the active theme](pictures/sketch-catalogue-palette.png) |
+
+The catalogue covers the public kit features available to app authors. Include
+small examples of drawing, fonts, icons, theme roles, widgets, key events,
+text entry, motion and device status. Also show how to combine them in working
+tools. For example, the parts counter uses a list, key handling and a running
+total. Switch [themes](#themes) to see the same colour roles in each demo.
 
 ## The emulator
 
