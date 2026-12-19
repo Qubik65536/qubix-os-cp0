@@ -1146,9 +1146,13 @@ edge. The framing you see is what you save.
 | --- | --- |
 | ![A lighthouse, birds and a boat between the zoom scale and shutter controls](pictures/sketch-camera-full.png) | ![Close view of the lighthouse with the zoom marker at 2×](pictures/sketch-camera-zoom.png) |
 
-The sketches use an illustrated 4∶3 scene. The side controls are a proposed
-style. The [camera's output format and framing](device.md#to-check) still
-need a device check.
+**Aperture** keeps the controls in two narrow strips. A marker on the left
+scale follows the zoom level. On the right, the aperture icon flashes when
+you take a photo. After a successful save, the count increases and the
+thumbnail above `8` shows the latest shot. A failed save leaves both unchanged.
+
+The sketches use an illustrated 4∶3 scene and example zoom levels. The
+[camera's output format and framing](device.md#to-check) still need a device check.
 
 The keys follow the [stock Camera](https://github.com/CardputerZero/CameraApp/blob/9e6b5c0be0ee0e1be54d21f1cb964df30ae0b931/src/views/help_popup.cpp#L35-L53).
 Press `7` to zoom in and `5` to zoom out. Pan with `F/X/Z/C` when zoomed in.

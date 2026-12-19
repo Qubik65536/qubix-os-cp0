@@ -232,9 +232,10 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 21b covers [Camera](design.md#camera). Choose the side controls
-for the agreed full-frame view. Keep the photo clear at every zoom level.
-USB webcam mode comes up in topic 28.
+Topic 22 covers games and demos. Choose which ideas to adapt from the
+[stock games](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/APPLaunch/main/ui/builtin_app_registry.cpp#L89-L92)
+and [UserDemo](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/UserDemo/main/ui/screens/ui_Screen1.c).
+Keep the [app catalogue](design.md#app-templates) available for developers.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -307,10 +308,12 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     Space searches by name or share code. Test switching tabs, cancelling
     an update, applying the last update and checking the count. Search
     from each tab and return to the same list. Check an empty result.
-21. [Camera](design.md#camera) shows the entire frame at 1× with controls
-    in the side margins. Test zoom, pan and capture with an asymmetric
-    scene. Check every edge against the saved image and return from the
-    gallery without losing the framing.
+21. [Camera](design.md#camera) shows the entire frame at 1×. The Aperture
+    layout puts the zoom scale on the left and the shutter, count and
+    latest shot on the right. Test the moving marker and shutter flash.
+    Verify that the count and thumbnail change only on a successful save.
+    Compare each edge of an asymmetric scene with the saved image. Return
+    from the gallery without losing the framing.
 22. Games and demos
 23. Keyboard guide and setup wizard
 24. Software-defined radio (SDR)
