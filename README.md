@@ -31,15 +31,18 @@ These parts are built: **the home screen, search, the lock screen, and the emula
 The apps behind the tiles are placeholders.
 The emulator is built and tested on macOS, Linux and Windows, but used only on macOS so far.
 
-Try the [browser catalogue](docs/how-it-works.md#browser-catalogue) with
-`zig build catalogue` and open `zig-out/catalogue.html`. It runs the Zig
-launcher alongside interactive sketches of proposed components. The build
-needs Zig and Python 3. Open `zig-out/setup.html` to try the full
-[launcher walkthrough](docs/design.md#explore-the-launcher), compare three
-[typing sketches](docs/design.md#typing-in-the-tour) and try first-boot setup.
-Open `zig-out/guide-return.html` for the [side-by-side guide comparison](docs/design.md#returning-to-the-guide).
-All three pages work offline. To try the [saved walkthrough sketch](docs/walkthrough.html)
-without building, download the raw HTML file and open it in a browser.
+### Offline demos
+
+Download either HTML file from GitHub with **Download raw file** and open it in a browser.
+
+- [First-time setup](docs/walkthrough.html) covers the launcher tour, keyboard guide
+  and simulated Linux setup. Type `hi`, press Enter and move right three times with
+  `C` to see the first recap.
+- [UI Kit catalogue](docs/catalogue.html) runs the Zig launcher and widgets alongside
+  interactive component sketches. Press Space to search for a component.
+
+To [rebuild both demos](docs/how-it-works.md#browser-catalogue), run
+`zig build catalogue` with Zig and Python 3 installed.
 
 | | |
 | --- | --- |

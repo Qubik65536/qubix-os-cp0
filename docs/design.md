@@ -1218,7 +1218,7 @@ and clears the history. Only keys typed in Key Lab appear in the demo.
 
 ### First boot and keyboard guide
 
-**Agreed · A, full walkthrough.** On first launch, introduce Qubix
+**Full walkthrough.** On first launch, introduce Qubix
 with short typing exercises and a guided tour of the launcher and its
 apps. After the tour, configure Linux only on the first
 boot of an unconfigured image. Skipping the tour still leads to required
@@ -1253,25 +1253,15 @@ for this installation.
 
 #### Returning to the guide
 
-*Open decision · interactive sketches.* Open `zig-out/guide-return.html` to see
-both screens after the third press of `C`. **Replay both** shows the same moves
-from Settings to Files, Terminal and page two. Try Esc under either screen
-to see how you return to the guide or resume exploring.
+Finishing an exercise opens the guide once. It shows the result, what you
+learned and the next example. For example, pressing `C` three times on Home
+reaches page two. The recap shows the selected GPS tile and explains how
+to cross the page boundary with `Z`.
 
-**Full walkthrough A** and **Full walkthrough B** start at the greeting with
-the selected behaviour for all 24 exercises. **Try page turn** skips the greeting.
-The browser preview opens with A selected. The device default is still open.
-
-| Sketch | On reaching page two | Trade-off |
-| --- | --- | --- |
-| A · Guide on success | The guide returns once. It shows your result, what you learned and what comes next. | Saves a key press. Each exercise needs a clear success condition. The recap interrupts free exploration. |
-| B · Explore freely | Page two stays live. The hint bar shows **Esc guide** and a check mark beside the page dots. Press Esc when ready. | Gives time to explore. You have to notice the hint and return yourself. |
-
-Both sketches wait for you. There is no countdown. From the guide,
-Tab goes straight to the next example, Esc resumes the same attempt
-and Enter opens all topics. Returning early shows **paused**. Skipping
-leaves that exercise uncompleted. Resuming after success lets you
-explore without another automatic interruption.
+There is no countdown. Tab starts the next exercise, Esc resumes the same
+attempt and Enter opens all topics. After resuming, you can keep exploring
+without another automatic interruption. Returning early shows **paused**.
+Skipping leaves that exercise incomplete.
 
 #### Typing in the tour
 
@@ -1314,7 +1304,7 @@ existing hint bar for the action and its effect. In [Settings](#settings)
 Display starts highlighted. Press Enter to see Screen timeout at **2 min**.
 Tap `C` once to set it to **5 min**. Press Esc to check the Display summary.
 
-On success, leave space between the last key hint and the check mark.
+When resuming a completed exercise, leave space between the last key hint and the check mark.
 Add **done** only when it fits. Keep the Home page dots visible. In
 [Messages and Radio](#lora-text-and-voice), the check mark alone leaves room for
 all three actions, including **Esc guide**.

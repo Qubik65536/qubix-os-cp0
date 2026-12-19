@@ -31,7 +31,7 @@ function checkControls(check, enter) {
   }
   for (const theme of [0, 1]) {
     for (const id of ['home', 'style', 'quick', 'search', 'desktop']) {
-      const d = fresh(0, 2, false)
+      const d = fresh(0, 2)
       d.theme = theme
       if (id === 'desktop') act(d, 'finish')
       else openStop(d, stopIndex(id))
@@ -46,6 +46,7 @@ function checkControls(check, enter) {
       enter(d, 'Enter', 'Tab', 'c', 'Enter')
       check(d.lock?.focus === 'locked', id + ' interrupted unlock')
       enter(d, 'Tab', 'Enter')
+      if (id === 'style') enter(d, 'Escape')
       same(d, ['right'], id + ' unlock preserves tile')
       enter(d, 'Enter')
       same(d, ['right', 'enter'], id + ' Enter opens selection')
@@ -57,10 +58,11 @@ function checkControls(check, enter) {
       enter(d, 'Hold-Tab', 'Tab', 'Enter')
       same(d, ['right', ' ', 'f', 'x', 'z', 'c'], id + ' unlock preserves query')
       enter(d, 'Escape', 'ArrowRight', 'c')
+      if (id === 'home') enter(d, 'Escape')
       same(d, ['right', 'right', 'right'], id + ' page turn')
       check(d.theme === theme, id + ' theme unchanged')
     }
-    const d = fresh(0, 2, false)
+    const d = fresh(0, 2)
     d.theme = theme
     openStop(d, stopIndex('search'))
     enter(d, 'Space', 'PageDown')
@@ -101,7 +103,7 @@ function checkControls(check, enter) {
     same(d, messages, '7 opens pinned Messages on page one')
     enter(d, 'Escape')
     check(d.seen.has(d.stop), 'tried assigned favourite and both tile positions')
-    enter(d, 'c', '7')
+    enter(d, 'Escape', 'c', '7')
     same(d, messages, '7 still opens Messages on page two')
     enter(d, 'Escape', 'c', 'Tab', '8', '8')
     check(d.trial.favourites[1][1] === '8' && d.trial.favourites[0][4] === '', 'confirm replacement')
@@ -112,7 +114,7 @@ function checkControls(check, enter) {
     check(d.trial.sentEsc && d.trial.pos === 1, 'send Escape and cancel Modes')
     enter(d, 'Escape')
     check(!d.trial.pos && !d.trial.sentEsc, 'Esc returns to Devices')
-    enter(d, 'Enter', 'Fn+Space', '2', 'Fn+Space', 'Escape')
+    enter(d, 'Enter', 'Fn+Space', '2', 'Escape', 'Fn+Space', 'Escape')
     check(d.trial.pos === 3, 'cancel back to Mouse')
     enter(d, 'Hold-Esc')
     check(stopOf(d).id === 'home', 'hold Escape goes Home')
@@ -149,7 +151,7 @@ function checkControls(check, enter) {
       paint(d, cv)
       enter(d, 'c')
     }
-    enter(d, 'z', 'z', 'Enter', 'Fn+Tab', 'c', 'Escape')
+    enter(d, 'z', 'z', 'Enter', 'Escape', 'Fn+Tab', 'c', 'Escape')
     check(d.trial.origin === 4 && d.trial.complete && d.trial.selection == null, 'cancel back to GPS')
     openStop(d, stopIndex('quick'))
     enter(d, 'c', 'd', 'f', 'c', 'c', 'x', 'ArrowRight')
@@ -163,7 +165,7 @@ function checkControls(check, enter) {
     enter(d, 'Hold-Esc')
     same(d, [], 'hold Esc resets Home')
   }
-  const d = fresh(0, 2, false)
+  const d = fresh(0, 2)
   act(d, 'look')
   enter(d, 'x', 'c')
   check(!d.theme && !d.sounds, 'C affects only the selected row')
@@ -172,13 +174,14 @@ function checkControls(check, enter) {
   act(d, 'Escape')
   check(!d.theme && d.sounds, 'cancel preferences')
   openStop(d, stopIndex('messages'))
-  enter(d, 'Tab', 'Hold-Space', 'Tab')
+  enter(d, 'Tab', 'Hold-Space', 'Escape', 'Tab')
   check(d.view === 'demo' && stopOf(d).id === 'messages' && !d.trial.pos, 'Tab returns to chat')
   for (const id of ['gps', 'scope', 'radio', 'store']) {
     openStop(d, stopIndex(id))
     const position = () => (id === 'store' ? d.trial.tab : d.trial.pos)
     enter(d, 'c', 'ArrowRight')
     check(position() === 2, id + ' next view')
+    if (d.view === 'card') act(d, 'Escape')
     enter(d, 'z', 'ArrowLeft')
     check(position() === 0, id + ' previous view')
   }
@@ -267,26 +270,16 @@ function walkVisibleControls(check) {
     )
   }
   const view = $('lcd')
-  const expected = document.createElement('canvas')
-  expected.width = view.width
-  expected.height = view.height
-  const sample = expected.getContext('2d')
   let count = 0
-  for (const fullSize of [false, true]) {
-    d.fullSize = fullSize
+  for (const onScreen of [true, false]) {
     for (const { id } of stops) {
       openStop(d, stopIndex(id))
       render()
       check(!$('steps').hidden && tasksToTry[stopOf(d).id].length <= 38, id + ' starting screen')
       // Before the first key, the title and all app rows must be visible.
-      const x = fullSize ? 0 : 80,
-        y = fullSize ? 0 : 76
-      const width = view.width - 2 * x,
-        height = 612 - y
-      const opening = new Uint32Array(ctx.getImageData(x, y, width, height).data.buffer)
+      const opening = new Uint32Array(ctx.getImageData(0, 0, view.width, 612).data.buffer)
       drawDemo(d)
-      sample.drawImage(view, 0, 0, view.width, 612, x, y, width, height)
-      const app = new Uint32Array(sample.getImageData(x, y, width, height).data.buffer)
+      const app = new Uint32Array(ctx.getImageData(0, 0, view.width, 612).data.buffer)
       check(
         opening.every((v, n) => v === app[n]),
         id + ' visible app before input',
@@ -319,11 +312,10 @@ function walkVisibleControls(check) {
         check(buttons.length === 1, id + ' step ' + i + ' must have one next action')
         const button = buttons[0],
           label = button.textContent
-        if (label === 'Hold Tab') button.click()
+        if (onScreen || label === 'Hold Tab') button.click()
         else if (label === 'Ctrl+Space') sendKey(' ', { ctrlKey: true })
         else if (label.startsWith('Fn+') || label === 'Ctrl+Tab') {
-          if (!fullSize) button.click()
-          else if (label === 'Ctrl+Tab') sendKey('Tab', { ctrlKey: true })
+          if (label === 'Ctrl+Tab') sendKey('Tab', { ctrlKey: true })
           else
             sendKey(
               { 'Fn+L': 'l', 'Fn+M': 'm', 'Fn+Esc': 'Escape', 'Fn+Tab': 'Tab', 'Fn+Space': ' ' }[label],
@@ -342,7 +334,10 @@ function walkVisibleControls(check) {
         }
         count++
       }
-      check(d.trial.complete && stopOf(d).id === id, id + ' visible controls stalled')
+      check(d.trial.complete && d.view === 'card' && stopOf(d).id === id, id + ' opens recap')
+      check($('actions').querySelector('.primary').textContent === 'Tab · Next example', id + ' next key')
+      sendKey('Escape')
+      check(d.view === 'demo' && d.trial.complete, id + ' resumes the completed exercise')
       check(
         $('progress').value === d.seen.size && $('goal').textContent.includes(nextExample(d)),
         id + ' progress and next example',
@@ -359,82 +354,78 @@ function walkVisibleControls(check) {
       clean(id)
     }
   }
-  d.compareLayout = true
-  for (const mode of ['fullSize', 'withGoal']) {
-    openStop(d, stopIndex('settings'))
-    render()
-    $(mode).click()
-    check(exerciseHints(d).includes('open Display'), 'name the selected category')
-    check($('steps').textContent.includes('Tap C once'), 'distinguish key tap from timeout duration')
-    sendKey('c')
-    check(!d.trial.pos && !d.trial.complete, 'changing the timeout requires opening Display')
-    sendKey('Enter')
-    check(
-      timeoutChoices[d.trial.timeout] === '2 min' && /Tap C once.*2 min.*5 min/.test($('guide').textContent),
-      'timeout starts at 2 min',
-    )
-    sendKey('c')
-    check(timeoutChoices[d.trial.timeout] === '5 min' && !d.trial.complete, 'one tap sets 5 min')
-    sendKey('Escape')
-    check(
-      d.trial.complete && !d.trial.pos && timeoutChoices[d.trial.timeout] === '5 min',
-      'summary keeps 5 min',
-    )
-    sendKey('Enter')
-    for (const n of [2, 1, 0, 0]) {
-      sendKey('z')
-      check(d.trial.timeout === n, 'step down through timeout choices')
-    }
-    sendKey('Escape')
-    sendKey('Enter')
-    for (const n of [1, 2, 3, 3]) {
-      sendKey('c')
-      check(d.trial.timeout === n, 'step up through timeout choices')
-    }
-    openStop(d, stopIndex('quick'))
-    render()
-    $(mode).click()
-    check(d.fullSize === (mode === 'fullSize'), mode + ' starting screen')
-    check(
-      /D.*six rows.*Esc.*Home.*Space.*quick.*Enter.*8 rows.*3.*Airplane.*7.*EXT/.test($('steps').textContent),
-      'complete route',
-    )
-    sendKey('d')
-    check(d.trial.pos === 1 && /Esc.*Home/.test($('guide').textContent), 'D opens the panel directly')
-    sendKey('3')
-    check(d.trial.pos === 1 && /Esc.*Home/.test($('guide').textContent), 'cannot reorder in panel')
-    check(/esc.*Home.*Space/.test(exerciseHints(d)), 'device shows how to leave the panel')
-    sendKey('Escape')
-    check(exerciseHints(d).includes('space|type quick'), 'show search from Home')
-    sendKey(' ')
-    for (const letter of 'quick') sendKey(letter)
-    check(exerciseHints(d).includes('ent|edit all 8 rows'), 'show how to edit')
-    sendKey('Enter')
-    check(exerciseHints(d).includes('3|pick Airplane'), 'name first control')
-    sendKey('3')
-    check(exerciseHints(d).includes('7|swap in EXT power'), 'name spare')
-    sendKey('Escape')
-    check(d.trial.pos === 2 && !d.trial.controls.swapped, 'cancel pick')
-    sendKey('3')
-    sendKey('7')
-    check(
-      d.trial.complete && d.trial.controls.swapped && d.trial.controls.row === 2,
-      'swap without opening help',
-    )
+
+  openStop(d, stopIndex('settings'))
+  render()
+  check(exerciseHints(d).includes('open Display'), 'name the selected category')
+  check($('steps').textContent.includes('Tap C once'), 'distinguish key tap from timeout duration')
+  sendKey('c')
+  check(!d.trial.pos && !d.trial.complete, 'changing the timeout requires opening Display')
+  sendKey('Enter')
+  check(
+    timeoutChoices[d.trial.timeout] === '2 min' && /Tap C once.*2 min.*5 min/.test($('guide').textContent),
+    'timeout starts at 2 min',
+  )
+  sendKey('c')
+  check(timeoutChoices[d.trial.timeout] === '5 min' && !d.trial.complete, 'one tap sets 5 min')
+  sendKey('Escape')
+  check(
+    d.trial.complete && !d.trial.pos && timeoutChoices[d.trial.timeout] === '5 min',
+    'summary keeps 5 min',
+  )
+  sendKey('Escape')
+  sendKey('Enter')
+  for (const n of [2, 1, 0, 0]) {
+    sendKey('z')
+    check(d.trial.timeout === n, 'step down through timeout choices')
   }
+  sendKey('Escape')
+  sendKey('Enter')
+  for (const n of [1, 2, 3, 3]) {
+    sendKey('c')
+    check(d.trial.timeout === n, 'step up through timeout choices')
+  }
+  openStop(d, stopIndex('quick'))
+  render()
+  check(
+    /D.*six rows.*Esc.*Home.*Space.*quick.*Enter.*8 rows.*3.*Airplane.*7.*EXT/.test($('steps').textContent),
+    'complete route',
+  )
+  sendKey('d')
+  check(d.trial.pos === 1 && /Esc.*Home/.test($('guide').textContent), 'D opens the panel directly')
+  sendKey('3')
+  check(d.trial.pos === 1 && /Esc.*Home/.test($('guide').textContent), 'cannot reorder in panel')
+  check(/esc.*Home.*Space/.test(exerciseHints(d)), 'device shows how to leave the panel')
+  sendKey('Escape')
+  check(exerciseHints(d).includes('space|type quick'), 'show search from Home')
+  sendKey(' ')
+  for (const letter of 'quick') sendKey(letter)
+  check(exerciseHints(d).includes('ent|edit all 8 rows'), 'show how to edit')
+  sendKey('Enter')
+  check(exerciseHints(d).includes('3|pick Airplane'), 'name first control')
+  sendKey('3')
+  check(exerciseHints(d).includes('7|swap in EXT power'), 'name spare')
+  sendKey('Escape')
+  check(d.trial.pos === 2 && !d.trial.controls.swapped, 'cancel pick')
+  sendKey('3')
+  sendKey('7')
+  check(
+    d.trial.complete && d.trial.controls.swapped && d.trial.controls.row === 2,
+    'swap without opening help',
+  )
   return count
 }
 // Compare the finished bar against the unmodified key hints at the LCD scale.
 function checkCompletionBars(check, enter) {
-  const d = fresh(0, 2, false)
-  check(d.fullSize, 'start with full-size apps')
+  const d = fresh(0, 2)
   let bars = 0
   for (const theme of [0, 1]) {
     d.theme = theme
     for (const [i, stop] of stops.entries()) {
       openStop(d, i)
       enter(d, ...stop.keys)
-      check(d.trial.complete, stop.id + ' finished')
+      check(d.trial.complete && d.view === 'card', stop.id + ' recap')
+      enter(d, 'Escape')
       paint(d, $('lcd'))
       const native = new Uint32Array(raster(8, 0, ['', exerciseHints(d)]).data.buffer)
       const actual = new Uint32Array(ctx.getImageData(0, 154 * 4, 1280, 16 * 4).data.buffer)
@@ -474,14 +465,16 @@ async function checkSetup() {
   }
   for (const flow of [0, 1, 2])
     for (const source of [0, 1, 2]) {
-      const d = fresh(flow, source, false)
+      const d = fresh(flow, source)
       check(d.view === 'typing' && d.beat === 0, 'launcher greeting before OS')
       enter(d, 'h', 'i', 'Enter')
       check(d.view === 'demo' && d.stop === 0, 'Home ready after greeting')
       enter(d, 'c', 'Escape')
       check(d.view === 'card' && !d.seen.has(0), 'pause without credit')
       enter(d, 'Escape', 'c', 'c')
-      check(d.view === 'demo' && d.trial.complete, 'resume on same tile and keep exploring')
+      check(d.view === 'card' && d.trial.complete, 'resuming and finishing opens recap')
+      enter(d, 'Escape', 'z', 'c')
+      check(d.view === 'demo' && d.trial.page === 1, 'no repeated interruption')
       act(d, 'Escape')
       check(d.seen.has(0) && d.view === 'card', 'first exercise')
       act(d, 'look')
@@ -527,11 +520,10 @@ async function checkSetup() {
       check(d.view === 'look' && steps(d).length === 0, 'preferences after setup')
     }
   for (const flow of [0, 1, 2]) {
-    $('showPair').click()
-    $('fullA').click()
+    resetAll()
     $('choices').children[flow].click()
     const tour = current()
-    check(tour.autoGuide && tour.view === 'typing' && !tour.beat, 'full A starts at greeting')
+    check(tour.view === 'typing' && !tour.beat, 'tour starts at greeting')
     const run = (indices) => {
       for (const i of indices) {
         check(tour.view === 'demo' && tour.stop === i, 'wrong stop ' + i)
@@ -588,7 +580,7 @@ async function checkSetup() {
   openTyping(browse, 2)
   enter(browse, ...'Hi Qubix!', 'Enter', 'Enter')
   check(browse.view === 'home', 'keyboard and existing installation')
-  const d = fresh(0, 0, false)
+  const d = fresh(0, 0)
   for (let i = 0; i < stops.length; i++) {
     d.browsing = true
     openStop(d, i)
@@ -606,7 +598,8 @@ async function checkSetup() {
       act(d, k)
       paint(d, $('lcd'))
     }
-    check(d.view === 'demo' && d.seen.has(i), 'manual example ' + i)
+    check(d.view === 'card' && d.seen.has(i), 'topic recap ' + i)
+    enter(d, 'Escape')
     if (stopOf(d).id === 'input') check(d.trial.typed === 'Hello 世界!' && !d.trial.cn, 'bilingual text')
     if (stopOf(d).id === 'store') check(d.trial.tab === 2 && d.trial.typed === 'n42', 'Store tabs and code')
     if (escapeTarget(d) === 'guide') {
@@ -757,87 +750,13 @@ async function checkSetup() {
       $('lcd').dispatchEvent(new KeyboardEvent(type, { key, repeat, bubbles: true }))
   }
   resetAll()
-  const compare = Array.from($('tests').children).find(
-    (b) => b.textContent === 'Compare returning to the guide',
-  )
-  check(compare, 'comparison available from the greeting')
-  compare.click()
-  check(!$('comparison').hidden && $('walkthrough').hidden, 'both outcomes visible immediately')
-  const screen = (id) => $(id + 'Screen').toDataURL()
-  const recapFrame = screen('a'),
-    homeFrame = screen('b')
-  check(recapFrame !== homeFrame && $('aEsc').textContent.includes('Resume'), 'A shows the recap')
-  $('aEsc').click()
-  check(screen('a') === homeFrame && screen('b') === homeFrame, 'resume A without changing B')
-  $('bEsc').click()
-  check(screen('b') === recapFrame && screen('a') === homeFrame, 'open B guide without changing A')
-  $('playPair').click()
-  check(screen('a') === screen('b') && move === 0, 'replay from the same Home selection')
-  document.querySelector('[data-move="2"]').click()
-  check(screen('a') === screen('b') && move === 2, 'same selection before page turn')
-  press('c')
-  check(screen('a') === recapFrame && screen('b') === homeFrame, 'third C shows different outcomes')
-  for (const mode of ['B', 'A']) {
-    const auto = mode === 'A'
-    $('full' + mode).click()
-    check(current().view === 'typing' && !current().beat && !$('practice').hidden, mode + ' greeting')
-    $('reset').click()
+  for (let source = 0; source < 3; source++) {
+    $('source').selectedIndex = source
     $('source').dispatchEvent(new Event('change'))
-    for (const choice of $('choices').children) {
-      choice.click()
-      check(current().autoGuide === auto, mode + ' mode follows typing style')
-    }
-    $('choices').children[0].click()
-    press('h')
-    $(auto ? 'auto' : 'manual').click()
-    check(current().letters === 'h', 'mode button preserves typing')
-    press('i')
-    press('Enter')
-    press('c')
-    press('c')
-    press('c')
-    check(current().trial.complete && current().view === (auto ? 'card' : 'demo'), mode + ' first result')
-    $('showPair').click()
-    check($('closePair').textContent.endsWith(mode), mode + ' resume label')
-    $('closePair').click()
-    check(current().trial.complete && current().autoGuide === auto, mode + ' resume preserves outcome')
-    if (!auto) press('Escape')
-    press('Tab')
-    check(current().stop === 1 && current().autoGuide === auto, mode + ' next example')
-    $('showPair').click()
-  }
-  $('tryB').click()
-  check(!current().autoGuide && $('comparison').hidden, 'try B page turn')
-  $('showPair').click()
-  $('tryA').click()
-  check(current().autoGuide && !$('practice').hidden, 'try A page turn')
-  const staleReplay = $('replay').onclick()
-  $('manual').click()
-  await staleReplay
-  check(!current().trial.keys.length, 'changing modes cancels playback')
-  const source = $('source').selectedIndex
-  for (const mode of ['auto', 'manual']) {
-    $(mode).click()
     $('reset').click()
-    check(!$('practice').hidden && $(mode).getAttribute('aria-pressed') === 'true', mode + ' after reset')
-    $('source').selectedIndex = mode === 'auto' ? (source + 1) % 3 : source
-    $('source').dispatchEvent(new Event('change'))
-    check(!$('replay').hidden && current().autoGuide === (mode === 'auto'), mode + ' after source change')
-    await $('replay').onclick()
-    check(current().trial.complete && current().trial.page === 1, mode + ' replay reaches page two')
-    check(current().view === (mode === 'auto' ? 'card' : 'demo'), mode + ' replay outcome')
-    $(mode).click()
-    check(z.homeSelection() === 0 && current().view === 'demo', mode + ' starts on Home')
-    press('c')
-    press('Escape')
-    check(current().view === 'card' && !current().trial.complete, mode + ' pause')
-    press('Escape')
-    press('c')
-    press('c')
-    if (mode === 'manual') {
-      check(current().view === 'demo' && z.homePage() === 1, 'manual exploration')
-      press('Escape')
-    }
+    for (const k of ['h', 'i', 'Enter', 'c', 'Escape']) press(k)
+    check(current().view === 'card' && !current().trial.complete, 'pause before finishing')
+    for (const k of ['Escape', 'c', 'c']) press(k)
     press('Enter', true)
     check(current().view === 'card' && current().trial.complete, 'guide ignores repeat')
     press('Escape')
@@ -847,29 +766,27 @@ async function checkSetup() {
     press('Escape')
     press('Tab')
     check(current().stop === 1 && current().view === 'demo', 'Tab advances directly')
-    openStop(current(), 0)
+    resetAll()
   }
-  resetAll(false)
   const actions = walkVisibleControls(check)
-  resetAll(false)
+  resetAll()
   await checkLock(check)
   resetAll()
   render()
   return (
     'PASS · ' +
     actions +
-    ' visible actions across both starts, ' +
+    ' visible actions using buttons and keyboard, ' +
     bars +
     ' completion bars, ' +
     pairs +
-    ' launcher frame comparisons, 9 setup paths, 24 features and help pages, 2 return modes, 3 typing styles, 12 lessons, review, recovery and input'
+    ' launcher frame comparisons, 9 setup paths, 24 features and help pages, automatic recaps, 3 typing styles, 12 lessons, review, recovery and input'
   )
 }
 loaded
   .then(async () => {
     startPreview()
     if (new URLSearchParams(location.search).has('test')) {
-      hidePair()
       document.title = await checkSetup()
       $('result').textContent = document.title
       document.body.prepend($('result'))
