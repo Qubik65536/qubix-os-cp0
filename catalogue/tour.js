@@ -1793,7 +1793,7 @@ function tourPanel(d) {
       }
     })
   }
-  button('tests', 'Compare returning to the guide', () => compareReturn(d))
+  button('tests', 'Compare returning to the guide', showPair)
   if (inExample) {
     button('tests', 'Compare app layouts', () => {
       d.compareLayout = true
