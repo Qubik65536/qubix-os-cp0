@@ -1374,9 +1374,16 @@ the kit's title and hint bars, and the [Qubix themes](#themes).
 Use `F/X` to move, `Z/C` to change a value and Enter to advance. In a field,
 letters type. Use Tab or the arrow buttons to move. Esc goes back.
 
-1. **Time zone.** Choose the standard offset from UTC. If the offset
-   offers summer time, choose the seasonal adjustment. Check the displayed
-   minutes, including the half-hour option.
+1. **Time zone.** Type part of a city or region, such as `par` or
+   `america`. Matches start with the typed text. Tab moves to the list,
+   which shows each place's local time and UTC offset. Enter picks one.
+   The choice is a zone of the Linux time zone database, such as
+   `Europe/Paris`, so summer time changes by itself. Review shows the
+   place and its current offset. Continue needs a pick. `utc` finds UTC.
+   The sketch lists 24 sample places.
+
+   **Why a place?** People know where they are, not their offset. A fixed
+   offset is wrong for half the year wherever clocks change.
 2. **Device name.** Choose **Use sample** or type a fictional name using
    letters, digits and internal hyphens.
 3. **Local account.** Enter a lowercase Linux username. Press Enter on

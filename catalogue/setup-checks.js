@@ -479,6 +479,11 @@ async function checkSetup() {
     } else {
       section(d, 'zone')
       last(d)
+      check(d.view === 'zone' && d.error, 'a place is required')
+      d.row = 0
+      enter(d, ...'kat', 'Tab', 'Enter')
+      check(values(d).zone === 'Kathmandu UTC+5:45' && d.row === fields(d).length - 1, 'pick a place')
+      act(d, 'Enter')
       section(d, 'device')
       enter(d, 'sample', 'Enter', 'Enter')
       section(d, 'account')
@@ -679,10 +684,15 @@ async function checkSetup() {
   }
   check(d.complete && d.view === 'demo', 'finished guide')
   act(d, 'finish')
-  d.zone = 30
-  d.row = 1
-  act(d, 'c')
-  check(values(d).zone.endsWith('+30m'), 'seasonal offset')
+  enter(d, ...'syd', 'Tab', 'Enter')
+  check(values(d).zone === 'Sydney UTC+11', 'southern summer time follows the place')
+  d.row = 0
+  enter(d, 'Backspace', 'Backspace', 'Backspace', ...'america')
+  check(fields(d).length === 7 && fields(d)[1].title === 'Los Angeles', 'search by tz region')
+  const filled = fresh(0)
+  act(filled, 'finish')
+  scenario(filled, 'fill')
+  check(filled.view === 'review' && values(filled).zone === 'London UTC+0', 'sample fill keeps the time zone')
   jump(d, 'review')
   last(d)
   check(d.view === 'zone', 'required step')

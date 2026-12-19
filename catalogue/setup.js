@@ -6,7 +6,7 @@ const sections = {
   ],
   zone: [
     'Time zone',
-    'Choose the standard UTC offset. Summer time adds the seasonal adjustment shown in the next field.',
+    'Type part of a city or region and pick a match. The local time beside it helps you check. Summer time follows the place automatically.',
   ],
   device: [
     'Device name',
@@ -131,46 +131,52 @@ const shortcuts = [
   ['Fn+Esc', 'Send Esc in Type'],
   ['Ctrl + Space', 'EN / CN input'],
 ]
-const offsets = [
-  '-11:00',
-  '-10:00',
-  '-09:00',
-  '-08:00',
-  '-07:00',
-  '-06:00',
-  '-05:00',
-  '-04:00',
-  '-03:30',
-  '-03:00',
-  '-02:00',
-  '-01:00',
-  '+00:00',
-  '+01:00',
-  '+02:00',
-  '+03:00',
-  '+03:30',
-  '+04:00',
-  '+04:30',
-  '+05:00',
-  '+05:30',
-  '+05:45',
-  '+06:00',
-  '+06:30',
-  '+07:00',
-  '+08:00',
-  '+08:45',
-  '+09:00',
-  '+09:30',
-  '+10:00',
-  '+10:30',
-  '+11:00',
-  '+12:00',
-  '+12:45',
-  '+13:00',
-  '+14:00',
+// Sample places for the time zone search: name, tz database region, standard offset in minutes,
+// and whether summer time applies in the north (N) or south (S).
+const places = [
+  ['UTC', 'Etc', 0, ''],
+  ['London', 'Europe', 0, 'N'],
+  ['Lisbon', 'Europe', 0, 'N'],
+  ['Paris', 'Europe', 60, 'N'],
+  ['Berlin', 'Europe', 60, 'N'],
+  ['Helsinki', 'Europe', 120, 'N'],
+  ['Cairo', 'Africa', 120, ''],
+  ['Lagos', 'Africa', 60, ''],
+  ['Nairobi', 'Africa', 180, ''],
+  ['Dubai', 'Asia', 240, ''],
+  ['Kolkata', 'Asia', 330, ''],
+  ['Kathmandu', 'Asia', 345, ''],
+  ['Shanghai', 'Asia', 480, ''],
+  ['Hong Kong', 'Asia', 480, ''],
+  ['Tokyo', 'Asia', 540, ''],
+  ['Adelaide', 'Australia', 570, 'S'],
+  ['Sydney', 'Australia', 600, 'S'],
+  ['Auckland', 'Pacific', 720, 'S'],
+  ['Honolulu', 'Pacific', -600, ''],
+  ['Los Angeles', 'America', -480, 'N'],
+  ['Denver', 'America', -420, 'N'],
+  ['Chicago', 'America', -360, 'N'],
+  ['New York', 'America', -300, 'N'],
+  ['Sao Paulo', 'America', -180, ''],
 ]
-const seasonal = (idx) =>
-  [2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 28, 29, 32, 33].includes(idx) ? 60 : idx === 30 ? 30 : 0
+const zoneId = ([name, region]) => region + '/' + name.replaceAll(' ', '_')
+// The sketch date is in December, so only southern zones are on summer time.
+const placeOffset = ([, , minutes, summer]) => minutes + (summer === 'S' ? 60 : 0)
+const placeClock = (p) => {
+  const t = (((12 * 60 + 7 + placeOffset(p)) % 1440) + 1440) % 1440
+  return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0')
+}
+const placeUtc = (p) => {
+  const m = placeOffset(p),
+    a = Math.abs(m)
+  return 'UTC' + (m < 0 ? '-' : '+') + Math.floor(a / 60) + (a % 60 ? ':' + String(a % 60).padStart(2, '0') : '')
+}
+const placeMatches = (q) =>
+  places.filter((p) => {
+    const s = q.trim().toLowerCase()
+    // Match the start of a word, the region or the whole zone name, as Search matches name starts.
+    return !s || zoneId(p).toLowerCase().startsWith(s) || p[0].toLowerCase().split(' ').some((w) => w.startsWith(s))
+  })
 const next = (n, count) => ((n % count) + count) % count
 const fresh = (source) => {
   const d = {
@@ -187,8 +193,6 @@ const fresh = (source) => {
     password: false,
     confirm: false,
     network: '',
-    zone: 12,
-    summer: 0,
     sync: 0,
     date: '2026-12-19',
     time: '12:00',
@@ -207,6 +211,8 @@ const fresh = (source) => {
     error: '',
     fault: '',
     returnTo: '',
+    place: '',
+    city: -1,
     range: [0, essentials],
     offer: false,
 
@@ -221,7 +227,7 @@ let session
 const current = () => session
 const needed = (d) => (personal(d) ? [] : systemSteps.filter((k) => !d.done.has(k)))
 const values = (d) => ({
-  zone: 'UTC' + offsets[d.zone] + (d.summer ? ' +' + seasonal(d.zone) + 'm' : ''),
+  zone: d.city < 0 ? 'Required' : places[d.city][0] + ' ' + placeUtc(places[d.city]),
   device: d.name.slice(0, 17) || 'Required',
   account: d.user.slice(0, 17) || 'Required',
   network: d.network || 'Choose',
@@ -245,7 +251,7 @@ function openStep(d, key) {
   // Back and the browser jump links cancel unconfirmed changes.
   if (key === 'look') d.original = { theme: d.theme, sounds: d.sounds }
   if (key === 'ssh') d.original = { ssh: d.ssh }
-  if (key === 'zone') d.original = { zone: d.zone, summer: d.summer }
+  if (key === 'zone') d.original = { place: d.place, city: d.city }
   visit(d, key)
 }
 function openGuide(d, range, returnTo) {
@@ -352,6 +358,9 @@ function submit(d) {
     case 'static':
       if (!d.staticFields[0] || !d.staticFields[1]) return problem(d, 'Set address and gateway')
       return connect(d, 'Ethernet / manual')
+    case 'zone':
+      if (d.city < 0) return problem(d, 'Pick a place from the list')
+      break
     case 'clock':
       if (!d.sync && d.fault === 'sync') {
         d.fault = ''
@@ -400,14 +409,21 @@ function fields(d) {
     )
   switch (d.view) {
     case 'zone': {
-      const m = seasonal(d.zone)
+      // Up to five matches follow the field. The list scrolls like Search.
+      const found = placeMatches(d.place).slice(0, 5)
       return [
-        choice('UTC offset', offsets[d.zone], (delta) => {
-          d.zone = next(d.zone + delta, offsets.length)
-          d.summer = 0
-        }),
-        ...(m ? [select('Time mode', 'summer', ['Winter', 'Summer +' + m + 'm'])] : []),
-        ok,
+        field('Place', 'place'),
+        ...found.map((p) =>
+          action(
+            p[0],
+            () => {
+              d.city = places.indexOf(p)
+              d.row = found.length + 1
+            },
+            placeClock(p) + ' ' + placeUtc(p),
+          ),
+        ),
+        action('Continue', () => submit(d), d.city < 0 ? 'Required' : places[d.city][0]),
       ]
     }
     case 'device':
@@ -819,7 +835,10 @@ function listScreen(d, rows) {
     network: 'Wi-Fi, cable or offline',
     ssh: 'Incoming access to this device',
     clock: d.sync ? 'YYYY-MM-DD   HH:MM' : 'Set from the network',
-    zone: 'Standard offset, then season',
+    zone:
+      d.city < 0
+        ? placeMatches(d.place).length + (placeMatches(d.place).length === 1 ? ' match' : ' matches') + '. Tab moves to them'
+        : zoneId(places[d.city]) + '  ' + placeClock(places[d.city]),
     look: 'Both EN and CN are available',
     review: needed(d).length + ' required steps left',
     netError: 'Sample network unavailable',
@@ -922,9 +941,12 @@ function scenario(d, kind) {
     d.sync = 0
     d.row = 1
   } else {
+    // Filled samples replace any draft, so leaving the open step must not restore it.
+    d.original = null
     if (!personal(d)) {
       sample(d, 'name')
       sample(d, 'user')
+      d.city = places.findIndex(([name]) => name === 'London')
       d.password = d.confirm = true
       d.network = 'Wi-Fi'
       d.sync = 0
@@ -1124,7 +1146,7 @@ function render() {
     {
       guide: 'Press Enter after each sequence. Press 0 to skip the remaining lessons.',
       ssh: 'Leave this off unless you intend to sign in remotely.',
-      zone: 'The sketch uses a manual seasonal adjustment.',
+      zone: 'The sketch lists 24 sample places. A device uses the full time zone database.',
       wifi: 'Choose Hidden for a sample network name.',
       static: 'Z/C toggles sample values. DNS is optional.',
       look: 'Esc restores the previous choices.',

@@ -218,6 +218,8 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
 ### 9. SD card image
 
 Build our own SD card image from the [Debian package](#6-on-the-device).
+Include the time zone database so [setup](design.md#set-up-a-fresh-image)
+can search places offline.
 Test [first boot](design.md#first-boot-and-keyboard-guide) on a fresh
 image, then with an existing configuration. Check offline setup, retries
 after interruption and the first restart. Verify that system setup runs
@@ -247,7 +249,6 @@ once. Enter continues, Esc resumes and Tab opens all topics.
 
 **Open from the UX review (Dec 19, 2026).** Decide these one at a time:
 
-- Time zone by place instead of a UTC offset with a manual summer time switch.
 - Catalogue pages. Tab switches Kit and Components, while Home crosses pages at the edge.
 - Catalogue icons. Categories and examples borrow app icons with other meanings.
 
