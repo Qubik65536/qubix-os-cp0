@@ -296,6 +296,15 @@ test "search finds kit functions and keeps the query after a demo" {
     try std.testing.expectEqual(View.grid, catalogue.view);
 }
 
+test "other names find a control" {
+    for ([_][2][]const u8{ .{ "Choices", "Radio" }, .{ "Toggle", "Button" }, .{ "Focus trap", "Dialog" }, .{ "Confirmation", "Dialog" } }) |pair| {
+        var buffer: [demos.all.len]usize = undefined;
+        const found = search(pair[0], &buffer);
+        try std.testing.expect(found.len > 0);
+        try std.testing.expectEqualStrings(pair[1], demos.all[found[0]].info.name);
+    }
+}
+
 test "an empty search opens nothing" {
     var catalogue: Catalogue = .{};
     _ = pressNamed(&catalogue, .space);

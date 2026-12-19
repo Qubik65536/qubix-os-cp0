@@ -23,8 +23,8 @@ These parts are built: **the home screen, search, the lock screen, and the emula
 - Text rendered at the resolution of your monitor, or the exact pixels of the device.
 - On macOS and Linux, run a [compatible framebuffer app](docs/how-it-works.md)
   with `cargo run -- path/to/app`.
-- `./qubix new zig <app>` creates an app with the native demo catalogue and its 34 kit
-  examples. `./qubix run <app>` opens it in the emulator. This needs OCaml 5 with dune.
+- `./qubix new zig <app>` creates an app with the native demo catalogue: 34 kit
+  examples and 38 proposed controls. `./qubix run <app>` opens it in the emulator. This needs OCaml 5 with dune.
 
 > [!IMPORTANT]
 > **Qubix OS has not been tested on a physical CardputerZero yet.**

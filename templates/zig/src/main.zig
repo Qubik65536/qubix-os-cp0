@@ -12,4 +12,6 @@ pub fn main(init: std.process.Init) !void {
 test {
     _ = @import("catalogue.zig");
     _ = @import("demos.zig");
+    _ = @import("control.zig");
+    _ = @import("ui.zig");
 }

@@ -211,11 +211,14 @@ templates/zig/            what ./qubix new zig copies
   src/demos.zig           the index: one line per demo
   src/demos/<name>.zig    one demo each
   src/ui.zig              movement keys, page turning and text layout
+  src/control.zig         what the proposed controls share: states, result, hints
 apps/                     apps made with ./qubix new
 ```
 
 A demo is a module with its own state and three things: a description for the list and its
-guide, `handleKey` and `render`. An animated demo adds `tickInterval` and `tick`. The
+guide, `handleKey` and `render`. The proposed controls also use `control.zig`: F/X steps
+through their states, such as Normal, Fine and Disabled, and extra hints give way when the
+bar is full. An animated demo adds `tickInterval` and `tick`. The
 catalogue asks for ticks only while a demo is open and its guide is closed, so a closed or
 paused demo costs nothing. Delete a demo's file and its line in `src/demos.zig`, and the app
 still builds. Tests check that every guide fits on the screen and that each file is named

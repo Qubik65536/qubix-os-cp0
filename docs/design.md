@@ -278,9 +278,9 @@ live in `apps/`; the command also takes a path to a folder anywhere else.
 
 ### App templates
 
-**Built in Zig.** `./qubix new zig` creates an app with the native catalogue
-and all 34 kit examples. The proposed controls and the C++, Rust and OCaml
-templates are planned. The [offline browser catalogue](how-it-works.md#browser-catalogue)
+**Built in Zig.** `./qubix new zig` creates an app with the native catalogue:
+the 34 kit examples and the 38 proposed controls, each in its own file. The
+C++, Rust and OCaml templates are planned. The [offline browser catalogue](how-it-works.md#browser-catalogue)
 (`zig build catalogue`) remains the reference for all of them.
 
 *Planned.* Every new Zig, C++, Rust or OCaml app starts with the same interactive

@@ -47,6 +47,50 @@ pub const all = [_]Demo{
     @import("demos/search.zig").demo,
     @import("demos/form.zig").demo,
     @import("demos/event_log.zig").demo,
+    // Actions
+    @import("demos/button.zig").demo,
+    @import("demos/checkbox.zig").demo,
+    @import("demos/switch.zig").demo,
+    @import("demos/clipboard.zig").demo,
+    @import("demos/rating.zig").demo,
+    @import("demos/toolbar.zig").demo,
+    // Fields
+    @import("demos/slider.zig").demo,
+    @import("demos/number_input.zig").demo,
+    @import("demos/radio.zig").demo,
+    @import("demos/select.zig").demo,
+    @import("demos/time_field.zig").demo,
+    @import("demos/colour_picker.zig").demo,
+    @import("demos/date_picker.zig").demo,
+    // Navigation
+    @import("demos/tabs.zig").demo,
+    @import("demos/menu.zig").demo,
+    @import("demos/accordion.zig").demo,
+    @import("demos/command.zig").demo,
+    @import("demos/steps.zig").demo,
+    @import("demos/scroll_view.zig").demo,
+    // Feedback
+    @import("demos/alert.zig").demo,
+    @import("demos/progress.zig").demo,
+    @import("demos/spinner.zig").demo,
+    @import("demos/notification.zig").demo,
+    @import("demos/badge.zig").demo,
+    @import("demos/skeleton.zig").demo,
+    @import("demos/message.zig").demo,
+    // Views
+    @import("demos/dialog.zig").demo,
+    @import("demos/sheet.zig").demo,
+    @import("demos/popover.zig").demo,
+    @import("demos/image.zig").demo,
+    @import("demos/editor.zig").demo,
+    @import("demos/split_view.zig").demo,
+    // Data
+    @import("demos/table.zig").demo,
+    @import("demos/tree.zig").demo,
+    @import("demos/chart.zig").demo,
+    @import("demos/virtual_list.zig").demo,
+    @import("demos/diff.zig").demo,
+    @import("demos/description_list.zig").demo,
 };
 
 /// "Title bar" is in title_bar.zig: the guide shows the path, so it must be right.
