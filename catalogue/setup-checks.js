@@ -31,7 +31,7 @@ function checkControls(check, enter) {
   }
   for (const theme of [0, 1]) {
     for (const id of ['home', 'style', 'quick', 'search', 'desktop']) {
-      const d = fresh(0, 2)
+      const d = fresh(0, 2, false)
       d.theme = theme
       if (id === 'desktop') act(d, 'finish')
       else openStop(d, stopIndex(id))
@@ -60,7 +60,7 @@ function checkControls(check, enter) {
       same(d, ['right', 'right', 'right'], id + ' page turn')
       check(d.theme === theme, id + ' theme unchanged')
     }
-    const d = fresh(0, 2)
+    const d = fresh(0, 2, false)
     d.theme = theme
     openStop(d, stopIndex('search'))
     enter(d, 'Space', 'PageDown')
@@ -163,7 +163,7 @@ function checkControls(check, enter) {
     enter(d, 'Hold-Esc')
     same(d, [], 'hold Esc resets Home')
   }
-  const d = fresh(0, 2)
+  const d = fresh(0, 2, false)
   act(d, 'look')
   enter(d, 'x', 'c')
   check(!d.theme && !d.sounds, 'C affects only the selected row')
@@ -426,7 +426,7 @@ function walkVisibleControls(check) {
 }
 // Compare the finished bar against the unmodified key hints at the LCD scale.
 function checkCompletionBars(check, enter) {
-  const d = fresh(0, 2)
+  const d = fresh(0, 2, false)
   check(d.fullSize, 'start with full-size apps')
   let bars = 0
   for (const theme of [0, 1]) {
@@ -474,7 +474,7 @@ async function checkSetup() {
   }
   for (const flow of [0, 1, 2])
     for (const source of [0, 1, 2]) {
-      const d = fresh(flow, source)
+      const d = fresh(flow, source, false)
       check(d.view === 'typing' && d.beat === 0, 'launcher greeting before OS')
       enter(d, 'h', 'i', 'Enter')
       check(d.view === 'demo' && d.stop === 0, 'Home ready after greeting')
@@ -527,8 +527,11 @@ async function checkSetup() {
       check(d.view === 'look' && steps(d).length === 0, 'preferences after setup')
     }
   for (const flow of [0, 1, 2]) {
-    const tour = fresh(flow, 0)
-    tour.autoGuide = true
+    $('showPair').click()
+    $('fullA').click()
+    $('choices').children[flow].click()
+    const tour = current()
+    check(tour.autoGuide && tour.view === 'typing' && !tour.beat, 'full A starts at greeting')
     const run = (indices) => {
       for (const i of indices) {
         check(tour.view === 'demo' && tour.stop === i, 'wrong stop ' + i)
@@ -585,7 +588,7 @@ async function checkSetup() {
   openTyping(browse, 2)
   enter(browse, ...'Hi Qubix!', 'Enter', 'Enter')
   check(browse.view === 'home', 'keyboard and existing installation')
-  const d = fresh(0, 0)
+  const d = fresh(0, 0, false)
   for (let i = 0; i < stops.length; i++) {
     d.browsing = true
     openStop(d, i)
@@ -719,6 +722,7 @@ async function checkSetup() {
   check(r.error && r.view === 'restart', 'restart failed')
   act(r, 'Enter')
   check(r.view === 'home', 'restart retry')
+  resetAll()
   $('choices').children[0].click()
   $('lcd').dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
   check(current().letters === 'h', 'browser keyboard')
@@ -773,11 +777,40 @@ async function checkSetup() {
   check(screen('a') === screen('b') && move === 2, 'same selection before page turn')
   press('c')
   check(screen('a') === recapFrame && screen('b') === homeFrame, 'third C shows different outcomes')
+  for (const mode of ['B', 'A']) {
+    const auto = mode === 'A'
+    $('full' + mode).click()
+    check(current().view === 'typing' && !current().beat && !$('practice').hidden, mode + ' greeting')
+    $('reset').click()
+    $('source').dispatchEvent(new Event('change'))
+    for (const choice of $('choices').children) {
+      choice.click()
+      check(current().autoGuide === auto, mode + ' mode follows typing style')
+    }
+    $('choices').children[0].click()
+    press('h')
+    $(auto ? 'auto' : 'manual').click()
+    check(current().letters === 'h', 'mode button preserves typing')
+    press('i')
+    press('Enter')
+    press('c')
+    press('c')
+    press('c')
+    check(current().trial.complete && current().view === (auto ? 'card' : 'demo'), mode + ' first result')
+    $('showPair').click()
+    check($('closePair').textContent.endsWith(mode), mode + ' resume label')
+    $('closePair').click()
+    check(current().trial.complete && current().autoGuide === auto, mode + ' resume preserves outcome')
+    if (!auto) press('Escape')
+    press('Tab')
+    check(current().stop === 1 && current().autoGuide === auto, mode + ' next example')
+    $('showPair').click()
+  }
   $('tryB').click()
-  check(!current().autoGuide && $('comparison').hidden, 'try B in the full walkthrough')
+  check(!current().autoGuide && $('comparison').hidden, 'try B page turn')
   $('showPair').click()
   $('tryA').click()
-  check(current().autoGuide && !$('practice').hidden, 'try A in the full walkthrough')
+  check(current().autoGuide && !$('practice').hidden, 'try A page turn')
   const staleReplay = $('replay').onclick()
   $('manual').click()
   await staleReplay
@@ -816,9 +849,9 @@ async function checkSetup() {
     check(current().stop === 1 && current().view === 'demo', 'Tab advances directly')
     openStop(current(), 0)
   }
-  resetAll()
+  resetAll(false)
   const actions = walkVisibleControls(check)
-  resetAll()
+  resetAll(false)
   await checkLock(check)
   resetAll()
   render()

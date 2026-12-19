@@ -1256,8 +1256,11 @@ for this installation.
 *Open decision · interactive sketches.* Open `zig-out/guide-return.html` to see
 both screens after the third press of `C`. **Replay both** shows the same moves
 from Settings to Files, Terminal and page two. Try Esc under either screen
-to see how you return to the guide or resume exploring. **Try A yourself**
-and **Try B yourself** start the full exercise.
+to see how you return to the guide or resume exploring.
+
+**Full walkthrough A** and **Full walkthrough B** start at the greeting with
+the selected behaviour for all 24 exercises. **Try page turn** skips the greeting.
+The browser preview opens with A selected. The device default is still open.
 
 | Sketch | On reaching page two | Trade-off |
 | --- | --- | --- |
