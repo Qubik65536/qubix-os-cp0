@@ -22,9 +22,13 @@ against the [public kit](../kit/kit.zig) as it grows.
 
 - Reach every demo through categories and search. Check an empty search result,
   return from a demo with Esc and verify the query and selection survive.
-- Compare shared widgets pixel for pixel with the launcher at 1× and 4× in
-  both themes. Use identical inputs. Check the clock at 100% battery, the
-  active page dot, and the hints on Home, Search and an app placeholder.
+- Render each shared widget in its own demo. Compare its pixels with the
+  launcher, OS or bundled app at 1× and 4× in both themes with identical
+  inputs. Check the clock at 100% battery, the active page dot and the
+  hints on Home, Search and an app placeholder.
+- Check that aliases such as `Choices` open one example, Radio. Try each
+  [component state](design.md#component-reference), open its guide, verify
+  the source path and return without losing the current value or focus.
 - Exercise the examples with simulated status events and invalid input.
   Check that paused or closed demos stop requesting animation frames.
 - Change one demo in each language, run its tests and verify that the other
@@ -114,8 +118,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-The SSH list is agreed. Review the [component reference](design.md#component-reference)
-for topic 8, then resume topic 9 with [Wi-Fi channels](design.md#network).
+The component pages and SSH list are agreed. Resume topic 9 with
+[Wi-Fi channels](design.md#network).
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -133,7 +137,9 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
    [Settings](design.md#settings) — categories with summaries and in-place changes.
    [Network IP panel](design.md#network) — connection list with details below and a star for the default route.
 8. [App templates](design.md#app-templates) — a full interactive catalogue in all four languages,
-   with six categories and Space to search across them.
+   with six categories per page and Space to search across them. Each
+   [component](design.md#component-reference) has a live demo, states and
+   a guide. Shared widgets use the same renderer as their original screen.
 9. [Network and outbound SSH](design.md#network-ssh-and-tailscale) — [SSH](design.md#ssh)
    lists pins first, then other saved connections alphabetically.
 10. [Tailscale](design.md#tailscale)
