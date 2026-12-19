@@ -117,8 +117,13 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   Check `S` on online and offline devices. Press `T` and test cancelling and confirming a switch.
   Press `P` in device details. Check a change from relay to direct and
   verify that the chart keeps the last six checks separately for each device.
-- Build the remaining [tools](design.md#tools-in-the-first-version) one at a time, starting with
-  keyboard mode, then [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
+- Try [Keyboard and mouse](design.md#keyboard-and-mouse) with simulated USB
+  and Bluetooth LE connections. Check the USB warning, cancel pairing and
+  reconnect to a saved computer. Switch destinations and drop a connection
+  mid-drag. Verify that only the selected computer receives input and no
+  held key or queued event carries over. Repeat the [hardware checks](device.md#to-check)
+  when a device is available.
+- Continue with [GPS](design.md#gps-track-logging), [LoRa text and voice](design.md#lora-text-and-voice),
   the [Sub-GHz listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc).
   Simulate loss, late packets, a busy channel and an exhausted airtime
   budget before any tests on two devices.
@@ -161,8 +166,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 15 covers keyboard and mouse mode. Choose how the CardputerZero
-connects to another device. See the [USB and Bluetooth notes](device.md#official).
+Topic 15b covers [Keyboard and mouse](design.md#keyboard-and-mouse).
+Choose which modes to offer during a session. Review shortcuts separately.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -204,7 +209,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 14. [App switcher](design.md#app-switcher) — `Z/C` browses a horizontal
     preview strip with the selected app's task and memory below. Enter
     resumes the selection and Esc returns to the original app.
-15. Keyboard and mouse mode
+15. [Keyboard and mouse](design.md#keyboard-and-mouse) — choose USB or
+    Bluetooth LE from one list. Use one destination at a time.
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
 17. [Switching the default launcher](#6-on-the-device)
 18. [Space search](design.md#search) and [keyboard grid](design.md#home)
