@@ -421,13 +421,21 @@ the list share one history.
 
 ### Text Editor
 
-| Sketch · Two open files | Sketch · Find in the active file |
-| --- | --- |
-| ![Editor sketch with a modified Zig file and a second tab for notes](pictures/sketch-editor.png) | ![Editor sketch with the second occurrence of square highlighted](pictures/sketch-find.png) |
+*Planned.* The tile will say **Editor**. Files open in **View**, following
+the [Gh0st Text keyboard model](https://github.com/therezor/CardPuterZeroOS/blob/7c848f586df5f3fee87c8674f5f3a85508b30bc0/docs/text.md#keys).
+The title and key hints show the current mode.
 
-The tile will say **Editor**. Open a file from Files and switch between open documents
-without losing your place.
+| Sketch · View | Sketch · Edit | Sketch · Find |
+| --- | --- | --- |
+| ![View mode with F X Z C for movement and Enter to edit](pictures/sketch-editor-view.png) | ![Edit mode with a modified Zig file and a second tab for notes](pictures/sketch-editor.png) | ![Find with the second occurrence of square highlighted](pictures/sketch-find.png) |
 
+- In View, `F/X` moves up and down and `Z/C` moves left and right. Press
+  Enter to edit at the cursor. Esc goes back.
+- In Edit, letters type text. Hold Fn with the same four keys to move.
+  Esc returns to View and keeps unsaved changes. If a [Pinyin
+  composition](#simplified-chinese-input) is active, Esc cancels it first.
+- Open documents from Files. Tab switches documents and preserves each
+  cursor position and draft. `Ctrl+S` saves and `Ctrl+F` finds text.
 - Select, cut, copy and paste. Undo and redo changes. Find and replace text in the current file.
 - Show line numbers, jump to a line, indent automatically and highlight matching brackets.
 - Highlight syntax, starting with Zig, C, C++, Rust, OCaml, Python, shell scripts, Markdown,

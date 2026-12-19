@@ -78,8 +78,11 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   an editable example and Esc preserves a draft. Compare the history for typed and
   inserted expressions. Plot a user-defined function and check the cursor coordinates
   after panning and zooming.
-- Open files in [Editor](design.md#text-editor) from Files. Test switching between documents,
-  saving when the disk is full and recovering edits after a crash.
+- Open files in [Editor](design.md#text-editor) from Files. Check that `X`
+  moves down in View. Press Enter and check that `x` types and `Fn+X`
+  moves down. Press Esc to return to View without losing the edit.
+  Verify that Tab preserves each document's cursor and draft. Test saving
+  when the disk is full and recovering edits after a crash.
 - Test [Simplified Chinese input](design.md#simplified-chinese-input) in shared text fields
   and Editor. Check mixed text, cursor movement, cancellation and saving as UTF-8.
 
@@ -144,9 +147,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 13a covers [Editor](design.md#text-editor). Choose how to move
-the cursor and type with the same letter keys. Review
-[Pinyin input](design.md#simplified-chinese-input) next.
+Topic 13b covers [Pinyin input](design.md#simplified-chinese-input).
+Choose where to show the spelling and numbered candidates while composing.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -182,7 +184,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     web links, contact cards, map pins and calendar events. Write to a
     blank tag or present a temporary card.
     The [other cap ideas](design.md#cc1101-cap-ideas) are deferred.
-13. [Editor](design.md#text-editor) and [Pinyin](design.md#simplified-chinese-input)
+13. [Editor](design.md#text-editor) opens in View. Enter starts editing and
+    Esc returns to View. Review [Pinyin input](design.md#simplified-chinese-input).
 14. App switcher
 15. Keyboard and mouse mode
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
