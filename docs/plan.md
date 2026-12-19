@@ -88,6 +88,9 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   selected connection. Check that its old values clear, the selection stays
   put and the star follows the default route. Disconnect both and check for
   `No route`. Reconnect and verify the new values.
+- Compare [Wi-Fi channels](design.md#wi-fi-channels) 6 and 11 in the
+  simulator. Use `Z/C` to move and `B` to change bands. Check that the chart,
+  count and strongest signal agree. An empty channel clears the signal.
 - Test [outbound SSH](design.md#ssh) with simulated data. Pin and unpin a
   connection, check selection and ordering, then reopen the app. Verify each
   entry appears once and `p` reaches the remote shell during a session.
@@ -118,8 +121,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-The component pages and SSH list are agreed. Resume topic 9 with
-[Wi-Fi channels](design.md#network).
+The SSH list and Wi-Fi channel chart are agreed. Review how the
+[catalogue](design.md#app-templates) identifies the live component in each demo.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -142,6 +145,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
    a guide. Shared widgets use the same renderer as their original screen.
 9. [Network and outbound SSH](design.md#network-ssh-and-tailscale) — [SSH](design.md#ssh)
    lists pins first, then other saved connections alphabetically.
+   [Wi-Fi channels](design.md#wi-fi-channels) keeps the selected channel's
+   readings below the chart.
 10. [Tailscale](design.md#tailscale)
 11. GPS track logging
 12. Sub-GHz listener and [other CC1101 cap ideas](design.md#cc1101-cap-ideas)

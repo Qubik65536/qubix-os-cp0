@@ -434,7 +434,15 @@ the star and keep the selection. When a link goes down, clear its address,
 mask and gateway. If there is no default route, remove the star and show
 `No route`.
 
-Network will also show nearby Wi-Fi channels.
+##### Wi-Fi channels
+
+*Planned.* Keep a chart of the band visible above the selected channel's
+details. Use `Z/C` to change channel and `B` to switch bands. Each bar counts
+networks on that channel. The count and strongest signal in dBm update
+together below the chart. Show zero and a dash when the channel is empty.
+Network counts alone do not measure traffic or interference.
+
+![Sketch of the Wi-Fi channel chart with five simulated networks on channel 6 and a strongest signal of −52 dBm](pictures/sketch-network-channels.png)
 
 #### SSH
 
