@@ -232,10 +232,10 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 22 covers games and demos. Choose which ideas to adapt from the
-[stock games](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/APPLaunch/main/ui/builtin_app_registry.cpp#L89-L92)
-and [UserDemo](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/UserDemo/main/ui/screens/ui_Screen1.c).
-Keep the [app catalogue](design.md#app-templates) available for developers.
+Topic 23 covers the keyboard guide and setup wizard. Choose how to
+introduce [Home](design.md#home) controls and Qubix preferences on the
+first launch. Keep [installing alongside stock](#6-on-the-device)
+separate from setting up a new [SD card image](#9-sd-card-image).
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -314,7 +314,11 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     Verify that the count and thumbnail change only on a successful save.
     Compare each edge of an asymmetric scene with the saved image. Return
     from the gallery without losing the framing.
-22. Games and demos
+22. [Games and demos](design.md#games-and-demos) includes three standalone apps.
+    In [Trace](design.md#trace), check blocked moves, undo across a contact
+    and completion. In [Bank Shot](design.md#bank-shot), check reflections,
+    repeat hits and reset. In [Key Lab](design.md#key-lab), enter ten keys,
+    replay the last eight, interrupt playback and clear the history.
 23. Keyboard guide and setup wizard
 24. Software-defined radio (SDR)
 25. Aircraft tracking (ADS-B)

@@ -20,7 +20,8 @@ Sketches illustrate planned features. Last change: Dec 19, 2026.
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
 [LoRa text and voice](#lora-text-and-voice) · [GPS](#gps-track-logging) ·
 [Sub-GHz listener](#sub-ghz-listener) · [NFC](#nfc) ·
-[Simplified Chinese input](#simplified-chinese-input) · [Python](#python) · [Store](#store) · [Camera](#camera)
+[Simplified Chinese input](#simplified-chinese-input) · [Python](#python) · [Store](#store) · [Camera](#camera) ·
+[Trace](#trace) · [Bank Shot](#bank-shot) · [Key Lab](#key-lab)
 
 ## The idea
 
@@ -1158,6 +1159,45 @@ The keys follow the [stock Camera](https://github.com/CardputerZero/CameraApp/bl
 Press `7` to zoom in and `5` to zoom out. Pan with `F/X/Z/C` when zoomed in.
 Enter or `6` takes a photo. Press `8` to open the gallery, `Z/C` to browse
 the shots and Esc to return to the same framing.
+
+### Games and demos
+
+*Planned.* Trace, Bank Shot and Key Lab each open as a standalone app.
+The [stock launcher](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/APPLaunch/main/ui/builtin_app_registry.cpp#L89-L92)
+includes Snake and Tank. Qubix adapts the growing trail and directional
+controls into two keyboard puzzles. The [developer catalogue](#app-templates)
+remains available separately.
+
+#### Trace
+
+![Sketch of a circuit board with an orange trace, three contacts and chips blocking the path](pictures/sketch-trace.png)
+
+Connect all three contacts. Press `F/X/Z/C` to extend the trace one cell
+at a time. Avoid the chips, the edge and your own path. Space undoes
+one move and Enter resets the board. On this board, three presses of
+`C` reach the first contact.
+
+#### Bank Shot
+
+![Sketch of a rover facing a mirror with two ring-shaped receivers](pictures/sketch-bank-shot.png)
+
+Light both receivers by bouncing a beam off mirrors. Turn the rover
+with `Z/C`, drive forward or backward with `F/X` and fire with Space.
+Each mirror turns the beam through a right angle. The title counts
+distinct receivers hit. Enter resets the arena.
+
+#### Key Lab
+
+![Sketch of Key Lab showing QUBIX in the history, the X key highlighted and its ASCII value of 88](pictures/sketch-key-lab.png)
+
+The [stock UserDemo](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/UserDemo/main/ui/screens/ui_Screen1.c#L43-L89)
+shows a greeting and sample status values. Key Lab lets you explore the
+keyboard. Type a letter or digit to light its key. The panel shows the
+displayed character's ASCII code as a number and as eight bits.
+For example, `X` is 88, or `01011000` in binary.
+
+Space replays the last eight presses on the diagram. Esc stops playback
+and clears the history. Only keys typed in Key Lab appear in the demo.
 
 ### Local music and Bluetooth receiver
 
