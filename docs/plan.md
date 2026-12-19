@@ -83,8 +83,12 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   moves down. Press Esc to return to View without losing the edit.
   Verify that Tab preserves each document's cursor and draft. Test saving
   when the disk is full and recovering edits after a crash.
-- Test [Simplified Chinese input](design.md#simplified-chinese-input) in shared text fields
-  and Editor. Check mixed text, cursor movement, cancellation and saving as UTF-8.
+- Test [Ctrl+Space](design.md#simplified-chinese-input) in every text entry
+  path, including Search, Settings, file names, Editor, Find and Replace,
+  Terminal and the kit's input demo in all four languages. Enter `A你好B`
+  and verify the exact UTF-8 text, cursor position and selection. Test
+  held keys, cancellation, field changes and switching during composition.
+  Check that switching cannot submit, insert a space or trigger app actions.
   Check all six candidate positions, page changes, an incomplete final page
   and popup placement near the bottom and right edges. Return across a
   blank line and verify that the next word goes in the original column.
@@ -129,6 +133,9 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the app switcher.
   tap or a missing album leaves playback unchanged.
   Test playback with the [local player](design.md#local-music-and-bluetooth-receiver)
   once available.
+- Repeat the [shared input checks](design.md#simplified-chinese-input) in
+  Messages, NFC and SSH. Check byte limits, a draft that survives switching
+  languages, and forwarding a reserved shortcut to a terminal program.
 - Check that Tab preserves a Chat draft. Send two texts to Radio in quick succession.
   Verify the latest preview expires without interrupting speech and both texts stay in Chat.
 
@@ -150,8 +157,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 13c covers [input language switching](design.md#simplified-chinese-input).
-Choose how to switch between English and Pinyin before reviewing the app switcher.
+Topic 14 covers the [app switcher](design.md#tools-in-the-first-version).
+Choose how to browse open apps and see the memory each one uses.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.
@@ -188,8 +195,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     blank tag or present a temporary card.
     The [other cap ideas](design.md#cc1101-cap-ideas) are deferred.
 13. [Editor](design.md#text-editor) opens in View. Enter starts editing and
-    Esc returns to View. [Pinyin](design.md#simplified-chinese-input) shows
-    six numbered candidates beside the cursor.
+    Esc returns to View. `Ctrl+Space` toggles English and [Pinyin](design.md#simplified-chinese-input)
+    in every text input. Six numbered candidates appear beside the cursor.
 14. App switcher
 15. Keyboard and mouse mode
 16. [Quick Controls and settings search](design.md#quick-access-to-settings)
