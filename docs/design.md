@@ -21,7 +21,8 @@ Sketches illustrate planned features. Last change: Dec 19, 2026.
 [LoRa text and voice](#lora-text-and-voice) · [GPS](#gps-track-logging) ·
 [Sub-GHz listener](#sub-ghz-listener) · [NFC](#nfc) ·
 [Simplified Chinese input](#simplified-chinese-input) · [Python](#python) · [Store](#store) · [Camera](#camera) ·
-[Trace](#trace) · [Bank Shot](#bank-shot) · [Key Lab](#key-lab)
+[Trace](#trace) · [Bank Shot](#bank-shot) · [Key Lab](#key-lab) ·
+[First boot and keyboard guide](#first-boot-and-keyboard-guide)
 
 ## The idea
 
@@ -1198,6 +1199,101 @@ For example, `X` is 88, or `01011000` in binary.
 
 Space replays the last eight presses on the diagram. Esc stops playback
 and clears the history. Only keys typed in Key Lab appear in the demo.
+
+### First boot and keyboard guide
+
+*Interactive sketches.* Run `zig build catalogue` and open
+`zig-out/setup.html`. Use fictional values. The [browser preview](how-it-works.md#browser-catalogue)
+keeps each alternative in memory until you reload or change the starting
+system. Passwords are simulated by pressing Enter. The sketches never
+create a user, contact a network, change the boot launcher or restart Linux.
+
+The [stock guide](https://docs.m5stack.com/en/compute/cardputerzero/usage)
+teaches the keyboard and walks through first boot. The
+[flashing guide](https://docs.m5stack.com/en/compute/cardputerzero/image)
+also lets you configure the stock image in advance. These are the proposed
+Qubix paths. Support for importing M5 Imager settings is unverified.
+
+| Start from | What opens | What happens on completion |
+| --- | --- | --- |
+| Fresh image | System setup, keyboard practice and Qubix preferences | Review, confirm, apply, restart and reach Home |
+| Preconfigured image | Optional practice and preferences | Keep the existing Linux setup and go to Home |
+| Installed on stock | The same optional introduction, with Esc to skip it | Keep the current account, network, clock, SSH and [default launcher](#switching-the-default-launcher) |
+
+#### Compare the order
+
+Try the same task in each sketch. Start offline, leave incoming SSH off,
+choose Orange and practise typing `Hi Qubix!`. Select a different letter
+above the preview to compare without losing progress.
+
+| Sketch | Route | Trade-off |
+| --- | --- | --- |
+| A · Guided tour | Practise first or press `0` to skip. Continue from time zone to preferences and review. | Teaches the keys before users have to type. A linear sequence needs the fewest navigation rules but takes longer to get through. |
+| B · Essentials first | Go through the six system sections in order. Then choose practice, preferences or review. Press `G` at welcome for early practice. | Keeps setup short for returning users. The wizard needs to hand off to a checklist and remember where to return after practice. |
+| C · Setup checklist | Open any section from the start. Review sends you to missing requirements. | Easy to revisit a choice. Requires tracking dependencies such as rechecking the clock after going offline. |
+
+#### Set up a fresh image
+
+The [stock wizard](https://github.com/CardputerZero/launcher/blob/e7540b37464a93564c8f4d2001d544ce3c55e107/projects/LaunchWizard/main/ui/wizard_model.h#L17-L32)
+provides the system steps. The sketches use [Settings](#settings) rows,
+the kit's title and hint bars, and the [Qubix themes](#themes).
+Use `F/X` to move, `Z/C` to change a value and Enter to advance. In a field,
+letters type. Use Tab or the arrow buttons to move. Esc goes back.
+
+1. **Time zone.** Choose the standard offset from UTC. If the offset
+   offers summer time, choose the seasonal adjustment. Check the displayed
+   minutes, including the half-hour option.
+2. **Device name.** Choose **Use sample** or type a fictional name using
+   letters, digits and internal hyphens.
+3. **Local account.** Enter a lowercase Linux username. Press Enter on
+   Password and Confirm to supply matching samples. Try **Password mismatch**
+   to correct the confirmation without starting over.
+4. **Connection.** Choose a secured or open Wi-Fi network, rescan, or enter
+   a hidden network name and select its security. Enterprise networks are
+   marked unsupported in the sketch. For Ethernet, choose automatic
+   addressing (DHCP) or supply a sample IPv4 address with prefix, gateway
+   and optional DNS. A failed connection offers retry, change or offline.
+5. **Date and time.** Use network time when connected. Offline setup and a
+   failed sync let you enter the date as `YYYY-MM-DD` and 24-hour time as
+   `HH:MM`. The preview checks calendar dates.
+6. **Remote login.** Leave the SSH server off unless you want another
+   computer to sign in to the CardputerZero. The [SSH app](#ssh) connects
+   in the other direction and works independently of this choice.
+7. **Qubix preferences.** Try Default or Orange, English or Simplified
+   Chinese Pinyin as the starting input method, and key sounds. Esc cancels
+   the preview. Only the theme changes how this browser page draws the LCD.
+8. **Review and apply.** Open any row to correct it. Choose the last row,
+   check the confirmation, then press Enter to apply. Retry a failed apply
+   or return to review. A failed restart retries only the restart.
+9. **Home.** Check the selected theme. Replay the keyboard guide or return
+   to preferences. On hardware, also check the clock, the account and
+   [Network](#network) after restarting. These checks are still pending.
+
+**Reopen** simulates an interruption in the same tab. The sketch keeps
+non-secret progress, clears credential flags and returns to an unfinished
+step. **Reset** starts the selected alternative over. The jump links and
+failure buttons belong to the browser and would be absent on the device.
+
+#### Practise the keyboard
+
+The first eight exercises follow the
+[stock Keyboard Guide](https://github.com/CardputerZero/Keyboard-Guide/blob/dd0c1bf630ce2eabaca218417763a66fa8efe1cc/src/models/guide_model.cpp#L1260-L1330).
+The last four teach Qubix. Practise each sequence on the keyboard or use
+the highlighted key below the display. Backspace undoes a step. Enter
+advances after a correct sequence. Press `?` to browse shortcuts and Esc
+to return. The lesson picker repeats any exercise.
+
+| Exercises | Try it | Expected result |
+| --- | --- | --- |
+| 1–5 · Letters and Shift | Type `abc`, hold Shift for `A`, tap once before `ab`, tap twice before `abc`, then unlock and type `a` | `abc`, `A`, `Ab`, `ABC`, `a` |
+| 6–8 · Symbols and functions | Tap Sym before each of `1 2 3`. Try Fn with `F X S D`. Combine the layers. | `!@#`, up, down, quieter, louder, then `Hi Qubix!` |
+| 9–10 · Home and Search | Press `C`, Space, then type `f` and press Fn with `X` | Move right, open Search, type a letter and move down through results |
+| 11 · [Pinyin](#simplified-chinese-input) | Press Ctrl+Space, type `nihao` and select `1` | Commit the sample candidate 你好 |
+| 12 · [Esc and Tab](#esc-and-tab) | Tap and hold each key in turn | Back, Home, Tab and Lock stay inside practice |
+
+Use the on-screen keys for combinations the computer reserves. The guide
+simulates modifier states and one Pinyin candidate. Real keyboard indicators,
+input methods and account setup still need [device tests](device.md#to-check).
 
 ### Local music and Bluetooth receiver
 

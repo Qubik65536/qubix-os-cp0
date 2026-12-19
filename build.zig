@@ -37,22 +37,30 @@ fn catalogue(b: *std.Build) void {
     wasm.entry = .disabled;
     wasm.rdynamic = true;
 
-    const bundle = b.addSystemCommand(&.{"python3"});
-    bundle.addFileArg(b.path("catalogue/bundle.py"));
-    bundle.addFileArg(wasm.getEmittedBin());
-    for ([_][]const u8{
-        "kit/assets/fonts/qubix-mono-8@4x.font",
-        "kit/assets/fonts/LICENSE.txt",
-        "kit/assets/themes/default.theme",
-        "kit/assets/themes/orange.theme",
-        "catalogue/index.html",
-        "catalogue/components.js",
-        "catalogue/preview.js",
-        "catalogue/checks.js",
-    }) |file| bundle.addFileArg(b.path(file));
-    const page = bundle.addOutputFileArg("catalogue.html");
-    const install = b.addInstallFile(page, "catalogue.html");
-    b.step("catalogue", "Build the offline browser catalogue").dependOn(&install.step);
+    const step = b.step("catalogue", "Build the offline kit and setup previews");
+    const pages = [_]struct { output: []const u8, files: []const []const u8 }{
+        .{ .output = "catalogue.html", .files = &.{
+            "catalogue/index.html", "catalogue/render.js", "catalogue/components.js",
+            "catalogue/preview.js", "catalogue/checks.js",
+        } },
+        .{ .output = "setup.html", .files = &.{
+            "catalogue/setup.html", "catalogue/render.js", "catalogue/setup.js", "catalogue/setup-checks.js",
+        } },
+    };
+    for (pages) |page| {
+        const bundle = b.addSystemCommand(&.{"python3"});
+        bundle.addFileArg(b.path("catalogue/bundle.py"));
+        bundle.addFileArg(wasm.getEmittedBin());
+        for ([_][]const u8{
+            "kit/assets/fonts/qubix-mono-8@4x.font",
+            "kit/assets/fonts/LICENSE.txt",
+            "kit/assets/themes/default.theme",
+            "kit/assets/themes/orange.theme",
+        }) |file| bundle.addFileArg(b.path(file));
+        for (page.files) |file| bundle.addFileArg(b.path(file));
+        const install = b.addInstallFile(bundle.addOutputFileArg(page.output), page.output);
+        step.dependOn(&install.step);
+    }
 }
 
 pub fn build(b: *std.Build) void {

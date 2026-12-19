@@ -217,6 +217,10 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
 ### 9. SD card image
 
 Build our own SD card image from the [Debian package](#6-on-the-device).
+Test [first boot](design.md#first-boot-and-keyboard-guide) on a fresh
+image, then with an existing configuration. Check offline setup, retries
+after interruption and the first restart. Verify that system setup runs
+only when needed.
 
 ## Done
 
@@ -232,9 +236,8 @@ Build our own SD card image from the [Debian package](#6-on-the-device).
 
 ## Design review
 
-Topic 23 covers the keyboard guide and setup wizard. Choose how to
-introduce [Home](design.md#home) controls and Qubix preferences on the
-first launch. Keep [installing alongside stock](#6-on-the-device)
+Topic 23 · Choose the [order of first boot and keyboard practice](design.md#compare-the-order).
+Compare A, B and C in `zig-out/setup.html` after `zig build catalogue`. Keep [installing alongside stock](#6-on-the-device)
 separate from setting up a new [SD card image](#9-sd-card-image).
 Follow the [design round](../AGENTS.md#design-round).
 
@@ -319,7 +322,11 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     and completion. In [Bank Shot](design.md#bank-shot), check reflections,
     repeat hits and reset. In [Key Lab](design.md#key-lab), enter ten keys,
     replay the last eight, interrupt playback and clear the history.
-23. Keyboard guide and setup wizard
+23. [Keyboard guide and setup wizard](design.md#first-boot-and-keyboard-guide).
+    Compare the guided tour, essentials first and checklist. Try all
+    [12 exercises](design.md#practise-the-keyboard), an offline setup,
+    a failed connection and retry. Check that installing on stock leaves
+    the current Linux configuration and default launcher alone.
 24. Software-defined radio (SDR)
 25. Aircraft tracking (ADS-B)
 26. Satellite passes
