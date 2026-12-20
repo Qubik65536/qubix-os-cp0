@@ -9,6 +9,7 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
+const kit = @import("kit");
 const airtime = @import("airtime.zig");
 const frame = @import("frame.zig");
 
@@ -180,21 +181,6 @@ pub fn setupSequence(settings: airtime.Settings, frequency_hz: u32) [13]Command 
     };
 }
 
-/// Linux's struct spi_ioc_transfer.
-pub const SpiTransfer = extern struct {
-    tx_buf: u64,
-    rx_buf: u64,
-    len: u32,
-    speed_hz: u32 = 2_000_000,
-    delay_usecs: u16 = 0,
-    bits_per_word: u8 = 8,
-    cs_change: u8 = 0,
-    tx_nbits: u8 = 0,
-    rx_nbits: u8 = 0,
-    word_delay_usecs: u8 = 0,
-    pad: u8 = 0,
-};
-
 /// Linux's struct gpio_v2_line_config: flags for every line, and up to ten exceptions.
 pub const GpioLineConfig = extern struct {
     flags: u64,
@@ -224,8 +210,11 @@ pub const Wiring = struct {
     busy: u32 = 22,
 };
 
+/// The SPI clock. The radio is driven in SPI mode 0.
+const spi_speed_hz = 2_000_000;
+
 const LinuxDevice = struct {
-    spi: i32,
+    spi: kit.spi.Device,
     reset: i32,
     busy: i32,
 
@@ -273,8 +262,7 @@ const LinuxDevice = struct {
 
     fn transfer(self: *const LinuxDevice, out: []const u8, in: []u8) !void {
         try self.waitWhileBusy();
-        var message: SpiTransfer = .{ .tx_buf = @intFromPtr(out.ptr), .rx_buf = @intFromPtr(in.ptr), .len = @intCast(out.len) };
-        if (failed(linux.ioctl(self.spi, IOCTL.IOW('k', 0, SpiTransfer), @intFromPtr(&message)))) return error.SpiFailed;
+        self.spi.transfer(out, in) catch return error.SpiFailed;
     }
 
     fn command(self: *const LinuxDevice, sent: Command) ![16]u8 {
@@ -292,16 +280,8 @@ const LinuxDevice = struct {
         errdefer _ = linux.close(reset);
         const busy = try requestLine(chip, wiring.busy, gpio_input, "qubix-lora-busy");
         errdefer _ = linux.close(busy);
-        const spi_result = linux.open(wiring.spi, .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
-        if (failed(spi_result)) return error.SpiUnavailable;
-        const spi: i32 = @intCast(spi_result);
-        errdefer _ = linux.close(spi);
-        var mode: u8 = 0;
-        var bits: u8 = 8;
-        var speed: u32 = 2_000_000;
-        if (failed(linux.ioctl(spi, IOCTL.IOW('k', 1, u8), @intFromPtr(&mode))) or
-            failed(linux.ioctl(spi, IOCTL.IOW('k', 3, u8), @intFromPtr(&bits))) or
-            failed(linux.ioctl(spi, IOCTL.IOW('k', 4, u32), @intFromPtr(&speed)))) return error.SpiUnavailable;
+        const spi = kit.spi.Device.open(wiring.spi, 0, spi_speed_hz) catch return error.SpiUnavailable;
+        errdefer spi.close();
 
         const device: LinuxDevice = .{ .spi = spi, .reset = reset, .busy = busy };
         setLine(reset, false);
@@ -397,7 +377,6 @@ test "the setup starts in standby and ends with the interrupts" {
 }
 
 test "the Linux structures have the kernel's sizes" {
-    try std.testing.expectEqual(32, @sizeOf(SpiTransfer));
     try std.testing.expectEqual(272, @sizeOf(GpioLineConfig));
     try std.testing.expectEqual(592, @sizeOf(GpioLineRequest));
     try std.testing.expectEqual(16, @sizeOf(GpioLineValues));
