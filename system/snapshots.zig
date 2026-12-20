@@ -82,6 +82,7 @@ const Picture = enum {
     files_rename,
     tracker,
     infrared,
+    infrared_rename,
     camera,
     gallery,
     recorder,
@@ -183,6 +184,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "files-rename", .events = device, .picture = .files_rename, .in_documents = false },
     .{ .name = "tracker", .events = device, .picture = .tracker },
     .{ .name = "infrared", .events = device, .picture = .infrared },
+    .{ .name = "infrared-rename", .events = device, .picture = .infrared_rename },
     .{ .name = "camera", .events = device, .picture = .camera },
     .{ .name = "gallery", .events = device, .picture = .gallery },
     .{ .name = "recorder", .events = device, .picture = .recorder },
@@ -307,8 +309,8 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             tracker.showExample(.playing);
             tracker.render(&canvas, context);
         },
-        .infrared => {
-            infrared.showing(io, .{ .slot = 3 });
+        .infrared, .infrared_rename => {
+            infrared.showing(io, .{ .slot = 3, .mode = if (picture == .infrared) .browse else .renaming });
             infrared.render(&canvas, context);
         },
         .camera, .gallery => {

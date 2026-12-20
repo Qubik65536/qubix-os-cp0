@@ -1,5 +1,6 @@
 //! The Infrared screen: six buttons of a remote per page. Tab switches remotes, N turns the
-//! page, Enter sends the selected command and L learns one from the original remote.
+//! page, Enter sends the selected command, L learns one from the original remote and R
+//! renames the button and its remote.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -17,22 +18,43 @@ pub const sample_remotes = remotes.sample;
 pub const sample_capture = @embedFile("remote.ir");
 
 const columns = 3;
+const rows = 2;
 const per_page = remotes.per_page;
+/// What the rename screen says under the two names.
+const rename_rules = "A button's label is one word. Enter saves both names, Esc keeps the old ones.";
 /// How often the receiver is read while learning.
 const listen_ms = 20;
 /// A held button stops sending after this long, in case its release never arrives.
 const max_hold_us = 30_000_000;
-const status_y = 133;
 
-pub const View = enum {
+pub const Mode = enum {
     browse,
     /// Waiting for the original remote.
     listening,
     /// A command arrived. Enter saves it.
     captured,
+    /// Changing the names of the selected button and its remote.
+    renaming,
 };
 
-const Message = enum { none, sent, saved, not_saved, no_transmitter, no_receiver, send_failed, file_error };
+const Message = enum { none, sent, saved, not_saved, renamed, rename_not_saved, no_transmitter, no_receiver, send_failed, file_error };
+
+/// The two names being changed, and the field that has the keys: the button's label first.
+const Renaming = struct {
+    label: kit.TextField = .init(remotes.max_label),
+    name: kit.TextField = .init(remotes.max_name),
+    field: kit.TabsState = .{ .vertical = true, .wrap = false },
+    /// Why Enter didn't save, until the next change.
+    problem: ?[]const u8 = null,
+
+    fn focused(self: *const Renaming) *const kit.TextField {
+        return if (self.field.selected == 0) &self.label else &self.name;
+    }
+
+    fn focusedField(self: *Renaming) *kit.TextField {
+        return if (self.field.selected == 0) &self.label else &self.name;
+    }
+};
 
 const Direction = enum { up, down, left, right };
 
@@ -60,21 +82,18 @@ fn isLetter(event: kit.KeyEvent, wanted: u8) bool {
     return event.key == .character and std.ascii.toLower(event.key.character) == wanted;
 }
 
-fn tileRect(slot: usize) kit.Rect {
-    const column: i32 = @intCast(slot % columns);
-    const row: i32 = @intCast(slot / columns);
-    return .{ .x = 5 + column * 104, .y = 25 + row * 51, .w = 101, .h = 47 };
-}
-
 /// A button as a tile: its label, and below it what it holds.
 fn drawButton(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, label: []const u8, detail: []const u8, is_selected: bool) void {
     const label_x = rect.x + @divTrunc(rect.w - kit.mono.measure(label), 2);
     const detail_x = rect.x + @divTrunc(rect.w - kit.mono.measure(detail), 2);
+    // The two lines, 18 pixels apart, in the middle of the tile.
+    const label_y = rect.y + @divTrunc(rect.h - 18 - kit.mono.cap_height, 2);
+    const detail_y = label_y + 18;
     if (!is_selected) {
         canvas.fill(rect, theme.tile);
         canvas.strokeCorners(rect, 4, theme.main);
-        kit.mono.draw(canvas, label_x, rect.y + 10, label, theme.name);
-        kit.mono.draw(canvas, detail_x, rect.y + 28, detail, theme.text);
+        kit.mono.draw(canvas, label_x, label_y, label, theme.name);
+        kit.mono.draw(canvas, detail_x, detail_y, detail, theme.text);
         return;
     }
     canvas.fill(rect, theme.selected_tile);
@@ -88,8 +107,8 @@ fn drawButton(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, labe
             break :ink theme.name;
         },
     };
-    kit.mono.draw(canvas, label_x, rect.y + 10, label, ink);
-    kit.mono.draw(canvas, detail_x, rect.y + 28, detail, ink);
+    kit.mono.draw(canvas, label_x, label_y, label, ink);
+    kit.mono.draw(canvas, detail_x, detail_y, detail, ink);
 }
 
 // Too large to read or write on the stack: the remotes' file.
@@ -112,7 +131,8 @@ pub const Infrared = struct {
     pages: [remotes.max_remotes]usize = @splat(0),
     /// The selected button on the page, 0 to 5. It stays when the page or remote changes.
     slot: usize = 0,
-    view: View = .browse,
+    mode: Mode = .browse,
+    renaming: Renaming = .{},
     assembler: timings.Assembler = .{},
     captured: ?Command = null,
     hold: ?Hold = null,
@@ -225,7 +245,7 @@ pub const Infrared = struct {
         }
         self.port.listen(&self.assembler);
         self.captured = null;
-        self.view = .listening;
+        self.mode = .listening;
         self.message = .none;
     }
 
@@ -237,7 +257,7 @@ pub const Infrared = struct {
             elapsed = 0;
             if (Command.learn(self.assembler.frame())) |command| {
                 self.captured = command;
-                self.view = .captured;
+                self.mode = .captured;
                 return;
             }
         }
@@ -246,7 +266,7 @@ pub const Infrared = struct {
     fn keep(self: *Infrared) void {
         self.selected().command = self.captured.?;
         self.captured = null;
-        self.view = .browse;
+        self.mode = .browse;
         self.save() catch |err| {
             if (self.path) |path| std.log.info("can't save {s}: {t}", .{ path, err });
             self.message = .not_saved;
@@ -259,8 +279,73 @@ pub const Infrared = struct {
     fn cancel(self: *Infrared) void {
         self.captured = null;
         self.assembler.reset();
-        self.view = .browse;
+        self.mode = .browse;
         self.message = .none;
+    }
+
+    /// R: the label of the selected button and the name of its remote, ready to change.
+    fn startRenaming(self: *Infrared) void {
+        self.hold = null;
+        self.renaming = .{};
+        self.renaming.label.setText(self.selected().label.slice());
+        self.renaming.name.setText(self.current().name.slice());
+        self.mode = .renaming;
+        self.message = .none;
+    }
+
+    /// Enter: both names change, or neither, and the file is saved. A label is one word in the
+    /// file, so a space is refused; "-" stands for no label there.
+    fn finishRenaming(self: *Infrared) void {
+        const renaming = &self.renaming;
+        const label = std.mem.trim(u8, renaming.label.text(), " ");
+        const name = std.mem.trim(u8, renaming.name.text(), " ");
+        if (std.mem.indexOfScalar(u8, label, ' ') != null) {
+            renaming.problem = "A label is one word: take out the space.";
+            renaming.field.selected = 0;
+            return;
+        }
+        if (name.len == 0) {
+            renaming.problem = "A remote needs a name.";
+            renaming.field.selected = 1;
+            return;
+        }
+        self.selected().label = remotes.Label.init(if (std.mem.eql(u8, label, "-")) "" else label) catch unreachable;
+        self.current().name = remotes.Name.init(name) catch unreachable;
+        renaming.label.leave();
+        renaming.name.leave();
+        self.mode = .browse;
+        self.save() catch |err| {
+            if (self.path) |path| std.log.info("can't save {s}: {t}", .{ path, err });
+            self.message = .rename_not_saved;
+            return;
+        };
+        self.message = .renamed;
+    }
+
+    /// The field gets every key first, its releases and Ctrl+Space too, so that a word being
+    /// spelled keeps them. Fn+F and Fn+X move between the two names: the letters type.
+    fn renamingKey(self: *Infrared, event: kit.KeyEvent) void {
+        const renaming = &self.renaming;
+        switch (renaming.focusedField().handleKey(event)) {
+            .changed => {
+                renaming.problem = null;
+                return;
+            },
+            .used => return,
+            .ignored => {},
+        }
+        if (!event.down or event.ctrl or event.alt) return;
+        if (event.is(.esc)) {
+            renaming.label.leave();
+            renaming.name.leave();
+            self.mode = .browse;
+            return;
+        }
+        if (event.is(.enter)) return self.finishRenaming();
+        if (event.is(.up) or event.is(.down)) {
+            renaming.focusedField().leave();
+            _ = renaming.field.handleKey(event, 2);
+        }
     }
 
     fn move(self: *Infrared, direction: Direction) void {
@@ -290,13 +375,17 @@ pub const Infrared = struct {
     }
 
     pub fn handleKey(self: *Infrared, event: kit.KeyEvent) kit.Action {
+        if (self.mode == .renaming) {
+            self.renamingKey(event);
+            return .none;
+        }
         if (!event.down) {
             if (event.is(.enter)) self.hold = null;
             if (event.is(.tab)) self.tab_down = false;
             return .none;
         }
         if (event.ctrl or event.alt or event.function) return .none;
-        switch (self.view) {
+        switch (self.mode) {
             .listening => {
                 if (event.is(.esc)) self.cancel();
                 return .none;
@@ -307,7 +396,7 @@ pub const Infrared = struct {
                 if (isLetter(event, 'l')) self.listen();
                 return .none;
             },
-            .browse => {},
+            .renaming, .browse => {},
         }
         if (event.is(.esc)) return .quit;
         if (event.is(.enter)) return {
@@ -323,6 +412,8 @@ pub const Infrared = struct {
             self.message = .none;
         } else if (isLetter(event, 'l')) {
             self.listen();
+        } else if (isLetter(event, 'r')) {
+            self.startRenaming();
         } else if (directionOf(event)) |direction| {
             self.move(direction);
             self.message = .none;
@@ -332,12 +423,12 @@ pub const Infrared = struct {
 
     pub fn tickInterval(self: *const Infrared) ?u32 {
         if (self.hold) |hold| return @intCast(@max(1, (hold.next_us -| hold.elapsed_us + 999) / 1000));
-        if (self.view == .listening) return listen_ms;
+        if (self.mode == .listening) return listen_ms;
         return null;
     }
 
     pub fn tick(self: *Infrared, elapsed_ms: u32) void {
-        if (self.view == .listening) self.receive(elapsed_ms);
+        if (self.mode == .listening) self.receive(elapsed_ms);
         self.repeat(elapsed_ms);
     }
 
@@ -345,13 +436,13 @@ pub const Infrared = struct {
     fn status(self: *const Infrared, buffer: []u8) []const u8 {
         const shown = &self.remotes.list[self.remote].buttons[self.page() * per_page + self.slot];
         var described: [24]u8 = undefined;
-        return switch (self.view) {
+        return switch (self.mode) {
             .listening => if (shown.label.len > 0)
                 std.fmt.bufPrint(buffer, "Press {s} on its remote", .{shown.label.slice()}) catch "Press the button"
             else
                 "Press the button on its remote",
             .captured => std.fmt.bufPrint(buffer, "{s} / ent saves", .{self.captured.?.describe(&described)}) catch "",
-            .browse => switch (self.message) {
+            .renaming, .browse => switch (self.message) {
                 .sent => sent: {
                     const what = self.sent[0..self.sent_len];
                     const verb = if (self.hold != null) "Sending" else "Sent";
@@ -363,6 +454,8 @@ pub const Infrared = struct {
                 },
                 .saved => "Saved / ready to send",
                 .not_saved => "Learned, but not saved",
+                .renamed => "Renamed",
+                .rename_not_saved => "Renamed, but not saved",
                 .no_transmitter => "No infrared transmitter",
                 .no_receiver => "No infrared receiver",
                 .send_failed => "Sending failed",
@@ -372,16 +465,19 @@ pub const Infrared = struct {
         };
     }
 
-    pub fn render(self: *const Infrared, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
+    /// The buttons of the page as tiles, three to a row as on Home: each with its label, and
+    /// below it what it holds.
+    fn drawButtons(self: *const Infrared, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
         const shown = &self.remotes.list[self.remote];
         const first = self.page() * per_page;
+        const gap = kit.ui.screen_gap;
+        const width = @divTrunc(box.w - (columns - 1) * gap, columns);
+        const height = @divTrunc(box.h - gap, rows);
         for (shown.buttons[first..][0..per_page], 0..) |*button, slot| {
             const is_selected = slot == self.slot;
-            const detail = if (is_selected and self.view == .listening)
+            const detail = if (is_selected and self.mode == .listening)
                 "..."
-            else if (is_selected and self.view == .captured)
+            else if (is_selected and self.mode == .captured)
                 self.captured.?.tag()
             else if (button.command) |*command|
                 command.tag()
@@ -389,37 +485,70 @@ pub const Infrared = struct {
                 "new"
             else
                 "---";
-            drawButton(canvas, theme, tileRect(slot), button.label.slice(), detail, is_selected);
+            const column: i32 = @intCast(slot % columns);
+            const row: i32 = @intCast(slot / columns);
+            const rect: kit.Rect = .{ .x = box.x + column * (width + gap), .y = box.y + row * (height + gap), .w = width, .h = height };
+            drawButton(canvas, theme, rect, button.label.slice(), detail, is_selected);
         }
-        var status_buffer: [48]u8 = undefined;
-        kit.mono.draw(canvas, 6, status_y, self.status(&status_buffer), theme.highlight);
-        var page_buffer: [16]u8 = undefined;
-        const page_text = std.fmt.bufPrint(&page_buffer, "{d} / {d}", .{ self.page() + 1, shown.pages() }) catch unreachable;
-        kit.mono.drawRightAligned(canvas, 309, status_y, page_text, theme.name);
+    }
 
-        var title: [40]u8 = undefined;
-        kit.widgets.drawTitleBar(canvas, theme, std.fmt.bufPrint(&title, "qubix@cp0:~/ir / {s}", .{shown.name.slice()}) catch unreachable, context.status);
-        kit.widgets.drawHintBar(canvas, theme, switch (self.view) {
-            .browse => &.{
-                .{ .key = "ent", .action = "send" },
-                .{ .key = "l", .action = "learn" },
-                .{ .key = "tab", .action = "next" },
-                .{ .key = "n", .action = "page" },
-            },
+    /// One of the two names while renaming: the focused one is a text field, the other looks
+    /// like one without a cursor, with a quieter prompt.
+    fn nameField(ui: *kit.Ui, field: *const kit.TextField, prompt: []const u8, focused: bool) *kit.ui.Element {
+        if (focused) return ui.input(field, prompt);
+        return ui.row().height(kit.ui.field_height).alignment(.center).paddingX(.medium).gap(.medium)
+            .background(.tile).corners(.main).children(.{ ui.text(prompt).color(.text), ui.text(field.text()).color(.name) });
+    }
+
+    fn renameScreen(self: *const Infrared, ui: *kit.Ui) void {
+        const renaming = &self.renaming;
+        ui.title(ui.print("infrared / rename {s}", .{renaming.focused().language().label()}));
+        ui.hint("ent", "save");
+        ui.hint("fn+f/x", "field");
+        ui.hint("esc", "cancel");
+        ui.add(.{
+            nameField(ui, &renaming.label, "button", renaming.field.selected == 0),
+            nameField(ui, &renaming.name, "remote", renaming.field.selected == 1),
+            ui.column().padding(.medium).children(.{
+                if (renaming.problem) |problem| ui.text(problem).wrap().color(.highlight) else ui.text(rename_rules).wrap(),
+            }),
+        });
+    }
+
+    pub fn view(self: *const Infrared, ui: *kit.Ui) void {
+        if (self.mode == .renaming) return self.renameScreen(ui);
+        const shown = &self.remotes.list[self.remote];
+        ui.title(ui.print("infrared / {s}", .{shown.name.slice()}));
+        ui.hints(switch (self.mode) {
+            // An empty button sends nothing, so its hints teach renaming instead.
+            .browse => if (shown.buttons[self.page() * per_page + self.slot].command == null)
+                &.{ .{ .key = "l", .action = "learn" }, .{ .key = "r", .action = "name" }, .{ .key = "tab", .action = "next" }, .{ .key = "n", .action = "page" } }
+            else
+                &.{ .{ .key = "ent", .action = "send" }, .{ .key = "l", .action = "learn" }, .{ .key = "tab", .action = "next" }, .{ .key = "n", .action = "page" } },
             .listening => &.{.{ .key = "esc", .action = "cancel" }},
-            .captured => &.{
-                .{ .key = "ent", .action = "save" },
-                .{ .key = "l", .action = "again" },
-                .{ .key = "esc", .action = "cancel" },
-            },
-        }, null);
+            .captured => &.{ .{ .key = "ent", .action = "save" }, .{ .key = "l", .action = "again" }, .{ .key = "esc", .action = "cancel" } },
+            .renaming => unreachable,
+        });
+        var status_buffer: [48]u8 = undefined;
+        ui.add(.{
+            ui.paint(self, drawButtons).grow().fillWidth(),
+            ui.row().paddingX(.tiny).children(.{
+                ui.text(ui.keepBytes(self.status(&status_buffer))).color(.highlight).grow(),
+                ui.textf("{d} / {d}", .{ self.page() + 1, shown.pages() }).color(.name),
+            }),
+        });
+    }
+
+    /// The whole frame, for the snapshots, which draw the app outside the runtime.
+    pub fn render(self: *const Infrared, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 
     pub const Showing = struct {
         remote: usize = 0,
         page: usize = 0,
         slot: usize = 0,
-        view: View = .browse,
+        mode: Mode = .browse,
     };
 
     /// Puts the app in a state for a picture of the documents: the example remotes, with a
@@ -430,8 +559,9 @@ pub const Infrared = struct {
         self.remote = @min(wanted.remote, self.remotes.count - 1);
         self.pages[self.remote] = @min(wanted.page, self.current().pages() - 1);
         self.slot = @min(wanted.slot, per_page - 1);
-        self.view = wanted.view;
-        if (wanted.view == .captured) self.captured = .{ .nec = .standard(0x10, 0x04) };
+        self.mode = wanted.mode;
+        if (wanted.mode == .captured) self.captured = .{ .nec = .standard(0x10, 0x04) };
+        if (wanted.mode == .renaming) self.startRenaming();
     }
 };
 
@@ -482,12 +612,10 @@ fn written(app: *const Infrared, buffer: []u8) []const u8 {
     return writer.buffered();
 }
 
-test "the tour: R leaves the remote alone, Tab switches to Sound and back, N turns to page two" {
+test "the tour: Tab switches to Sound and back, N turns to page two" {
     const app = startSimulated(null);
     _ = letter(app, 'x'); // Mute
     try std.testing.expectEqualStrings("Mute", app.selected().label.slice());
-    _ = letter(app, 'r');
-    try std.testing.expectEqual(0, app.remote);
     _ = key(app, .{ .named = .tab }, true);
     // The keyboard repeating a held Tab doesn't switch again.
     _ = key(app, .{ .named = .tab }, true);
@@ -525,12 +653,12 @@ test "Mute is learned from the remote, saved to the file, and sent" {
     const app = startSimulated(path);
     _ = letter(app, 'x');
     _ = letter(app, 'l');
-    try std.testing.expectEqual(View.listening, app.view);
+    try std.testing.expectEqual(Mode.listening, app.mode);
     renderBoth(app);
     play(app, 200);
-    try std.testing.expectEqual(View.listening, app.view);
+    try std.testing.expectEqual(Mode.listening, app.mode);
     play(app, 300);
-    try std.testing.expectEqual(View.captured, app.view);
+    try std.testing.expectEqual(Mode.captured, app.mode);
     try std.testing.expectEqual(nec.Code.standard(0x10, 0x04), app.captured.?.nec);
     renderBoth(app);
     _ = key(app, .{ .named = .enter }, true);
@@ -543,15 +671,108 @@ test "Mute is learned from the remote, saved to the file, and sent" {
     _ = letter(app, 'l');
     play(app, 500);
     // The two repeat codes still held from Mute are skipped.
-    try std.testing.expectEqual(View.listening, app.view);
+    try std.testing.expectEqual(Mode.listening, app.mode);
     play(app, 300);
-    try std.testing.expectEqual(View.captured, app.view);
+    try std.testing.expectEqual(Mode.captured, app.mode);
     try std.testing.expectEqual(51, app.captured.?.raw.len);
     _ = key(app, .{ .named = .esc }, true);
     try std.testing.expectEqual(nec.Code.standard(0x10, 0x05), app.selected().command.?.nec);
     // A new start reads the file.
     const again = startSimulated(path);
     try std.testing.expectEqual(nec.Code.standard(0x10, 0x04), again.remotes.remote(0).buttons[3].command.?.nec);
+}
+
+/// Types into the field that has the keys, each key pressed and let go.
+fn typeText(app: *Infrared, text: []const u8) void {
+    for (text) |character| {
+        const which: @FieldType(kit.KeyEvent, "key") = if (character == ' ') .{ .named = .space } else .{ .character = character };
+        _ = key(app, which, true);
+        _ = key(app, which, false);
+    }
+}
+
+fn erase(app: *Infrared, count: usize) void {
+    for (0..count) |_| _ = key(app, .{ .named = .backspace }, true);
+}
+
+test "R renames the button and its remote, saved to the file, and Esc keeps the old names" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    const folder = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    var file_buffer: [1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&file_buffer, "{s}/infrared.conf", .{folder});
+    const app = startSimulated(path);
+    _ = letter(app, 'x'); // Mute
+    _ = letter(app, 'r');
+    try std.testing.expectEqual(Mode.renaming, app.mode);
+    try std.testing.expectEqualStrings("Mute", app.renaming.label.text());
+    try std.testing.expectEqualStrings("TV", app.renaming.name.text());
+    renderBoth(app);
+    // Letters type here, F and X too; Fn+X (down) moves to the remote's name.
+    erase(app, 4);
+    typeText(app, "Fix");
+    try std.testing.expectEqualStrings("Fix", app.renaming.label.text());
+    _ = key(app, .{ .named = .down }, true);
+    erase(app, 2);
+    typeText(app, "Living room");
+    renderBoth(app);
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(Mode.browse, app.mode);
+    try std.testing.expectEqual(Message.renamed, app.message);
+    try std.testing.expectEqualStrings("Fix", app.selected().label.slice());
+    try std.testing.expectEqualStrings("Living room", app.current().name.slice());
+    // The command it had stays, and a new start reads the names from the file.
+    try std.testing.expectEqual(null, app.selected().command);
+    const again = startSimulated(path);
+    try std.testing.expectEqualStrings("Fix", again.remotes.remote(0).buttons[3].label.slice());
+    try std.testing.expectEqualStrings("Living room", again.remotes.remote(0).name.slice());
+
+    // Esc keeps the old names, and changes nothing in the file.
+    const before = written(again, &test_before);
+    _ = letter(again, 'r');
+    typeText(again, "abc");
+    _ = key(again, .{ .named = .esc }, true);
+    try std.testing.expectEqual(Mode.browse, again.mode);
+    try std.testing.expectEqualStrings(before, written(again, &test_after));
+    try std.testing.expectEqual(kit.Action.quit, key(again, .{ .named = .esc }, true));
+}
+
+test "a label with a space or a remote without a name isn't saved, and Pinyin types a label" {
+    const app = startSimulated(null);
+    _ = letter(app, 'r'); // Power
+    typeText(app, " on");
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(Mode.renaming, app.mode);
+    try std.testing.expect(app.renaming.problem != null);
+    renderBoth(app);
+    try std.testing.expectEqualStrings("Power", app.selected().label.slice());
+    // A change clears the problem.
+    erase(app, 3);
+    try std.testing.expectEqual(null, app.renaming.problem);
+    _ = key(app, .{ .named = .down }, true);
+    erase(app, 2);
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(1, app.renaming.field.selected);
+    try std.testing.expect(app.renaming.problem != null);
+    typeText(app, "Box");
+    // Ctrl+Space switches the label to Pinyin: nihao and 1 give two characters.
+    _ = key(app, .{ .named = .up }, true);
+    erase(app, 5);
+    const switch_key: kit.KeyEvent = .{ .key = .{ .named = .space }, .down = true, .ctrl = true };
+    _ = app.handleKey(switch_key);
+    _ = app.handleKey(.{ .key = .{ .named = .space }, .down = false, .ctrl = true });
+    try std.testing.expectEqual(kit.InputLanguage.chinese, app.renaming.label.language());
+    typeText(app, "nihao1");
+    renderBoth(app);
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(Mode.browse, app.mode);
+    try std.testing.expectEqualSlices(u8, "\xe4\xbd\xa0\xe5\xa5\xbd", app.selected().label.slice());
+    try std.testing.expectEqualStrings("Box", app.current().name.slice());
+    // Without a file the names change in memory, and the line says so.
+    try std.testing.expectEqual(Message.rename_not_saved, app.message);
+    renderBoth(app);
 }
 
 test "a held button sends its frame, then repeat codes only while held" {
@@ -597,7 +818,7 @@ test "without a device it says so, and a file with a mistake is left alone" {
     _ = key(app, .{ .named = .enter }, true);
     try std.testing.expectEqual(Message.no_transmitter, app.message);
     _ = letter(app, 'l');
-    try std.testing.expectEqual(View.browse, app.view);
+    try std.testing.expectEqual(Mode.browse, app.mode);
     try std.testing.expectEqual(Message.no_receiver, app.message);
     renderBoth(app);
     try std.testing.expectEqual(kit.Action.quit, key(app, .{ .named = .esc }, true));
@@ -622,8 +843,9 @@ test "every view renders for the pictures" {
         .{ .slot = 3 },
         .{ .page = 1, .slot = 3 },
         .{ .remote = 1, .slot = 3 },
-        .{ .slot = 3, .view = .listening },
-        .{ .slot = 3, .view = .captured },
+        .{ .slot = 3, .mode = .listening },
+        .{ .slot = 3, .mode = .renaming },
+        .{ .slot = 3, .mode = .captured },
         .{ .remote = 9, .page = 9, .slot = 9 },
     }) |wanted| {
         test_app.showing(std.testing.io, wanted);
@@ -637,10 +859,10 @@ test "random keys and time keep every rule" {
     const random = prng.random();
     const app = startSimulated(null);
     const keys = [_]@FieldType(kit.KeyEvent, "key"){
-        .{ .character = 'f' }, .{ .character = 'x' }, .{ .character = 'z' }, .{ .character = 'c' },
-        .{ .character = 'n' }, .{ .character = 'l' }, .{ .character = 'L' }, .{ .character = 'r' },
-        .{ .named = .up },     .{ .named = .right },  .{ .named = .enter },  .{ .named = .tab },
-        .{ .named = .esc },
+        .{ .character = 'f' },    .{ .character = 'x' }, .{ .character = 'z' }, .{ .character = 'c' },
+        .{ .character = 'n' },    .{ .character = 'l' }, .{ .character = 'L' }, .{ .character = 'r' },
+        .{ .named = .backspace }, .{ .named = .down },   .{ .named = .up },     .{ .named = .right },
+        .{ .named = .enter },     .{ .named = .tab },    .{ .named = .esc },
     };
     var enter_down = false;
     for (0..4000) |_| {
@@ -648,7 +870,7 @@ test "random keys and time keep every rule" {
         if (choice < keys.len) {
             const pressed = keys[choice];
             const down = random.uintLessThan(u8, 4) != 0;
-            const was_learning = app.view != .browse;
+            const was_learning = app.mode != .browse;
             const before = if (pressed == .named and pressed.named == .esc and was_learning) written(app, &test_before) else "";
             if (key(app, pressed, down) == .quit) {
                 try std.testing.expect(!was_learning);
@@ -656,7 +878,7 @@ test "random keys and time keep every rule" {
             }
             if (pressed == .named and pressed.named == .enter) enter_down = down;
             // Cancelled learning changes nothing.
-            if (was_learning and app.view == .browse and before.len > 0) try std.testing.expectEqualStrings(before, written(app, &test_after));
+            if (was_learning and app.mode == .browse and before.len > 0) try std.testing.expectEqualStrings(before, written(app, &test_after));
         } else {
             const sends = test_simulated.sends;
             app.tick(random.uintAtMost(u32, 400));
@@ -667,7 +889,7 @@ test "random keys and time keep every rule" {
         try std.testing.expect(app.remote < app.remotes.count);
         try std.testing.expect(app.page() < app.current().pages());
         try std.testing.expect(app.slot < per_page);
-        try std.testing.expect((app.view == .captured) == (app.captured != null));
+        try std.testing.expect((app.mode == .captured) == (app.captured != null));
         renderBoth(app);
         // Esc leads out from every view: once to stop learning, once more to leave.
         test_copy = app.*;

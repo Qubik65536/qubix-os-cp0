@@ -40,9 +40,10 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_IR_SENT", ".zig-cache/smoke-test-sent.ir");
     run.setEnvironmentVariable("QUBIX_HOME", ".zig-cache/smoke-test-home");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
-    // Learn Mute and save it, hold it for three repeats, then switch remotes, turn the page and leave.
+    // Learn Mute and save it, hold it for three repeats, then switch remotes, turn the page, start
+    // renaming and cancel it, and leave.
     run.setStdIn(.{ .bytes = "key down x\nkey down l\n" ++ comptime repeated("tick 100\n", 6) ++ "key down enter\nkey down enter\n" ++
-        repeated("tick 108\n", 3) ++ "key up enter\nkey down tab\nkey up tab\nkey down n\nkey down esc\n" });
+        repeated("tick 108\n", 3) ++ "key up enter\nkey down tab\nkey up tab\nkey down n\nkey down r\nkey down a\nkey down esc\nkey down esc\n" });
     run.expectExitCode(0);
     return run;
 }
