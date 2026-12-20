@@ -206,29 +206,45 @@ fn summary(shown: content.Content, buffer: []u8) []const u8 {
     };
 }
 
-/// Draws a label on the left and its value on the right, cut to fit.
-fn drawField(canvas: *kit.Canvas, theme: *const kit.Theme, y: i32, label: []const u8, value: []const u8, value_color: kit.Color) void {
-    kit.mono.draw(canvas, left, y, label, theme.text);
-    const room: usize = if (label.len > 0) line_chars - label.len - 2 else line_chars;
-    if (value.len <= room) {
-        kit.mono.drawRightAligned(canvas, right, y, value, value_color);
-    } else {
-        var buffer: [line_chars]u8 = undefined;
-        @memcpy(buffer[0 .. room - 1], value[0 .. room - 1]);
-        buffer[room - 1] = '~';
-        kit.mono.drawRightAligned(canvas, right, y, buffer[0..room], value_color);
+/// The width inside the content box, less the margins of a line.
+const line_width = kit.width - 2 * (kit.ui.screen_padding.left + kit.ui.Space.small.pixels());
+
+/// A label on the left and its value on the right. A value too long for the line ends in "...".
+fn field(ui: *kit.Ui, label: []const u8, value: []const u8, value_role: kit.Role) *kit.ui.Element {
+    const kept = ui.keepBytes(value);
+    const row = ui.row().gap(.large).paddingX(.small).child(ui.text(ui.keepBytes(label)));
+    if (kit.mono.measure(label) + kit.ui.Space.large.pixels() + kit.mono.measure(kept) <= line_width) {
+        return row.children(.{ ui.spacer(), ui.text(kept).color(value_role) });
     }
+    return row.child(ui.text(kept).grow().ellipsis().color(value_role));
 }
 
-fn drawDivider(canvas: *kit.Canvas, theme: *const kit.Theme, y: i32) void {
-    canvas.fill(.{ .x = 8, .y = y, .w = 304, .h = 1 }, theme.main);
+/// A line of text with the margins of the screen's lines.
+fn line(ui: *kit.Ui, text: []const u8, role: kit.Role) *kit.ui.Element {
+    return ui.text(ui.keepBytes(text)).ellipsis().paddingX(.small).color(role);
 }
 
-fn drawProgress(canvas: *kit.Canvas, theme: *const kit.Theme, y: i32, done: usize, total: usize) void {
-    const width = 302;
-    canvas.fill(.{ .x = left, .y = y, .w = width, .h = 6 }, theme.tile);
-    const filled: i32 = if (total == 0) 0 else @intCast(done * width / total);
-    canvas.fill(.{ .x = left, .y = y, .w = filled, .h = 6 }, theme.highlight);
+/// What is above a line in the main colour, as the line under a header.
+fn divided(ui: *kit.Ui, header: *kit.ui.Element) *kit.ui.Element {
+    return ui.column().paddingBottom(.small).borderBottom(.main).child(header);
+}
+
+/// The note at the bottom of a screen, with the room above it.
+fn footer(ui: *kit.Ui, text: []const u8, role: kit.Role) *kit.ui.Element {
+    return ui.column().grow().justify(.end).child(line(ui, text, role));
+}
+
+/// Bars in the place of an album's cover, muted when the album is missing.
+const Art = struct { missing: bool };
+
+fn drawArt(art: Art, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
+    canvas.fill(rect, theme.tile);
+    const heights = [_]i32{ 21, 39, 52, 31, 47, 26, 14 };
+    for (heights, 0..) |height, index| {
+        const x = rect.x + 7 + @as(i32, @intCast(index)) * 9;
+        const color = if (art.missing) theme.wallpaper else if (index % 2 == 0) theme.highlight else theme.icon;
+        canvas.fill(.{ .x = x, .y = rect.y + @divTrunc(rect.h - height, 2), .w = 6, .h = height }, color);
+    }
 }
 
 pub const Nfc = struct {
@@ -237,7 +253,7 @@ pub const Nfc = struct {
     /// The music library's folder.
     library: []const u8 = "",
     player: music.Player = .{},
-    view: View = .read,
+    view_kind: View = .read,
     /// Where Share and the tag information return to.
     back_to: View = .read,
     found: Found = .nothing,
@@ -276,7 +292,7 @@ pub const Nfc = struct {
     fn readTag(self: *Nfc) void {
         self.scroll = 0;
         self.card = null;
-        self.view = .read;
+        self.view_kind = .read;
         const memory = self.reader.read(&self.memory) catch {
             self.found = .unreadable;
             return;
@@ -288,7 +304,7 @@ pub const Nfc = struct {
         };
         self.found = .tag;
         self.card = music.lookUp(self.io, self.library, read_layout.uid);
-        if (self.card != null) self.view = .music;
+        if (self.card != null) self.view_kind = .music;
     }
 
     /// Checks the tag on the reader as a destination: blank, writable and large enough.
@@ -314,7 +330,7 @@ pub const Nfc = struct {
     }
 
     fn handleChange(self: *Nfc, change: readers.Change) void {
-        switch (self.view) {
+        switch (self.view_kind) {
             .read, .music, .info => if (change == .arrived) self.readTag(),
             .write => switch (self.step) {
                 .writing => self.step = .removed,
@@ -372,12 +388,12 @@ pub const Nfc = struct {
 
     fn endCard(self: *Nfc, note: Note) void {
         self.reader.stopCard();
-        self.view = .share;
+        self.view_kind = .share;
         self.note = note;
     }
 
     fn startShare(self: *Nfc) void {
-        if (self.view == .music) {
+        if (self.view_kind == .music) {
             const card = self.card orelse return;
             self.share_len = (content.textMessage("en", card.album(), &self.share) catch return).len;
         } else {
@@ -387,8 +403,8 @@ pub const Nfc = struct {
             @memcpy(self.share[0..bytes.len], bytes);
             self.share_len = bytes.len;
         }
-        self.back_to = self.view;
-        self.view = .share;
+        self.back_to = self.view_kind;
+        self.view_kind = .share;
         self.method = .write;
         self.note = .choose;
     }
@@ -396,7 +412,7 @@ pub const Nfc = struct {
     fn choose(self: *Nfc) void {
         switch (self.method) {
             .write => {
-                self.view = .write;
+                self.view_kind = .write;
                 self.step = .waiting;
                 self.written = 0;
             },
@@ -405,7 +421,7 @@ pub const Nfc = struct {
                     self.note = .card_failed;
                     return;
                 };
-                self.view = .tap;
+                self.view_kind = .tap;
                 self.card_left_ms = card_ms;
             },
         }
@@ -417,7 +433,7 @@ pub const Nfc = struct {
             self.poll();
             const was_writing = self.step == .writing;
             if (was_writing) self.undoWrite();
-            self.view = .share;
+            self.view_kind = .share;
             self.note = if (was_writing or self.step == .confirm) .write_cancelled else .choose;
             return;
         }
@@ -428,7 +444,7 @@ pub const Nfc = struct {
                 self.written = 0;
             },
             .done => {
-                self.view = .share;
+                self.view_kind = .share;
                 self.note = .written;
             },
             .failed, .removed => self.step = .waiting,
@@ -473,24 +489,24 @@ pub const Nfc = struct {
         if (isCharacter(event, 't')) if (self.reader == .simulated) {
             // The simulator's tap: a phone reads the card, or the next sample tag arrives.
             const simulator = self.reader.simulated;
-            if (self.view == .tap) simulator.phoneRead(true) else simulator.tapNext();
+            if (self.view_kind == .tap) simulator.phoneRead(true) else simulator.tapNext();
             self.poll();
-            if (self.view == .tap) if (self.reader.cardEvent()) |card_event| if (card_event == .read_complete) self.endCard(.card_read);
+            if (self.view_kind == .tap) if (self.reader.cardEvent()) |card_event| if (card_event == .read_complete) self.endCard(.card_read);
             return .none;
         };
-        switch (self.view) {
+        switch (self.view_kind) {
             .read => {
                 if (event.is(.esc)) return .quit;
                 if (isCharacter(event, 's')) self.startShare();
                 if (event.is(.tab) and self.found == .tag) {
                     self.back_to = .read;
-                    self.view = .info;
+                    self.view_kind = .info;
                 }
                 if (up or down) self.scrollBy(down);
             },
             .music => {
                 if (event.is(.esc)) {
-                    self.view = .read;
+                    self.view_kind = .read;
                     self.found = .nothing;
                     self.card = null;
                 }
@@ -500,14 +516,14 @@ pub const Nfc = struct {
                 if (isCharacter(event, 's')) self.startShare();
                 if (event.is(.tab)) {
                     self.back_to = .music;
-                    self.view = .info;
+                    self.view_kind = .info;
                 }
             },
             .info => if (event.is(.esc) or event.is(.tab)) {
-                self.view = self.back_to;
+                self.view_kind = self.back_to;
             },
             .share => {
-                if (event.is(.esc)) self.view = self.back_to;
+                if (event.is(.esc)) self.view_kind = self.back_to;
                 if (up) self.method = .write;
                 if (down) self.method = .tap;
                 if (event.is(.enter)) self.choose();
@@ -519,8 +535,8 @@ pub const Nfc = struct {
     }
 
     pub fn tickInterval(self: *const Nfc) ?u32 {
-        if (self.view == .write and self.step == .writing) return 40;
-        if (self.view == .tap) return 100;
+        if (self.view_kind == .write and self.step == .writing) return 40;
+        if (self.view_kind == .tap) return 100;
         return switch (self.reader) {
             .simulated => 250,
             .none, .device => null,
@@ -529,47 +545,32 @@ pub const Nfc = struct {
 
     pub fn tick(self: *Nfc, elapsed_ms: u32) void {
         self.poll();
-        if (self.view == .write and self.step == .writing) self.writeSome();
-        if (self.view == .tap) {
+        if (self.view_kind == .write and self.step == .writing) self.writeSome();
+        if (self.view_kind == .tap) {
             if (self.reader.cardEvent()) |card_event| if (card_event == .read_complete) return self.endCard(.card_read);
             self.card_left_ms -|= elapsed_ms;
             if (self.card_left_ms == 0) self.endCard(.card_timeout);
         }
     }
 
-    fn renderWaiting(self: *const Nfc, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    fn waiting(self: *const Nfc, ui: *kit.Ui) void {
         switch (self.reader) {
-            .none => {
-                kit.mono.draw(canvas, left, 27, "No NFC reader.", theme.name);
-                kit.mono.draw(canvas, left, 49, "Plug in the CC1101 cap, which has one.", theme.text);
-                kit.mono.draw(canvas, left, 71, "QUBIX_NFC_SIM names a folder of", theme.text);
-                kit.mono.draw(canvas, left, 90, "sample tags to try it without.", theme.text);
-            },
-            .device => {
-                kit.mono.draw(canvas, left, 27, "The NFC chip answers.", theme.name);
-                kit.mono.draw(canvas, left, 49, "Reading tags with it isn't built", theme.text);
-                kit.mono.draw(canvas, left, 68, "yet.", theme.text);
-            },
-            .simulated => {
-                kit.mono.draw(canvas, left, 27, "Hold a tag near the cap", theme.name);
-                kit.mono.draw(canvas, left, 49, "Reading leaves it unchanged.", theme.text);
-                kit.mono.draw(canvas, left, 82, "Simulated reader: t taps the next", theme.text);
-                kit.mono.draw(canvas, left, 101, "sample tag.", theme.text);
-                kit.mono.draw(canvas, left, 134, "Ready to read a tag", theme.highlight);
-            },
+            .none => ui.add(ui.emptyState("No NFC reader.", .{ .detail = "Plug in the CC1101 cap, which has one. QUBIX_NFC_SIM names a folder of sample tags to try it without." })),
+            .device => ui.add(ui.emptyState("The NFC chip answers.", .{ .detail = "Reading tags with it isn't built yet." })),
+            .simulated => ui.add(.{
+                ui.emptyState("Hold a tag near the cap", .{ .detail = "Reading leaves it unchanged. Simulated reader: t taps the next sample tag." }),
+                footer(ui, "Ready to read a tag", .highlight),
+            }),
         }
     }
 
-    fn renderRead(self: *const Nfc, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    fn read(self: *const Nfc, ui: *kit.Ui) void {
         switch (self.found) {
-            .nothing => return self.renderWaiting(canvas, theme),
-            .unreadable => {
-                kit.mono.draw(canvas, left, 27, "Can't read this tag.", theme.name);
-                kit.mono.draw(canvas, left, 49, "It may not hold NDEF, or it moved", theme.text);
-                kit.mono.draw(canvas, left, 68, "away too soon.", theme.text);
-                kit.mono.draw(canvas, left, 134, "Ready to read another tag", theme.highlight);
-                return;
-            },
+            .nothing => return self.waiting(ui),
+            .unreadable => return ui.add(.{
+                ui.emptyState("Can't read this tag.", .{ .detail = "It may not hold NDEF, or it moved away too soon." }),
+                footer(ui, "Ready to read another tag", .highlight),
+            }),
             .tag => {},
         }
         const read_layout = self.layout().?;
@@ -586,97 +587,73 @@ pub const Nfc = struct {
         if (shown != null and shown.? == .text) {
             // Text as the read sketch shows it: the tag above, the note below.
             var uid: [24]u8 = undefined;
-            drawField(canvas, theme, 27, "Tag type", "NFC-A", theme.name);
-            drawField(canvas, theme, 49, "Tag ID", writeUid(read_layout.uid, &uid), theme.name);
-            drawDivider(canvas, theme, 68);
-            kit.mono.draw(canvas, left, 80, "NDEF text", theme.text);
-            for (lines.items[first..end], 0..) |line, index| kit.mono.draw(canvas, left, 101 + @as(i32, @intCast(index)) * 16, line.value, theme.name);
-            kit.mono.draw(canvas, left, 134, "Ready to read another tag", theme.highlight);
-            return;
+            const note = ui.column().gap(.small).child(line(ui, "NDEF text", .text));
+            for (lines.items[first..end]) |each| _ = note.child(line(ui, each.value, .name));
+            return ui.add(.{
+                divided(ui, ui.column().gap(.medium).children(.{ field(ui, "Tag type", "NFC-A", .name), field(ui, "Tag ID", writeUid(read_layout.uid, &uid), .name) })),
+                note,
+                footer(ui, "Ready to read another tag", .highlight),
+            });
         }
-        kit.mono.draw(canvas, left, 27, "NFC-A", theme.text);
-        kit.mono.drawRightAligned(canvas, right, 27, if (bytes.len == 0) "Blank tag" else if (shown) |found| found.label() else "Broken message", theme.highlight);
-        drawDivider(canvas, theme, 46);
-        for (lines.items[first..end], 0..) |line, index| {
-            const y = 58 + @as(i32, @intCast(index)) * 24;
+        const kind = if (bytes.len == 0) "Blank tag" else if (shown) |found| found.label() else "Broken message";
+        const fields = ui.column().gap(.large);
+        for (lines.items[first..end]) |each| {
             // A long value continues, indented, on the lines below its label.
-            if (line.label.len == 0) {
-                kit.mono.draw(canvas, left + 16, y, line.value, theme.name);
-            } else drawField(canvas, theme, y, line.label, line.value, theme.name);
+            _ = fields.child(if (each.label.len == 0) line(ui, each.value, .name).paddingLeft(.px(kit.ui.Space.small.pixels() + 2 * kit.mono.advance)) else field(ui, each.label, each.value, .name));
         }
-        if (lines.count > visible) {
-            var position: [16]u8 = undefined;
-            kit.small.drawRightAligned(canvas, right, 135, std.fmt.bufPrint(&position, "{d}/{d}", .{ end, lines.count }) catch "", theme.text);
-        }
-        kit.mono.draw(canvas, left, 134, if (read_layout.read_only) "Read only" else "Writable", theme.text);
+        const position = if (lines.count > visible) ui.print("{d}/{d}", .{ end, lines.count }) else "";
+        ui.add(.{
+            divided(ui, ui.row().paddingX(.small).children(.{ ui.text("NFC-A"), ui.spacer(), ui.text(kind).color(.highlight) })),
+            fields,
+            ui.spacer(),
+            ui.row().paddingX(.small).alignment(.end).children(.{ ui.text(if (read_layout.read_only) "Read only" else "Writable"), ui.spacer(), ui.text(position).font(.small) }),
+        });
     }
 
-    fn renderInfo(self: *const Nfc, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    fn info(self: *const Nfc, ui: *kit.Ui) void {
         const read_layout = self.layout() orelse return;
         var uid: [24]u8 = undefined;
-        var memory: [32]u8 = undefined;
-        const used = std.fmt.bufPrint(&memory, "{d} of {d} bytes", .{ self.message().len, read_layout.data_size }) catch "";
-        const rows = [_][2][]const u8{
-            .{ "Tag type", "NFC-A" },
-            .{ "Tag ID", writeUid(read_layout.uid, &uid) },
-            .{ "Chip", read_layout.chip.name() },
-            .{ "Message", used },
-            .{ "Access", if (read_layout.read_only) "Read only" else "Writable" },
-        };
-        for (rows, 0..) |row, index| drawField(canvas, theme, 27 + @as(i32, @intCast(index)) * 22, row[0], row[1], theme.name);
-        kit.mono.draw(canvas, left, 134, "The tag ID stays on this device.", theme.text);
+        ui.add(.{
+            ui.column().gap(.medium).children(.{
+                field(ui, "Tag type", "NFC-A", .name),
+                field(ui, "Tag ID", writeUid(read_layout.uid, &uid), .name),
+                field(ui, "Chip", read_layout.chip.name(), .name),
+                field(ui, "Message", ui.print("{d} of {d} bytes", .{ self.message().len, read_layout.data_size }), .name),
+                field(ui, "Access", if (read_layout.read_only) "Read only" else "Writable", .name),
+            }),
+            footer(ui, "The tag ID stays on this device.", .text),
+        });
     }
 
-    fn renderMusic(self: *const Nfc, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    fn musicCard(self: *const Nfc, ui: *kit.Ui) void {
         const card = self.card orelse return;
-        kit.mono.draw(canvas, left, 27, "Album card", theme.text);
-        kit.mono.drawRightAligned(canvas, right, 27, card.number(), theme.highlight);
-        const art: kit.Rect = .{ .x = left, .y = 49, .w = 75, .h = 75 };
-        canvas.fill(art, theme.tile);
-        const heights = [_]i32{ 21, 39, 52, 31, 47, 26, 14 };
-        for (heights, 0..) |height, index| {
-            const x = art.x + 7 + @as(i32, @intCast(index)) * 9;
-            const color = if (card.tracks == null) theme.wallpaper else if (index % 2 == 0) theme.highlight else theme.icon;
-            canvas.fill(.{ .x = x, .y = art.y + @divTrunc(art.h - height, 2), .w = 6, .h = height }, color);
-        }
-        const x = 97;
-        kit.mono.draw(canvas, x, 56, card.album(), theme.name);
         const playing = self.player.playing();
         const is_this = if (playing) |album| std.mem.eql(u8, album, card.album()) else false;
+        const about = ui.column().grow().gap(.large).paddingTop(.small).child(ui.text(ui.keepBytes(card.album())).ellipsis().color(.name));
         if (card.tracks) |tracks| {
-            var count: [24]u8 = undefined;
-            kit.mono.draw(canvas, x, 79, std.fmt.bufPrint(&count, "{d} track{s}", .{ tracks, if (tracks == 1) "" else "s" }) catch "", theme.text);
-            kit.mono.draw(canvas, x, 106, if (is_this) "Playing now" else if (tracks == 0) "No tracks to play" else "Enter to play", theme.highlight);
-        } else {
-            kit.mono.draw(canvas, x, 79, "Album missing", theme.text);
-            kit.mono.draw(canvas, x, 106, "Playback unchanged", theme.highlight);
-        }
-        var status: [96]u8 = undefined;
-        const line = if (playing) |album| std.fmt.bufPrint(&status, "Playing {s}", .{album}) catch "Playing" else "Stopped";
-        kit.mono.draw(canvas, left, 135, line, theme.text);
+            _ = about.children(.{
+                ui.textf("{d} track{s}", .{ tracks, if (tracks == 1) "" else "s" }),
+                ui.text(if (is_this) "Playing now" else if (tracks == 0) "No tracks to play" else "Enter to play").color(.highlight),
+            });
+        } else _ = about.children(.{ ui.text("Album missing"), ui.text("Playback unchanged").color(.highlight) });
+        ui.add(.{
+            field(ui, "Album card", card.number(), .highlight),
+            ui.row().gap(.large).paddingX(.small).children(.{ ui.paint(Art{ .missing = card.tracks == null }, drawArt).size(75, 75), about }),
+            footer(ui, if (playing) |album| ui.print("Playing {s}", .{album}) else "Stopped", .text),
+        });
     }
 
     /// The top line of Share, Write and the card: the format and what the message says.
-    fn renderShareHeader(self: *const Nfc, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        const parsed = ndef.parse(self.shareMessage()) catch return;
+    fn shareHeader(self: *const Nfc, ui: *kit.Ui) ?*kit.ui.Element {
+        const parsed = ndef.parse(self.shareMessage()) catch return null;
         var buffer: content.Buffer = undefined;
         const shown = content.classify(parsed, &buffer);
         var summary_buffer: [256]u8 = undefined;
-        drawField(canvas, theme, 27, shown.label(), summary(shown, &summary_buffer), theme.name);
-        drawDivider(canvas, theme, 48);
+        return divided(ui, field(ui, shown.label(), summary(shown, &summary_buffer), .name));
     }
 
-    fn renderShare(self: *const Nfc, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        self.renderShareHeader(canvas, theme);
-        const options = [_][2][]const u8{ .{ "Write a tag", "Persistent" }, .{ "Share by tap", "30 seconds" } };
-        for (options, 0..) |option, index| {
-            const rect: kit.Rect = .{ .x = 8, .y = 60 + @as(i32, @intCast(index)) * 29, .w = 304, .h = 24 };
-            const selected = @backingInt(self.method) == index;
-            canvas.fill(rect, if (selected) theme.selected_tile else theme.tile);
-            const color = if (selected) theme.text_on_main else theme.name;
-            kit.mono.draw(canvas, rect.x + 7, rect.y + 8, option[0], color);
-            kit.mono.drawRightAligned(canvas, rect.x + rect.w - 8, rect.y + 8, option[1], color);
-        }
+    fn shareMethods(self: *const Nfc, ui: *kit.Ui) void {
+        const options = [_]kit.ui.ListItem{ .{ .label = "Write a tag", .value = "Persistent" }, .{ .label = "Share by tap", .value = "30 seconds" } };
         const note = switch (self.note) {
             .choose => "Choose how to share",
             .written => "Written and verified",
@@ -686,83 +663,59 @@ pub const Nfc = struct {
             .card_cancelled => "Cancelled. The card has ended.",
             .card_failed => "This reader can't present a card.",
         };
-        kit.mono.draw(canvas, left, 132, note, theme.highlight);
+        ui.add(.{ self.shareHeader(ui), ui.list(&.{ .selected = @backingInt(self.method) }, &options, .{}), footer(ui, note, .highlight) });
     }
 
-    fn renderWrite(self: *const Nfc, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        self.renderShareHeader(canvas, theme);
-        var first: [64]u8 = undefined;
-        var second: [64]u8 = undefined;
+    fn writeTag(self: *const Nfc, ui: *kit.Ui) void {
         const size = self.share_len;
         const target_layout = type2.read(self.target[0..self.target_len]) catch null;
         const chip = if (target_layout) |found| found.chip.name() else "tag";
         const room = if (target_layout) |found| type2.room(found) else 0;
         const texts: [3][]const u8 = switch (self.step) {
-            .waiting => .{ "Hold a blank tag near the cap", std.fmt.bufPrint(&first, "The message takes {d} bytes.", .{size}) catch "", "Waiting for a tag" },
+            .waiting => .{ "Hold a blank tag near the cap", ui.print("The message takes {d} bytes.", .{size}), "Waiting for a tag" },
             .used => .{ "This tag already holds a message.", "It stays unchanged. Try a blank one.", "Not written" },
             .read_only => .{ "This tag is read-only.", "It stays unchanged.", "Not written" },
-            .too_small => .{
-                std.fmt.bufPrint(&first, "Needs {d} bytes, this {s} has {d}.", .{ size, chip, room }) catch "",
-                "Try a larger tag, or share by tap.",
-                "Not written",
-            },
+            .too_small => .{ ui.print("Needs {d} bytes, this {s} has {d}.", .{ size, chip, room }), "Try a larger tag, or share by tap.", "Not written" },
             .unreadable => .{ "Can't read this tag.", "Hold it still, or try another.", "Not written" },
-            .confirm => .{
-                std.fmt.bufPrint(&first, "Write {d} bytes to this {s}?", .{ size, chip }) catch "",
-                std.fmt.bufPrint(&second, "It is blank, with room for {d}.", .{room}) catch "",
-                "Enter writes, Esc cancels",
-            },
-            .writing => .{ "Writing. Keep the tag still.", "", std.fmt.bufPrint(&second, "{d} of {d} pages", .{ self.written, self.plan.count }) catch "" },
+            .confirm => .{ ui.print("Write {d} bytes to this {s}?", .{ size, chip }), ui.print("It is blank, with room for {d}.", .{room}), "Enter writes, Esc cancels" },
+            .writing => .{ "Writing. Keep the tag still.", "", ui.print("{d} of {d} pages", .{ self.written, self.plan.count }) },
             .done => .{ "Written and verified.", "The tag reads back the same message.", "Enter to finish" },
             .failed => .{ "The tag reads back something else.", "Enter tries again.", "Not verified" },
             .removed => .{ "The tag moved away while writing.", "Its message is empty. Try again.", "Not written" },
         };
-        kit.mono.draw(canvas, left, 60, texts[0], theme.name);
-        kit.mono.draw(canvas, left, 82, texts[1], theme.text);
-        if (self.step == .writing) drawProgress(canvas, theme, 104, self.written, self.plan.count);
-        kit.mono.draw(canvas, left, 132, texts[2], theme.highlight);
+        const percent: u8 = if (self.plan.count == 0) 0 else @intCast(self.written * 100 / self.plan.count);
+        ui.add(.{
+            self.shareHeader(ui),
+            ui.column().gap(.medium).children(.{
+                line(ui, texts[0], .name),
+                if (self.step == .writing) ui.progress(percent, .{}) else line(ui, texts[1], .text),
+            }),
+            footer(ui, texts[2], .highlight),
+        });
     }
 
-    fn renderTap(self: *const Nfc, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        self.renderShareHeader(canvas, theme);
-        kit.mono.draw(canvas, left, 60, "Hold a phone near the cap", theme.name);
-        var seconds: [8]u8 = undefined;
+    fn tapCard(self: *const Nfc, ui: *kit.Ui) void {
         const left_s = (self.card_left_ms + 999) / 1000;
-        kit.clock.draw(canvas, left, 80, std.fmt.bufPrint(&seconds, "{d:0>2}", .{left_s}) catch "", theme.highlight);
-        kit.mono.draw(canvas, left + 44, 89, "seconds left", theme.text);
-        drawProgress(canvas, theme, 112, self.card_left_ms, card_ms);
-        kit.mono.draw(canvas, left, 132, "Ends after one complete read", theme.text);
+        ui.add(.{
+            self.shareHeader(ui),
+            line(ui, "Hold a phone near the cap", .name),
+            ui.row().gap(.medium).alignment(.end).paddingX(.small).children(.{
+                ui.textf("{d:0>2}", .{left_s}).font(.clock).color(.highlight),
+                ui.text("seconds left").paddingBottom(.tiny),
+            }),
+            ui.progress(@intCast(@as(u64, self.card_left_ms) * 100 / card_ms), .{}),
+            footer(ui, "Ends after one complete read", .text),
+        });
     }
 
-    pub fn render(self: *const Nfc, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        kit.wallpaper.drawDots(canvas, theme);
-        const simulated = self.reader == .simulated;
+    fn hints(self: *const Nfc) []const kit.widgets.Hint {
         const can_share = self.found == .tag and self.message().len > 0;
-        switch (self.view) {
-            .read => self.renderRead(canvas, theme),
-            .info => self.renderInfo(canvas, theme),
-            .music => self.renderMusic(canvas, theme),
-            .share => self.renderShare(canvas, theme),
-            .write => self.renderWrite(canvas, theme),
-            .tap => self.renderTap(canvas, theme),
-        }
-        const title = switch (self.view) {
-            .read => "nfc / read",
-            .info => "nfc / tag",
-            .music => "nfc / music",
-            .share => "nfc / share",
-            .write => "nfc / write",
-            .tap => "nfc / tap",
-        };
-        kit.widgets.drawTitleBar(canvas, theme, title, context.status);
-        const hints: []const kit.widgets.Hint = switch (self.view) {
+        return switch (self.view_kind) {
             .read => if (can_share)
                 &.{ .{ .key = "s", .action = "share" }, .{ .key = "tab", .action = "tag info" }, .{ .key = "esc", .action = "back" } }
             else if (self.found == .tag)
                 &.{ .{ .key = "tab", .action = "tag info" }, .{ .key = "esc", .action = "back" } }
-            else if (simulated)
+            else if (self.reader == .simulated)
                 &.{ .{ .key = "t", .action = "tap" }, .{ .key = "esc", .action = "back" } }
             else
                 &.{.{ .key = "esc", .action = "back" }},
@@ -781,24 +734,61 @@ pub const Nfc = struct {
             },
             .tap => &.{.{ .key = "esc", .action = "cancel" }},
         };
-        kit.widgets.drawHintBar(canvas, theme, hints, null);
+    }
+
+    pub fn view(self: *const Nfc, ui: *kit.Ui) void {
+        ui.title(switch (self.view_kind) {
+            .read => "nfc / read",
+            .info => "nfc / tag",
+            .music => "nfc / music",
+            .share => "nfc / share",
+            .write => "nfc / write",
+            .tap => "nfc / tap",
+        });
+        ui.hints(self.hints());
+        switch (self.view_kind) {
+            .read => self.read(ui),
+            .info => self.info(ui),
+            .music => self.musicCard(ui),
+            .share => self.shareMethods(ui),
+            .write => self.writeTag(ui),
+            .tap => self.tapCard(ui),
+        }
+    }
+
+    /// The whole frame, for the snapshots, which draw NFC outside the runtime.
+    pub fn render(self: *const Nfc, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 
     /// The screen in a given state, for the pictures of the documents: the tag on the reader is
     /// read, then Share, Write or the card start as if their keys had been pressed.
-    pub fn showing(io: std.Io, reader: Reader, library: []const u8, view: View) Nfc {
+    pub fn showing(io: std.Io, reader: Reader, library: []const u8, shown_view: View) Nfc {
         var nfc: Nfc = .{ .io = io, .reader = reader, .library = library };
         if (reader.isPresent()) nfc.readTag();
-        switch (view) {
+        switch (shown_view) {
             .read, .music => {},
             .info => _ = nfc.handleKey(.{ .key = .{ .named = .tab }, .down = true }),
             .share, .write, .tap => {
                 nfc.startShare();
-                if (view == .tap) nfc.method = .tap;
-                if (view != .share) nfc.choose();
+                if (shown_view == .tap) nfc.method = .tap;
+                if (shown_view != .share) nfc.choose();
             },
         }
         return nfc;
+    }
+
+    /// Holds a sample tag to the simulated reader in Write, for the pictures: a blank one asks
+    /// to confirm.
+    pub fn showConfirm(self: *Nfc, name: []const u8) void {
+        if (self.reader != .simulated) return;
+        const simulator = self.reader.simulated;
+        for (simulator.images[0..simulator.count], 0..) |*image, index| if (std.mem.eql(u8, image.name(), name)) {
+            simulator.remove();
+            simulator.tap(index);
+            self.poll();
+            return;
+        };
     }
 };
 
@@ -889,7 +879,7 @@ test "every kind is read, then shared by writing and by tap, record for record" 
     for ([_][]const u8{ "01-note.tag", "02-link.tag", "03-contact.tag", "04-pin.tag", "05-event.tag" }) |source| {
         test_simulator = test_originals;
         tapSample(screen, source);
-        try std.testing.expectEqual(View.read, screen.view);
+        try std.testing.expectEqual(View.read, screen.view_kind);
         const original = messageOf(imageOf(source));
         try std.testing.expect(original.len > 0);
         renderBoth(screen);
@@ -910,7 +900,7 @@ test "every kind is read, then shared by writing and by tap, record for record" 
 
         screen.method = .tap;
         _ = pressNamed(screen, .enter);
-        try std.testing.expectEqual(View.tap, screen.view);
+        try std.testing.expectEqual(View.tap, screen.view_kind);
         try std.testing.expectEqualSlices(u8, original, test_simulator.card().?);
         renderBoth(screen);
         test_simulator.phoneRead(true);
@@ -918,7 +908,7 @@ test "every kind is read, then shared by writing and by tap, record for record" 
         try std.testing.expectEqual(Note.card_read, screen.note);
         try std.testing.expectEqual(null, test_simulator.card());
         _ = pressNamed(screen, .esc);
-        try std.testing.expectEqual(View.read, screen.view);
+        try std.testing.expectEqual(View.read, screen.view_kind);
     }
 }
 
@@ -931,7 +921,7 @@ test "a used, read-only, too small or unreadable tag stays unchanged" {
         .{ "01-note.tag", "10-unreadable.tag", .unreadable },
     }) |case| {
         test_simulator = test_originals;
-        screen.view = .read;
+        screen.view_kind = .read;
         tapSample(screen, case[0]);
         const before = imageOf(case[1]).*;
         writeTo(screen, case[1]);
@@ -939,7 +929,7 @@ test "a used, read-only, too small or unreadable tag stays unchanged" {
         renderBoth(screen);
         try std.testing.expectEqualSlices(u8, before.memory[0..before.len], imageOf(case[1]).memory[0..before.len]);
         _ = pressNamed(screen, .esc);
-        try std.testing.expectEqual(View.share, screen.view);
+        try std.testing.expectEqual(View.share, screen.view_kind);
     }
 }
 
@@ -1001,18 +991,18 @@ test "a temporary card ends after one complete read, 30 seconds, or Esc" {
         // A phone that leaves before the end of the message doesn't end the card.
         test_simulator.phoneRead(false);
         screen.tick(100);
-        try std.testing.expectEqual(View.tap, screen.view);
+        try std.testing.expectEqual(View.tap, screen.view_kind);
         switch (ending) {
             .card_read => _ = pressCharacter(screen, 't'),
             .card_timeout => {
                 screen.tick(card_ms - 1000);
-                try std.testing.expectEqual(View.tap, screen.view);
+                try std.testing.expectEqual(View.tap, screen.view_kind);
                 screen.tick(1000);
             },
             else => _ = pressNamed(screen, .esc),
         }
         try std.testing.expectEqual(ending, screen.note);
-        try std.testing.expectEqual(View.share, screen.view);
+        try std.testing.expectEqual(View.share, screen.view_kind);
         try std.testing.expectEqual(null, test_simulator.card());
     }
 }
@@ -1020,7 +1010,7 @@ test "a temporary card ends after one complete read, 30 seconds, or Esc" {
 test "a music card plays its album; a second tap or a missing album changes nothing" {
     const screen = startSamples();
     tapSample(screen, "06-music-card.tag");
-    try std.testing.expectEqual(View.music, screen.view);
+    try std.testing.expectEqual(View.music, screen.view_kind);
     try std.testing.expectEqual(12, screen.card.?.tracks.?);
     _ = pressNamed(screen, .enter);
     try std.testing.expectEqualStrings("Night Shift", screen.player.playing().?);
@@ -1039,8 +1029,21 @@ test "a music card plays its album; a second tap or a missing album changes noth
     try std.testing.expectEqualStrings("Night Shift", shared.text.text);
     try std.testing.expectEqual(View.music, (blk: {
         _ = pressNamed(screen, .esc);
-        break :blk screen.view;
+        break :blk screen.view_kind;
     }));
+}
+
+test "without a music library every tag is read as what it holds, and a music card plays nothing" {
+    const screen = startSamples();
+    screen.library = "";
+    for ([_][]const u8{ "01-note.tag", "02-link.tag", "03-contact.tag", "04-pin.tag", "05-event.tag", "06-music-card.tag" }) |source| {
+        tapSample(screen, source);
+        try std.testing.expectEqual(View.read, screen.view_kind);
+        try std.testing.expectEqual(null, screen.card);
+        _ = pressNamed(screen, .enter);
+        try std.testing.expectEqual(null, screen.player.playing());
+        renderBoth(screen);
+    }
 }
 
 test "without a reader or tag, and in every state for the pictures, it renders" {
@@ -1052,7 +1055,7 @@ test "without a reader or tag, and in every state for the pictures, it renders" 
     for (std.enums.values(View)) |view| {
         tapSample(&test_screen, if (view == .music) "06-music-card.tag" else "05-event.tag");
         const shown = Nfc.showing(std.testing.io, test_screen.reader, test_screen.library, view);
-        if (view != .read) try std.testing.expectEqual(view, shown.view);
+        if (view != .read) try std.testing.expectEqual(view, shown.view_kind);
         renderBoth(&shown);
     }
 }
@@ -1069,13 +1072,13 @@ fn expectNoTagIds(bytes: []const u8) !void {
 }
 
 fn expectRules(screen: *const Nfc) !void {
-    switch (screen.view) {
+    switch (screen.view_kind) {
         .music => try std.testing.expect(screen.card != null),
         .info => try std.testing.expect(screen.found == .tag),
         .share, .write, .tap => _ = try ndef.parse(screen.shareMessage()),
         .read => {},
     }
-    try std.testing.expectEqual(screen.view == .tap, test_simulator.card() != null);
+    try std.testing.expectEqual(screen.view_kind == .tap, test_simulator.card() != null);
     try std.testing.expect(screen.written <= screen.plan.count);
     // The tag ID never leaves: not in what is shared, written or presented as a card.
     try expectNoTagIds(screen.shareMessage());
@@ -1097,7 +1100,7 @@ test "random keys, taps and reads keep every rule" {
     for (0..4000) |step| {
         // Fresh tags now and then, or every blank one would soon be written.
         if (step % 300 == 0) test_simulator.images = test_originals.images;
-        const writing = screen.view == .write and (screen.step == .confirm or screen.step == .writing);
+        const writing = screen.view_kind == .write and (screen.step == .confirm or screen.step == .writing);
         const target = test_simulator.present;
         const choice = random.uintLessThan(usize, keys.len + 6);
         if (choice < keys.len) {
@@ -1108,7 +1111,7 @@ test "random keys, taps and reads keep every rule" {
             3 => test_simulator.phoneRead(random.boolean()),
             else => screen.tick(random.uintAtMost(u32, 3000)),
         }
-        if (writing and screen.view == .share and screen.note == .write_cancelled and target != null) {
+        if (writing and screen.view_kind == .share and screen.note == .write_cancelled and target != null) {
             // The tag that was checked, found by its ID, is as it was.
             for (test_simulator.images[0..test_simulator.count]) |*image| {
                 if (image.len < 8 or !std.mem.eql(u8, image.memory[0..8], screen.target[0..8])) continue;

@@ -29,8 +29,8 @@ pub const Source = union(enum) {
     device: std.Io.File,
 };
 
-const box: kit.Rect = .{ .x = 6, .y = 42, .w = 152, .h = 108 };
-const readings_left = 168;
+/// The trail's tile: about half the width, as the readings need the rest.
+const trail_width = 152;
 
 /// Draws a line two pixels wide, from one point to another.
 fn drawLine(canvas: *kit.Canvas, from: [2]i32, to: [2]i32, color: kit.Color) void {
@@ -175,80 +175,26 @@ pub const Gps = struct {
         }
     }
 
-    fn renderStatus(self: *const Gps, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        const y = 26;
-        kit.mono.draw(canvas, 8, y, if (self.recording) "REC" else "READY", if (self.recording) theme.highlight else theme.text);
+    fn elapsedText(self: *const Gps, ui: *kit.Ui) []const u8 {
         const seconds = self.elapsed_ms / 1000;
-        var time: [16]u8 = undefined;
-        const elapsed = if (seconds >= 3600)
-            std.fmt.bufPrint(&time, "{d}:{d:0>2}:{d:0>2}", .{ seconds / 3600, seconds / 60 % 60, seconds % 60 }) catch unreachable
-        else
-            std.fmt.bufPrint(&time, "{d:0>2}:{d:0>2}", .{ seconds / 60, seconds % 60 }) catch unreachable;
-        kit.mono.draw(canvas, 62, y, elapsed, theme.name);
-        kit.mono.draw(canvas, 126, y, if (self.reading.has_fix) "FIX" else "NO FIX", if (self.reading.has_fix) theme.name else theme.highlight);
-        var satellites: [16]u8 = undefined;
-        const used = self.reading.used orelse 0;
-        const text = if (self.reading.in_view) |in_view|
-            std.fmt.bufPrint(&satellites, "Sat {d}/{d}", .{ used, in_view }) catch unreachable
-        else
-            "Sat --";
-        kit.mono.drawRightAligned(canvas, 312, y, text, theme.text);
+        if (seconds >= 3600) return ui.print("{d}:{d:0>2}:{d:0>2}", .{ seconds / 3600, seconds / 60 % 60, seconds % 60 });
+        return ui.print("{d:0>2}:{d:0>2}", .{ seconds / 60, seconds % 60 });
     }
 
-    fn renderTrail(self: *const Gps, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        canvas.fill(box, theme.tile);
-        var x = box.x + 8;
-        while (x < box.x + box.w) : (x += 18) {
-            var y = box.y + 22;
-            while (y < box.y + box.h - 18) : (y += 18) canvas.fill(.{ .x = x, .y = y, .w = 1, .h = 1 }, theme.wallpaper);
-        }
-        var distance: [16]u8 = undefined;
-        kit.mono.draw(canvas, box.x + 6, box.y + 6, writeDistance(self.track.distance, &distance), theme.name);
-        kit.mono.drawRightAligned(canvas, box.x + box.w - 6, box.y + 6, "N ^", theme.text);
-        const points = self.track.points[0..self.track.count];
-        if (points.len == 0) {
-            kit.small.draw(canvas, box.x + 6, box.y + 56, if (self.recording) "Waiting for a fix" else "Enter records a track", theme.text);
-            return;
-        }
-        // North up, the whole track in view, at least 40 m across.
-        var low: [2]f32 = .{ points[0].east, points[0].north };
-        var high = low;
-        for (points) |point| {
-            low = .{ @min(low[0], point.east), @min(low[1], point.north) };
-            high = .{ @max(high[0], point.east), @max(high[1], point.north) };
-        }
-        const area: kit.Rect = .{ .x = box.x + 10, .y = box.y + 22, .w = box.w - 20, .h = box.h - 44 };
-        const span = @max(40, @max(high[0] - low[0], high[1] - low[1]));
-        const scale = @min(@as(f32, @floatFromInt(area.w)), @as(f32, @floatFromInt(area.h))) / span;
-        const centre: [2]f32 = .{ (low[0] + high[0]) / 2, (low[1] + high[1]) / 2 };
-        const at = struct {
-            fn place(point: anytype, middle: [2]f32, factor: f32, inside: kit.Rect) [2]i32 {
-                return .{
-                    inside.x + @divTrunc(inside.w, 2) + @as(i32, @intFromFloat((point.east - middle[0]) * factor)),
-                    inside.y + @divTrunc(inside.h, 2) - @as(i32, @intFromFloat((point.north - middle[1]) * factor)),
-                };
-            }
-        }.place;
-        for (points[1..], 1..) |point, index| {
-            if (point.starts_segment) continue;
-            drawLine(canvas, at(points[index - 1], centre, scale, area), at(point, centre, scale, area), theme.name);
-        }
-        const start = at(points[0], centre, scale, area);
-        canvas.fill(.{ .x = start[0] - 2, .y = start[1] - 2, .w = 5, .h = 5 }, theme.icon);
-        const end = at(points[points.len - 1], centre, scale, area);
-        canvas.fill(.{ .x = end[0] - 3, .y = end[1] - 3, .w = 7, .h = 7 }, theme.highlight);
-        // A bar of a round length, at most a quarter of the box.
-        const length = scaleLength(@as(f64, @floatFromInt(box.w)) / 4 / scale);
-        const bar: i32 = @intFromFloat(length * scale);
-        const bar_y = box.y + box.h - 10;
-        canvas.fill(.{ .x = box.x + 6, .y = bar_y, .w = bar, .h = 1 }, theme.text);
-        canvas.fill(.{ .x = box.x + 6, .y = bar_y - 3, .w = 1, .h = 3 }, theme.text);
-        canvas.fill(.{ .x = box.x + 6 + bar - 1, .y = bar_y - 3, .w = 1, .h = 3 }, theme.text);
-        var label: [16]u8 = undefined;
-        kit.small.draw(canvas, box.x + 12 + bar, bar_y - 6, writeDistance(length, &label), theme.text);
+    /// The recording state, elapsed time, fix and satellites, on one line above the rest.
+    fn statusRow(self: *const Gps, ui: *kit.Ui) *kit.ui.Element {
+        const fix = self.reading.has_fix;
+        const satellites = if (self.reading.in_view) |in_view| ui.print("Sat {d}/{d}", .{ self.reading.used orelse 0, in_view }) else "Sat --";
+        return ui.row().gap(.large).paddingX(.small).children(.{
+            ui.text(if (self.recording) "REC" else "READY").width(kit.mono.measure("READY")).color(if (self.recording) .highlight else .text),
+            ui.text(self.elapsedText(ui)).width(kit.mono.measure("00:00:00")).color(.name),
+            ui.text(if (fix) "FIX" else "NO FIX").color(if (fix) .name else .highlight),
+            ui.spacer(),
+            ui.text(satellites),
+        });
     }
 
-    fn renderReadings(self: *const Gps, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    fn readingRows(self: *const Gps, ui: *kit.Ui) [6][2][]const u8 {
         const reading = self.reading;
         const track = &self.track;
         var buffers: [6][24]u8 = undefined;
@@ -278,35 +224,98 @@ pub const Gps = struct {
                 .{ "Gaps", std.fmt.bufPrint(&buffers[5], "{d}", .{track.gaps}) catch unreachable },
             },
         };
-        for (rows, 0..) |row, index| {
-            const y = 46 + @as(i32, @intCast(index)) * 18;
-            kit.mono.draw(canvas, readings_left, y, row[0], theme.text);
-            kit.mono.drawRightAligned(canvas, 312, y, row[1], theme.name);
-        }
+        // The buffers end with this call: the values the frame shows are copies.
+        var kept: [6][2][]const u8 = undefined;
+        for (rows, &kept) |row, *copy| copy.* = .{ row[0], ui.keepBytes(row[1]) };
+        return kept;
     }
 
-    pub fn render(self: *const Gps, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        kit.wallpaper.drawDots(canvas, theme);
+    /// Six readings, a label on the left and its value on the right, spread down the height.
+    fn readings(self: *const Gps, ui: *kit.Ui) *kit.ui.Element {
+        const column = ui.column().grow().fillHeight().justify(.between).paddingX(.small).paddingY(.small);
+        for (self.readingRows(ui)) |row| _ = column.child(ui.row().children(.{ ui.text(row[0]), ui.spacer(), ui.text(row[1]).color(.name) }));
+        return column;
+    }
+
+    pub fn view(self: *const Gps, ui: *kit.Ui) void {
+        ui.title(self.page.title());
         if (self.source == .none) {
-            kit.mono.draw(canvas, 8, 40, "No GPS.", theme.name);
-            kit.mono.draw(canvas, 8, 60, "Plug in the LoRa cap, which has one.", theme.text);
-            kit.mono.draw(canvas, 8, 78, "QUBIX_GPS names its serial port,", theme.text);
-            kit.mono.draw(canvas, 8, 96, "or a file of NMEA sentences.", theme.text);
-        } else {
-            self.renderStatus(canvas, theme);
-            self.renderTrail(canvas, theme);
-            self.renderReadings(canvas, theme);
+            ui.hint("esc", "back");
+            return ui.add(ui.emptyState("No GPS.", .{ .detail = "Plug in the LoRa cap, which has one. QUBIX_GPS names its serial port, or a file of NMEA sentences." }));
         }
-        kit.widgets.drawTitleBar(canvas, theme, self.page.title(), context.status);
-        kit.widgets.drawHintBar(canvas, theme, &.{
-            .{ .key = "ent", .action = if (self.recording) "stop" else "record" },
-            .{ .key = "z/c", .action = "page" },
-            .{ .key = "esc", .action = "back" },
-        }, .{ .count = 3, .current = @backingInt(self.page) });
+        ui.hint("ent", if (self.recording) "stop" else "record");
+        ui.hint("z/c", "page");
+        ui.hint("esc", "back");
+        ui.pages(std.enums.values(Page).len, @backingInt(self.page));
+        ui.add(.{
+            self.statusRow(ui),
+            ui.row().grow().gap(.medium).children(.{
+                ui.paint(self, drawTrail).width(trail_width).fillHeight(),
+                self.readings(ui),
+            }),
+        });
+    }
+
+    /// The whole frame, for the snapshots and the switcher's preview, which draw GPS outside
+    /// the runtime.
+    pub fn render(self: *const Gps, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 };
+
+/// The trail, north up, with its distance, a north mark and a scale bar, on a tile.
+fn drawTrail(self: *const Gps, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
+    canvas.fill(box, theme.tile);
+    var x = box.x + 8;
+    while (x < box.x + box.w) : (x += 18) {
+        var y = box.y + 22;
+        while (y < box.y + box.h - 18) : (y += 18) canvas.fill(.{ .x = x, .y = y, .w = 1, .h = 1 }, theme.wallpaper);
+    }
+    var distance: [16]u8 = undefined;
+    kit.mono.draw(canvas, box.x + 6, box.y + 6, writeDistance(self.track.distance, &distance), theme.name);
+    kit.mono.drawRightAligned(canvas, box.x + box.w - 6, box.y + 6, "N ^", theme.text);
+    const points = self.track.points[0..self.track.count];
+    if (points.len == 0) {
+        kit.small.draw(canvas, box.x + 6, box.y + @divTrunc(box.h, 2), if (self.recording) "Waiting for a fix" else "Enter records a track", theme.text);
+        return;
+    }
+    // North up, the whole track in view, at least 40 m across.
+    var low: [2]f32 = .{ points[0].east, points[0].north };
+    var high = low;
+    for (points) |point| {
+        low = .{ @min(low[0], point.east), @min(low[1], point.north) };
+        high = .{ @max(high[0], point.east), @max(high[1], point.north) };
+    }
+    const area: kit.Rect = .{ .x = box.x + 10, .y = box.y + 22, .w = box.w - 20, .h = box.h - 44 };
+    const span = @max(40, @max(high[0] - low[0], high[1] - low[1]));
+    const scale = @min(@as(f32, @floatFromInt(area.w)), @as(f32, @floatFromInt(area.h))) / span;
+    const centre: [2]f32 = .{ (low[0] + high[0]) / 2, (low[1] + high[1]) / 2 };
+    const at = struct {
+        fn place(point: anytype, middle: [2]f32, factor: f32, inside: kit.Rect) [2]i32 {
+            return .{
+                inside.x + @divTrunc(inside.w, 2) + @as(i32, @intFromFloat((point.east - middle[0]) * factor)),
+                inside.y + @divTrunc(inside.h, 2) - @as(i32, @intFromFloat((point.north - middle[1]) * factor)),
+            };
+        }
+    }.place;
+    for (points[1..], 1..) |point, index| {
+        if (point.starts_segment) continue;
+        drawLine(canvas, at(points[index - 1], centre, scale, area), at(point, centre, scale, area), theme.name);
+    }
+    const start = at(points[0], centre, scale, area);
+    canvas.fill(.{ .x = start[0] - 2, .y = start[1] - 2, .w = 5, .h = 5 }, theme.icon);
+    const end = at(points[points.len - 1], centre, scale, area);
+    canvas.fill(.{ .x = end[0] - 3, .y = end[1] - 3, .w = 7, .h = 7 }, theme.highlight);
+    // A bar of a round length, at most a quarter of the box.
+    const length = scaleLength(@as(f64, @floatFromInt(box.w)) / 4 / scale);
+    const bar: i32 = @intFromFloat(length * scale);
+    const bar_y = box.y + box.h - 10;
+    canvas.fill(.{ .x = box.x + 6, .y = bar_y, .w = bar, .h = 1 }, theme.text);
+    canvas.fill(.{ .x = box.x + 6, .y = bar_y - 3, .w = 1, .h = 3 }, theme.text);
+    canvas.fill(.{ .x = box.x + 6 + bar - 1, .y = bar_y - 3, .w = 1, .h = 3 }, theme.text);
+    var label: [16]u8 = undefined;
+    kit.small.draw(canvas, box.x + 12 + bar, bar_y - 6, writeDistance(length, &label), theme.text);
+}
 
 /// A recorded walk around 0° N 0° E, with five seconds without a fix in the middle. The tests and
 /// the pictures of the documents play it back.

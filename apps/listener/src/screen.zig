@@ -32,6 +32,13 @@ pub const manual_start_ms: i64 = 1_797_689_220_000;
 
 pub const View = enum { levels, scope, bursts };
 
+/// Levels shows six channels at once, Bursts five.
+const shown_channels = 6;
+const shown_bursts = 5;
+const bar_height = 13;
+/// Where the scope's bars start, right of the labels of its lines.
+const scope_left = 42;
+
 fn isCharacter(event: kit.KeyEvent, character: u8) bool {
     return event.key == .character and event.key.character == character;
 }
@@ -57,6 +64,61 @@ fn writeAgo(ms: i64, buffer: *[16]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}h", .{@divFloor(seconds, 3600)}) catch "";
 }
 
+/// The selected row looks like the selected tile: filled in a theme that fills, framed in one
+/// that frames, as the kit's list rows do.
+fn selectable(ui: *kit.Ui, box: *kit.ui.Element, selected: bool) *kit.ui.Element {
+    const filled = selected and ui.theme.selected == .fill;
+    _ = box.background(if (selected) .selected_tile else .tile).color(if (filled) .text_on_main else .name);
+    if (selected and !filled) _ = box.border(.main);
+    return box;
+}
+
+/// A channel's level as a bar from -110 to -40 dBm, with a mark at its peak.
+const Bar = struct { level: ?i16, peak: ?i16, selected: bool, filled: bool };
+
+fn barAt(dbm: i16, width: i32) i32 {
+    return @divTrunc((std.math.clamp(dbm, bar_floor, bar_ceiling) - bar_floor) * width, bar_ceiling - bar_floor);
+}
+
+fn drawBar(bar: Bar, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
+    // The mark reaches past the bar, so the bar is the middle of the rect.
+    const track: kit.Rect = .{ .x = rect.x, .y = rect.y + 2, .w = rect.w - 2, .h = rect.h - 4 };
+    if (bar.filled) canvas.fill(track, theme.background);
+    if (bar.level) |dbm| canvas.fill(.{ .x = track.x, .y = track.y, .w = barAt(dbm, track.w), .h = track.h }, if (bar.selected) theme.highlight else theme.icon);
+    if (bar.peak) |dbm| canvas.fill(.{ .x = track.x + barAt(dbm, track.w), .y = rect.y, .w = 2, .h = rect.h }, if (bar.filled) theme.text_on_main else theme.name);
+}
+
+/// The strongest sample of each of the last 30 seconds, as Scope draws them.
+const Trace = struct { seconds: [scope_seconds]?i16 };
+
+/// The scope: the level of each second as a bar over -40, -70 and -100 dBm, with a gap where the
+/// receiver took no sample and the bars over the trigger in the highlight.
+fn drawTrace(trace: Trace, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
+    canvas.fill(box, theme.tile);
+    const top = box.y + 10;
+    const bottom = box.y + box.h - 9;
+    const lines = [_]struct { []const u8, i16 }{ .{ "-40", -40 }, .{ "-70", -70 }, .{ "-100", -100 } };
+    const yOf = struct {
+        fn at(dbm: i32, high: i32, low: i32) i32 {
+            return low - @divTrunc((dbm + 100) * (low - high), 60);
+        }
+    }.at;
+    for (lines) |line| {
+        const y = yOf(line[1], top, bottom);
+        kit.mono.draw(canvas, box.x + 4, y - 4, line[0], theme.text);
+        var x: i32 = box.x + scope_left - 2;
+        while (x < box.x + box.w - 4) : (x += 6) canvas.fill(.{ .x = x, .y = y, .w = 2, .h = 1 }, theme.main);
+    }
+    const slot = @divTrunc(box.w - scope_left - 4, scope_seconds);
+    for (trace.seconds, 0..) |second, index| {
+        const dbm = second orelse continue;
+        // Weaker than -100 dBm still shows a stub.
+        const y = std.math.clamp(yOf(dbm, top, bottom), box.y + 2, box.y + box.h - 4);
+        const x = box.x + scope_left - 1 + @as(i32, @intCast(index)) * slot;
+        canvas.fill(.{ .x = x, .y = y, .w = slot - 2, .h = box.y + box.h - y }, if (dbm >= bursts.trigger_dbm) theme.highlight else theme.icon);
+    }
+}
+
 pub const Listener = struct {
     io: std.Io,
     radio: Radio = .none,
@@ -64,7 +126,7 @@ pub const Listener = struct {
     home: []const u8 = "",
     real_clock: bool = false,
     now_ms: i64 = manual_start_ms,
-    view: View = .levels,
+    current: View = .levels,
     channel: usize = 0,
     level: [max_channels]?i16 = @splat(null),
     history: [max_channels][history_len]?i16 = @splat(@splat(null)),
@@ -142,7 +204,7 @@ pub const Listener = struct {
     pub fn tick(self: *Listener, elapsed_ms: u32) void {
         if (self.real_clock) self.now_ms = std.Io.Clock.real.now(self.io).toMilliseconds() else self.now_ms += elapsed_ms;
         // Scope listens to its channel alone; the other views go round all of them.
-        var listen: [max_channels]bool = @splat(self.view != .scope);
+        var listen: [max_channels]bool = @splat(self.current != .scope);
         listen[self.channel] = true;
         const count = self.channels().len;
         var frame: recording.Frame = .{};
@@ -166,7 +228,7 @@ pub const Listener = struct {
 
     fn writeReading(self: *const Listener, writer: *std.Io.Writer) !void {
         const khz = self.channels()[self.channel];
-        switch (self.view) {
+        switch (self.current) {
             .levels => {
                 var list: [max_channels]readings.ChannelLevel = undefined;
                 for (self.channels(), 0..) |known, channel| list[channel] = .{ .khz = known, .level = self.level[channel], .peak = self.peak(channel) };
@@ -183,7 +245,7 @@ pub const Listener = struct {
 
     fn save(self: *Listener) void {
         if (self.channels().len == 0) return;
-        if (self.view == .bursts and self.log.count == 0) return;
+        if (self.current == .bursts and self.log.count == 0) return;
         var buffer: [4096]u8 = undefined;
         var writer: std.Io.Writer = .fixed(&buffer);
         self.saved_left_ms = saved_ms;
@@ -206,11 +268,11 @@ pub const Listener = struct {
         if (!event.down) return .none;
         if (event.is(.esc)) return .quit;
         const views = std.enums.values(View).len;
-        if (event.is(.left) or isCharacter(event, 'z')) self.view = @fromBackingInt(@intCast((@backingInt(self.view) + views - 1) % views));
-        if (event.is(.right) or isCharacter(event, 'c')) self.view = @fromBackingInt(@intCast((@backingInt(self.view) + 1) % views));
+        if (event.is(.left) or isCharacter(event, 'z')) self.current = @fromBackingInt(@intCast((@backingInt(self.current) + views - 1) % views));
+        if (event.is(.right) or isCharacter(event, 'c')) self.current = @fromBackingInt(@intCast((@backingInt(self.current) + 1) % views));
         const up = event.is(.up) or isCharacter(event, 'f');
         const down = event.is(.down) or isCharacter(event, 'x');
-        if (up or down) switch (self.view) {
+        if (up or down) switch (self.current) {
             .levels, .scope => {
                 const count = self.channels().len;
                 if (count > 0) self.channel = if (down) @min(self.channel + 1, count - 1) else self.channel -| 1;
@@ -225,150 +287,134 @@ pub const Listener = struct {
         return .none;
     }
 
-    fn renderLevels(self: *const Listener, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        kit.mono.draw(canvas, 7, 26, "MHz", theme.text);
-        kit.mono.draw(canvas, 74, 26, "Level", theme.name);
-        var peak_buffer: [16]u8 = undefined;
-        const peak_text = if (self.peak(self.channel)) |value| std.fmt.bufPrint(&peak_buffer, "Peak {d}", .{value}) catch "" else "Peak --";
-        kit.mono.draw(canvas, 182, 26, peak_text, theme.highlight);
-        kit.mono.drawRightAligned(canvas, 310, 26, "dBm", theme.text);
-        const count = self.channels().len;
-        const first = @min(self.channel -| 5, count -| 6);
-        for (first..@min(count, first + 6)) |channel| {
-            const top = 43 + @as(i32, @intCast(channel - first)) * 18;
-            const selected = channel == self.channel;
-            if (selected) canvas.fill(.{ .x = 4, .y = top - 4, .w = 312, .h = 17 }, theme.selected_tile);
-            const label = if (selected) theme.text_on_main else theme.text;
-            var mhz: [16]u8 = undefined;
-            kit.mono.draw(canvas, 9, top, writeMhz(self.channels()[channel], &mhz), label);
-            const track: kit.Rect = .{ .x = 74, .y = top, .w = 196, .h = 9 };
-            if (selected) canvas.fill(track, theme.background);
-            if (self.level[channel]) |dbm| {
-                const width = @divTrunc((std.math.clamp(dbm, bar_floor, bar_ceiling) - bar_floor) * track.w, bar_ceiling - bar_floor);
-                canvas.fill(.{ .x = track.x, .y = top, .w = width, .h = 9 }, if (selected) theme.highlight else theme.icon);
-            }
-            if (self.peak(channel)) |dbm| {
-                const at = @divTrunc((std.math.clamp(dbm, bar_floor, bar_ceiling) - bar_floor) * track.w, bar_ceiling - bar_floor);
-                canvas.fill(.{ .x = track.x + at, .y = top - 2, .w = 2, .h = 13 }, if (selected) theme.text_on_main else theme.name);
-            }
-            var value: [8]u8 = undefined;
-            const text = if (self.level[channel]) |dbm| std.fmt.bufPrint(&value, "{d}", .{dbm}) catch "" else "--";
-            kit.mono.drawRightAligned(canvas, 310, top, text, if (selected) theme.text_on_main else theme.name);
-        }
+    fn peakText(self: *const Listener, ui: *kit.Ui) []const u8 {
+        return if (self.peak(self.channel)) |dbm| ui.print("Peak {d}", .{dbm}) else "Peak --";
     }
 
-    fn renderScope(self: *const Listener, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    /// One channel: its frequency, a bar of its level with the peak marked, and the level.
+    fn levelRow(self: *const Listener, ui: *kit.Ui, channel: usize) *kit.ui.Element {
+        const selected = channel == self.channel;
+        const filled = selected and ui.theme.selected == .fill;
         var mhz: [16]u8 = undefined;
-        var header: [24]u8 = undefined;
-        kit.mono.draw(canvas, 7, 26, std.fmt.bufPrint(&header, "{s} MHz", .{writeMhz(self.channels()[self.channel], &mhz)}) catch "", theme.name);
-        var level: [16]u8 = undefined;
-        kit.mono.draw(canvas, 118, 26, if (self.level[self.channel]) |dbm| std.fmt.bufPrint(&level, "{d} dBm", .{dbm}) catch "" else "-- dBm", theme.highlight);
-        var peak_buffer: [16]u8 = undefined;
-        kit.mono.draw(canvas, 222, 26, if (self.peak(self.channel)) |dbm| std.fmt.bufPrint(&peak_buffer, "Peak {d}", .{dbm}) catch "" else "Peak --", theme.name);
-        const box: kit.Rect = .{ .x = 6, .y = 47, .w = 308, .h = 83 };
-        canvas.fill(box, theme.tile);
-        // -40, -70 and -100 dBm: dotted lines, and their labels on the left.
-        const lines = [_]struct { []const u8, i32 }{ .{ "-40", 57 }, .{ "-70", 89 }, .{ "-100", 121 } };
-        for (lines) |line| {
-            kit.mono.draw(canvas, 10, line[1] - 4, line[0], theme.text);
-            var x: i32 = 42;
-            while (x < 310) : (x += 6) canvas.fill(.{ .x = x, .y = line[1], .w = 2, .h = 1 }, theme.main);
-        }
-        var list: [scope_seconds]?i16 = undefined;
-        self.seconds(self.channel, &list);
-        for (list, 0..) |second, index| {
-            const dbm = second orelse continue;
-            // -100 dBm at y 121 and -40 at y 57; weaker ones still show a stub.
-            const y = std.math.clamp(121 - @divTrunc((@as(i32, dbm) + 100) * 64, 60), box.y + 2, box.y + box.h - 4);
-            const x = 43 + @as(i32, @intCast(index)) * 9;
-            canvas.fill(.{ .x = x, .y = y, .w = 7, .h = box.y + box.h - y }, if (dbm >= bursts.trigger_dbm) theme.highlight else theme.icon);
-        }
-        kit.mono.draw(canvas, 43, 136, "-30 s", theme.text);
-        kit.mono.drawRightAligned(canvas, 304, 136, "now", theme.name);
+        const value = if (self.level[channel]) |dbm| ui.print("{d}", .{dbm}) else "--";
+        const bar: Bar = .{ .level = self.level[channel], .peak = self.peak(channel), .selected = selected, .filled = filled };
+        const row = selectable(ui, ui.row().height(kit.ui.dense_height).alignment(.center).gap(.medium).paddingX(.small), selected);
+        return row.children(.{
+            ui.text(ui.keepBytes(writeMhz(self.channels()[channel], &mhz))).width(kit.mono.measure("000.00")).color(if (filled) .text_on_main else .text),
+            ui.paint(bar, drawBar).grow().height(bar_height),
+            ui.row().width(kit.mono.measure("-100")).justify(.end).child(ui.text(value)),
+        });
     }
 
-    fn renderBursts(self: *const Listener, canvas: *kit.Canvas, theme: *const kit.Theme, context: kit.Context) void {
-        const columns = [_]struct { []const u8, i32 }{ .{ "Time", 10 }, .{ "MHz", 111 }, .{ "dBm", 205 }, .{ "Ago", 264 } };
-        for (columns) |column| kit.mono.draw(canvas, column[1], 26, column[0], theme.text);
-        if (self.log.count == 0) {
-            kit.mono.draw(canvas, 10, 56, "No bursts yet.", theme.name);
-            kit.mono.draw(canvas, 10, 76, "Signals above the trigger show here.", theme.text);
-        }
+    fn levels(self: *const Listener, ui: *kit.Ui) void {
+        const header = ui.row().gap(.medium).paddingX(.small).children(.{
+            ui.text("MHz").width(kit.mono.measure("000.00")),
+            ui.row().grow().gap(.large).children(.{ ui.text("Level").color(.name), ui.text(self.peakText(ui)).color(.highlight) }),
+            ui.row().width(kit.mono.measure("-100")).justify(.end).child(ui.text("dBm")),
+        });
+        const rows = ui.column().gap(.tiny);
+        const count = self.channels().len;
+        const first = @min(self.channel -| (shown_channels - 1), count -| shown_channels);
+        for (first..@min(count, first + shown_channels)) |channel| _ = rows.child(self.levelRow(ui, channel));
+        ui.add(.{ header, rows });
+    }
+
+    fn scope(self: *const Listener, ui: *kit.Ui) void {
+        var mhz: [16]u8 = undefined;
+        var trace: Trace = .{ .seconds = undefined };
+        self.seconds(self.channel, &trace.seconds);
+        ui.add(.{
+            ui.row().gap(.large).paddingX(.small).children(.{
+                ui.textf("{s} MHz", .{writeMhz(self.channels()[self.channel], &mhz)}).color(.name),
+                ui.text(if (self.level[self.channel]) |dbm| ui.print("{d} dBm", .{dbm}) else "-- dBm").color(.highlight),
+                ui.text(self.peakText(ui)).color(.name),
+            }),
+            ui.paint(trace, drawTrace).grow().fillWidth(),
+            ui.row().paddingLeft(.px(scope_left)).paddingRight(.medium).children(.{ ui.text("-30 s"), ui.spacer(), ui.text("now").color(.name) }),
+        });
+    }
+
+    fn burstsView(self: *const Listener, ui: *kit.Ui, clock: [2]u8) void {
+        const columns = [_]kit.ui.TableColumn{ .{ .title = "Time" }, .{ .title = "MHz" }, .{ .title = "dBm", .alignment = .end }, .{ .title = "Ago", .alignment = .end } };
         const selected = self.selectedBurstIndex();
-        const first = @min(selected -| 3, self.log.count -| 4);
-        const offset = localOffsetMinutes(context.status.clock, self.now_ms) * 60_000;
-        for (first..@min(self.log.count, first + 4)) |index| {
+        const first = @min(selected -| (shown_bursts - 1), self.log.count -| shown_bursts);
+        const shown = @min(self.log.count, first + shown_bursts) - first;
+        const offset = localOffsetMinutes(clock, self.now_ms) * 60_000;
+        var cells: [shown_bursts][4][]const u8 = undefined;
+        var rows: [shown_bursts][]const []const u8 = undefined;
+        for (cells[0..shown], rows[0..shown], first..) |*line, *row, index| {
             const burst = self.log.newest(index);
-            const rect: kit.Rect = .{ .x = 4, .y = 43 + @as(i32, @intCast(index - first)) * 21, .w = 312, .h = 19 };
-            const is_selected = index == selected;
-            if (is_selected) canvas.fill(rect, theme.selected_tile);
-            const color = if (is_selected) theme.text_on_main else theme.name;
             const time: readings.Time = .fromMs(burst.start_ms + offset);
-            var texts: [4][16]u8 = undefined;
-            const values = [_][]const u8{
-                std.fmt.bufPrint(&texts[0], "{d:0>2}:{d:0>2}:{d:0>2}", .{ time.hour, time.minute, time.second }) catch "",
-                writeMhz(burst.khz, &texts[1]),
-                std.fmt.bufPrint(&texts[2], "{d}", .{burst.peak_dbm}) catch "",
-                writeAgo(self.now_ms - burst.start_ms, &texts[3]),
+            var mhz: [16]u8 = undefined;
+            var ago: [16]u8 = undefined;
+            line.* = .{
+                ui.print("{d:0>2}:{d:0>2}:{d:0>2}", .{ time.hour, time.minute, time.second }),
+                ui.keepBytes(writeMhz(burst.khz, &mhz)),
+                ui.print("{d}", .{burst.peak_dbm}),
+                ui.keepBytes(writeAgo(self.now_ms - burst.start_ms, &ago)),
             };
-            for (columns, values) |column, value| kit.mono.draw(canvas, column[1], rect.y + 5, value, color);
+            row.* = line;
         }
-        canvas.fill(.{ .x = 6, .y = 128, .w = 308, .h = 1 }, theme.main);
-        var trigger: [24]u8 = undefined;
-        kit.mono.draw(canvas, 9, 136, std.fmt.bufPrint(&trigger, "Trigger {d} dBm", .{bursts.trigger_dbm}) catch "", theme.text);
-        var hits: [24]u8 = undefined;
-        kit.mono.drawRightAligned(canvas, 310, 136, std.fmt.bufPrint(&hits, "Last {d} hit{s}", .{ self.log.count, if (self.log.count == 1) "" else "s" }) catch "", theme.highlight);
+        const list = if (self.log.count == 0)
+            ui.emptyState("No bursts yet.", .{ .detail = "Signals above the trigger show here." })
+        else
+            ui.table(&columns, rows[0..shown], .{ .selected = selected - first, .compact = true });
+        ui.add(.{
+            list,
+            ui.spacer(),
+            ui.row().borderTop(.main).paddingTop(.tiny).paddingX(.small).children(.{
+                ui.textf("Trigger {d} dBm", .{bursts.trigger_dbm}),
+                ui.spacer(),
+                ui.textf("Last {d} hit{s}", .{ self.log.count, if (self.log.count == 1) "" else "s" }).color(.highlight),
+            }),
+        });
     }
 
-    pub fn render(self: *const Listener, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        kit.wallpaper.drawDots(canvas, theme);
+    fn savedText(self: *const Listener, ui: *kit.Ui) []const u8 {
+        if (self.save_error) |err| return ui.print("not saved: {t}", .{err});
+        return ui.print("saved {s}", .{self.saved_name[0..self.saved_len]});
+    }
+
+    pub fn view(self: *const Listener, ui: *kit.Ui) void {
         if (self.channels().len == 0) {
-            kit.mono.draw(canvas, 9, 27, "No radio.", theme.name);
-            kit.mono.draw(canvas, 9, 49, "Plug in the CC1101 cap, which has one.", theme.text);
-            kit.mono.draw(canvas, 9, 71, "QUBIX_RADIO names a recording to", theme.text);
-            kit.mono.draw(canvas, 9, 90, "play instead, such as src/sample.rec.", theme.text);
-            kit.widgets.drawTitleBar(canvas, theme, "sub-ghz", context.status);
-            kit.widgets.drawHintBar(canvas, theme, &.{.{ .key = "esc", .action = "back" }}, null);
-            return;
+            ui.title("sub-ghz");
+            ui.hint("esc", "back");
+            return ui.add(ui.emptyState("No radio.", .{ .detail = "Plug in the CC1101 cap, which has one. QUBIX_RADIO names a recording to play instead, such as src/sample.rec." }));
         }
-        switch (self.view) {
-            .levels => self.renderLevels(canvas, theme),
-            .scope => self.renderScope(canvas, theme),
-            .bursts => self.renderBursts(canvas, theme, context),
-        }
-        kit.widgets.drawTitleBar(canvas, theme, switch (self.view) {
+        ui.title(switch (self.current) {
             .levels => "sub-ghz / levels",
             .scope => "sub-ghz / scope",
             .bursts => "sub-ghz / bursts",
-        }, context.status);
+        });
         if (self.saved_left_ms > 0) {
-            var line: [48]u8 = undefined;
-            const text = if (self.save_error) |err|
-                std.fmt.bufPrint(&line, "not saved: {t}", .{err}) catch "not saved"
-            else
-                std.fmt.bufPrint(&line, "saved {s}", .{self.saved_name[0..self.saved_len]}) catch "saved";
-            kit.widgets.drawHintBar(canvas, theme, &.{.{ .key = "ent", .action = text }}, null);
-            return;
-        }
-        kit.widgets.drawHintBar(canvas, theme, &.{
-            .{ .key = "z/c", .action = "view" },
-            .{ .key = "f/x", .action = switch (self.view) {
+            ui.hint("ent", self.savedText(ui));
+        } else {
+            ui.hint("z/c", "view");
+            ui.hint("f/x", switch (self.current) {
                 .levels => "channel",
                 .scope => "tune",
                 .bursts => "burst",
-            } },
-            .{ .key = "ent", .action = "save" },
-        }, null);
+            });
+            ui.hint("ent", "save");
+        }
+        switch (self.current) {
+            .levels => self.levels(ui),
+            .scope => self.scope(ui),
+            .bursts => self.burstsView(ui, ui.status.clock),
+        }
+    }
+
+    /// The whole frame, for the snapshots, which draw the listener outside the runtime.
+    pub fn render(self: *const Listener, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 
     /// The screen in a given state, for the pictures of the documents: the radio played for
     /// some seconds, one view, and the burst that many places down the log selected.
-    pub fn showing(io: std.Io, radio: Radio, view: View, played_s: u32, older: usize) Listener {
+    pub fn showing(io: std.Io, radio: Radio, shown_view: View, played_s: u32, older: usize) Listener {
         var listener: Listener = .init(io, radio, "");
         for (0..played_s * 1000 / tick_ms) |_| listener.tick(tick_ms);
-        listener.view = view;
+        listener.current = shown_view;
         if (older > 0 and listener.log.count > 0) listener.burst = listener.log.newest(@min(older, listener.log.count - 1)).id;
         return listener;
     }
@@ -426,7 +472,7 @@ test "Levels and Scope share the channel, Scope leaves gaps where it didn't list
     play(listener, 2000);
     _ = pressCharacter(listener, 'f'); // 433.82
     _ = pressCharacter(listener, 'c');
-    try std.testing.expectEqual(View.scope, listener.view);
+    try std.testing.expectEqual(View.scope, listener.current);
     play(listener, 2000);
     // In Scope only 433.82 was sampled: the other channels have a gap.
     try std.testing.expect(listener.sampleAt(3, 0) != null);
@@ -434,12 +480,12 @@ test "Levels and Scope share the channel, Scope leaves gaps where it didn't list
     try std.testing.expect(listener.sampleAt(4, 25) != null);
     _ = pressCharacter(listener, 'x'); // tune to 433.92 in Scope
     _ = pressCharacter(listener, 'z');
-    try std.testing.expectEqual(View.levels, listener.view);
+    try std.testing.expectEqual(View.levels, listener.current);
     try std.testing.expectEqual(4, listener.channel);
     _ = pressCharacter(listener, 'z');
-    try std.testing.expectEqual(View.bursts, listener.view);
+    try std.testing.expectEqual(View.bursts, listener.current);
     // The recording's own gap from 24 to 26 s shows as a missing second at 25.5 s.
-    listener.view = .levels;
+    listener.current = .levels;
     play(listener, 21_500);
     var list: [scope_seconds]?i16 = undefined;
     listener.seconds(0, &list);
@@ -458,7 +504,7 @@ test "an older burst stays selected across views, and Enter saves that one" {
     const listener = startSample();
     listener.home = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
     play(listener, 16_000);
-    listener.view = .bursts;
+    listener.current = .bursts;
     // The newest is 433.82 MHz at 14.2 s; one down is 433.92 MHz at 11 s.
     _ = pressCharacter(listener, 'x');
     const chosen = listener.selectedBurst().?.*;
@@ -466,7 +512,7 @@ test "an older burst stays selected across views, and Enter saves that one" {
     _ = pressCharacter(listener, 'c');
     play(listener, 6000); // the burst at 19 s arrives meanwhile
     _ = pressCharacter(listener, 'z');
-    try std.testing.expectEqual(View.bursts, listener.view);
+    try std.testing.expectEqual(View.bursts, listener.current);
     try std.testing.expectEqual(chosen.id, listener.selectedBurst().?.id);
     try std.testing.expectEqual(2, listener.selectedBurstIndex());
     _ = press(listener, .{ .named = .enter });
@@ -482,7 +528,7 @@ test "an older burst stays selected across views, and Enter saves that one" {
     try std.testing.expectEqualStrings(writer.buffered(), text);
     // Levels and Scope save too; without a home folder saving says so.
     for ([_]View{ .levels, .scope }) |view| {
-        listener.view = view;
+        listener.current = view;
         listener.now_ms += 1000;
         _ = press(listener, .{ .named = .enter });
         try std.testing.expectEqual(null, listener.save_error);
@@ -526,13 +572,13 @@ test "random keys and signals keep every rule" {
         const choice = random.uintLessThan(usize, keys.len + 4);
         if (choice < keys.len) {
             const before = listener.burst;
-            const view = listener.view;
+            const view = listener.current;
             if (press(listener, keys[choice]) == .quit) {
-                listener.view = .levels;
+                listener.current = .levels;
                 continue;
             }
             // Switching views keeps the selected burst.
-            if (listener.view != view) try std.testing.expectEqual(before, listener.burst);
+            if (listener.current != view) try std.testing.expectEqual(before, listener.burst);
         } else listener.tick(random.uintAtMost(u32, 1500));
         try std.testing.expect(listener.channel < listener.channels().len);
         if (listener.burst) |id| try std.testing.expect(listener.log.indexOf(id) != null);
