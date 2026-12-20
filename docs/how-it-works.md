@@ -115,6 +115,11 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | `cap lora` | the cap that is plugged in |
 | `theme orange` | the theme |
 | `scale 2` | the [render scale](#the-render-scale) |
+| `tick 100` | 100 ms have passed |
+| `sync` | the app writes `sync 16` or `sync none` to standard output once its frame shows every event before it, with the tick interval it asks for |
+
+With `QUBIX_CLOCK=manual` time passes only with `tick` events. Tests use this and `sync`
+to get the same frames every time.
 
 [event.zig](../kit/event.zig) is the reference. This opens the first tile without the emulator:
 
@@ -187,6 +192,20 @@ pub fn tick(self: *App, elapsed_ms: u32) void   // the time since the last tick
 
 The cube on the [lock screen](design.md#lock-screen) asks for 25 ticks a second while it turns, and for none while it rests.
 
+`handleKey` returns `.none`, `.quit` or `.{ .open = program }`. With `.open` the kit runs
+another program in front of the app until it quits; this is how Qubix OS starts an
+installed app. [child.zig](../kit/child.zig) does it. In the emulator the events still
+come to the system first: it keeps the device state, passes each line on to the app, and
+sends the app that state when it starts. On Linux both read the keyboard, and the system
+only watches for Esc. Holding Esc for 0.6 s ends the app: its input is closed, and a kit
+app quits at the end of its input. An app that wants to act before the first event has
+`start`; Qubix OS uses it to open the app that `QUBIX_OPEN` names.
+
+Installed apps live in `QUBIX_APPS`, or else `~/.local/share/qubix/apps`, the same place on
+the device and on a computer. Each has its own folder with `app.conf`, `icon.txt` and the
+program, called `app`. [installed.zig](../system/installed.zig) reads them when the system
+starts.
+
 `context` contains the theme and the device status. An app never uses a literal colour. It uses a
 [colour role](design.md#themes) such as `theme.main` or `theme.highlight`, and the theme file defines the colour. A new theme is
 therefore a new text file, like [default.theme](../kit/assets/themes/default.theme).
@@ -219,8 +238,8 @@ apps/                     apps made with ./qubix new
 ```
 
 The other templates keep the same parts under the same names: `catalogue`, `demo`,
-`demos` (the index), `ui`, `control` and `src/demos/`. In C++ the index includes each
-demo file, so the build needs no list of its own. In OCaml the List demo is
+`demos` (the index), `ui`, `control` and `src/demos/`. In C++ the build compiles every
+file in `src/demos` on its own, and the index declares and lists each demo. In OCaml the List demo is
 `list_screen.ml`, because `list.ml` would hide OCaml's `List` module.
 
 ### Apps in C++, Rust and OCaml
@@ -229,8 +248,8 @@ The kit stays the main program. [c_app.zig](../kit/c_app.zig) runs the event loo
 calls five functions that the app provides: `qubix_app_start`, `_handle_key`,
 `_render`, `_tick_interval` and `_tick`. While it renders, the app draws with the
 `qubix_` functions of [qubix.h](../kit/include/qubix.h): shapes, text, icons and the
-launcher's widgets. A kit test checks that the header lists every key and icon with the
-number the kit gives it.
+launcher's widgets, and also blending, built-in and parsed themes and dates. A kit test
+checks that the header lists every key and icon with the number the kit gives it.
 
 `zig build` builds every template. Zig compiles C++ itself. For Rust it runs cargo,
 which builds the app as a static library. For OCaml it runs dune, which builds the
@@ -254,6 +273,12 @@ catalogue asks for ticks only while a demo is open and its guide is closed, so a
 paused demo costs nothing. Delete a demo's file and its line in `src/demos.zig`, and the app
 still builds. Tests check that every guide fits on the screen and that each file is named
 after its demo.
+
+Every language shows the same catalogue, pixel for pixel. Text on the screen names no
+function of one language; the names are in the source and in the search terms.
+`./qubix compare templates/zig templates/cpp` builds both, runs every demo with the same
+keys, ticks and device state in both themes at 1× and opens each at 4×, and reports the
+first frame that differs, with pictures. Only the source path in a guide may differ.
 
 `./qubix new` copies the template into `apps/<name>`, or any folder given as a path. It
 renames the Zig package, makes a new fingerprint from the name as Zig requires, and points
@@ -394,6 +419,8 @@ open page. No Linux settings or network connections change.
 - **Integration tests** start the real system as a child process, send it events and check the frames, through
   both app interfaces.
 - **Window tests** click keys and panel controls in a headless window.
+- **Template comparison**: `./qubix compare` runs every demo of two or more templates with the
+  same events and checks that their frames are the same.
 - **Browser checks** run when you append `?test` to the catalogue URL
   before any `#` fragment. The result appears at the top of the page
   and in the tab title. They check navigation, shared pixels and text

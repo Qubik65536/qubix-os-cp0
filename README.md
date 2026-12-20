@@ -24,8 +24,9 @@ These parts are built: **the home screen, search, the lock screen, and the emula
 - On macOS and Linux, run a [compatible framebuffer app](docs/how-it-works.md)
   with `cargo run -- path/to/app`.
 - `./qubix new <language> <app>` creates an app with the native demo catalogue in Zig,
-  C++, Rust or OCaml. The Zig catalogue has 72 demos, the others ten so far.
-  `./qubix run <app>` opens it in the emulator. The command needs OCaml 5 with dune.
+  C++, Rust or OCaml: 72 demos that look the same in every language.
+  `./qubix run <app>` installs it and opens it from Home in the emulator. The command
+  needs OCaml 5 with dune.
 
 > [!IMPORTANT]
 > **Qubix OS has not been tested on a physical CardputerZero yet.**
@@ -56,22 +57,23 @@ To [rebuild both demos](docs/how-it-works.md#browser-catalogue), run
 
 ## Where it's going
 
-The [plan](docs/plan.md) tracks each step. [Steps 1–4 are complete](docs/plan.md#done).
+The [plan](docs/plan.md) tracks each step. [Steps 1–5 are complete](docs/plan.md#done).
+The device steps wait for hardware; everything before them is built in the emulator.
 
 1. [Emulator](docs/design.md#the-emulator) and [home screen](docs/design.md#home).
 2. [The connection to Linux](docs/how-it-works.md#the-two-hosts), tested with simulated files.
 3. [Automatic builds](#build-and-test) for macOS, Linux and Windows.
 4. [Search](docs/design.md#search) and the [lock screen](docs/design.md#lock-screen).
-5. **Now** · [The `./qubix` command](docs/plan.md#now) to create, run and send apps, with an
+5. [The `./qubix` command](docs/design.md#apps) to create, install, run and compare apps, with an
    [interactive demo catalogue](docs/design.md#app-templates) in four languages.
-6. [Install alongside your current launcher](docs/plan.md#6-on-the-device).
-   [Switch the default](docs/design.md#switching-the-default-launcher) in either
-   direction on the next boot or immediately with `--now`.
-7. [Settings](docs/design.md#settings) and [Quick Controls](docs/design.md#quick-access-to-settings), [Terminal](docs/design.md#terminal),
+6. **Now** · [Settings](docs/design.md#settings) and [Quick Controls](docs/design.md#quick-access-to-settings), [Terminal](docs/design.md#terminal),
    [Calculator](docs/design.md#calculator), Files, [Text Editor](docs/design.md#text-editor) and the [app switcher](docs/design.md#app-switcher).
-8. [Network](docs/design.md#network), [SSH](docs/design.md#ssh), [Tailscale](docs/design.md#tailscale),
+7. [Network](docs/design.md#network), [SSH](docs/design.md#ssh), [Tailscale](docs/design.md#tailscale),
    [Keyboard and mouse](docs/design.md#keyboard-and-mouse), [GPS](docs/design.md#gps-track-logging), [LoRa messages](docs/design.md#lora-text-and-voice),
    the [Sub-GHz listener](docs/design.md#sub-ghz-listener) and [NFC](docs/design.md#nfc).
+8. [Install alongside your current launcher](docs/plan.md#8-on-the-device).
+   [Switch the default](docs/design.md#switching-the-default-launcher) in either
+   direction on the next boot or immediately with `--now`. Waits for a device.
 9. [An SD card image](docs/plan.md#9-sd-card-image) built from the same package.
 
 ## Try it
@@ -106,6 +108,26 @@ You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
 | quit | Cmd Q (Ctrl Q on Linux and Windows) |
 
 ![The emulator with its side panel open](docs/pictures/panel.png)
+
+### Your own app
+
+```sh
+./qubix new rust my-app    # or zig, cpp, ocaml; the app goes into apps/my-app
+./qubix run my-app         # builds it, installs it and opens it from Home
+```
+
+The app starts with the catalogue of 72 demos to copy from. Esc on its first screen
+quits it, and Home shows it on a page of its own. Holding Esc ends it from anywhere.
+`./qubix` without arguments lists every command. See
+[apps from a template](docs/how-it-works.md#apps-from-a-template).
+
+### Ready-made downloads
+
+The [release workflow](.github/workflows/release.yml) builds the emulator and the system
+for macOS, Linux and Windows and attaches them to each GitHub release. No release has
+been published yet. Every automatic build also keeps its programs as a download on its
+run page. On macOS, the downloaded programs aren't signed; allow them under Privacy &
+Security, or remove the quarantine with `xattr -dr com.apple.quarantine` on the folder.
 
 ## How it works
 

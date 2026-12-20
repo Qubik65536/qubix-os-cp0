@@ -13,63 +13,11 @@ device.
 > Qubix OS has not been tested on a physical CardputerZero yet.
 > Use the emulator and simulated Linux files for now. Track [hardware checks](device.md#to-check).
 
-### 5. The `./qubix` command
+### 6. Core apps
 
-The [browser catalogue](how-it-works.md#browser-catalogue) is available
-with `zig build catalogue`. Use it as a reference for the native templates.
-
-Build the [app commands](design.md#apps) and the [interactive demo catalogue](design.md#app-templates)
-in Zig, C++, Rust and OCaml. Generate a project in each language and compare
-the demos, controls and results in both themes. Check [catalogue coverage](design.md#catalogue-coverage)
-against the [public kit](../kit/kit.zig) as it grows.
-
-- Reach every demo through categories and search. Check an empty search result,
-  return from a demo with Esc and verify the query and selection survive.
-- Check the [three demo layouts](design.md#app-templates) at 1× and 4×
-  in both themes. Compare shared widgets pixel for pixel with the OS or
-  bundled app using the same inputs. Keep pointers outside the widget,
-  check the centred icon at its original size and compare the entire
-  screen for Tiles and List. Turn a page, scroll past the fourth row and
-  verify that Esc from a placeholder restores the selection and filter.
-- Check that aliases such as `Choices` open one example, Radio. Try each
-  [component state](design.md#component-reference), open its guide, verify
-  the source path and return without losing the current value or focus.
-- Exercise the examples with simulated status events and invalid input.
-  Check that paused or closed demos stop requesting animation frames.
-- Change one demo in each language, run its tests and verify that the other
-  demos still open. Check that removing the example and its entry still builds.
-
-Let users choose the app in the [emulator panel](how-it-works.md#the-side-panel).
-After this, offer ready-made downloads of the emulator.
-
-**Progress (Dec 19, 2026).** Built: the kit as its own Zig package with a C interface,
-`./qubix new`, `run` and `test` in all four languages, the [Zig template](how-it-works.md#apps-from-a-template)
-with all 72 demos, and the C++, Rust and OCaml templates with ten of them. The first
-sample app, the [Christmas tree](design.md#sample-apps), is in `apps/`, and the
-[emulator panel](how-it-works.md#the-side-panel) lists every built app. Next: the
-remaining 62 demos in C++, Rust and OCaml, an OCaml device build, and ready-made
-downloads of the emulator. Calculator, Store, Camera and the keyboard guide follow in their own
-steps.
-
-## Next
-
-### 6. On the device
-
-Install the Debian package alongside the existing launcher.
-
-- After installing, Qubix OS is a tile in the existing launcher. Nothing else changes.
-- Test [switching the default launcher](design.md#switching-the-default-launcher)
-  in both directions. One command changes the next boot while the current
-  session stays open. Verify the running and saved launchers before and after
-  rebooting. Check changing back before reboot and repeating the same command.
-- With `--now`, check that the new default takes over the display and keyboard
-  immediately and still starts after reboot. Both launchers stay installed.
-  The original launcher files stay untouched.
-- Removing the package brings the existing launcher back by itself. So does a Qubix OS that
-  keeps crashing when it starts.
-- Check the [caps](device.md#caps) and finish the [hardware checks](device.md#to-check).
-
-### 7. Core apps
+Build them in the emulator first, with simulated Linux files, as far as they go without a
+device. The checks that need hardware wait for [step 8](#8-on-the-device). Start with the
+simplest app of each kind and grow it.
 
 Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](design.md#app-switcher).
 
@@ -124,9 +72,9 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   task and memory. Resume with Enter. Cancel with Esc and verify that
   Editor still has its unsaved draft and cursor position.
 
-## Later
+## Next
 
-### 8. Network and hardware tools
+### 7. Network and hardware tools
 
 - Give [Network, SSH and Tailscale](design.md#network-ssh-and-tailscale) separate Home tiles.
 - Test the [IP panel](design.md#network) with simulated Wi-Fi and Ethernet.
@@ -224,9 +172,29 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
 - Check that Tab preserves a Chat draft. Send two texts to Radio in quick succession.
   Verify the latest preview expires without interrupting speech and both texts stay in Chat.
 
+## Later
+
+### 8. On the device
+
+*Waits for a CardputerZero.* Everything before it is built and tested in the emulator.
+
+Install the Debian package alongside the existing launcher.
+
+- After installing, Qubix OS is a tile in the existing launcher. Nothing else changes.
+- Test [switching the default launcher](design.md#switching-the-default-launcher)
+  in both directions. One command changes the next boot while the current
+  session stays open. Verify the running and saved launchers before and after
+  rebooting. Check changing back before reboot and repeating the same command.
+- With `--now`, check that the new default takes over the display and keyboard
+  immediately and still starts after reboot. Both launchers stay installed.
+  The original launcher files stay untouched.
+- Removing the package brings the existing launcher back by itself. So does a Qubix OS that
+  keeps crashing when it starts.
+- Check the [caps](device.md#caps) and finish the [hardware checks](device.md#to-check).
+
 ### 9. SD card image
 
-Build our own SD card image from the [Debian package](#6-on-the-device).
+Build our own SD card image from the [Debian package](#8-on-the-device).
 Include the time zone database so [setup](design.md#set-up-a-fresh-image)
 can search places offline.
 Test [first boot](design.md#first-boot-and-keyboard-guide) on a fresh
@@ -245,6 +213,14 @@ only when needed.
 3. **Automatic builds** (Dec 18, 2026). Every change is built and tested on macOS, Linux and Windows.
    Nobody has used the emulator on Linux or Windows yet.
 4. **Search and lock screen** (Dec 18, 2026). Space searches, holding Tab locks, holding Esc goes home.
+5. **The `./qubix` command** (Dec 19, 2026). `./qubix new`, `install`, `run`, `test` and
+   `compare` for Zig, C++, Rust and OCaml. The demo catalogue has the same 72 demos in all four
+   languages, and `./qubix compare` checks that they draw the same frames: 13,128 frames from
+   scripted walks and 27,000 from 300 random walks. Installed apps open from Home, and
+   `./qubix run` opens one at once. The emulator lists built apps in its panel and shows when
+   a program has quit. The first sample app is the Christmas tree. A release workflow builds
+   ready-made downloads; none is published yet. Tested in the emulator and headless. OCaml
+   apps have no device build.
 
 ## Design review
 
@@ -268,7 +244,7 @@ Topics 24–32 remain for later design sessions. Some already have partial decis
 Check [launcher controls](design.md#explore-the-launcher) in both themes
 with `setup.html?test` when revising the tour.
 Only a fresh, unconfigured [SD card image](#9-sd-card-image) needs Linux
-setup afterwards. [Installing on an existing system](#6-on-the-device) keeps the existing configuration.
+setup afterwards. [Installing on an existing system](#8-on-the-device) keeps the existing configuration.
 Follow the [design round](../AGENTS.md#design-round).
 
 The list gives the discussion order.

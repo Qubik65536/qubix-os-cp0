@@ -61,7 +61,7 @@ Next boot  Qubix
 After booting into Qubix, `qubix launcher set stock` restores the previous
 launcher on the next boot. Use `qubix launcher set stock --now` to return immediately.
 Removing Qubix or repeated startup failures also restore the previous
-launcher. See the [device test plan](plan.md#6-on-the-device).
+launcher. See the [device test plan](plan.md#8-on-the-device).
 
 ## Home
 
@@ -82,6 +82,7 @@ launcher. See the [device test plan](plan.md#6-on-the-device).
 - `F X Z C` move, as printed on the keys. Enter opens, Space searches.
 - At the right edge you get to the next page, at the left edge to the one before.
 - Apps you installed through the store before switching get their own group.
+- Apps you install yourself come after the built-in pages. See [installed apps](#installed-apps).
 
 **Why tiles?** They are easy to read and to hit with four keys. For speed there is search.
 
@@ -256,7 +257,7 @@ emulator provide the same two interfaces. [How it works](how-it-works.md#how-an-
 details.
 
 The kit provides the canvas, text, widgets, themes and events. It is written in Zig; C++, Rust and
-OCaml will use it through bindings to its C interface. An app may skip the kit. Command-line programs run in
+OCaml use it through bindings to its C interface. An app may skip the kit. Command-line programs run in
 [Terminal](#terminal).
 
 *Planned.* All Qubix text inputs share [English and Pinyin input](#simplified-chinese-input).
@@ -264,14 +265,33 @@ Expose the same text input events through the kit and its language bindings.
 Apps that draw their own fields can use the same events without using the widgets.
 
 Each app is one folder with an `app.conf`, an icon and the source. One command does the rest.
-`new`, `run` and `test` work for Zig, C++, Rust and OCaml. `push` is planned.
+It works for Zig, C++, Rust and OCaml. `push` is planned.
 
 ```
 ./qubix new rust pixel-pet     create apps/pixel-pet with the demo catalogue
-./qubix run pixel-pet          build it and open it in the emulator
+./qubix run pixel-pet          install it and open it from Home in the emulator
+./qubix install pixel-pet      build it and put it on Home
+./qubix uninstall pixel-pet    take it off Home
 ./qubix test pixel-pet         run its tests
 ./qubix push pixel-pet         planned: build it, send it to the device, open it
 ```
+
+### Installed apps
+
+![Home with two installed apps on a page after the built-in ones](pictures/home-installed.png)
+
+**Built.** An installed app appears on Home after the built-in pages, six to a page, in
+order of name. Its tile shows the app's own icon. A name too long for a tile is cut and
+ends in `~`, as `christmas-~`; Search shows the whole name. Enter opens the app, and it
+gets the screen and the keys. Esc on its first screen quits it, and Home comes back with
+its tile selected. Holding Esc ends it from anywhere. The app starts with the theme and
+the device state of the system.
+
+`./qubix run` installs the app, starts Qubix OS in the emulator and opens the app at
+once, so trying a change takes one command. The emulator shows `… has quit` over the
+last frame when a program it runs on its own ends, and a key starts it again. Tested in
+the emulator and headless; not yet on the device. Holding Tab doesn't lock while an app
+runs yet.
 
 Underneath it uses `zig build`, `cargo`, `dune`, and Zig's compiler for C++. Demos and small apps
 live in `apps/`; the command also takes a path to a folder anywhere else.
@@ -288,16 +308,12 @@ tighten the cloud, S changes the snow, L turns the lights off and Esc quits. Try
 
 ### App templates
 
-**Built.** `./qubix new zig` creates an app with the native catalogue: the 34
-kit examples and the 38 proposed controls, each in its own file. The C++, Rust
-and OCaml templates have the same catalogue with ten of those demos so far: the
-six widgets, Motion, Arithmetic, Slider and Dialog. The others are still to port. The [offline browser catalogue](how-it-works.md#browser-catalogue)
-(`zig build catalogue`) remains the reference for all of them.
-
-*Planned.* Every new Zig, C++, Rust or OCaml app starts with the same interactive
-catalogue of the [Qubix kit](../kit/kit.zig). Run the app in the emulator, try
-a demo, then edit its source in the language you chose. Keep each demo in its
-own module so it is easy to find, adapt or remove.
+**Built.** Every new Zig, C++, Rust or OCaml app starts with the same interactive
+catalogue of the [Qubix kit](../kit/kit.zig): the 34 kit examples and the 38
+proposed controls, each in its own file. Run the app in the emulator, try a demo,
+then edit its source in the language you chose. All four draw the same frames, which
+`./qubix compare` checks. The [offline browser catalogue](how-it-works.md#browser-catalogue)
+(`zig build catalogue`) shows the same demos without building anything.
 
 Give every shared launcher, OS and bundled app component its own working
 demo. Use the same [Zig widgets](../kit/widgets.zig) and inputs as the
@@ -370,7 +386,9 @@ and a source module to edit. Recipes combine simpler examples into small apps.
 | [Recipes](#apps) | Parts counter, stopwatch, arithmetic, search, form, event log | Cancel a reset. Reject an invalid quantity without losing the last valid value. |
 
 For each public feature, identify the demo that exercises it. A single demo
-can cover several functions. For example, Shapes should exercise fills, outlines,
+can cover several functions. Image draws its covers as pictures computed by the app
+(`Canvas.image`), and Icons shows the format of an app's `icon.txt`. Running another
+program in front (`.open`) is for Qubix OS itself, so the catalogue has no demo of it. For example, Shapes should exercise fills, outlines,
 corners and polygons. Keep controls, results and error cases consistent across
 the four languages. Use the [emulator panel](how-it-works.md#the-side-panel)
 for device events so the examples work without hardware.
@@ -429,8 +447,8 @@ zoom, resolution, the simulated state of the device, the events, the latency and
 
 These tools are planned. The [design review](plan.md#design-review) tracks other candidates.
 The sketches show possible layouts. The list follows the
-[core apps in step 7](plan.md#7-core-apps), then the
-[network and hardware tools in step 8](plan.md#8-network-and-hardware-tools).
+[core apps in step 6](plan.md#6-core-apps), then the
+[network and hardware tools in step 7](plan.md#7-network-and-hardware-tools).
 
 | Tool | What it does | Needs |
 | --- | --- | --- |
