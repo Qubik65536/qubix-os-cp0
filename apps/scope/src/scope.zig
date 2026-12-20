@@ -5,7 +5,6 @@
 const std = @import("std");
 const kit = @import("kit");
 const fft = @import("fft.zig");
-const inputs = @import("input.zig");
 const pitch = @import("pitch.zig");
 
 /// Samples a second: the spectrum reaches 24 kHz.
@@ -139,7 +138,7 @@ fn drawGrid(canvas: *kit.Canvas, theme: *const kit.Theme, box: kit.Rect) void {
 
 pub const Scope = struct {
     io: std.Io,
-    input: inputs.Input,
+    input: kit.audio.Input,
     mode: View = .tuner,
     frozen: bool = false,
     gate_db: i32 = -54,
@@ -156,7 +155,7 @@ pub const Scope = struct {
     im: [block]f32 = undefined,
     levels: [block / 2]f32 = undefined,
 
-    pub fn init(self: *Scope, io: std.Io, input: inputs.Input) void {
+    pub fn init(self: *Scope, io: std.Io, input: kit.audio.Input) void {
         self.* = .{ .io = io, .input = input };
     }
 
@@ -428,7 +427,7 @@ fn press(scope: *Scope, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
 }
 
 fn listening(spec: []const u8) *Scope {
-    test_scope.init(std.testing.io, .{ .io = std.testing.io, .rate = rate, .source = .{ .tone = inputs.parseSpec(spec).tone } });
+    test_scope.init(std.testing.io, .{ .io = std.testing.io, .rate = rate, .source = .{ .tone = kit.audio.parseSpec(spec).tone } });
     for (0..4) |_| test_scope.tick(50);
     return &test_scope;
 }
@@ -494,7 +493,7 @@ test "held peaks fall after a second" {
     const scope = listening("tone:1000");
     const band = scope.strongestBar().?;
     const peak = scope.holds[band];
-    scope.input.source = .{ .tone = inputs.parseSpec("silence").tone };
+    scope.input.source = .{ .tone = kit.audio.parseSpec("silence").tone };
     for (0..10) |_| scope.tick(50);
     try std.testing.expectEqual(peak, scope.holds[band]);
     for (0..30) |_| scope.tick(50);
@@ -539,7 +538,7 @@ test "thousands of random keys while audio flows keep the frozen samples and eve
         Static.frozen = scope.shown;
         _ = scope.handleKey(.{ .key = keys[random.uintLessThan(usize, keys.len)], .down = random.uintLessThan(u8, 5) != 0 });
         if (random.boolean()) scope.tick(random.uintLessThan(u32, 200));
-        if (step % 300 == 0) scope.input.source = .{ .tone = inputs.parseSpec(if (random.boolean()) "tone:440:clip" else "silence").tone };
+        if (step % 300 == 0) scope.input.source = .{ .tone = kit.audio.parseSpec(if (random.boolean()) "tone:440:clip" else "silence").tone };
         if (was_frozen and scope.frozen) try std.testing.expectEqualSlices(i16, &Static.frozen, &scope.shown);
         try std.testing.expect(scope.gate_db >= min_gate and scope.gate_db <= max_gate);
         if (scope.analysis.frequency) |hz| try std.testing.expect(hz >= pitch.lowest_hz - 5 and hz <= pitch.highest_hz + 50);
