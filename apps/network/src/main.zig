@@ -17,7 +17,6 @@ pub fn main(init: std.process.Init) !void {
 test {
     _ = @import("channels.zig");
     _ = @import("connections.zig");
-    _ = @import("job.zig");
     _ = @import("scan.zig");
     _ = @import("screen.zig");
 }

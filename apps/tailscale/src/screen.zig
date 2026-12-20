@@ -6,8 +6,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const kit = @import("kit");
 const checks = @import("checks.zig");
-const Job = @import("job.zig").Job;
-const job_outcome = @import("job.zig").Outcome;
+const Job = kit.Job;
 const saved = @import("profiles.zig");
 const status = @import("status.zig");
 
@@ -65,7 +64,7 @@ const Request = struct {
 
 /// What a command answered.
 const Answer = struct {
-    outcome: job_outcome,
+    outcome: Job.Outcome,
     code: u8 = 0,
     text: []const u8 = "",
     reason: []const u8 = "",

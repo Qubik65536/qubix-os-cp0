@@ -19,7 +19,6 @@ pub fn main(init: std.process.Init) !void {
 
 test {
     _ = @import("checks.zig");
-    _ = @import("job.zig");
     _ = @import("profiles.zig");
     _ = @import("screen.zig");
     _ = @import("status.zig");

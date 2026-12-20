@@ -4,7 +4,7 @@
 
 const std = @import("std");
 const kit = @import("kit");
-const Job = @import("job.zig").Job;
+const Job = kit.Job;
 const scans = @import("scan.zig");
 
 const Band = scans.Band;
