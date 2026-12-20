@@ -6,10 +6,9 @@ use crate::qubix::{
 };
 use crate::ui;
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "List",
     category: Category::Widgets,
-    file: "list",
     terms: &["drawListItem", "drawTextField", "search", "filter"],
     use_case: "A long list that you narrow down by typing, like Search.",
     keys: "Type to filter. Fn+F and Fn+X move, because plain letters type. Enter opens.",
@@ -53,10 +52,6 @@ impl Default for List {
 }
 
 impl Demo for List {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;

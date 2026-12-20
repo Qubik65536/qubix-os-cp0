@@ -1,52 +1,62 @@
 // Menu: the actions for one item. Z/C moves, Enter picks.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
+#include <format>
 #include <span>
 #include <string>
 #include <string_view>
 
 namespace menu {
 namespace {
+using control::Control;
+using qubix::Role;
+using qubix::Space;
+
+enum class State { normal, compact, disabled };
 constexpr std::string_view states[] = {"Normal", "Compact", "Disabled"};
 constexpr std::string_view long_names[] = {"Open file", "Edit label", "Move file"};
 constexpr std::string_view short_names[] = {"View", "Edit", "Move"};
 
-int state = 0, focus = 0;
-std::string result;
+struct Menu {
+    Control<State> control{states};
+    qubix::TabsState focus;
+    /// The result line, such as "Picked Edit label".
+    std::string printed;
 
-std::span<const std::string_view> actions() { return state == 1 ? std::span<const std::string_view>(short_names) : std::span<const std::string_view>(long_names); }
+    std::span<const std::string_view> actions() const {
+        if (control.state() == State::compact) return short_names;
+        return long_names;
+    }
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (!control::acts(key) || control.refused()) return Reply::stay;
+        focus.handle_key(key, std::size(long_names));
+        if (qubix::is(key, QUBIX_KEY_ENTER)) {
+            printed = std::format("Picked {}", actions()[focus.selected]);
+            control.result = printed;
+        } else {
+            control.result = {};
+        }
         return Reply::stay;
     }
-    if (!control::acts(key)) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    focus = control::cycle(focus, 3, key);
-    result = qubix::is(key, QUBIX_KEY_ENTER) ? "Picked " + std::string(actions()[focus]) : "";
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.text(20, 52, "notes.txt", theme.name);
-    for (int index = 0; index < 3; index++) canvas.list_item({120, 48 + index * 24, 180, 24}, qubix::none, actions()[index], index == focus && state != 2);
-    static constexpr qubix::Hint hints[] = {{"z/c", "move"}, {"ent", "pick"}};
-    control::frame(canvas, context, {"Menu", states, state, result, hints});
-}
+    void view(qubix::Ui &ui) const {
+        control.view(ui, {
+            {"z/c", "move"},
+            {"ent", "pick"},
+        }, ui.row().fill_width().gap(Space::large).alignment(qubix::Align::start).children(
+            // The item the actions apply to, level with the first of them.
+            ui.row().height(qubix::compact_height).alignment(qubix::Align::center).child(ui.text("notes.txt").color(Role::name)),
+            ui.menu(focus, actions()).grow().disabled(control.disabled())));
+    }
+};
 
 constexpr std::string_view terms[] = {"actions", "context menu", "app menu"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Menu>({
     .info = {
         .name = "Menu",
         .category = Category::navigation,
@@ -56,8 +66,6 @@ extern constexpr Demo demo{
         .result = "The action applies to the item named beside the menu.",
     },
     .file = "menu",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace menu

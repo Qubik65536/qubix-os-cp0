@@ -1,55 +1,48 @@
 (* Colour picker: chooses a colour role, never a literal colour. *)
 
-let states = [| "Normal"; "Contrast"; "Disabled" |]
-let roles = [| "main"; "highlight"; "icon"; "name" |]
-let state = ref 0
-let chosen = ref 0
-let result = ref ""
+type state = Normal | Contrast | Disabled
 
-let color_of (theme : Qubix.theme) = function 0 -> theme.main | 1 -> theme.highlight | 2 -> theme.icon | _ -> theme.name
+let control = Control.make [| (Normal, "Normal"); (Contrast, "Contrast"); (Disabled, "Disabled") |]
+let roles = Qubix.Ui.[| (Main, "main"); (Highlight, "highlight"); (Icon, "icon"); (Name, "name") |]
+let sample = "Aa"
+let chosen = Qubix.Tabs_state.make ()
 
-let handle_key (key : Qubix.key) : Demo.reply =
-  if not key.down then Stay
-  else if Qubix.is key Qubix.Key.esc then Leave
-  else begin
-    (match Control.change_state !state (Array.length states) key with
-    | Some next ->
-        state := next;
-        result := ""
-    | None when Control.step key = 0 -> ()
-    | None when !state = 2 -> result := Control.disabled_result
-    | None ->
-        chosen := Control.cycle !chosen (Array.length roles) key;
-        result := roles.(!chosen));
-    Stay
-  end
+(* A role's colour, framed when it is the chosen one. Contrast shows text in the background
+   colour on it; otherwise an empty box of the same size keeps every swatch one size. *)
+let swatch role ~contrast ~chosen =
+  let open Qubix.Ui in
+  let inside =
+    if contrast then text sample |> color Background else box () |> size (Qubix.text_width sample) (Qubix.line_height Mono)
+  in
+  let frame = row () |> padding Tiny |> child (row () |> padding_x Large |> padding_y Medium |> background role |> child inside) in
+  if chosen then border Name frame else frame
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
-  Array.iteri
-    (fun index _ ->
-      let rect = Qubix.rect (60 + (index * 52)) 56 44 30 in
-      Qubix.fill rect (color_of theme index);
-      if index = !chosen && !state <> 2 then Qubix.stroke (Qubix.rect (rect.x - 3) (rect.y - 3) (rect.w + 6) (rect.h + 6)) 1 theme.name;
-      if !state = 1 then Qubix.text (rect.x + 10) (rect.y + 11) "Aa" theme.background)
-    roles;
-  Qubix.text 60 100 roles.(!chosen) theme.name;
-  Control.frame context ~title:"Colour picker" ~states ~state:!state ~result:!result ~hints:[ ("z/c", "choose") ]
+let handle_key key : Demo.reply =
+  match Control.handle_key control key with
+  | Some reply -> reply
+  | None ->
+      if Control.step key <> 0 && not (Control.refused control) then begin
+        ignore (Qubix.Tabs_state.handle_key chosen key (Array.length roles));
+        control.result <- snd roles.(chosen.selected)
+      end;
+      Stay
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Colour picker";
-        category = Demo.Fields;
-        file = "colour_picker";
-        terms = [ "color picker"; "colour role"; "accent"; "swatch" ];
-        use_case = "Let someone pick a theme colour by its role name.";
-        keys = "Z/C chooses a role. F/X: Normal, Contrast and Disabled.";
-        result = "The role name names the choice, so it survives a theme change.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let view () =
+  let open Qubix.Ui in
+  let shown index (role, _) = swatch role ~contrast:(Control.state control = Contrast) ~chosen:(index = chosen.selected) in
+  column () |> gap Medium |> disabled (Control.disabled control)
+  |> children [ row () |> gap Small |> children (Array.to_list (Array.mapi shown roles)); text (snd roles.(chosen.selected)) |> color Name ]
+  |> Control.view control ~hints:[ ("z/c", "choose") ]
+
+let demo =
+  Demo.of_view
+    {
+      name = "Colour picker";
+      category = Fields;
+      file = "colour_picker";
+      terms = [ "color picker"; "colour role"; "accent"; "swatch" ];
+      use_case = "Let someone pick a theme colour by its role name.";
+      keys = "Z/C chooses a role. F/X: Normal, Contrast and Disabled.";
+      result = "The role name names the choice, so it survives a theme change.";
+    }
+    ~handle_key view

@@ -1,64 +1,71 @@
 // Tree: folders that open in place, with empty folders shown as empty.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
-#include <algorithm>
+#include <array>
+#include <span>
 #include <string_view>
-#include <vector>
 
 namespace tree {
 namespace {
+using control::Control;
+
+enum class State { normal, empty_folder, disabled };
 constexpr std::string_view states[] = {"Normal", "Empty folder", "Disabled"};
+constexpr std::string_view folders[] = {"src", "docs"};
+using Rows = std::array<std::string_view, 8>;
 
-int state = 0, selected = 0;
-bool open[2] = {true, false};
-std::string_view result;
-
-/// The visible rows: folders, and the files of open ones.
-std::vector<std::string_view> rows() {
-    std::vector<std::string_view> shown;
-    shown.push_back("src");
-    if (open[0]) shown.insert(shown.end(), {"  main.zig", "  ui.zig"});
-    shown.push_back("docs");
-    if (open[1]) shown.push_back(state == 1 ? "  (empty)" : "  guide.md");
-    return shown;
+/// The visible rows: folders, and the files of open ones, indented.
+std::span<const std::string_view> rows(State state, const std::array<bool, 2> &open, Rows &buffer) {
+    static constexpr std::string_view sources[] = {"  main.zig", "  ui.zig"};
+    static constexpr std::string_view guide[] = {"  guide.md"};
+    static constexpr std::string_view empty[] = {"  (empty)"};
+    const std::span<const std::string_view> files[] = {sources, state == State::empty_folder ? empty : guide};
+    size_t count = 0;
+    for (size_t folder = 0; folder < std::size(folders); folder++) {
+        buffer[count++] = folders[folder];
+        if (!open[folder]) continue;
+        for (std::string_view name : files[folder]) buffer[count++] = name;
+    }
+    return std::span(buffer).first(count);
 }
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
+struct Tree {
+    Control<State> control{states};
+    std::array<bool, 2> open = {true, false};
+    /// Four rows show; the list scrolls to the others.
+    qubix::ListState list{.rows = 4};
+
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (!control::acts(key) || control.refused()) return Reply::stay;
+        Rows buffer;
+        auto shown = rows(control.state(), open, buffer);
+        list.selected = control::cycle(list.selected, shown.size(), key);
+        if (qubix::is(key, QUBIX_KEY_ENTER) && shown[list.selected][0] != ' ') {
+            size_t folder = shown[list.selected] == folders[0] ? 0 : 1;
+            open[folder] = !open[folder];
+            list.clamp(rows(control.state(), open, buffer).size());
+        }
         return Reply::stay;
     }
-    if (!control::acts(key)) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    auto shown = rows();
-    selected = control::cycle(selected, static_cast<int>(shown.size()), key);
-    if (qubix::is(key, QUBIX_KEY_ENTER) && shown[selected][0] != ' ') {
-        int folder = shown[selected] == "src" ? 0 : 1;
-        open[folder] = !open[folder];
-        selected = std::min(selected, static_cast<int>(rows().size()) - 1);
-    }
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    auto shown = rows();
-    for (int index = 0; index < static_cast<int>(shown.size()); index++)
-        canvas.list_item({4, 44 + index * 17, 312, 17}, qubix::none, shown[index], index == selected && state != 2);
-    static constexpr qubix::Hint hints[] = {{"z/c", "move"}, {"ent", "open"}};
-    control::frame(canvas, context, {"Tree", states, state, result, hints});
-}
+    void view(qubix::Ui &ui) const {
+        Rows buffer;
+        control.view(ui, {
+            {"z/c", "move"},
+            {"ent", "open"},
+        }, ui.list(list, rows(control.state(), open, buffer), {
+            .compact = true,
+            .disabled = control.disabled(),
+        }).fill_width());
+    }
+};
 
 constexpr std::string_view terms[] = {"folders", "hierarchy", "outline", "files"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Tree>({
     .info = {
         .name = "Tree",
         .category = Category::data,
@@ -68,8 +75,6 @@ extern constexpr Demo demo{
         .result = "An empty folder says so instead of showing nothing.",
     },
     .file = "tree",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace tree

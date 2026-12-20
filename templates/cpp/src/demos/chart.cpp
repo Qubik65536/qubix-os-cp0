@@ -1,57 +1,51 @@
 // Chart: values over time, with a cursor that reads one exactly.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
+#include <cstdint>
 #include <string_view>
 
 namespace chart {
 namespace {
+using control::Control;
+using qubix::Role;
+using qubix::Space;
+
+enum class State { normal, line, disabled };
 constexpr std::string_view states[] = {"Normal", "Line", "Disabled"};
-constexpr int samples[] = {-62, -58, -71, -55, -49, -60, -52, -47};
-constexpr int count = 8;
+/// Wi-Fi signal in dBm. The chart shows -80 at the bottom and -40 at the top.
+constexpr int32_t samples[] = {-62, -58, -71, -55, -49, -60, -52, -47};
 
-int state = 0, cursor = count - 1;
-std::string_view result;
+struct Chart {
+    Control<State> control{states};
+    size_t cursor = std::size(samples) - 1;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        cursor = control::cycle(cursor, std::size(samples), key);
         return Reply::stay;
     }
-    if (control::step(key) == 0) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    cursor = control::cycle(cursor, count, key);
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    constexpr int bottom = 118;
-    for (int index = 0; index < count; index++) {
-        // -80 dBm at the bottom, -40 dBm at the top.
-        int height = (samples[index] + 80) * 64 / 40;
-        int x = 20 + index * 26;
-        qubix::Color color = index == cursor && state != 2 ? theme.highlight : theme.main;
-        if (state == 1) canvas.fill({x + 6, bottom - height - 2, 5, 5}, color);
-        else canvas.fill({x, bottom - height, 18, height}, color);
+    void view(qubix::Ui &ui) const {
+        control.view(ui, {{"z/c", "sample"}}, ui.row().fill_width().fill_height().gap(Space::large).children(
+            ui.chart(samples, {
+                .low = -80,
+                .high = -40,
+                .cursor = cursor,
+                .style = control.state() == State::line ? qubix::ChartStyle::points : qubix::ChartStyle::bars,
+                .disabled = control.disabled(),
+            }),
+            ui.column().justify(qubix::Justify::center).gap(Space::small).children(
+                ui.textf("{} dBm", samples[cursor]).color(Role::name),
+                ui.text("signal").font(qubix::Font::small))));
     }
-    canvas.fill({16, bottom, 214, 1}, theme.wallpaper);
-    canvas.text(238, 60, ui::format("%d dBm", samples[cursor]), theme.name);
-    canvas.text(238, 78, "signal", theme.text, qubix::Font::small);
-    static constexpr qubix::Hint hints[] = {{"z/c", "sample"}};
-    control::frame(canvas, context, {"Chart", states, state, result, hints});
-}
+};
 
 constexpr std::string_view terms[] = {"graph", "bars", "line", "history", "signal"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Chart>({
     .info = {
         .name = "Chart",
         .category = Category::data,
@@ -61,8 +55,6 @@ extern constexpr Demo demo{
         .result = "The selected sample gives its exact value beside the chart.",
     },
     .file = "chart",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace chart

@@ -6,6 +6,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
 use std::ops::Deref;
+use std::sync::Mutex;
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -27,6 +28,11 @@ pub struct Rect {
 impl Rect {
     pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    /// Whether a point is inside: the left and top edges are, the right and bottom ones not.
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        unsafe { qubix_rect_contains(*self, x, y) }
     }
 }
 
@@ -67,6 +73,10 @@ pub struct Status {
 pub struct Context {
     theme: *const Theme,
     pub status: Status,
+    /// Real pixels per logical pixel in this frame.
+    pub scale: u32,
+    /// The bytes of one frame in RGB565 at that scale.
+    pub frame_size: usize,
 }
 
 impl Context {
@@ -225,8 +235,16 @@ pub mod icon {
     pub const TOOLS: i32 = 25;
 }
 
-pub const WIDTH: i32 = 320;
-pub const HEIGHT: i32 = 170;
+/// The numbers of the kit's C header, kit/include/qubix.h, named as there without QUBIX_.
+/// build.rs reads them.
+pub mod header {
+    include!(concat!(env!("OUT_DIR"), "/header.rs"));
+}
+
+pub const WIDTH: i32 = header::SCREEN_WIDTH;
+pub const HEIGHT: i32 = header::SCREEN_HEIGHT;
+/// The area between the title bar and the hint bar, the full width of the screen.
+pub const CONTENT: Rect = Rect::new(0, header::CONTENT_Y, WIDTH, header::CONTENT_HEIGHT);
 
 #[derive(Clone, Copy)]
 pub enum Font {
@@ -279,6 +297,8 @@ extern "C" {
     fn qubix_text_width(font: u32, length: usize) -> i32;
     fn qubix_text_measure(font: u32, text: *const u8, length: usize) -> i32;
     fn qubix_text_height(font: u32) -> i32;
+    fn qubix_line_height(font: u32) -> i32;
+    fn qubix_rect_contains(rect: Rect, x: i32, y: i32) -> bool;
     fn qubix_icon(canvas: *mut RawCanvas, icon: i32, x: i32, y: i32, color: Color);
     fn qubix_icon_count() -> u32;
     fn qubix_icon_name(icon: i32, length: *mut usize) -> *const u8;
@@ -341,6 +361,12 @@ pub fn advance(font: Font) -> i32 {
 /// The height of a capital letter in a font.
 pub fn cap_height(font: Font) -> i32 {
     unsafe { qubix_text_height(font as u32) }
+}
+
+/// The height of a line box: the capitals with 2 pixels above them and 2 below the baseline,
+/// as kit/font.zig has it. Wrapped lines are this far apart.
+pub fn line_height(font: Font) -> i32 {
+    unsafe { qubix_line_height(font as u32) }
 }
 
 /// Text that the kit keeps for the life of the program, given as a pointer and a length.
@@ -423,14 +449,14 @@ pub enum FieldOutcome {
 }
 
 /// A text field with English and Pinyin input, kept by the kit: Ctrl+Space switches. Pass it
-/// every key, releases too. It closes when dropped.
+/// every key, releases too. It closes when dropped, and its number is free again.
 pub struct Field {
     id: i32,
 }
 
 impl Field {
     /// A field for at most `limit` bytes of UTF-8, wrapped over lines or on one. None when
-    /// eight are open.
+    /// MAX_FIELDS are open.
     pub fn new(limit: usize, wrap: bool) -> Option<Field> {
         let id = unsafe { qubix_field_open(limit, wrap) };
         (id >= 0).then_some(Field { id })
@@ -724,8 +750,9 @@ pub enum Align {
 }
 
 /// How children share the free room along the direction of their parent.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Justify {
+    #[default]
     Start,
     Center,
     End,
@@ -842,6 +869,51 @@ struct RawListEntry {
     icon: i32,
 }
 
+/// A row of a list with a coloured value or a bitmap, as the C interface passes it. -1 is no
+/// colour of its own.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawListEntryWith {
+    entry: RawListEntry,
+    value_color: i32,
+    bitmap: *const Bitmap,
+}
+
+/// The options of a list as the C interface passes them.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawListOptions {
+    scroll_bar: bool,
+    compact: bool,
+    disabled: bool,
+    dense: bool,
+}
+
+/// A column of a table as the C interface passes it. -1 is no colour of its own.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawTableColumn {
+    title: RawString,
+    alignment: u32,
+    color: i32,
+}
+
+/// An icon read at run time, such as that of an installed app: 24 rows of 24 pixels, where
+/// bit n of a row is the pixel n from the left.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Bitmap {
+    pub rows: [u32; 24],
+}
+
+impl Bitmap {
+    /// Reads 24 lines of 24 characters, # for a pixel, as icon files have them.
+    pub fn parse(text: &str) -> Option<Bitmap> {
+        let mut bitmap = Bitmap { rows: [0; 24] };
+        unsafe { qubix_bitmap_parse(text.as_ptr(), text.len(), &mut bitmap) }.then_some(bitmap)
+    }
+}
+
 type PaintFunction = extern "C" fn(canvas: *mut RawCanvas, rect: Rect, theme: *const Theme, data: *mut c_void);
 
 extern "C" {
@@ -866,10 +938,19 @@ extern "C" {
     fn qubix_ui_spacer() -> i32;
     fn qubix_ui_text(text: *const u8, length: usize) -> i32;
     fn qubix_ui_icon(icon: i32) -> i32;
+    fn qubix_bitmap_parse(text: *const u8, length: usize, bitmap: *mut Bitmap) -> bool;
+    fn qubix_ui_bitmap(bitmap: *const Bitmap) -> i32;
     fn qubix_ui_paint(paint: PaintFunction, data: *mut c_void) -> i32;
+    fn qubix_use_view(view: Option<extern "C" fn(context: *const Context)>);
     fn qubix_element_child(parent: i32, child: i32) -> i32;
     fn qubix_element_gap(element: i32, space: i32) -> i32;
     fn qubix_element_padding(element: i32, top: i32, right: i32, bottom: i32, left: i32) -> i32;
+    fn qubix_element_padding_x(element: i32, space: i32) -> i32;
+    fn qubix_element_padding_y(element: i32, space: i32) -> i32;
+    fn qubix_element_padding_top(element: i32, space: i32) -> i32;
+    fn qubix_element_padding_right(element: i32, space: i32) -> i32;
+    fn qubix_element_padding_bottom(element: i32, space: i32) -> i32;
+    fn qubix_element_padding_left(element: i32, space: i32) -> i32;
     fn qubix_element_width(element: i32, width: i32) -> i32;
     fn qubix_element_height(element: i32, height: i32) -> i32;
     fn qubix_element_fill_width(element: i32) -> i32;
@@ -882,6 +963,8 @@ extern "C" {
     fn qubix_element_background(element: i32, role: u32) -> i32;
     fn qubix_element_border(element: i32, role: u32) -> i32;
     fn qubix_element_border_width(element: i32, width: i32) -> i32;
+    fn qubix_element_border_top(element: i32, role: u32) -> i32;
+    fn qubix_element_border_bottom(element: i32, role: u32) -> i32;
     fn qubix_element_corners(element: i32, role: u32) -> i32;
     fn qubix_element_color(element: i32, role: u32) -> i32;
     fn qubix_element_font(element: i32, font: u32) -> i32;
@@ -893,11 +976,25 @@ extern "C" {
     fn qubix_nav(key: Key) -> u32;
     fn qubix_list_key(state: *mut ListState, key: Key, count: usize) -> u32;
     fn qubix_list_first(state: *const ListState, count: usize) -> u32;
+    fn qubix_list_clamp(state: *mut ListState, count: usize);
     fn qubix_tabs_key(state: *mut TabsState, key: Key, count: usize) -> u32;
     fn qubix_tabs_next(state: *mut TabsState, count: usize) -> u32;
-    fn qubix_ui_list(state: *const ListState, items: *const RawListEntry, count: usize, scroll_bar: bool) -> i32;
+    fn qubix_ui_list_window_with(
+        state: *const ListState,
+        shown: *const RawListEntryWith,
+        count: usize,
+        total: usize,
+        options: RawListOptions,
+    ) -> i32;
     fn qubix_ui_list_row(item: RawListEntry, selected: bool) -> i32;
-    fn qubix_ui_tabs(state: *const TabsState, labels: *const RawString, count: usize, style: u32) -> i32;
+    fn qubix_ui_list_row_with(item: RawListEntry, selected: bool, value_color: i32, bitmap: *const Bitmap) -> i32;
+    fn qubix_ui_tabs_with(
+        state: *const TabsState,
+        labels: *const RawString,
+        counts: *const u32,
+        count: usize,
+        style: u32,
+    ) -> i32;
     fn qubix_ui_button(label: *const u8, length: usize, primary: bool, disabled: bool) -> i32;
     fn qubix_ui_checkbox(label: *const u8, length: usize, checked: bool, mixed: bool, disabled: bool) -> i32;
     fn qubix_ui_radio(label: *const u8, length: usize, chosen: bool, disabled: bool) -> i32;
@@ -911,12 +1008,67 @@ extern "C" {
     fn qubix_ui_input(field: i32, prompt: *const u8, length: usize) -> i32;
     fn qubix_ui_scroll_bar(first: u32, visible: u32, total: u32) -> i32;
     fn qubix_ui_tile(icon: i32, name: *const u8, length: usize, selected: bool) -> i32;
+    fn qubix_ui_pair(
+        label: *const u8,
+        label_length: usize,
+        value: *const u8,
+        value_length: usize,
+        label_width: i32,
+        selected: bool,
+    ) -> i32;
     fn qubix_ui_description_list(
         labels: *const RawString,
         values: *const RawString,
         count: usize,
         selected: i32,
     ) -> i32;
+    fn qubix_ui_accordion(
+        title: *const u8,
+        length: usize,
+        expanded: bool,
+        body: i32,
+        selected: bool,
+        disabled: bool,
+    ) -> i32;
+    fn qubix_ui_alert(
+        title: *const u8,
+        title_length: usize,
+        message: *const u8,
+        message_length: usize,
+        failed: bool,
+    ) -> i32;
+    fn qubix_ui_menu(state: *const TabsState, labels: *const RawString, count: usize) -> i32;
+    fn qubix_ui_rating(value: u32, most: u32, disabled: bool) -> i32;
+    fn qubix_ui_select(
+        labels: *const RawString,
+        count: usize,
+        saved: u32,
+        open: *const TabsState,
+        disabled: bool,
+    ) -> i32;
+    fn qubix_ui_skeleton(characters: u32) -> i32;
+    fn qubix_ui_steps(names: *const RawString, count: usize, current: u32, failed: i32, disabled: bool) -> i32;
+    fn qubix_ui_table(
+        columns: *const RawTableColumn,
+        column_count: usize,
+        cells: *const RawString,
+        row_count: usize,
+        selected: i32,
+        compact: bool,
+        disabled: bool,
+    ) -> i32;
+    fn qubix_ui_chart(
+        values: *const i32,
+        count: usize,
+        low: i32,
+        high: i32,
+        cursor: i32,
+        style: u32,
+        disabled: bool,
+    ) -> i32;
+    fn qubix_ui_sheet(over: i32, content: i32);
+    fn qubix_ui_popover(beside: i32, content: i32);
+    fn qubix_ui_split_view(first: i32, second: i32, share: u8, stacked: bool, disabled: bool) -> i32;
 }
 
 /// The movement key that a key is, if any. Modifiers are not looked at: an app that gives
@@ -946,6 +1098,11 @@ impl ListState {
             3 => Some(ListEvent::Cancel),
             _ => None,
         }
+    }
+
+    /// Keeps the selection on a list of this many rows, as one that got shorter.
+    pub fn clamp(&mut self, count: usize) {
+        unsafe { qubix_list_clamp(self, count) }
     }
 
     /// The first row in view, in a list of count rows.
@@ -1055,10 +1212,41 @@ impl<'frame> Element<'frame> {
         self.padding_sides(Sides::all(amount))
     }
 
-    /// Padding that differs between sides. It replaces all four, as the C interface sets them
-    /// together.
+    /// Padding that differs between sides. It replaces all four.
     pub fn padding_sides(self, sides: Sides) -> Self {
         unsafe { qubix_element_padding(self.id, sides.top, sides.right, sides.bottom, sides.left) };
+        self
+    }
+
+    /// Left and right padding; the other sides keep theirs.
+    pub fn padding_x(self, amount: Space) -> Self {
+        unsafe { qubix_element_padding_x(self.id, amount.pixels()) };
+        self
+    }
+
+    /// Top and bottom padding; the other sides keep theirs.
+    pub fn padding_y(self, amount: Space) -> Self {
+        unsafe { qubix_element_padding_y(self.id, amount.pixels()) };
+        self
+    }
+
+    pub fn padding_top(self, amount: Space) -> Self {
+        unsafe { qubix_element_padding_top(self.id, amount.pixels()) };
+        self
+    }
+
+    pub fn padding_right(self, amount: Space) -> Self {
+        unsafe { qubix_element_padding_right(self.id, amount.pixels()) };
+        self
+    }
+
+    pub fn padding_bottom(self, amount: Space) -> Self {
+        unsafe { qubix_element_padding_bottom(self.id, amount.pixels()) };
+        self
+    }
+
+    pub fn padding_left(self, amount: Space) -> Self {
+        unsafe { qubix_element_padding_left(self.id, amount.pixels()) };
         self
     }
 
@@ -1132,6 +1320,18 @@ impl<'frame> Element<'frame> {
         self
     }
 
+    /// A line of one pixel along the top edge only.
+    pub fn border_top(self, role: Role) -> Self {
+        unsafe { qubix_element_border_top(self.id, role as u32) };
+        self
+    }
+
+    /// A line of one pixel along the bottom edge only, such as under a header.
+    pub fn border_bottom(self, role: Role) -> Self {
+        unsafe { qubix_element_border_bottom(self.id, role as u32) };
+        self
+    }
+
     /// The four short corner lines that tiles and fields have.
     pub fn corners(self, role: Role) -> Self {
         unsafe { qubix_element_corners(self.id, role as u32) };
@@ -1191,6 +1391,10 @@ pub struct Printed {
 }
 
 impl Printed {
+    pub fn as_str(&self) -> &str {
+        self
+    }
+
     /// The same text with A to Z in lowercase, as titles are.
     pub fn lowercase(mut self) -> Printed {
         self.bytes[..self.length].make_ascii_lowercase();
@@ -1214,6 +1418,12 @@ impl fmt::Write for Printed {
     }
 }
 
+impl fmt::Display for Printed {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str(self)
+    }
+}
+
 impl Deref for Printed {
     type Target = str;
 
@@ -1229,6 +1439,12 @@ pub struct ListItem<'a> {
     pub label: &'a str,
     pub value: Option<&'a str>,
     pub icon: Option<i32>,
+    /// The colour of the value, such as a status that wants attention. It keeps it on a filled
+    /// selected row too.
+    pub value_color: Option<Role>,
+    /// An icon read at run time, such as that of an installed app, in place of icon. The frame
+    /// keeps a copy.
+    pub bitmap: Option<&'a Bitmap>,
 }
 
 /// What a list shows: names, or ListItems with values and icons.
@@ -1238,7 +1454,7 @@ pub trait ListRow {
 
 impl ListRow for &str {
     fn item(&self) -> ListItem<'_> {
-        ListItem { label: self, value: None, icon: None }
+        ListItem { label: self, ..ListItem::default() }
     }
 }
 
@@ -1258,10 +1474,48 @@ impl RawListEntry {
     }
 }
 
-/// The most labels of tabs, a description list or a dialog that the kit takes.
-const MAX_LABELS: usize = 32;
-/// The most rows of a list that are drawn at once. More never fit on the screen.
-const MAX_ROWS: usize = 32;
+impl RawListEntryWith {
+    fn of(item: ListItem) -> RawListEntryWith {
+        RawListEntryWith {
+            entry: RawListEntry::of(item),
+            value_color: item.value_color.map_or(-1, |role| role as i32),
+            bitmap: item.bitmap.map_or(std::ptr::null(), |bitmap| bitmap as *const Bitmap),
+        }
+    }
+}
+
+// The kit's limits, as qubix.h names them.
+/// Elements in a frame of the Ui.
+pub const MAX_ELEMENTS: usize = header::MAX_ELEMENTS as usize;
+/// Bytes of text and bitmaps that a frame keeps.
+pub const MAX_FRAME_TEXT: usize = header::MAX_FRAME_TEXT as usize;
+/// Rows in view of a list.
+pub const MAX_LIST_ITEMS: usize = header::MAX_LIST_ITEMS as usize;
+/// Tabs, answers, menu actions, choices, steps and description pairs.
+pub const MAX_LABELS: usize = header::MAX_LABELS as usize;
+/// Hints on the hint bar.
+pub const MAX_HINTS: usize = header::MAX_HINTS as usize;
+/// Text fields open at once.
+pub const MAX_FIELDS: usize = header::MAX_FIELDS as usize;
+/// Columns, rows and cells of a table.
+pub const MAX_COLUMNS: usize = header::MAX_TABLE_COLUMNS as usize;
+pub const MAX_TABLE_ROWS: usize = header::MAX_TABLE_ROWS as usize;
+pub const MAX_CELLS: usize = header::MAX_TABLE_CELLS as usize;
+/// Values of a chart.
+pub const MAX_CHART_VALUES: usize = header::MAX_CHART_VALUES as usize;
+
+// The measures of the kit's components, as qubix.h gives them, for an app's own parts that
+// line up with theirs.
+/// A list row: two line boxes.
+pub const ROW_HEIGHT: i32 = header::ROW_HEIGHT;
+/// A compact control, such as a tab or the button of a dialog: as high as the title bar.
+pub const COMPACT_HEIGHT: i32 = header::COMPACT_HEIGHT;
+/// A row of a dense list, which shows every row.
+pub const DENSE_HEIGHT: i32 = header::DENSE_HEIGHT;
+/// A text field.
+pub const FIELD_HEIGHT: i32 = header::FIELD_HEIGHT;
+/// Between the parts of the standard screen, and between tiles and segments.
+pub const SCREEN_GAP: i32 = header::SCREEN_GAP;
 /// Room for the drawings of a frame, which paint copies.
 const PAINT_ROOM: usize = 1024;
 
@@ -1294,11 +1548,39 @@ struct PaintRoom([MaybeUninit<u8>; PAINT_ROOM]);
 pub struct ListOptions {
     /// A thin bar right of the rows that shows which part of a longer list is in view.
     pub scroll_bar: bool,
+    /// Rows as high as a compact control, for rows without icons.
+    pub compact: bool,
+    /// Rows of 16 pixels, for a short fixed list that must show every row, such as the eight
+    /// Quick Controls. It wins over compact; rows with icons need the full height.
+    pub dense: bool,
+    /// Muted, with no row marked.
+    pub disabled: bool,
 }
 
 #[derive(Clone, Copy, Default)]
-pub struct TabsOptions {
+pub struct PairOptions {
+    /// The label's width, so that values line up; None for the label's own.
+    pub label_width: Option<i32>,
+    /// Marks the label.
+    pub selected: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct TabsOptions<'a> {
     pub style: TabStyle,
+    /// A count for each tab, such as the updates that wait: a badge after the name when it is
+    /// above 0.
+    pub counts: &'a [u32],
+}
+
+/// What list_row_with adds to a row.
+#[derive(Clone, Copy, Default)]
+pub struct RowOptions<'a> {
+    /// The colour of the value, such as a status that wants attention. It keeps it on a filled
+    /// selected row too.
+    pub value_color: Option<Role>,
+    /// An icon read at run time, such as that of an installed app, in place of the item's icon.
+    pub bitmap: Option<&'a Bitmap>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1359,10 +1641,96 @@ pub struct DescriptionListOptions {
     pub selected: Option<usize>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct AccordionOptions {
+    pub selected: bool,
+    pub disabled: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct AlertOptions {
+    /// Something went wrong: the bar is in the highlight colour.
+    pub failed: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct RatingOptions {
+    pub disabled: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct SelectOptions<'a> {
+    /// The menu's state while it is open, None while it is closed.
+    pub open: Option<&'a TabsState>,
+    pub disabled: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct StepsOptions {
+    /// The step that failed.
+    pub failed: Option<usize>,
+    pub disabled: bool,
+}
+
+/// A column of a table: its title, where its cells sit, and their colour.
+#[derive(Clone, Copy, Default)]
+pub struct TableColumn<'a> {
+    /// The header shows when any column has a title.
+    pub title: &'a str,
+    /// Numbers line up at the end, words at the start.
+    pub alignment: Justify,
+    /// The colour of the cells. None takes the row's; a filled selected row has its own.
+    pub color: Option<Role>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct TableOptions {
+    /// The row marked as selected, as in a list.
+    pub selected: Option<usize>,
+    /// Rows as high as a compact control, for more rows in less room.
+    pub compact: bool,
+    pub disabled: bool,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum ChartStyle {
+    #[default]
+    Bars,
+    Points,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ChartOptions {
+    /// The values at the baseline and at the top. Values outside are drawn at the edge.
+    pub low: i32,
+    pub high: i32,
+    /// The value marked in the highlight colour, such as the one a readout shows.
+    pub cursor: Option<usize>,
+    pub style: ChartStyle,
+    pub disabled: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct SplitOptions {
+    /// The first pane's part of the room, from 0 to 100.
+    pub share: u8,
+    /// The first pane over the second, instead of beside it. The handle shows only beside.
+    pub stacked: bool,
+    pub disabled: bool,
+}
+
+impl Default for SplitOptions {
+    fn default() -> Self {
+        SplitOptions { share: 50, stacked: false, disabled: false }
+    }
+}
+
 /// What an app builds a screen with, in its view: elements, the bars and what goes over
 /// them. The kit lays the frame out and paints it when the view returns.
 pub struct Ui<'frame> {
     theme: Theme,
+    scale: u32,
+    frame_size: usize,
     /// What the title bar shows. A view may change it.
     pub status: Status,
     paint_room: UnsafeCell<PaintRoom>,
@@ -1370,13 +1738,38 @@ pub struct Ui<'frame> {
     frame: PhantomData<fn(&'frame ()) -> &'frame ()>,
 }
 
+/// The view that use_view set, which the kit calls for each frame.
+static VIEW: Mutex<Option<fn(&mut Ui)>> = Mutex::new(None);
+
+extern "C" fn view_frame(context: *const Context) {
+    let view = *VIEW.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(view) = view {
+        // The kit gives a context that lives for this call.
+        Ui::build(unsafe { &*context }, view);
+    }
+}
+
+/// Builds every frame with view instead of qubix_app_render: the kit clears the screen, and
+/// view adds what is on it, with the frame's theme and device status in the Ui.
+pub fn use_view(view: fn(&mut Ui)) {
+    *VIEW.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(view);
+    unsafe { qubix_use_view(Some(view_frame)) }
+}
+
 impl<'frame> Ui<'frame> {
     /// Builds a frame over what the canvas has: build makes the elements, then the kit lays
     /// them out, paints them and draws the bars, dialogs and notifications on top.
     pub fn frame(canvas: &mut Canvas, context: &Context, build: impl for<'f> FnOnce(&mut Ui<'f>)) {
         unsafe { qubix_ui_begin(canvas.raw) };
+        Ui::build(context, build);
+    }
+
+    /// Builds a frame that is open, and ends it while what paint copied is still here.
+    fn build(context: &Context, build: impl for<'f> FnOnce(&mut Ui<'f>)) {
         let mut ui = Ui {
             theme: *context.theme(),
+            scale: context.scale,
+            frame_size: context.frame_size,
             status: context.status,
             paint_room: UnsafeCell::new(PaintRoom([MaybeUninit::uninit(); PAINT_ROOM])),
             paint_used: Cell::new(0),
@@ -1392,6 +1785,16 @@ impl<'frame> Ui<'frame> {
 
     pub fn theme(&self) -> &Theme {
         &self.theme
+    }
+
+    /// Real pixels per logical pixel in this frame.
+    pub fn scale(&self) -> u32 {
+        self.scale
+    }
+
+    /// The bytes of one frame in RGB565 at that scale.
+    pub fn frame_size(&self) -> usize {
+        self.frame_size
     }
 
     /// The column that fills the screen between the bars, with the standard padding and gap.
@@ -1479,6 +1882,11 @@ impl<'frame> Ui<'frame> {
         Element::of(unsafe { qubix_ui_icon(icon) })
     }
 
+    /// An icon read at run time, such as that of an installed app. The frame keeps a copy.
+    pub fn bitmap(&self, bitmap: &Bitmap) -> Element<'frame> {
+        Element::of(unsafe { qubix_ui_bitmap(bitmap) })
+    }
+
     /// A drawing of the app's own, such as a chart or a game, in the rect that layout gives
     /// it. The closure is copied into the frame, so it takes what it draws by value. Give it a
     /// size, or let it grow: on its own it has none.
@@ -1503,31 +1911,43 @@ impl<'frame> Ui<'frame> {
     /// which is selected and how many rows show.
     pub fn list<T: ListRow>(&self, state: &ListState, items: &[T], options: ListOptions) -> Element<'frame> {
         let first = state.first(items.len());
-        let shown = if state.rows == 0 { items.len() } else { (first + state.rows as usize).min(items.len()) - first };
-        let shown = shown.min(MAX_ROWS);
-        let mut entries = [RawListEntry::of(ListItem::default()); MAX_ROWS];
+        let shown = if state.rows == 0 { items.len() } else { (first + state.rows as usize).min(items.len()) } - first;
+        let shown = shown.min(MAX_LIST_ITEMS);
+        let mut entries = [RawListEntryWith::of(ListItem::default()); MAX_LIST_ITEMS];
         for (entry, item) in entries.iter_mut().zip(&items[first..first + shown]) {
-            *entry = RawListEntry::of(item.item());
+            *entry = RawListEntryWith::of(item.item());
         }
-        // Only the rows in view go to the kit, which draws all it gets.
-        let window = ListState { selected: state.selected.saturating_sub(first as u32), rows: 0, top: 0, ..*state };
-        let column = Element::of(unsafe { qubix_ui_list(&window, entries.as_ptr(), shown, false) });
-        if options.scroll_bar && shown < items.len() {
-            let bar = self.scroll_bar(first, shown, items.len());
-            column.child(bar.at(Corner::TopRight, Space::Px(-3), Space::None).fill_height());
-        }
-        column
+        // Only the rows in view go to the kit, so a list may be as long as it likes.
+        let ListOptions { scroll_bar, compact, dense, disabled } = options;
+        let options = RawListOptions { scroll_bar, compact, disabled, dense };
+        Element::of(unsafe { qubix_ui_list_window_with(state, entries.as_ptr(), shown, items.len(), options) })
     }
 
-    /// A row as lists draw it.
+    /// A row as lists draw it, with the item's coloured value and bitmap when it has them.
     pub fn list_row(&self, item: ListItem, selected: bool) -> Element<'frame> {
+        if item.value_color.is_some() || item.bitmap.is_some() {
+            let options = RowOptions { value_color: item.value_color, bitmap: item.bitmap };
+            return self.list_row_with(item, selected, options);
+        }
         Element::of(unsafe { qubix_ui_list_row(RawListEntry::of(item), selected) })
+    }
+
+    /// A row with a value in a colour of its own, or an icon read at run time, as the Store
+    /// shows apps. The frame keeps a copy of the bitmap.
+    pub fn list_row_with(&self, item: ListItem, selected: bool, options: RowOptions) -> Element<'frame> {
+        let color = options.value_color.or(item.value_color).map_or(-1, |role| role as i32);
+        let bitmap = options.bitmap.or(item.bitmap).map_or(std::ptr::null(), |bitmap| bitmap as *const Bitmap);
+        Element::of(unsafe { qubix_ui_list_row_with(RawListEntry::of(item), selected, color, bitmap) })
     }
 
     /// Several options side by side, the chosen one marked. TabsState handles their keys.
     pub fn tabs(&self, state: &TabsState, labels: &[&str], options: TabsOptions) -> Element<'frame> {
         let (raw, count) = raw_strings(labels);
-        Element::of(unsafe { qubix_ui_tabs(state, raw.as_ptr(), count, options.style as u32) })
+        let mut counts = [0; MAX_LABELS];
+        for (into, from) in counts.iter_mut().zip(options.counts) {
+            *into = *from;
+        }
+        Element::of(unsafe { qubix_ui_tabs_with(state, raw.as_ptr(), counts.as_ptr(), count, options.style as u32) })
     }
 
     /// A button. The primary one is filled; a disabled one is muted.
@@ -1600,6 +2020,14 @@ impl<'frame> Ui<'frame> {
         Element::of(unsafe { qubix_ui_tile(icon, name.as_ptr(), name.len(), selected) })
     }
 
+    /// A label and its value on one line. A value that doesn't fit ends in "...".
+    pub fn pair(&self, label: &str, value: &str, options: PairOptions) -> Element<'frame> {
+        let width = options.label_width.unwrap_or(0);
+        Element::of(unsafe {
+            qubix_ui_pair(label.as_ptr(), label.len(), value.as_ptr(), value.len(), width, options.selected)
+        })
+    }
+
     /// Labels and values in two columns, one pair to a line, the values lined up.
     pub fn description_list(
         &self,
@@ -1613,6 +2041,114 @@ impl<'frame> Ui<'frame> {
         Element::of(unsafe {
             qubix_ui_description_list(labels.as_ptr(), values.as_ptr(), label_count.min(value_count), selected)
         })
+    }
+
+    /// A header row, marked v when open and > when not, and the body indented under it.
+    pub fn accordion(
+        &self,
+        title: &str,
+        open: bool,
+        body: Element<'frame>,
+        options: AccordionOptions,
+    ) -> Element<'frame> {
+        let AccordionOptions { selected, disabled } = options;
+        Element::of(unsafe { qubix_ui_accordion(title.as_ptr(), title.len(), open, body.id, selected, disabled) })
+    }
+
+    /// A notice with a bar down its left side, in the highlight when something failed.
+    pub fn alert(&self, title: &str, message: &str, options: AlertOptions) -> Element<'frame> {
+        Element::of(unsafe {
+            qubix_ui_alert(title.as_ptr(), title.len(), message.as_ptr(), message.len(), options.failed)
+        })
+    }
+
+    /// Actions one under the other; the state's selected one has the focus.
+    pub fn menu(&self, state: &TabsState, labels: &[&str]) -> Element<'frame> {
+        let (raw, count) = raw_strings(labels);
+        Element::of(unsafe { qubix_ui_menu(state, raw.as_ptr(), count) })
+    }
+
+    /// Stars, value of them lit, out of most.
+    pub fn rating(&self, value: usize, most: usize, options: RatingOptions) -> Element<'frame> {
+        Element::of(unsafe { qubix_ui_rating(value as u32, most as u32, options.disabled) })
+    }
+
+    /// A field with the saved choice, and the choices under it while it is open.
+    pub fn select(&self, labels: &[&str], saved: usize, options: SelectOptions) -> Element<'frame> {
+        let (raw, count) = raw_strings(labels);
+        let open = options.open.map_or(std::ptr::null(), |state| state as *const TabsState);
+        Element::of(unsafe { qubix_ui_select(raw.as_ptr(), count, saved as u32, open, options.disabled) })
+    }
+
+    /// A bar in place of text that is still loading, as wide as this many characters.
+    pub fn skeleton(&self, characters: usize) -> Element<'frame> {
+        Element::of(unsafe { qubix_ui_skeleton(characters as u32) })
+    }
+
+    /// The steps of a task, the current one marked and those before it done.
+    pub fn steps(&self, names: &[&str], current: usize, options: StepsOptions) -> Element<'frame> {
+        let (raw, count) = raw_strings(names);
+        let failed = options.failed.map_or(-1, |step| step as i32);
+        Element::of(unsafe { qubix_ui_steps(raw.as_ptr(), count, current as u32, failed, options.disabled) })
+    }
+
+    /// Rows of cells in columns that line up. The first column takes the room the others
+    /// leave; they are as wide as their widest cell. A row may be an array or a slice.
+    pub fn table<'t, R: AsRef<[&'t str]>>(
+        &self,
+        columns: &[TableColumn],
+        rows: &[R],
+        options: TableOptions,
+    ) -> Element<'frame> {
+        let width = columns.len().min(MAX_COLUMNS);
+        let mut raw_columns = [RawTableColumn { title: RawString::of(""), alignment: 0, color: -1 }; MAX_COLUMNS];
+        for (into, column) in raw_columns.iter_mut().zip(columns) {
+            let color = column.color.map_or(-1, |role| role as i32);
+            *into = RawTableColumn { title: RawString::of(column.title), alignment: column.alignment as u32, color };
+        }
+        // The kit takes the cells row after row, width to a row.
+        let height = MAX_CELLS.checked_div(width).map_or(0, |most| rows.len().min(MAX_TABLE_ROWS).min(most));
+        let mut cells = [RawString::of(""); MAX_CELLS];
+        for (index, row) in rows[..height].iter().enumerate() {
+            for (into, cell) in cells[index * width..(index + 1) * width].iter_mut().zip(row.as_ref()) {
+                *into = RawString::of(cell);
+            }
+        }
+        let selected = options.selected.map_or(-1, |row| row as i32);
+        let TableOptions { compact, disabled, .. } = options;
+        Element::of(unsafe {
+            qubix_ui_table(raw_columns.as_ptr(), width, cells.as_ptr(), height, selected, compact, disabled)
+        })
+    }
+
+    /// Values as bars or points over a baseline. It grows to the room it is given.
+    pub fn chart(&self, values: &[i32], options: ChartOptions) -> Element<'frame> {
+        let count = values.len().min(MAX_CHART_VALUES);
+        let cursor = options.cursor.map_or(-1, |at| at as i32);
+        let ChartOptions { low, high, style, disabled, .. } = options;
+        Element::of(unsafe { qubix_ui_chart(values.as_ptr(), count, low, high, cursor, style as u32, disabled) })
+    }
+
+    /// A sheet over the bottom of an element, leaving its first row in view. The kit places
+    /// it once the screen is laid out.
+    pub fn sheet(&self, over: Element<'frame>, content: Element<'frame>) {
+        unsafe { qubix_ui_sheet(over.id, content.id) }
+    }
+
+    /// A popover beside an element, placed as a sheet is.
+    pub fn popover(&self, beside: Element<'frame>, content: Element<'frame>) {
+        unsafe { qubix_ui_popover(beside.id, content.id) }
+    }
+
+    /// Two framed panes that share the room, such as files and a preview. It fills its parent.
+    pub fn split_view(
+        &self,
+        first: Element<'frame>,
+        second: Element<'frame>,
+        options: SplitOptions,
+    ) -> Element<'frame> {
+        let SplitOptions { share, stacked, disabled } = options;
+        Element::of(unsafe { qubix_ui_split_view(first.id, second.id, share.min(100), stacked, disabled) })
     }
 }
 
@@ -1655,6 +2191,8 @@ pub mod stand_ins {
                 uptime: 192,
                 cap: 0,
             },
+            scale: 1,
+            frame_size: (WIDTH * HEIGHT * 2) as usize,
         }
     }
 
@@ -1689,6 +2227,14 @@ pub mod stand_ins {
     #[no_mangle]
     extern "C" fn qubix_text_height(_: u32) -> i32 {
         10
+    }
+    #[no_mangle]
+    extern "C" fn qubix_line_height(font: u32) -> i32 {
+        qubix_text_height(font) + 4
+    }
+    #[no_mangle]
+    extern "C" fn qubix_rect_contains(rect: Rect, x: i32, y: i32) -> bool {
+        x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h
     }
     #[no_mangle]
     extern "C" fn qubix_icon(_: *mut RawCanvas, _: i32, _: i32, _: i32, _: Color) {}
@@ -1914,6 +2460,7 @@ pub mod stand_ins {
     extern "C" fn qubix_ui_status(status: *const Status) {
         let status = unsafe { &*status };
         call(format!("status {} {}", status.battery, status.wifi));
+        call(format!("uptime {} cap {}", status.uptime, status.cap));
     }
     #[no_mangle]
     extern "C" fn qubix_ui_hint(key: *const u8, key_length: usize, action: *const u8, action_length: usize) {
@@ -1961,6 +2508,38 @@ pub mod stand_ins {
     extern "C" fn qubix_ui_icon(icon: i32) -> i32 {
         make("icon", icon.to_string())
     }
+    /// Takes any 24 lines of 24 characters and marks the top left pixel.
+    #[no_mangle]
+    extern "C" fn qubix_bitmap_parse(_: *const u8, length: usize, bitmap: *mut Bitmap) -> bool {
+        unsafe { *bitmap = Bitmap { rows: [0; 24] } };
+        if length != 24 * 25 {
+            return false;
+        }
+        unsafe { (*bitmap).rows[0] = 1 };
+        true
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_bitmap(bitmap: *const Bitmap) -> i32 {
+        make("bitmap", unsafe { (*bitmap).rows[0] }.to_string())
+    }
+
+    thread_local! {
+        static VIEW: Cell<Option<extern "C" fn(*const Context)>> = const { Cell::new(None) };
+    }
+
+    /// Calls the view that qubix_use_view set, as the kit does for each frame, and says
+    /// whether there was one.
+    pub fn render_view(context: &Context) -> bool {
+        let Some(view) = VIEW.get() else { return false };
+        qubix_ui_begin(std::ptr::null_mut());
+        view(context);
+        true
+    }
+
+    #[no_mangle]
+    extern "C" fn qubix_use_view(view: Option<extern "C" fn(*const Context)>) {
+        VIEW.set(view);
+    }
     #[no_mangle]
     extern "C" fn qubix_ui_paint(paint: PaintFunction, data: *mut c_void) -> i32 {
         FRAME.with_borrow_mut(|frame| frame.paints.push((paint, data as usize)));
@@ -1985,6 +2564,30 @@ pub mod stand_ins {
     #[no_mangle]
     extern "C" fn qubix_element_padding(element: i32, top: i32, right: i32, bottom: i32, left: i32) -> i32 {
         style(element, "padding", top * 1000000 + right * 10000 + bottom * 100 + left)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_element_padding_x(element: i32, space: i32) -> i32 {
+        style(element, "padding_x", space)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_element_padding_y(element: i32, space: i32) -> i32 {
+        style(element, "padding_y", space)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_element_padding_top(element: i32, space: i32) -> i32 {
+        style(element, "padding_top", space)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_element_padding_right(element: i32, space: i32) -> i32 {
+        style(element, "padding_right", space)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_element_padding_bottom(element: i32, space: i32) -> i32 {
+        style(element, "padding_bottom", space)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_element_padding_left(element: i32, space: i32) -> i32 {
+        style(element, "padding_left", space)
     }
     #[no_mangle]
     extern "C" fn qubix_element_width(element: i32, width: i32) -> i32 {
@@ -2033,6 +2636,14 @@ pub mod stand_ins {
     #[no_mangle]
     extern "C" fn qubix_element_border_width(element: i32, width: i32) -> i32 {
         style(element, "border_width", width)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_element_border_top(element: i32, role: u32) -> i32 {
+        style(element, "border_top", role as i32)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_element_border_bottom(element: i32, role: u32) -> i32 {
+        style(element, "border_bottom", role as i32)
     }
     #[no_mangle]
     extern "C" fn qubix_element_corners(element: i32, role: u32) -> i32 {
@@ -2120,6 +2731,11 @@ pub mod stand_ins {
         let selected = state.selected.min(count.saturating_sub(1));
         (selected + 1).saturating_sub(state.rows).min(count.saturating_sub(state.rows))
     }
+    #[no_mangle]
+    extern "C" fn qubix_list_clamp(state: *mut ListState, count: usize) {
+        let state = unsafe { &mut *state };
+        state.selected = state.selected.min((count as u32).saturating_sub(1));
+    }
     fn tabs_move(state: &mut TabsState, forward: bool, count: u32) -> u32 {
         if count == 0 {
             return 0;
@@ -2156,11 +2772,28 @@ pub mod stand_ins {
     }
 
     #[no_mangle]
-    extern "C" fn qubix_ui_list(state: *const ListState, items: *const RawListEntry, count: usize, _: bool) -> i32 {
-        let all = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(items, count) } };
-        let labels = all.iter().map(|item| text_of(item.label.text, item.label.length)).collect::<Vec<_>>();
+    extern "C" fn qubix_ui_list_window_with(
+        state: *const ListState,
+        shown: *const RawListEntryWith,
+        count: usize,
+        total: usize,
+        options: RawListOptions,
+    ) -> i32 {
+        let all = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(shown, count) } };
+        let labels = all.iter().map(|item| text_of(item.entry.label.text, item.entry.label.length)).collect::<Vec<_>>();
         let list = make("list", labels.join(","));
-        style(list, "selected", unsafe { (*state).selected } as i32)
+        style(list, "selected", unsafe { (*state).selected } as i32);
+        style(list, "total", total as i32);
+        style(list, "scroll_bar", options.scroll_bar.into());
+        style(list, "compact", options.compact.into());
+        style(list, "dense", options.dense.into());
+        style(list, "disabled", options.disabled.into());
+        // The first row with a colour or a bitmap, by its colour and the first row of its bitmap.
+        if let Some(rich) = all.iter().find(|item| item.value_color >= 0 || !item.bitmap.is_null()) {
+            style(list, "value_color", rich.value_color);
+            style(list, "bitmap", if rich.bitmap.is_null() { -1 } else { unsafe { (*rich.bitmap).rows[0] as i32 } });
+        }
+        list
     }
     #[no_mangle]
     extern "C" fn qubix_ui_list_row(item: RawListEntry, selected: bool) -> i32 {
@@ -2168,13 +2801,30 @@ pub mod stand_ins {
         style(row, "selected", selected.into())
     }
     #[no_mangle]
-    extern "C" fn qubix_ui_tabs(
+    extern "C" fn qubix_ui_list_row_with(
+        item: RawListEntry,
+        selected: bool,
+        value_color: i32,
+        bitmap: *const Bitmap,
+    ) -> i32 {
+        let row = make("list_row", text_of(item.label.text, item.label.length));
+        style(row, "selected", selected.into());
+        style(row, "value_color", value_color);
+        style(row, "bitmap", if bitmap.is_null() { -1 } else { unsafe { (*bitmap).rows[0] as i32 } })
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_tabs_with(
         state: *const TabsState,
         labels: *const RawString,
+        counts: *const u32,
         count: usize,
         style_index: u32,
     ) -> i32 {
         let tabs = make("tabs", strings_of(labels, count));
+        let counts =
+            if counts.is_null() || count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(counts, count) } };
+        let counts = counts.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+        FRAME.with_borrow_mut(|frame| frame.calls.push(format!("counts {counts}")));
         style(tabs, "selected", unsafe { (*state).selected } as i32);
         style(tabs, "style", style_index as i32)
     }
@@ -2260,6 +2910,19 @@ pub mod stand_ins {
         style(tile, "selected", selected.into())
     }
     #[no_mangle]
+    extern "C" fn qubix_ui_pair(
+        label: *const u8,
+        label_length: usize,
+        value: *const u8,
+        value_length: usize,
+        label_width: i32,
+        selected: bool,
+    ) -> i32 {
+        let pair = make("pair", format!("{} = {}", text_of(label, label_length), text_of(value, value_length)));
+        style(pair, "label_width", label_width);
+        style(pair, "selected", selected.into())
+    }
+    #[no_mangle]
     extern "C" fn qubix_ui_description_list(
         labels: *const RawString,
         values: *const RawString,
@@ -2268,6 +2931,126 @@ pub mod stand_ins {
     ) -> i32 {
         let list = make("description_list", format!("{} = {}", strings_of(labels, count), strings_of(values, count)));
         style(list, "selected", selected)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_accordion(
+        title: *const u8,
+        length: usize,
+        expanded: bool,
+        body: i32,
+        selected: bool,
+        disabled: bool,
+    ) -> i32 {
+        let accordion = make("accordion", text_of(title, length));
+        qubix_element_child(accordion, body);
+        style(accordion, "open", expanded.into());
+        style(accordion, "selected", selected.into());
+        style(accordion, "disabled", disabled.into())
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_alert(
+        title: *const u8,
+        title_length: usize,
+        message: *const u8,
+        message_length: usize,
+        failed: bool,
+    ) -> i32 {
+        let alert = make("alert", format!("{}: {}", text_of(title, title_length), text_of(message, message_length)));
+        style(alert, "failed", failed.into())
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_menu(state: *const TabsState, labels: *const RawString, count: usize) -> i32 {
+        let menu = make("menu", strings_of(labels, count));
+        style(menu, "selected", unsafe { (*state).selected } as i32)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_rating(value: u32, most: u32, disabled: bool) -> i32 {
+        let rating = make("rating", format!("{value} of {most}"));
+        style(rating, "disabled", disabled.into())
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_select(
+        labels: *const RawString,
+        count: usize,
+        saved: u32,
+        open: *const TabsState,
+        disabled: bool,
+    ) -> i32 {
+        let select = make("select", strings_of(labels, count));
+        style(select, "saved", saved as i32);
+        style(select, "open", if open.is_null() { -1 } else { unsafe { (*open).selected as i32 } });
+        style(select, "disabled", disabled.into())
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_skeleton(characters: u32) -> i32 {
+        make("skeleton", characters.to_string())
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_steps(
+        names: *const RawString,
+        count: usize,
+        current: u32,
+        failed: i32,
+        disabled: bool,
+    ) -> i32 {
+        let steps = make("steps", strings_of(names, count));
+        style(steps, "current", current as i32);
+        style(steps, "failed", failed);
+        style(steps, "disabled", disabled.into())
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_table(
+        columns: *const RawTableColumn,
+        column_count: usize,
+        cells: *const RawString,
+        row_count: usize,
+        selected: i32,
+        compact: bool,
+        disabled: bool,
+    ) -> i32 {
+        let columns =
+            if column_count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(columns, column_count) } };
+        let titles = columns.iter().map(|column| text_of(column.title.text, column.title.length)).collect::<Vec<_>>();
+        let table = make("table", format!("{} | {}", titles.join(","), strings_of(cells, column_count * row_count)));
+        style(table, "end", columns.iter().filter(|column| column.alignment == Justify::End as u32).count() as i32);
+        style(table, "color", columns.iter().map(|column| column.color).max().unwrap_or(-1));
+        style(table, "selected", selected);
+        style(table, "compact", compact.into());
+        style(table, "disabled", disabled.into())
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_chart(
+        values: *const i32,
+        count: usize,
+        low: i32,
+        high: i32,
+        cursor: i32,
+        style_index: u32,
+        disabled: bool,
+    ) -> i32 {
+        let values = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(values, count) } };
+        let chart = make("chart", values.iter().map(i32::to_string).collect::<Vec<_>>().join(","));
+        style(chart, "range", low * 1000 + high);
+        style(chart, "cursor", cursor);
+        style(chart, "style", style_index as i32);
+        style(chart, "disabled", disabled.into())
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_sheet(over: i32, content: i32) {
+        call(format!("sheet {over} {content}"));
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_popover(beside: i32, content: i32) {
+        call(format!("popover {beside} {content}"));
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_split_view(first: i32, second: i32, share: u8, stacked: bool, disabled: bool) -> i32 {
+        let split = make("split_view", String::new());
+        qubix_element_child(split, first);
+        qubix_element_child(split, second);
+        style(split, "share", share.into());
+        style(split, "stacked", stacked.into());
+        style(split, "disabled", disabled.into())
     }
 }
 
@@ -2297,6 +3080,9 @@ mod tests {
         assert_eq!(std::mem::size_of::<TabsState>(), 8);
         assert_eq!(std::mem::offset_of!(TabsState, disabled), 6);
         assert_eq!(std::mem::size_of::<RawListEntry>(), 40);
+        assert_eq!(std::mem::size_of::<RawListEntryWith>(), 56);
+        assert_eq!(std::mem::size_of::<RawListOptions>(), 4);
+        assert_eq!(std::mem::size_of::<Context>(), 40);
     }
 
     #[test]
@@ -2321,7 +3107,7 @@ mod tests {
         assert_eq!(elements[2].parent, Some(3));
         assert_eq!(style_of(&elements[0], "gap"), Some(4));
         assert_eq!(style_of(&elements[1], "color"), Some(Role::Highlight as i32));
-        assert_eq!(calls, ["title find", "hint ent open", "status 82 3", "end"]);
+        assert_eq!(calls, ["title find", "hint ent open", "status 82 3", "uptime 192 cap 0", "end"]);
     }
 
     #[test]
@@ -2334,14 +3120,66 @@ mod tests {
     fn a_list_gives_the_kit_only_the_rows_in_view() {
         let names = ["a", "b", "c", "d", "e", "f"];
         let state = ListState { selected: 4, rows: 3, ..ListState::new() };
-        let (elements, _) = build(|ui| ui.add(ui.list(&state, &names, ListOptions { scroll_bar: true })));
+        let options = ListOptions { scroll_bar: true, compact: true, ..ListOptions::default() };
+        let (elements, _) = build(|ui| ui.add(ui.list(&state, &names, options)));
         assert_eq!(elements[0].text, "c,d,e");
-        assert_eq!(style_of(&elements[0], "selected"), Some(2));
-        assert_eq!((elements[1].kind, elements[1].text.as_str()), ("scroll_bar", "2 3 6"));
-        assert_eq!(elements[1].parent, Some(0));
-        let items = [ListItem { label: "gps", value: Some("on"), icon: Some(icon::GPS) }];
-        let (elements, _) = build(|ui| ui.add(ui.list(&ListState::new(), &items, ListOptions { scroll_bar: true })));
-        assert_eq!(elements.iter().filter(|element| element.kind == "scroll_bar").count(), 0);
+        assert_eq!(style_of(&elements[0], "selected"), Some(4));
+        assert_eq!(style_of(&elements[0], "total"), Some(6));
+        assert_eq!(style_of(&elements[0], "scroll_bar"), Some(1));
+        assert_eq!(style_of(&elements[0], "compact"), Some(1));
+        let long = ["row"; 2000];
+        let state = ListState { selected: 1500, rows: 4, ..ListState::new() };
+        let (elements, _) = build(|ui| ui.add(ui.list(&state, &long, ListOptions::default())));
+        assert_eq!(elements[0].text.split(',').count(), 4);
+        assert_eq!(style_of(&elements[0], "total"), Some(2000));
+    }
+
+    #[test]
+    fn sides_one_edge_a_pair_and_a_bitmap_reach_the_kit() {
+        let icon = Bitmap::parse(&".".repeat(24 * 25)).expect("24 lines of 24");
+        assert_eq!(Bitmap::parse("#"), None);
+        let (elements, _) = build(|ui| {
+            ui.add([
+                ui.text("Header").padding_x(Space::Medium).padding_y(Space::Tiny).border_bottom(Role::Highlight),
+                ui.column()
+                    .padding_top(Space::Small)
+                    .padding_right(Space::Large)
+                    .padding_bottom(Space::Px(1))
+                    .padding_left(Space::None)
+                    .border_top(Role::Main),
+                ui.pair("Wi-Fi", "3 of 4", PairOptions { label_width: Some(80), selected: true }),
+                ui.bitmap(&icon),
+            ]);
+        });
+        assert_eq!(style_of(&elements[0], "padding_x"), Some(8));
+        assert_eq!(style_of(&elements[0], "padding_y"), Some(2));
+        assert_eq!(style_of(&elements[0], "border_bottom"), Some(Role::Highlight as i32));
+        let sides =
+            ["padding_top", "padding_right", "padding_bottom", "padding_left"].map(|side| style_of(&elements[1], side));
+        assert_eq!(sides, [Some(4), Some(12), Some(1), Some(0)]);
+        assert_eq!(style_of(&elements[1], "border_top"), Some(Role::Main as i32));
+        assert_eq!((elements[2].text.as_str(), style_of(&elements[2], "label_width")), ("Wi-Fi = 3 of 4", Some(80)));
+        assert_eq!((elements[3].kind, elements[3].text.as_str()), ("bitmap", "1"));
+    }
+
+    thread_local! {
+        static SEEN_UPTIME: Cell<u32> = const { Cell::new(0) };
+    }
+
+    fn view_with_status(ui: &mut Ui) {
+        SEEN_UPTIME.set(ui.status.uptime);
+        ui.title("view");
+    }
+
+    #[test]
+    fn a_view_gets_the_context_and_ends_its_frame() {
+        use_view(view_with_status);
+        let mut context = context(&THEME);
+        context.status.uptime = 75;
+        assert!(super::stand_ins::render_view(&context));
+        assert_eq!(SEEN_UPTIME.get(), 75);
+        let calls = built(|frame| frame.calls.clone());
+        assert_eq!(calls, ["title view", "status 82 3", "uptime 75 cap 0", "end"]);
     }
 
     #[test]
@@ -2388,9 +3226,156 @@ mod tests {
     }
 
     #[test]
+    fn a_row_with_a_colour_and_a_bitmap_and_tabs_with_counts_reach_the_kit() {
+        let icon = Bitmap::parse(&".".repeat(24 * 25)).expect("24 lines of 24");
+        let item = ListItem { label: "Pocket Timer", value: Some("Update"), ..ListItem::default() };
+        let state = TabsState { selected: 2, ..TabsState::new() };
+        let (elements, calls) = build(|ui| {
+            ui.add([
+                ui.list_row_with(item, false, RowOptions { value_color: Some(Role::Highlight), bitmap: Some(&icon) }),
+                ui.list_row_with(item, true, RowOptions::default()),
+                ui.tabs(
+                    &state,
+                    &["Browse", "Installed", "Updates"],
+                    TabsOptions { counts: &[0, 0, 3], ..TabsOptions::default() },
+                ),
+                ui.tabs(&state, &["a", "b"], TabsOptions::default()),
+            ]);
+        });
+        assert_eq!(style_of(&elements[0], "value_color"), Some(Role::Highlight as i32));
+        assert_eq!(style_of(&elements[0], "bitmap"), Some(1));
+        assert_eq!((style_of(&elements[1], "value_color"), style_of(&elements[1], "bitmap")), (Some(-1), Some(-1)));
+        assert_eq!(elements[2].text, "Browse,Installed,Updates");
+        assert_eq!(calls[..2], ["counts 0,0,3", "counts 0,0"]);
+    }
+
+    #[test]
+    fn the_components_of_the_controls_reach_the_kit() {
+        let open = TabsState { selected: 1, ..TabsState::new() };
+        let (elements, calls) = build(|ui| {
+            let body = ui.text("Volume 70%");
+            let list = ui.column();
+            ui.add([
+                ui.accordion("Audio", true, body, AccordionOptions { selected: true, disabled: false }),
+                ui.alert("Could not save", "Free 2 MB.", AlertOptions { failed: true }),
+                ui.menu(&open, &["Copy", "Paste"]),
+                ui.rating(2, 3, RatingOptions::default()),
+                ui.select(&["Default", "Orange"], 0, SelectOptions { open: Some(&open), disabled: false }),
+                ui.skeleton(6),
+                ui.steps(&["Copy", "Check"], 1, StepsOptions { failed: Some(1), disabled: false }),
+                list,
+            ]);
+            ui.sheet(list, ui.text("Night train"));
+            ui.popover(list, ui.text("Dims"));
+        });
+        let kinds: Vec<_> = elements.iter().map(|element| element.kind).collect();
+        assert_eq!(kinds[..3], ["text", "column", "accordion"]);
+        assert_eq!(elements[0].parent, Some(2));
+        assert_eq!(elements[3].text, "Could not save: Free 2 MB.");
+        assert_eq!(style_of(&elements[4], "selected"), Some(1));
+        assert_eq!(elements[5].text, "2 of 3");
+        assert_eq!(style_of(&elements[6], "open"), Some(1));
+        assert_eq!(style_of(&elements[8], "failed"), Some(1));
+        assert!(calls.contains(&"sheet 1 10".to_string()) && calls.contains(&"popover 1 11".to_string()));
+    }
+
+    #[test]
+    fn a_table_passes_its_cells_row_after_row_and_a_chart_its_values() {
+        let columns = [
+            TableColumn { title: "Track", ..TableColumn::default() },
+            TableColumn { title: "Peak", alignment: Justify::End, color: Some(Role::Highlight) },
+        ];
+        let rows = [["Bass", "-8"], ["Drum", "-4"]];
+        let (elements, _) = build(|ui| {
+            ui.add([
+                ui.table(&columns, &rows, TableOptions { selected: Some(1), compact: true, disabled: false }),
+                // A short row leaves its last cells empty.
+                ui.table(&columns, &[&["Bass"][..]], TableOptions::default()),
+                ui.chart(&[-60, -50], ChartOptions { low: -80, high: -40, cursor: Some(1), ..ChartOptions::default() }),
+                ui.split_view(ui.text("a"), ui.text("b"), SplitOptions { share: 200, ..SplitOptions::default() }),
+            ]);
+        });
+        assert_eq!(elements[0].text, "Track,Peak | Bass,-8,Drum,-4");
+        assert_eq!(
+            (style_of(&elements[0], "end"), style_of(&elements[0], "color")),
+            (Some(1), Some(Role::Highlight as i32))
+        );
+        assert_eq!(style_of(&elements[0], "selected"), Some(1));
+        assert_eq!(elements[1].text, "Track,Peak | Bass,");
+        assert_eq!((elements[2].text.as_str(), style_of(&elements[2], "cursor")), ("-60,-50", Some(1)));
+        assert_eq!(style_of(&elements[5], "share"), Some(100));
+        assert_eq!(elements[3].parent, Some(5));
+    }
+
+    #[test]
     fn labels_past_what_the_kit_takes_are_left_out() {
         let labels = ["tab"; MAX_LABELS + 3];
         let (elements, _) = build(|ui| ui.add(ui.tabs(&TabsState::new(), &labels, TabsOptions::default())));
         assert_eq!(elements[0].text.split(',').count(), MAX_LABELS);
+    }
+
+    #[test]
+    fn a_dense_list_and_rows_with_a_colour_or_a_bitmap_reach_the_kit() {
+        let icon = Bitmap::parse(&".".repeat(24 * 25)).expect("24 lines of 24");
+        let items = [
+            ListItem { label: "Wi-Fi", value: Some("on"), ..ListItem::default() },
+            ListItem {
+                label: "Store",
+                value: Some("Update"),
+                value_color: Some(Role::Highlight),
+                bitmap: Some(&icon),
+                ..ListItem::default()
+            },
+        ];
+        let options = ListOptions { dense: true, compact: true, ..ListOptions::default() };
+        let (elements, _) =
+            build(|ui| ui.add([ui.list(&ListState::new(), &items, options), ui.list_row(items[1], true)]));
+        assert_eq!(elements[0].text, "Wi-Fi,Store");
+        assert_eq!((style_of(&elements[0], "dense"), style_of(&elements[0], "compact")), (Some(1), Some(1)));
+        assert_eq!(style_of(&elements[0], "value_color"), Some(Role::Highlight as i32));
+        assert_eq!(style_of(&elements[0], "bitmap"), Some(icon.rows[0] as i32));
+        assert_eq!(style_of(&elements[1], "value_color"), Some(Role::Highlight as i32));
+        let (elements, _) = build(|ui| ui.add(ui.list(&ListState::new(), &["a", "b"], ListOptions::default())));
+        assert_eq!((style_of(&elements[0], "dense"), style_of(&elements[0], "value_color")), (Some(0), None));
+    }
+
+    #[test]
+    fn a_list_clamps_a_point_is_inside_and_the_ui_knows_its_frame() {
+        let mut state = ListState { selected: 7, ..ListState::new() };
+        state.clamp(3);
+        assert_eq!(state.selected, 2);
+        let rect = Rect::new(10, 20, 30, 40);
+        assert!(rect.contains(10, 20) && !rect.contains(40, 20) && !rect.contains(10, 60));
+        let mut context = context(&THEME);
+        context.scale = 2;
+        context.frame_size = 4 * 320 * 170 * 2;
+        let seen = Cell::new((0, 0));
+        Ui::frame(&mut Canvas::new(std::ptr::null_mut()), &context, |ui| seen.set((ui.scale(), ui.frame_size())));
+        assert_eq!(seen.get(), (2, 435200));
+        assert_eq!((CONTENT.y, CONTENT.h, ROW_HEIGHT, DENSE_HEIGHT), (19, 134, 26, 16));
+    }
+
+    // The small screen of docs/how-it-works.md, as it is written there, so that it keeps
+    // compiling.
+    static ROWS: ListState = ListState::new();
+    static NAMES: [&str; 3] = ["files", "gps", "ssh"];
+
+    fn view(ui: &mut Ui) {
+        // Rust: qubix::use_view(view);
+        ui.title("find");
+        ui.hint("ent", "open");
+        ui.add([
+            ui.list(&ROWS, &NAMES, ListOptions { scroll_bar: true, ..ListOptions::default() }),
+            ui.text("3 apps").color(Role::Highlight).padding_x(Space::Small),
+        ]);
+    }
+
+    #[test]
+    fn the_small_screen_of_the_documents_builds() {
+        let (elements, calls) = build(view);
+        assert_eq!((elements[0].kind, elements[0].text.as_str()), ("list", "files,gps,ssh"));
+        assert_eq!(style_of(&elements[0], "scroll_bar"), Some(1));
+        assert_eq!(style_of(&elements[1], "color"), Some(Role::Highlight as i32));
+        assert_eq!(calls[..2], ["title find", "hint ent open"]);
     }
 }

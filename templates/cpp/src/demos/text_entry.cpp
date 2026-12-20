@@ -1,63 +1,66 @@
 // Text entry: a field where plain letters type, with Backspace and a line to commit.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <string_view>
 
 namespace text_entry {
 namespace {
-constexpr size_t most = 30;
+using qubix::Role;
+using qubix::Space;
 
-std::string line;
-std::string committed[3];
-int count = 0;
+constexpr size_t limit = 30;
 
-void commit() {
-    if (line.empty()) return;
-    // The newest line goes first.
-    for (int index = std::min(count, 2); index > 0; index--) committed[index] = committed[index - 1];
-    committed[0] = line;
-    count = std::min(count + 1, 3);
-    line.clear();
-}
+struct TextEntry {
+    qubix::Field line{limit};
+    /// The committed lines, newest first.
+    std::array<std::string, 3> committed;
+    size_t count = 0;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is_character(key)) {
-        if (line.size() < most && !key.ctrl && !key.alt) line.push_back(static_cast<char>(key.character));
-        else if (key.ctrl && key.character == 'u') line.clear();
+    void commit() {
+        std::string_view text = line.text();
+        if (text.empty()) return;
+        for (size_t index = std::min(count, committed.size() - 1); index > 0; index--) committed[index] = committed[index - 1];
+        committed[0] = text;
+        count = std::min(count + 1, committed.size());
+        line.set_text("");
+    }
+
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        if (qubix::is(key, QUBIX_KEY_ENTER)) {
+            commit();
+        } else if (key.ctrl && qubix::is_character(key) && key.character == 'u') {
+            line.set_text("");
+        } else if ((qubix::is_character(key) && !key.ctrl && !key.alt) || qubix::is(key, QUBIX_KEY_SPACE) || qubix::is(key, QUBIX_KEY_BACKSPACE)) {
+            // The field takes characters, Space and Backspace, and nothing else.
+            line.key(key);
+        }
         return Reply::stay;
     }
-    switch (key.named) {
-    case QUBIX_KEY_ESC: return Reply::leave;
-    case QUBIX_KEY_SPACE:
-        if (line.size() < most) line.push_back(' ');
-        break;
-    case QUBIX_KEY_BACKSPACE:
-        if (!line.empty()) line.pop_back();
-        break;
-    case QUBIX_KEY_ENTER: commit(); break;
-    default: break;
-    }
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.text_field({4, 22, 312, 23}, "~$", line);
-    canvas.text(ui::left, 52, ui::format("%zu of %zu characters", line.size(), most), theme.text);
-    for (int index = 0; index < count; index++) canvas.text(ui::left, 74 + index * 18, committed[index], index == 0 ? theme.name : theme.text);
-    canvas.title_bar("text entry");
-    static constexpr qubix::Hint hints[] = {{"ent", "commit"}, {"bksp", "delete"}, {"ctrl+u", "clear"}};
-    canvas.hint_bar(hints);
-}
+    void view(qubix::Ui &ui) const {
+        ui.hints({
+            {"ent", "commit"},
+            {"bksp", "delete"},
+            {"ctrl+u", "clear"},
+        });
+        auto lines = ui.column().gap(Space::small);
+        for (size_t index = 0; index < count; index++) lines.child(ui.text(committed[index]).color(index == 0 ? Role::name : Role::text));
+        ui.add(ui.input(line, "~$"),
+               ui.column().padding(Space::small).gap(Space::medium).children(
+                   ui.textf("{} of {} characters", line.text().size(), limit),
+                   lines));
+    }
+};
 
 constexpr std::string_view terms[] = {"drawTextField", "typing", "field", "input"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<TextEntry>({
     .info = {
         .name = "Text entry",
         .category = Category::input,
@@ -67,8 +70,6 @@ extern constexpr Demo demo{
         .result = "The field stops at 30 characters. Committed lines list below, newest first.",
     },
     .file = "text_entry",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace text_entry

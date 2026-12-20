@@ -1,32 +1,49 @@
 // Battery: the charge and charging state, as the host reports them.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
+#include <cstdint>
 #include <string_view>
 
 namespace battery {
 namespace {
-Reply handle_key(const qubix::Key &key) { return key.down && qubix::is(key, QUBIX_KEY_ESC) ? Reply::leave : Reply::stay; }
+using qubix::Role;
+using qubix::Space;
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    const qubix::Status &status = context.status;
-    canvas.stroke({20, 40, 120, 50}, 2, theme.main);
-    canvas.fill({140, 55, 6, 20}, theme.main);
-    int level = status.battery * 112 / 100;
-    canvas.fill({24, 44, level, 42}, status.battery <= 20 ? theme.highlight : theme.main);
-    canvas.text(166, 50, ui::format("%u%%", status.battery), theme.name, qubix::Font::clock);
-    canvas.text(20, 104, status.charging ? "charging" : "on battery", theme.text);
-    ui::paragraph(canvas, 122, "Change both in the emulator panel.", theme.text);
-    canvas.title_bar("battery");
-    static constexpr qubix::Hint hints[] = {{"esc", "back"}};
-    canvas.hint_bar(hints);
-}
+/// The drawing of a battery: its body, the frame around the charge, and the terminal.
+constexpr int32_t body_width = 120;
+constexpr int32_t body_height = 50;
+constexpr int32_t frame_width = 2;
+constexpr int32_t terminal_width = 6;
+constexpr int32_t terminal_height = 20;
+/// At this charge or less, the charge shows in the highlight colour.
+constexpr int low = 20;
+
+struct Battery {
+    Reply handle_key(const qubix::Key &key) {
+        if (key.down && qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        return Reply::stay;
+    }
+
+    void view(qubix::Ui &ui) const {
+        ui.hint("esc", "back");
+        qubix::Status status = ui.status;
+        // The charge sits a frame's width inside the frame.
+        auto charge = ui.box().width_percent(status.battery).fill_height().background(status.battery <= low ? Role::highlight : Role::main);
+        auto body = ui.box().size(body_width, body_height).border(Role::main).border_width(frame_width).padding(Space::small).child(charge);
+        ui.add(ui.column().padding(Space::medium).gap(Space::large).children(
+            ui.row().alignment(qubix::Align::center).children(
+                body,
+                ui.box().size(terminal_width, terminal_height).background(Role::main),
+                ui.textf("{}%", status.battery).font(qubix::Font::clock).color(Role::name).padding_left(Space::large)),
+            ui.text(status.charging ? "charging" : "on battery"),
+            ui.text("Change both in the emulator panel.").wrap()));
+    }
+};
 
 constexpr std::string_view terms[] = {"battery", "charging", "DeviceStatus", "status"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Battery>({
     .info = {
         .name = "Battery",
         .category = Category::runtime,
@@ -36,8 +53,6 @@ extern constexpr Demo demo{
         .result = "The next frame shows the new level. At 20% or less the bar turns orange.",
     },
     .file = "battery",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace battery

@@ -15,6 +15,7 @@ size_t noted_count = 0;
 qubix_element next_element = 0;
 qubix_status sent_status{};
 std::string kept_text;
+void (*view)(const qubix_context *) = nullptr;
 } // namespace
 
 void note(std::string_view function, qubix_element element, int32_t value) {
@@ -24,6 +25,13 @@ std::span<const Call> calls() { return std::span(noted.data(), noted_count); }
 void forget() { noted_count = 0; }
 const qubix_status &status() { return sent_status; }
 std::string_view text() { return kept_text; }
+bool render_view(const qubix_context &context) {
+    if (!view) return false;
+    next_element = 0;
+    forget();
+    view(&context);
+    return true;
+}
 
 namespace {
 qubix_element made(std::string_view function, int32_t value = 0) {
@@ -61,6 +69,8 @@ void qubix_text(qubix_canvas *, uint32_t, int32_t, int32_t, const char *, size_t
 int32_t qubix_text_width(uint32_t, size_t length) { return static_cast<int32_t>(length) * 8; }
 int32_t qubix_text_measure(uint32_t, const char *, size_t length) { return static_cast<int32_t>(length) * 8; }
 int32_t qubix_text_height(uint32_t) { return 9; }
+int32_t qubix_line_height(uint32_t) { return 13; }
+bool qubix_rect_contains(qubix_rect rect, int32_t x, int32_t y) { return x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h; }
 
 void qubix_icon(qubix_canvas *, int32_t, int32_t, int32_t, qubix_color) {}
 uint32_t qubix_icon_count(void) { return 26; }
@@ -124,7 +134,7 @@ const char *qubix_field_label(int32_t, size_t *length) {
 void qubix_field_draw(qubix_canvas *, int32_t, qubix_rect, const char *, size_t) {}
 size_t qubix_field_hints(int32_t, qubix_hint *, size_t) { return 0; }
 
-void qubix_use_view(void (*)(void)) {}
+void qubix_use_view(void (*view)(const qubix_context *)) { stand_ins::view = view; }
 void qubix_ui_begin(qubix_canvas *) {
     stand_ins::next_element = 0;
     stand_ins::forget();
@@ -154,6 +164,14 @@ qubix_element qubix_ui_text(const char *text, size_t length) {
     return made("text");
 }
 qubix_element qubix_ui_icon(int32_t icon) { return made("icon", icon); }
+// A pixel in each corner and nothing else; the value is the first row.
+bool qubix_bitmap_parse(const char *, size_t length, qubix_bitmap *bitmap) {
+    *bitmap = {};
+    if (length != 24 * 25) return false;
+    bitmap->rows[0] = bitmap->rows[23] = 1u | 1u << 23;
+    return true;
+}
+qubix_element qubix_ui_bitmap(const qubix_bitmap *bitmap) { return made("bitmap", static_cast<int32_t>(bitmap->rows[0])); }
 // Paints at once, in a rect of 1, 2, 3 by 4, so that the tests see what the drawing got.
 qubix_element qubix_ui_paint(qubix_paint paint, void *data) {
     qubix_theme theme{};
@@ -166,6 +184,12 @@ qubix_element qubix_element_gap(qubix_element element, int32_t space) { return c
 qubix_element qubix_element_padding(qubix_element element, int32_t top, int32_t, int32_t, int32_t left) {
     return changed("padding", element, top * 100 + left);
 }
+qubix_element qubix_element_padding_x(qubix_element element, int32_t space) { return changed("padding_x", element, space); }
+qubix_element qubix_element_padding_y(qubix_element element, int32_t space) { return changed("padding_y", element, space); }
+qubix_element qubix_element_padding_top(qubix_element element, int32_t space) { return changed("padding_top", element, space); }
+qubix_element qubix_element_padding_right(qubix_element element, int32_t space) { return changed("padding_right", element, space); }
+qubix_element qubix_element_padding_bottom(qubix_element element, int32_t space) { return changed("padding_bottom", element, space); }
+qubix_element qubix_element_padding_left(qubix_element element, int32_t space) { return changed("padding_left", element, space); }
 qubix_element qubix_element_width(qubix_element element, int32_t width) { return changed("width", element, width); }
 qubix_element qubix_element_height(qubix_element element, int32_t height) { return changed("height", element, height); }
 qubix_element qubix_element_fill_width(qubix_element element) { return changed("fill_width", element); }
@@ -180,6 +204,8 @@ qubix_element qubix_element_center(qubix_element element) { return changed("cent
 qubix_element qubix_element_background(qubix_element element, uint32_t role) { return changed("background", element, static_cast<int32_t>(role)); }
 qubix_element qubix_element_border(qubix_element element, uint32_t role) { return changed("border", element, static_cast<int32_t>(role)); }
 qubix_element qubix_element_border_width(qubix_element element, int32_t width) { return changed("border_width", element, width); }
+qubix_element qubix_element_border_top(qubix_element element, uint32_t role) { return changed("border_top", element, static_cast<int32_t>(role)); }
+qubix_element qubix_element_border_bottom(qubix_element element, uint32_t role) { return changed("border_bottom", element, static_cast<int32_t>(role)); }
 qubix_element qubix_element_corners(qubix_element element, uint32_t role) { return changed("corners", element, static_cast<int32_t>(role)); }
 qubix_element qubix_element_color(qubix_element element, uint32_t role) { return changed("color", element, static_cast<int32_t>(role)); }
 qubix_element qubix_element_font(qubix_element element, uint32_t font) { return changed("font", element, static_cast<int32_t>(font)); }
@@ -218,6 +244,9 @@ uint32_t qubix_list_key(qubix_list_state *state, qubix_key key, size_t count) {
     return QUBIX_LIST_SELECT;
 }
 uint32_t qubix_list_first(const qubix_list_state *, size_t) { return 0; }
+void qubix_list_clamp(qubix_list_state *state, size_t count) {
+    if (state->selected >= count) state->selected = count > 0 ? static_cast<uint32_t>(count - 1) : 0;
+}
 
 qubix_tabs_state qubix_tabs_init(void) { return {0, true, false, false}; }
 uint32_t qubix_tabs_next(qubix_tabs_state *state, size_t count) {
@@ -234,10 +263,15 @@ uint32_t qubix_tabs_key(qubix_tabs_state *state, qubix_key key, size_t count) {
     return qubix_tabs_next(state, count);
 }
 
-qubix_element qubix_ui_list(const qubix_list_state *, const qubix_list_entry *items, size_t count, bool) {
-    // The value says how many rows came, and whether the first has an icon or a value.
-    bool plain = count == 0 || (items[0].icon == QUBIX_ICON_NONE && items[0].value.length == 0);
-    return made("list", static_cast<int32_t>(count) * (plain ? 1 : -1));
+// The function says whether the rows are compact or dense. The value says how many rows came
+// of how many, whether the first has an icon or a value (negative), and whether it has a
+// coloured value or a bitmap (times 10).
+qubix_element qubix_ui_list_window_with(const qubix_list_state *, const qubix_list_entry_with *shown, size_t count, size_t total,
+                                        qubix_list_options options) {
+    bool plain = count == 0 || (shown[0].entry.icon == QUBIX_ICON_NONE && shown[0].entry.value.length == 0);
+    bool more = count > 0 && (shown[0].value_color >= 0 || shown[0].bitmap);
+    int32_t rows = static_cast<int32_t>(count * 1000 + total) * (plain ? 1 : -1) * (more ? 10 : 1);
+    return made(options.dense ? "dense_list" : options.compact ? "compact_list" : "list", rows);
 }
 qubix_element qubix_ui_list_row(qubix_list_entry, bool) { return made("list_row"); }
 qubix_element qubix_ui_tabs(const qubix_tabs_state *, const qubix_string *, size_t count, uint32_t) {
@@ -256,10 +290,56 @@ qubix_element qubix_ui_spinner(float, bool) { return made("spinner"); }
 qubix_element qubix_ui_input(int32_t field, const char *, size_t) { return made("input", field); }
 qubix_element qubix_ui_scroll_bar(uint32_t, uint32_t, uint32_t) { return made("scroll_bar"); }
 qubix_element qubix_ui_tile(int32_t icon, const char *, size_t, bool) { return made("tile", icon); }
+qubix_element qubix_ui_pair(const char *, size_t, const char *, size_t, int32_t label_width, bool selected) {
+    return made("pair", label_width * 10 + selected);
+}
 qubix_element qubix_ui_description_list(const qubix_string *, const qubix_string *, size_t count, int32_t selected) {
     return made("description_list", static_cast<int32_t>(count) * 100 + selected);
 }
 void qubix_ui_dialog(const char *, size_t, const qubix_string *, size_t count, const qubix_tabs_state *) {
     note("dialog", -1, static_cast<int32_t>(count));
 }
+
+// The values say what the tests look for: a few numbers of each call, packed into one.
+qubix_element qubix_ui_list_row_with(qubix_list_entry, bool, int32_t value_color, const qubix_bitmap *bitmap) {
+    return made("list_row_with", value_color * 10 + (bitmap ? 1 : 0));
+}
+qubix_element qubix_ui_tabs_with(const qubix_tabs_state *, const qubix_string *, const uint32_t *counts, size_t count, uint32_t) {
+    uint32_t sum = 0;
+    for (size_t index = 0; index < count; index++) sum += counts[index];
+    return made("tabs_with", static_cast<int32_t>(count * 1000 + sum));
+}
+qubix_element qubix_ui_accordion(const char *, size_t, bool expanded, qubix_element body, bool, bool) {
+    return made("accordion", body * 10 + expanded);
+}
+qubix_element qubix_ui_alert(const char *, size_t, const char *, size_t, bool failed) { return made("alert", failed); }
+qubix_element qubix_ui_menu(const qubix_tabs_state *state, const qubix_string *, size_t count) {
+    return made("menu", static_cast<int32_t>(count * 10 + state->selected));
+}
+qubix_element qubix_ui_rating(uint32_t value, uint32_t most, bool) { return made("rating", static_cast<int32_t>(value * 10 + most)); }
+qubix_element qubix_ui_select(const qubix_string *, size_t count, uint32_t saved, const qubix_tabs_state *open, bool) {
+    int32_t opened = open ? 1000 + static_cast<int32_t>(open->selected) * 100 : 0;
+    return made("select", opened + static_cast<int32_t>(count * 10 + saved));
+}
+qubix_element qubix_ui_skeleton(uint32_t characters) { return made("skeleton", static_cast<int32_t>(characters)); }
+qubix_element qubix_ui_steps(const qubix_string *, size_t count, uint32_t current, int32_t failed, bool) {
+    return made("steps", static_cast<int32_t>(count * 100 + current * 10) + failed + 1);
+}
+// Keeps the cells as one text, joined by |, and notes each column.
+qubix_element qubix_ui_table(const qubix_table_column *columns, size_t column_count, const qubix_string *cells, size_t row_count, int32_t selected,
+                             bool, bool) {
+    stand_ins::kept_text.clear();
+    for (size_t index = 0; index < column_count * row_count; index++) {
+        if (index > 0) stand_ins::kept_text += "|";
+        stand_ins::kept_text.append(cells[index].text, cells[index].length);
+    }
+    for (size_t index = 0; index < column_count; index++) note("table_column", -1, static_cast<int32_t>(columns[index].alignment) * 100 + columns[index].color);
+    return made("table", static_cast<int32_t>(column_count * 10000 + row_count * 100) + selected + 1);
+}
+qubix_element qubix_ui_chart(const int32_t *, size_t count, int32_t, int32_t, int32_t cursor, uint32_t style, bool) {
+    return made("chart", static_cast<int32_t>(count * 100) + (cursor + 1) * 10 + static_cast<int32_t>(style));
+}
+void qubix_ui_sheet(qubix_element over, qubix_element content) { note("sheet", over, content); }
+void qubix_ui_popover(qubix_element beside, qubix_element content) { note("popover", beside, content); }
+qubix_element qubix_ui_split_view(qubix_element, qubix_element, uint8_t share, bool stacked, bool) { return made("split_view", share * 10 + stacked); }
 }

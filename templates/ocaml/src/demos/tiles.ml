@@ -1,19 +1,19 @@
 (* Tiles: a full Home grid, six tiles a page, with the same movement as Home. *)
 
 let apps =
-  Qubix.Icon.
-    [|
-      (settings, "settings");
-      (files, "files");
-      (terminal, "terminal");
-      (network, "network");
-      (ssh, "ssh");
-      (keyboard, "keyboard");
-      (gps, "gps");
-      (messages, "messages");
-      (listener, "listener");
-      (nfc, "nfc");
-    |]
+  let open Qubix.Icon in
+  [|
+    (settings, "settings");
+    (files, "files");
+    (terminal, "terminal");
+    (network, "network");
+    (ssh, "ssh");
+    (keyboard, "keyboard");
+    (gps, "gps");
+    (messages, "messages");
+    (listener, "listener");
+    (nfc, "nfc");
+  |]
 
 let selected = ref 0
 let opened = ref false
@@ -31,38 +31,43 @@ let handle_key (key : Qubix.key) : Demo.reply =
     Stay
   end
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
+(* Two rows of three, spaced as on Home. *)
+let grid () =
+  let open Qubix.Ui in
+  let first = !selected / Ui.per_page * Ui.per_page in
+  let last = min (first + Ui.per_page) (Array.length apps) in
+  let tile_at index =
+    let icon, name = apps.(index) in
+    tile icon name ~selected:(index = !selected)
+  in
+  let row_from start =
+    row () |> gap (Px screen_gap) |> children (List.init (min Ui.columns (last - start)) (fun offset -> tile_at (start + offset)))
+  in
+  column () |> gap Small |> children (List.init ((last - first + Ui.columns - 1) / Ui.columns) (fun line -> row_from (first + (line * Ui.columns))))
+
+let view () =
+  let open Qubix.Ui in
   if !opened then begin
-    Qubix.title_bar (snd apps.(!selected));
-    ignore (Ui.paragraph 40 "A placeholder for the app. Esc returns to the same tile." theme.name);
-    Qubix.hint_bar [ ("esc", "back") ] 0 0
+    title (snd apps.(!selected));
+    hint "esc" "back";
+    text "A placeholder for the app. Esc returns to the same tile." |> wrap |> color Name |> padding Medium |> add
   end
   else begin
-    let page = !selected / Ui.per_page in
-    let first = page * Ui.per_page in
-    Array.iteri
-      (fun index (icon, name) ->
-        if index >= first && index < first + Ui.per_page then Qubix.tile (Ui.tile_rect (index - first)) icon name (index = !selected))
-      apps;
-    Qubix.title_bar "qubix@cp0:~$";
-    Qubix.hint_bar [ ("ent", "open"); ("fxzc", "move"); ("esc", "back") ] ((Array.length apps + Ui.per_page - 1) / Ui.per_page) page
+    title "qubix@cp0:~$";
+    hints [ ("ent", "open"); ("fxzc", "move"); ("esc", "back") ];
+    pages ((Array.length apps + Ui.per_page - 1) / Ui.per_page) (!selected / Ui.per_page);
+    add (grid ())
   end
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Tiles";
-        category = Demo.Widgets;
-        file = "tiles";
-        terms = [ "drawTile"; "grid"; "home" ];
-        use_case = "A launcher-style grid: big targets that four keys reach.";
-        keys = "F/X/Z/C move, also across the page edge. Enter opens a placeholder, Esc returns.";
-        result = "A short last row ends at its last tile. The selection survives the placeholder.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "Tiles";
+      category = Widgets;
+      file = "tiles";
+      terms = [ "drawTile"; "grid"; "home" ];
+      use_case = "A launcher-style grid: big targets that four keys reach.";
+      keys = "F/X/Z/C move, also across the page edge. Enter opens a placeholder, Esc returns.";
+      result = "A short last row ends at its last tile. The selection survives the placeholder.";
+    }
+    ~handle_key view

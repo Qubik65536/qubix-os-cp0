@@ -1,60 +1,56 @@
-(* Skeleton: grey rows in the shape of the content, while it loads. *)
+(* Skeleton: grey bars in the shape of the content, while it loads. *)
 
-let states = [| "Normal"; "No results"; "Disabled" |]
+type state = Normal | No_results | Disabled
+
+let control = Control.make [| (Normal, "Normal"); (No_results, "No results"); (Disabled, "Disabled") |]
 let files = [| "notes.txt"; "photo.jpg"; "track.mp3" |]
-let state = ref 0
+let file_size = "2 KB"
+
+(* How long the bars guess the names are, in characters, so that they look like names. *)
+let guesses = [| 15; 12; 10 |]
+
 let loaded = ref false
-let result = ref ""
 
-let handle_key (key : Qubix.key) : Demo.reply =
-  if not key.down then Stay
-  else if Qubix.is key Qubix.Key.esc then Leave
-  else begin
-    (match Control.change_state !state (Array.length states) key with
-    | Some next ->
-        state := next;
-        loaded := false;
-        result := ""
-    | None when not (Qubix.is key Qubix.Key.enter) -> ()
-    | None when !state = 2 -> result := Control.disabled_result
-    | None ->
+let handle_key key : Demo.reply =
+  match Control.handle_key control key with
+  | Some reply ->
+      if control.changed then loaded := false;
+      reply
+  | None ->
+      if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
         loaded := not !loaded;
-        result := if !loaded then "Loaded" else "Loading");
-    Stay
-  end
+        control.result <- (if !loaded then "Loaded" else "Loading")
+      end;
+      Stay
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
-  Array.iteri
-    (fun index name ->
-      let y = 50 + (index * 24) in
-      (* The same rows in both states, so nothing jumps when the content arrives. *)
-      if not !loaded then begin
-        Qubix.fill (Qubix.rect Ui.left (y + 4) (120 - (index * 20)) 10) theme.tile;
-        Qubix.fill (Qubix.rect 250 (y + 4) 50 10) theme.tile
-      end
-      else if !state <> 1 then begin
-        Qubix.text Ui.left (y + 4) name theme.name;
-        Qubix.text 250 (y + 4) "2 KB" theme.text
-      end)
-    files;
-  if !loaded && !state = 1 then Qubix.text Ui.left 54 "This folder is empty." theme.text;
-  Control.frame context ~title:"Skeleton" ~states ~state:!state ~result:!result ~hints:[ ("ent", "load") ]
+(* The same rows loading and loaded, so nothing jumps when the content arrives. *)
+let rows () =
+  let open Qubix.Ui in
+  let row_of name guess =
+    row ()
+    |> children
+         [
+           (if !loaded then text name |> color Name else skeleton guess);
+           spacer ();
+           (if !loaded then text file_size else skeleton (String.length file_size));
+         ]
+  in
+  column () |> fill_width |> gap Medium |> children (Array.to_list (Array.map2 row_of files guesses))
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Skeleton";
-        category = Demo.Feedback;
-        file = "skeleton";
-        terms = [ "loading"; "placeholder"; "shimmer"; "empty" ];
-        use_case = "Rows that are on their way, such as a folder being read.";
-        keys = "Enter loads or unloads. F/X: Normal, No results and Disabled.";
-        result = "Rows keep their places when content arrives. Empty says so.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let view () =
+  let empty = !loaded && Control.state control = No_results in
+  let content = if empty then Qubix.Ui.empty_state "This folder is empty." else rows () in
+  content |> Qubix.Ui.disabled (Control.disabled control) |> Control.view control ~hints:[ ("ent", "load") ]
+
+let demo =
+  Demo.of_view
+    {
+      name = "Skeleton";
+      category = Feedback;
+      file = "skeleton";
+      terms = [ "loading"; "placeholder"; "shimmer"; "empty" ];
+      use_case = "Rows that are on their way, such as a folder being read.";
+      keys = "Enter loads or unloads. F/X: Normal, No results and Disabled.";
+      result = "Rows keep their places when content arrives. Empty says so.";
+    }
+    ~handle_key view

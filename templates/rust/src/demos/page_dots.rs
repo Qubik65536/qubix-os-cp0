@@ -1,22 +1,23 @@
 //! Page dots: which page of several is showing, at the right of the hint bar.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key};
-use crate::ui::{self, Direction};
+use crate::qubix::{nav, DescriptionListOptions, Hint, Justify, Key, Nav, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Page dots",
     category: Category::Widgets,
-    file: "page_dots",
     terms: &["PageIndicator", "pages", "drawHintBar"],
     use_case: "Shows that a screen has more pages, and which one you are on.",
     keys: "Z/C changes the page. F/X adds or removes pages, from one to six.",
     result: "The highlighted dot follows the page. One page still shows one dot.",
 };
 
+const LABELS: [&str; 2] = ["Page  z/c", "Pages  f/x"];
+const MOST: usize = 6;
+
 pub struct PageDots {
-    count: u32,
-    current: u32,
+    count: usize,
+    current: usize,
 }
 
 impl Default for PageDots {
@@ -26,41 +27,37 @@ impl Default for PageDots {
 }
 
 impl Demo for PageDots {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
         }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
-        match ui::direction(key) {
-            Some(Direction::Left) => self.current = self.current.saturating_sub(1),
-            Some(Direction::Right) => self.current = (self.current + 1).min(self.count - 1),
-            Some(Direction::Up) => self.count = (self.count + 1).min(6),
-            Some(Direction::Down) => {
-                self.count = self.count.saturating_sub(1).max(1);
+        match nav(key) {
+            Some(Nav::Left) => self.current = self.current.saturating_sub(1),
+            Some(Nav::Right) => self.current = (self.current + 1).min(self.count - 1),
+            Some(Nav::Up) => self.count = (self.count + 1).min(MOST),
+            Some(Nav::Down) => {
+                self.count = (self.count - 1).max(1);
                 self.current = self.current.min(self.count - 1);
             }
-            None => {}
+            Some(Nav::Back) => return Reply::Leave,
+            Some(Nav::Enter) | None => {}
         }
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        canvas.title_bar("page dots");
-        ui::readout(canvas, theme, 0, "Page  z/c", &format!("{} of {}", self.current + 1, self.count));
-        ui::readout(canvas, theme, 1, "Pages  f/x", &self.count.to_string());
-        canvas.text(ui::LEFT, 26, "pages: a count and the current one", theme.highlight);
-        canvas.text(220, 138, "live demo  v", theme.highlight);
-        canvas.hint_bar(
-            &[Hint { key: "z/c", action: "page" }, Hint { key: "f/x", action: "pages" }],
-            self.count,
-            self.current,
-        );
+    fn view(&self, ui: &mut Ui) {
+        ui.hints(&[Hint { key: "z/c", action: "page" }, Hint { key: "f/x", action: "pages" }]);
+        ui.pages(self.count as u32, self.current as u32);
+        let page = ui.print(format_args!("{} of {}", self.current + 1, self.count));
+        let pages = ui.print(format_args!("{}", self.count));
+        ui.add([
+            ui.column().padding(Space::Small).gap(Space::Large).children([
+                ui.text("pages: a count and the current one").color(Role::Highlight),
+                ui.description_list(&LABELS, &[&page, &pages], DescriptionListOptions::default()),
+            ]),
+            ui.spacer(),
+            // Over the dots, at the right end of the hint bar.
+            ui.row().justify(Justify::End).padding(Space::Small).child(ui.text("live demo  v").color(Role::Highlight)),
+        ]);
     }
 }

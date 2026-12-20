@@ -1,47 +1,45 @@
 // Number input: a whole number within limits, changed with Z and C.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
 #include <string_view>
 
 namespace number_input {
 namespace {
+using control::Control;
+using qubix::Role;
+using qubix::Space;
+
+enum class State { normal, step_5, disabled };
 constexpr std::string_view states[] = {"Normal", "Step 5", "Disabled"};
+constexpr int lowest = 1;
+constexpr int highest = 99;
 
-int state = 0, value = 1;
-std::string_view result;
+struct NumberInput {
+    Control<State> control{states};
+    int value = 1;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        int before = value;
+        value = control::adjust(value, control.state() == State::step_5 ? 5 : 1, lowest, highest, key);
+        control.result = value == before ? "Stays within 1 to 99" : "";
         return Reply::stay;
     }
-    if (control::step(key) == 0) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    int before = value;
-    value = control::adjust(value, state == 1 ? 5 : 1, 1, 99, key);
-    result = value == before ? "Stays within 1 to 99" : "";
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.text(60, 76, "Copies", theme.name);
-    control::box(canvas, theme, 70, 60, ui::format("- %d +", value), false, state == 2);
-    static constexpr qubix::Hint hints[] = {{"z/c", "-/+"}};
-    control::frame(canvas, context, {"Number input", states, state, result, hints});
-}
+    void view(qubix::Ui &ui) const {
+        bool disabled = control.disabled();
+        control.view(ui, {{"z/c", "-/+"}}, ui.row().gap(Space::large).alignment(qubix::Align::center).disabled(disabled).children(
+            ui.text("Copies").color(Role::name),
+            ui.button(ui.print("- {} +", value), {.disabled = disabled})));
+    }
+};
 
 constexpr std::string_view terms[] = {"stepper", "quantity", "spin box", "count"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<NumberInput>({
     .info = {
         .name = "Number input",
         .category = Category::fields,
@@ -51,8 +49,6 @@ extern constexpr Demo demo{
         .result = "It never leaves 1 to 99, and says so at either end.",
     },
     .file = "number_input",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace number_input

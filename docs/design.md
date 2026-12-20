@@ -471,12 +471,18 @@ A checkbox marks an item for inclusion. A switch changes a setting immediately.
 
 **Built.** The kit's [Ui](../kit/ui/ui.zig) builds a screen from elements: rows,
 columns, text, icons and components. An app says what is on the screen in `view`,
-and the kit lays it out and paints it. All 72 Zig demos use it, and its components
-include lists, tabs, buttons, checkboxes, switches, sliders, progress bars, badges,
-menus, selects, steps, ratings, alerts, accordions, tables, charts, split views,
-dialogs, sheets, popovers and notifications. The C interface has all of it, and the
-C++, Rust and OCaml templates wrap it in their own style; ten of their demos use it so
-far. *Next:* their other demos. Until then `./qubix compare` reports those demos.
+and the kit lays it out and paints it. All 72 demos of the catalogue use it, in Zig,
+C++, Rust and OCaml, and `./qubix compare` finds the same pixels in all four. Settings
+and the Store use it too.
+
+Its components are lists (whole, as a window of a long list, or dense), list rows with
+a coloured value or an icon read at run time, tabs with counts, buttons, checkboxes,
+radio buttons, switches, sliders, progress bars, badges, key badges, spinners, text
+fields, tiles, label and value pairs, description lists, empty states, menus, selects,
+steps, ratings, skeletons, alerts, accordions, tables, charts and split views. The
+layers are dialogs, sheets, popovers and notifications. The [C interface](../kit/include/qubix.h)
+has all of it, with the measures below, and the C++, Rust and OCaml templates wrap it
+in their own style.
 
 | Placed by hand | Built from the rules |
 | --- | --- |
@@ -500,12 +506,17 @@ screen free of numbers.
   from the sides, 3 below the title bar's line and 1 above the hint bar's line, as the
   bar's badges keep. Its parts stack 3 pixels apart, like the tiles of Home. Search
   fills it exactly: a field of 23 pixels and four rows.
+- **Full width lines up.** Content that fills the width, such as a list, a table or a
+  progress bar, lines up with what is above it, such as the state tabs of a control: it
+  gets no inset of its own. A narrower control sits in the middle.
 - **Rows and heights.** A list row is 26 pixels, two line boxes. A compact control,
   such as a tab, a part of a segmented control or a dialog's button, is 18, as high as
-  the title bar. A text field is 23 and a tile 102 by 62. Equal parts share the width
+  the title bar. A dense row is 16, for a short fixed list that must show every item,
+  such as the eight Quick Controls. A text field is 23 and a tile 102 by 62. Equal parts share the width
   with 3 pixels between them, so three line up with the columns of Home. A list
   scrolls so that the selection is on its last row, as on Home; it can also scroll only
-  as far as it must.
+  as far as it must. Apps take these numbers from the kit, such as `kit.ui.row_height`
+  in Zig and `QUBIX_ROW_HEIGHT` in the C header, and never copy them.
 - **Selection and focus.** The selected row or tab looks like the selected tile:
   filled in a theme that fills, framed in one that frames. The chosen part of a
   segmented control and the focused button of a dialog are filled with the main
@@ -583,7 +594,11 @@ The Sub-GHz listener receives only. NFC sharing uses the cap's separate
 screen timeout, theme), Sound (volume, mute), Radio (Wi-Fi, Bluetooth, airplane mode), Keys
 (key repeat), Power (EXT and Grove power) and Quick Controls (the order of the eight
 controls). Each change is saved at once, and a new theme shows at once. Pressing two row
-numbers in Quick Controls swaps them. The values are only stored so far: the screen, sound,
+numbers in Quick Controls swaps them. The groups are compact list rows, each with a summary on
+the right. In a group each setting is a list row with its value; under them, a setting with
+up to five choices shows them as a segmented control, and brightness and volume as a slider
+with the value beside it. Quick Controls shows all eight in dense rows, with a line under the
+six that Home shows. The values are only stored so far: the screen, sound,
 radios and power switches follow them once the device step connects them, and Home doesn't
 show Quick Controls yet. Airplane mode leaves the stored Wi-Fi and Bluetooth values alone.
 Tested headless, through the system as the emulator runs it; not yet on the device.
@@ -1555,6 +1570,11 @@ run it again for `77.0`.
 and SHA-256 checksum, and each package is a tar of an app folder. The Store checks the
 size and checksum, unpacks beside the apps folder and moves the app in, so a failed or
 cancelled install changes nothing. Home shows a new app as soon as the Store quits.
+Browse, Installed and Updates are tabs, with the count of updates as a badge on its tab, over
+four list rows that show each app's icon and status. Search has a text field with Pinyin
+input, as on Home, and finds apps by name or share code. The details show the app's icon,
+version, summary, size and share code, and a progress bar while a job runs. A dialog asks
+before an app is removed: `Z/C` move between Keep and Remove, Remove has the focus first.
 `QUBIX_STORE` names a local catalogue, such as `apps/store/sample/store`; a web address
 can go in `QUBIX_STORE_URL` or a `store-url` line of the settings file. There is no Qubix
 server yet. Tested headless and with a local web server.

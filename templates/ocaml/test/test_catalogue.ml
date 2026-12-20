@@ -7,6 +7,9 @@ open Catalogue_app
 (* What the stand-ins noted since the last read, one call to a line. *)
 external notes : unit -> string = "stand_in_notes"
 
+(* Calls the view that use_view set, as the kit does for a frame. *)
+external render_view : unit -> unit = "stand_in_render_view"
+
 let check label condition = if not condition then failwith ("failed: " ^ label)
 let key ?(character = '\000') named = { Qubix.named; character; down = true; ctrl = false; alt = false }
 let typed character = key ~character Qubix.Key.character
@@ -78,9 +81,6 @@ let test_demos () =
       check ("the file of " ^ demo.info.name) (demo.info.file = if file = "list" then "list_screen" else file);
       check ("the name " ^ demo.info.name ^ " is unique") (not (List.mem demo.info.name (List.filteri (fun other _ -> other > index) names))))
     Demos.all;
-  check "extra hints give way when the bar is full"
-    (List.length (Control.hints_for [ ("ent", "act") ]) = 3
-    && Control.hint_width (Control.hints_for [ ("z/c", "move"); ("ent", "save"); ("esc", "cancel") ]) <= Qubix.width);
   check "precedence" (Arithmetic.evaluate "(1 + 2) * 3 / 4" = Some 2.25);
   List.iter (fun text -> check text (Arithmetic.evaluate text = None)) [ ""; "1 +"; "1 / 0"; "(2"; "2)"; "abc" ];
   check "whole numbers" (Form.whole_number "12" = Some 12 && Form.whole_number "+1_2" = Some 12 && Form.whole_number "-0" = Some 0);
@@ -163,7 +163,98 @@ let test_builders () =
       Qubix.Ui.add (Qubix.Ui.progress 60);
       Qubix.Ui.add (Qubix.Ui.description_list [| "a" |] [| "b" |]));
   check "options default to off and none"
-    (noted_in_order [ "checkbox Include 1 0 0"; "progress 60 '' 0"; "description list 1 1 -1" ])
+    (noted_in_order [ "checkbox Include 1 0 0"; "progress 60 '' 0"; "description list 1 1 -1" ]);
+  Qubix.Ui.frame (fun () ->
+      let open Qubix.Ui in
+      text "Header" |> padding_x Medium |> padding_y Tiny |> border_bottom Highlight |> add;
+      column () |> padding_top Small |> padding_right Large |> padding_bottom (Px 1) |> padding_left (Px 0) |> border_top Main |> add;
+      pair ~label_width:80 ~selected:true "Wi-Fi" "3 of 4" |> add;
+      list ~compact:true (Qubix.List_state.make ()) [| "a"; "b" |] |> add;
+      match Qubix.bitmap_parse (String.make (24 * 25) '.') with Some icon -> bitmap icon |> add | None -> ());
+  check "sides, one edge, a pair, list options and a bitmap reach the kit"
+    (noted_in_order
+       [ "padding_x 0 8"; "padding_y 0 2"; "border_bottom 0 2"; "padding_top 1 4"; "padding_right 1 12"; "padding_bottom 1 1";
+         "padding_left 1 0"; "border_top 1 0"; "pair Wi-Fi 3 of 4 80 1"; "list 0 of 2 0 1 0 0"; "bitmap 4 1" ]);
+  check "a bitmap needs 24 lines of 24" (Qubix.bitmap_parse "#" = None);
+  Qubix.Ui.frame (fun () ->
+      let open Qubix.Ui in
+      let bitmap = Qubix.bitmap_parse (String.make (24 * 25) '.') in
+      list_row (item "Pocket Timer" ~value:"Update") ~value_color:Highlight ?bitmap |> add;
+      list_row (item "Files") |> add;
+      tabs (Qubix.Tabs_state.make ()) [| "Browse"; "Installed"; "Updates" |] ~counts:[| 0; 0; 3 |] |> add);
+  check "a row with a coloured value and a bitmap, and tabs with counts, reach the kit"
+    (noted_in_order [ "list row Pocket Timer 0 2 1"; "list row Files 0 -1 -1"; "tabs 0 of 3 style 0 counts to 3" ]);
+  Qubix.Ui.frame (fun () ->
+      let open Qubix.Ui in
+      let bitmap = Qubix.bitmap_parse (String.make (24 * 25) '.') in
+      let store = item "Store" ~value:"Update" ~value_color:Highlight ?bitmap in
+      list_items ~dense:true (Qubix.List_state.make ()) [| store; item "Mute" ~value:"off" |] |> add;
+      list ~dense:true ~compact:true (Qubix.List_state.make ()) [| "a"; "b" |] |> add;
+      list_row store ~selected:true |> add);
+  check "a whole list carries coloured values and bitmaps, and dense rows"
+    (noted_in_order [ "list 0 of 2 0 0 1 0"; "first item Store 2 1"; "list 0 of 2 0 1 1 0"; "list row Store 1 2 1" ]);
+  Qubix.Ui.frame (fun () ->
+      let open Qubix.Ui in
+      let focus = { (Qubix.Tabs_state.make ()) with selected = 1 } and choices = [| "Default"; "Orange" |] in
+      let body = text "Volume 70%" in
+      add (accordion "Audio" ~expanded:true body ~selected:true);
+      add (alert ~failed:true "Could not save" "Free 2 MB.");
+      add (menu focus choices);
+      add (rating 2 3);
+      add (select choices 0 ~menu:focus);
+      add (skeleton 6);
+      add (steps [| "Account"; "Network"; "Done" |] 1 ~failed:1));
+  check "the components of controls reach the kit"
+    (noted_in_order
+       [
+         "text 0 Volume 70%";
+         "accordion Audio 1 0 1 0";
+         "alert Could not save Free 2 MB. 1";
+         "menu 1 of 2";
+         "rating 2 3 0";
+         "select 0 of 2 open 1 0";
+         "skeleton 6";
+         "steps 1 of 3 failed 1 0";
+       ]);
+  Qubix.Ui.frame (fun () ->
+      let open Qubix.Ui in
+      let rows = list (Qubix.List_state.make ()) [| "a"; "b" |] in
+      let columns = [| table_column ~title:"Track" (); table_column ~title:"Peak" ~alignment:End ~color:Highlight () |] in
+      add (table columns [| [| "Bass"; "-8" |] |] ~selected:0 ~compact:true);
+      add (chart [| -62; -58 |] ~low:(-80) ~high:(-40) ~cursor:1 ~style:Points);
+      let details = text "Night train" in
+      sheet rows details;
+      let help = text "Dims" in
+      popover rows help;
+      let files = text "Files" in
+      let preview = text "Preview" in
+      add (split_view files preview ~share:30 ~stacked:true));
+  check "tables, charts, layers and split views reach the kit"
+    (noted_in_order
+       [ "table 2 by 1 2 2 Bass 0 1 0"; "chart 2 from -80 to -40 1 1 0"; "sheet 0 3"; "popover 0 4"; "split view 5 6 30 1 0" ]);
+  let seen = ref 0 in
+  Qubix.Ui.use_view (fun () ->
+      seen := !seen + 1;
+      Qubix.Ui.title "view");
+  render_view ();
+  check "a view is called for each frame" (!seen = 1 && noted_in_order [ "use view"; "begin"; "title view"; "end" ])
+
+(* The small screen of docs/how-it-works.md, as it is written there, so that it keeps compiling. *)
+let rows = Qubix.List_state.make ()
+let names = [| "files"; "gps"; "ssh" |]
+
+let view () = (* OCaml: Qubix.Ui.use_view view *)
+  let open Qubix.Ui in
+  title "find";
+  hint "ent" "open";
+  list ~scroll_bar:true rows names |> add;
+  text "3 apps" |> color Highlight |> padding_x Small |> add
+
+let test_documents () =
+  ignore (notes ());
+  Qubix.Ui.frame view;
+  check "the small screen of the documents builds"
+    (noted_in_order [ "title find"; "hint ent open"; "list 0 of 3 1 0 0 0"; "add 0"; "text 1 3 apps"; "color 1 2"; "padding_x 1 4"; "add 1" ])
 
 let test_states () =
   let x = typed 'x' and enter = key Qubix.Key.enter and esc = key Qubix.Key.esc in
@@ -172,6 +263,11 @@ let test_states () =
   check "Enter says which row" (Qubix.List_state.handle_key list enter 3 = Some (Confirm 2));
   check "Esc cancels" (Qubix.List_state.handle_key list esc 3 = Some Cancel);
   check "other keys do nothing" (Qubix.List_state.handle_key list (typed 'q') 3 = None);
+  list.selected <- 7;
+  Qubix.List_state.clamp list 3;
+  check "a list clamps its selection" (list.selected = 2);
+  check "a point is inside the left and top edges only"
+    (Qubix.rect_contains (Qubix.rect 10 20 30 40) 10 20 && not (Qubix.rect_contains (Qubix.rect 10 20 30 40) 40 20));
   let tabs = Qubix.Tabs_state.make () in
   check "tabs move and wrap" (Qubix.Tabs_state.handle_key tabs (typed 'z') 3 = Some (Select 2) && Qubix.Tabs_state.next tabs 3 = Some (Select 0));
   tabs.disabled <- true;
@@ -184,9 +280,10 @@ let test_control () =
   let control = Control.make [| (Normal, "Normal"); (Disabled, "Disabled") |] in
   control.result <- "done";
   check "a release stays" (Control.handle_key control { (typed 'x') with down = false } = Some Stay);
-  check "Enter is the control's own" (Control.handle_key control (key Qubix.Key.enter) = None && control.result = "done");
+  check "Enter is the control's own"
+    (Control.handle_key control (key Qubix.Key.enter) = None && control.result = "done" && not control.changed);
   check "X moves to the next state and clears the result"
-    (Control.handle_key control (typed 'x') = Some Stay && Control.state control = Disabled && control.result = "");
+    (Control.handle_key control (typed 'x') = Some Stay && Control.state control = Disabled && control.result = "" && control.changed);
   check "the state called Disabled refuses" (Control.refused control && control.result = Control.disabled_result);
   check "Esc leaves" (Control.handle_key control (key Qubix.Key.esc) = Some Leave);
   ignore (notes ());
@@ -203,6 +300,7 @@ let () =
   test_demos ();
   test_rendering ();
   test_builders ();
+  test_documents ();
   test_states ();
   test_control ();
   print_endline "catalogue: all tests passed"

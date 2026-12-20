@@ -1,13 +1,11 @@
 //! Icons: the kit's 24 by 24 icons, one at a time at its real size.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{icon_count, icon_name, key, text_width, Canvas, Context, Hint, Key};
-use crate::ui::{self, Direction};
+use crate::qubix::{icon_count, icon_name, key, nav, Align, Hint, Key, Nav, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Icons",
     category: Category::Style,
-    file: "icons",
     terms: &["Icon", "icon.draw", "kit/assets/icons", "icon.txt"],
     use_case: "Icons are text files where # is a pixel, like your app's icon.txt. The kit's are in kit/assets/icons.",
     keys: "Z/C browses every icon.",
@@ -20,10 +18,6 @@ pub struct Icons {
 }
 
 impl Demo for Icons {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -32,23 +26,25 @@ impl Demo for Icons {
             return Reply::Leave;
         }
         let count = icon_count();
-        match ui::direction(key) {
-            Some(Direction::Left | Direction::Up) => self.shown = (self.shown + count - 1) % count,
-            Some(Direction::Right | Direction::Down) => self.shown = (self.shown + 1) % count,
-            None => {}
+        match nav(key) {
+            Some(Nav::Left | Nav::Up) => self.shown = (self.shown + count - 1) % count,
+            Some(Nav::Right | Nav::Down) => self.shown = (self.shown + 1) % count,
+            _ => {}
         }
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        // Centred on the screen, not scaled: icons are drawn pixel for pixel.
-        canvas.icon(self.shown, 148, 73, theme.icon);
-        let name = icon_name(self.shown);
-        canvas.text(160 - text_width(name) / 2, 108, name, theme.name);
-        let position = format!("{} of {}", self.shown + 1, icon_count());
-        canvas.text(160 - text_width(&position) / 2, 126, &position, theme.text);
-        canvas.title_bar("icons");
-        canvas.hint_bar(&[Hint { key: "z/c", action: "browse" }, Hint { key: "esc", action: "back" }], 0, 0);
+    fn view(&self, ui: &mut Ui) {
+        ui.hints(&[Hint { key: "z/c", action: "browse" }, Hint { key: "esc", action: "back" }]);
+        // Centred on the screen, not scaled: icons are drawn pixel for pixel. The space above
+        // and the names below share the room, so the icon stays in the middle.
+        ui.add(ui.column().grow().alignment(Align::Center).children([
+            ui.spacer(),
+            ui.icon(self.shown).color(Role::Icon),
+            ui.column().grow().alignment(Align::Center).padding_top(Space::Medium).gap(Space::Small).children([
+                ui.text(icon_name(self.shown)).color(Role::Name),
+                ui.textf(format_args!("{} of {}", self.shown + 1, icon_count())),
+            ]),
+        ]));
     }
 }

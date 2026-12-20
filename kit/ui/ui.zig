@@ -19,6 +19,7 @@ const mono = @import("../font.zig").mono;
 const icons = @import("../icon.zig");
 const themes = @import("../theme.zig");
 const TextField = @import("../text_field.zig").TextField;
+const wallpaper = @import("../wallpaper.zig");
 const widgets = @import("../widgets.zig");
 const components = @import("components.zig");
 const elements = @import("element.zig");
@@ -61,6 +62,7 @@ pub const TabsState = keys.TabsState;
 pub const nav = keys.nav;
 
 pub const compact_height = components.compact_height;
+pub const dense_height = components.dense_height;
 pub const field_height = components.field_height;
 pub const row_height = components.row_height;
 pub const screen_gap = components.screen_gap;
@@ -240,8 +242,8 @@ pub const Ui = struct {
         return kept;
     }
 
-    /// A copy of a value that lives until the frame ends.
-    fn keep(self: *Ui, value: anytype) ?*const @TypeOf(value) {
+    /// A copy of a value that lives until the frame ends, such as a bitmap from another language.
+    pub fn keep(self: *Ui, value: anytype) ?*const @TypeOf(value) {
         const T = @TypeOf(value);
         const start = std.mem.alignForward(usize, self.used, @alignOf(T));
         if (start + @sizeOf(T) > arena.len) {
@@ -270,7 +272,16 @@ pub const Ui = struct {
             }
         };
         const kept = self.keep(data) orelse return self.new(.none);
-        return self.new(.{ .paint = .{ .function = Call.call, .data = kept } });
+        // A cast, because data that is itself a pointer, as for large state, makes a double pointer.
+        return self.new(.{ .paint = .{ .function = Call.call, .data = @ptrCast(kept) } });
+    }
+
+    /// Draws the frame in a theme of the app's own, such as one just chosen in Settings, before
+    /// the system applies it: the background and its dots again, and all that follows.
+    pub fn useTheme(self: *Ui, theme: *const Theme) void {
+        self.theme = theme;
+        self.canvas.clear(theme.background);
+        wallpaper.drawDots(self.canvas, theme);
     }
 
     /// The title bar, with the device status on its right.
@@ -396,6 +407,7 @@ pub const Ui = struct {
     pub const keyBadge = components.keyBadge;
     pub const list = components.list;
     pub const listRow = components.listRow;
+    pub const listWindow = components.listWindow;
     pub const menu = menus.menu;
     pub const pair = components.pair;
     pub const progress = components.progress;
@@ -413,6 +425,16 @@ pub const Ui = struct {
     pub const tile = components.tile;
     pub const toggleSwitch = components.toggleSwitch;
 };
+
+/// A whole frame of an app that has view: the theme's background and dots, then what view
+/// builds. The runtime draws with it, and so can a snapshot that shows an app outside it.
+pub fn draw(subject: anytype, canvas: *Canvas, context: app.Context) void {
+    canvas.clear(context.theme.background);
+    wallpaper.drawDots(canvas, context.theme);
+    var ui: Ui = .begin(canvas, context);
+    subject.view(&ui);
+    ui.end();
+}
 
 test {
     _ = @import("example.zig");

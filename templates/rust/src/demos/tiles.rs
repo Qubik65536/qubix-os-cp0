@@ -1,13 +1,12 @@
 //! Tiles: a full Home grid, six tiles a page, with the same movement as Home.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{icon, key, Canvas, Context, Hint, Key};
-use crate::ui;
+use crate::qubix::{icon, key, Element, Hint, Key, Role, Space, Ui, SCREEN_GAP};
+use crate::ui::{direction, turn_page, COLUMNS, PER_PAGE};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Tiles",
     category: Category::Widgets,
-    file: "tiles",
     terms: &["drawTile", "grid", "home"],
     use_case: "A launcher-style grid: big targets that four keys reach.",
     keys: "F/X/Z/C move, also across the page edge. Enter opens a placeholder, Esc returns.",
@@ -33,11 +32,24 @@ pub struct Tiles {
     opened: bool,
 }
 
-impl Demo for Tiles {
-    fn info(&self) -> &'static Info {
-        &INFO
+impl Tiles {
+    /// Two rows of three, spaced as on Home.
+    fn grid<'frame>(&self, ui: &Ui<'frame>) -> Element<'frame> {
+        let first = self.selected / PER_PAGE * PER_PAGE;
+        let rows = ui.column().gap(Space::Small);
+        let page = &APPS[first..(first + PER_PAGE).min(APPS.len())];
+        for (row_index, apps) in page.chunks(COLUMNS).enumerate() {
+            let row = ui.row().gap(Space::Px(SCREEN_GAP));
+            for (column, (icon, name)) in apps.iter().enumerate() {
+                row.child(ui.tile(*icon, name, first + row_index * COLUMNS + column == self.selected));
+            }
+            rows.child(row);
+        }
+        rows
     }
+}
 
+impl Demo for Tiles {
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -54,31 +66,31 @@ impl Demo for Tiles {
         if key.is(key::ENTER) {
             self.opened = true;
         }
-        if let Some(to) = ui::direction(key) {
-            self.selected = ui::turn_page(self.selected, to, APPS.len());
+        if let Some(to) = direction(key) {
+            self.selected = turn_page(self.selected, to, APPS.len());
         }
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
+    fn view(&self, ui: &mut Ui) {
         if self.opened {
-            canvas.title_bar(APPS[self.selected].1);
-            ui::paragraph(canvas, 40, "A placeholder for the app. Esc returns to the same tile.", theme.name);
-            canvas.hint_bar(&[Hint { key: "esc", action: "back" }], 0, 0);
+            ui.title(APPS[self.selected].1);
+            ui.hint("esc", "back");
+            ui.add(
+                ui.text("A placeholder for the app. Esc returns to the same tile.")
+                    .wrap()
+                    .color(Role::Name)
+                    .padding(Space::Medium),
+            );
             return;
         }
-        let page = self.selected / ui::PER_PAGE;
-        let first = page * ui::PER_PAGE;
-        for (slot, (icon, name)) in APPS.iter().enumerate().skip(first).take(ui::PER_PAGE) {
-            canvas.tile(ui::tile_rect(slot - first), *icon, name, slot == self.selected);
-        }
-        canvas.title_bar("qubix@cp0:~$");
-        let hints = [
+        ui.title("qubix@cp0:~$");
+        ui.hints(&[
             Hint { key: "ent", action: "open" },
             Hint { key: "fxzc", action: "move" },
             Hint { key: "esc", action: "back" },
-        ];
-        canvas.hint_bar(&hints, APPS.len().div_ceil(ui::PER_PAGE) as u32, page as u32);
+        ]);
+        ui.pages(APPS.len().div_ceil(PER_PAGE) as u32, (self.selected / PER_PAGE) as u32);
+        ui.add(self.grid(ui));
     }
 }

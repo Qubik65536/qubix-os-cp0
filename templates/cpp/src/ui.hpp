@@ -24,16 +24,11 @@ int turn_page(int index, Direction to, int count);
 qubix::Rect tile_rect(int slot);
 
 constexpr int left = 10;
-constexpr int line_height = 13;
 
 /// How many lines paragraph needs for a text.
 int line_count(std::string_view text);
 /// Draws text in lines of whole words. Returns the y below the last line.
 int paragraph(qubix::Canvas &canvas, int y, std::string_view text, qubix::Color color);
-/// A label and its value on one line of a readout.
-void readout(qubix::Canvas &canvas, const qubix::Theme &theme, int index, std::string_view label, std::string_view value);
-/// Text from a printf pattern, for numbers in labels.
-std::string format(const char *pattern, ...) __attribute__((format(printf, 1, 2)));
 /// Text for the title bar, which shows names in lowercase.
 std::string lower(std::string_view text);
 /// Where part first occurs in text, letters compared without case, or npos.

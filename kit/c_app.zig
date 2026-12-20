@@ -33,7 +33,7 @@ const Status = extern struct {
     uptime: u32,
     cap: u8,
 };
-const Context = extern struct { theme: *const Theme, status: Status };
+const Context = extern struct { theme: *const Theme, status: Status, scale: u32, frame_size: usize };
 const Key = extern struct { named: u32, character: u8, down: bool, ctrl: bool, alt: bool };
 const Hint = extern struct { key: [*]const u8, key_length: usize, action: [*]const u8, action_length: usize };
 const Date = extern struct { year: u16, month: u8, day: u8 };
@@ -47,7 +47,7 @@ extern fn qubix_app_tick(elapsed_ms: u32) void;
 /// The context of the frame being drawn, for the widgets.
 var frame: kit.Context = undefined;
 /// The app's view, when it builds its screens with the Ui instead of rendering them.
-var view: ?*const fn () callconv(.c) void = null;
+var view: ?*const fn (context: *const Context) callconv(.c) void = null;
 /// The Ui of the frame being built, between qubix_ui_begin and qubix_ui_end.
 var screen: ?kit.Ui = null;
 
@@ -88,13 +88,25 @@ fn statusOf(status: kit.widgets.DeviceStatus) Status {
     };
 }
 
+fn enumOf(comptime E: type, value: u32) ?E {
+    const all = comptime std.enums.values(E);
+    return if (value < all.len) all[value] else null;
+}
+
+fn dateOf(date: Date) kit.Date {
+    return .{ .year = date.year, .month = std.math.clamp(date.month, 1, 12), .day = date.day };
+}
+
 fn fromStatus(status: Status) kit.widgets.DeviceStatus {
-    var result = frame.status;
-    result.battery = status.battery;
-    result.charging = status.charging;
-    result.wifi = @intCast(@min(status.wifi, 4));
-    result.clock = .{ status.hour, status.minute };
-    return result;
+    return .{
+        .battery = status.battery,
+        .charging = status.charging,
+        .wifi = @intCast(@min(status.wifi, 4)),
+        .clock = .{ status.hour, status.minute },
+        .date = dateOf(.{ .year = status.year, .month = status.month, .day = status.day }),
+        .uptime = status.uptime,
+        .cap = enumOf(@FieldType(kit.widgets.DeviceStatus, "cap"), status.cap) orelse .none,
+    };
 }
 
 /// A key from an app, as the kit has it. An unknown name is no key.
@@ -141,8 +153,10 @@ export fn qubix_stroke_corners(canvas: *kit.Canvas, area: Rect, length: i32, val
     canvas.strokeCorners(rect(area), length, color(value));
 }
 
+const max_corners = 16;
+
 export fn qubix_fill_polygon(canvas: *kit.Canvas, xy: [*]const f32, corners: usize, value: Color) void {
-    var points: [16][2]f32 = undefined;
+    var points: [max_corners][2]f32 = undefined;
     const count = @min(corners, points.len);
     for (points[0..count], 0..) |*point, index| point.* = .{ xy[index * 2], xy[index * 2 + 1] };
     canvas.fillPolygon(points[0..count], color(value));
@@ -204,10 +218,6 @@ export fn qubix_date_from_days(days: u32) Date {
     return .{ .year = date.year, .month = date.month, .day = date.day };
 }
 
-fn dateOf(date: Date) kit.Date {
-    return .{ .year = date.year, .month = std.math.clamp(date.month, 1, 12), .day = date.day };
-}
-
 export fn qubix_date_weekday(date: Date, length: *usize) [*]const u8 {
     const name = dateOf(date).weekday();
     length.* = name.len;
@@ -224,6 +234,14 @@ export fn qubix_text(canvas: *kit.Canvas, which: u32, x: i32, y: i32, text: [*]c
 
 export fn qubix_text_width(which: u32, length: usize) i32 {
     return font(which).advance * @as(i32, @intCast(length));
+}
+
+export fn qubix_line_height(which: u32) i32 {
+    return font(which).lineHeight();
+}
+
+export fn qubix_rect_contains(area: Rect, x: i32, y: i32) bool {
+    return rect(area).contains(x, y);
 }
 
 export fn qubix_text_height(which: u32) i32 {
@@ -291,7 +309,7 @@ export fn qubix_text_measure(which: u32, text: [*]const u8, length: usize) i32 {
 
 /// Text fields of the app, by number. A field is too large to pass by value, and an app needs
 /// only a few.
-const max_fields = 8;
+const max_fields = 16;
 var fields: [max_fields]?kit.TextField = @splat(null);
 
 fn fieldAt(id: i32) ?*kit.TextField {
@@ -363,6 +381,7 @@ const String = extern struct { text: [*]const u8, length: usize };
 const ListItem = extern struct { label: String, value: String, icon: i32 };
 const ListState = extern struct { selected: u32, rows: u32, top: u32, scroll: u32, wrap: bool, typing: bool };
 const TabsState = extern struct { selected: u32, wrap: bool, vertical: bool, disabled: bool };
+const Bitmap = extern struct { rows: [24]u32 };
 const PaintFunction = *const fn (canvas: *kit.Canvas, area: Rect, theme: *const Theme, data: ?*anyopaque) callconv(.c) void;
 
 const no_element: i32 = -1;
@@ -399,11 +418,6 @@ fn change(number: i32, comptime apply: anytype, arguments: anytype) i32 {
     return number;
 }
 
-fn enumOf(comptime E: type, value: u32) ?E {
-    const all = comptime std.enums.values(E);
-    return if (value < all.len) all[value] else null;
-}
-
 fn spaceOf(pixels: i32) kit.ui.Space {
     return .px(pixels);
 }
@@ -430,7 +444,7 @@ fn labelsOf(strings: [*]const String, count: usize, labels: *[max_labels][]const
     return labels[0..used];
 }
 
-export fn qubix_use_view(function: ?*const fn () callconv(.c) void) void {
+export fn qubix_use_view(function: ?*const fn (context: *const Context) callconv(.c) void) void {
     view = function;
 }
 
@@ -510,6 +524,19 @@ export fn qubix_ui_icon(icon: i32) i32 {
     return handle(open.icon(iconOf(icon) orelse .widgets));
 }
 
+export fn qubix_bitmap_parse(text: [*]const u8, length: usize, bitmap: *Bitmap) bool {
+    const parsed = kit.IconBitmap.parse(text[0..length]) catch return false;
+    bitmap.rows = parsed.rows;
+    return true;
+}
+
+export fn qubix_ui_bitmap(bitmap: *const Bitmap) i32 {
+    const open = openUi() orelse return no_element;
+    // The frame keeps a copy, as it keeps text, and an empty box when it is full.
+    const copy = open.keep(kit.IconBitmap{ .rows = bitmap.rows }) orelse return handle(open.box());
+    return handle(open.bitmap(copy));
+}
+
 const PaintCall = struct { function: PaintFunction, data: ?*anyopaque };
 
 fn paintCall(call: PaintCall, canvas: *kit.Canvas, area: kit.Rect, theme: *const kit.Theme) void {
@@ -534,6 +561,30 @@ export fn qubix_element_gap(element: i32, space: i32) i32 {
 export fn qubix_element_padding(element: i32, top: i32, right: i32, bottom: i32, left: i32) i32 {
     if (elementAt(element)) |found| found.style.padding = .{ .top = top, .right = right, .bottom = bottom, .left = left };
     return element;
+}
+
+export fn qubix_element_padding_x(element: i32, space: i32) i32 {
+    return change(element, Element.paddingX, .{spaceOf(space)});
+}
+
+export fn qubix_element_padding_y(element: i32, space: i32) i32 {
+    return change(element, Element.paddingY, .{spaceOf(space)});
+}
+
+export fn qubix_element_padding_top(element: i32, space: i32) i32 {
+    return change(element, Element.paddingTop, .{spaceOf(space)});
+}
+
+export fn qubix_element_padding_right(element: i32, space: i32) i32 {
+    return change(element, Element.paddingRight, .{spaceOf(space)});
+}
+
+export fn qubix_element_padding_bottom(element: i32, space: i32) i32 {
+    return change(element, Element.paddingBottom, .{spaceOf(space)});
+}
+
+export fn qubix_element_padding_left(element: i32, space: i32) i32 {
+    return change(element, Element.paddingLeft, .{spaceOf(space)});
 }
 
 export fn qubix_element_width(element: i32, width: i32) i32 {
@@ -582,6 +633,14 @@ export fn qubix_element_border(element: i32, role: u32) i32 {
 
 export fn qubix_element_border_width(element: i32, width: i32) i32 {
     return change(element, Element.borderWidth, .{width});
+}
+
+export fn qubix_element_border_top(element: i32, role: u32) i32 {
+    return change(element, Element.borderTop, .{enumOf(kit.Role, role) orelse .main});
+}
+
+export fn qubix_element_border_bottom(element: i32, role: u32) i32 {
+    return change(element, Element.borderBottom, .{enumOf(kit.Role, role) orelse .main});
 }
 
 export fn qubix_element_corners(element: i32, role: u32) i32 {
@@ -640,6 +699,12 @@ export fn qubix_list_first(state: *const ListState, count: usize) u32 {
     return @intCast(listStateOf(state).first(count));
 }
 
+export fn qubix_list_clamp(state: *ListState, count: usize) void {
+    var list = listStateOf(state);
+    list.clamp(count);
+    state.selected = @intCast(list.selected);
+}
+
 export fn qubix_tabs_init() TabsState {
     return .{ .selected = 0, .wrap = true, .vertical = false, .disabled = false };
 }
@@ -669,6 +734,15 @@ export fn qubix_nav(key: Key) u32 {
     return @as(u32, @backingInt(direction)) + 1;
 }
 
+/// A row of the app's, with its text copied into the frame.
+fn itemOf(from: ListItem) kit.ui.ListItem {
+    return .{
+        .label = kept(from.label.text, from.label.length),
+        .value = if (from.value.length > 0) kept(from.value.text, from.value.length) else null,
+        .icon = iconOf(from.icon),
+    };
+}
+
 fn listWith(state: *const ListState, list: [*]const ListItem, count: usize, options: kit.ui.ListOptions) i32 {
     const open = openUi() orelse return no_element;
     const used = @min(count, max_items);
@@ -677,12 +751,7 @@ fn listWith(state: *const ListState, list: [*]const ListItem, count: usize, opti
     const first = zig_state.first(used);
     const last = if (zig_state.rows == 0) used else @min(used, first + zig_state.rows);
     for (items[0..used], list[0..used], 0..) |*item, from, index| {
-        const shown = index >= first and index < last;
-        item.* = .{
-            .label = if (shown) kept(from.label.text, from.label.length) else "",
-            .value = if (shown and from.value.length > 0) kept(from.value.text, from.value.length) else null,
-            .icon = iconOf(from.icon),
-        };
+        item.* = if (index >= first and index < last) itemOf(from) else .{ .label = "" };
     }
     return handle(open.list(&zig_state, items[0..used], options));
 }
@@ -773,6 +842,12 @@ export fn qubix_ui_tile(icon: i32, name: [*]const u8, length: usize, selected: b
     return handle(open.tile(iconOf(icon) orelse .widgets, kept(name, length), selected));
 }
 
+export fn qubix_ui_pair(label: [*]const u8, label_length: usize, value: [*]const u8, value_length: usize, label_width: i32, selected: bool) i32 {
+    const open = openUi() orelse return no_element;
+    const width: ?i32 = if (label_width > 0) label_width else null;
+    return handle(open.pair(kept(label, label_length), kept(value, value_length), .{ .label_width = width, .selected = selected }));
+}
+
 export fn qubix_ui_description_list(label_strings: [*]const String, value_strings: [*]const String, count: usize, selected: i32) i32 {
     const open = openUi() orelse return no_element;
     var labels: [max_labels][]const u8 = undefined;
@@ -829,7 +904,9 @@ export fn qubix_ui_steps(strings: [*]const String, count: usize, current: u32, f
 // The views and data of the catalogue: table, chart, split view, sheet and popover, and lists
 // with more options.
 
-const ListOptions = extern struct { scroll_bar: bool, compact: bool, disabled: bool };
+/// dense comes last, so a C app that leaves it out of an initializer gets false, as here.
+const ListOptions = extern struct { scroll_bar: bool, compact: bool, disabled: bool, dense: bool = false };
+const ListItemWith = extern struct { entry: ListItem, value_color: i32, bitmap: ?*const Bitmap };
 const TableColumn = extern struct { title: String, alignment: u32, color: i32 };
 /// As many as a table has.
 const max_columns = 16;
@@ -839,8 +916,67 @@ var table_columns: [max_columns]kit.ui.TableColumn = undefined;
 var table_cells: [max_cells][]const u8 = undefined;
 var table_rows: [max_rows][]const []const u8 = undefined;
 
+fn optionsOf(options: ListOptions) kit.ui.ListOptions {
+    return .{ .scroll_bar = options.scroll_bar, .compact = options.compact, .dense = options.dense, .disabled = options.disabled };
+}
+
+/// A row of the app's with a coloured value or a bitmap. The frame keeps a copy of the bitmap,
+/// as it keeps text.
+fn itemWith(open: *kit.Ui, from: ListItemWith) kit.ui.ListItem {
+    var row = itemOf(from.entry);
+    row.value_color = if (from.value_color < 0) null else enumOf(kit.Role, @intCast(from.value_color));
+    if (from.bitmap) |given| row.bitmap = open.keep(kit.IconBitmap{ .rows = given.rows });
+    return row;
+}
+
+/// How many of the rows given for a window are in view, and fit.
+fn windowRows(state: kit.ListState, count: usize, total: usize) usize {
+    const first = state.first(total);
+    const in_view = if (state.rows == 0) total else @min(first + state.rows, total) - first;
+    return @min(count, in_view, max_items);
+}
+
 export fn qubix_ui_list_with(state: *const ListState, list: [*]const ListItem, count: usize, options: ListOptions) i32 {
-    return listWith(state, list, count, .{ .scroll_bar = options.scroll_bar, .compact = options.compact, .disabled = options.disabled });
+    return listWith(state, list, count, optionsOf(options));
+}
+
+export fn qubix_ui_list_window(state: *const ListState, shown: [*]const ListItem, count: usize, total: usize, options: ListOptions) i32 {
+    const open = openUi() orelse return no_element;
+    const zig_state = listStateOf(state);
+    const used = windowRows(zig_state, count, total);
+    for (items[0..used], shown[0..used]) |*item, from| item.* = itemOf(from);
+    return handle(open.listWindow(&zig_state, items[0..used], total, optionsOf(options)));
+}
+
+export fn qubix_ui_list_window_with(state: *const ListState, shown: [*]const ListItemWith, count: usize, total: usize, options: ListOptions) i32 {
+    const open = openUi() orelse return no_element;
+    const zig_state = listStateOf(state);
+    const used = windowRows(zig_state, count, total);
+    for (items[0..used], shown[0..used]) |*item, from| item.* = itemWith(open, from);
+    return handle(open.listWindow(&zig_state, items[0..used], total, optionsOf(options)));
+}
+
+export fn qubix_ui_list_dense(state: *const ListState, list: [*]const ListItem, count: usize, scroll_bar: bool, disabled: bool) i32 {
+    return listWith(state, list, count, .{ .scroll_bar = scroll_bar, .dense = true, .disabled = disabled });
+}
+/// A row whose value has a colour role of its own, such as a status, and an icon read at run
+/// time, as the Store shows apps.
+export fn qubix_ui_list_row_with(item: ListItem, selected: bool, value_color: i32, bitmap: ?*const Bitmap) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.listRow(itemWith(open, .{ .entry = item, .value_color = value_color, .bitmap = bitmap }), selected));
+}
+
+/// Tabs with a count after the name of each, such as the updates that wait.
+export fn qubix_ui_tabs_with(state: *const TabsState, strings: [*]const String, counts: ?[*]const u32, count: usize, style: u32) i32 {
+    const open = openUi() orelse return no_element;
+    var labels: [max_labels][]const u8 = undefined;
+    const used = labelsOf(strings, count, &labels);
+    var shown: [max_labels]usize = @splat(0);
+    if (counts) |given| for (shown[0..used.len], given[0..used.len]) |*into, from| {
+        into.* = from;
+    };
+    const tabs = tabsStateOf(state);
+    return handle(open.tabs(&tabs, used, .{ .style = enumOf(kit.ui.TabStyle, style) orelse .plain, .counts = shown[0..used.len] }));
 }
 
 export fn qubix_ui_table(columns: [*]const TableColumn, column_count: usize, cells: [*]const String, row_count: usize, selected: i32, compact: bool, disabled: bool) i32 {
@@ -892,17 +1028,18 @@ const App = struct {
 
     pub fn render(_: *const App, canvas: *kit.Canvas, context: kit.Context) void {
         frame = context;
+        const theme = themeOf(context.theme);
+        const exported_context: Context = .{ .theme = &theme, .status = statusOf(context.status), .scale = @intCast(canvas.scale), .frame_size = canvas.frameSize() };
         if (view) |build| {
-            // As the runtime does for a Zig app's view.
+            // As the runtime does for a Zig app's view. A view may end the frame itself, and
+            // then this end does nothing.
             canvas.clear(context.theme.background);
             kit.wallpaper.drawDots(canvas, context.theme);
             qubix_ui_begin(canvas);
-            build();
+            build(&exported_context);
             qubix_ui_end();
             return;
         }
-        const theme = themeOf(context.theme);
-        const exported_context: Context = .{ .theme = &theme, .status = statusOf(context.status) };
         qubix_app_render(canvas, &exported_context);
     }
 
@@ -1075,6 +1212,220 @@ test "a table, a chart, a sheet and a popover through the C interface draw what 
         });
         ui.sheet(zig_rows, ui.text("Night train"));
         ui.popover(zig_rows, ui.text("Dims"));
+        ui.end();
+        try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+    }
+}
+
+/// Whether the header gives a limit this value: "QUBIX_MAX_FIELDS = 16,".
+fn headerSays(name: []const u8, number: usize) !bool {
+    var buffer: [64]u8 = undefined;
+    return std.mem.indexOf(u8, @embedFile("include/qubix.h"), try std.fmt.bufPrint(&buffer, "QUBIX_MAX_{s} = {d},", .{ name, number })) != null;
+}
+
+test "the limits in the header are those of the C interface" {
+    try std.testing.expect(try headerSays("FIELDS", max_fields));
+    try std.testing.expect(try headerSays("LABELS", max_labels));
+    try std.testing.expect(try headerSays("LIST_ITEMS", max_items));
+    try std.testing.expect(try headerSays("TABLE_ROWS", max_rows));
+    try std.testing.expect(try headerSays("TABLE_CELLS", max_cells));
+    try std.testing.expect(try headerSays("POLYGON_CORNERS", max_corners));
+}
+
+test "the status given to the Ui is kept whole" {
+    const theme = kit.BuiltInTheme.default.load();
+    frame = .{ .theme = &theme, .status = .{} };
+    const given: Status = .{ .battery = 15, .charging = true, .wifi = 2, .hour = 9, .minute = 41, .year = 2027, .month = 3, .day = 14, .uptime = 75, .cap = 2 };
+    try std.testing.expectEqual(given, statusOf(fromStatus(given)));
+    var too_much = given;
+    too_much.wifi = 9;
+    too_much.cap = 7;
+    try std.testing.expectEqual(4, fromStatus(too_much).wifi);
+    try std.testing.expectEqual(.none, fromStatus(too_much).cap);
+}
+
+var seen_context: ?Context = null;
+
+fn recordingView(context: *const Context) callconv(.c) void {
+    seen_context = context.*;
+    qubix_ui_title("view", 4);
+}
+
+test "a view gets the context of its frame" {
+    const theme = kit.BuiltInTheme.orange.load();
+    var app: App = .{};
+    qubix_use_view(recordingView);
+    defer qubix_use_view(null);
+    app.render(&by_c, .{ .theme = &theme, .status = .{ .battery = 42, .uptime = 9 } });
+    try std.testing.expectEqual(42, seen_context.?.status.battery);
+    try std.testing.expectEqual(9, seen_context.?.status.uptime);
+    try std.testing.expectEqual(by_c.scale, seen_context.?.scale);
+    try std.testing.expectEqual(by_c.frameSize(), seen_context.?.frame_size);
+}
+
+test "padding on one side, one-sided borders, a bitmap and a pair through the C interface draw what the Ui draws" {
+    // A frame of pixels around the edge of the icon.
+    const rows = comptime rows: {
+        var text: [24 * 25]u8 = undefined;
+        for (0..24) |row| {
+            for (0..24) |column| text[row * 25 + column] = if (row == 0 or row == 23 or column == 0 or column == 23) '#' else '.';
+            text[row * 25 + 24] = '\n';
+        }
+        const final = text;
+        break :rows &final;
+    };
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        frame = .{ .theme = &theme, .status = .{} };
+        var bitmap: Bitmap = undefined;
+        try std.testing.expect(!qubix_bitmap_parse("#", 1, &bitmap));
+        try std.testing.expect(qubix_bitmap_parse(rows, rows.len, &bitmap));
+
+        by_c.clear(theme.background);
+        qubix_ui_begin(&by_c);
+        qubix_ui_add(qubix_element_padding_left(qubix_element_padding_y(qubix_element_border_bottom(qubix_ui_text("Header", 6), 2), 4), 8));
+        qubix_ui_add(qubix_element_padding_x(qubix_element_padding_top(qubix_element_border_top(qubix_ui_bitmap(&bitmap), 0), 2), 12));
+        qubix_ui_add(qubix_element_padding_right(qubix_element_padding_bottom(qubix_ui_pair("Wi-Fi", 5, "3 of 4", 6, 80, true), 2), 4));
+        qubix_ui_add(qubix_ui_pair("Cap", 3, "LoRa", 4, 0, false));
+        qubix_ui_end();
+
+        by_zig.clear(theme.background);
+        var ui: kit.Ui = .begin(&by_zig, frame);
+        const icon = try kit.IconBitmap.parse(rows);
+        ui.add(.{
+            ui.text("Header").borderBottom(.highlight).paddingY(.small).paddingLeft(.medium),
+            ui.bitmap(&icon).borderTop(.main).paddingTop(.tiny).paddingX(.large),
+            ui.pair("Wi-Fi", "3 of 4", .{ .label_width = 80, .selected = true }).paddingBottom(.tiny).paddingRight(.small),
+            ui.pair("Cap", "LoRa", .{}),
+        });
+        ui.end();
+        try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+    }
+}
+
+test "a list window through the C interface draws what a whole list draws" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        frame = .{ .theme = &theme, .status = .{} };
+        var names: [600][8]u8 = undefined;
+        var whole: [600][]const u8 = undefined;
+        for (&names, &whole, 0..) |*buffer, *label, index| label.* = try std.fmt.bufPrint(buffer, "row {d}", .{index});
+        var state = qubix_list_init();
+        state.rows = 4;
+        state.selected = 557;
+        const first = qubix_list_first(&state, whole.len);
+        var shown: [4]ListItem = undefined;
+        for (&shown, first..) |*item, index| item.* = .{ .label = stringOf(whole[index]), .value = stringOf(""), .icon = -1 };
+
+        by_c.clear(theme.background);
+        qubix_ui_begin(&by_c);
+        qubix_ui_add(qubix_ui_list_window(&state, &shown, shown.len, whole.len, .{ .scroll_bar = true, .compact = false, .disabled = false }));
+        qubix_ui_end();
+
+        by_zig.clear(theme.background);
+        var ui: kit.Ui = .begin(&by_zig, frame);
+        const zig_state: kit.ListState = .{ .rows = 4, .selected = 557 };
+        ui.add(ui.list(&zig_state, &whole, .{ .scroll_bar = true }));
+        ui.end();
+        try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+    }
+}
+
+test "a row with a coloured value and a bitmap, and tabs with a count, through the C interface" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        frame = .{ .theme = &theme, .status = .{} };
+        const bitmap: Bitmap = .{ .rows = @splat(0xf0f0f) };
+        var focus = qubix_tabs_init();
+        focus.selected = 2;
+        const labels = [_]String{ stringOf("Browse"), stringOf("Installed"), stringOf("Updates") };
+        const counts = [_]u32{ 0, 0, 3 };
+
+        by_c.clear(theme.background);
+        qubix_ui_begin(&by_c);
+        qubix_ui_add(qubix_ui_tabs_with(&focus, &labels, &counts, labels.len, 0));
+        qubix_ui_add(qubix_ui_list_row_with(.{ .label = stringOf("Pocket Timer"), .value = stringOf("Update"), .icon = -1 }, false, 2, &bitmap));
+        qubix_ui_end();
+
+        by_zig.clear(theme.background);
+        var ui: kit.Ui = .begin(&by_zig, frame);
+        const zig_focus: kit.TabsState = .{ .selected = 2 };
+        const zig_bitmap: kit.IconBitmap = .{ .rows = bitmap.rows };
+        ui.add(.{
+            ui.tabs(&zig_focus, &.{ "Browse", "Installed", "Updates" }, .{ .counts = &.{ 0, 0, 3 } }),
+            ui.listRow(.{ .label = "Pocket Timer", .value = "Update", .bitmap = &zig_bitmap, .value_color = .highlight }, false),
+        });
+        ui.end();
+        try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+    }
+}
+
+test "a dense list through the C interface draws what the Ui draws" {
+    const theme = kit.BuiltInTheme.default.load();
+    frame = .{ .theme = &theme, .status = .{} };
+    var state = qubix_list_init();
+    state.selected = 1;
+    const entries = [_]ListItem{ .{ .label = stringOf("Wi-Fi"), .value = stringOf("Row 1"), .icon = -1 }, .{ .label = stringOf("Mute"), .value = stringOf("Spare"), .icon = -1 } };
+
+    by_c.clear(theme.background);
+    qubix_ui_begin(&by_c);
+    qubix_ui_add(qubix_ui_list_dense(&state, &entries, entries.len, false, false));
+    qubix_ui_end();
+
+    by_zig.clear(theme.background);
+    var ui: kit.Ui = .begin(&by_zig, frame);
+    ui.add(ui.list(&.{ .selected = 1 }, &[_]kit.ui.ListItem{ .{ .label = "Wi-Fi", .value = "Row 1" }, .{ .label = "Mute", .value = "Spare" } }, .{ .dense = true }));
+    ui.end();
+    try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+}
+
+test "line heights, a point in a rect and a clamped list through the C interface are those of the kit" {
+    for ([_]u32{ 0, 1, 2 }) |which| try std.testing.expectEqual(font(which).lineHeight(), qubix_line_height(which));
+    try std.testing.expectEqual(13, qubix_line_height(1));
+    const area: Rect = .{ .x = 10, .y = 20, .w = 30, .h = 40 };
+    try std.testing.expect(qubix_rect_contains(area, 10, 20) and qubix_rect_contains(area, 39, 59));
+    try std.testing.expect(!qubix_rect_contains(area, 40, 20) and !qubix_rect_contains(area, 10, 60) and !qubix_rect_contains(area, 9, 30));
+    var state = qubix_list_init();
+    state.selected = 7;
+    qubix_list_clamp(&state, 3);
+    try std.testing.expectEqual(2, state.selected);
+    qubix_list_clamp(&state, 0);
+    try std.testing.expectEqual(0, state.selected);
+}
+
+test "a list window with coloured values, bitmaps and dense rows through the C interface draws what the Ui draws" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        frame = .{ .theme = &theme, .status = .{} };
+        const bitmap: Bitmap = .{ .rows = @splat(0xf0f0f) };
+        var state = qubix_list_init();
+        state.selected = 1;
+        const entries = [_]ListItemWith{
+            .{ .entry = .{ .label = stringOf("Pocket Timer"), .value = stringOf("Update"), .icon = -1 }, .value_color = 2, .bitmap = &bitmap },
+            .{ .entry = .{ .label = stringOf("Files"), .value = stringOf("1.2"), .icon = 1 }, .value_color = -1, .bitmap = null },
+        };
+        const dense = [_]ListItemWith{
+            .{ .entry = .{ .label = stringOf("Wi-Fi"), .value = stringOf("on"), .icon = -1 }, .value_color = 2, .bitmap = null },
+            .{ .entry = .{ .label = stringOf("Mute"), .value = stringOf("off"), .icon = -1 }, .value_color = -1, .bitmap = null },
+        };
+
+        by_c.clear(theme.background);
+        qubix_ui_begin(&by_c);
+        qubix_ui_add(qubix_ui_list_window_with(&state, &entries, entries.len, entries.len, .{ .scroll_bar = false, .compact = false, .disabled = false, .dense = false }));
+        qubix_ui_add(qubix_ui_list_window_with(&state, &dense, dense.len, dense.len, .{ .scroll_bar = false, .compact = true, .disabled = false, .dense = true }));
+        qubix_ui_end();
+
+        by_zig.clear(theme.background);
+        var ui: kit.Ui = .begin(&by_zig, frame);
+        const zig_bitmap: kit.IconBitmap = .{ .rows = bitmap.rows };
+        const zig_state: kit.ListState = .{ .selected = 1 };
+        ui.add(.{
+            ui.list(&zig_state, &[_]kit.ui.ListItem{
+                .{ .label = "Pocket Timer", .value = "Update", .bitmap = &zig_bitmap, .value_color = .highlight },
+                .{ .label = "Files", .value = "1.2", .icon = .files },
+            }, .{}),
+            ui.list(&zig_state, &[_]kit.ui.ListItem{ .{ .label = "Wi-Fi", .value = "on", .value_color = .highlight }, .{ .label = "Mute", .value = "off" } }, .{ .dense = true }),
+        });
         ui.end();
         try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
     }

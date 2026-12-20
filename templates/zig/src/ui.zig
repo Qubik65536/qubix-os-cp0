@@ -59,7 +59,7 @@ pub fn tileRect(slot: usize) kit.Rect {
 }
 
 pub const left = 10;
-pub const line_height = 13;
+pub const line_height = kit.mono.lineHeight();
 const line_length = 37;
 
 /// The screen behind the bars: the background colour and its grid of dots.
@@ -93,13 +93,6 @@ pub fn paragraph(canvas: *kit.Canvas, y: i32, text: []const u8, color: kit.Color
         rest = std.mem.trimStart(u8, rest[end..], " ");
     }
     return top;
-}
-
-/// A label and its value on one line of a readout, such as "Wi-Fi   3 of 4".
-pub fn readout(canvas: *kit.Canvas, theme: *const kit.Theme, index: usize, label: []const u8, value: []const u8) void {
-    const y = 50 + @as(i32, @intCast(index)) * 18;
-    kit.mono.draw(canvas, left, y, label, theme.text);
-    kit.mono.draw(canvas, left + 13 * kit.mono.advance, y, value, theme.name);
 }
 
 /// Text for the title bar, which shows names in lowercase.

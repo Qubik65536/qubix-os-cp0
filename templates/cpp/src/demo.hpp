@@ -3,6 +3,8 @@
 
 #include "qubix.hpp"
 
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -42,7 +44,7 @@ template <class T> struct Instance {
     }
     static Reply handle_key(const qubix::Key &key) { return state().handle_key(key); }
     static void view(qubix::Ui &ui) { state().view(ui); }
-    static int32_t tick_interval() { return state().tick_interval(); }
+    static int32_t tick_interval() { return state().tick_interval().value_or(-1); }
     static void tick(uint32_t elapsed_ms) { state().tick(elapsed_ms); }
 };
 
@@ -52,10 +54,8 @@ struct Demo {
     std::string_view file;
     /// Gets every key event, including releases.
     Reply (*handle_key)(const qubix::Key &key);
-    /// Draws every pixel itself. A demo has this or view.
-    void (*render)(qubix::Canvas &canvas, const qubix::Context &context) = nullptr;
     /// Builds the screen with the Ui. The title is the demo's name unless it sets another.
-    void (*view)(qubix::Ui &ui) = nullptr;
+    void (*view)(qubix::Ui &ui);
     /// For animations: milliseconds until the next tick, or -1 while the demo rests.
     int32_t (*tick_interval)() = nullptr;
     void (*tick)(uint32_t elapsed_ms) = nullptr;
@@ -65,8 +65,12 @@ struct Demo {
     ///     Reply handle_key(const qubix::Key &key);
     ///     void view(qubix::Ui &ui) const;
     ///
-    /// and tick_interval and tick if it animates. The catalogue keeps one of each, so a demo
-    /// keeps its state while you look elsewhere.
+    /// and, if it animates,
+    ///
+    ///     std::optional<uint32_t> tick_interval() const; // none while it rests
+    ///     void tick(uint32_t elapsed_ms);
+    ///
+    /// The catalogue keeps one of each, so a demo keeps its state while you look elsewhere.
     template <class T> static constexpr Demo of(About about) {
         Demo demo{.info = about.info, .file = about.file, .handle_key = Instance<T>::handle_key, .view = Instance<T>::view};
         if constexpr (requires(T &state) { state.tick(0u); }) {

@@ -1,26 +1,29 @@
 //! Battery: the charge and charging state, as the host reports them.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Font, Hint, Key, Rect};
-use crate::ui;
+use crate::qubix::{key, Align, Font, Key, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Battery",
     category: Category::Runtime,
-    file: "battery",
     terms: &["battery", "charging", "DeviceStatus", "status"],
     use_case: "Show the real charge. The host sends battery and charging events.",
     keys: "Change the battery and charging in the emulator panel.",
     result: "The next frame shows the new level. At 20% or less the bar turns orange.",
 };
 
+/// The drawing of a battery: its body, the frame around the charge, and the terminal.
+const BODY_WIDTH: i32 = 120;
+const BODY_HEIGHT: i32 = 50;
+const FRAME_WIDTH: i32 = 2;
+const TERMINAL_WIDTH: i32 = 6;
+const TERMINAL_HEIGHT: i32 = 20;
+/// At this charge or less, the charge shows in the highlight colour.
+const LOW: u8 = 20;
+
 pub struct Battery;
 
 impl Demo for Battery {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if key.down && key.is(key::ESC) {
             return Reply::Leave;
@@ -28,18 +31,35 @@ impl Demo for Battery {
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let status = &context.status;
-        canvas.stroke(Rect::new(20, 40, 120, 50), 2, theme.main);
-        canvas.fill(Rect::new(140, 55, 6, 20), theme.main);
-        let level = status.battery as i32 * 112 / 100;
-        let color = if status.battery <= 20 { theme.highlight } else { theme.main };
-        canvas.fill(Rect::new(24, 44, level, 42), color);
-        canvas.text_in(Font::Clock, 166, 50, &format!("{}%", status.battery), theme.name);
-        canvas.text(20, 104, if status.charging { "charging" } else { "on battery" }, theme.text);
-        ui::paragraph(canvas, 122, "Change both in the emulator panel.", theme.text);
-        canvas.title_bar("battery");
-        canvas.hint_bar(&[Hint { key: "esc", action: "back" }], 0, 0);
+    fn view(&self, ui: &mut Ui) {
+        ui.hint("esc", "back");
+        let status = ui.status;
+        // The charge sits a frame's width inside the frame.
+        let charge = ui.box_().width_percent(status.battery).fill_height().background(if status.battery <= LOW {
+            Role::Highlight
+        } else {
+            Role::Main
+        });
+        let body = ui
+            .box_()
+            .size(BODY_WIDTH, BODY_HEIGHT)
+            .border(Role::Main)
+            .border_width(FRAME_WIDTH)
+            .padding(Space::Small)
+            .child(charge);
+        ui.add(
+            ui.column().padding(Space::Medium).gap(Space::Large).children([
+                ui.row().alignment(Align::Center).children([
+                    body,
+                    ui.box_().size(TERMINAL_WIDTH, TERMINAL_HEIGHT).background(Role::Main),
+                    ui.textf(format_args!("{}%", status.battery))
+                        .font(Font::Clock)
+                        .color(Role::Name)
+                        .padding_left(Space::Large),
+                ]),
+                ui.text(if status.charging { "charging" } else { "on battery" }),
+                ui.text("Change both in the emulator panel.").wrap(),
+            ]),
+        );
     }
 }

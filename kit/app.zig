@@ -49,7 +49,7 @@ const Host = @import("host.zig").Host;
 const settings = @import("settings.zig");
 const themes = @import("theme.zig");
 const Ui = @import("ui/ui.zig").Ui;
-const wallpaper = @import("wallpaper.zig");
+const drawView = @import("ui/ui.zig").draw;
 const widgets = @import("widgets.zig");
 
 /// What the runtime does after a key event.
@@ -160,13 +160,7 @@ fn act(io: std.Io, host: *Host, environment: *Environment, app: anytype, action:
 
 /// Draws the app's frame: with its view and the Ui, or by its own render.
 fn draw(app: anytype, context: Context) void {
-    if (@hasDecl(std.meta.Child(@TypeOf(app)), "view")) {
-        canvas.clear(context.theme.background);
-        wallpaper.drawDots(&canvas, context.theme);
-        var ui: Ui = .begin(&canvas, context);
-        app.view(&ui);
-        ui.end();
-    } else app.render(&canvas, context);
+    if (@hasDecl(std.meta.Child(@TypeOf(app)), "view")) drawView(app, &canvas, context) else app.render(&canvas, context);
 }
 
 /// Passes the time to the app. Returns true when the app quits.

@@ -1,26 +1,23 @@
 //! Image: a picture with a name, and the name alone when the picture is missing.
 
-use crate::control::{self, Screen};
+use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, text_width, Canvas, Color, Context, Hint, Key, Rect, Theme};
+use crate::qubix::{Align, Canvas, Color, Hint, Key, Rect, Role, Space, Theme, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Image",
     category: Category::Views,
-    file: "image",
     terms: &["picture", "cover", "album art", "thumbnail", "Canvas.image", "pixels"],
     use_case: "A picture, such as album art, with its name beside it.",
     keys: "Z/C chooses a cover. F/X: Normal, Missing and Disabled.",
     result: "Missing art shows the name in its place. The layout stays.",
 };
 
-const STATES: [&str; 3] = ["Normal", "Missing", "Disabled"];
 const COVERS: [&str; 3] = ["Platforms", "Harbour", "River"];
-
-/// The side of a cover, in pixels.
+/// A cover is this many pixels square.
 const SIDE: usize = 70;
 
-/// Mixes two colours, `at` of `last` of the way from `from` to `to`. Whole numbers only, so
+/// Mixes two colours, at of last of the way from one to the other. Whole numbers only, so
 /// that every language gets the same pixels.
 fn mix(from: Color, to: Color, at: u32, last: u32) -> [u8; 3] {
     let channel = |a: u8, b: u8| ((u32::from(a) * (last - at) + u32::from(b) * at) / last) as u8;
@@ -28,10 +25,10 @@ fn mix(from: Color, to: Color, at: u32, last: u32) -> [u8; 3] {
 }
 
 /// A cover, different for each album: a gradient as a picture, with a shape on it.
-fn draw_cover(canvas: &mut Canvas, theme: &Theme, rect: Rect, index: usize) {
+fn draw_cover(index: usize, canvas: &mut Canvas, rect: Rect, theme: &Theme) {
     let ends = [(theme.main, theme.highlight), (theme.icon, theme.main), (theme.tile, theme.highlight)];
     let (from, to) = ends[index];
-    let mut pixels = vec![0u8; SIDE * SIDE * 3];
+    let mut pixels = vec![0; SIDE * SIDE * 3];
     for row in 0..SIDE {
         for column in 0..SIDE {
             // Down, across, or along the diagonal.
@@ -57,56 +54,45 @@ fn draw_cover(canvas: &mut Canvas, theme: &Theme, rect: Rect, index: usize) {
     }
 }
 
+states!(State: Normal, Missing, Disabled);
+
 #[derive(Default)]
 pub struct Image {
-    state: usize,
+    control: Control<State>,
     chosen: usize,
-    result: &'static str,
 }
 
 impl Demo for Image {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
-            return Reply::Stay;
+        if let Some(reply) = self.control.handle_key(key) {
+            return reply;
         }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
-        if control::change_state(&mut self.state, STATES.len(), key) {
-            self.result = "";
-            return Reply::Stay;
-        }
-        if control::step(key) == 0 {
-            return Reply::Stay;
-        }
-        if self.state == 2 {
-            self.result = control::DISABLED_RESULT;
+        if control::step(key) == 0 || self.control.refused() {
             return Reply::Stay;
         }
         self.chosen = control::cycle(self.chosen, COVERS.len(), key);
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let rect = Rect::new(125, 46, 70, 70);
+    fn view(&self, ui: &mut Ui) {
         let name = COVERS[self.chosen];
-        if self.state == 1 {
-            canvas.stroke(rect, 1, theme.main);
-            canvas.text(rect.x + (rect.w - text_width(name)) / 2, 77, name, theme.name);
+        let side = SIDE as i32;
+        // Missing art keeps its place, with the name in it.
+        let cover = if self.control.state() == State::Missing {
+            ui.box_().size(side, side).border(Role::Main).center().child(ui.text(name).color(Role::Name))
         } else {
-            draw_cover(canvas, theme, rect, self.chosen);
-        }
-        canvas.text(210, 77, name, theme.text);
-        let hints = [Hint { key: "z/c", action: "cover" }];
-        control::frame(
-            canvas,
-            context,
-            Screen { title: "Image", states: &STATES, state: self.state, result: self.result, hints: &hints },
+            let chosen = self.chosen;
+            ui.paint(move |canvas, rect, theme| draw_cover(chosen, canvas, rect, theme)).size(side, side)
+        };
+        // The cover stays in the middle; the name follows it.
+        self.control.view(
+            ui,
+            &[Hint { key: "z/c", action: "cover" }],
+            ui.row().fill_width().alignment(Align::Center).disabled(self.control.disabled()).children([
+                ui.spacer(),
+                cover,
+                ui.row().grow().padding_left(Space::Large).child(ui.text(name)),
+            ]),
         );
     }
 }

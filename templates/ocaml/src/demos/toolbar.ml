@@ -1,61 +1,57 @@
 (* Toolbar: a row of actions. Z/C moves, Enter applies, and active styles stay marked. *)
 
-let states = [| "Normal"; "Compact"; "Disabled" |]
+type state = Normal | Compact | Disabled
+
+let control = Control.make [| (Normal, "Normal"); (Compact, "Compact"); (Disabled, "Disabled") |]
 let tools = [| "Bold"; "Italic"; "Code" |]
-let state = ref 0
-let focus = ref 0
+let focus = Qubix.Tabs_state.make ()
 let active = Array.make (Array.length tools) false
-let result = ref ""
 
-let handle_key (key : Qubix.key) : Demo.reply =
-  if not key.down then Stay
-  else if Qubix.is key Qubix.Key.esc then Leave
-  else begin
-    (match Control.change_state !state (Array.length states) key with
-    | Some next ->
-        state := next;
-        result := ""
-    | None when not (Control.acts key) -> ()
-    | None when !state = 2 -> result := Control.disabled_result
-    | None ->
-        focus := Control.cycle !focus (Array.length tools) key;
+(* A tool: filled while its style applies, framed while it has the focus, so both show at once.
+   Disabled, it is filled as none applies, as a disabled switch is. *)
+let tool label ~active ~focused ~muted =
+  let open Qubix.Ui in
+  let box =
+    row () |> height row_height |> alignment Center |> padding_x Large |> disabled muted
+    |> background (if active && not muted then Main else Tile)
+    |> color (if active then Text_on_main else Name)
+    |> child (text label)
+  in
+  if focused then border Highlight box else box
+
+let handle_key key : Demo.reply =
+  match Control.handle_key control key with
+  | Some reply -> reply
+  | None ->
+      if Control.acts key && not (Control.refused control) then begin
+        ignore (Qubix.Tabs_state.handle_key focus key (Array.length tools));
         if Qubix.is key Qubix.Key.enter then begin
-          active.(!focus) <- not active.(!focus);
-          result := if active.(!focus) then "Style applied" else "Style removed"
-        end);
-    Stay
-  end
+          let index = focus.selected in
+          active.(index) <- not active.(index);
+          control.result <- (if active.(index) then "Style applied" else "Style removed")
+        end
+      end;
+      Stay
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
-  Array.iteri
-    (fun index tool ->
-      let label = if !state = 1 then String.sub tool 0 1 else tool in
-      let width = if !state = 1 then 30 else 80 in
-      let rect = Qubix.rect (160 - (((width * 3) + 8) / 2) + (index * (width + 4))) 66 width 24 in
-      Qubix.fill rect (if active.(index) && !state <> 2 then theme.main else theme.tile);
-      if index = !focus && !state <> 2 then Qubix.stroke rect 1 theme.highlight;
-      Qubix.text
-        (rect.x + ((width - Qubix.text_width label) / 2))
-        74 label
-        (if !state = 2 then theme.wallpaper else if active.(index) then theme.text_on_main else theme.name))
-    tools;
-  Control.frame context ~title:"Toolbar" ~states ~state:!state ~result:!result ~hints:[ ("z/c", "move"); ("ent", "apply") ]
+let view () =
+  let compact = Control.state control = Compact in
+  let shown index name =
+    let label = if compact then String.sub name 0 1 else name in
+    tool label ~active:active.(index) ~focused:(index = focus.selected) ~muted:(Control.disabled control)
+  in
+  Qubix.Ui.row () |> Qubix.Ui.gap Small
+  |> Qubix.Ui.children (Array.to_list (Array.mapi shown tools))
+  |> Control.view control ~hints:[ ("z/c", "move"); ("ent", "apply") ]
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Toolbar";
-        category = Demo.Actions;
-        file = "toolbar";
-        terms = [ "formatting"; "tools"; "bold" ];
-        use_case = "Several actions side by side, such as text styles in Editor.";
-        keys = "Z/C moves, Enter applies or removes. F/X: Normal, Compact and Disabled.";
-        result = "Applied styles stay filled while the focus moves on.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "Toolbar";
+      category = Actions;
+      file = "toolbar";
+      terms = [ "formatting"; "tools"; "bold" ];
+      use_case = "Several actions side by side, such as text styles in Editor.";
+      keys = "Z/C moves, Enter applies or removes. F/X: Normal, Compact and Disabled.";
+      result = "Applied styles stay filled while the focus moves on.";
+    }
+    ~handle_key view

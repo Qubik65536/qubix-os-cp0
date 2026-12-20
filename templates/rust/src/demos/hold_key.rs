@@ -1,13 +1,11 @@
 //! Hold key: telling a tap from a hold, as Esc and Tab do on the device.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect};
-use crate::ui;
+use crate::qubix::{key, Hint, Key, ProgressOptions, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Hold key",
     category: Category::Input,
-    file: "hold_key",
     terms: &["hold", "tap", "long press", "key up"],
     use_case: "One key, two actions: tap for one, hold for the other.",
     keys: "Tap Enter, then hold it for a second.",
@@ -29,10 +27,6 @@ impl Default for HoldKey {
 }
 
 impl Demo for HoldKey {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if key.down && key.is(key::ESC) {
             return Reply::Leave;
@@ -66,16 +60,14 @@ impl Demo for HoldKey {
         }
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let bar = Rect::new(ui::LEFT, 50, 300, 12);
-        canvas.stroke(bar, 1, theme.main);
-        let filled = (self.held_ms.min(HOLD_MS) * 298 / HOLD_MS) as i32;
-        canvas.fill(Rect::new(bar.x + 1, bar.y + 1, filled, 10), theme.highlight);
-        canvas.text(ui::LEFT, 30, self.verdict, theme.name);
-        canvas.text(ui::LEFT, 74, &format!("{} ms of {}", self.held_ms.min(9999), HOLD_MS), theme.text);
-        ui::paragraph(canvas, 98, "The hold happens at 600 ms, before you let go.", theme.text);
-        canvas.title_bar("hold key");
-        canvas.hint_bar(&[Hint { key: "ent", action: "tap or hold" }, Hint { key: "esc", action: "back" }], 0, 0);
+    fn view(&self, ui: &mut Ui) {
+        ui.hints(&[Hint { key: "ent", action: "tap or hold" }, Hint { key: "esc", action: "back" }]);
+        let held = self.held_ms.min(HOLD_MS);
+        let caption = ui.print(format_args!("{} ms of {}", self.held_ms.min(9999), HOLD_MS));
+        ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([
+            ui.text(self.verdict).color(Role::Name),
+            ui.progress((held * 100 / HOLD_MS) as u8, ProgressOptions { caption: &caption, muted: false }),
+            ui.text("The hold happens at 600 ms, before you let go.").wrap(),
+        ]));
     }
 }

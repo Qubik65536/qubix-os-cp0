@@ -1,32 +1,49 @@
 (* Battery: the charge and charging state, as the host reports them. *)
 
+(* The drawing of a battery: its body, the frame around the charge, and the terminal. *)
+let body_width = 120
+
+let body_height = 50
+let frame_width = 2
+let terminal_width = 6
+let terminal_height = 20
+
+(* At this charge or less, the charge shows in the highlight colour. *)
+let low = 20
+
 let handle_key (key : Qubix.key) : Demo.reply = if key.down && Qubix.is key Qubix.Key.esc then Leave else Stay
 
-let render (context : Qubix.context) =
-  let theme = context.theme and status = context.status in
-  Qubix.stroke (Qubix.rect 20 40 120 50) 2 theme.main;
-  Qubix.fill (Qubix.rect 140 55 6 20) theme.main;
-  Qubix.fill (Qubix.rect 24 44 (status.battery * 112 / 100) 42) (if status.battery <= 20 then theme.highlight else theme.main);
-  Qubix.text_in Qubix.Clock 166 50 (Printf.sprintf "%d%%" status.battery) theme.name;
-  Qubix.text 20 104 (if status.charging then "charging" else "on battery") theme.text;
-  ignore (Ui.paragraph 122 "Change both in the emulator panel." theme.text);
-  Qubix.title_bar "battery";
-  Qubix.hint_bar [ ("esc", "back") ] 0 0
+let view () =
+  let open Qubix.Ui in
+  hint "esc" "back";
+  let status = Qubix.status () in
+  (* The charge sits a frame's width inside the frame. *)
+  let charge = box () |> width_percent status.battery |> fill_height |> background (if status.battery <= low then Highlight else Main) in
+  let body = box () |> size body_width body_height |> border Main |> border_width frame_width |> padding Small |> child charge in
+  column () |> padding Medium |> gap Large
+  |> children
+       [
+         row () |> alignment Center
+         |> children
+              [
+                body;
+                box () |> size terminal_width terminal_height |> background Main;
+                text (Printf.sprintf "%d%%" status.battery) |> font Clock |> color Name |> padding_left Large;
+              ];
+         text (if status.charging then "charging" else "on battery");
+         text "Change both in the emulator panel." |> wrap;
+       ]
+  |> add
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Battery";
-        category = Demo.Runtime;
-        file = "battery";
-        terms = [ "battery"; "charging"; "DeviceStatus"; "status" ];
-        use_case = "Show the real charge. The host sends battery and charging events.";
-        keys = "Change the battery and charging in the emulator panel.";
-        result = "The next frame shows the new level. At 20% or less the bar turns orange.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "Battery";
+      category = Runtime;
+      file = "battery";
+      terms = [ "battery"; "charging"; "DeviceStatus"; "status" ];
+      use_case = "Show the real charge. The host sends battery and charging events.";
+      keys = "Change the battery and charging in the emulator panel.";
+      result = "The next frame shows the new level. At 20% or less the bar turns orange.";
+    }
+    ~handle_key view

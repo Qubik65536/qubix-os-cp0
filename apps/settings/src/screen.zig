@@ -120,6 +120,16 @@ fn currentChoice(values: *const Values, row: Row) usize {
     };
 }
 
+/// Where a row's value sits on a slider, from 0 to 100: its percent, or its place among the
+/// choices.
+fn sliderPercent(values: *const Values, row: Row) u8 {
+    return switch (row) {
+        .brightness => values.brightness,
+        .volume => values.volume,
+        else => @intCast(currentChoice(values, row) * 100 / (choiceCount(row) - 1)),
+    };
+}
+
 /// Z lowers and C raises, as in the panel on Home, and both stop at the ends.
 fn change(values: *Values, row: Row, raise: bool) void {
     if (row.control()) |control| return values.change(control, raise);
@@ -153,39 +163,29 @@ fn summary(values: *const Values, group: Group, buffer: *[24]u8) []const u8 {
     } catch unreachable;
 }
 
-/// What a key means here. Fn+F/X/Z/C arrive as the arrow keys, and plain letters as themselves.
-const Key = union(enum) {
-    up,
-    down,
-    lower,
-    raise,
-    enter,
-    back,
-    /// A row number, from 0.
-    row: usize,
+/// The key as these screens read it: Shift doesn't change what a letter does.
+fn lowered(event: kit.KeyEvent) kit.KeyEvent {
+    var plain = event;
+    if (event.key == .character) plain.key = .{ .character = std.ascii.toLower(event.key.character) };
+    return plain;
+}
 
-    fn of(event: kit.KeyEvent) ?Key {
-        return switch (event.key) {
-            .named => |named| switch (named) {
-                .up => .up,
-                .down => .down,
-                .left => .lower,
-                .right => .raise,
-                .enter => .enter,
-                .esc => .back,
-                else => null,
-            },
-            .character => |character| switch (std.ascii.toLower(character)) {
-                'f' => .up,
-                'x' => .down,
-                'z' => .lower,
-                'c' => .raise,
-                '1'...'0' + order_size => .{ .row = character - '1' },
-                else => null,
-            },
-        };
-    }
-};
+/// The row of Quick Controls that a number key picks, from 0.
+fn rowNumber(event: kit.KeyEvent) ?usize {
+    if (event.key != .character) return null;
+    return switch (event.key.character) {
+        '1'...'0' + order_size => |character| character - '1',
+        else => null,
+    };
+}
+
+/// Moves a selection with F/X among count rows, and says what else the key did.
+fn moveIn(selected: *usize, event: kit.KeyEvent, count: usize) ?kit.ListState.Event {
+    var list: kit.ListState = .{ .selected = selected.* };
+    const outcome = list.handleKey(event, count);
+    selected.* = list.selected;
+    return outcome;
+}
 
 /// Where the values are saved.
 pub const Storage = struct {
@@ -193,21 +193,8 @@ pub const Storage = struct {
     path: []const u8,
 };
 
-const list_top = 21;
-const list_step = 19;
-const list_row_height = 17;
-const group_top = 24;
-const group_step = 22;
-const group_row_height = 19;
-const choices_top = 130;
-const group_message_top = 110;
-const list_message_top = 139;
-const quick_top = 20;
-const quick_step = 16;
-const quick_row_height = 15;
-const row_left = 4;
-const row_width = kit.width - 2 * row_left;
-const value_right = kit.width - 12;
+/// The most choices a segmented control shows. A row with more, such as brightness, has a slider.
+const max_segments = 5;
 
 pub const Settings = struct {
     /// Null keeps the values in memory only, as in tests.
@@ -277,36 +264,29 @@ pub const Settings = struct {
         self.save();
     }
 
-    fn move(self: *Settings, group: Group, key: Key) void {
-        const row = &self.rows[@backingInt(group)];
-        if (key == .up) row.* -|= 1;
-        if (key == .down and row.* + 1 < group.length()) row.* += 1;
-    }
-
-    fn handleListKey(self: *Settings, key: Key) kit.Action {
-        const index = @backingInt(self.group);
-        switch (key) {
-            .up => self.group = @fromBackingInt(@intCast(index -| 1)),
-            .down => self.group = @fromBackingInt(@intCast(@min(index + 1, group_count - 1))),
-            .enter => self.open = self.group,
-            .back => return .quit,
-            else => {},
+    fn handleListKey(self: *Settings, event: kit.KeyEvent) kit.Action {
+        var index: usize = @backingInt(self.group);
+        const outcome = moveIn(&index, event, group_count) orelse return .none;
+        self.group = @fromBackingInt(@intCast(index));
+        switch (outcome) {
+            .select => {},
+            .confirm => self.open = self.group,
+            .cancel => return .quit,
         }
         return .none;
     }
 
-    fn handleGroupKey(self: *Settings, group: Group, key: Key) void {
-        switch (key) {
-            .up, .down => self.move(group, key),
-            .lower, .raise => {
-                const row = group.rows()[self.selectedRow(group)];
-                const before = self.values;
-                change(&self.values, row, key == .raise);
-                if (!std.meta.eql(before, self.values)) self.changed(row);
-            },
-            .back => self.open = null,
-            else => {},
-        }
+    /// F/X move, Z lowers and C raises the selected value, Esc closes the group.
+    fn handleGroupKey(self: *Settings, group: Group, event: kit.KeyEvent) void {
+        if (moveIn(&self.rows[@backingInt(group)], event, group.length())) |outcome| if (outcome == .cancel) {
+            self.open = null;
+        };
+        const direction = kit.nav(event) orelse return;
+        if (direction != .left and direction != .right) return;
+        const row = group.rows()[self.selectedRow(group)];
+        const before = self.values;
+        change(&self.values, row, direction == .right);
+        if (!std.meta.eql(before, self.values)) self.changed(row);
     }
 
     /// The first row is picked; the second is swapped with it. Picking it again cancels.
@@ -322,101 +302,102 @@ pub const Settings = struct {
         self.save();
     }
 
-    fn handleQuickKey(self: *Settings, key: Key) void {
-        switch (key) {
-            .up, .down => self.move(.quick_controls, key),
-            .enter => self.pickOrSwap(self.selectedRow(.quick_controls)),
-            .row => |row| {
-                self.rows[@backingInt(Group.quick_controls)] = row;
-                self.pickOrSwap(row);
-            },
-            .back => if (self.picked == null) {
+    fn handleQuickKey(self: *Settings, event: kit.KeyEvent) void {
+        const selected = &self.rows[@backingInt(Group.quick_controls)];
+        if (rowNumber(event)) |row| {
+            selected.* = row;
+            return self.pickOrSwap(row);
+        }
+        switch (moveIn(selected, event, order_size) orelse return) {
+            .select => {},
+            .confirm => |row| self.pickOrSwap(row),
+            .cancel => if (self.picked == null) {
                 self.open = null;
             } else {
                 self.picked = null;
             },
-            else => {},
         }
     }
 
     pub fn handleKey(self: *Settings, event: kit.KeyEvent) kit.Action {
         if (!event.down or event.ctrl or event.alt) return .none;
-        const key = Key.of(event) orelse return .none;
+        const key = lowered(event);
         const group = self.open orelse return self.handleListKey(key);
-        if (key == .back and self.direct and self.picked == null) return .quit;
+        if (kit.nav(key)) |direction| if (direction == .back and self.direct and self.picked == null) return .quit;
         if (group == .quick_controls) self.handleQuickKey(key) else self.handleGroupKey(group, key);
         return .none;
     }
 
-    fn drawValue(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, text: []const u8, is_selected: bool) void {
-        const filled = is_selected and theme.selected == .fill;
-        const top = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
-        kit.mono.drawRightAligned(canvas, value_right, top, text, if (filled) theme.text_on_main else theme.text);
-    }
-
-    fn renderList(self: *const Settings, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        for (std.enums.values(Group), 0..) |group, index| {
-            const rect: kit.Rect = .{ .x = row_left, .y = list_top + @as(i32, @intCast(index)) * list_step, .w = row_width, .h = list_row_height };
-            const is_selected = group == self.group;
-            kit.widgets.drawListItem(canvas, theme, rect, null, group.label(), is_selected);
+    /// The groups, each with its values in a few words. The rows are compact, so all six show.
+    fn groupList(self: *const Settings, ui: *kit.Ui) *kit.ui.Element {
+        var items: [group_count]kit.ui.ListItem = undefined;
+        for (&items, std.enums.values(Group)) |*item, group| {
             var buffer: [24]u8 = undefined;
-            var shown: [28]u8 = undefined;
-            const text = std.fmt.bufPrint(&shown, "{s} >", .{summary(&self.values, group, &buffer)}) catch unreachable;
-            drawValue(canvas, theme, rect, text, is_selected);
+            item.* = .{ .label = group.label(), .value = ui.print("{s} >", .{summary(&self.values, group, &buffer)}) };
         }
+        return ui.list(&.{ .selected = @backingInt(self.group) }, &items, .{ .compact = true });
     }
 
-    /// The choices of the selected row in one line, with the current one marked.
-    fn renderChoices(self: *const Settings, canvas: *kit.Canvas, theme: *const kit.Theme, row: Row) void {
-        const count = choiceCount(row);
-        var width: i32 = 0;
-        for (0..count) |index| width += kit.mono.measure(choiceLabel(row, index));
-        const room = kit.width - 16 - width;
-        const gap = @min(3 * kit.mono.advance, @divTrunc(room, @as(i32, @intCast(@max(count - 1, 1)))));
-        const current = currentChoice(&self.values, row);
-        var x: i32 = 8;
-        for (0..count) |index| {
-            const text = choiceLabel(row, index);
-            const is_current = index == current;
-            kit.mono.draw(canvas, x, choices_top, text, if (is_current) theme.highlight else theme.text);
-            if (is_current) canvas.fill(.{ .x = x, .y = choices_top + kit.mono.cap_height + 3, .w = kit.mono.measure(text), .h = 1 }, theme.highlight);
-            x += kit.mono.measure(text) + gap;
-        }
-    }
-
-    fn renderGroup(self: *const Settings, canvas: *kit.Canvas, theme: *const kit.Theme, group: Group) void {
-        for (group.rows(), 0..) |row, index| {
-            const rect: kit.Rect = .{ .x = row_left, .y = group_top + @as(i32, @intCast(index)) * group_step, .w = row_width, .h = group_row_height };
-            const is_selected = index == self.selectedRow(group);
-            kit.widgets.drawListItem(canvas, theme, rect, null, row.label(), is_selected);
+    /// The rows of a group, each with its value.
+    fn groupRows(self: *const Settings, ui: *kit.Ui, group: Group) *kit.ui.Element {
+        var items: [std.meta.fieldNames(Row).len]kit.ui.ListItem = undefined;
+        const rows = group.rows();
+        for (items[0..rows.len], rows) |*item, row| {
             var buffer: [8]u8 = undefined;
-            drawValue(canvas, theme, rect, valueText(&self.values, row, &buffer), is_selected);
+            item.* = .{ .label = row.label(), .value = ui.keepBytes(valueText(&self.values, row, &buffer)) };
         }
-        self.renderChoices(canvas, theme, group.rows()[self.selectedRow(group)]);
+        return ui.list(&.{ .selected = self.selectedRow(group) }, items[0..rows.len], .{});
     }
 
-    fn renderQuick(self: *const Settings, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        for (self.values.quick_controls, 0..) |control, index| {
-            // A line after the rows on Home sets the spares apart.
-            const spare_gap: i32 = if (index < settings.panel_rows) 0 else 4;
-            const rect: kit.Rect = .{ .x = row_left, .y = quick_top + @as(i32, @intCast(index)) * quick_step + spare_gap, .w = row_width, .h = quick_row_height };
-            const is_selected = index == self.selectedRow(.quick_controls);
-            const is_picked = self.picked == index;
-            const filled = is_selected and theme.selected == .fill;
-            canvas.fill(rect, if (is_selected) theme.selected_tile else theme.tile);
-            if (is_selected and !filled) canvas.stroke(rect, 1, theme.main);
-            const top = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
-            const name_color = if (is_picked) theme.highlight else if (filled) theme.text_on_main else theme.name;
-            const other_color = if (is_picked) theme.highlight else if (filled) theme.text_on_main else theme.text;
-            var number: [2]u8 = undefined;
-            kit.mono.draw(canvas, rect.x + 8, top, std.fmt.bufPrint(&number, "{d}", .{index + 1}) catch unreachable, other_color);
-            kit.mono.draw(canvas, rect.x + 33, top, control.label(), name_color);
-            var place: [8]u8 = undefined;
-            const status = if (is_picked) "Picked" else if (index < settings.panel_rows) std.fmt.bufPrint(&place, "Row {d}", .{index + 1}) catch unreachable else "Spare";
-            kit.mono.draw(canvas, rect.x + 240, top, status, other_color);
+    /// The choices of a row: up to five as the parts of a segmented control, the current one
+    /// filled, and more on a slider with the value beside it.
+    fn choices(self: *const Settings, ui: *kit.Ui, row: Row) *kit.ui.Element {
+        const count = choiceCount(row);
+        if (count > max_segments) {
+            var buffer: [8]u8 = undefined;
+            // The value has the room of the widest, so the slider keeps its length.
+            const value = ui.row().width(kit.mono.measure("100%")).justify(.end).child(ui.text(ui.keepBytes(valueText(&self.values, row, &buffer))));
+            return ui.row().gap(.medium).alignment(.center).children(.{ ui.slider(sliderPercent(&self.values, row), .{}), value });
         }
-        const line_y = quick_top + settings.panel_rows * quick_step;
-        canvas.fill(.{ .x = row_left, .y = line_y, .w = row_width, .h = 1 }, theme.highlight);
+        var labels: [max_segments][]const u8 = undefined;
+        for (labels[0..count], 0..) |*label, index| label.* = choiceLabel(row, index);
+        return ui.tabs(&.{ .selected = currentChoice(&self.values, row) }, labels[0..count], .{ .style = .segmented });
+    }
+
+    /// All eight controls in dense rows, so that every one shows. A line under the rows that
+    /// Home shows sets the spares apart, and the row picked for a swap says so in the highlight.
+    fn quickRows(self: *const Settings, ui: *kit.Ui) *kit.ui.Element {
+        var items: [order_size]kit.ui.ListItem = undefined;
+        for (&items, self.values.quick_controls, 0..) |*item, control, index| {
+            const is_picked = self.picked == index;
+            item.* = .{
+                .label = ui.print("{d}  {s}", .{ index + 1, control.label() }),
+                .value = if (is_picked) "Picked" else if (index < settings.panel_rows) ui.print("Row {d}", .{index + 1}) else "Spare",
+                .value_color = if (is_picked) .highlight else null,
+            };
+        }
+        // Each part marks the selection only while it holds it: past its end, no row is marked.
+        const selected = self.selectedRow(.quick_controls);
+        const on_home: kit.ListState = .{ .selected = selected };
+        const spares: kit.ListState = .{ .selected = if (selected >= settings.panel_rows) selected - settings.panel_rows else order_size };
+        return ui.column().children(.{
+            ui.column().paddingBottom(.tiny).borderBottom(.highlight).child(ui.list(&on_home, items[0..settings.panel_rows], .{ .dense = true })),
+            ui.list(&spares, items[settings.panel_rows..], .{ .dense = true }),
+        });
+    }
+
+    /// A failed save, on the line under the rows.
+    fn saveMessage(self: *const Settings, ui: *kit.Ui) ?*kit.ui.Element {
+        const problem = self.save_error orelse return null;
+        return ui.textf("Not saved: {t}", .{problem}).ellipsis().color(.highlight).paddingLeft(.small);
+    }
+
+    fn title(self: *const Settings, ui: *kit.Ui) []const u8 {
+        if (self.picked) |row| return ui.print("swap row {d}", .{row + 1});
+        const group = self.open orelse return "settings";
+        // Quick Controls has no room for a failed save, and says so in the title.
+        if (group == .quick_controls and self.save_error != null) return "settings / not saved";
+        return group.title();
     }
 
     fn hints(self: *const Settings) []const kit.widgets.Hint {
@@ -442,36 +423,28 @@ pub const Settings = struct {
         };
     }
 
+    pub fn view(self: *const Settings, ui: *kit.Ui) void {
+        // A theme chosen here shows at once. The system applies it when Settings quits.
+        if (self.theme) |*own| ui.useTheme(own);
+        ui.title(self.title(ui));
+        ui.hints(self.hints());
+        const group = self.open orelse return ui.add(.{
+            self.groupList(ui),
+            ui.spacer(),
+            self.saveMessage(ui) orelse ui.text("Choose a group").paddingLeft(.small),
+        });
+        if (group == .quick_controls) return ui.add(self.quickRows(ui));
+        ui.add(.{
+            self.groupRows(ui, group),
+            ui.spacer(),
+            self.saveMessage(ui),
+            self.choices(ui, group.rows()[self.selectedRow(group)]),
+        });
+    }
+
+    /// The whole frame, for the snapshots, which draw Settings outside the runtime.
     pub fn render(self: *const Settings, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = if (self.theme) |*own| own else context.theme;
-        canvas.clear(theme.background);
-        kit.wallpaper.drawDots(canvas, theme);
-        var title_buffer: [16]u8 = undefined;
-        var title: []const u8 = "settings";
-        // Where a failed save is reported. Quick Controls has no room, and says so in the title.
-        var message_top: ?i32 = list_message_top;
-        if (self.open) |group| {
-            title = group.title();
-            if (group == .quick_controls) {
-                self.renderQuick(canvas, theme);
-                message_top = null;
-                if (self.save_error != null) title = "settings / not saved";
-            } else {
-                self.renderGroup(canvas, theme, group);
-                message_top = group_message_top;
-            }
-        } else {
-            self.renderList(canvas, theme);
-            if (self.save_error == null) kit.mono.draw(canvas, 8, list_message_top, "Choose a group", theme.text);
-        }
-        if (self.picked) |row| title = std.fmt.bufPrint(&title_buffer, "swap row {d}", .{row + 1}) catch unreachable;
-        if (self.save_error) |err| if (message_top) |top| {
-            var message: [48]u8 = undefined;
-            const text = std.fmt.bufPrint(&message, "Not saved: {t}", .{err}) catch "Not saved";
-            kit.mono.draw(canvas, 8, top, text, theme.highlight);
-        };
-        kit.widgets.drawTitleBar(canvas, theme, title, context.status);
-        kit.widgets.drawHintBar(canvas, theme, self.hints(), null);
+        kit.ui.draw(self, canvas, context);
     }
 };
 

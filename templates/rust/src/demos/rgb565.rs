@@ -1,13 +1,11 @@
 //! RGB565: the display has 32 steps of red and blue and 64 of green.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Color, Context, Font, Hint, Key, Rect};
-use crate::ui::{self, Direction};
+use crate::qubix::{key, nav, Color, Font, Hint, Key, Nav, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "RGB565",
     category: Category::Drawing,
-    file: "rgb565",
     terms: &["encodeRgb565", "framebuffer", "colour depth", "pixel format"],
     use_case: "The framebuffer stores each pixel in 16 bits. Pick colours it can show.",
     keys: "F/X picks red, green or blue. Z/C changes it by 4.",
@@ -15,6 +13,9 @@ static INFO: Info = Info {
 };
 
 const NAMES: [&str; 3] = ["red", "green", "blue"];
+const STEP: u8 = 4;
+/// A swatch, large enough to compare two close colours.
+const SWATCH_SIDE: i32 = 50;
 
 /// What the display shows: each channel cut to 5, 6 and 5 bits, then widened again.
 fn shown(color: Color) -> Color {
@@ -37,10 +38,6 @@ impl Default for Rgb565 {
 }
 
 impl Demo for Rgb565 {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -48,39 +45,45 @@ impl Demo for Rgb565 {
         if key.is(key::ESC) {
             return Reply::Leave;
         }
-        let value = &mut self.channels[self.channel];
-        match ui::direction(key) {
-            Some(Direction::Up) => self.channel = (self.channel + 2) % 3,
-            Some(Direction::Down) => self.channel = (self.channel + 1) % 3,
-            Some(Direction::Left) => *value = value.saturating_sub(4),
-            Some(Direction::Right) => *value = value.saturating_add(4),
-            None => {}
+        let amount = &mut self.channels[self.channel];
+        match nav(key) {
+            Some(Nav::Up) => self.channel = (self.channel + 2) % 3,
+            Some(Nav::Down) => self.channel = (self.channel + 1) % 3,
+            Some(Nav::Left) => *amount = amount.saturating_sub(STEP),
+            Some(Nav::Right) => *amount = amount.saturating_add(STEP),
+            _ => {}
         }
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let [r, g, b] = self.channels;
-        // This colour is what the demo is about, so it is not a role of the theme.
-        let color = Color { r, g, b };
-        canvas.fill(Rect::new(200, 30, 50, 50), color);
-        canvas.fill(Rect::new(255, 30, 50, 50), shown(color));
-        canvas.text_in(Font::Small, 200, 86, "24-bit   display", theme.text);
-        for (index, name) in NAMES.iter().enumerate() {
-            let line = format!("{:<6} {:>3}", name, self.channels[index]);
-            let chosen = index == self.channel;
-            canvas.text(ui::LEFT, 34 + index as i32 * 18, &line, if chosen { theme.highlight } else { theme.name });
-        }
-        let value = (u16::from(r >> 3) << 11) | (u16::from(g >> 2) << 5) | u16::from(b >> 3);
-        canvas.text(ui::LEFT, 100, &format!("#{r:02X}{g:02X}{b:02X} -> 0x{value:04X}"), theme.name);
-        ui::paragraph(canvas, 120, "Dark shades between steps turn green.", theme.text);
-        canvas.title_bar("rgb565");
-        let hints = [
+    fn view(&self, ui: &mut Ui) {
+        ui.hints(&[
             Hint { key: "f/x", action: "channel" },
             Hint { key: "z/c", action: "value" },
             Hint { key: "esc", action: "back" },
-        ];
-        canvas.hint_bar(&hints, 0, 0);
+        ]);
+        let [red, green, blue] = self.channels;
+        // A colour picked by the user, which need not be one of the theme's.
+        let color = Color { r: red, g: green, b: blue };
+        let value = (u16::from(red >> 3) << 11) | (u16::from(green >> 2) << 5) | u16::from(blue >> 3);
+        let channels = ui.column().gap(Space::Small);
+        for (index, (name, amount)) in NAMES.iter().zip(self.channels).enumerate() {
+            let role = if index == self.channel { Role::Highlight } else { Role::Name };
+            channels.child(ui.textf(format_args!("{name:<6} {amount:>3}")).color(role));
+        }
+        let swatch = |color| ui.paint(move |canvas, rect, _| canvas.fill(rect, color)).size(SWATCH_SIDE, SWATCH_SIDE);
+        ui.add(ui.column().grow().padding(Space::Small).gap(Space::Large).children([
+            ui.row().children([
+                ui.column().grow().gap(Space::Large).children([
+                    channels,
+                    ui.textf(format_args!("#{red:02X}{green:02X}{blue:02X} -> 0x{value:04X}")).color(Role::Name),
+                ]),
+                ui.column().gap(Space::Small).children([
+                    ui.row().gap(Space::Small).children([swatch(color), swatch(shown(color))]),
+                    ui.text("24-bit   display").font(Font::Small),
+                ]),
+            ]),
+            ui.text("Dark shades between steps turn green.").wrap(),
+        ]));
     }
 }

@@ -1,53 +1,55 @@
 // Colour picker: chooses a colour role, never a literal colour.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
 #include <string_view>
 
 namespace colour_picker {
 namespace {
+using control::Control;
+using qubix::Role;
+using qubix::Space;
+
+enum class State { normal, contrast, disabled };
 constexpr std::string_view states[] = {"Normal", "Contrast", "Disabled"};
-constexpr std::string_view roles[] = {"main", "highlight", "icon", "name"};
-constexpr qubix::Color qubix::Theme::*colors[] = {&qubix::Theme::main, &qubix::Theme::highlight, &qubix::Theme::icon, &qubix::Theme::name};
+constexpr Role roles[] = {Role::main, Role::highlight, Role::icon, Role::name};
+constexpr std::string_view role_names[] = {"main", "highlight", "icon", "name"};
+constexpr std::string_view sample = "Aa";
 
-int state = 0, chosen = 0;
-std::string_view result;
-
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
-        return Reply::stay;
-    }
-    if (control::step(key) == 0) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    chosen = control::cycle(chosen, 4, key);
-    result = roles[chosen];
-    return Reply::stay;
+/// A role's colour, framed when it is the chosen one. Contrast shows text in the background
+/// colour on it; otherwise an empty box of the same size keeps every swatch one size.
+qubix::Element swatch(qubix::Ui &ui, Role role, bool contrast, bool chosen) {
+    auto inside = contrast ? ui.text(sample).color(Role::background) : ui.box().size(qubix::text_width(sample), qubix::line_height());
+    auto frame = ui.row().padding(Space::tiny).child(ui.row().padding_x(Space::large).padding_y(Space::medium).background(role).child(inside));
+    return chosen ? frame.border(Role::name) : frame;
 }
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    for (int index = 0; index < 4; index++) {
-        qubix::Rect rect{60 + index * 52, 56, 44, 30};
-        canvas.fill(rect, theme.*colors[index]);
-        if (index == chosen && state != 2) canvas.stroke({rect.x - 3, rect.y - 3, rect.w + 6, rect.h + 6}, 1, theme.name);
-        if (state == 1) canvas.text(rect.x + 10, rect.y + 11, "Aa", theme.background);
+struct ColourPicker {
+    Control<State> control{states};
+    qubix::TabsState chosen;
+
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        chosen.handle_key(key, std::size(roles));
+        control.result = role_names[chosen.selected];
+        return Reply::stay;
     }
-    canvas.text(60, 100, roles[chosen], theme.name);
-    static constexpr qubix::Hint hints[] = {{"z/c", "choose"}};
-    control::frame(canvas, context, {"Colour picker", states, state, result, hints});
-}
+
+    void view(qubix::Ui &ui) const {
+        auto swatches = ui.row().gap(Space::small);
+        for (size_t index = 0; index < std::size(roles); index++)
+            swatches.child(swatch(ui, roles[index], control.state() == State::contrast, index == chosen.selected));
+        control.view(ui, {{"z/c", "choose"}}, ui.column().gap(Space::medium).disabled(control.disabled()).children(
+            swatches,
+            ui.text(role_names[chosen.selected]).color(Role::name)));
+    }
+};
 
 constexpr std::string_view terms[] = {"color picker", "colour role", "accent", "swatch"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<ColourPicker>({
     .info = {
         .name = "Colour picker",
         .category = Category::fields,
@@ -57,8 +59,6 @@ extern constexpr Demo demo{
         .result = "The role name names the choice, so it survives a theme change.",
     },
     .file = "colour_picker",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace colour_picker

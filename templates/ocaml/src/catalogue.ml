@@ -19,7 +19,6 @@ type t = {
 
 let list_rows = 5
 let search_rows = 4
-let row_height = 26
 let max_query = 24
 
 let create () =
@@ -142,7 +141,7 @@ let draw_rows catalogue top rows indexes selected =
   List.iteri
     (fun position index ->
       if position >= first && position < first + rows then
-        Qubix.list_item (Qubix.rect 4 (top + ((position - first) * row_height)) 312 row_height) Qubix.Icon.none
+        Qubix.list_item (Qubix.rect 4 (top + ((position - first) * Qubix.Ui.row_height)) 312 Qubix.Ui.row_height) Qubix.Icon.none
           catalogue.demos.(index).Demo.info.name (position = selected))
     indexes
 

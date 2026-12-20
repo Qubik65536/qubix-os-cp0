@@ -2,6 +2,9 @@
 .zig-cache/
 zig-out/
 target/
+*.o
+*.obj
+a.out
 _build/
 .claude/settings.local.json
 CLAUDE.local.md

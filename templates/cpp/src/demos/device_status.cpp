@@ -1,31 +1,41 @@
 // Device status: everything the host reports, in one readout.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
 #include <string_view>
 
 namespace device_status {
 namespace {
-Reply handle_key(const qubix::Key &key) { return key.down && qubix::is(key, QUBIX_KEY_ESC) ? Reply::leave : Reply::stay; }
+using qubix::Role;
+using qubix::Space;
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    const qubix::Status &status = context.status;
-    ui::readout(canvas, theme, 0, "Clock", ui::format("%02u:%02u", status.hour, status.minute));
-    ui::readout(canvas, theme, 1, "Date", qubix::print({status.year, status.month, status.day}));
-    ui::readout(canvas, theme, 2, "Battery", ui::format("%u%%%s", status.battery, status.charging ? " +" : ""));
-    ui::readout(canvas, theme, 3, "Wi-Fi", ui::format("%u of 4", status.wifi));
-    ui::readout(canvas, theme, 4, "Up", ui::format("%u h %u min", status.uptime / 60, status.uptime % 60));
-    canvas.text(ui::left, 28, "the device status", theme.highlight);
-    canvas.title_bar("device status");
-    static constexpr qubix::Hint hints[] = {{"esc", "back"}};
-    canvas.hint_bar(hints);
-}
+constexpr std::string_view labels[] = {"Clock", "Date", "Battery", "Wi-Fi", "Up"};
+
+struct DeviceStatus {
+    Reply handle_key(const qubix::Key &key) {
+        if (key.down && qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        return Reply::stay;
+    }
+
+    void view(qubix::Ui &ui) const {
+        ui.hint("esc", "back");
+        qubix::Status status = ui.status;
+        const std::string_view values[] = {
+            ui.print("{:02}:{:02}", status.hour, status.minute),
+            ui.print("{}", qubix::print(qubix::Date{status.year, status.month, status.day})),
+            ui.print("{}%{}", status.battery, status.charging ? " +" : ""),
+            ui.print("{} of 4", status.wifi),
+            ui.print("{} h {} min", status.uptime / 60, status.uptime % 60),
+        };
+        ui.add(ui.column().padding(Space::small).gap(Space::large).children(
+            ui.text("the device status").color(Role::highlight),
+            ui.description_list(labels, values)));
+    }
+};
 
 constexpr std::string_view terms[] = {"DeviceStatus", "context", "clock", "uptime", "wifi"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<DeviceStatus>({
     .info = {
         .name = "Device status",
         .category = Category::runtime,
@@ -35,8 +45,6 @@ extern constexpr Demo demo{
         .result = "Each change arrives as an event and shows in the next frame.",
     },
     .file = "device_status",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace device_status

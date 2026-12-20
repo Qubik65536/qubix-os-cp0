@@ -45,7 +45,6 @@ let single x = Int32.float_of_bits (Int32.bits_of_float x)
 
 let tile_rect slot = Qubix.rect (4 + (slot mod columns * 105)) (22 + (slot / columns * 66)) 102 62
 let left = 10
-let line_height = 13
 let line_length = 37
 
 (* Where the first line of a text ends: at the last space that fits, or at the edge. *)
@@ -72,11 +71,5 @@ let paragraph y text color =
   List.fold_left
     (fun top line ->
       Qubix.text left top line color;
-      top + line_height)
+      top + Qubix.line_height Mono)
     y (lines text)
-
-(* A label and its value on one line of a readout. *)
-let readout (theme : Qubix.theme) index label value =
-  let y = 50 + (index * 18) in
-  Qubix.text left y label theme.text;
-  Qubix.text (left + (13 * 8)) y value theme.name

@@ -1,49 +1,59 @@
 // Fonts: the three sizes of the kit's monospaced font.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
 #include <string_view>
 
 namespace fonts {
 namespace {
+using qubix::Role;
+using qubix::Space;
+
 struct Choice {
     std::string_view name;
     qubix::Font font;
 };
-// The names the kit gives the three sizes.
-constexpr Choice fonts[] = {{"kit.small", qubix::Font::small}, {"kit.mono", qubix::Font::mono}, {"kit.clock", qubix::Font::clock}};
+constexpr Choice fonts[] = {
+    {"kit.small", qubix::Font::small},
+    {"kit.mono", qubix::Font::mono},
+    {"kit.clock", qubix::Font::clock},
+};
 
-int chosen = 1;
+struct Fonts {
+    size_t chosen = 1;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (auto to = ui::direction(key)) switch (*to) {
-        case ui::Direction::left:
-        case ui::Direction::up: chosen = (chosen + 2) % 3; break;
-        case ui::Direction::right:
-        case ui::Direction::down: chosen = (chosen + 1) % 3; break;
-        }
-    return Reply::stay;
-}
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        if (auto to = qubix::nav(key)) switch (*to) {
+            case qubix::Nav::left:
+            case qubix::Nav::up: chosen = (chosen + std::size(fonts) - 1) % std::size(fonts); break;
+            case qubix::Nav::right:
+            case qubix::Nav::down: chosen = (chosen + 1) % std::size(fonts); break;
+            default: break;
+            }
+        return Reply::stay;
+    }
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    const Choice &choice = fonts[chosen];
-    canvas.text(ui::left, 36, "14:07 Qubix", theme.name, choice.font);
-    canvas.text(ui::left, 84, choice.name, theme.highlight);
-    int advance = qubix::text_width("x", choice.font);
-    canvas.text(ui::left, 102, ui::format("advance %d  cap height %d", advance, qubix::text_height(choice.font)), theme.text);
-    canvas.text(ui::left, 120, ui::format("%d characters a line", qubix::width / advance), theme.text);
-    canvas.title_bar("fonts");
-    static constexpr qubix::Hint hints[] = {{"z/c", "font"}, {"esc", "back"}};
-    canvas.hint_bar(hints);
-}
+    void view(qubix::Ui &ui) const {
+        ui.hints({
+            {"z/c", "font"},
+            {"esc", "back"},
+        });
+        const Choice &choice = fonts[chosen];
+        int advance = qubix::advance(choice.font);
+        ui.add(ui.column().padding(Space::small).gap(Space::large).children(
+            ui.text("14:07 Qubix").font(choice.font).color(Role::name),
+            ui.column().gap(Space::small).children(
+                ui.text(choice.name).color(Role::highlight),
+                ui.textf("advance {}  cap height {}", advance, qubix::text_height(choice.font)),
+                ui.textf("{} characters a line", qubix::width / advance))));
+    }
+};
 
 constexpr std::string_view terms[] = {"mono", "small", "clock", "Font", "measure", "text"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Fonts>({
     .info = {
         .name = "Fonts",
         .category = Category::style,
@@ -53,8 +63,6 @@ extern constexpr Demo demo{
         .result = "Mono fits 40 characters on a line. Measures stay the same at every scale.",
     },
     .file = "fonts",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace fonts

@@ -1,76 +1,63 @@
 //! Button: an action on Enter, a pressed state that stays, and a busy state that ignores repeats.
 
-use crate::control::{self, Screen};
+use crate::control::{states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key};
+use crate::qubix::{key, ButtonOptions, Hint, Key, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Button",
     category: Category::Actions,
-    file: "button",
     terms: &["Toggle", "pressed", "busy", "action"],
     use_case: "One action, such as Save. A toggle keeps its pressed state.",
     keys: "Enter acts. F/X: Normal, Toggle, Busy and Disabled.",
     result: "Busy ignores a second Enter, so only one save runs.",
 };
 
-const STATES: [&str; 4] = ["Normal", "Toggle", "Busy", "Disabled"];
+states!(State: Normal, Toggle, Busy, Disabled);
 
 #[derive(Default)]
 pub struct Button {
-    state: usize,
+    control: Control<State>,
     saves: u32,
     pinned: bool,
-    result: String,
 }
 
 impl Demo for Button {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
+        if let Some(reply) = self.control.handle_key(key) {
+            return reply;
+        }
+        if !key.is(key::ENTER) || self.control.refused() {
             return Reply::Stay;
         }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
-        if control::change_state(&mut self.state, STATES.len(), key) {
-            self.result.clear();
-            return Reply::Stay;
-        }
-        if !key.is(key::ENTER) {
-            return Reply::Stay;
-        }
-        self.result = match self.state {
-            0 => {
+        match self.control.state() {
+            State::Normal => {
                 self.saves += 1;
-                format!("Saved {} time{}", self.saves, if self.saves == 1 { "" } else { "s" })
+                let times = if self.saves == 1 { "time" } else { "times" };
+                self.control.result = format!("Saved {} {times}", self.saves).into();
             }
-            1 => {
+            State::Toggle => {
                 self.pinned = !self.pinned;
-                (if self.pinned { "Pinned" } else { "Unpinned" }).to_string()
+                self.control.result = if self.pinned { "Pinned" } else { "Unpinned" }.into();
             }
-            2 => "Busy: Enter ignored, one save runs".to_string(),
-            _ => control::DISABLED_RESULT.to_string(),
-        };
+            State::Busy => self.control.result = "Busy: Enter ignored, one save runs".into(),
+            State::Disabled => {}
+        }
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let label = match self.state {
-            1 => "Pin track",
-            2 => "Saving...",
+    fn view(&self, ui: &mut Ui) {
+        let state = self.control.state();
+        let label = match state {
+            State::Toggle => "Pin track",
+            State::Busy => "Saving...",
             _ => "Save draft",
         };
-        control::label_box(canvas, theme, 70, 168, label, self.state != 1 || self.pinned, self.state >= 2);
-        let hints = [Hint { key: "ent", action: "act" }];
-        control::frame(
-            canvas,
-            context,
-            Screen { title: "Button", states: &STATES, state: self.state, result: &self.result, hints: &hints },
-        );
+        let options = ButtonOptions {
+            // A toggle is filled while it is pressed.
+            primary: state != State::Toggle || self.pinned,
+            disabled: state == State::Busy || state == State::Disabled,
+        };
+        self.control.view(ui, &[Hint { key: "ent", action: "act" }], ui.button(label, options));
     }
 }

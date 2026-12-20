@@ -1,6 +1,6 @@
 //! Pieces that the catalogue and the demos share: movement keys, page turning and text layout.
 
-use crate::qubix::{key, text_width, Canvas, Color, Key, Rect, Theme};
+use crate::qubix::{key, line_height, Canvas, Color, Font, Key, Rect};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Direction {
@@ -71,7 +71,6 @@ pub fn tile_rect(slot: usize) -> Rect {
 }
 
 pub const LEFT: i32 = 10;
-pub const LINE_HEIGHT: i32 = 13;
 const LINE_LENGTH: usize = 37;
 
 /// Where the first line of a text ends: at the last space that fits, or at the edge.
@@ -107,16 +106,9 @@ pub fn line_count(text: &str) -> usize {
 pub fn paragraph(canvas: &mut Canvas, mut y: i32, text: &str, color: Color) -> i32 {
     for line in lines(text) {
         canvas.text(LEFT, y, line, color);
-        y += LINE_HEIGHT;
+        y += line_height(Font::Mono);
     }
     y
-}
-
-/// A label and its value on one line of a readout.
-pub fn readout(canvas: &mut Canvas, theme: &Theme, index: i32, label: &str, value: &str) {
-    let y = 50 + index * 18;
-    canvas.text(LEFT, y, label, theme.text);
-    canvas.text(LEFT + 13 * text_width("x"), y, value, theme.name);
 }
 
 #[cfg(test)]

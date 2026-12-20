@@ -1,51 +1,47 @@
 // Virtual list: a thousand rows, of which only the visible ones are drawn.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
-#include <algorithm>
 #include <string_view>
 
 namespace virtual_list {
 namespace {
+using control::Control;
+
+enum class State { normal, jump_100, disabled };
 constexpr std::string_view states[] = {"Normal", "Jump 100", "Disabled"};
-constexpr int total = 1000;
-constexpr int rows = 4;
+constexpr size_t total = 1000;
 
-int state = 0, selected = 0;
-std::string_view result;
+struct VirtualList {
+    Control<State> control{states};
+    qubix::ListState list{.rows = 4};
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        int amount = control.state() == State::jump_100 ? 100 : 1;
+        list.selected = static_cast<size_t>(control::adjust(static_cast<int>(list.selected), amount, 0, total - 1, key));
         return Reply::stay;
     }
-    if (control::step(key) == 0) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    selected = control::adjust(selected, state == 1 ? 100 : 1, 0, total - 1, key);
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    int first = std::max(0, selected - rows + 1);
-    // Only these few rows exist on screen; the others are never drawn or stored.
-    for (int row = first; row < first + rows; row++)
-        canvas.list_item({4, 44 + (row - first) * 20, 312, 20}, qubix::none, ui::format("event %04d", row + 1), row == selected && state != 2);
-    canvas.text(ui::left, 126, ui::format("drew %d of %d rows", rows, total), theme.text, qubix::Font::small);
-    static constexpr qubix::Hint hints[] = {{"z/c", "row"}};
-    control::frame(canvas, context, {"Virtual list", states, state, result, hints});
-}
+    void view(qubix::Ui &ui) const {
+        // Only the rows in view are made; the others never exist.
+        size_t first = list.first(total);
+        auto rows = ui.column();
+        for (size_t index = first; index < first + list.rows; index++) {
+            auto label = ui.print("event {:04}", index + 1);
+            rows.child(ui.list_row({.label = label}, index == list.selected && !control.disabled()).height(qubix::compact_height));
+        }
+        control.view(ui, {{"z/c", "row"}}, ui.column().fill_width().disabled(control.disabled()).children(
+            rows,
+            ui.textf("drew {} of {} rows", list.rows, total).font(qubix::Font::small)));
+    }
+};
 
 constexpr std::string_view terms[] = {"long list", "lazy", "thousand rows", "performance"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<VirtualList>({
     .info = {
         .name = "Virtual list",
         .category = Category::data,
@@ -55,8 +51,6 @@ extern constexpr Demo demo{
         .result = "Four rows are drawn at any position, from the first to 1000.",
     },
     .file = "virtual_list",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace virtual_list

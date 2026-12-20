@@ -1,45 +1,58 @@
 // Frame size: the bytes of one frame at each render scale.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
 #include <algorithm>
-#include <string>
 #include <string_view>
 
 namespace frame_size {
 namespace {
-int chosen = 1;
+using qubix::Role;
+using qubix::Space;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (auto to = ui::direction(key)) switch (*to) {
-        case ui::Direction::left:
-        case ui::Direction::up: chosen = std::max(chosen - 1, 1); break;
-        case ui::Direction::right:
-        case ui::Direction::down: chosen = std::min(chosen + 1, 4); break;
-        }
-    return Reply::stay;
-}
+/// Bytes of a pixel in RGB565.
+constexpr int pixel_bytes = 2;
+/// The scales the emulator may ask for. The device stays at 1.
+constexpr int largest_scale = 4;
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    for (int scale = 1; scale <= 4; scale++) {
-        int bytes = qubix::width * qubix::height * scale * scale * 2;
-        std::string line = ui::format("%dx  %4d by %3d  %7d bytes", scale, qubix::width * scale, qubix::height * scale, bytes);
-        canvas.text(ui::left, 28 + (scale - 1) * 18, line, scale == chosen ? theme.highlight : theme.name);
+struct FrameSize {
+    int chosen = 1;
+
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        if (auto to = qubix::nav(key)) switch (*to) {
+            case qubix::Nav::left:
+            case qubix::Nav::up: chosen = std::max(chosen - 1, 1); break;
+            case qubix::Nav::right:
+            case qubix::Nav::down: chosen = std::min(chosen + 1, largest_scale); break;
+            default: break;
+            }
+        return Reply::stay;
     }
-    canvas.text(ui::left, 110, ui::format("this frame: %ux, %zu bytes", canvas.scale(), canvas.frame_size()), theme.text);
-    ui::paragraph(canvas, 126, "The emulator's zoom changes the scale.", theme.text);
-    canvas.title_bar("frame size");
-    static constexpr qubix::Hint hints[] = {{"z/c", "scale"}, {"esc", "back"}};
-    canvas.hint_bar(hints);
-}
+
+    void view(qubix::Ui &ui) const {
+        ui.hints({
+            {"z/c", "scale"},
+            {"esc", "back"},
+        });
+        auto scales = ui.column().gap(Space::small);
+        for (int scale = 1; scale <= largest_scale; scale++) {
+            int bytes = qubix::width * qubix::height * scale * scale * pixel_bytes;
+            scales.child(ui.textf("{}x  {:>4} by {:>3}  {:>7} bytes", scale, qubix::width * scale, qubix::height * scale, bytes)
+                             .color(scale == chosen ? Role::highlight : Role::name));
+        }
+        ui.add(ui.column().padding(Space::small).gap(Space::large).children(
+            scales,
+            ui.column().gap(Space::small).children(
+                ui.textf("this frame: {}x, {} bytes", ui.scale(), ui.frame_size()),
+                ui.text("The emulator's zoom changes the scale.").wrap())));
+    }
+};
 
 constexpr std::string_view terms[] = {"frameSize", "scale", "setScale", "resolution"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<FrameSize>({
     .info = {
         .name = "Frame size",
         .category = Category::drawing,
@@ -49,8 +62,6 @@ extern constexpr Demo demo{
         .result = "Twice the scale means four times the bytes.",
     },
     .file = "frame_size",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace frame_size

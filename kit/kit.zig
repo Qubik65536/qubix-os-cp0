@@ -111,6 +111,32 @@ test "the C header lists every key, icon and value of the Ui with its number" {
     }
 }
 
+test "the C header names the limits of the Ui" {
+    const std = @import("std");
+    const header = @embedFile("include/qubix.h");
+    try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "elements", ui.max_elements));
+    try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "frame_text", ui.max_bytes));
+    try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "hints", ui.max_hints));
+    try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "table_columns", @import("ui/table.zig").max_columns));
+    try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "chart_values", @import("ui/chart.zig").max_values));
+}
+
+test "the C header gives the measures of the screen and the components" {
+    const std = @import("std");
+    const header = @embedFile("include/qubix.h");
+    try std.testing.expect(try headerLists(header, "QUBIX_", "screen_width", width));
+    try std.testing.expect(try headerLists(header, "QUBIX_", "screen_height", height));
+    try std.testing.expect(try headerLists(header, "QUBIX_", "content_y", widgets.content.y));
+    try std.testing.expect(try headerLists(header, "QUBIX_", "content_height", widgets.content.h));
+    try std.testing.expectEqual(0, widgets.content.x);
+    try std.testing.expectEqual(width, widgets.content.w);
+    try std.testing.expect(try headerLists(header, "QUBIX_", "row_height", ui.row_height));
+    try std.testing.expect(try headerLists(header, "QUBIX_", "compact_height", ui.compact_height));
+    try std.testing.expect(try headerLists(header, "QUBIX_", "dense_height", ui.dense_height));
+    try std.testing.expect(try headerLists(header, "QUBIX_", "field_height", ui.field_height));
+    try std.testing.expect(try headerLists(header, "QUBIX_", "screen_gap", ui.screen_gap));
+}
+
 /// The names of the functions a text declares or exports: each qubix_ name right before "(".
 fn functionNames(text: []const u8, buffer: [][]const u8) [][]const u8 {
     const std = @import("std");

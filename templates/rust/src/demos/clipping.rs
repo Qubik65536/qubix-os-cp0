@@ -1,18 +1,20 @@
 //! Clipping: drawing past the edge of the screen is safe. The canvas cuts it off.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect, HEIGHT, WIDTH};
-use crate::ui::{self, Direction};
+use crate::qubix::{key, nav, Hint, Key, Nav, Rect, Space, Ui, HEIGHT, WIDTH};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Clipping",
     category: Category::Drawing,
-    file: "clipping",
     terms: &["clip", "bounds", "edge", "offscreen"],
     use_case: "Shapes can start or end outside the screen, as when scrolling.",
     keys: "F/X/Z/C move the rectangle past each edge.",
     result: "Only the part on screen shows. Negative coordinates are fine.",
 };
+
+const STEP: i32 = 10;
+const SHAPE_W: i32 = 60;
+const SHAPE_H: i32 = 40;
 
 pub struct Clipping {
     x: i32,
@@ -26,10 +28,6 @@ impl Default for Clipping {
 }
 
 impl Demo for Clipping {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -37,25 +35,29 @@ impl Demo for Clipping {
         if key.is(key::ESC) {
             return Reply::Leave;
         }
-        match ui::direction(key) {
-            Some(Direction::Left) => self.x -= 10,
-            Some(Direction::Right) => self.x += 10,
-            Some(Direction::Up) => self.y -= 10,
-            Some(Direction::Down) => self.y += 10,
-            None => {}
+        match nav(key) {
+            Some(Nav::Left) => self.x -= STEP,
+            Some(Nav::Right) => self.x += STEP,
+            Some(Nav::Up) => self.y -= STEP,
+            Some(Nav::Down) => self.y += STEP,
+            _ => {}
         }
         self.x = self.x.clamp(-80, WIDTH);
         self.y = self.y.clamp(-60, HEIGHT);
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let rect = Rect::new(self.x, self.y, 60, 40);
-        canvas.fill(rect, theme.highlight);
-        canvas.stroke(rect, 2, theme.main);
-        canvas.text(ui::LEFT, 136, &format!("x {}  y {}  60 by 40", self.x, self.y), theme.text);
-        canvas.title_bar("clipping");
-        canvas.hint_bar(&[Hint { key: "fxzc", action: "move" }, Hint { key: "esc", action: "back" }], 0, 0);
+    fn view(&self, ui: &mut Ui) {
+        ui.hints(&[Hint { key: "fxzc", action: "move" }, Hint { key: "esc", action: "back" }]);
+        // The rectangle at its place on the screen, wherever that is: the canvas cuts it at the edge.
+        let shape = Rect::new(self.x, self.y, SHAPE_W, SHAPE_H);
+        ui.add([
+            ui.paint(move |canvas, _, theme| {
+                canvas.fill(shape, theme.highlight);
+                canvas.stroke(shape, 2, theme.main);
+            })
+            .grow(),
+            ui.textf(format_args!("x {}  y {}  {} by {}", self.x, self.y, SHAPE_W, SHAPE_H)).padding_x(Space::Small),
+        ]);
     }
 }

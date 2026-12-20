@@ -1,30 +1,19 @@
 //! Progress: how much of a known amount of work is done.
 
-use crate::control::{self, Control, States};
+use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
 use crate::qubix::{Hint, Key, ProgressOptions, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Progress",
     category: Category::Feedback,
-    file: "progress",
     terms: &["progress bar", "percent", "copy"],
     use_case: "Work of known size, such as copying a file.",
     keys: "C advances, Z goes back. F/X: Normal, Paused and Disabled.",
     result: "Paused keeps the known value instead of resetting it.",
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum State {
-    Normal,
-    Paused,
-    Disabled,
-}
-
-impl States for State {
-    const ALL: &'static [Self] = &[State::Normal, State::Paused, State::Disabled];
-    const NAMES: &'static [&'static str] = &["Normal", "Paused", "Disabled"];
-}
+states!(State: Normal, Paused, Disabled);
 
 pub struct Progress {
     control: Control<State>,
@@ -38,10 +27,6 @@ impl Default for Progress {
 }
 
 impl Demo for Progress {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
@@ -51,11 +36,11 @@ impl Demo for Progress {
             return Reply::Stay;
         }
         if self.control.state() == State::Paused {
-            self.control.result = "Paused: the value stays";
+            self.control.result = "Paused: the value stays".into();
             return Reply::Stay;
         }
         self.done = (i32::from(self.done) + step * 10).clamp(0, 100) as u8;
-        self.control.result = if self.done == 100 { "Copied" } else { "" };
+        self.control.result = if self.done == 100 { "Copied" } else { "" }.into();
         Reply::Stay
     }
 

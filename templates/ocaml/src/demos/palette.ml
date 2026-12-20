@@ -2,6 +2,9 @@
 
 let themes = [| "default"; "orange" |]
 
+(* The roles in two columns. *)
+let per_column = 5
+
 (* The roles: every colour field of a theme, by its name in code. *)
 let roles : (string * (Qubix.theme -> Qubix.color)) array =
   [|
@@ -34,49 +37,56 @@ let handle_key (key : Qubix.key) : Demo.reply =
   else if Qubix.is key Qubix.Key.esc then Leave
   else begin
     let count = Array.length roles in
-    (match Ui.direction key with
-    | Some (Ui.Left | Ui.Right) -> theme_index := (!theme_index + 1) mod Array.length themes
-    | Some Ui.Up -> role := (!role + count - 1) mod count
-    | Some Ui.Down -> role := (!role + 1) mod count
-    | None -> ());
+    (match Qubix.nav key with
+    | Some (Left | Right) -> theme_index := (!theme_index + 1) mod Array.length themes
+    | Some Up -> role := (!role + count - 1) mod count
+    | Some Down -> role := (!role + 1) mod count
+    | Some (Enter | Back) | None -> ());
     Stay
   end
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
-  (match built_in themes.(!theme_index) with
+let view () =
+  let open Qubix.Ui in
+  hints [ ("f/x", "role"); ("z/c", "theme"); ("esc", "back") ];
+  match built_in themes.(!theme_index) with
   | None -> ()
   | Some shown ->
-      Array.iteri
-        (fun index (name, color_of) ->
-          let x = 6 + (index / 5 * 158) and y = 24 + (index mod 5 * 22) in
-          let swatch = Qubix.rect x y 18 18 in
-          Qubix.fill swatch (color_of shown);
-          Qubix.stroke swatch 1 (if index = !role then theme.highlight else theme.main);
-          Qubix.text (x + 24) (y + 5) name (if index = !role then theme.highlight else theme.name))
-        roles;
+      let entry index (name, color_of) =
+        let chosen = index = !role in
+        (* A swatch as high as a compact control, framed in the colour of the screen. It shows a
+           colour of the theme on show, which need not be the theme of the screen. *)
+        let swatch =
+          box () |> size compact_height compact_height
+          |> border (if chosen then Highlight else Main)
+          |> padding (Px 1)
+          |> child (paint (fun rect _ -> Qubix.fill rect (color_of shown)) |> grow)
+        in
+        row () |> alignment Center |> gap Small |> children [ swatch; text name |> color (if chosen then Highlight else Name) ]
+      in
+      let entries = Array.mapi entry roles in
+      let column_of first = column () |> grow |> gap Small |> children (Array.to_list (Array.sub entries first per_column)) in
       let name, color_of = roles.(!role) in
-      let color = color_of shown in
-      Qubix.text Ui.left 138
-        (Printf.sprintf "%s  %s = #%02X%02X%02X" themes.(!theme_index) name (color lsr 16) ((color lsr 8) land 0xFF) (color land 0xFF))
-        theme.text);
-  Qubix.title_bar "palette";
-  Qubix.hint_bar [ ("f/x", "role"); ("z/c", "theme"); ("esc", "back") ] 0 0
+      let value = color_of shown in
+      column () |> grow |> padding_x Tiny
+      |> children
+           [
+             row () |> gap Large |> children [ column_of 0; column_of per_column ];
+             spacer ();
+             text
+               (Printf.sprintf "%s  %s = #%02X%02X%02X" themes.(!theme_index) name (value lsr 16) ((value lsr 8) land 0xFF) (value land 0xFF))
+             |> padding_x Small;
+           ]
+      |> add
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Palette";
-        category = Demo.Style;
-        file = "palette";
-        terms = [ "Theme"; "colour role"; "color"; "theme.main"; "highlight" ];
-        use_case = "Ask for a role such as main or highlight. The theme picks the colour.";
-        keys = "F/X selects a role. Z/C switches the default and orange themes.";
-        result = "The same role has another colour in each theme. The code stays.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "Palette";
+      category = Style;
+      file = "palette";
+      terms = [ "Theme"; "colour role"; "color"; "theme.main"; "highlight" ];
+      use_case = "Ask for a role such as main or highlight. The theme picks the colour.";
+      keys = "F/X selects a role. Z/C switches the default and orange themes.";
+      result = "The same role has another colour in each theme. The code stays.";
+    }
+    ~handle_key view

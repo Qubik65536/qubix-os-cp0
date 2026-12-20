@@ -1,60 +1,80 @@
 // Palette: the colour roles of a theme. Apps ask for a role, never for a colour.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
-#include <string>
 #include <string_view>
 
 namespace palette {
 namespace {
-// The first two themes that come with the system: default and orange.
-constexpr int themes = 2;
+using qubix::Role;
+using qubix::Space;
 
-/// The roles: every colour of a theme, in the order of its file.
+/// The themes on show: default and orange, the first two that come with the system.
+constexpr int themes[] = {0, 1};
+/// The roles in two columns.
+constexpr size_t per_column = 5;
+
+/// The roles: every colour of a theme, in the order of its fields.
 constexpr std::string_view roles[] = {"main", "text_on_main", "highlight", "background", "tile", "selected_tile", "icon", "name", "text", "wallpaper"};
 constexpr qubix::Color qubix::Theme::*colors[] = {&qubix::Theme::main, &qubix::Theme::text_on_main, &qubix::Theme::highlight,
                                                    &qubix::Theme::background, &qubix::Theme::tile, &qubix::Theme::selected_tile,
                                                    &qubix::Theme::icon, &qubix::Theme::name, &qubix::Theme::text, &qubix::Theme::wallpaper};
-constexpr int count = 10;
 
-int theme_index = 0, role = 0;
+qubix::Color color_of(const qubix::Theme &theme, size_t index) { return theme.*colors[index]; }
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (auto to = ui::direction(key)) switch (*to) {
-        case ui::Direction::left:
-        case ui::Direction::right: theme_index = (theme_index + 1) % themes; break;
-        case ui::Direction::up: role = (role + count - 1) % count; break;
-        case ui::Direction::down: role = (role + 1) % count; break;
-        }
-    return Reply::stay;
-}
+/// A colour of the theme on show, which need not be the theme of the screen.
+void draw_swatch(qubix::Canvas &canvas, qubix::Rect rect, const qubix::Theme &, qubix::Color color) { canvas.fill(rect, color); }
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    qubix::Theme shown = qubix::builtin_theme(theme_index);
-    for (int index = 0; index < count; index++) {
-        int x = 6 + index / 5 * 158, y = 24 + index % 5 * 22;
-        qubix::Rect swatch{x, y, 18, 18};
-        canvas.fill(swatch, shown.*colors[index]);
-        canvas.stroke(swatch, 1, index == role ? theme.highlight : theme.main);
-        canvas.text(x + 24, y + 5, roles[index], index == role ? theme.highlight : theme.name);
+struct Palette {
+    size_t theme = 0;
+    size_t role = 0;
+
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        if (auto to = qubix::nav(key)) switch (*to) {
+            case qubix::Nav::left:
+            case qubix::Nav::right: theme = (theme + 1) % std::size(themes); break;
+            case qubix::Nav::up: role = (role + std::size(roles) - 1) % std::size(roles); break;
+            case qubix::Nav::down: role = (role + 1) % std::size(roles); break;
+            default: break;
+            }
+        return Reply::stay;
     }
-    qubix::Color color = shown.*colors[role];
-    std::string_view name = qubix::theme_name(theme_index);
-    std::string line = ui::format("%.*s  %.*s = #%02X%02X%02X", static_cast<int>(name.size()), name.data(), static_cast<int>(roles[role].size()),
-                                  roles[role].data(), color.r, color.g, color.b);
-    canvas.text(ui::left, 138, line, theme.text);
-    canvas.title_bar("palette");
-    static constexpr qubix::Hint hints[] = {{"f/x", "role"}, {"z/c", "theme"}, {"esc", "back"}};
-    canvas.hint_bar(hints);
-}
+
+    void view(qubix::Ui &ui) const {
+        ui.hints({
+            {"f/x", "role"},
+            {"z/c", "theme"},
+            {"esc", "back"},
+        });
+        qubix::Theme shown = qubix::builtin_theme(themes[theme]);
+        auto columns = ui.row().gap(Space::large);
+        qubix::Element column;
+        for (size_t index = 0; index < std::size(roles); index++) {
+            if (index % per_column == 0) {
+                column = ui.column().grow().gap(Space::small);
+                columns.child(column);
+            }
+            bool chosen = index == role;
+            // A swatch as high as a compact control, framed in the colour of the screen.
+            auto swatch = ui.box().size(qubix::compact_height, qubix::compact_height).border(chosen ? Role::highlight : Role::main).padding(qubix::px(1))
+                              .child(ui.paint<draw_swatch>(color_of(shown, index)).grow());
+            column.child(ui.row().alignment(qubix::Align::center).gap(Space::small).children(
+                swatch,
+                ui.text(roles[index]).color(chosen ? Role::highlight : Role::name)));
+        }
+        qubix::Color color = color_of(shown, role);
+        ui.add(ui.column().grow().padding_x(Space::tiny).children(
+            columns,
+            ui.spacer(),
+            ui.textf("{}  {} = #{:02X}{:02X}{:02X}", qubix::theme_name(themes[theme]), roles[role], color.r, color.g, color.b).padding_x(Space::small)));
+    }
+};
 
 constexpr std::string_view terms[] = {"Theme", "colour role", "color", "theme.main", "highlight"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Palette>({
     .info = {
         .name = "Palette",
         .category = Category::style,
@@ -64,8 +84,6 @@ extern constexpr Demo demo{
         .result = "The same role has another colour in each theme. The code stays.",
     },
     .file = "palette",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace palette

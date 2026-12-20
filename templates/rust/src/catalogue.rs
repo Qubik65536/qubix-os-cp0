@@ -1,14 +1,13 @@
 //! The catalogue: twelve categories on two pages, the demos of each, search across all of
 //! them, and a guide for every demo. Fn+H opens the guide, Esc goes back.
 
-use crate::demo::{Category, Demo, Reply};
+use crate::demo::{Category, Entry, Reply};
 use crate::demos;
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect};
+use crate::qubix::{key, Canvas, Context, Hint, Key, Rect, Ui, ROW_HEIGHT};
 use crate::ui::{self, Direction};
 
 const LIST_ROWS: usize = 5;
 const SEARCH_ROWS: usize = 4;
-const ROW_HEIGHT: i32 = 26;
 const MAX_QUERY: usize = 24;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,7 +19,7 @@ enum View {
 }
 
 pub struct Catalogue {
-    demos: Vec<Box<dyn Demo>>,
+    demos: Vec<Entry>,
     view: View,
     category: usize,
     /// The selected demo in each category's list, kept while you look elsewhere.
@@ -37,11 +36,11 @@ fn contains(text: &str, part: &str) -> bool {
     text.to_lowercase().contains(&part.to_lowercase())
 }
 
-fn draw_rows(canvas: &mut Canvas, demos: &[Box<dyn Demo>], top: i32, rows: usize, indexes: &[usize], selected: usize) {
+fn draw_rows(canvas: &mut Canvas, demos: &[Entry], top: i32, rows: usize, indexes: &[usize], selected: usize) {
     let first = (selected + 1).saturating_sub(rows);
     for (position, index) in indexes.iter().enumerate().skip(first).take(rows) {
         let rect = Rect::new(4, top + (position - first) as i32 * ROW_HEIGHT, 312, ROW_HEIGHT);
-        canvas.list_item(rect, None, demos[*index].info().name, position == selected);
+        canvas.list_item(rect, None, demos[*index].info.name, position == selected);
     }
 }
 
@@ -63,15 +62,15 @@ impl Catalogue {
 
     /// The demos of a category, as indexes into the index.
     fn in_category(&self, category: usize) -> Vec<usize> {
-        (0..self.demos.len()).filter(|index| self.demos[*index].info().category == Category::ALL[category]).collect()
+        (0..self.demos.len()).filter(|index| self.demos[*index].info.category == Category::ALL[category]).collect()
     }
 
     /// Demos for a query, as on Home: names that start with it come first, then other matches.
     fn search(&self, query: &str) -> Vec<usize> {
         let lower = query.to_lowercase();
-        let starts = |index: &usize| self.demos[*index].info().name.to_lowercase().starts_with(&lower);
+        let starts = |index: &usize| self.demos[*index].info.name.to_lowercase().starts_with(&lower);
         let other = |index: &usize| {
-            let info = self.demos[*index].info();
+            let info = self.demos[*index].info;
             contains(info.name, query) || info.terms.iter().any(|term| contains(term, query))
         };
         let all = 0..self.demos.len();
@@ -152,7 +151,7 @@ impl Catalogue {
             if key.down && key.is(key::ESC) {
                 self.guide = false;
             }
-        } else if self.demos[self.open].handle_key(key) == Reply::Leave {
+        } else if self.demos[self.open].demo.handle_key(key) == Reply::Leave {
             self.view = self.open_from;
         }
     }
@@ -181,11 +180,11 @@ impl Catalogue {
         if self.view != View::Demo || self.guide {
             return None;
         }
-        self.demos[self.open].tick_interval()
+        self.demos[self.open].demo.tick_interval()
     }
 
     pub fn tick(&mut self, elapsed_ms: u32) {
-        self.demos[self.open].tick(elapsed_ms);
+        self.demos[self.open].demo.tick(elapsed_ms);
     }
 
     fn render_grid(&self, canvas: &mut Canvas) {
@@ -243,13 +242,22 @@ impl Catalogue {
 
     fn render_guide(&self, canvas: &mut Canvas, context: &Context) {
         let theme = context.theme();
-        let info = self.demos[self.open].info();
+        let info = self.demos[self.open].info;
         let y = ui::paragraph(canvas, 26, info.use_case, theme.name);
         let y = ui::paragraph(canvas, y + 4, info.keys, theme.text);
         ui::paragraph(canvas, y + 4, info.result, theme.text);
-        canvas.text(ui::LEFT, 138, &format!("src/demos/{}.rs", info.file), theme.highlight);
+        canvas.text(ui::LEFT, 138, &format!("src/demos/{}.rs", info.file()), theme.highlight);
         canvas.title_bar(&info.name.to_lowercase());
         canvas.hint_bar(&[Hint { key: "fn+h", action: "demo" }, Hint { key: "esc", action: "back" }], 0, 0);
+    }
+
+    /// A demo says what is on its screen in its view, under its name.
+    fn render_demo(&self, canvas: &mut Canvas, context: &Context) {
+        let Entry { info, demo } = &self.demos[self.open];
+        Ui::frame(canvas, context, |ui| {
+            ui.title(&info.name.to_lowercase());
+            demo.view(ui);
+        });
     }
 
     pub fn render(&self, canvas: &mut Canvas, context: &Context) {
@@ -259,7 +267,7 @@ impl Catalogue {
             View::List => self.render_list(canvas, context),
             View::Search => self.render_search(canvas, context),
             View::Demo if self.guide => self.render_guide(canvas, context),
-            View::Demo => self.demos[self.open].render(canvas, context),
+            View::Demo => self.render_demo(canvas, context),
         }
     }
 }
@@ -281,7 +289,7 @@ mod tests {
     }
 
     fn index_of(catalogue: &Catalogue, name: &str) -> usize {
-        catalogue.demos.iter().position(|demo| demo.info().name == name).expect("a demo of that name")
+        catalogue.demos.iter().position(|entry| entry.info.name == name).expect("a demo of that name")
     }
 
     #[test]
@@ -319,7 +327,7 @@ mod tests {
         {
             let found = catalogue.search(query);
             assert!(!found.is_empty(), "nothing found for {query}");
-            assert_eq!(catalogue.demos[found[0]].info().name, name);
+            assert_eq!(catalogue.demos[found[0]].info.name, name);
         }
     }
 
@@ -365,8 +373,7 @@ mod tests {
 
     #[test]
     fn every_guide_fits_above_its_source_path() {
-        for demo in demos::all() {
-            let info = demo.info();
+        for Entry { info, .. } in demos::all() {
             let lines = ui::line_count(info.use_case) + ui::line_count(info.keys) + ui::line_count(info.result);
             assert!(lines <= 8, "the guide of {} needs {} lines", info.name, lines);
         }

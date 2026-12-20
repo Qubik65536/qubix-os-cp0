@@ -1,50 +1,46 @@
 (* Slider: a value between two ends. Z and C step it, Fine steps by one. *)
 
-let states = [| "Normal"; "Fine"; "Disabled" |]
-let state = ref 0
+type state = Normal | Fine | Disabled
+
+let control = Control.make [| (Normal, "Normal"); (Fine, "Fine"); (Disabled, "Disabled") |]
 let value = ref 70
-let result = ref ""
 
-let handle_key (key : Qubix.key) : Demo.reply =
-  if not key.down then Stay
-  else if Qubix.is key Qubix.Key.esc then Leave
-  else begin
-    (match Control.change_state !state (Array.length states) key with
-    | Some next ->
-        state := next;
-        result := ""
-    | None when Control.step key = 0 -> ()
-    | None when !state = 2 -> result := Control.disabled_result
-    | None ->
-        value := Control.adjust !value (if !state = 1 then 1 else 10) 0 100 key;
-        result := if !value = 0 || !value = 100 then "At the end" else "");
-    Stay
-  end
+let handle_key key : Demo.reply =
+  match Control.handle_key control key with
+  | Some reply -> reply
+  | None ->
+      if Control.step key <> 0 && not (Control.refused control) then begin
+        value := Control.adjust !value (if Control.state control = Fine then 1 else 10) 0 100 key;
+        control.result <- (if !value = 0 || !value = 100 then "At the end" else "")
+      end;
+      Stay
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
-  let muted = !state = 2 in
-  Qubix.text 40 60 "Volume" (if muted then theme.wallpaper else theme.name);
-  Qubix.fill (Qubix.rect 40 82 200 4) theme.tile;
-  Qubix.fill (Qubix.rect 40 82 (!value * 2) 4) (if muted then theme.wallpaper else theme.main);
-  Qubix.fill (Qubix.rect (36 + (!value * 2)) 76 8 16) (if muted then theme.wallpaper else theme.highlight);
-  Qubix.text 256 79 (Printf.sprintf "%d%%" !value) theme.name;
-  Control.frame context ~title:"Slider" ~states ~state:!state ~result:!result ~hints:[ ("z/c", "-/+") ]
+let view () =
+  let open Qubix.Ui in
+  let off = Control.disabled control in
+  column () |> fill_width |> gap Medium |> disabled off
+  |> children
+       [
+         text "Volume" |> color Name;
+         row () |> gap Medium |> alignment Center
+         |> children
+              [
+                slider !value ~disabled:off;
+                (* As wide as the widest value, so the track keeps its length. *)
+                text (Printf.sprintf "%d%%" !value) |> width (Qubix.text_width "100%") |> color Name;
+              ];
+       ]
+  |> Control.view control ~hints:[ ("z/c", "-/+") ]
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Slider";
-        category = Demo.Fields;
-        file = "slider";
-        terms = [ "range"; "volume"; "value" ];
-        use_case = "A value between two ends, such as volume.";
-        keys = "C raises it from 70% to 80%. F/X: Normal, Fine and Disabled.";
-        result = "The same key adds one point in Fine and nothing in Disabled.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "Slider";
+      category = Fields;
+      file = "slider";
+      terms = [ "range"; "volume"; "value" ];
+      use_case = "A value between two ends, such as volume.";
+      keys = "C raises it from 70% to 80%. F/X: Normal, Fine and Disabled.";
+      result = "The same key adds one point in Fine and nothing in Disabled.";
+    }
+    ~handle_key view

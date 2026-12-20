@@ -16,6 +16,22 @@
 extern "C" {
 #endif
 
+/* The kit's limits. Past them the rest is left out; a frame with too many elements or too much
+ * text shows a small square in its top right corner. */
+enum {
+    QUBIX_MAX_ELEMENTS = 256,     /* elements in a frame of the Ui */
+    QUBIX_MAX_FRAME_TEXT = 8192,  /* bytes of text and bitmaps that a frame keeps */
+    QUBIX_MAX_LIST_ITEMS = 512,   /* rows of a list, or rows in view of a list window */
+    QUBIX_MAX_LABELS = 32,        /* tabs, answers, menu actions, choices, steps, description pairs */
+    QUBIX_MAX_HINTS = 8,          /* hints on the hint bar */
+    QUBIX_MAX_FIELDS = 16,        /* text fields open at once */
+    QUBIX_MAX_TABLE_COLUMNS = 16,
+    QUBIX_MAX_TABLE_ROWS = 64,
+    QUBIX_MAX_TABLE_CELLS = 512,
+    QUBIX_MAX_CHART_VALUES = 128,
+    QUBIX_MAX_POLYGON_CORNERS = 16,
+};
+
 typedef struct { uint8_t r, g, b; } qubix_color;
 typedef struct { int32_t x, y, w, h; } qubix_rect;
 typedef struct qubix_canvas qubix_canvas;
@@ -40,6 +56,8 @@ typedef struct {
 typedef struct {
     const qubix_theme *theme;
     qubix_status status;
+    uint32_t scale;    /* real pixels per logical pixel, as qubix_canvas_scale */
+    size_t frame_size; /* the bytes of one frame in RGB565 at that scale, as qubix_frame_size */
 } qubix_context;
 
 /* Keys without a character, in the order of kit/event.zig. */
@@ -152,6 +170,23 @@ void qubix_app_render(qubix_canvas *canvas, const qubix_context *context);
 int32_t qubix_app_tick_interval(void);    /* milliseconds until the next tick, or -1 for none */
 void qubix_app_tick(uint32_t elapsed_ms);
 
+/* The measures of the screen and of the kit's components, as kit/ui has them, so that an app's
+ * own parts line up with theirs. */
+enum {
+    QUBIX_SCREEN_WIDTH = 320,  /* in logical pixels, at every render scale */
+    QUBIX_SCREEN_HEIGHT = 170,
+    QUBIX_CONTENT_Y = 19,      /* the area between the title bar and the hint bar, full width */
+    QUBIX_CONTENT_HEIGHT = 134,
+    QUBIX_ROW_HEIGHT = 26,     /* a row of a list: two line boxes */
+    QUBIX_COMPACT_HEIGHT = 18, /* a compact control, such as a tab: as high as the title bar */
+    QUBIX_DENSE_HEIGHT = 16,   /* a row of a dense list, which shows every row */
+    QUBIX_FIELD_HEIGHT = 23,   /* a text field */
+    QUBIX_SCREEN_GAP = 3,      /* between the parts of a screen, and between tiles and segments */
+};
+
+/* Whether a point is inside: the left and top edges are, the right and bottom ones are not. */
+bool qubix_rect_contains(qubix_rect rect, int32_t x, int32_t y);
+
 /* Shapes. Coordinates are logical pixels: 320 by 170 at every render scale. */
 void qubix_fill(qubix_canvas *canvas, qubix_rect rect, qubix_color color);
 void qubix_stroke(qubix_canvas *canvas, qubix_rect rect, int32_t thickness, qubix_color color);
@@ -171,7 +206,9 @@ void qubix_image(qubix_canvas *canvas, qubix_rect rect, const uint8_t *rgb);
 void qubix_text(qubix_canvas *canvas, uint32_t font, int32_t x, int32_t y, const char *text, size_t length, qubix_color color);
 int32_t qubix_text_width(uint32_t font, size_t length); /* of length cells */
 int32_t qubix_text_measure(uint32_t font, const char *text, size_t length);
-int32_t qubix_text_height(uint32_t font);
+int32_t qubix_text_height(uint32_t font); /* of a capital */
+/* A line of text in the Ui: a capital with 2 pixels above it and 2 below the baseline. */
+int32_t qubix_line_height(uint32_t font);
 
 /* Icons, 24 by 24. */
 void qubix_icon(qubix_canvas *canvas, int32_t icon, int32_t x, int32_t y, qubix_color color);
@@ -207,11 +244,11 @@ void qubix_list_item(qubix_canvas *canvas, qubix_rect rect, int32_t icon, const 
 void qubix_text_field(qubix_canvas *canvas, qubix_rect rect, const char *prompt, size_t prompt_length, const char *text, size_t length);
 
 /* Text fields with English and Pinyin input, as in kit/text_field.zig. Ctrl+Space switches.
- * Up to eight are open at once; each has a number. Pass every key, releases too, and act on
- * those the field ignores. Draw it after what its candidates may cover. */
+ * Up to QUBIX_MAX_FIELDS are open at once; each has a number. Pass every key, releases too,
+ * and act on those the field ignores. Draw it after what its candidates may cover. */
 enum { QUBIX_FIELD_IGNORED = 0, QUBIX_FIELD_USED = 1, QUBIX_FIELD_CHANGED = 2 };
-int32_t qubix_field_open(size_t limit, bool wrap); /* limit in bytes; -1 when eight are open */
-void qubix_field_close(int32_t field);
+int32_t qubix_field_open(size_t limit, bool wrap); /* limit in bytes; -1 when all are open */
+void qubix_field_close(int32_t field); /* frees its number for another field */
 uint32_t qubix_field_key(int32_t field, qubix_key key);
 const char *qubix_field_text(int32_t field, size_t *length); /* valid until the next change */
 void qubix_field_set_text(int32_t field, const char *text, size_t length);
@@ -268,8 +305,11 @@ enum { QUBIX_CORNER_TOP_LEFT = 0, QUBIX_CORNER_TOP_RIGHT = 1, QUBIX_CORNER_BOTTO
 enum { QUBIX_TAB_STYLE_PLAIN = 0, QUBIX_TAB_STYLE_SEGMENTED = 1 };
 
 /* The view: once set, the kit clears each frame with the background and its dots, opens the
- * Ui, calls view and paints, and no longer calls qubix_app_render. NULL goes back to render. */
-void qubix_use_view(void (*view)(void));
+ * Ui, calls view with the frame's context, and paints. It no longer calls
+ * qubix_app_render; NULL goes back to it. A view may end the frame itself with qubix_ui_end,
+ * for drawings whose data lives only until it returns. A program built for the older form,
+ * whose view takes nothing, still links and runs: its view ignores the argument. */
+void qubix_use_view(void (*view)(const qubix_context *context));
 /* A frame of the Ui inside qubix_app_render, drawn over what the canvas has. */
 void qubix_ui_begin(qubix_canvas *canvas);
 void qubix_ui_end(void);
@@ -278,7 +318,7 @@ void qubix_ui_end(void);
 qubix_element qubix_ui_root(void); /* the column between the bars, with the standard padding */
 void qubix_ui_add(qubix_element element); /* into the root, under what is there */
 void qubix_ui_title(const char *title, size_t length);
-void qubix_ui_status(const qubix_status *status); /* what the title bar shows */
+void qubix_ui_status(const qubix_status *status); /* what the title bar shows, all of it kept */
 void qubix_ui_hint(const char *key, size_t key_length, const char *action, size_t action_length);
 void qubix_ui_pages(uint32_t count, uint32_t current);
 void qubix_ui_notification(const char *message, size_t length);
@@ -290,6 +330,14 @@ qubix_element qubix_ui_box(void);
 qubix_element qubix_ui_spacer(void); /* grows, and pushes what follows to the end */
 qubix_element qubix_ui_text(const char *text, size_t length);
 qubix_element qubix_ui_icon(int32_t icon);
+/* An icon read at run time, such as that of an installed app: 24 rows of 24 pixels, where bit
+ * n of a row is the pixel n from the left. The frame keeps a copy. */
+typedef struct {
+    uint32_t rows[24];
+} qubix_bitmap;
+/* Reads 24 lines of 24 characters, # for a pixel, as kit/assets/icons has them. */
+bool qubix_bitmap_parse(const char *text, size_t length, qubix_bitmap *bitmap);
+qubix_element qubix_ui_bitmap(const qubix_bitmap *bitmap);
 /* A drawing of the app's own, in the rect that layout gives it. data is not copied. */
 typedef void (*qubix_paint)(qubix_canvas *canvas, qubix_rect rect, const qubix_theme *theme, void *data);
 qubix_element qubix_ui_paint(qubix_paint paint, void *data);
@@ -297,6 +345,13 @@ qubix_element qubix_ui_paint(qubix_paint paint, void *data);
 qubix_element qubix_element_child(qubix_element parent, qubix_element child);
 qubix_element qubix_element_gap(qubix_element element, int32_t space);
 qubix_element qubix_element_padding(qubix_element element, int32_t top, int32_t right, int32_t bottom, int32_t left);
+/* Padding on some sides, leaving the others as they are: left and right, top and bottom, or one. */
+qubix_element qubix_element_padding_x(qubix_element element, int32_t space);
+qubix_element qubix_element_padding_y(qubix_element element, int32_t space);
+qubix_element qubix_element_padding_top(qubix_element element, int32_t space);
+qubix_element qubix_element_padding_right(qubix_element element, int32_t space);
+qubix_element qubix_element_padding_bottom(qubix_element element, int32_t space);
+qubix_element qubix_element_padding_left(qubix_element element, int32_t space);
 qubix_element qubix_element_width(qubix_element element, int32_t width);
 qubix_element qubix_element_height(qubix_element element, int32_t height);
 qubix_element qubix_element_fill_width(qubix_element element);
@@ -309,6 +364,9 @@ qubix_element qubix_element_center(qubix_element element); /* children in the mi
 qubix_element qubix_element_background(qubix_element element, uint32_t role);
 qubix_element qubix_element_border(qubix_element element, uint32_t role);
 qubix_element qubix_element_border_width(qubix_element element, int32_t width);
+/* A line of one pixel along one edge only, such as under a header. */
+qubix_element qubix_element_border_top(qubix_element element, uint32_t role);
+qubix_element qubix_element_border_bottom(qubix_element element, uint32_t role);
 qubix_element qubix_element_corners(qubix_element element, uint32_t role);
 qubix_element qubix_element_color(qubix_element element, uint32_t role);
 qubix_element qubix_element_font(qubix_element element, uint32_t font);
@@ -337,6 +395,8 @@ enum { QUBIX_LIST_NONE = 0, QUBIX_LIST_SELECT = 1, QUBIX_LIST_CONFIRM = 2, QUBIX
 qubix_list_state qubix_list_init(void);
 uint32_t qubix_list_key(qubix_list_state *state, qubix_key key, size_t count);
 uint32_t qubix_list_first(const qubix_list_state *state, size_t count);
+/* Keeps the selection on a list of count rows, such as one that a filter made shorter. */
+void qubix_list_clamp(qubix_list_state *state, size_t count);
 
 /* The chosen one of a few options side by side, such as tabs. Start from qubix_tabs_init. */
 typedef struct {
@@ -356,6 +416,7 @@ typedef struct {
     qubix_string value; /* length 0 for none */
     int32_t icon;       /* QUBIX_ICON_NONE for none */
 } qubix_list_entry;
+/* Up to QUBIX_MAX_LIST_ITEMS rows; qubix_ui_list_window takes longer lists. */
 qubix_element qubix_ui_list(const qubix_list_state *state, const qubix_list_entry *items, size_t count, bool scroll_bar);
 qubix_element qubix_ui_list_row(qubix_list_entry item, bool selected);
 qubix_element qubix_ui_tabs(const qubix_tabs_state *state, const qubix_string *labels, size_t count, uint32_t style);
@@ -372,6 +433,9 @@ qubix_element qubix_ui_spinner(float angle, bool running);
 qubix_element qubix_ui_input(int32_t field, const char *prompt, size_t length); /* a field of qubix_field_open */
 qubix_element qubix_ui_scroll_bar(uint32_t first, uint32_t visible, uint32_t total);
 qubix_element qubix_ui_tile(int32_t icon, const char *name, size_t length, bool selected);
+/* A label and its value on one line; a value that doesn't fit ends in "...". label_width 0
+ * makes the label as wide as its text. selected marks the label. */
+qubix_element qubix_ui_pair(const char *label, size_t label_length, const char *value, size_t value_length, int32_t label_width, bool selected);
 /* selected: the row whose label is marked, or -1. */
 qubix_element qubix_ui_description_list(const qubix_string *labels, const qubix_string *values, size_t count, int32_t selected);
 /* A question over the screen with a button for each answer; focus says which is focused. */
@@ -397,8 +461,31 @@ typedef struct {
     bool scroll_bar; /* a thin bar beside the rows that shows the part in view */
     bool compact;    /* rows as high as a compact control, for rows without icons */
     bool disabled;   /* muted, with no row marked */
+    bool dense;      /* rows of 16 pixels, as qubix_ui_list_dense; it wins over compact */
 } qubix_list_options;
 qubix_element qubix_ui_list_with(const qubix_list_state *state, const qubix_list_entry *items, size_t count, qubix_list_options options);
+/* A list of total rows of which the app gives only those in view: count rows from
+ * qubix_list_first(state, total) on. For a list longer than QUBIX_MAX_LIST_ITEMS, or one that
+ * is costly to convert whole. */
+qubix_element qubix_ui_list_window(const qubix_list_state *state, const qubix_list_entry *shown, size_t count, size_t total, qubix_list_options options);
+/* A list entry with what qubix_ui_list_row_with adds: a colour role for the value, or -1 for
+ * the row's, and an icon read at run time in place of entry.icon, or NULL. */
+typedef struct {
+    qubix_list_entry entry;
+    int32_t value_color;
+    const qubix_bitmap *bitmap;
+} qubix_list_entry_with;
+/* As qubix_ui_list_window, with such entries. The frame keeps a copy of each bitmap. */
+qubix_element qubix_ui_list_window_with(const qubix_list_state *state, const qubix_list_entry_with *shown, size_t count, size_t total, qubix_list_options options);
+/* Rows of 16 pixels, for a short fixed list that must show every row, such as the eight
+ * Quick Controls. Rows with icons need the full height. */
+qubix_element qubix_ui_list_dense(const qubix_list_state *state, const qubix_list_entry *items, size_t count, bool scroll_bar, bool disabled);
+/* A row whose value has a colour role of its own, such as a status, or -1 for the row's; and
+ * an icon read at run time in place of item.icon, or NULL. The frame keeps a copy. */
+qubix_element qubix_ui_list_row_with(qubix_list_entry item, bool selected, int32_t value_color, const qubix_bitmap *bitmap);
+/* Tabs with a count for each, such as the updates that wait: a badge after the name when it is
+ * above 0. counts has count numbers, or is NULL. */
+qubix_element qubix_ui_tabs_with(const qubix_tabs_state *state, const qubix_string *labels, const uint32_t *counts, size_t count, uint32_t style);
 typedef struct {
     qubix_string title; /* the header shows when any column has a title */
     uint32_t alignment; /* QUBIX_JUSTIFY_START, or QUBIX_JUSTIFY_END for numbers */

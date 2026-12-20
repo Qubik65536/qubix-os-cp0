@@ -1,13 +1,11 @@
 //! Motion: a ball you push around, with live physics numbers. It animates with ticks.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect};
-use crate::ui::{self, Direction};
+use crate::qubix::{key, nav, Hint, Key, Nav, Rect, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Motion",
     category: Category::Runtime,
-    file: "motion",
     terms: &["tick", "tickInterval", "animation", "physics"],
     use_case: "Animation with ticks. The app sleeps when nothing moves.",
     keys: "F/X/Z/C push the ball. Space pauses, Enter stops it.",
@@ -15,11 +13,10 @@ static INFO: Info = Info {
 };
 
 const SIZE: i32 = 10;
+/// Where the ball moves, in screen pixels: the top of the content box, the full width.
 const AREA: Rect = Rect::new(4, 22, 312, 106);
-/// Pixels per second, per key press.
-const PUSH: f32 = 60.0;
-/// The share of speed lost per second.
-const FRICTION: f32 = 1.5;
+const PUSH: f32 = 60.0; // pixels per second, per key press
+const FRICTION: f32 = 1.5; // the share of speed lost per second
 
 pub struct Motion {
     x: f32,
@@ -42,10 +39,6 @@ impl Motion {
 }
 
 impl Demo for Motion {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -57,14 +50,15 @@ impl Demo for Motion {
             self.paused = !self.paused;
         }
         if key.is(key::ENTER) {
-            (self.speed_x, self.speed_y) = (0.0, 0.0);
+            self.speed_x = 0.0;
+            self.speed_y = 0.0;
         }
-        match ui::direction(key) {
-            Some(Direction::Left) => self.speed_x -= PUSH,
-            Some(Direction::Right) => self.speed_x += PUSH,
-            Some(Direction::Up) => self.speed_y -= PUSH,
-            Some(Direction::Down) => self.speed_y += PUSH,
-            None => {}
+        match nav(key) {
+            Some(Nav::Left) => self.speed_x -= PUSH,
+            Some(Nav::Right) => self.speed_x += PUSH,
+            Some(Nav::Up) => self.speed_y -= PUSH,
+            Some(Nav::Down) => self.speed_y += PUSH,
+            _ => {}
         }
         Reply::Stay
     }
@@ -80,7 +74,8 @@ impl Demo for Motion {
         self.x += self.speed_x * seconds;
         self.y += self.speed_y * seconds;
         let (left, top) = (AREA.x as f32, AREA.y as f32);
-        let (right, bottom) = ((AREA.x + AREA.w - SIZE) as f32, (AREA.y + AREA.h - SIZE) as f32);
+        let right = (AREA.x + AREA.w - SIZE) as f32;
+        let bottom = (AREA.y + AREA.h - SIZE) as f32;
         if self.x < left || self.x > right {
             self.speed_x = -self.speed_x;
         }
@@ -93,29 +88,29 @@ impl Demo for Motion {
         self.speed_x *= keep;
         self.speed_y *= keep;
         if !self.moving() {
-            (self.speed_x, self.speed_y) = (0.0, 0.0);
+            self.speed_x = 0.0;
+            self.speed_y = 0.0;
         }
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        canvas.stroke(AREA, 1, theme.main);
-        canvas.fill(Rect::new(self.x as i32, self.y as i32, SIZE, SIZE), theme.highlight);
-        let speed = (self.speed_x * self.speed_x + self.speed_y * self.speed_y).sqrt();
-        let line = format!(
-            "x {:>3}  y {:>3}  {:>3} px/s{}",
-            self.x as i32,
-            self.y as i32,
-            speed as i32,
-            if self.paused { "  paused" } else { "" }
-        );
-        canvas.text(ui::LEFT, 136, &line, theme.text);
-        canvas.title_bar("motion");
-        let hints = [
+    fn view(&self, ui: &mut Ui) {
+        ui.hints(&[
             Hint { key: "fxzc", action: "push" },
             Hint { key: "spc", action: "pause" },
             Hint { key: "ent", action: "stop" },
-        ];
-        canvas.hint_bar(&hints, 0, 0);
+        ]);
+        let speed = (self.speed_x * self.speed_x + self.speed_y * self.speed_y).sqrt();
+        let ball = Rect::new(self.x as i32, self.y as i32, SIZE, SIZE);
+        let paused = if self.paused { "  paused" } else { "" };
+        // The area is the top of the content box, so the ball's numbers are screen pixels.
+        ui.add([
+            ui.paint(move |canvas, rect, theme| {
+                canvas.stroke(rect, 1, theme.main);
+                canvas.fill(ball, theme.highlight);
+            })
+            .height(AREA.h),
+            ui.textf(format_args!("x {:>3}  y {:>3}  {:>3} px/s{paused}", self.x as u32, self.y as u32, speed as u32))
+                .padding_x(Space::Small),
+        ]);
     }
 }

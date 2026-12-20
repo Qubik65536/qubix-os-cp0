@@ -1,28 +1,16 @@
 //! Blending: a colour laid over another at a chosen opacity.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Color, Context, Hint, Key, Rect};
-use crate::ui::{self, Direction};
+use crate::qubix::{key, nav, Canvas, Color, Hint, Key, Nav, Rect, Role, Space, Theme, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Blending",
     category: Category::Drawing,
-    file: "blending",
     terms: &["blendPixel", "alpha", "opacity", "transparency"],
     use_case: "Mix a colour over what is already drawn, for shadows and highlights.",
     keys: "Z/C lowers or raises the opacity in steps of 32.",
     result: "At 0 the orange square vanishes; at 255 it covers the blue one.",
 };
-
-pub struct Blending {
-    alpha: u8,
-}
-
-impl Default for Blending {
-    fn default() -> Self {
-        Blending { alpha: 128 }
-    }
-}
 
 /// Blends a rectangle, in logical coordinates, pixel by pixel.
 fn blend_rect(canvas: &mut Canvas, rect: Rect, color: Color, opacity: u8) {
@@ -34,11 +22,23 @@ fn blend_rect(canvas: &mut Canvas, rect: Rect, color: Color, opacity: u8) {
     }
 }
 
-impl Demo for Blending {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
+/// Two squares, the second blended over the first at the opacity.
+fn draw_squares(alpha: u8, canvas: &mut Canvas, rect: Rect, theme: &Theme) {
+    canvas.fill(Rect::new(rect.x + 36, rect.y + 12, 120, 80), theme.main);
+    blend_rect(canvas, Rect::new(rect.x + 106, rect.y + 32, 120, 80), theme.highlight, alpha);
+}
 
+pub struct Blending {
+    alpha: u8,
+}
+
+impl Default for Blending {
+    fn default() -> Self {
+        Blending { alpha: 128 }
+    }
+}
+
+impl Demo for Blending {
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -46,20 +46,20 @@ impl Demo for Blending {
         if key.is(key::ESC) {
             return Reply::Leave;
         }
-        match ui::direction(key) {
-            Some(Direction::Left | Direction::Down) => self.alpha = self.alpha.saturating_sub(32),
-            Some(Direction::Right | Direction::Up) => self.alpha = self.alpha.saturating_add(32),
-            None => {}
+        match nav(key) {
+            Some(Nav::Left | Nav::Down) => self.alpha = self.alpha.saturating_sub(32),
+            Some(Nav::Right | Nav::Up) => self.alpha = self.alpha.saturating_add(32),
+            _ => {}
         }
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        canvas.fill(Rect::new(40, 34, 120, 80), theme.main);
-        blend_rect(canvas, Rect::new(110, 54, 120, 80), theme.highlight, self.alpha);
-        canvas.text(244, 60, &format!("{}/255", self.alpha), theme.name);
-        canvas.title_bar("blending");
-        canvas.hint_bar(&[Hint { key: "z/c", action: "opacity" }, Hint { key: "esc", action: "back" }], 0, 0);
+    fn view(&self, ui: &mut Ui) {
+        ui.hints(&[Hint { key: "z/c", action: "opacity" }, Hint { key: "esc", action: "back" }]);
+        let alpha = self.alpha;
+        ui.add(ui.row().grow().children([
+            ui.paint(move |canvas, rect, theme| draw_squares(alpha, canvas, rect, theme)).grow(),
+            ui.textf(format_args!("{alpha}/255")).color(Role::Name).padding(Space::Large),
+        ]));
     }
 }

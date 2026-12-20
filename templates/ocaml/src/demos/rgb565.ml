@@ -1,62 +1,73 @@
 (* RGB565: the display has 32 steps of red and blue and 64 of green. *)
 
+let names = [| "red"; "green"; "blue" |]
+let step = 4
+
+(* A swatch, large enough to compare two close colours. *)
+let swatch_side = 50
+
 let channels = [| 0x56; 0x72; 0x8B |]
 let channel = ref 0
-let names = [| "red"; "green"; "blue" |]
+
+(* What the display shows: each channel cut to 5, 6 and 5 bits, then widened again. *)
+let shown red green blue =
+  ((((red lsr 3) lsl 3) lor (red lsr 5)) lsl 16) lor ((((green lsr 2) lsl 2) lor (green lsr 6)) lsl 8) lor ((blue lsr 3) lsl 3) lor (blue lsr 5)
+
+(* A colour picked by the user, which need not be one of the theme's. *)
+let swatch picked = Qubix.Ui.(paint (fun rect _ -> Qubix.fill rect picked) |> size swatch_side swatch_side)
 
 let handle_key (key : Qubix.key) : Demo.reply =
   if not key.down then Stay
   else if Qubix.is key Qubix.Key.esc then Leave
   else begin
-    (match Ui.direction key with
-    | Some Ui.Up -> channel := (!channel + 2) mod 3
-    | Some Ui.Down -> channel := (!channel + 1) mod 3
-    | Some Ui.Left -> channels.(!channel) <- max 0 (channels.(!channel) - 4)
-    | Some Ui.Right -> channels.(!channel) <- min 255 (channels.(!channel) + 4)
-    | None -> ());
+    let index = !channel in
+    (match Qubix.nav key with
+    | Some Up -> channel := (index + 2) mod 3
+    | Some Down -> channel := (index + 1) mod 3
+    | Some Left -> channels.(index) <- max 0 (channels.(index) - step)
+    | Some Right -> channels.(index) <- min 255 (channels.(index) + step)
+    | Some (Enter | Back) | None -> ());
     Stay
   end
 
-(* What the display shows: each channel cut to 5, 6 and 5 bits, then widened again. *)
-let shown red green blue =
-  let red = ((red lsr 3) lsl 3) lor (red lsr 5)
-  and green = ((green lsr 2) lsl 2) lor (green lsr 6)
-  and blue = ((blue lsr 3) lsl 3) lor (blue lsr 5) in
-  (red lsl 16) lor (green lsl 8) lor blue
-
-let render (context : Qubix.context) =
-  let theme = context.theme in
+let view () =
+  let open Qubix.Ui in
+  hints [ ("f/x", "channel"); ("z/c", "value"); ("esc", "back") ];
   let red = channels.(0) and green = channels.(1) and blue = channels.(2) in
-  (* The colour being studied is the point of this demo, so it cannot come from the theme. *)
-  Qubix.fill (Qubix.rect 200 30 50 50) ((red lsl 16) lor (green lsl 8) lor blue);
-  Qubix.fill (Qubix.rect 255 30 50 50) (shown red green blue);
-  Qubix.text_in Qubix.Small 200 86 "24-bit   display" theme.text;
-  Array.iteri
-    (fun index name ->
-      Qubix.text Ui.left (34 + (index * 18))
-        (Printf.sprintf "%-6s %3d" name channels.(index))
-        (if index = !channel then theme.highlight else theme.name))
-    names;
   let value = ((red lsr 3) lsl 11) lor ((green lsr 2) lsl 5) lor (blue lsr 3) in
-  Qubix.text Ui.left 100 (Printf.sprintf "#%02X%02X%02X -> 0x%04X" red green blue value) theme.name;
-  ignore (Ui.paragraph 120 "Dark shades between steps turn green." theme.text);
-  Qubix.title_bar "rgb565";
-  Qubix.hint_bar [ ("f/x", "channel"); ("z/c", "value"); ("esc", "back") ] 0 0
+  let line index name = text (Printf.sprintf "%-6s %3d" name channels.(index)) |> color (if index = !channel then Highlight else Name) in
+  column () |> grow |> padding Small |> gap Large
+  |> children
+       [
+         row ()
+         |> children
+              [
+                column () |> grow |> gap Large
+                |> children
+                     [
+                       column () |> gap Small |> children (Array.to_list (Array.mapi line names));
+                       text (Printf.sprintf "#%02X%02X%02X -> 0x%04X" red green blue value) |> color Name;
+                     ];
+                column () |> gap Small
+                |> children
+                     [
+                       row () |> gap Small |> children [ swatch ((red lsl 16) lor (green lsl 8) lor blue); swatch (shown red green blue) ];
+                       text "24-bit   display" |> font Small;
+                     ];
+              ];
+         text "Dark shades between steps turn green." |> wrap;
+       ]
+  |> add
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "RGB565";
-        category = Demo.Drawing;
-        file = "rgb565";
-        terms = [ "encodeRgb565"; "framebuffer"; "colour depth"; "pixel format" ];
-        use_case = "The framebuffer stores each pixel in 16 bits. Pick colours it can show.";
-        keys = "F/X picks red, green or blue. Z/C changes it by 4.";
-        result = "Small changes often show no difference: they fall within one step.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "RGB565";
+      category = Drawing;
+      file = "rgb565";
+      terms = [ "encodeRgb565"; "framebuffer"; "colour depth"; "pixel format" ];
+      use_case = "The framebuffer stores each pixel in 16 bits. Pick colours it can show.";
+      keys = "F/X picks red, green or blue. Z/C changes it by 4.";
+      result = "Small changes often show no difference: they fall within one step.";
+    }
+    ~handle_key view

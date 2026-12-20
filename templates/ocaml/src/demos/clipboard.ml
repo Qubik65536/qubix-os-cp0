@@ -1,56 +1,45 @@
 (* Clipboard: copies the selection. An empty selection copies nothing. *)
 
-let states = [| "Normal"; "No text"; "Disabled" |]
+type state = Normal | No_text | Disabled
+
+let control = Control.make [| (Normal, "Normal"); (No_text, "No text"); (Disabled, "Disabled") |]
 let sample = "Hello Qubix"
-let state = ref 0
-let copied = ref 0
-let result = ref ""
+let copied = ref false
 
-let handle_key (key : Qubix.key) : Demo.reply =
-  if not key.down then Stay
-  else if Qubix.is key Qubix.Key.esc then Leave
-  else begin
-    (match Control.change_state !state (Array.length states) key with
-    | Some next ->
-        state := next;
-        result := ""
-    | None when not (Qubix.is key Qubix.Key.enter) -> ()
-    | None -> (
-        match !state with
-        | 0 ->
-            copied := String.length sample;
-            result := Printf.sprintf "Copied %d characters" !copied
-        | 1 -> result := "Nothing selected: nothing copied"
-        | _ -> result := Control.disabled_result));
-    Stay
-  end
+let handle_key key : Demo.reply =
+  match Control.handle_key control key with
+  | Some reply -> reply
+  | None ->
+      if Qubix.is key Qubix.Key.enter && not (Control.refused control) then
+        if Control.state control = No_text then control.result <- "Nothing selected: nothing copied"
+        else begin
+          copied := true;
+          control.result <- Printf.sprintf "Copied %d characters" (String.length sample)
+        end;
+      Stay
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
-  let advance = Qubix.advance Qubix.Mono in
-  Qubix.text 30 70 ("Say " ^ sample ^ " to your friends") theme.text;
-  (* The selection: the sample, highlighted, unless the state has none. *)
-  if !state <> 1 then begin
-    Qubix.fill (Qubix.rect (30 + (4 * advance) - 1) 66 (Qubix.text_width sample + 2) 17) theme.main;
-    Qubix.text (30 + (4 * advance)) 70 sample theme.text_on_main
-  end;
-  Qubix.text 30 96 ("clipboard: " ^ (if !copied > 0 then sample else "empty")) theme.name;
-  Control.frame context ~title:"Clipboard" ~states ~state:!state ~result:!result ~hints:[ ("ent", "copy") ]
+let view () =
+  let open Qubix.Ui in
+  (* The sample is the selection, unless the state has none. It keeps its height either way. *)
+  let selection = text sample |> padding_y Tiny in
+  if Control.state control <> No_text then selection |> background Main |> color Text_on_main |> ignore;
+  column () |> gap Medium |> disabled (Control.disabled control)
+  |> children
+       [
+         row () |> alignment Center |> children [ text "Say "; selection; text " to your friends" ];
+         text ("clipboard: " ^ if !copied then sample else "empty") |> color Name;
+       ]
+  |> Control.view control ~hints:[ ("ent", "copy") ]
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Clipboard";
-        category = Demo.Actions;
-        file = "clipboard";
-        terms = [ "copy"; "paste"; "selection" ];
-        use_case = "Copy what is selected, for pasting elsewhere.";
-        keys = "Enter copies. F/X: Normal, No text and Disabled.";
-        result = "With nothing selected, the clipboard keeps what it had.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "Clipboard";
+      category = Actions;
+      file = "clipboard";
+      terms = [ "copy"; "paste"; "selection" ];
+      use_case = "Copy what is selected, for pasting elsewhere.";
+      keys = "Enter copies. F/X: Normal, No text and Disabled.";
+      result = "With nothing selected, the clipboard keeps what it had.";
+    }
+    ~handle_key view

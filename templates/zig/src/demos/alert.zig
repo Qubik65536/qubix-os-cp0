@@ -10,9 +10,8 @@ const Alert = struct {
     shown: bool = true,
 
     pub fn handleKey(self: *Alert, event: kit.KeyEvent) Reply {
-        const before = self.control.state();
         if (self.control.handleKey(event)) |reply| {
-            if (self.control.state() != before) self.shown = true;
+            if (self.control.changed) self.shown = true;
             return reply;
         }
         if (!event.is(.enter) or self.control.refused()) return .stay;

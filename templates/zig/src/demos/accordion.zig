@@ -10,9 +10,8 @@ const Accordion = struct {
     open: bool = false,
 
     pub fn handleKey(self: *Accordion, event: kit.KeyEvent) Reply {
-        const before = self.control.state();
         if (self.control.handleKey(event)) |reply| {
-            if (self.control.state() != before) self.open = self.control.state() == .details;
+            if (self.control.changed) self.open = self.control.state() == .details;
             return reply;
         }
         if (!event.is(.enter) or self.control.refused()) return .stay;

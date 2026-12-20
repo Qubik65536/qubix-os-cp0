@@ -1,80 +1,62 @@
 //! Menu: the actions for one item. Z/C moves, Enter picks.
 
-use crate::control::{self, Screen};
+use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect};
+use crate::qubix::{key, Align, Hint, Key, Role, Space, TabsState, Ui, COMPACT_HEIGHT};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Menu",
     category: Category::Navigation,
-    file: "menu",
     terms: &["actions", "context menu", "app menu"],
     use_case: "The actions for one item, such as a file.",
     keys: "Z/C moves, Enter picks. F/X: Normal, Compact and Disabled.",
     result: "The action applies to the item named beside the menu.",
 };
 
-const STATES: [&str; 3] = ["Normal", "Compact", "Disabled"];
 const LONG: [&str; 3] = ["Open file", "Edit label", "Move file"];
 const SHORT: [&str; 3] = ["View", "Edit", "Move"];
 
+states!(State: Normal, Compact, Disabled);
+
 #[derive(Default)]
 pub struct Menu {
-    state: usize,
-    focus: usize,
-    result: String,
+    control: Control<State>,
+    focus: TabsState,
 }
 
 impl Menu {
-    fn actions(&self) -> &'static [&'static str; 3] {
-        if self.state == 1 {
-            &SHORT
+    fn actions(&self) -> [&'static str; 3] {
+        if self.control.state() == State::Compact {
+            SHORT
         } else {
-            &LONG
+            LONG
         }
     }
 }
 
 impl Demo for Menu {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
+        if let Some(reply) = self.control.handle_key(key) {
+            return reply;
+        }
+        if !control::acts(key) || self.control.refused() {
             return Reply::Stay;
         }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
-        if control::change_state(&mut self.state, STATES.len(), key) {
-            self.result.clear();
-            return Reply::Stay;
-        }
-        if !control::acts(key) {
-            return Reply::Stay;
-        }
-        if self.state == 2 {
-            self.result = control::DISABLED_RESULT.to_string();
-            return Reply::Stay;
-        }
-        self.focus = control::cycle(self.focus, LONG.len(), key);
-        self.result = if key.is(key::ENTER) { format!("Picked {}", self.actions()[self.focus]) } else { String::new() };
+        self.focus.handle_key(key, LONG.len());
+        let picked = self.actions()[self.focus.selected as usize];
+        self.control.result = if key.is(key::ENTER) { format!("Picked {picked}").into() } else { "".into() };
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        canvas.text(20, 52, "notes.txt", theme.name);
-        for (index, action) in self.actions().iter().enumerate() {
-            let rect = Rect::new(120, 48 + index as i32 * 24, 180, 24);
-            canvas.list_item(rect, None, action, index == self.focus && self.state != 2);
-        }
-        let hints = [Hint { key: "z/c", action: "move" }, Hint { key: "ent", action: "pick" }];
-        control::frame(
-            canvas,
-            context,
-            Screen { title: "Menu", states: &STATES, state: self.state, result: &self.result, hints: &hints },
+    fn view(&self, ui: &mut Ui) {
+        self.control.view(
+            ui,
+            &[Hint { key: "z/c", action: "move" }, Hint { key: "ent", action: "pick" }],
+            ui.row().fill_width().gap(Space::Large).alignment(Align::Start).children([
+                // The item the actions apply to, level with the first of them.
+                ui.row().height(COMPACT_HEIGHT).alignment(Align::Center).child(ui.text("notes.txt").color(Role::Name)),
+                ui.menu(&self.focus, &self.actions()).grow().disabled(self.control.disabled()),
+            ]),
         );
     }
 }

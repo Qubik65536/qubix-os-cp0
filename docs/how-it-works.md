@@ -187,17 +187,63 @@ for a new frame. It is event-driven, so an idle app doesn't use the CPU.
 `view` says what is on the screen, from the app's state, every frame. The runtime clears the
 canvas with the theme's background and its dots, gives the app a [`kit.Ui`](../kit/ui/ui.zig),
 calls `view`, then lays out and paints what it built. Nothing is kept between frames, and
-nothing is allocated: the elements of a frame live in a fixed buffer.
+nothing is allocated: the elements of a frame live in a fixed buffer. An app that shows a
+theme of its own, as Settings does with one just chosen, calls `ui.useTheme` first, and the
+frame starts again in that theme. `kit.ui.draw` draws a whole frame of an app with `view`,
+as the runtime does; the snapshots use it to show an app outside the runtime.
 
 ```zig
 pub fn view(self: *const App, ui: *kit.Ui) void {
     ui.title("find");
     ui.hint("ent", "open");
     ui.add(.{
-        ui.input(&self.query, "~$"),
-        ui.list(&self.results, names, .{}),
+        ui.list(&self.rows, &names, .{ .scroll_bar = true }),
+        ui.text("3 apps").color(.highlight).paddingX(.small),
     });
 }
+```
+
+The same screen in the other languages, with `names` and the list's state kept by the app.
+The comment in each view says how the program sets it when it starts. The kit's tests build
+the Zig view and each template's tests build its own, so the code here keeps compiling:
+
+```cpp
+qubix::ListState rows;
+constexpr std::string_view names[] = {"files", "gps", "ssh"};
+
+void view(qubix::Ui &ui) {  // C++: qubix::use_view<view>();
+    ui.title("find");
+    ui.hint("ent", "open");
+    ui.add(ui.list(rows, names, {.scroll_bar = true}),
+           ui.text("3 apps").color(qubix::Role::highlight).padding_x(qubix::Space::small));
+}
+```
+
+```rust
+static ROWS: ListState = ListState::new();
+static NAMES: [&str; 3] = ["files", "gps", "ssh"];
+
+fn view(ui: &mut Ui) {
+    // Rust: qubix::use_view(view);
+    ui.title("find");
+    ui.hint("ent", "open");
+    ui.add([
+        ui.list(&ROWS, &NAMES, ListOptions { scroll_bar: true, ..ListOptions::default() }),
+        ui.text("3 apps").color(Role::Highlight).padding_x(Space::Small),
+    ]);
+}
+```
+
+```ocaml
+let rows = Qubix.List_state.make ()
+let names = [| "files"; "gps"; "ssh" |]
+
+let view () = (* OCaml: Qubix.Ui.use_view view *)
+  let open Qubix.Ui in
+  title "find";
+  hint "ent" "open";
+  list ~scroll_bar:true rows names |> add;
+  text "3 apps" |> color Highlight |> padding_x Small |> add
 ```
 
 `ui.add` puts elements into the content box of the
@@ -371,11 +417,37 @@ functions style and nest it and return it, and `qubix_ui_add` puts it on the scr
 is copied, so a string of the app may change once the call returns. An app that calls
 `qubix_use_view` in `qubix_app_start` gets its view called for each frame, as a Zig app
 with `view` does; within `render`, `qubix_ui_begin` and `qubix_ui_end` open and close a
-frame of the Ui over what is drawn. `qubix_list_key` and `qubix_tabs_key` are the states
-of lists and tabs. Kit tests check that the header lists every key, icon and value of the
-Ui with the number the kit gives it, that it declares every exported function and no
-other, and that a screen built through the C functions has the pixels of the same screen
-built in Zig.
+frame of the Ui over what is drawn. The view gets the frame's context: its theme, device
+status, render scale and frame size. `qubix_ui_status` keeps all of a status that a view
+changes. A list may be longer than the kit holds: `qubix_ui_list_window` takes only the
+rows in view and the number of all of them, and `qubix_ui_list_window_with` also takes each
+row's value colour and bitmap, as Zig's `ListItem` has them. Its options make the rows
+compact or dense. `qubix_list_key`, `qubix_list_clamp` and `qubix_tabs_key` are the states
+of lists and tabs.
+
+The header names the kit's limits, such as `QUBIX_MAX_ELEMENTS`, and its measures: the
+screen, the content area between the bars, and the heights of rows, compact controls, dense
+rows and text fields, and the gap between the parts of a screen, such as `QUBIX_ROW_HEIGHT`.
+`qubix_line_height` gives the line box of a font and `qubix_rect_contains` whether a point
+is in a rectangle. Kit tests check that the header lists every key, icon, value, limit and
+measure of the Ui with the number the kit gives it, that it declares every exported function
+and no other, and that a screen built through the C functions has the pixels of the same
+screen built in Zig.
+
+Each template wraps the C interface in the style of its language, and copies no number of
+the kit:
+
+- **C++** ([qubix.hpp](../templates/cpp/src/qubix.hpp)): a `qubix::Ui` is one frame, which
+  ends when it goes out of scope. Elements are values whose methods return the element, so
+  calls chain, and options are structs with designated initializers, such as
+  `{.scroll_bar = true}`. The measures are constants made from the header's.
+- **Rust** ([qubix.rs](../templates/rust/src/qubix.rs)): `Ui::frame` builds a frame with a
+  closure, and `use_view` sets a view. Options are structs that end in
+  `..Default::default()`. A build script, [build.rs](../templates/rust/build.rs), reads the
+  header's numbers from the kit that `build.zig.zon` names, so the constants come from there.
+- **OCaml** ([qubix.ml](../templates/ocaml/src/qubix.ml)): builders take the element last, so
+  they chain with `|>`, and options are optional arguments, such as `~scroll_bar:true`. The
+  C stubs in [qubix_stubs.c](../templates/ocaml/src/qubix_stubs.c) give the measures.
 
 `zig build` builds every template. Zig compiles C++ itself. For Rust it runs cargo,
 which builds the app as a static library. For OCaml it runs dune, which builds the
@@ -407,9 +479,10 @@ Every language shows the same catalogue, pixel for pixel. Text on the screen nam
 function of one language; the names are in the source and in the search terms.
 `./qubix compare templates/zig templates/cpp` builds both, runs every demo with the same
 keys, ticks and device state in both themes at 1× and opens each at 4×, and reports the
-first frame that differs, with pictures. Only the source path in a guide may differ. For now the ten Zig demos
-that use the [Ui](design.md#layout-and-components) are laid out by its rules, and the
-other languages follow, so compare reports the nine whose pixels moved.
+first frame that differs, with pictures. Only the source path in a guide may differ. All 72
+demos build their screens with the [Ui](design.md#layout-and-components) in all four
+languages, and compare finds every frame the same. `--fuzz 100` runs 100 random walks through
+the catalogue instead, which finds inputs that no planned run tries.
 
 `./qubix new` copies the template into `apps/<name>`, or any folder given as a path. It
 renames the Zig package, makes a new fingerprint from the name as Zig requires, and points

@@ -1,6 +1,5 @@
 // Blending: a colour laid over another at a chosen opacity.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -8,19 +7,8 @@
 
 namespace blending {
 namespace {
-uint8_t alpha = 128;
-
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (auto to = ui::direction(key)) switch (*to) {
-        case ui::Direction::left:
-        case ui::Direction::down: alpha = static_cast<uint8_t>(std::max(alpha - 32, 0)); break;
-        case ui::Direction::right:
-        case ui::Direction::up: alpha = static_cast<uint8_t>(std::min(alpha + 32, 255)); break;
-        }
-    return Reply::stay;
-}
+using qubix::Role;
+using qubix::Space;
 
 /// Blends a rectangle, in logical coordinates, pixel by pixel.
 void blend_rect(qubix::Canvas &canvas, qubix::Rect rect, qubix::Color color, uint8_t opacity) {
@@ -29,20 +17,43 @@ void blend_rect(qubix::Canvas &canvas, qubix::Rect rect, qubix::Color color, uin
         for (int x = rect.x * scale; x < (rect.x + rect.w) * scale; x++) canvas.blend_pixel(x, y, color, opacity);
 }
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.fill({40, 34, 120, 80}, theme.main);
-    blend_rect(canvas, {110, 54, 120, 80}, theme.highlight, alpha);
-    canvas.text(244, 60, ui::format("%u/255", alpha), theme.name);
-    canvas.title_bar("blending");
-    static constexpr qubix::Hint hints[] = {{"z/c", "opacity"}, {"esc", "back"}};
-    canvas.hint_bar(hints);
+/// Two squares, the second blended over the first at the opacity.
+void draw_squares(qubix::Canvas &canvas, qubix::Rect rect, const qubix::Theme &theme, uint8_t alpha) {
+    canvas.fill({rect.x + 36, rect.y + 12, 120, 80}, theme.main);
+    blend_rect(canvas, {rect.x + 106, rect.y + 32, 120, 80}, theme.highlight, alpha);
 }
+
+struct Blending {
+    uint8_t alpha = 128;
+
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        if (auto to = qubix::nav(key)) switch (*to) {
+            case qubix::Nav::left:
+            case qubix::Nav::down: alpha = static_cast<uint8_t>(std::max(alpha - 32, 0)); break;
+            case qubix::Nav::right:
+            case qubix::Nav::up: alpha = static_cast<uint8_t>(std::min(alpha + 32, 255)); break;
+            default: break;
+            }
+        return Reply::stay;
+    }
+
+    void view(qubix::Ui &ui) const {
+        ui.hints({
+            {"z/c", "opacity"},
+            {"esc", "back"},
+        });
+        ui.add(ui.row().grow().children(
+            ui.paint<draw_squares>(alpha).grow(),
+            ui.textf("{}/255", alpha).color(Role::name).padding(Space::large)));
+    }
+};
 
 constexpr std::string_view terms[] = {"blendPixel", "alpha", "opacity", "transparency"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Blending>({
     .info = {
         .name = "Blending",
         .category = Category::drawing,
@@ -52,8 +63,6 @@ extern constexpr Demo demo{
         .result = "At 0 the orange square vanishes; at 255 it covers the blue one.",
     },
     .file = "blending",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace blending

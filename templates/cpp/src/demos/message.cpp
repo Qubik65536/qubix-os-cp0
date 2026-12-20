@@ -1,58 +1,63 @@
 // Message: a conversation of bubbles, one selected at a time.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
 #include <string_view>
 
 namespace message {
 namespace {
+using control::Control;
+using qubix::Role;
+using qubix::Space;
+
+enum class State { normal, attachment, disabled };
 constexpr std::string_view states[] = {"Normal", "Attachment", "Disabled"};
+
 struct Line {
     bool mine;
     std::string_view text;
 };
-constexpr Line lines[] = {{false, "Are you at the park?"}, {true, "Yes, by the lake"}, {false, "Coming now"}};
+constexpr Line lines[] = {
+    {false, "Are you at the park?"},
+    {true, "Yes, by the lake"},
+    {false, "Coming now"},
+};
 
-int state = 0, selected = 1;
-std::string_view result;
-
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
-        return Reply::stay;
-    }
-    if (control::step(key) == 0) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    selected = control::cycle(selected, 3, key);
-    return Reply::stay;
+/// A message: yours on the right in the main colour, the others on the left.
+qubix::Element bubble(qubix::Ui &ui, std::string_view text, bool mine, bool selected) {
+    auto box = ui.row().height(qubix::compact_height).alignment(qubix::Align::center).padding_x(Space::medium)
+                   .background(mine ? Role::main : Role::tile)
+                   .color(mine ? Role::text_on_main : Role::name)
+                   .child(ui.text(text));
+    if (selected) box.border(Role::highlight);
+    return ui.row().justify(mine ? qubix::Justify::end : qubix::Justify::start).child(box);
 }
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    for (int index = 0; index < 3; index++) {
-        const Line &line = lines[index];
-        bool attachment = state == 1 && index == 1;
-        std::string_view text = attachment ? "[photo.jpg 12 KB]" : line.text;
-        int width = qubix::text_width(text) + 12;
-        qubix::Rect rect{line.mine ? 316 - width - 4 : 8, 46 + index * 26, width, 22};
-        canvas.fill(rect, line.mine ? theme.main : theme.tile);
-        if (index == selected && state != 2) canvas.stroke(rect, 1, theme.highlight);
-        canvas.text(rect.x + 6, rect.y + 6, text, line.mine ? theme.text_on_main : theme.name);
+struct Message {
+    Control<State> control{states};
+    qubix::TabsState selected{.selected = 1};
+
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        selected.handle_key(key, std::size(lines));
+        return Reply::stay;
     }
-    static constexpr qubix::Hint hints[] = {{"z/c", "select"}};
-    control::frame(canvas, context, {"Message", states, state, result, hints});
-}
+
+    void view(qubix::Ui &ui) const {
+        auto conversation = ui.column().fill_width().gap(Space::small).disabled(control.disabled());
+        for (size_t index = 0; index < std::size(lines); index++) {
+            bool attachment = control.state() == State::attachment && index == 1;
+            conversation.child(bubble(ui, attachment ? "[photo.jpg 12 KB]" : lines[index].text, lines[index].mine, index == selected.selected));
+        }
+        control.view(ui, {{"z/c", "select"}}, conversation);
+    }
+};
 
 constexpr std::string_view terms[] = {"chat", "bubble", "conversation", "lora"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Message>({
     .info = {
         .name = "Message",
         .category = Category::feedback,
@@ -62,8 +67,6 @@ extern constexpr Demo demo{
         .result = "Yours sit on the right. The selection shows in context.",
     },
     .file = "message",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace message

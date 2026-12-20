@@ -13,9 +13,8 @@ const Notification = struct {
     shown: bool = true,
 
     pub fn handleKey(self: *Notification, event: kit.KeyEvent) Reply {
-        const before = self.control.state();
         if (self.control.handleKey(event)) |reply| {
-            if (self.control.state() != before) self.shown = true;
+            if (self.control.changed) self.shown = true;
             return reply;
         }
         if (!control.acts(event) or self.control.refused()) return .stay;

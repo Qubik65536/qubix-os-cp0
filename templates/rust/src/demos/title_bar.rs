@@ -3,10 +3,9 @@
 use crate::demo::{Category, Demo, Info, Reply};
 use crate::qubix::{nav, DescriptionListOptions, Hint, Key, Nav, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Title bar",
     category: Category::Widgets,
-    file: "title_bar",
     terms: &["drawTitleBar", "status", "battery", "clock"],
     use_case: "The title names the screen. The right side shows the device.",
     keys: "Z/C: Wi-Fi bars. F: full battery. X: charging. Enter: a later clock.",
@@ -30,10 +29,6 @@ impl Default for TitleBar {
 }
 
 impl Demo for TitleBar {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;

@@ -1,49 +1,52 @@
 // Key events: every press and release as the app gets it, with its modifiers.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
 #include <algorithm>
-#include <string>
+#include <array>
 #include <string_view>
 
 namespace key_events {
 namespace {
-constexpr int kept = 6;
+using qubix::Role;
+using qubix::Space;
 
-qubix::Key events[kept];
-int count = 0;
+constexpr size_t kept = 6;
 
-Reply handle_key(const qubix::Key &key) {
-    if (key.down && qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    // The newest event goes first.
-    for (int index = std::min(count, kept - 1); index > 0; index--) events[index] = events[index - 1];
-    events[0] = key;
-    count = std::min(count + 1, kept);
-    return Reply::stay;
+/// A key event in words, such as "down  ctrl+c", printed into the frame.
+std::string_view describe(qubix::Ui &ui, const qubix::Key &key) {
+    std::string_view state = key.down ? "down" : "up  ";
+    std::string_view ctrl = key.ctrl ? "ctrl+" : "";
+    std::string_view alt = key.alt ? "alt+" : "";
+    if (qubix::is_character(key)) return ui.print("{}  {}{}{}", state, ctrl, alt, static_cast<char>(key.character));
+    return ui.print("{}  {}{}{}", state, ctrl, alt, qubix::key_name(key));
 }
 
-std::string describe(const qubix::Key &key) {
-    const char *state = key.down ? "down" : "up  ";
-    const char *ctrl = key.ctrl ? "ctrl+" : "";
-    const char *alt = key.alt ? "alt+" : "";
-    if (qubix::is_character(key)) return ui::format("%s  %s%s%c", state, ctrl, alt, key.character);
-    std::string_view name = qubix::key_name(key);
-    return ui::format("%s  %s%s%.*s", state, ctrl, alt, static_cast<int>(name.size()), name.data());
-}
+struct KeyEvents {
+    /// The newest event first.
+    std::array<qubix::Key, kept> events;
+    size_t count = 0;
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.title_bar("key events");
-    if (count == 0) ui::paragraph(canvas, 30, "Press any key. Try f x z c, then Fn with them, then Ctrl+C.", theme.name);
-    for (int index = 0; index < count; index++) canvas.text(ui::left, 28 + index * 20, describe(events[index]), index == 0 ? theme.highlight : theme.text);
-    static constexpr qubix::Hint hints[] = {{"esc", "back"}};
-    canvas.hint_bar(hints);
-}
+    Reply handle_key(const qubix::Key &key) {
+        if (key.down && qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        for (size_t index = std::min(count, kept - 1); index > 0; index--) events[index] = events[index - 1];
+        events[0] = key;
+        count = std::min(count + 1, kept);
+        return Reply::stay;
+    }
+
+    void view(qubix::Ui &ui) const {
+        ui.hint("esc", "back");
+        auto lines = ui.column().padding(Space::small).gap(Space::medium);
+        if (count == 0) lines.child(ui.text("Press any key. Try f x z c, then Fn with them, then Ctrl+C.").wrap().color(Role::name));
+        for (size_t index = 0; index < count; index++) lines.child(ui.text(describe(ui, events[index])).color(index == 0 ? Role::highlight : Role::text));
+        ui.add(lines);
+    }
+};
 
 constexpr std::string_view terms[] = {"KeyEvent", "handleKey", "modifiers", "ctrl", "Fn"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<KeyEvents>({
     .info = {
         .name = "Key events",
         .category = Category::input,
@@ -53,8 +56,6 @@ extern constexpr Demo demo{
         .result = "Plain letters arrive as characters, Fn+F/X/Z/C as up, down, left and right.",
     },
     .file = "key_events",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace key_events

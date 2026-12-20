@@ -1,20 +1,19 @@
 //! Caps: which add-on board is on the device, LoRa, CC1101 or none.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Font, Hint, Key};
-use crate::ui;
+use crate::qubix::{key, Font, Key, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Caps",
     category: Category::Runtime,
-    file: "caps",
     terms: &["cap", "lora", "cc1101", "hardware"],
     use_case: "Some apps need a cap. Show what works with the one attached.",
     keys: "Switch caps in the emulator panel.",
     result: "The highlighted line follows the cap event on the next frame.",
 };
 
-/// Each cap, in the order of the status: a name and the apps it unlocks.
+/// The caps in the order of the status: none, LoRa and CC1101. Each has a name and what it
+/// unlocks.
 const CAPS: [(&str, &str); 3] = [
     ("no cap", "Network, SSH and the other tools"),
     ("LoRa cap", "Messages, Radio and GPS"),
@@ -24,10 +23,6 @@ const CAPS: [(&str, &str); 3] = [
 pub struct Caps;
 
 impl Demo for Caps {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if key.down && key.is(key::ESC) {
             return Reply::Leave;
@@ -35,16 +30,20 @@ impl Demo for Caps {
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
+    fn view(&self, ui: &mut Ui) {
+        ui.hint("esc", "back");
+        let list = ui.column().gap(Space::Medium);
         for (index, (name, unlocks)) in CAPS.iter().enumerate() {
-            let on = index == context.status.cap as usize;
-            let y = 28 + index as i32 * 34;
-            canvas.text(ui::LEFT, y, name, if on { theme.highlight } else { theme.name });
-            canvas.text_in(Font::Small, ui::LEFT, y + 14, unlocks, theme.text);
+            let on = index == usize::from(ui.status.cap);
+            list.child(ui.column().children([
+                ui.text(name).color(if on { Role::Highlight } else { Role::Name }),
+                ui.text(unlocks).font(Font::Small),
+            ]));
         }
-        ui::paragraph(canvas, 132, "Switch the cap in the emulator panel.", theme.text);
-        canvas.title_bar("caps");
-        canvas.hint_bar(&[Hint { key: "esc", action: "back" }], 0, 0);
+        ui.add(ui.column().grow().padding(Space::Small).children([
+            list,
+            ui.spacer(),
+            ui.text("Switch the cap in the emulator panel.").wrap(),
+        ]));
     }
 }

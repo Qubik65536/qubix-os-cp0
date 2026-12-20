@@ -1,114 +1,149 @@
 // Arithmetic: a tiny calculator. Type an expression, Enter evaluates it.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
+#include <charconv>
 #include <cstdlib>
+#include <optional>
 #include <string>
-
-#include <cmath>
-#include <cstdio>
 #include <string_view>
 
 namespace arithmetic {
 namespace {
-/// A recursive descent parser: sum of products of factors.
+using qubix::Role;
+using qubix::Space;
+
 class Parser {
   public:
     explicit Parser(std::string_view text) : text_(text) {}
 
-    bool evaluate(double &value) {
-        if (!sum(value)) return false;
-        return peek() == 0;
+    /// The value of the whole text, or none when it is not an expression.
+    std::optional<double> evaluate() {
+        auto value = sum();
+        if (!value || peek()) return std::nullopt;
+        return value;
     }
 
   private:
     std::string_view text_;
     size_t at_ = 0;
 
+    /// The next character that is not a space, or 0 at the end.
     char peek() {
         while (at_ < text_.size() && text_[at_] == ' ') at_++;
         return at_ < text_.size() ? text_[at_] : 0;
     }
 
-    bool sum(double &value) {
-        if (!product(value)) return false;
-        for (char next = peek(); next == '+' || next == '-'; next = peek()) {
+    /// sum = product (("+" | "-") product)*
+    std::optional<double> sum() {
+        auto value = product();
+        for (char next = peek(); value && (next == '+' || next == '-'); next = peek()) {
             at_++;
-            double right;
-            if (!product(right)) return false;
-            value = next == '+' ? value + right : value - right;
+            auto right = product();
+            if (!right) return std::nullopt;
+            *value = next == '+' ? *value + *right : *value - *right;
         }
-        return true;
+        return value;
     }
 
-    bool product(double &value) {
-        if (!factor(value)) return false;
-        for (char next = peek(); next == '*' || next == '/'; next = peek()) {
+    /// product = factor (("*" | "/") factor)*
+    std::optional<double> product() {
+        auto value = factor();
+        for (char next = peek(); value && (next == '*' || next == '/'); next = peek()) {
             at_++;
-            double right;
-            if (!factor(right) || (next == '/' && right == 0)) return false;
-            value = next == '*' ? value * right : value / right;
+            auto right = factor();
+            if (!right || (next == '/' && *right == 0)) return std::nullopt;
+            *value = next == '*' ? *value * *right : *value / *right;
         }
-        return true;
+        return value;
     }
 
-    bool factor(double &value) {
+    /// factor = number | "-" factor | "(" sum ")"
+    std::optional<double> factor() {
         char next = peek();
         if (next == '-') {
             at_++;
-            if (!factor(value)) return false;
-            value = -value;
-            return true;
+            auto value = factor();
+            if (!value) return std::nullopt;
+            return -*value;
         }
         if (next == '(') {
             at_++;
-            if (!sum(value) || peek() != ')') return false;
+            auto value = sum();
+            if (!value || peek() != ')') return std::nullopt;
             at_++;
-            return true;
+            return value;
         }
         size_t start = at_;
         while (at_ < text_.size() && ((text_[at_] >= '0' && text_[at_] <= '9') || text_[at_] == '.')) at_++;
-        if (start == at_) return false;
+        if (start == at_) return std::nullopt;
         std::string number(text_.substr(start, at_ - start));
         char *end = nullptr;
-        value = std::strtod(number.c_str(), &end);
-        return end && *end == 0;
+        double value = std::strtod(number.c_str(), &end);
+        if (*end != 0) return std::nullopt;
+        return value;
     }
 };
 
-std::string line, answer;
+std::optional<double> evaluate(std::string_view text) { return Parser(text).evaluate(); }
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is_character(key) && !key.ctrl && line.size() < 28) line.push_back(static_cast<char>(key.character));
-    if (qubix::is(key, QUBIX_KEY_SPACE) && line.size() < 28) line.push_back(' ');
-    if (qubix::is(key, QUBIX_KEY_BACKSPACE) && !line.empty()) line.pop_back();
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (qubix::is(key, QUBIX_KEY_ENTER)) {
-        double value = 0;
-        char buffer[40];
-        if (Parser(line).evaluate(value)) {
-            std::snprintf(buffer, sizeof buffer, "= %g", value);
-            answer = buffer;
-        } else answer = "? not an expression";
+/// A number in plain digits, never with an exponent: the fewest digits that read back as the
+/// same number, then zeros up to the decimal point.
+std::string decimal(double value) {
+    char buffer[32];
+    char *end = std::to_chars(buffer, buffer + sizeof buffer - 1, value, std::chars_format::scientific).ptr;
+    *end = 0;
+    // As "-1.25e+03": a sign, the digits with a point after the first, and the exponent.
+    std::string_view text(buffer, end);
+    size_t exponent_at = text.find('e');
+    std::string sign = text[0] == '-' ? "-" : "";
+    std::string digits;
+    for (char character : text.substr(sign.size(), exponent_at - sign.size()))
+        if (character != '.') digits.push_back(character);
+    int point = std::atoi(buffer + exponent_at + 1) + 1;
+    if (point <= 0) return sign + "0." + std::string(static_cast<size_t>(-point), '0') + digits;
+    auto whole = static_cast<size_t>(point);
+    if (whole >= digits.size()) return sign + digits + std::string(whole - digits.size(), '0');
+    return sign + digits.substr(0, whole) + "." + digits.substr(whole);
+}
+
+struct Arithmetic {
+    qubix::Field line{28};
+    std::string answer;
+
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        if (qubix::is(key, QUBIX_KEY_ENTER)) {
+            auto value = evaluate(line.text());
+            answer = value ? "= " + decimal(*value) : "? not an expression";
+            return Reply::stay;
+        }
+        // The line takes characters, even with Alt, Space and Backspace, and nothing else.
+        if ((qubix::is_character(key) && !key.ctrl) || qubix::is(key, QUBIX_KEY_SPACE) || qubix::is(key, QUBIX_KEY_BACKSPACE)) {
+            qubix::Key plain = key;
+            plain.alt = false;
+            line.key(plain);
+        }
+        return Reply::stay;
     }
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.text_field({4, 22, 312, 23}, ">", line);
-    canvas.text(ui::left, 56, answer, theme.highlight);
-    ui::paragraph(canvas, 80, "Try (1 + 2) * 3 / 4, then 1 / 0.", theme.text);
-    canvas.title_bar("arithmetic");
-    static constexpr qubix::Hint hints[] = {{"ent", "evaluate"}, {"bksp", "delete"}, {"esc", "back"}};
-    canvas.hint_bar(hints);
-}
+    void view(qubix::Ui &ui) const {
+        ui.hints({
+            {"ent", "evaluate"},
+            {"bksp", "delete"},
+            {"esc", "back"},
+        });
+        ui.add(ui.input(line, ">"),
+               ui.column().padding(Space::small).gap(Space::large).children(
+                   ui.text(answer).color(Role::highlight),
+                   ui.text("Try (1 + 2) * 3 / 4, then 1 / 0.").wrap()));
+    }
+};
 
 constexpr std::string_view terms[] = {"calculator", "parser", "expression", "repl"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Arithmetic>({
     .info = {
         .name = "Arithmetic",
         .category = Category::recipes,
@@ -118,8 +153,6 @@ extern constexpr Demo demo{
         .result = "Precedence and brackets work. Invalid input is refused, not guessed.",
     },
     .file = "arithmetic",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace arithmetic

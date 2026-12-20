@@ -1,54 +1,46 @@
 // Alert: a notice that stays until dismissed, and says what to do next.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
 #include <string_view>
 
 namespace alert {
 namespace {
+using control::Control;
+
+enum class State { normal, error, disabled };
 constexpr std::string_view states[] = {"Normal", "Error", "Disabled"};
 
-int state = 0;
-bool shown = true;
-std::string_view result;
+struct Alert {
+    Control<State> control{states};
+    bool shown = true;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        shown = true;
-        result = {};
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) {
+            if (control.changed) shown = true;
+            return *reply;
+        }
+        if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;
+        shown = !shown;
+        control.result = shown ? "" : "Dismissed. Enter shows it again.";
         return Reply::stay;
     }
-    if (!qubix::is(key, QUBIX_KEY_ENTER)) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    shown = !shown;
-    result = shown ? "" : "Dismissed. Enter shows it again.";
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    if (shown) {
-        qubix::Rect rect{20, 50, 280, 60};
-        canvas.fill(rect, theme.tile);
-        canvas.fill({rect.x, rect.y, 4, rect.h}, state == 1 ? theme.highlight : theme.main);
-        canvas.text(32, 58, state == 1 ? "Could not save" : "Storage almost full", theme.name);
-        canvas.text(32, 78, state == 1 ? "Free 2 MB, then press Enter to retry." : "12 MB left. Old recordings use most.", theme.text, qubix::Font::small);
-        canvas.text(32, 94, "Enter dismisses", theme.text, qubix::Font::small);
+    void view(qubix::Ui &ui) const {
+        bool failed = control.state() == State::error;
+        auto notice = !shown ? ui.box() : ui.alert(
+            failed ? "Could not save" : "Storage almost full",
+            failed ? "Free 2 MB, then press Enter to retry." : "12 MB left. Old recordings use most.",
+            {.failed = failed}
+        ).fill_width().disabled(control.disabled()).child(ui.text("Enter dismisses"));
+        control.view(ui, {{"ent", "dismiss"}}, notice);
     }
-    static constexpr qubix::Hint hints[] = {{"ent", "dismiss"}};
-    control::frame(canvas, context, {"Alert", states, state, result, hints});
-}
+};
 
 constexpr std::string_view terms[] = {"warning", "error", "notice"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Alert>({
     .info = {
         .name = "Alert",
         .category = Category::feedback,
@@ -58,8 +50,6 @@ extern constexpr Demo demo{
         .result = "The error says what to do to retry, not only what failed.",
     },
     .file = "alert",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace alert

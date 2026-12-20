@@ -1,13 +1,11 @@
 //! Key events: every press and release as the app gets it, with its modifiers.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key};
-use crate::ui;
+use crate::qubix::{key, Key, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Key events",
     category: Category::Input,
-    file: "key_events",
     terms: &["KeyEvent", "handleKey", "modifiers", "ctrl", "Fn"],
     use_case: "What an app receives for a key: the key, down or up, and Ctrl and Alt.",
     keys: "Type fxzc, then Fn with the same keys, then Ctrl+C.",
@@ -16,6 +14,7 @@ static INFO: Info = Info {
 
 const KEPT: usize = 6;
 
+/// A key event in words, such as "down  ctrl+c".
 fn describe(key: &Key) -> String {
     let state = if key.down { "down" } else { "up  " };
     let ctrl = if key.ctrl { "ctrl+" } else { "" };
@@ -33,10 +32,6 @@ pub struct KeyEvents {
 }
 
 impl Demo for KeyEvents {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if key.down && key.is(key::ESC) {
             return Reply::Leave;
@@ -46,16 +41,16 @@ impl Demo for KeyEvents {
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        canvas.title_bar("key events");
+    fn view(&self, ui: &mut Ui) {
+        ui.hint("esc", "back");
+        let lines = ui.column().padding(Space::Small).gap(Space::Medium);
         if self.events.is_empty() {
-            ui::paragraph(canvas, 30, "Press any key. Try f x z c, then Fn with them, then Ctrl+C.", theme.name);
+            lines
+                .child(ui.text("Press any key. Try f x z c, then Fn with them, then Ctrl+C.").wrap().color(Role::Name));
         }
         for (index, key) in self.events.iter().enumerate() {
-            let color = if index == 0 { theme.highlight } else { theme.text };
-            canvas.text(ui::LEFT, 28 + index as i32 * 20, &describe(key), color);
+            lines.child(ui.text(&describe(key)).color(if index == 0 { Role::Highlight } else { Role::Text }));
         }
-        canvas.hint_bar(&[Hint { key: "esc", action: "back" }], 0, 0);
+        ui.add(lines);
     }
 }

@@ -1,68 +1,66 @@
 (* Select: a closed field that opens a list. Esc cancels a change not yet saved. *)
 
-let states = [| "Normal"; "Short names"; "Disabled" |]
+type state = Normal | Short_names | Disabled
+
+let control = Control.make [| (Normal, "Normal"); (Short_names, "Short names"); (Disabled, "Disabled") |]
 let long = [| "Default"; "Orange" |]
 let short = [| "Def"; "Org" |]
-let state = ref 0
 let saved = ref 0
-let choice = ref 0
 let opened = ref false
-let result = ref ""
-let names () = if !state = 1 then short else long
+
+(* The choice in the open list, not yet saved. *)
+let choice = Qubix.Tabs_state.make ()
+
+let names () = if Control.state control = Short_names then short else long
+
+(* While open, Z/C move, Enter saves and Esc cancels; Esc doesn't leave. *)
+let handle_open key =
+  if Qubix.is key Qubix.Key.esc then begin
+    opened := false;
+    control.result <- "Cancelled"
+  end
+  else if Qubix.is key Qubix.Key.enter then begin
+    saved := choice.selected;
+    opened := false;
+    control.result <- "Saved"
+  end
+  else ignore (Qubix.Tabs_state.handle_key choice key (Array.length long))
 
 let handle_key (key : Qubix.key) : Demo.reply =
   if not key.down then Stay
   else if !opened then begin
-    if Qubix.is key Qubix.Key.esc then begin
-      opened := false;
-      result := "Cancelled"
-    end
-    else if Qubix.is key Qubix.Key.enter then begin
-      saved := !choice;
-      opened := false;
-      result := "Saved"
-    end
-    else choice := Control.cycle !choice (Array.length long) key;
+    handle_open key;
     Stay
   end
-  else if Qubix.is key Qubix.Key.esc then Leave
-  else begin
-    (match Control.change_state !state (Array.length states) key with
-    | Some next ->
-        state := next;
-        result := ""
-    | None when not (Qubix.is key Qubix.Key.enter) -> ()
-    | None when !state = 2 -> result := Control.disabled_result
+  else
+    match Control.handle_key control key with
+    | Some reply -> reply
     | None ->
-        choice := !saved;
-        opened := true;
-        result := "");
-    Stay
-  end
+        if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
+          choice.selected <- !saved;
+          opened := true;
+          control.result <- ""
+        end;
+        Stay
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
-  Qubix.text 40 56 "Theme" theme.name;
-  Control.box theme 50 140 ((names ()).(!saved) ^ " v") ~filled:false ~muted:(!state = 2);
-  if !opened then
-    Array.iteri (fun index name -> Qubix.list_item (Qubix.rect 90 (78 + (index * 22)) 140 22) Qubix.Icon.none name (index = !choice)) (names ());
+let view () =
+  let open Qubix.Ui in
+  let off = Control.disabled control in
   let hints = if !opened then [ ("z/c", "move"); ("ent", "save"); ("esc", "cancel") ] else [ ("ent", "open") ] in
-  Control.frame context ~title:"Select" ~states ~state:!state ~result:!result ~hints
+  let menu = if !opened then Some choice else None in
+  row () |> gap Large |> alignment Center |> disabled off
+  |> children [ text "Theme" |> color Name; select (names ()) !saved ?menu ~disabled:off ]
+  |> Control.view control ~hints
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Select";
-        category = Demo.Fields;
-        file = "select";
-        terms = [ "dropdown"; "combo box"; "picker"; "list box" ];
-        use_case = "One choice from a list too long to show at once, such as a theme.";
-        keys = "Enter opens, Z/C moves, Enter saves. Esc cancels while open.";
-        result = "Cancelling keeps the saved choice. Esc leaves only when closed.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "Select";
+      category = Fields;
+      file = "select";
+      terms = [ "dropdown"; "combo box"; "picker"; "list box" ];
+      use_case = "One choice from a list too long to show at once, such as a theme.";
+      keys = "Enter opens, Z/C moves, Enter saves. Esc cancels while open.";
+      result = "Cancelling keeps the saved choice. Esc leaves only when closed.";
+    }
+    ~handle_key view

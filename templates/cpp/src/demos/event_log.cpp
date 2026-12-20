@@ -1,74 +1,91 @@
 // Event log: a scrolling record of what happened, newest at the bottom.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
-#include <string>
+#include <limits>
+#include <optional>
 #include <string_view>
 
 namespace event_log {
 namespace {
+using qubix::Role;
+using qubix::Space;
+
 constexpr std::string_view kinds[] = {"door opened", "door closed", "motion"};
-constexpr int most = 20;
-constexpr int rows = 6;
+constexpr size_t max = 20;
+constexpr size_t rows = 6;
 
 struct Entry {
     uint32_t second;
-    int kind;
+    size_t kind;
 };
 
-Entry log[most];
-int count = 0, scroll = 0;
-uint32_t seconds_ms = 0;
+struct EventLog {
+    std::array<Entry, max> log;
+    size_t count = 0;
+    size_t scroll = 0;
+    uint32_t clock_ms = 0;
 
-void add(int kind) {
-    if (count == most) {
-        std::copy(log + 1, log + most, log);
-        count--;
+    /// The first line in view when the newest is the last.
+    size_t last_scroll() const { return count > rows ? count - rows : 0; }
+
+    /// Logs an event, dropping the oldest when the log is full, and scrolls to it.
+    void add(size_t kind) {
+        if (count == max) {
+            std::copy(log.begin() + 1, log.end(), log.begin());
+            count--;
+        }
+        log[count] = {clock_ms / 1000, kind};
+        count++;
+        scroll = last_scroll();
     }
-    log[count] = {seconds_ms / 1000, kind};
-    count++;
-    scroll = std::max(count - rows, 0);
-}
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (qubix::is(key, QUBIX_KEY_BACKSPACE)) {
-        count = 0;
-        scroll = 0;
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        if (qubix::is(key, QUBIX_KEY_BACKSPACE)) {
+            count = 0;
+            scroll = 0;
+        }
+        if (qubix::is_character(key) && key.character >= '1' && key.character <= '3') add(key.character - '1');
+        if (auto to = qubix::nav(key)) switch (*to) {
+            case qubix::Nav::up: scroll = scroll > 0 ? scroll - 1 : 0; break;
+            case qubix::Nav::down: scroll = std::min(scroll + 1, last_scroll()); break;
+            default: break;
+            }
+        return Reply::stay;
     }
-    if (qubix::is_character(key) && key.character >= '1' && key.character <= '3') add(key.character - '1');
-    auto to = ui::direction(key);
-    if (to == ui::Direction::up) scroll = std::max(scroll - 1, 0);
-    if (to == ui::Direction::down) scroll = std::min(scroll + 1, std::max(count - rows, 0));
-    return Reply::stay;
-}
 
-/// A clock for the timestamps, while the log is open.
-int32_t tick_interval() { return 1000; }
+    /// A clock for the timestamps, while the log is open.
+    std::optional<uint32_t> tick_interval() const { return 1000; }
 
-void tick(uint32_t ms) { seconds_ms = ms > UINT32_MAX - seconds_ms ? UINT32_MAX : seconds_ms + ms; }
-
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    if (count == 0) ui::paragraph(canvas, 30, "Press 1, 2 or 3 to log an event.", theme.text);
-    for (int row = 0; scroll + row < std::min(scroll + rows, count); row++) {
-        const Entry &entry = log[scroll + row];
-        std::string_view kind = kinds[entry.kind];
-        std::string line = ui::format("%4u s  %.*s", entry.second, static_cast<int>(kind.size()), kind.data());
-        canvas.text(ui::left, 26 + row * 20, line, scroll + row + 1 == count ? theme.highlight : theme.name);
+    void tick(uint32_t elapsed_ms) {
+        clock_ms = elapsed_ms > std::numeric_limits<uint32_t>::max() - clock_ms ? std::numeric_limits<uint32_t>::max() : clock_ms + elapsed_ms;
     }
-    canvas.title_bar("event log");
-    static constexpr qubix::Hint hints[] = {{"1-3", "log"}, {"f/x", "scroll"}, {"bksp", "clear"}};
-    canvas.hint_bar(hints);
-}
+
+    void view(qubix::Ui &ui) const {
+        ui.hints({
+            {"1-3", "log"},
+            {"f/x", "scroll"},
+            {"bksp", "clear"},
+        });
+        auto lines = ui.column().padding(Space::small).gap(Space::medium);
+        if (count == 0) lines.child(ui.text("Press 1, 2 or 3 to log an event.").wrap());
+        size_t end = std::min(scroll + rows, count);
+        for (size_t index = scroll; index < end; index++) {
+            bool newest = index + 1 == count;
+            lines.child(ui.textf("{:>4} s  {}", log[index].second, kinds[log[index].kind]).color(newest ? Role::highlight : Role::name));
+        }
+        ui.add(lines);
+    }
+};
 
 constexpr std::string_view terms[] = {"log", "history", "scroll", "timestamps"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<EventLog>({
     .info = {
         .name = "Event log",
         .category = Category::recipes,
@@ -78,10 +95,6 @@ extern constexpr Demo demo{
         .result = "The newest line is highlighted. After twenty, the oldest goes.",
     },
     .file = "event_log",
-    .handle_key = handle_key,
-    .render = render,
-    .tick_interval = tick_interval,
-    .tick = tick,
-};
+});
 
 } // namespace event_log

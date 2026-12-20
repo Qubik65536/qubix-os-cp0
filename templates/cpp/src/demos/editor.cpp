@@ -1,79 +1,102 @@
 // Editor: several lines of text with a cursor. Read only lets the cursor move but not change.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
 #include <algorithm>
-#include <string>
+#include <array>
 #include <string_view>
 
 namespace editor {
 namespace {
-constexpr std::string_view states[] = {"Normal", "Read only", "Disabled"};
-constexpr int width = 30;
+using control::Control;
+using qubix::Role;
+using qubix::Space;
 
-int state = 0;
-std::string padded(std::string_view words) {
-    std::string row(words);
-    row.resize(width, ' ');
-    return row;
+enum class State { normal, read_only, disabled };
+constexpr std::string_view states[] = {"Normal", "Read only", "Disabled"};
+constexpr size_t width = 30;
+using Line = std::array<char, width>;
+
+/// A line of the editor: the text, padded with spaces to the width.
+constexpr Line padded(std::string_view text) {
+    Line line{};
+    line.fill(' ');
+    std::copy(text.begin(), text.end(), line.begin());
+    return line;
 }
 
-// Each line is a row of fixed width, spaces included, as on a terminal.
-std::string text[3] = {padded("Buy milk"), padded("Call Ana"), padded("Fix bike")};
-int line = 0, column = 8;
-std::string_view result;
+struct Editor {
+    Control<State> control{states};
+    std::array<Line, 3> text = {padded("Buy milk"), padded("Call Ana"), padded("Fix bike")};
+    size_t line = 0;
+    size_t column = 8;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
-        return Reply::stay;
-    }
-    if (!control::acts(key)) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    int step = control::step(key);
-    if (step < 0) {
-        if (column > 0) column--;
-        else if (line > 0) line--, column = width - 1;
-    } else if (step > 0) {
-        if (column < width - 1) column++;
-        else if (line < 2) line++, column = 0;
-    }
-    if (qubix::is(key, QUBIX_KEY_ENTER)) {
-        if (state == 1) {
-            result = "Read only: nothing inserted";
-        } else {
-            // Insert an a at the cursor and push the rest of the line right.
-            std::string &row = text[line];
-            row.insert(static_cast<size_t>(column), 1, 'a');
-            row.resize(width, ' ');
-            column = std::min(column + 1, width - 1);
-            result = "Inserted a";
+    void move_left() {
+        if (column > 0) {
+            column--;
+        } else if (line > 0) {
+            line--;
+            column = width - 1;
         }
     }
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    for (int index = 0; index < 3; index++) {
-        int y = 52 + index * 18;
-        canvas.text(ui::left, y, text[index], state == 2 ? theme.wallpaper : theme.name);
-        if (index == line && state != 2) canvas.fill({ui::left + column * qubix::text_width("x"), y - 2, 1, qubix::text_height() + 4}, theme.highlight);
+    void move_right() {
+        if (column < width - 1) {
+            column++;
+        } else if (line < text.size() - 1) {
+            line++;
+            column = 0;
+        }
     }
-    static constexpr qubix::Hint hints[] = {{"z/c", "cursor"}, {"ent", "insert"}};
-    control::frame(canvas, context, {"Editor", states, state, result, hints});
-}
+
+    /// Inserts an a at the cursor and pushes the rest of the line right.
+    void insert() {
+        Line &row = text[line];
+        std::copy_backward(row.begin() + static_cast<std::ptrdiff_t>(column), row.end() - 1, row.end());
+        row[column] = 'a';
+        column = std::min(column + 1, width - 1);
+    }
+
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (!control::acts(key) || control.refused()) return Reply::stay;
+        switch (control::step(key)) {
+        case -1: move_left(); break;
+        case 1: move_right(); break;
+        default: break;
+        }
+        if (!qubix::is(key, QUBIX_KEY_ENTER)) return Reply::stay;
+        if (control.state() == State::read_only) {
+            control.result = "Read only: nothing inserted";
+        } else {
+            insert();
+            control.result = "Inserted a";
+        }
+        return Reply::stay;
+    }
+
+    void view(qubix::Ui &ui) const {
+        auto lines = ui.column().gap(Space::small).disabled(control.disabled());
+        for (size_t index = 0; index < text.size(); index++) {
+            auto shown = ui.text(std::string_view(text[index].data(), width)).color(Role::name);
+            // The cursor is a line one character wide in front of its column.
+            if (index == line && !control.disabled()) {
+                auto x = qubix::px(static_cast<int32_t>(column) * qubix::advance());
+                shown.child(ui.box().size(1, qubix::line_height()).background(Role::highlight).at(qubix::Corner::top_left, x, Space::none));
+            }
+            lines.child(shown);
+        }
+        control.view(ui, {
+            {"z/c", "cursor"},
+            {"ent", "insert"},
+        }, lines);
+    }
+};
 
 constexpr std::string_view terms[] = {"text area", "multiline", "cursor", "notes"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Editor>({
     .info = {
         .name = "Editor",
         .category = Category::views,
@@ -83,8 +106,6 @@ extern constexpr Demo demo{
         .result = "Read only still moves the cursor but changes nothing.",
     },
     .file = "editor",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace editor

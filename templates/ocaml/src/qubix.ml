@@ -122,8 +122,30 @@ module Icon = struct
   let none = -1
 end
 
-let width = 320
-let height = 170
+(* The measures of the screen and of the kit's components, as qubix.h gives them. *)
+type measures = {
+  screen_width : int;
+  screen_height : int;
+  content_y : int;
+  content_height : int;
+  row_height : int;
+  compact_height : int;
+  dense_height : int;
+  field_height : int;
+  screen_gap : int;
+}
+
+external measures : unit -> measures = "qubix_ml_measures"
+
+let measures = measures ()
+let width = measures.screen_width
+let height = measures.screen_height
+
+(* The area between the title bar and the hint bar, the full width of the screen. *)
+let content = { x = 0; y = measures.content_y; w = width; h = measures.content_height }
+
+(* Whether a point is inside: the left and top edges are, the right and bottom ones are not. *)
+external rect_contains : rect -> int -> int -> bool = "qubix_ml_rect_contains"
 
 let is key named = key.named = named
 let character key = if key.named = Key.character then Some key.character else None
@@ -144,6 +166,10 @@ external measure : font -> string -> int = "qubix_ml_measure"
 (* The width of one character, and the height of a capital, in a font. *)
 external advance : font -> int = "qubix_ml_advance"
 external cap_height : font -> int = "qubix_ml_cap_height"
+
+(* A line of text in the Ui: a capital with 2 pixels of room above and below, as kit/font.zig has
+   it. *)
+external line_height : font -> int = "qubix_ml_line_height"
 
 (* Real pixels per logical pixel, and the bytes of one frame in RGB565. *)
 external scale : unit -> int = "qubix_ml_scale"
@@ -171,8 +197,8 @@ external tile : rect -> int -> string -> bool -> unit = "qubix_ml_tile"
 external list_item : rect -> int -> string -> bool -> unit = "qubix_ml_list_item"
 external text_field : rect -> string -> string -> unit = "qubix_ml_text_field"
 (* Text fields with English and Pinyin input, kept by the kit by number: Ctrl+Space switches.
-   Pass every key, releases too, and act on those the field ignores. Up to eight are open;
-   field_open gives -1 after that. Draw a field after what its candidates may cover. *)
+   Pass every key, releases too, and act on those the field ignores. Up to max_fields are open;
+   field_open gives -1 after that, and field_close frees a number. Draw a field after what its candidates may cover. *)
 type field = int
 type field_outcome = Ignored | Used | Changed
 
@@ -203,6 +229,21 @@ external theme_builtin : int -> theme option = "qubix_ml_theme_builtin"
 (* A theme file, or the name of its first mistake, such as "MissingRole". *)
 external theme_parse : string -> (theme, string) result = "qubix_ml_theme_parse"
 
+(* The kit's limits, as qubix.h names them: elements and bytes of text a frame keeps, rows in
+   view of a list, labels of tabs and the like, hints, and text fields open at once. *)
+let max_elements = 256
+let max_frame_text = 8192
+let max_list_items = 512
+let max_labels = 32
+let max_hints = 8
+let max_fields = 16
+
+(* An icon read at run time, such as that of an installed app: 24 rows, where bit n of a row is
+   the pixel n from the left. bitmap_parse reads 24 lines of 24 characters, # for a pixel. *)
+type bitmap = int array
+
+external bitmap_parse : string -> bitmap option = "qubix_ml_bitmap_parse"
+
 (* Days after Jan 1, 1970, as a date. *)
 external date_from_days : int -> date = "qubix_ml_date_from_days"
 external date_weekday : date -> string = "qubix_ml_date_weekday"
@@ -211,7 +252,6 @@ external date_weekday : date -> string = "qubix_ml_date_weekday"
 external date_print : date -> string = "qubix_ml_date_print"
 
 let text x y s color = text_in Mono x y s color
-let text_right right y s color = text (right - text_width s) y s color
 let rect x y w h = { x; y; w; h }
 
 (* Movement keys, as the kit reads them: F, X, Z and C or the arrows, Enter and Esc, pressed or
@@ -257,6 +297,9 @@ module List_state = struct
 
   (* The first row in view, in a list of this many rows. *)
   external first : t -> int -> int = "qubix_ml_list_first" [@@noalloc]
+
+  (* Keeps the selection on a list of this many rows, such as one that a filter made shorter. *)
+  external clamp : t -> int -> unit = "qubix_ml_list_clamp" [@@noalloc]
 
   (* Moves the selection on a list of count rows. The kit numbers what happened; the row is
      the selection it leaves. *)
@@ -319,8 +362,28 @@ module Ui = struct
   (* Plain tabs are as wide as their names; segmented ones share the width, the chosen one filled. *)
   type tab_style = Plain | Segmented
 
-  (* A row of a list: a name, and maybe an icon before it and a value at its right end. *)
-  type item = { label : string; value : string option; icon : int option }
+  (* A row of a list: a name, and maybe an icon before it and a value at its right end. The value
+     may have a role of its own, such as a status, and a bitmap read at run time may stand in
+     for the icon. *)
+  type item = { label : string; value : string option; icon : int option; value_color : role option; bitmap : bitmap option }
+
+  (* How a list shows its rows, in the order the stubs read. *)
+  type list_options = { scroll_bar : bool; compact : bool; dense : bool; disabled : bool }
+
+  (* A column of a table: the header shows when any column has a title. Numbers sit at the End;
+     color gives the cells a role of their own, or none for the row's. *)
+  type table_column = { title : string; alignment : justify; color : role option }
+
+  (* A chart draws a bar for each value, or a point. *)
+  type chart_style = Bars | Points
+
+  (* Heights of the kit's components and the gap between parts of a screen, as qubix.h gives them:
+     a row of a list, a compact control, a row of a dense list, a text field. *)
+  let row_height = measures.row_height
+  let compact_height = measures.compact_height
+  let dense_height = measures.dense_height
+  let field_height = measures.field_height
+  let screen_gap = measures.screen_gap
 
   let pixels = function Tiny -> 2 | Small -> 4 | Medium -> 8 | Large -> 12 | Px amount -> amount
 
@@ -342,12 +405,22 @@ module Ui = struct
     build ();
     end_frame ()
 
+  external use_view_stub : unit -> unit = "qubix_ml_use_view"
+
+  (* Builds every frame with view instead of render: the kit clears the screen, and view adds
+     what is on it. Qubix.theme and Qubix.status give the frame's. *)
+  let use_view view =
+    Callback.register "qubix_view" (fun () ->
+        painted := 0;
+        view ());
+    use_view_stub ()
+
   (* What every screen shares. The kit places it. *)
   external root : unit -> element = "qubix_ml_ui_root" [@@noalloc]
   external add : element -> unit = "qubix_ml_ui_add" [@@noalloc]
   external title : string -> unit = "qubix_ml_ui_title" [@@noalloc]
 
-  (* What the title bar shows: battery, charging, Wi-Fi and the clock come from this. *)
+  (* What the title bar shows, all of it kept. *)
   external status : status -> unit = "qubix_ml_ui_status" [@@noalloc]
 
   external hint : string -> string -> unit = "qubix_ml_ui_hint" [@@noalloc]
@@ -369,6 +442,9 @@ module Ui = struct
 
   external text : string -> element = "qubix_ml_ui_text" [@@noalloc]
   external icon : int -> element = "qubix_ml_ui_icon" [@@noalloc]
+
+  (* A bitmap of bitmap_parse; the frame keeps a copy. *)
+  external bitmap : bitmap -> element = "qubix_ml_ui_bitmap" [@@noalloc]
   external paint_number : int -> element = "qubix_ml_ui_paint" [@@noalloc]
 
   (* A drawing of the app's own, in the rectangle that layout gives it. Give it a size, or let it
@@ -396,6 +472,21 @@ module Ui = struct
   let padding_sides ?(top = Px 0) ?(right = Px 0) ?(bottom = Px 0) ?(left = Px 0) element =
     padding_pixels (pixels top) (pixels right) (pixels bottom) (pixels left) element
 
+  external padding_x_pixels : int -> element -> element = "qubix_ml_ui_padding_x" [@@noalloc]
+  external padding_y_pixels : int -> element -> element = "qubix_ml_ui_padding_y" [@@noalloc]
+  external padding_top_pixels : int -> element -> element = "qubix_ml_ui_padding_top" [@@noalloc]
+  external padding_right_pixels : int -> element -> element = "qubix_ml_ui_padding_right" [@@noalloc]
+  external padding_bottom_pixels : int -> element -> element = "qubix_ml_ui_padding_bottom" [@@noalloc]
+  external padding_left_pixels : int -> element -> element = "qubix_ml_ui_padding_left" [@@noalloc]
+
+  (* Padding on left and right, top and bottom, or one side; the other sides keep theirs. *)
+  let padding_x space element = padding_x_pixels (pixels space) element
+  let padding_y space element = padding_y_pixels (pixels space) element
+  let padding_top space element = padding_top_pixels (pixels space) element
+  let padding_right space element = padding_right_pixels (pixels space) element
+  let padding_bottom space element = padding_bottom_pixels (pixels space) element
+  let padding_left space element = padding_left_pixels (pixels space) element
+
   external width : int -> element -> element = "qubix_ml_ui_width" [@@noalloc]
   external height : int -> element -> element = "qubix_ml_ui_height" [@@noalloc]
 
@@ -417,6 +508,10 @@ module Ui = struct
   external background : role -> element -> element = "qubix_ml_ui_background" [@@noalloc]
   external border : role -> element -> element = "qubix_ml_ui_border" [@@noalloc]
   external border_width : int -> element -> element = "qubix_ml_ui_border_width" [@@noalloc]
+
+  (* A line of one pixel along one edge only, such as under a header. *)
+  external border_top : role -> element -> element = "qubix_ml_ui_border_top" [@@noalloc]
+  external border_bottom : role -> element -> element = "qubix_ml_ui_border_bottom" [@@noalloc]
 
   (* The four short corner lines that tiles and fields have. *)
   external corners : role -> element -> element = "qubix_ml_ui_corners" [@@noalloc]
@@ -443,10 +538,10 @@ module Ui = struct
 
   (* Components. They only draw: List_state and Tabs_state handle the keys. *)
   module Stub = struct
-    external list : List_state.t -> string array -> bool -> element = "qubix_ml_ui_list" [@@noalloc]
-    external list_items : List_state.t -> item array -> bool -> element = "qubix_ml_ui_list_items" [@@noalloc]
-    external list_row : item -> bool -> element = "qubix_ml_ui_list_row" [@@noalloc]
-    external tabs : Tabs_state.t -> string array -> tab_style -> element = "qubix_ml_ui_tabs" [@@noalloc]
+    external list : List_state.t -> string array -> list_options -> element = "qubix_ml_ui_list" [@@noalloc]
+    external list_items : List_state.t -> item array -> list_options -> element = "qubix_ml_ui_list_items" [@@noalloc]
+    external list_row : item -> bool -> role option -> bitmap option -> element = "qubix_ml_ui_list_row" [@@noalloc]
+    external tabs : Tabs_state.t -> string array -> int array -> tab_style -> element = "qubix_ml_ui_tabs" [@@noalloc]
     external button : string -> bool -> bool -> element = "qubix_ml_ui_button" [@@noalloc]
     external checkbox : string -> bool -> bool -> bool -> element = "qubix_ml_ui_checkbox" [@@noalloc]
     external radio : string -> bool -> bool -> element = "qubix_ml_ui_radio" [@@noalloc]
@@ -458,19 +553,39 @@ module Ui = struct
     external spinner : float -> bool -> element = "qubix_ml_ui_spinner" [@@noalloc]
     external scroll_bar : int -> int -> int -> element = "qubix_ml_ui_scroll_bar" [@@noalloc]
     external tile : int -> string -> bool -> element = "qubix_ml_ui_tile" [@@noalloc]
+    external pair : string -> string -> int -> bool -> element = "qubix_ml_ui_pair" [@@noalloc]
     external description_list : string array -> string array -> int -> element = "qubix_ml_ui_description_list" [@@noalloc]
+    external accordion : string -> bool -> element -> bool -> bool -> element = "qubix_ml_ui_accordion" [@@noalloc]
+    external alert : string -> string -> bool -> element = "qubix_ml_ui_alert" [@@noalloc]
+    external rating : int -> int -> bool -> element = "qubix_ml_ui_rating" [@@noalloc]
+    external select : string array -> int -> Tabs_state.t option -> bool -> element = "qubix_ml_ui_select" [@@noalloc]
+    external steps : string array -> int -> int -> bool -> element = "qubix_ml_ui_steps" [@@noalloc]
+    external table : table_column array -> string array array -> int -> bool -> bool -> element = "qubix_ml_ui_table" [@@noalloc]
+    external chart : int array -> int * int -> int -> chart_style -> bool -> element = "qubix_ml_ui_chart" [@@noalloc]
+    external split_view : element -> element -> int -> bool -> bool -> element = "qubix_ml_ui_split_view" [@@noalloc]
   end
 
-  let item ?value ?icon label = { label; value; icon }
+  let item ?value ?icon ?value_color ?bitmap label = { label; value; icon; value_color; bitmap }
 
-  (* The rows in view of a list of names. *)
-  let list ?(scroll_bar = false) state names = Stub.list state names scroll_bar
+  (* The rows in view of a list of names. Compact rows are as high as a compact control, and dense
+     ones 16 pixels, for a short fixed list that must show every row; a disabled list is muted,
+     with no row marked. *)
+  let list ?(scroll_bar = false) ?(compact = false) ?(dense = false) ?(disabled = false) state names =
+    Stub.list state names { scroll_bar; compact; dense; disabled }
 
-  (* The rows in view of a list of items, with values and icons. *)
-  let list_items ?(scroll_bar = false) state items = Stub.list_items state items scroll_bar
+  (* The rows in view of a list of items, with values, icons, coloured values and bitmaps. *)
+  let list_items ?(scroll_bar = false) ?(compact = false) ?(dense = false) ?(disabled = false) state items =
+    Stub.list_items state items { scroll_bar; compact; dense; disabled }
 
-  let list_row ?(selected = false) item = Stub.list_row item selected
-  let tabs ?(style = Plain) state labels = Stub.tabs state labels style
+  (* A row of a list on its own. value_color gives the value a role of its own, such as a status;
+     bitmap shows an icon read at run time in place of the item's. Either may come with the item. *)
+  let list_row ?(selected = false) ?value_color ?bitmap item =
+    let or_item given own = match given with Some _ -> given | None -> own in
+    Stub.list_row item selected (or_item value_color item.value_color) (or_item bitmap item.bitmap)
+
+  (* Tabs, maybe with a count for each, such as the updates that wait: a badge after the name when
+     it is above 0. *)
+  let tabs ?(style = Plain) ?(counts = [||]) state labels = Stub.tabs state labels counts style
 
   (* The primary button is filled; a disabled one is muted. *)
   let button ?(primary = false) ?(disabled = false) label = Stub.button label primary disabled
@@ -510,7 +625,57 @@ module Ui = struct
   (* A tile of Home: an icon and a name. *)
   let tile ?(selected = false) icon name = Stub.tile icon name selected
 
+  (* A label and its value on one line; a value that doesn't fit ends in "...". label_width
+     lines up the values of several. *)
+  let pair ?(label_width = 0) ?(selected = false) label value = Stub.pair label value label_width selected
+
   (* Labels and values in two columns, the values lined up; selected marks a label. *)
   let description_list ?selected labels values =
     Stub.description_list labels values (Option.value selected ~default:(-1))
+
+  (* The components of the catalogue's controls. *)
+
+  (* A header row, marked v when expanded and > when not, with the body indented under it. *)
+  let accordion ?(selected = false) ?(disabled = false) title ~expanded body = Stub.accordion title expanded body selected disabled
+
+  (* A notice with a bar down its left side, in the highlight when something failed. *)
+  let alert ?(failed = false) title message = Stub.alert title message failed
+
+  (* Actions one under the other; the state's selected one has the focus. *)
+  external menu : Tabs_state.t -> string array -> element = "qubix_ml_ui_menu" [@@noalloc]
+
+  (* A rating of value stars out of most. *)
+  let rating ?(disabled = false) value most = Stub.rating value most disabled
+
+  (* A field with the saved choice. menu is the state of its open menu; without it, it is closed. *)
+  let select ?menu ?(disabled = false) labels saved = Stub.select labels saved menu disabled
+
+  (* A bar in place of text that is still loading, as wide as this many characters. *)
+  external skeleton : int -> element = "qubix_ml_ui_skeleton" [@@noalloc]
+
+  (* Steps of a task, the current one marked; failed marks the step that failed. *)
+  let steps ?failed ?(disabled = false) names current = Stub.steps names current (Option.value failed ~default:(-1)) disabled
+
+  (* The views and data of the catalogue. *)
+
+  let table_column ?(title = "") ?(alignment : justify = Start) ?color () = { title; alignment; color }
+
+  (* Rows of cells under the columns. The first column takes the room the others leave; they are
+     as wide as their widest cell. selected marks a row. *)
+  let table ?selected ?(compact = false) ?(disabled = false) columns rows =
+    Stub.table columns rows (Option.value selected ~default:(-1)) compact disabled
+
+  (* Values between low and high; cursor shows one in the highlight. It grows to the room it has. *)
+  let chart ?cursor ?(style = Bars) ?(disabled = false) ~low ~high values =
+    Stub.chart values (low, high) (Option.value cursor ~default:(-1)) style disabled
+
+  (* Layers that the kit places once the screen is laid out: a sheet over the bottom of an element,
+     leaving its first row in view, and a popover beside an element. *)
+  external sheet : element -> element -> unit = "qubix_ml_ui_sheet" [@@noalloc]
+  external popover : element -> element -> unit = "qubix_ml_ui_popover" [@@noalloc]
+
+  (* Two framed panes that share the room: share is the first one's part, from 0 to 100. Beside
+     each other a handle marks the divider. It fills its parent. *)
+  let split_view ?(share = 50) ?(stacked = false) ?(disabled = false) first second =
+    Stub.split_view first second share stacked disabled
 end

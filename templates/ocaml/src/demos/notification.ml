@@ -1,57 +1,44 @@
 (* Notification: a brief banner over what you are doing, without taking the focus. *)
 
-let states = [| "Normal"; "Long text"; "Disabled" |]
-let rows = [| "Chat with Ana"; "Chat with Ben"; "Chat with Cai" |]
-let state = ref 0
-let shown = ref true
-let focus = ref 1
-let result = ref ""
+type state = Normal | Long_text | Disabled
 
-let handle_key (key : Qubix.key) : Demo.reply =
-  if not key.down then Stay
-  else if Qubix.is key Qubix.Key.esc then Leave
-  else begin
-    (match Control.change_state !state (Array.length states) key with
-    | Some next ->
-        state := next;
-        shown := true;
-        result := ""
-    | None when !state = 2 && Control.acts key -> result := Control.disabled_result
-    | None ->
+let control = Control.make [| (Normal, "Normal"); (Long_text, "Long text"); (Disabled, "Disabled") |]
+let chats = [| "Chat with Ana"; "Chat with Ben"; "Chat with Cai" |]
+let focus = { (Qubix.Tabs_state.make ()) with selected = 1 }
+let shown = ref true
+
+let handle_key key : Demo.reply =
+  match Control.handle_key control key with
+  | Some reply ->
+      if control.changed then shown := true;
+      reply
+  | None ->
+      if Control.acts key && not (Control.refused control) then begin
         (* The list keeps its focus while the banner shows. *)
-        focus := Control.cycle !focus (Array.length rows) key;
+        ignore (Qubix.Tabs_state.handle_key focus key (Array.length chats));
         if Qubix.is key Qubix.Key.enter then begin
           shown := not !shown;
-          result := if !shown then "" else "Dismissed"
-        end);
-    Stay
-  end
+          control.result <- (if !shown then "" else "Dismissed")
+        end
+      end;
+      Stay
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
-  Array.iteri (fun index row -> Qubix.list_item (Qubix.rect 4 (70 + (index * 22)) 312 22) Qubix.Icon.none row (index = !focus)) rows;
-  if !shown then begin
-    let banner = Qubix.rect 20 44 280 22 in
-    Qubix.fill banner theme.tile;
-    Qubix.stroke banner 1 theme.highlight;
-    Qubix.text 28 51 (if !state = 1 then "Ben: are you coming to the ..." else "Ben: on my way") theme.name
-  end;
-  Control.frame context ~title:"Notification" ~states ~state:!state ~result:!result ~hints:[ ("z/c", "move"); ("ent", "dismiss") ]
+let view () =
+  let open Qubix.Ui in
+  (* The kit shortens a message that is too long for the banner. *)
+  if !shown then
+    notification (if Control.state control = Long_text then "Ben: are you coming to the party tonight?" else "Ben: on my way");
+  menu focus chats |> fill_width |> disabled (Control.disabled control) |> Control.view control ~hints:[ ("z/c", "move"); ("ent", "dismiss") ]
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Notification";
-        category = Demo.Feedback;
-        file = "notification";
-        terms = [ "banner"; "toast"; "incoming"; "notice" ];
-        use_case = "Something arrived, such as a message, while you do something else.";
-        keys = "Z/C still moves the list. Enter dismisses. F/X: Normal, Long text, Disabled.";
-        result = "The focus stays where it was. Long text is shortened.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "Notification";
+      category = Feedback;
+      file = "notification";
+      terms = [ "banner"; "toast"; "incoming"; "notice" ];
+      use_case = "Something arrived, such as a message, while you do something else.";
+      keys = "Z/C still moves the list. Enter dismisses. F/X: Normal, Long text, Disabled.";
+      result = "The focus stays where it was. Long text is shortened.";
+    }
+    ~handle_key view

@@ -16,9 +16,8 @@ const Spinner = struct {
     angle: f32 = 0,
 
     pub fn handleKey(self: *Spinner, event: kit.KeyEvent) Reply {
-        const before = self.control.state();
         if (self.control.handleKey(event)) |reply| {
-            if (self.control.state() != before) {
+            if (self.control.changed) {
                 self.running = false;
                 if (self.control.state() == .retry) self.control.result = "Refresh failed. Enter retries.";
             }

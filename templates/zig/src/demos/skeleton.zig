@@ -15,9 +15,8 @@ const Skeleton = struct {
     loaded: bool = false,
 
     pub fn handleKey(self: *Skeleton, event: kit.KeyEvent) Reply {
-        const before = self.control.state();
         if (self.control.handleKey(event)) |reply| {
-            if (self.control.state() != before) self.loaded = false;
+            if (self.control.changed) self.loaded = false;
             return reply;
         }
         if (!event.is(.enter) or self.control.refused()) return .stay;

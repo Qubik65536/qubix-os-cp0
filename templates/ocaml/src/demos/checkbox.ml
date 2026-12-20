@@ -9,10 +9,9 @@ let checked = ref false
 let mixed = ref false
 
 let handle_key key : Demo.reply =
-  let before = Control.state control in
   match Control.handle_key control key with
   | Some reply ->
-      if Control.state control <> before then mixed := Control.state control = Mixed;
+      if control.changed then mixed := Control.state control = Mixed;
       reply
   | None ->
       if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin

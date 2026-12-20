@@ -1,88 +1,95 @@
 // Image: a picture with a name, and the name alone when the picture is missing.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string_view>
 
 namespace image {
 namespace {
+using control::Control;
+using qubix::Role;
+using qubix::Space;
+
+enum class State { normal, missing, disabled };
 constexpr std::string_view states[] = {"Normal", "Missing", "Disabled"};
 constexpr std::string_view covers[] = {"Platforms", "Harbour", "River"};
+/// A cover is this many pixels square.
 constexpr int side = 70;
 
-int state = 0, chosen = 0;
-std::string_view result;
-
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
-        return Reply::stay;
-    }
-    if (control::step(key) == 0) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    chosen = control::cycle(chosen, 3, key);
-    return Reply::stay;
+/// Mixes two colours, at of last of the way from from to to. Whole numbers only, so that
+/// every language gets the same pixels.
+std::array<uint8_t, 3> mix(qubix::Color from, qubix::Color to, uint32_t at, uint32_t last) {
+    auto channel = [&](uint8_t a, uint8_t b) { return static_cast<uint8_t>((a * (last - at) + b * at) / last); };
+    return {channel(from.r, to.r), channel(from.g, to.g), channel(from.b, to.b)};
 }
 
-/// One channel, step of steps of the way from a to b. Whole numbers only, so that every
-/// language gets the same pixels.
-uint8_t channel(uint8_t a, uint8_t b, unsigned step, unsigned steps) { return static_cast<uint8_t>((a * (steps - step) + b * step) / steps); }
-
-/// Picture pixels, one RGB triple each, for a cover of 70 by 70.
-uint8_t pixels[side * side * 3];
+/// Picture pixels, one RGB triple each, for one cover.
+std::array<uint8_t, side * side * 3> pixels;
 
 /// A cover, different for each album: a gradient as a picture, with a shape on it.
-void draw_cover(qubix::Canvas &canvas, const qubix::Theme &theme, qubix::Rect rect, int index) {
+void draw_cover(qubix::Canvas &canvas, qubix::Rect rect, const qubix::Theme &theme, size_t index) {
     const qubix::Color ends[][2] = {{theme.main, theme.highlight}, {theme.icon, theme.main}, {theme.tile, theme.highlight}};
     qubix::Color from = ends[index][0], to = ends[index][1];
-    for (unsigned row = 0; row < side; row++)
-        for (unsigned column = 0; column < side; column++) {
+    for (int row = 0; row < side; row++) {
+        for (int column = 0; column < side; column++) {
             // Down, across, or along the diagonal.
-            unsigned at = index == 0 ? row : index == 1 ? column : (row + column) / 2;
-            uint8_t *pixel = pixels + (row * side + column) * 3;
-            pixel[0] = channel(from.r, to.r, at, side - 1);
-            pixel[1] = channel(from.g, to.g, at, side - 1);
-            pixel[2] = channel(from.b, to.b, at, side - 1);
+            int at = index == 0 ? row : index == 1 ? column : (row + column) / 2;
+            auto mixed = mix(from, to, static_cast<uint32_t>(at), side - 1);
+            std::copy(mixed.begin(), mixed.end(), pixels.begin() + (row * side + column) * 3);
         }
+    }
     canvas.image(rect, pixels);
-    float x = static_cast<float>(rect.x), y = static_cast<float>(rect.y);
-    if (index == 0) {
+    auto x = static_cast<float>(rect.x), y = static_cast<float>(rect.y);
+    switch (index) {
+    case 0: {
         const float corners[] = {x + 10, y + 60, x + 35, y + 15, x + 60, y + 60};
         canvas.polygon(corners, theme.tile);
-    } else if (index == 1) {
+        break;
+    }
+    case 1: {
         const float corners[] = {x + 10, y + 40, x + 60, y + 30, x + 60, y + 60, x + 10, y + 60};
         canvas.polygon(corners, theme.tile);
-    } else {
+        break;
+    }
+    default: {
         const float corners[] = {x + 35, y + 10, x + 60, y + 35, x + 35, y + 60, x + 10, y + 35};
         canvas.polygon(corners, theme.background);
+        break;
+    }
     }
 }
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    qubix::Rect rect{125, 46, side, side};
-    if (state == 1) {
-        canvas.stroke(rect, 1, theme.main);
-        canvas.text(rect.x + (rect.w - qubix::text_width(covers[chosen])) / 2, 77, covers[chosen], theme.name);
-    } else {
-        draw_cover(canvas, theme, rect, chosen);
+struct Image {
+    Control<State> control{states};
+    size_t chosen = 0;
+
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        chosen = control::cycle(chosen, std::size(covers), key);
+        return Reply::stay;
     }
-    canvas.text(210, 77, covers[chosen], theme.text);
-    static constexpr qubix::Hint hints[] = {{"z/c", "cover"}};
-    control::frame(canvas, context, {"Image", states, state, result, hints});
-}
+
+    void view(qubix::Ui &ui) const {
+        std::string_view name = covers[chosen];
+        // Missing art keeps its place, with the name in it.
+        auto cover = control.state() == State::missing ? ui.box().size(side, side).border(Role::main).center().child(ui.text(name).color(Role::name))
+                                                       : ui.paint<draw_cover>(chosen).size(side, side);
+        // The cover stays in the middle; the name follows it.
+        control.view(ui, {{"z/c", "cover"}}, ui.row().fill_width().alignment(qubix::Align::center).disabled(control.disabled()).children(
+            ui.spacer(),
+            cover,
+            ui.row().grow().padding_left(Space::large).child(ui.text(name))));
+    }
+};
 
 constexpr std::string_view terms[] = {"picture", "cover", "album art", "thumbnail", "Canvas.image", "pixels"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Image>({
     .info = {
         .name = "Image",
         .category = Category::views,
@@ -92,8 +99,6 @@ extern constexpr Demo demo{
         .result = "Missing art shows the name in its place. The layout stays.",
     },
     .file = "image",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace image

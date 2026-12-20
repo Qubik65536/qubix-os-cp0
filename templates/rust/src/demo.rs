@@ -1,6 +1,6 @@
 //! What a demo gives the catalogue: a description for its list and guide, and its behaviour.
 
-use crate::qubix::{icon, Canvas, Context, Key, Ui};
+use crate::qubix::{icon, Key, Ui};
 
 /// Where a demo is listed. The kit's examples fill the first page, the proposed controls the second.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -72,15 +72,21 @@ impl Category {
 
 /// What the guide shows. Keep each part to a sentence or two: the screen has eight lines.
 pub struct Info {
+    /// The name, which also names the source: "Title bar" is src/demos/title_bar.rs.
     pub name: &'static str,
     pub category: Category,
-    /// The source, without folder and extension: "title_bar" is src/demos/title_bar.rs.
-    pub file: &'static str,
     /// Other words that find this demo in search, such as kit functions or other names.
     pub terms: &'static [&'static str],
     pub use_case: &'static str,
     pub keys: &'static str,
     pub result: &'static str,
+}
+
+impl Info {
+    /// The source, without folder and extension, such as "title_bar".
+    pub fn file(&self) -> String {
+        self.name.to_lowercase().replace(' ', "_")
+    }
 }
 
 /// After a key: keep the demo open, or go back to the list.
@@ -90,24 +96,29 @@ pub enum Reply {
     Leave,
 }
 
+/// A demo: a struct whose fields are its state. The catalogue keeps one of each, so a demo
+/// keeps its state while you look elsewhere.
 pub trait Demo {
-    fn info(&self) -> &'static Info;
     /// Gets every key event, including releases.
     fn handle_key(&mut self, key: &Key) -> Reply;
     /// Says what is on the screen, from the demo's state, every frame. The kit lays it out and
     /// draws the bars. The title bar shows the demo's name, unless the view sets another.
-    fn view(&self, _ui: &mut Ui) {}
-    /// Draws every pixel instead, for a demo that places its parts by hand. Without it, the
-    /// demo is its view.
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        Ui::frame(canvas, context, |ui| {
-            ui.title(&ui.print(format_args!("{}", self.info().name)).lowercase());
-            self.view(ui);
-        });
-    }
+    fn view(&self, ui: &mut Ui);
     /// For animations: milliseconds until the next tick, or none while the demo rests.
     fn tick_interval(&self) -> Option<u32> {
         None
     }
     fn tick(&mut self, _elapsed_ms: u32) {}
+}
+
+/// A demo and what its guide says, as the catalogue lists them.
+pub struct Entry {
+    pub info: &'static Info,
+    pub demo: Box<dyn Demo>,
+}
+
+impl Entry {
+    pub fn of(info: &'static Info, demo: impl Demo + 'static) -> Entry {
+        Entry { info, demo: Box::new(demo) }
+    }
 }

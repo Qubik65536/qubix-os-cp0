@@ -15,9 +15,8 @@ const Steps = struct {
     current: usize = 0,
 
     pub fn handleKey(self: *Steps, event: kit.KeyEvent) Reply {
-        const before = self.control.state();
         if (self.control.handleKey(event)) |reply| {
-            if (self.control.state() != before) self.current = @min(self.current, network);
+            if (self.control.changed) self.current = @min(self.current, network);
             return reply;
         }
         const step = control.step(event);

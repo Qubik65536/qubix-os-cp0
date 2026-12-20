@@ -1,60 +1,65 @@
 // Diff: what changed, with old and new values together.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
-#include <string>
+#include <array>
+#include <optional>
+#include <span>
 #include <string_view>
 
 namespace diff {
 namespace {
+using control::Control;
+using qubix::Role;
+
+enum class State { normal, inline_, disabled };
 constexpr std::string_view states[] = {"Normal", "Inline", "Disabled"};
-struct Change {
-    std::string_view name, old_value, new_value;
+/// Each change: the setting, its old value and its new one.
+constexpr std::string_view changes[][3] = {
+    {"timeout", "2 min", "5 min"},
+    {"theme", "default", "orange"},
+    {"sounds", "on", "off"},
 };
-constexpr Change changes[] = {{"timeout", "2 min", "5 min"}, {"theme", "default", "orange"}, {"sounds", "on", "off"}};
+constexpr qubix::TableColumn joined[] = {{}, {.color = Role::name}};
+constexpr qubix::TableColumn apart[] = {{}, {.color = Role::muted}, {.color = Role::highlight}};
 
-int state = 0, selected = 0;
-std::string_view result;
+struct Diff {
+    Control<State> control{states};
+    size_t selected = 0;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        selected = control::cycle(selected, std::size(changes), key);
         return Reply::stay;
     }
-    if (control::step(key) == 0) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    selected = control::cycle(selected, 3, key);
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    for (int index = 0; index < 3; index++) {
-        const Change &change = changes[index];
-        int y = 48 + index * 24;
-        if (index == selected && state != 2) canvas.fill({4, y - 4, 312, 22}, theme.tile);
-        canvas.text(12, y, change.name, theme.text);
-        if (state == 1) {
-            canvas.text(100, y, std::string(change.old_value) + " -> " + std::string(change.new_value), theme.name);
-        } else {
-            canvas.text(100, y, change.old_value, theme.wallpaper);
-            canvas.text(210, y, change.new_value, theme.highlight);
+    void view(qubix::Ui &ui) const {
+        // Inline puts both values in one column, the old one first.
+        bool together = control.state() == State::inline_;
+        std::array<std::string_view, std::size(changes) * 3> cells;
+        size_t count = 0;
+        for (const auto &change : changes) {
+            cells[count++] = change[0];
+            if (together) {
+                cells[count++] = ui.print("{} -> {}", change[1], change[2]);
+            } else {
+                cells[count++] = change[1];
+                cells[count++] = change[2];
+            }
         }
+        auto columns = together ? std::span<const qubix::TableColumn>(joined) : std::span<const qubix::TableColumn>(apart);
+        control.view(ui, {{"z/c", "line"}}, ui.table(columns, std::span(cells).first(count), {
+            .selected = control.disabled() ? std::nullopt : std::optional(selected),
+            .disabled = control.disabled(),
+        }).fill_width());
     }
-    static constexpr qubix::Hint hints[] = {{"z/c", "line"}};
-    control::frame(canvas, context, {"Diff", states, state, result, hints});
-}
+};
 
 constexpr std::string_view terms[] = {"changes", "compare", "before after", "review"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Diff>({
     .info = {
         .name = "Diff",
         .category = Category::data,
@@ -64,8 +69,6 @@ extern constexpr Demo demo{
         .result = "Old and new values stay on the same line in both layouts.",
     },
     .file = "diff",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace diff

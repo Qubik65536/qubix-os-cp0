@@ -1,42 +1,63 @@
 // Clipping: drawing past the edge of the screen is safe. The canvas cuts it off.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
 #include <algorithm>
 #include <string_view>
 
 namespace clipping {
 namespace {
-int x = 130, y = 60;
+using qubix::Space;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (auto to = ui::direction(key)) switch (*to) {
-        case ui::Direction::left: x -= 10; break;
-        case ui::Direction::right: x += 10; break;
-        case ui::Direction::up: y -= 10; break;
-        case ui::Direction::down: y += 10; break;
-        }
-    x = std::clamp(x, -80, qubix::width);
-    y = std::clamp(y, -60, qubix::height);
-    return Reply::stay;
+constexpr int step = 10;
+struct Size {
+    int w, h;
+};
+constexpr Size shape{60, 40};
+
+struct Position {
+    int x, y;
+};
+
+/// The rectangle at its place on the screen, wherever that is: the canvas cuts it at the edge.
+void draw_shape(qubix::Canvas &canvas, qubix::Rect, const qubix::Theme &theme, Position at) {
+    qubix::Rect rect{at.x, at.y, shape.w, shape.h};
+    canvas.fill(rect, theme.highlight);
+    canvas.stroke(rect, 2, theme.main);
 }
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.fill({x, y, 60, 40}, theme.highlight);
-    canvas.stroke({x, y, 60, 40}, 2, theme.main);
-    canvas.text(ui::left, 136, ui::format("x %d  y %d  60 by 40", x, y), theme.text);
-    canvas.title_bar("clipping");
-    static constexpr qubix::Hint hints[] = {{"fxzc", "move"}, {"esc", "back"}};
-    canvas.hint_bar(hints);
-}
+struct Clipping {
+    int x = 130;
+    int y = 60;
+
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        if (auto to = qubix::nav(key)) switch (*to) {
+            case qubix::Nav::left: x -= step; break;
+            case qubix::Nav::right: x += step; break;
+            case qubix::Nav::up: y -= step; break;
+            case qubix::Nav::down: y += step; break;
+            default: break;
+            }
+        x = std::clamp(x, -80, qubix::width);
+        y = std::clamp(y, -60, qubix::height);
+        return Reply::stay;
+    }
+
+    void view(qubix::Ui &ui) const {
+        ui.hints({
+            {"fxzc", "move"},
+            {"esc", "back"},
+        });
+        ui.add(ui.paint<draw_shape>(Position{x, y}).grow(),
+               ui.textf("x {}  y {}  {} by {}", x, y, shape.w, shape.h).padding_x(Space::small));
+    }
+};
 
 constexpr std::string_view terms[] = {"clip", "bounds", "edge", "offscreen"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Clipping>({
     .info = {
         .name = "Clipping",
         .category = Category::drawing,
@@ -46,8 +67,6 @@ extern constexpr Demo demo{
         .result = "Only the part on screen shows. Negative coordinates are fine.",
     },
     .file = "clipping",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace clipping

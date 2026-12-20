@@ -1,13 +1,11 @@
 //! Parts counter: a small app. Count three kinds of parts and reset with a confirmation.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect};
-use crate::ui::{self, Direction};
+use crate::qubix::{key, nav, Hint, Key, ListItem, ListOptions, ListState, Nav, Space, TabsState, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Parts counter",
     category: Category::Recipes,
-    file: "parts_counter",
     terms: &["counter", "confirm", "list", "inventory"],
     use_case: "A list, values that change in place, and a question before losing data.",
     keys: "F/X picks a part, Z/C counts. Backspace asks to reset; Esc cancels.",
@@ -15,24 +13,22 @@ static INFO: Info = Info {
 };
 
 const PARTS: [&str; 3] = ["Screws", "Washers", "Nuts"];
+/// The question has one answer; Esc keeps the counts.
+const RESET_FOCUS: TabsState = TabsState::new();
 
 pub struct PartsCounter {
     counts: [u32; 3],
-    selected: usize,
+    list: ListState,
     confirming: bool,
 }
 
 impl Default for PartsCounter {
     fn default() -> Self {
-        PartsCounter { counts: [4, 2, 1], selected: 0, confirming: false }
+        PartsCounter { counts: [4, 2, 1], list: ListState { wrap: true, ..ListState::new() }, confirming: false }
     }
 }
 
 impl Demo for PartsCounter {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -52,45 +48,40 @@ impl Demo for PartsCounter {
         if key.is(key::BACKSPACE) {
             self.confirming = true;
         }
-        let count = &mut self.counts[self.selected];
-        match ui::direction(key) {
-            Some(Direction::Up) => self.selected = (self.selected + PARTS.len() - 1) % PARTS.len(),
-            Some(Direction::Down) => self.selected = (self.selected + 1) % PARTS.len(),
-            Some(Direction::Left) => *count = count.saturating_sub(1),
-            Some(Direction::Right) => *count = (*count + 1).min(999),
-            None => {}
+        let count = &mut self.counts[self.list.selected as usize];
+        match nav(key) {
+            Some(Nav::Up | Nav::Down) => _ = self.list.handle_key(key, PARTS.len()),
+            Some(Nav::Left) => *count = count.saturating_sub(1),
+            Some(Nav::Right) => *count = (*count + 1).min(999),
+            _ => {}
         }
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        for (index, (name, count)) in PARTS.iter().zip(self.counts).enumerate() {
-            let rect = Rect::new(4, 22 + index as i32 * 26, 312, 26);
-            let chosen = index == self.selected;
-            canvas.list_item(rect, None, name, chosen);
-            let color = if chosen && theme.selected_fill { theme.text_on_main } else { theme.name };
-            canvas.text_right(304, rect.y + 9, &count.to_string(), color);
-        }
-        let total: u32 = self.counts.iter().sum();
-        canvas.text(ui::LEFT, 110, &format!("{total} parts in total"), theme.text);
+    fn view(&self, ui: &mut Ui) {
+        ui.title("parts");
         if self.confirming {
-            let question = Rect::new(40, 40, 240, 60);
-            canvas.fill(question, theme.tile);
-            canvas.stroke(question, 1, theme.highlight);
-            canvas.text(56, 56, "Reset all counts?", theme.name);
-            canvas.text(56, 76, "Enter resets. Esc keeps.", theme.text);
-        }
-        canvas.title_bar("parts");
-        if self.confirming {
-            canvas.hint_bar(&[Hint { key: "ent", action: "reset" }, Hint { key: "esc", action: "keep" }], 0, 0);
+            ui.hints(&[Hint { key: "ent", action: "reset" }, Hint { key: "esc", action: "keep" }]);
         } else {
-            let hints = [
+            ui.hints(&[
                 Hint { key: "f/x", action: "part" },
                 Hint { key: "z/c", action: "-/+" },
                 Hint { key: "bksp", action: "reset" },
-            ];
-            canvas.hint_bar(&hints, 0, 0);
+            ]);
+        }
+        let values = self.counts.map(|count| ui.print(format_args!("{count}")));
+        let items = [0, 1, 2].map(|index| ListItem {
+            label: PARTS[index],
+            value: Some(values[index].as_str()),
+            ..ListItem::default()
+        });
+        let total: u32 = self.counts.iter().sum();
+        ui.add([
+            ui.list(&self.list, &items, ListOptions::default()),
+            ui.textf(format_args!("{total} parts in total")).padding(Space::Small),
+        ]);
+        if self.confirming {
+            ui.dialog("Reset all counts?", &["Reset"], &RESET_FOCUS);
         }
     }
 }

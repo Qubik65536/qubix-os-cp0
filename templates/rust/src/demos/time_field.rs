@@ -1,75 +1,58 @@
 //! Time field: hours and minutes that wrap around midnight in both directions.
 
-use crate::control::{self, Screen};
+use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, width_in, Canvas, Context, Font, Hint, Key};
+use crate::qubix::{Align, Font, Hint, Key, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Time field",
     category: Category::Fields,
-    file: "time_field",
     terms: &["clock", "alarm", "hours", "minutes"],
     use_case: "A time of day, such as an alarm.",
     keys: "C passes 23:59 to 00:00. F/X: Normal, Hours and Disabled.",
     result: "It wraps at midnight both ways and says so.",
 };
 
-const STATES: [&str; 3] = ["Normal", "Hours", "Disabled"];
 const DAY: i32 = 24 * 60;
 
+states!(State: Normal, Hours, Disabled);
+
 pub struct TimeField {
-    state: usize,
+    control: Control<State>,
     minutes: i32,
-    result: &'static str,
 }
 
 impl Default for TimeField {
     fn default() -> Self {
-        TimeField { state: 0, minutes: 23 * 60 + 58, result: "" }
+        TimeField { control: Control::default(), minutes: 23 * 60 + 58 }
     }
 }
 
 impl Demo for TimeField {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
-            return Reply::Stay;
-        }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
-        if control::change_state(&mut self.state, STATES.len(), key) {
-            self.result = "";
-            return Reply::Stay;
+        if let Some(reply) = self.control.handle_key(key) {
+            return reply;
         }
         let step = control::step(key);
-        if step == 0 {
+        if step == 0 || self.control.refused() {
             return Reply::Stay;
         }
-        if self.state == 2 {
-            self.result = control::DISABLED_RESULT;
-            return Reply::Stay;
-        }
-        let next = self.minutes + step * if self.state == 1 { 60 } else { 1 };
-        self.result = if (0..DAY).contains(&next) { "" } else { "Crossed midnight" };
+        let next = self.minutes + step * if self.control.state() == State::Hours { 60 } else { 1 };
+        self.control.result = if !(0..DAY).contains(&next) { "Crossed midnight" } else { "" }.into();
         self.minutes = next.rem_euclid(DAY);
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let text = format!("{:02}:{:02}", self.minutes / 60, self.minutes % 60);
-        let color = if self.state == 2 { theme.wallpaper } else { theme.name };
-        canvas.text_in(Font::Clock, 160 - width_in(Font::Clock, &text) / 2, 64, &text, color);
-        canvas.text(108, 100, "Alarm", theme.text);
-        let hints = [Hint { key: "z/c", action: "-/+" }];
-        control::frame(
-            canvas,
-            context,
-            Screen { title: "Time field", states: &STATES, state: self.state, result: self.result, hints: &hints },
+    fn view(&self, ui: &mut Ui) {
+        self.control.view(
+            ui,
+            &[Hint { key: "z/c", action: "-/+" }],
+            ui.column().alignment(Align::Center).gap(Space::Medium).disabled(self.control.disabled()).children([
+                ui.textf(format_args!("{:02}:{:02}", self.minutes / 60, self.minutes % 60))
+                    .font(Font::Clock)
+                    .color(Role::Name),
+                ui.text("Alarm"),
+            ]),
         );
     }
 }

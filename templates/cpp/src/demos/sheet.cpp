@@ -1,60 +1,54 @@
 // Sheet: details that slide over a list, leaving a strip of it visible.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
 #include <string_view>
 
 namespace sheet {
 namespace {
+using control::Control;
+using qubix::Role;
+using qubix::Space;
+
+enum class State { normal, expanded, disabled };
 constexpr std::string_view states[] = {"Normal", "Expanded", "Disabled"};
 constexpr std::string_view tracks[] = {"Night train", "Harbour lights", "Slow river"};
+/// The details are those of the first track, which stays selected.
+constexpr qubix::ListState first_track{};
 
-int state = 0;
-bool open = false;
-std::string_view result;
+struct Sheet {
+    Control<State> control{states};
+    bool open = false;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) {
-        if (!open) return Reply::leave;
-        open = false;
-        result = "Closed";
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) {
+            if (!open) return Reply::leave;
+            open = false;
+            control.result = "Closed";
+            return Reply::stay;
+        }
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;
+        open = !open;
+        control.result = open ? "Details open" : "Closed";
         return Reply::stay;
     }
-    if (control::change_state(state, 3, key)) {
-        result = {};
-        return Reply::stay;
-    }
-    if (!qubix::is(key, QUBIX_KEY_ENTER)) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    open = !open;
-    result = open ? "Details open" : "Closed";
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    for (int index = 0; index < 3; index++) canvas.list_item({4, 46 + index * 24, 312, 24}, qubix::none, tracks[index], index == 0);
-    if (open) {
-        // Expanded covers more of the list but always leaves its first row.
-        int top = state == 1 ? 70 : 94;
-        canvas.fill({4, top, 312, 130 - top}, theme.tile);
-        canvas.fill({4, top, 312, 1}, theme.highlight);
-        canvas.text(12, top + 6, "Night train  3:18  FLAC", theme.name);
-        if (state == 1) canvas.text(12, top + 24, "Album: Platforms, 2024", theme.text);
+    void view(qubix::Ui &ui) const {
+        auto list = ui.list(first_track, tracks, {.disabled = control.disabled()}).fill_width();
+        control.view(ui, {{"ent", open ? "close" : "details"}}, list);
+        // Expanded shows more, so it covers more of the list.
+        if (open) ui.sheet(list, ui.column().gap(Space::medium).children(
+            ui.text("Night train  3:18  FLAC"),
+            control.state() == State::expanded ? ui.text("Album: Platforms, 2024").color(Role::text) : qubix::Element()));
     }
-    const qubix::Hint hints[] = {{"ent", open ? "close" : "details"}};
-    control::frame(canvas, context, {"Sheet", states, state, result, hints});
-}
+};
 
 constexpr std::string_view terms[] = {"bottom sheet", "details", "drawer", "panel"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Sheet>({
     .info = {
         .name = "Sheet",
         .category = Category::views,
@@ -64,8 +58,6 @@ extern constexpr Demo demo{
         .result = "A strip of the list always stays visible above it.",
     },
     .file = "sheet",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace sheet

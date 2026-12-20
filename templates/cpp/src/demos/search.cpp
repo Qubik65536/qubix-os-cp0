@@ -2,87 +2,79 @@
 #include "../demo.hpp"
 #include "../ui.hpp"
 
-#include <algorithm>
-#include <cctype>
-#include <string>
+#include <array>
+#include <cstdint>
+#include <span>
 #include <string_view>
-#include <vector>
 
 namespace search {
 namespace {
 struct Item {
     std::string_view name;
-    unsigned count;
+    uint32_t count;
 };
-constexpr Item items[] = {{"M3 screw", 120}, {"M3 nut", 80}, {"M3 washer", 64}, {"LoRa antenna", 2}, {"USB-C cable", 3}, {"SD card", 5}};
-constexpr int rows = 4;
-constexpr size_t most = 20;
+constexpr Item items[] = {
+    {"M3 screw", 120},
+    {"M3 nut", 80},
+    {"M3 washer", 64},
+    {"LoRa antenna", 2},
+    {"USB-C cable", 3},
+    {"SD card", 5},
+};
+using Matches = std::array<Item, std::size(items)>;
 
-std::string query;
-int selected = 0;
-
-bool contains(std::string_view text, std::string_view part) {
-    auto equal = [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); };
-    return std::search(text.begin(), text.end(), part.begin(), part.end(), equal) != text.end() || part.empty();
+std::span<const Item> matches(std::string_view query, Matches &buffer) {
+    size_t count = 0;
+    for (const Item &item : items) {
+        if (ui::find_ignore_case(item.name, query) == std::string_view::npos) continue;
+        buffer[count++] = item;
+    }
+    return std::span(buffer).first(count);
 }
 
-std::vector<Item> matches() {
-    std::vector<Item> found;
-    for (const Item &item : items)
-        if (contains(item.name, query)) found.push_back(item);
-    return found;
-}
+struct Search {
+    qubix::Field query{20};
+    /// Four rows show. Letters type, so only the arrows move.
+    qubix::ListState list{.rows = 4, .typing = true};
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    auto found = matches();
-    if (qubix::is_character(key)) {
-        if (query.size() < most && !key.ctrl) {
-            query.push_back(static_cast<char>(key.character));
-            selected = 0;
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        // The field takes characters, even with Alt, Space and Backspace. A new query starts
+        // at the first match.
+        if ((qubix::is_character(key) && !key.ctrl) || qubix::is(key, QUBIX_KEY_SPACE) || qubix::is(key, QUBIX_KEY_BACKSPACE)) {
+            qubix::Key plain = key;
+            plain.alt = false;
+            if (query.key(plain) == qubix::FieldOutcome::changed || qubix::is(key, QUBIX_KEY_BACKSPACE)) list.selected = 0;
+            return Reply::stay;
         }
+        Matches buffer;
+        auto found = matches(query.text(), buffer);
+        auto outcome = list.handle_key(key, found.size());
+        if (outcome && outcome->kind == qubix::ListEvent::cancel) return Reply::leave;
         return Reply::stay;
     }
-    switch (key.named) {
-    case QUBIX_KEY_ESC: return Reply::leave;
-    case QUBIX_KEY_SPACE:
-        if (query.size() < most) query.push_back(' ');
-        selected = 0;
-        break;
-    case QUBIX_KEY_BACKSPACE:
-        if (!query.empty()) query.pop_back();
-        selected = 0;
-        break;
-    case QUBIX_KEY_UP: selected = std::max(selected - 1, 0); break;
-    case QUBIX_KEY_DOWN:
-        if (selected + 1 < static_cast<int>(found.size())) selected++;
-        break;
-    default: break;
-    }
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.text_field({4, 22, 312, 23}, "~$", query);
-    auto found = matches();
-    int first = std::max(selected + 1 - rows, 0);
-    for (int position = first; position < std::min(first + rows, static_cast<int>(found.size())); position++) {
-        qubix::Rect rect{4, 48 + (position - first) * 26, 312, 26};
-        canvas.list_item(rect, qubix::none, found[position].name, position == selected);
-        bool filled = position == selected && theme.selected_fill;
-        canvas.text_right(304, rect.y + 9, ui::format("%u", found[position].count), filled ? theme.text_on_main : theme.name);
+    void view(qubix::Ui &ui) const {
+        ui.title("stock");
+        ui.hints({
+            {"fn+f/x", "move"},
+            {"bksp", "delete"},
+            {"esc", "back"},
+        });
+        Matches buffer;
+        auto found = matches(query.text(), buffer);
+        // Counts sit at the right end of each row.
+        std::array<qubix::ListItem, std::size(items)> rows;
+        for (size_t index = 0; index < found.size(); index++) rows[index] = {.label = found[index].name, .value = ui.print("{}", found[index].count)};
+        ui.add(ui.input(query, "~$"),
+               !found.empty() ? ui.list(list, std::span(rows).first(found.size())) : ui.empty_state("nothing in stock by that name"));
     }
-    if (found.empty()) canvas.text(12, 58, "nothing in stock by that name", theme.text);
-    canvas.title_bar("stock");
-    static constexpr qubix::Hint hints[] = {{"fn+f/x", "move"}, {"bksp", "delete"}, {"esc", "back"}};
-    canvas.hint_bar(hints);
-}
+};
 
 constexpr std::string_view terms[] = {"filter", "inventory", "stock", "find"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Search>({
     .info = {
         .name = "Search",
         .category = Category::recipes,
@@ -92,8 +84,6 @@ extern constexpr Demo demo{
         .result = "Counts stay aligned on the right. No match says so in plain words.",
     },
     .file = "search",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace search

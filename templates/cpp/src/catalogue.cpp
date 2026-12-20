@@ -26,7 +26,6 @@ namespace {
 
 constexpr int list_rows = 5;
 constexpr int search_rows = 4;
-constexpr int row_height = 26;
 
 std::vector<int> in_category(int category) {
     std::vector<int> found;
@@ -58,9 +57,8 @@ std::vector<int> search(std::string_view query) {
     return found;
 }
 
-/// Draws a demo: by hand, or from its view under its name in lowercase, as titles are.
+/// Draws a demo from its view, under its name in lowercase, as titles are.
 void draw_demo(qubix::Canvas &canvas, const qubix::Context &context, const Demo &demo) {
-    if (!demo.view) return demo.render(canvas, context);
     qubix::Ui frame(canvas, context);
     std::array<char, 32> title;
     size_t length = std::min(demo.info.name.size(), title.size());
@@ -73,7 +71,7 @@ void draw_demo(qubix::Canvas &canvas, const qubix::Context &context, const Demo 
 void draw_rows(qubix::Canvas &canvas, int top, int rows, const std::vector<int> &indexes, int selected) {
     int first = std::max(0, selected + 1 - rows);
     for (int position = first; position < std::min(first + rows, static_cast<int>(indexes.size())); position++) {
-        qubix::Rect rect{4, top + (position - first) * row_height, 312, row_height};
+        qubix::Rect rect{4, top + (position - first) * qubix::row_height, 312, qubix::row_height};
         canvas.list_item(rect, qubix::none, all_demos()[indexes[position]]->info.name, position == selected);
     }
 }

@@ -23,5 +23,7 @@ void forget();
 const qubix_status &status();
 /// The last text or title given to the Ui.
 std::string_view text();
+/// Calls the view that qubix_use_view set, as the kit does each frame, and says whether there was one.
+bool render_view(const qubix_context &context);
 
 } // namespace stand_ins

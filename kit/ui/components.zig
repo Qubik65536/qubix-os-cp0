@@ -24,6 +24,9 @@ pub const row_height = 26;
 /// A compact control, such as a tab, a part of a segmented control or a dialog's button: as
 /// high as the title bar.
 pub const compact_height = 18;
+/// A row of a short fixed list that must show every item, such as the eight Quick Controls: a
+/// line box with a little room around it.
+pub const dense_height = 16;
 /// A text field, as drawTextField draws it.
 pub const field_height = 23;
 /// The gap between the parts of the standard screen, and between tiles and segments.
@@ -34,6 +37,11 @@ pub const ListItem = struct {
     label: []const u8,
     value: ?[]const u8 = null,
     icon: ?icons.Icon = null,
+    /// An icon read at run time, such as that of an installed app. It takes the place of icon.
+    bitmap: ?*const icons.Bitmap = null,
+    /// The colour of the value, such as a status that wants attention. It keeps it on a filled
+    /// selected row too.
+    value_color: ?Role = null,
 };
 
 /// How a box shows that it is the selected one of several: filled in a theme that fills,
@@ -49,11 +57,15 @@ pub fn selectable(ui: *Ui, box: *Element, selected: bool) *Element {
 /// use, so a list built with the Ui looks the same as theirs.
 pub fn listRow(ui: *Ui, item: ListItem, selected: bool) *Element {
     const filled = selected and ui.theme.selected == .fill;
+    const has_icon = item.icon != null or item.bitmap != null;
     const row = selectable(ui, ui.row().height(row_height).alignment(.center).gap(.px(10)), selected)
-        .paddingLeft(if (item.icon == null) .px(9) else .medium).paddingRight(.medium);
-    if (item.icon) |shown| _ = row.child(ui.icon(shown).color(if (filled) .text_on_main else .icon));
+        .paddingLeft(if (has_icon) .medium else .px(9)).paddingRight(.medium);
+    const icon_color: Role = if (filled) .text_on_main else .icon;
+    if (item.bitmap) |shown| {
+        _ = row.child(ui.bitmap(shown).color(icon_color));
+    } else if (item.icon) |shown| _ = row.child(ui.icon(shown).color(icon_color));
     _ = row.child(ui.text(item.label));
-    if (item.value) |value| _ = row.children(.{ ui.spacer(), ui.text(value).color(if (filled) .text_on_main else .text) });
+    if (item.value) |value| _ = row.children(.{ ui.spacer(), ui.text(value).color(item.value_color orelse if (filled) .text_on_main else .text) });
     return row;
 }
 
@@ -70,22 +82,32 @@ pub const ListOptions = struct {
     /// Rows as high as a compact control, for more rows in less room. Rows with icons need
     /// the full height.
     compact: bool = false,
+    /// Rows of 16 pixels, for a short fixed list that must show every row, such as the eight
+    /// Quick Controls. It wins over compact; rows with icons need the full height.
+    dense: bool = false,
     /// Muted, with no row marked, as a disabled table.
     disabled: bool = false,
 };
 
+/// A list of which only the rows in view are given: those from state.first(total) on, as
+/// many as show. It is for a list too long to pass whole, such as one in another language.
+pub fn listWindow(ui: *Ui, state: *const keys.ListState, shown: anytype, total: usize, options: ListOptions) *Element {
+    const column = ui.column().disabled(options.disabled);
+    const first = state.first(total);
+    const height: i32 = if (options.dense) dense_height else if (options.compact) compact_height else row_height;
+    for (0..shown.len) |offset| _ = column.child(listRow(ui, itemAt(shown, offset), first + offset == state.selected and !options.disabled).height(height));
+    if (options.scroll_bar and shown.len < total) {
+        _ = column.child(scrollBar(ui, first, shown.len, total).at(.top_right, .px(-3), .none).fillHeight());
+    }
+    return column;
+}
+
 /// The rows in view of a list: names, or ListItems with values and icons. The state says
 /// which is selected and how many rows show.
 pub fn list(ui: *Ui, state: *const keys.ListState, items: anytype, options: ListOptions) *Element {
-    const column = ui.column().disabled(options.disabled);
     const first = state.first(items.len);
     const shown = if (state.rows == 0) items.len else @min(first + state.rows, items.len) - first;
-    const height: i32 = if (options.compact) compact_height else row_height;
-    for (first..first + shown) |index| _ = column.child(listRow(ui, itemAt(items, index), index == state.selected and !options.disabled).height(height));
-    if (options.scroll_bar and shown < items.len) {
-        _ = column.child(scrollBar(ui, first, shown, items.len).at(.top_right, .px(-3), .none).fillHeight());
-    }
-    return column;
+    return listWindow(ui, state, items[first..][0..shown], items.len, options);
 }
 
 /// A label and its value on one line. A value that doesn't fit ends in "...".
@@ -114,12 +136,14 @@ pub const TabStyle = enum {
     segmented,
 };
 
-/// Several options side by side, the chosen one marked. TabsState handles their keys.
-pub fn tabs(ui: *Ui, state: *const keys.TabsState, labels: []const []const u8, options: struct { style: TabStyle = .plain }) *Element {
+/// Several options side by side, the chosen one marked. TabsState handles their keys. A count
+/// for a tab, such as the updates that wait, shows as a badge after its name, and none at 0.
+pub fn tabs(ui: *Ui, state: *const keys.TabsState, labels: []const []const u8, options: struct { style: TabStyle = .plain, counts: []const usize = &.{} }) *Element {
     const row = ui.row().disabled(state.disabled);
     for (labels, 0..) |label, index| {
         const chosen = index == state.selected;
-        const part = ui.row().height(compact_height).alignment(.center).child(ui.text(label));
+        const part = ui.row().height(compact_height).alignment(.center).gap(.small).child(ui.text(label));
+        if (index < options.counts.len and options.counts[index] > 0) _ = part.child(badge(ui, options.counts[index], .{ .disabled = state.disabled }));
         switch (options.style) {
             .plain => _ = row.gap(.small).child(selectable(ui, part.paddingX(.medium), chosen)),
             .segmented => {

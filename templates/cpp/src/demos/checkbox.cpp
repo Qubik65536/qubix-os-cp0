@@ -18,9 +18,8 @@ struct Checkbox {
     bool mixed = false;
 
     Reply handle_key(const qubix::Key &key) {
-        State before = control.state();
         if (auto reply = control.handle_key(key)) {
-            if (control.state() != before) mixed = control.state() == State::mixed;
+            if (control.changed) mixed = control.state() == State::mixed;
             return *reply;
         }
         if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;

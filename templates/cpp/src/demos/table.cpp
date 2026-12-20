@@ -1,61 +1,71 @@
 // Table: rows and aligned columns, sortable without losing alignment.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <span>
 #include <string_view>
 
 namespace table {
 namespace {
+using control::Control;
+using qubix::Justify;
+
+enum class State { normal, by_peak, disabled };
 constexpr std::string_view states[] = {"Normal", "By peak", "Disabled"};
+
 struct Row {
     std::string_view track;
-    int peak, average;
+    int32_t peak, average;
 };
-constexpr Row by_name[] = {{"Bass", -8, -18}, {"Drum", -4, -12}, {"Lead", -6, -15}};
+constexpr Row by_name[] = {
+    {"Bass", -8, -18},
+    {"Drum", -4, -12},
+    {"Lead", -6, -15},
+};
 constexpr Row by_peak[] = {by_name[1], by_name[2], by_name[0]};
 
-int state = 0, selected = 0;
-std::string_view result;
+/// Numbers line up on the right.
+constexpr qubix::TableColumn columns[] = {
+    {.title = "Track"},
+    {.title = "Peak", .alignment = Justify::end},
+    {.title = "Average", .alignment = Justify::end},
+};
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
+struct Table {
+    Control<State> control{states};
+    size_t selected = 0;
+
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        selected = control::cycle(selected, std::size(by_name), key);
         return Reply::stay;
     }
-    if (control::step(key) == 0) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    selected = control::cycle(selected, 3, key);
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.text(12, 48, "Track", theme.text);
-    canvas.text_right(210, 48, "Peak", theme.text);
-    canvas.text_right(300, 48, "Average", theme.text);
-    const Row *rows = state == 1 ? by_peak : by_name;
-    for (int index = 0; index < 3; index++) {
-        qubix::Rect rect{4, 62 + index * 20, 312, 20};
-        bool chosen = index == selected && state != 2;
-        canvas.list_item(rect, qubix::none, rows[index].track, chosen);
-        qubix::Color color = chosen && theme.selected_fill ? theme.text_on_main : theme.name;
-        canvas.text_right(210, rect.y + 6, ui::format("%d", rows[index].peak), color);
-        canvas.text_right(300, rect.y + 6, ui::format("%d", rows[index].average), color);
+    void view(qubix::Ui &ui) const {
+        std::span<const Row> sorted = control.state() == State::by_peak ? by_peak : by_name;
+        std::array<std::string_view, std::size(by_name) * std::size(columns)> cells;
+        for (size_t index = 0; index < sorted.size(); index++) {
+            const Row &row = sorted[index];
+            cells[index * 3] = row.track;
+            cells[index * 3 + 1] = ui.print("{}", row.peak);
+            cells[index * 3 + 2] = ui.print("{}", row.average);
+        }
+        control.view(ui, {{"z/c", "row"}}, ui.table(columns, cells, {
+            .selected = control.disabled() ? std::nullopt : std::optional(selected),
+            .compact = true,
+            .disabled = control.disabled(),
+        }).fill_width());
     }
-    static constexpr qubix::Hint hints[] = {{"z/c", "row"}};
-    control::frame(canvas, context, {"Table", states, state, result, hints});
-}
+};
 
 constexpr std::string_view terms[] = {"columns", "grid", "sort", "levels"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Table>({
     .info = {
         .name = "Table",
         .category = Category::data,
@@ -65,8 +75,6 @@ extern constexpr Demo demo{
         .result = "Numbers align on the right in both orders.",
     },
     .file = "table",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace table

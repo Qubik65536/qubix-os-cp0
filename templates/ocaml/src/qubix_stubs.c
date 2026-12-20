@@ -24,6 +24,22 @@ static qubix_rect rect_of(value rect) {
 
 static value call(const char *name, value argument) { return caml_callback(*caml_named_value(name), argument); }
 
+/* A status record of qubix.ml, every field in the order of qubix_status. */
+static qubix_status status_of(value status) {
+    return (qubix_status){
+        .battery = (uint8_t)Int_val(Field(status, 0)),
+        .charging = Bool_val(Field(status, 1)),
+        .wifi = (uint8_t)Int_val(Field(status, 2)),
+        .hour = (uint8_t)Int_val(Field(status, 3)),
+        .minute = (uint8_t)Int_val(Field(status, 4)),
+        .year = (uint16_t)Int_val(Field(status, 5)),
+        .month = (uint8_t)Int_val(Field(status, 6)),
+        .day = (uint8_t)Int_val(Field(status, 7)),
+        .uptime = (uint32_t)Long_val(Field(status, 8)),
+        .cap = (uint8_t)Int_val(Field(status, 9)),
+    };
+}
+
 void qubix_app_start(void) {
     static char *argv[] = {"app", NULL};
     caml_startup(argv);
@@ -113,18 +129,13 @@ value qubix_ml_title_bar(value title) {
 }
 
 value qubix_ml_title_bar_status(value title, value status) {
-    qubix_status converted = context->status;
-    converted.battery = (uint8_t)Int_val(Field(status, 0));
-    converted.charging = Bool_val(Field(status, 1));
-    converted.wifi = (uint8_t)Int_val(Field(status, 2));
-    converted.hour = (uint8_t)Int_val(Field(status, 3));
-    converted.minute = (uint8_t)Int_val(Field(status, 4));
+    qubix_status converted = status_of(status);
     qubix_title_bar_status(canvas, String_val(title), caml_string_length(title), &converted);
     return Val_unit;
 }
 
 value qubix_ml_hint_bar(value hints, value pages, value page) {
-    qubix_hint converted[8];
+    qubix_hint converted[QUBIX_MAX_HINTS];
     size_t count = 0;
     for (value rest = hints; rest != Val_emptylist && count < 8; rest = Field(rest, 1)) {
         value hint = Field(rest, 0);
@@ -187,6 +198,20 @@ value qubix_ml_status(value unit) {
 value qubix_ml_advance(value font) { return Val_int(qubix_text_width((uint32_t)Int_val(font), 1)); }
 
 value qubix_ml_cap_height(value font) { return Val_int(qubix_text_height((uint32_t)Int_val(font))); }
+
+value qubix_ml_line_height(value font) { return Val_int(qubix_line_height((uint32_t)Int_val(font))); }
+
+value qubix_ml_rect_contains(value rect, value x, value y) { return Val_bool(qubix_rect_contains(rect_of(rect), Int_val(x), Int_val(y))); }
+
+/* The measures of qubix.h, in the order of Qubix.measures. */
+value qubix_ml_measures(value unit) {
+    (void)unit;
+    static const int32_t measures[] = {QUBIX_SCREEN_WIDTH, QUBIX_SCREEN_HEIGHT, QUBIX_CONTENT_Y,     QUBIX_CONTENT_HEIGHT, QUBIX_ROW_HEIGHT,
+                                       QUBIX_COMPACT_HEIGHT, QUBIX_DENSE_HEIGHT, QUBIX_FIELD_HEIGHT, QUBIX_SCREEN_GAP};
+    value record = caml_alloc_tuple(sizeof measures / sizeof measures[0]);
+    for (size_t index = 0; index < sizeof measures / sizeof measures[0]; index++) Store_field(record, index, Val_int(measures[index]));
+    return record;
+}
 
 value qubix_ml_scale(value unit) {
     (void)unit;
@@ -390,6 +415,13 @@ value qubix_ml_list_first(value state, value count) {
     return Val_long(qubix_list_first(&list, (size_t)Long_val(count)));
 }
 
+value qubix_ml_list_clamp(value state, value count) {
+    qubix_list_state list = list_state_of(state);
+    qubix_list_clamp(&list, (size_t)Long_val(count));
+    Store_field(state, 0, Val_long(list.selected));
+    return Val_unit;
+}
+
 value qubix_ml_tabs_key(value state, value key, value count) {
     qubix_tabs_state tabs = tabs_state_of(state);
     uint32_t outcome = qubix_tabs_key(&tabs, key_of(key), (size_t)Long_val(count));
@@ -407,8 +439,6 @@ value qubix_ml_tabs_next(value state, value count) {
 /* The Ui. Elements pass through as OCaml integers. Strings are read in place: the kit copies
  * them before the call returns, and nothing here allocates on the OCaml heap meanwhile, so they
  * can't move. Constructors without arguments arrive as numbers in the order of the C enums. */
-#define MAX_LABELS 32
-#define MAX_ITEMS 512
 
 static qubix_element element_of(value element) { return (qubix_element)Long_val(element); }
 
@@ -423,7 +453,7 @@ static qubix_string string_of(value text) { return (qubix_string){String_val(tex
 /* An OCaml string array as C strings; as many as fit. */
 static size_t strings_of(value array, qubix_string *strings) {
     size_t count = Wosize_val(array);
-    if (count > MAX_LABELS) count = MAX_LABELS;
+    if (count > QUBIX_MAX_LABELS) count = QUBIX_MAX_LABELS;
     for (size_t index = 0; index < count; index++) strings[index] = string_of(Field(array, index));
     return count;
 }
@@ -474,14 +504,24 @@ value qubix_ml_ui_title(value title) {
 }
 
 value qubix_ml_ui_status(value status) {
-    qubix_status converted = {0};
-    if (context) converted = context->status;
-    converted.battery = (uint8_t)Int_val(Field(status, 0));
-    converted.charging = Bool_val(Field(status, 1));
-    converted.wifi = (uint8_t)Int_val(Field(status, 2));
-    converted.hour = (uint8_t)Int_val(Field(status, 3));
-    converted.minute = (uint8_t)Int_val(Field(status, 4));
+    qubix_status converted = status_of(status);
     qubix_ui_status(&converted);
+    return Val_unit;
+}
+
+/* The view of Qubix.Ui.use_view. The kit has opened the frame; the view ends it, so that the
+ * drawings it numbered are still there when the kit paints. */
+static void view_frame(const qubix_context *frame_context) {
+    const qubix_context *outer = context;
+    context = frame_context;
+    call("qubix_view", Val_unit);
+    qubix_ui_end();
+    context = outer;
+}
+
+value qubix_ml_use_view(value unit) {
+    (void)unit;
+    qubix_use_view(view_frame);
     return Val_unit;
 }
 
@@ -501,7 +541,7 @@ value qubix_ml_ui_notification(value message) {
 }
 
 value qubix_ml_ui_dialog(value message, value answers, value focus) {
-    qubix_string strings[MAX_LABELS];
+    qubix_string strings[QUBIX_MAX_LABELS];
     size_t count = strings_of(answers, strings);
     qubix_tabs_state state = tabs_state_of(focus);
     qubix_ui_dialog(String_val(message), caml_string_length(message), strings, count, &state);
@@ -532,6 +572,24 @@ value qubix_ml_ui_text(value text) { return Val_long(qubix_ui_text(String_val(te
 
 value qubix_ml_ui_icon(value icon) { return Val_long(qubix_ui_icon(Int_val(icon))); }
 
+/* A bitmap is an array of 24 rows; bit n of a row is the pixel n from the left. */
+value qubix_ml_bitmap_parse(value text) {
+    CAMLparam1(text);
+    CAMLlocal1(rows);
+    qubix_bitmap bitmap;
+    if (!qubix_bitmap_parse(String_val(text), caml_string_length(text), &bitmap)) CAMLreturn(Val_none);
+    rows = caml_alloc_tuple(24);
+    for (int row = 0; row < 24; row++) Store_field(rows, row, Val_long(bitmap.rows[row]));
+    CAMLreturn(caml_alloc_some(rows));
+}
+
+value qubix_ml_ui_bitmap(value rows) {
+    qubix_bitmap bitmap = {{0}};
+    size_t count = Wosize_val(rows) < 24 ? Wosize_val(rows) : 24;
+    for (size_t row = 0; row < count; row++) bitmap.rows[row] = (uint32_t)Long_val(Field(rows, row));
+    return Val_long(qubix_ui_bitmap(&bitmap));
+}
+
 value qubix_ml_ui_paint(value number) { return Val_long(qubix_ui_paint(paint_number, (void *)(intptr_t)Long_val(number))); }
 
 value qubix_ml_ui_child(value child, value parent) { return Val_long(qubix_element_child(element_of(parent), element_of(child))); }
@@ -540,6 +598,24 @@ value qubix_ml_ui_gap(value space, value element) { return Val_long(qubix_elemen
 
 value qubix_ml_ui_padding(value top, value right, value bottom, value left, value element) {
     return Val_long(qubix_element_padding(element_of(element), Int_val(top), Int_val(right), Int_val(bottom), Int_val(left)));
+}
+
+value qubix_ml_ui_padding_x(value space, value element) { return Val_long(qubix_element_padding_x(element_of(element), Int_val(space))); }
+
+value qubix_ml_ui_padding_y(value space, value element) { return Val_long(qubix_element_padding_y(element_of(element), Int_val(space))); }
+
+value qubix_ml_ui_padding_top(value space, value element) { return Val_long(qubix_element_padding_top(element_of(element), Int_val(space))); }
+
+value qubix_ml_ui_padding_right(value space, value element) {
+    return Val_long(qubix_element_padding_right(element_of(element), Int_val(space)));
+}
+
+value qubix_ml_ui_padding_bottom(value space, value element) {
+    return Val_long(qubix_element_padding_bottom(element_of(element), Int_val(space)));
+}
+
+value qubix_ml_ui_padding_left(value space, value element) {
+    return Val_long(qubix_element_padding_left(element_of(element), Int_val(space)));
 }
 
 value qubix_ml_ui_width(value width, value element) { return Val_long(qubix_element_width(element_of(element), Int_val(width))); }
@@ -571,6 +647,10 @@ value qubix_ml_ui_border(value role, value element) { return Val_long(qubix_elem
 
 value qubix_ml_ui_border_width(value width, value element) { return Val_long(qubix_element_border_width(element_of(element), Int_val(width))); }
 
+value qubix_ml_ui_border_top(value role, value element) { return Val_long(qubix_element_border_top(element_of(element), role_of(role))); }
+
+value qubix_ml_ui_border_bottom(value role, value element) { return Val_long(qubix_element_border_bottom(element_of(element), role_of(role))); }
+
 value qubix_ml_ui_corners(value role, value element) { return Val_long(qubix_element_corners(element_of(element), role_of(role))); }
 
 value qubix_ml_ui_color(value role, value element) { return Val_long(qubix_element_color(element_of(element), role_of(role))); }
@@ -589,39 +669,78 @@ value qubix_ml_ui_wrap(value element) { return Val_long(qubix_element_wrap(eleme
 
 value qubix_ml_ui_ellipsis(value element) { return Val_long(qubix_element_ellipsis(element_of(element))); }
 
-/* The rows of a list. The kit copies only those in view. */
-static qubix_list_entry entries[MAX_ITEMS];
+/* A role option: none is -1, the row's own colour. */
+static int32_t role_option_of(value role) { return Is_block(role) ? (int32_t)role_of(Field(role, 0)) : -1; }
 
-value qubix_ml_ui_list(value state, value names, value scroll_bar) {
-    size_t count = Wosize_val(names);
-    if (count > MAX_ITEMS) count = MAX_ITEMS;
-    for (size_t index = 0; index < count; index++) entries[index] = (qubix_list_entry){string_of(Field(names, index)), {"", 0}, QUBIX_ICON_NONE};
-    qubix_list_state list = list_state_of(state);
-    return Val_long(qubix_ui_list(&list, entries, count, Bool_val(scroll_bar)));
+/* A bitmap of qubix.ml: 24 rows, or fewer, of which the rest are empty. */
+static qubix_bitmap bitmap_of(value rows) {
+    qubix_bitmap bitmap = {{0}};
+    size_t count = Wosize_val(rows) < 24 ? Wosize_val(rows) : 24;
+    for (size_t row = 0; row < count; row++) bitmap.rows[row] = (uint32_t)Long_val(Field(rows, row));
+    return bitmap;
 }
 
-/* An item is { label; value : string option; icon : int option }. */
+/* The rows of a list in view, and their bitmaps; only they go to the kit, so a list may be as
+ * long as it likes. */
+static qubix_list_entry_with entries[QUBIX_MAX_LIST_ITEMS];
+static qubix_bitmap bitmaps[QUBIX_MAX_LIST_ITEMS];
+
+/* An item is { label; value : string option; icon : int option; value_color; bitmap }. */
 static qubix_list_entry entry_of(value item) {
     value text = Field(item, 1), icon = Field(item, 2);
     return (qubix_list_entry){string_of(Field(item, 0)), Is_block(text) ? string_of(Field(text, 0)) : (qubix_string){"", 0},
                               Is_block(icon) ? Int_val(Field(icon, 0)) : QUBIX_ICON_NONE};
 }
 
-value qubix_ml_ui_list_items(value state, value items, value scroll_bar) {
-    size_t count = Wosize_val(items);
-    if (count > MAX_ITEMS) count = MAX_ITEMS;
-    for (size_t index = 0; index < count; index++) entries[index] = entry_of(Field(items, index));
-    qubix_list_state list = list_state_of(state);
-    return Val_long(qubix_ui_list(&list, entries, count, Bool_val(scroll_bar)));
+static qubix_list_entry_with item_entry(value item, size_t index) {
+    value bitmap = Field(item, 4);
+    if (Is_block(bitmap)) bitmaps[index] = bitmap_of(Field(bitmap, 0));
+    return (qubix_list_entry_with){entry_of(item), role_option_of(Field(item, 3)), Is_block(bitmap) ? &bitmaps[index] : NULL};
 }
 
-value qubix_ml_ui_list_row(value item, value selected) { return Val_long(qubix_ui_list_row(entry_of(item), Bool_val(selected))); }
+static qubix_list_entry_with name_entry(value name, size_t index) {
+    (void)index;
+    return (qubix_list_entry_with){{string_of(name), {"", 0}, QUBIX_ICON_NONE}, -1, NULL};
+}
 
-value qubix_ml_ui_tabs(value state, value labels, value style) {
-    qubix_string strings[MAX_LABELS];
+/* Rows are names or items; entry makes a row of the kit of either. The options are
+ * { scroll_bar; compact; dense; disabled }. */
+static value list_window(value state, value rows, qubix_list_entry_with (*entry)(value, size_t), value options) {
+    qubix_list_state list = list_state_of(state);
+    size_t total = Wosize_val(rows), first = qubix_list_first(&list, total);
+    size_t shown = list.rows == 0 || first + list.rows > total ? total - first : list.rows;
+    if (shown > QUBIX_MAX_LIST_ITEMS) shown = QUBIX_MAX_LIST_ITEMS;
+    for (size_t index = 0; index < shown; index++) entries[index] = entry(Field(rows, first + index), index);
+    qubix_list_options kit_options = {.scroll_bar = Bool_val(Field(options, 0)),
+                                      .compact = Bool_val(Field(options, 1)),
+                                      .dense = Bool_val(Field(options, 2)),
+                                      .disabled = Bool_val(Field(options, 3))};
+    return Val_long(qubix_ui_list_window_with(&list, entries, shown, total, kit_options));
+}
+
+value qubix_ml_ui_list(value state, value names, value options) { return list_window(state, names, name_entry, options); }
+
+value qubix_ml_ui_list_items(value state, value items, value options) { return list_window(state, items, item_entry, options); }
+
+/* A row with neither a colour of its own nor a bitmap is a plain row. */
+value qubix_ml_ui_list_row(value item, value selected, value value_color, value bitmap) {
+    if (!Is_block(value_color) && !Is_block(bitmap)) return Val_long(qubix_ui_list_row(entry_of(item), Bool_val(selected)));
+    qubix_bitmap icon = Is_block(bitmap) ? bitmap_of(Field(bitmap, 0)) : (qubix_bitmap){{0}};
+    return Val_long(qubix_ui_list_row_with(entry_of(item), Bool_val(selected), role_option_of(value_color), Is_block(bitmap) ? &icon : NULL));
+}
+
+/* Tabs without counts are plain tabs; counts missing at the end are 0. */
+value qubix_ml_ui_tabs(value state, value labels, value counts, value style) {
+    qubix_string strings[QUBIX_MAX_LABELS];
     size_t count = strings_of(labels, strings);
     qubix_tabs_state tabs = tabs_state_of(state);
-    return Val_long(qubix_ui_tabs(&tabs, strings, count, (uint32_t)Int_val(style)));
+    if (Wosize_val(counts) == 0) return Val_long(qubix_ui_tabs(&tabs, strings, count, (uint32_t)Int_val(style)));
+    uint32_t numbers[QUBIX_MAX_LABELS] = {0};
+    for (size_t index = 0; index < count && index < Wosize_val(counts); index++) {
+        long number = Long_val(Field(counts, index));
+        numbers[index] = number < 0 ? 0 : (uint32_t)number;
+    }
+    return Val_long(qubix_ui_tabs_with(&tabs, strings, numbers, count, (uint32_t)Int_val(style)));
 }
 
 value qubix_ml_ui_button(value label, value primary, value disabled) {
@@ -677,10 +796,101 @@ value qubix_ml_ui_tile(value icon, value name, value selected) {
     return Val_long(qubix_ui_tile(Int_val(icon), String_val(name), caml_string_length(name), Bool_val(selected)));
 }
 
+value qubix_ml_ui_pair(value label, value text, value label_width, value selected) {
+    return Val_long(qubix_ui_pair(String_val(label), caml_string_length(label), String_val(text), caml_string_length(text), Int_val(label_width),
+                                  Bool_val(selected)));
+}
+
 /* Labels and values pair up as far as the shorter array goes. */
 value qubix_ml_ui_description_list(value labels, value values, value selected) {
-    qubix_string label_strings[MAX_LABELS], value_strings[MAX_LABELS];
+    qubix_string label_strings[QUBIX_MAX_LABELS], value_strings[QUBIX_MAX_LABELS];
     size_t count = strings_of(labels, label_strings), value_count = strings_of(values, value_strings);
     if (value_count < count) count = value_count;
     return Val_long(qubix_ui_description_list(label_strings, value_strings, count, Int_val(selected)));
+}
+
+value qubix_ml_ui_accordion(value title, value expanded, value body, value selected, value disabled) {
+    return Val_long(qubix_ui_accordion(String_val(title), caml_string_length(title), Bool_val(expanded), element_of(body), Bool_val(selected),
+                                       Bool_val(disabled)));
+}
+
+value qubix_ml_ui_alert(value title, value message, value failed) {
+    return Val_long(qubix_ui_alert(String_val(title), caml_string_length(title), String_val(message), caml_string_length(message), Bool_val(failed)));
+}
+
+value qubix_ml_ui_menu(value state, value labels) {
+    qubix_string strings[QUBIX_MAX_LABELS];
+    size_t count = strings_of(labels, strings);
+    qubix_tabs_state focus = tabs_state_of(state);
+    return Val_long(qubix_ui_menu(&focus, strings, count));
+}
+
+/* Counts below 0 are 0, rather than wrapping. */
+static uint32_t count_of(value number) { return Long_val(number) < 0 ? 0 : (uint32_t)Long_val(number); }
+
+value qubix_ml_ui_rating(value stars, value most, value disabled) {
+    return Val_long(qubix_ui_rating(count_of(stars), count_of(most), Bool_val(disabled)));
+}
+
+/* The menu is a Tabs_state.t option: none while the select is closed. */
+value qubix_ml_ui_select(value labels, value saved, value menu, value disabled) {
+    qubix_string strings[QUBIX_MAX_LABELS];
+    size_t count = strings_of(labels, strings);
+    qubix_tabs_state focus = {0};
+    if (Is_block(menu)) focus = tabs_state_of(Field(menu, 0));
+    return Val_long(qubix_ui_select(strings, count, count_of(saved), Is_block(menu) ? &focus : NULL, Bool_val(disabled)));
+}
+
+value qubix_ml_ui_skeleton(value characters) { return Val_long(qubix_ui_skeleton(count_of(characters))); }
+
+value qubix_ml_ui_steps(value names, value current, value failed, value disabled) {
+    qubix_string strings[QUBIX_MAX_LABELS];
+    size_t count = strings_of(names, strings);
+    return Val_long(qubix_ui_steps(strings, count, count_of(current), Int_val(failed), Bool_val(disabled)));
+}
+
+/* The cells of a table go to the kit row by row; a row shorter than the columns ends in empty
+ * cells, and rows past the kit's limits are left out. */
+static qubix_table_column table_columns[QUBIX_MAX_TABLE_COLUMNS];
+static qubix_string table_cells[QUBIX_MAX_TABLE_CELLS];
+
+/* A column is { title; alignment : justify; color : role option }. */
+value qubix_ml_ui_table(value columns, value rows, value selected, value compact, value disabled) {
+    size_t width = Wosize_val(columns) < QUBIX_MAX_TABLE_COLUMNS ? Wosize_val(columns) : QUBIX_MAX_TABLE_COLUMNS;
+    for (size_t index = 0; index < width; index++) {
+        value column = Field(columns, index);
+        table_columns[index] =
+            (qubix_table_column){string_of(Field(column, 0)), (uint32_t)Int_val(Field(column, 1)), role_option_of(Field(column, 2))};
+    }
+    size_t height = Wosize_val(rows);
+    if (height > QUBIX_MAX_TABLE_ROWS) height = QUBIX_MAX_TABLE_ROWS;
+    if (width > 0 && height > QUBIX_MAX_TABLE_CELLS / width) height = QUBIX_MAX_TABLE_CELLS / width;
+    for (size_t row = 0; row < height; row++) {
+        value cells = Field(rows, row);
+        for (size_t index = 0; index < width; index++)
+            table_cells[row * width + index] = index < Wosize_val(cells) ? string_of(Field(cells, index)) : (qubix_string){"", 0};
+    }
+    return Val_long(qubix_ui_table(table_columns, width, table_cells, height, Int_val(selected), Bool_val(compact), Bool_val(disabled)));
+}
+
+value qubix_ml_ui_chart(value values, value range, value cursor, value style, value disabled) {
+    int32_t numbers[QUBIX_MAX_CHART_VALUES];
+    size_t count = Wosize_val(values) < QUBIX_MAX_CHART_VALUES ? Wosize_val(values) : QUBIX_MAX_CHART_VALUES;
+    for (size_t index = 0; index < count; index++) numbers[index] = Int_val(Field(values, index));
+    return Val_long(qubix_ui_chart(numbers, count, Int_val(Field(range, 0)), Int_val(Field(range, 1)), Int_val(cursor), (uint32_t)Int_val(style),
+                                   Bool_val(disabled)));
+}
+
+value qubix_ml_ui_sheet(value over, value content) {
+    qubix_ui_sheet(element_of(over), element_of(content));
+    return Val_unit;
+}
+
+value qubix_ml_ui_popover(value beside, value content) {
+    qubix_ui_popover(element_of(beside), element_of(content));
+    return Val_unit;
+}
+
+value qubix_ml_ui_split_view(value first, value second, value share, value stacked, value disabled) {
+    return Val_long(qubix_ui_split_view(element_of(first), element_of(second), percent_of(share), Bool_val(stacked), Bool_val(disabled)));
 }

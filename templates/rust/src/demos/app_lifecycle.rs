@@ -1,18 +1,18 @@
 //! App lifecycle: what the runtime calls, and when.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key};
-use crate::ui;
+use crate::qubix::{key, DescriptionListOptions, Hint, Key, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "App lifecycle",
     category: Category::Runtime,
-    file: "app_lifecycle",
     terms: &["handleKey", "render", "tick", "tickInterval", "run", "quit"],
     use_case: "An app handles keys and draws frames. Ticks add time.",
     keys: "Space runs or pauses the seconds. Any key counts.",
     result: "Paused, nothing ticks and the CPU rests. Esc on the catalogue quits.",
 };
+
+const LABELS: [&str; 2] = ["Keys", "Ticks"];
 
 #[derive(Default)]
 pub struct AppLifecycle {
@@ -22,10 +22,6 @@ pub struct AppLifecycle {
 }
 
 impl Demo for AppLifecycle {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -49,14 +45,16 @@ impl Demo for AppLifecycle {
         self.ticks += 1;
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        ui::readout(canvas, theme, 0, "Keys", &format!("{} keys", self.keys));
-        let paused = if self.running { "" } else { ", paused" };
-        ui::readout(canvas, theme, 1, "Ticks", &format!("{} s{}", self.ticks, paused));
-        ui::paragraph(canvas, 92, "A frame follows every event. With no tick asked for, the app sleeps.", theme.text);
-        canvas.title_bar("app lifecycle");
-        let run = if self.running { "pause" } else { "run" };
-        canvas.hint_bar(&[Hint { key: "spc", action: run }, Hint { key: "esc", action: "back" }], 0, 0);
+    fn view(&self, ui: &mut Ui) {
+        ui.hints(&[
+            Hint { key: "spc", action: if self.running { "pause" } else { "run" } },
+            Hint { key: "esc", action: "back" },
+        ]);
+        let keys = ui.print(format_args!("{} keys", self.keys));
+        let ticks = ui.print(format_args!("{} s{}", self.ticks, if self.running { "" } else { ", paused" }));
+        ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([
+            ui.description_list(&LABELS, &[&keys, &ticks], DescriptionListOptions::default()),
+            ui.text("A frame follows every event. With no tick asked for, the app sleeps.").wrap(),
+        ]));
     }
 }

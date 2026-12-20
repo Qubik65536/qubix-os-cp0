@@ -162,7 +162,7 @@ struct CatalogueTest {
     static void every_screen_renders_in_both_themes() {
         for (int index = 0; index < 2; index++) {
             qubix::Theme theme = qubix::builtin_theme(index);
-            qubix::Context context{&theme, {}};
+            qubix::Context context{&theme, {}, 1, 0};
             // The stand-ins never look at the canvas, so it needs no pixels.
             qubix::Canvas canvas(nullptr);
             Catalogue catalogue;

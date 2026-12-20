@@ -1,55 +1,71 @@
 // Stopwatch: start, stop, laps and reset, driven by ticks.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
-#include <string>
+#include <limits>
+#include <optional>
 #include <string_view>
 
 namespace stopwatch {
 namespace {
-bool running = false;
-uint32_t elapsed_ms = 0;
-uint32_t laps[3];
-int lap_count = 0;
+using qubix::Role;
+using qubix::Space;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (qubix::is(key, QUBIX_KEY_SPACE)) running = !running;
-    if (qubix::is(key, QUBIX_KEY_ENTER) && running) {
-        for (int index = std::min(lap_count, 2); index > 0; index--) laps[index] = laps[index - 1];
-        laps[0] = elapsed_ms;
-        lap_count = std::min(lap_count + 1, 3);
+/// A time as minutes, seconds and tenths, printed into the frame.
+std::string_view time(qubix::Ui &ui, uint32_t ms) { return ui.print("{:02}:{:02}.{}", ms / 60000, ms / 1000 % 60, ms / 100 % 10); }
+
+struct Stopwatch {
+    bool running = false;
+    uint32_t elapsed_ms = 0;
+    /// The newest lap first.
+    std::array<uint32_t, 3> laps;
+    size_t lap_count = 0;
+
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        if (qubix::is(key, QUBIX_KEY_SPACE)) running = !running;
+        if (qubix::is(key, QUBIX_KEY_ENTER) && running) {
+            for (size_t index = std::min(lap_count, laps.size() - 1); index > 0; index--) laps[index] = laps[index - 1];
+            laps[0] = elapsed_ms;
+            lap_count = std::min(lap_count + 1, laps.size());
+        }
+        if (qubix::is(key, QUBIX_KEY_BACKSPACE) && !running) {
+            elapsed_ms = 0;
+            lap_count = 0;
+        }
+        return Reply::stay;
     }
-    if (qubix::is(key, QUBIX_KEY_BACKSPACE) && !running) {
-        elapsed_ms = 0;
-        lap_count = 0;
+
+    std::optional<uint32_t> tick_interval() const {
+        if (!running) return std::nullopt;
+        return 100;
     }
-    return Reply::stay;
-}
 
-int32_t tick_interval() { return running ? 100 : -1; }
+    void tick(uint32_t ms) {
+        elapsed_ms = ms > std::numeric_limits<uint32_t>::max() - elapsed_ms ? std::numeric_limits<uint32_t>::max() : elapsed_ms + ms;
+    }
 
-void tick(uint32_t ms) { elapsed_ms = ms > UINT32_MAX - elapsed_ms ? UINT32_MAX : elapsed_ms + ms; }
-
-std::string format(uint32_t ms) { return ui::format("%02u:%02u.%u", ms / 60000, ms / 1000 % 60, ms / 100 % 10); }
-
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.text(ui::left, 32, format(elapsed_ms), running ? theme.highlight : theme.name, qubix::Font::clock);
-    for (int index = 0; index < lap_count; index++)
-        canvas.text(ui::left, 76 + index * 18, ui::format("lap %d  %s", lap_count - index, format(laps[index]).c_str()), theme.text);
-    canvas.title_bar("stopwatch");
-    const qubix::Hint hints[] = {{"spc", running ? "stop" : "start"}, {"ent", "lap"}, {"bksp", "reset"}};
-    canvas.hint_bar(hints);
-}
+    void view(qubix::Ui &ui) const {
+        ui.hints({
+            {"spc", running ? "stop" : "start"},
+            {"ent", "lap"},
+            {"bksp", "reset"},
+        });
+        auto lines = ui.column().gap(Space::small);
+        for (size_t index = 0; index < lap_count; index++) lines.child(ui.textf("lap {}  {}", lap_count - index, time(ui, laps[index])));
+        ui.add(ui.column().padding(Space::small).gap(Space::large).children(
+            ui.text(time(ui, elapsed_ms)).font(qubix::Font::clock).color(running ? Role::highlight : Role::name),
+            lines));
+    }
+};
 
 constexpr std::string_view terms[] = {"timer", "tick", "lap", "time"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Stopwatch>({
     .info = {
         .name = "Stopwatch",
         .category = Category::recipes,
@@ -59,10 +75,6 @@ extern constexpr Demo demo{
         .result = "Stopped, the time holds still. Reset only works when stopped.",
     },
     .file = "stopwatch",
-    .handle_key = handle_key,
-    .render = render,
-    .tick_interval = tick_interval,
-    .tick = tick,
-};
+});
 
 } // namespace stopwatch

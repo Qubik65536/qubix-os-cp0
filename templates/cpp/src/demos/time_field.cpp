@@ -1,51 +1,44 @@
 // Time field: hours and minutes that wrap around midnight in both directions.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
-#include <string>
 #include <string_view>
 
 namespace time_field {
 namespace {
+using control::Control;
+using qubix::Role;
+using qubix::Space;
+
+enum class State { normal, hours, disabled };
 constexpr std::string_view states[] = {"Normal", "Hours", "Disabled"};
 constexpr int day = 24 * 60;
 
-int state = 0, minutes = 23 * 60 + 58;
-std::string_view result;
+struct TimeField {
+    Control<State> control{states};
+    int minutes = 23 * 60 + 58;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        int step = control::step(key);
+        if (step == 0 || control.refused()) return Reply::stay;
+        int next = minutes + step * (control.state() == State::hours ? 60 : 1);
+        control.result = next < 0 || next >= day ? "Crossed midnight" : "";
+        minutes = (next % day + day) % day;
         return Reply::stay;
     }
-    int step = control::step(key);
-    if (step == 0) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    int next = minutes + step * (state == 1 ? 60 : 1);
-    result = next < 0 || next >= day ? "Crossed midnight" : "";
-    minutes = (next % day + day) % day;
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    std::string text = ui::format("%02d:%02d", minutes / 60, minutes % 60);
-    canvas.text(160 - qubix::text_width(text, qubix::Font::clock) / 2, 64, text, state == 2 ? theme.wallpaper : theme.name, qubix::Font::clock);
-    canvas.text(108, 100, "Alarm", theme.text);
-    static constexpr qubix::Hint hints[] = {{"z/c", "-/+"}};
-    control::frame(canvas, context, {"Time field", states, state, result, hints});
-}
+    void view(qubix::Ui &ui) const {
+        control.view(ui, {{"z/c", "-/+"}}, ui.column().alignment(qubix::Align::center).gap(Space::medium).disabled(control.disabled()).children(
+            ui.textf("{:02}:{:02}", minutes / 60, minutes % 60).font(qubix::Font::clock).color(Role::name),
+            ui.text("Alarm")));
+    }
+};
 
 constexpr std::string_view terms[] = {"clock", "alarm", "hours", "minutes"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<TimeField>({
     .info = {
         .name = "Time field",
         .category = Category::fields,
@@ -55,8 +48,6 @@ extern constexpr Demo demo{
         .result = "It wraps at midnight both ways and says so.",
     },
     .file = "time_field",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace time_field

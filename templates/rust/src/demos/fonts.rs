@@ -1,13 +1,11 @@
 //! Fonts: the three sizes of the kit's monospaced font.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{advance, cap_height, key, Canvas, Context, Font, Hint, Key, WIDTH};
-use crate::ui::{self, Direction};
+use crate::qubix::{advance, cap_height, key, nav, Font, Hint, Key, Nav, Role, Space, Ui, WIDTH};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Fonts",
     category: Category::Style,
-    file: "fonts",
     terms: &["mono", "small", "clock", "Font", "measure", "text"],
     use_case: "One typeface in three sizes: small labels, body text and the big clock.",
     keys: "Z/C switches between small, mono and clock.",
@@ -27,10 +25,6 @@ impl Default for Fonts {
 }
 
 impl Demo for Fonts {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -38,23 +32,24 @@ impl Demo for Fonts {
         if key.is(key::ESC) {
             return Reply::Leave;
         }
-        match ui::direction(key) {
-            Some(Direction::Left | Direction::Up) => self.chosen = (self.chosen + FONTS.len() - 1) % FONTS.len(),
-            Some(Direction::Right | Direction::Down) => self.chosen = (self.chosen + 1) % FONTS.len(),
-            None => {}
+        match nav(key) {
+            Some(Nav::Left | Nav::Up) => self.chosen = (self.chosen + FONTS.len() - 1) % FONTS.len(),
+            Some(Nav::Right | Nav::Down) => self.chosen = (self.chosen + 1) % FONTS.len(),
+            _ => {}
         }
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
+    fn view(&self, ui: &mut Ui) {
+        ui.hints(&[Hint { key: "z/c", action: "font" }, Hint { key: "esc", action: "back" }]);
         let (name, font) = FONTS[self.chosen];
-        canvas.text_in(font, ui::LEFT, 36, "14:07 Qubix", theme.name);
-        canvas.text(ui::LEFT, 84, name, theme.highlight);
-        let measures = format!("advance {}  cap height {}", advance(font), cap_height(font));
-        canvas.text(ui::LEFT, 102, &measures, theme.text);
-        canvas.text(ui::LEFT, 120, &format!("{} characters a line", WIDTH / advance(font)), theme.text);
-        canvas.title_bar("fonts");
-        canvas.hint_bar(&[Hint { key: "z/c", action: "font" }, Hint { key: "esc", action: "back" }], 0, 0);
+        ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([
+            ui.text("14:07 Qubix").font(font).color(Role::Name),
+            ui.column().gap(Space::Small).children([
+                ui.text(name).color(Role::Highlight),
+                ui.textf(format_args!("advance {}  cap height {}", advance(font), cap_height(font))),
+                ui.textf(format_args!("{} characters a line", WIDTH / advance(font))),
+            ]),
+        ]));
     }
 }

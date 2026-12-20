@@ -8,10 +8,12 @@
 #include <cstdint>
 #include <format>
 #include <initializer_list>
+#include <new>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace qubix {
@@ -26,8 +28,10 @@ using Date = qubix_date;
 
 enum class Font : uint32_t { small = QUBIX_FONT_SMALL, mono = QUBIX_FONT_MONO, clock = QUBIX_FONT_CLOCK };
 
-constexpr int width = 320;
-constexpr int height = 170;
+constexpr int width = QUBIX_SCREEN_WIDTH;
+constexpr int height = QUBIX_SCREEN_HEIGHT;
+/// The area between the title bar and the hint bar, the full width of the screen.
+constexpr Rect content{0, QUBIX_CONTENT_Y, QUBIX_SCREEN_WIDTH, QUBIX_CONTENT_HEIGHT};
 constexpr int none = QUBIX_ICON_NONE;
 
 struct Hint {
@@ -43,9 +47,13 @@ inline int text_width(std::string_view text, Font font = Font::mono) {
     return qubix_text_measure(static_cast<uint32_t>(font), text.data(), text.size());
 }
 inline int text_height(Font font = Font::mono) { return qubix_text_height(static_cast<uint32_t>(font)); }
+/// The width of one character: every character of the font but a Chinese one has it.
+inline int advance(Font font = Font::mono) { return qubix_text_width(static_cast<uint32_t>(font), 1); }
+/// The room a line of text takes in the Ui: its cap height, and 2 pixels above and below.
+inline int line_height(Font font = Font::mono) { return qubix_line_height(static_cast<uint32_t>(font)); }
 
 /// Whether a point is inside: the left and top edges are, the right and bottom ones are not.
-inline bool contains(Rect rect, int x, int y) { return x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h; }
+inline bool contains(Rect rect, int x, int y) { return qubix_rect_contains(rect, x, y); }
 
 /// The name of a key without a character, such as "enter" or "pgup".
 inline std::string_view key_name(const Key &key) {
@@ -110,10 +118,10 @@ inline std::string print(Date date) {
 enum class FieldOutcome : uint32_t { ignored = QUBIX_FIELD_IGNORED, used = QUBIX_FIELD_USED, changed = QUBIX_FIELD_CHANGED };
 
 /// A text field with English and Pinyin input, kept by the kit: Ctrl+Space switches. Pass it
-/// every key, releases too. It closes when it goes out of scope.
+/// every key, releases too. It closes when it goes out of scope, and its number is free again.
 class Field {
   public:
-    /// A field for at most limit bytes of UTF-8. ok() is false when eight are open.
+    /// A field for at most limit bytes of UTF-8. ok() is false when QUBIX_MAX_FIELDS are open.
     explicit Field(size_t limit, bool wrap = false) : id_(qubix_field_open(limit, wrap)) {}
     ~Field() { qubix_field_close(id_); }
     Field(const Field &) = delete;
@@ -190,7 +198,7 @@ class Canvas {
         qubix_title_bar_status(raw_, title.data(), title.size(), &status);
     }
     void hint_bar(std::span<const Hint> hints, uint32_t pages = 0, uint32_t page = 0) {
-        std::array<qubix_hint, 8> converted{};
+        std::array<qubix_hint, QUBIX_MAX_HINTS> converted{};
         size_t count = hints.size() < converted.size() ? hints.size() : converted.size();
         for (size_t index = 0; index < count; index++)
             converted[index] = {hints[index].key.data(), hints[index].key.size(), hints[index].action.data(), hints[index].action.size()};
@@ -249,6 +257,18 @@ enum class Space : int32_t {
 };
 constexpr Space px(int32_t pixels) { return Space{pixels}; }
 constexpr int32_t pixels(Space space) { return static_cast<int32_t>(space); }
+
+/// The measures of the kit's components, so that rows of an app's own line up with theirs.
+/// A row of a list, as on Home.
+constexpr int32_t row_height = QUBIX_ROW_HEIGHT;
+/// A compact control, such as a row of a compact list.
+constexpr int32_t compact_height = QUBIX_COMPACT_HEIGHT;
+/// A row of a dense list, which shows every row.
+constexpr int32_t dense_height = QUBIX_DENSE_HEIGHT;
+/// A text field.
+constexpr int32_t field_height = QUBIX_FIELD_HEIGHT;
+/// The gap between the parts of a screen, and between tiles and segments.
+constexpr int32_t screen_gap = QUBIX_SCREEN_GAP;
 
 /// Where children sit across their parent's direction.
 enum class Align : uint32_t { stretch = QUBIX_ALIGN_STRETCH, start = QUBIX_ALIGN_START, center = QUBIX_ALIGN_CENTER, end = QUBIX_ALIGN_END };
@@ -316,6 +336,13 @@ struct ListState {
         top = state.top;
         if (happened == QUBIX_LIST_NONE) return std::nullopt;
         return ListEvent{static_cast<ListEvent::Kind>(happened - QUBIX_LIST_SELECT), selected};
+    }
+
+    /// Keeps the selection on a row of a list that has count rows now.
+    void clamp(size_t count) {
+        qubix_list_state state = raw();
+        qubix_list_clamp(&state, count);
+        selected = state.selected;
     }
 
     /// The first row in view.
@@ -392,6 +419,13 @@ class Element {
     Element padding(Space top, Space right, Space bottom, Space left) const {
         return Element(qubix_element_padding(handle_, pixels(top), pixels(right), pixels(bottom), pixels(left)));
     }
+    /// Padding on some sides, leaving the others as they are.
+    Element padding_x(Space space) const { return Element(qubix_element_padding_x(handle_, pixels(space))); }
+    Element padding_y(Space space) const { return Element(qubix_element_padding_y(handle_, pixels(space))); }
+    Element padding_top(Space space) const { return Element(qubix_element_padding_top(handle_, pixels(space))); }
+    Element padding_right(Space space) const { return Element(qubix_element_padding_right(handle_, pixels(space))); }
+    Element padding_bottom(Space space) const { return Element(qubix_element_padding_bottom(handle_, pixels(space))); }
+    Element padding_left(Space space) const { return Element(qubix_element_padding_left(handle_, pixels(space))); }
     Element width(int32_t width) const { return Element(qubix_element_width(handle_, width)); }
     Element height(int32_t height) const { return Element(qubix_element_height(handle_, height)); }
     Element size(int32_t width, int32_t height) const { return this->width(width).height(height); }
@@ -407,6 +441,9 @@ class Element {
     Element background(Role role) const { return Element(qubix_element_background(handle_, static_cast<uint32_t>(role))); }
     Element border(Role role) const { return Element(qubix_element_border(handle_, static_cast<uint32_t>(role))); }
     Element border_width(int32_t width) const { return Element(qubix_element_border_width(handle_, width)); }
+    /// A line of one pixel along one edge only, such as under a header.
+    Element border_top(Role role) const { return Element(qubix_element_border_top(handle_, static_cast<uint32_t>(role))); }
+    Element border_bottom(Role role) const { return Element(qubix_element_border_bottom(handle_, static_cast<uint32_t>(role))); }
     /// The four short corner lines that tiles and fields have.
     Element corners(Role role) const { return Element(qubix_element_corners(handle_, static_cast<uint32_t>(role))); }
     /// Of text and icons, here and in every child that sets none.
@@ -433,14 +470,28 @@ struct ListItem {
     std::string_view label;
     std::string_view value = {};
     int icon = none;
+    /// An icon read at run time, such as that of an installed app, in place of icon.
+    const qubix_bitmap *bitmap = nullptr;
+    /// The colour of the value, such as a status that wants attention.
+    std::optional<Role> value_color = std::nullopt;
 };
 
 struct ListOptions {
     /// A thin bar right of the rows that shows which part of a longer list is in view.
     bool scroll_bar = false;
+    /// Rows as high as a compact control, for rows without icons.
+    bool compact = false;
+    /// Rows of 16 pixels, for a short fixed list that must show every row. It wins over
+    /// compact.
+    bool dense = false;
+    /// Muted, with no row marked.
+    bool disabled = false;
 };
 struct TabsOptions {
     TabStyle style = TabStyle::plain;
+    /// A count for each tab, such as the updates that wait: a badge after the name when it is
+    /// above 0.
+    std::span<const uint32_t> counts = {};
 };
 struct ButtonOptions {
     bool primary = false;
@@ -474,9 +525,67 @@ struct BadgeOptions {
 struct EmptyStateOptions {
     std::string_view detail = {};
 };
+struct PairOptions {
+    /// The label's width, so that values line up; none for the label's own.
+    std::optional<int32_t> label_width = std::nullopt;
+    /// Marks the label.
+    bool selected = false;
+};
 struct DescriptionListOptions {
     /// The row whose label is marked.
     std::optional<size_t> selected = std::nullopt;
+};
+struct AccordionOptions {
+    bool selected = false;
+    bool disabled = false;
+};
+struct AlertOptions {
+    /// The bar is in the highlight, because something failed.
+    bool failed = false;
+};
+struct RatingOptions {
+    bool disabled = false;
+};
+struct SelectOptions {
+    /// The state of the open menu, or none while it is closed.
+    const TabsState *open = nullptr;
+    bool disabled = false;
+};
+struct StepsOptions {
+    /// The step that failed.
+    std::optional<size_t> failed = std::nullopt;
+    bool disabled = false;
+};
+/// A column of a table. A title shows the header; numbers line up with Justify::end.
+struct TableColumn {
+    std::string_view title = {};
+    Justify alignment = Justify::start;
+    /// The colour of its cells, or none for the row's.
+    std::optional<Role> color = std::nullopt;
+};
+struct TableOptions {
+    /// The row marked as selected, as in a list.
+    std::optional<size_t> selected = std::nullopt;
+    /// Rows as high as a compact control.
+    bool compact = false;
+    bool disabled = false;
+};
+enum class ChartStyle : uint32_t { bars = QUBIX_CHART_STYLE_BARS, points = QUBIX_CHART_STYLE_POINTS };
+struct ChartOptions {
+    /// The values at the baseline and at the top. Values outside are drawn at the edge.
+    int32_t low;
+    int32_t high;
+    /// The value in the highlight colour, such as the one a readout shows.
+    std::optional<size_t> cursor = std::nullopt;
+    ChartStyle style = ChartStyle::bars;
+    bool disabled = false;
+};
+struct SplitOptions {
+    /// The first pane's part of the room, from 0 to 100.
+    uint8_t share = 50;
+    /// The first pane over the second, instead of beside it.
+    bool stacked = false;
+    bool disabled = false;
 };
 
 /// One frame built with the Ui. It starts when the Ui is made, over what the canvas has, and
@@ -491,28 +600,57 @@ struct DescriptionListOptions {
 /// Text is copied into the frame, so it need not outlive the call. Nothing is allocated.
 class Ui {
   private:
-    /// As many items and labels as the kit takes.
-    static constexpr size_t max_items = 512;
-    static constexpr size_t max_labels = 32;
-    using Strings = std::array<qubix_string, max_labels>;
+    using Strings = std::array<qubix_string, QUBIX_MAX_LABELS>;
 
     static qubix_string string(std::string_view text) { return {text.data(), text.size()}; }
     static qubix_list_entry entry(const ListItem &item) { return {string(item.label), string(item.value), item.icon}; }
+    static int32_t role_or_none(std::optional<Role> role) { return role ? static_cast<int32_t>(*role) : -1; }
+    static qubix_list_entry_with entry_with(const ListItem &item) { return {entry(item), role_or_none(item.value_color), item.bitmap}; }
+    static qubix_list_entry_with entry_with(std::string_view name) { return {{string(name), {"", 0}, none}, -1, nullptr}; }
     static size_t fill(Strings &strings, std::span<const std::string_view> texts) {
         size_t count = std::min(texts.size(), strings.size());
         for (size_t index = 0; index < count; index++) strings[index] = string(texts[index]);
         return count;
     }
+    static int32_t index_or_none(std::optional<size_t> index) { return index ? static_cast<int32_t>(*index) : -1; }
+    /// Only the rows in view go to the kit, so a list may be as long as it likes.
+    template <class Row> Element list_of(const ListState &state, std::span<const Row> rows, ListOptions options) {
+        qubix_list_state raw = state.raw();
+        size_t first = state.first(rows.size());
+        size_t shown = state.rows == 0 ? rows.size() - first : std::min(first + state.rows, rows.size()) - first;
+        std::array<qubix_list_entry_with, QUBIX_MAX_LIST_ITEMS> entries;
+        shown = std::min(shown, entries.size());
+        for (size_t index = 0; index < shown; index++) entries[index] = entry_with(rows[first + index]);
+        qubix_list_options raw_options{options.scroll_bar, options.compact, options.disabled, options.dense};
+        return Element(qubix_ui_list_window_with(&raw, entries.data(), shown, rows.size(), raw_options));
+    }
+
+    /// Copies a value into the frame, for a drawing that runs when the frame ends. None when
+    /// the room is used up.
+    template <class Data> const Data *keep(const Data &data) {
+        static_assert(std::is_trivially_copyable_v<Data>, "a drawing's data is copied into the frame");
+        size_t at = (kept_used_ + alignof(Data) - 1) / alignof(Data) * alignof(Data);
+        if (at + sizeof(Data) > kept_.size()) return nullptr;
+        kept_used_ = at + sizeof(Data);
+        return new (kept_.data() + at) Data(data);
+    }
 
     const Theme *theme_;
-    std::array<char, 512> printed_;
+    uint32_t scale_;
+    size_t frame_size_;
+    std::array<char, 1024> printed_;
     size_t used_ = 0;
+    alignas(std::max_align_t) std::array<std::byte, 256> kept_;
+    size_t kept_used_ = 0;
 
   public:
     /// What the title bar shows. A view may change it before the frame ends.
     Status status;
 
-    Ui(Canvas &canvas, const Context &context) : theme_(context.theme), status(context.status) { qubix_ui_begin(canvas.raw()); }
+    Ui(Canvas &canvas, const Context &context) : Ui(context) { qubix_ui_begin(canvas.raw()); }
+    /// The frame that the kit opened for a view (see use_view).
+    explicit Ui(const Context &context)
+        : theme_(context.theme), scale_(context.scale), frame_size_(context.frame_size), status(context.status) {}
     ~Ui() {
         qubix_ui_status(&status);
         qubix_ui_end();
@@ -521,6 +659,10 @@ class Ui {
     Ui &operator=(const Ui &) = delete;
 
     const Theme &theme() const { return *theme_; }
+    /// Real pixels per logical pixel in this frame.
+    uint32_t scale() const { return scale_; }
+    /// The bytes of one frame in RGB565 at that scale.
+    size_t frame_size() const { return frame_size_; }
 
     /// The column between the bars, with the standard padding.
     Element root() { return Element(qubix_ui_root()); }
@@ -554,6 +696,8 @@ class Ui {
     Element spacer() { return Element(qubix_ui_spacer()); }
     Element text(std::string_view text) { return Element(qubix_ui_text(text.data(), text.size())); }
     Element icon(int icon) { return Element(qubix_ui_icon(icon)); }
+    /// An icon read at run time, such as that of an installed app. The frame keeps a copy.
+    Element bitmap(const qubix_bitmap &bitmap) { return Element(qubix_ui_bitmap(&bitmap)); }
 
     /// Text formatted for this frame, such as "60%". It lives as long as the Ui.
     template <class... Arguments> std::string_view print(std::format_string<Arguments...> pattern, Arguments &&...arguments) {
@@ -568,39 +712,38 @@ class Ui {
     }
 
     /// A drawing of the app's own, in the rect that layout gives it, such as a chart: draw is
-    /// called as draw(canvas, rect, theme, data). data is not copied, so it must outlive the
-    /// frame, as the app's state does. Give it a size, or let it grow.
+    /// called as draw(canvas, rect, theme, data) when the frame ends. data is copied into the
+    /// frame, so it may be a temporary; pass a pointer for data larger than a few numbers. Give
+    /// it a size, or let it grow.
     template <auto draw, class Data> Element paint(const Data &data) {
+        const Data *copy = keep(data);
+        if (!copy) return Element();
         qubix_paint call = [](qubix_canvas *raw, qubix_rect rect, const qubix_theme *theme, void *pointer) {
             Canvas canvas(raw);
             draw(canvas, rect, *theme, *static_cast<const Data *>(pointer));
         };
-        return Element(qubix_ui_paint(call, const_cast<Data *>(&data)));
+        return Element(qubix_ui_paint(call, const_cast<Data *>(copy)));
     }
-    // A temporary would be gone before the frame is painted.
-    template <auto draw, class Data> Element paint(const Data &&data) = delete;
 
     /// The rows in view of a list of names. The state says which is selected and how many show.
-    Element list(const ListState &state, std::span<const std::string_view> names, ListOptions options = {}) {
-        std::array<qubix_list_entry, max_items> entries;
-        size_t count = std::min(names.size(), entries.size());
-        for (size_t index = 0; index < count; index++) entries[index] = {string(names[index]), {"", 0}, none};
-        qubix_list_state raw = state.raw();
-        return Element(qubix_ui_list(&raw, entries.data(), count, options.scroll_bar));
+    Element list(const ListState &state, std::span<const std::string_view> names, ListOptions options = {}) { return list_of(state, names, options); }
+    Element list(const ListState &state, std::span<const ListItem> items, ListOptions options = {}) { return list_of(state, items, options); }
+    /// A row as lists draw it, with the item's bitmap and value colour when it has them.
+    Element list_row(const ListItem &item, bool selected) {
+        if (!item.bitmap && !item.value_color) return Element(qubix_ui_list_row(entry(item), selected));
+        return Element(qubix_ui_list_row_with(entry(item), selected, role_or_none(item.value_color), item.bitmap));
     }
-    Element list(const ListState &state, std::span<const ListItem> items, ListOptions options = {}) {
-        std::array<qubix_list_entry, max_items> entries;
-        size_t count = std::min(items.size(), entries.size());
-        for (size_t index = 0; index < count; index++) entries[index] = entry(items[index]);
-        qubix_list_state raw = state.raw();
-        return Element(qubix_ui_list(&raw, entries.data(), count, options.scroll_bar));
-    }
-    Element list_row(const ListItem &item, bool selected) { return Element(qubix_ui_list_row(entry(item), selected)); }
     /// Several options side by side, the chosen one marked. TabsState handles their keys.
     Element tabs(const TabsState &state, std::span<const std::string_view> labels, TabsOptions options = {}) {
         Strings strings;
         qubix_tabs_state raw = state.raw();
-        return Element(qubix_ui_tabs(&raw, strings.data(), fill(strings, labels), static_cast<uint32_t>(options.style)));
+        size_t count = fill(strings, labels);
+        auto style = static_cast<uint32_t>(options.style);
+        if (options.counts.empty()) return Element(qubix_ui_tabs(&raw, strings.data(), count, style));
+        // The kit reads a count for every label.
+        std::array<uint32_t, QUBIX_MAX_LABELS> counts{};
+        std::copy_n(options.counts.begin(), std::min(options.counts.size(), count), counts.begin());
+        return Element(qubix_ui_tabs_with(&raw, strings.data(), counts.data(), count, style));
     }
     /// The primary one is filled; a disabled one is muted.
     Element button(std::string_view label, ButtonOptions options = {}) {
@@ -634,6 +777,10 @@ class Ui {
     Element scroll_bar(uint32_t first, uint32_t visible, uint32_t total) { return Element(qubix_ui_scroll_bar(first, visible, total)); }
     /// A tile of Home: an icon and a name.
     Element tile(int icon, std::string_view name, bool selected) { return Element(qubix_ui_tile(icon, name.data(), name.size(), selected)); }
+    /// A label and its value on one line. A value that doesn't fit ends in "...".
+    Element pair(std::string_view label, std::string_view value, PairOptions options = {}) {
+        return Element(qubix_ui_pair(label.data(), label.size(), value.data(), value.size(), options.label_width.value_or(0), options.selected));
+    }
     /// Labels and values in two columns; the values line up.
     Element description_list(std::span<const std::string_view> labels, std::span<const std::string_view> values, DescriptionListOptions options = {}) {
         Strings label_strings, value_strings;
@@ -642,6 +789,80 @@ class Ui {
         return Element(qubix_ui_description_list(label_strings.data(), value_strings.data(), count, selected));
     }
 
+    /// A header row, marked v when open and > when not, and the body indented under it.
+    Element accordion(std::string_view title, bool open, Element body, AccordionOptions options = {}) {
+        return Element(qubix_ui_accordion(title.data(), title.size(), open, body.handle(), options.selected, options.disabled));
+    }
+    /// A notice with a bar down its left side. Add a line of what to do as a child.
+    Element alert(std::string_view title, std::string_view message, AlertOptions options = {}) {
+        return Element(qubix_ui_alert(title.data(), title.size(), message.data(), message.size(), options.failed));
+    }
+    /// Actions one under the other; the state's selected one has the focus.
+    Element menu(const TabsState &state, std::span<const std::string_view> labels) {
+        Strings strings;
+        qubix_tabs_state raw = state.raw();
+        return Element(qubix_ui_menu(&raw, strings.data(), fill(strings, labels)));
+    }
+    Element rating(uint32_t value, uint32_t most, RatingOptions options = {}) { return Element(qubix_ui_rating(value, most, options.disabled)); }
+    /// A field with the saved choice, and the menu of choices under it while it is open.
+    Element select(std::span<const std::string_view> labels, size_t saved, SelectOptions options = {}) {
+        Strings strings;
+        qubix_tabs_state open = options.open ? options.open->raw() : qubix_tabs_state{};
+        return Element(qubix_ui_select(strings.data(), fill(strings, labels), static_cast<uint32_t>(saved), options.open ? &open : nullptr, options.disabled));
+    }
+    /// A bar in place of text that is still loading, as wide as this many characters.
+    Element skeleton(size_t characters) { return Element(qubix_ui_skeleton(static_cast<uint32_t>(characters))); }
+    /// The steps of a task in order, the current one marked.
+    Element steps(std::span<const std::string_view> names, size_t current, StepsOptions options = {}) {
+        Strings strings;
+        return Element(qubix_ui_steps(strings.data(), fill(strings, names), static_cast<uint32_t>(current), index_or_none(options.failed), options.disabled));
+    }
+    /// Rows of cells under the columns, row by row: each row has a cell for every column. The
+    /// first column takes the room the others leave; they are as wide as their widest cell.
+    Element table(std::span<const TableColumn> columns, std::span<const std::string_view> cells, TableOptions options = {}) {
+        std::array<qubix_table_column, QUBIX_MAX_TABLE_COLUMNS> raw_columns;
+        size_t width = std::min(columns.size(), raw_columns.size());
+        for (size_t index = 0; index < width; index++)
+            raw_columns[index] = {string(columns[index].title), static_cast<uint32_t>(columns[index].alignment), role_or_none(columns[index].color)};
+        std::array<qubix_string, QUBIX_MAX_TABLE_CELLS> raw_cells;
+        size_t rows = width == 0 ? 0 : std::min(cells.size() / columns.size(), raw_cells.size() / width);
+        // A row has as many cells as there are columns, even past the columns the kit takes.
+        for (size_t row = 0; row < rows; row++)
+            for (size_t column = 0; column < width; column++) raw_cells[row * width + column] = string(cells[row * columns.size() + column]);
+        return Element(qubix_ui_table(raw_columns.data(), width, raw_cells.data(), rows, index_or_none(options.selected), options.compact, options.disabled));
+    }
+    /// Values as bars or points; the kit copies them. It grows to the room it is given.
+    Element chart(std::span<const int32_t> values, ChartOptions options) {
+        return Element(qubix_ui_chart(values.data(), values.size(), options.low, options.high, index_or_none(options.cursor),
+                                      static_cast<uint32_t>(options.style), options.disabled));
+    }
+    /// Two framed panes that share the room. It fills its parent.
+    Element split_view(Element first, Element second, SplitOptions options = {}) {
+        return Element(qubix_ui_split_view(first.handle(), second.handle(), options.share, options.stacked, options.disabled));
+    }
+    /// A sheet over the bottom of an element, leaving its first row in view. The kit places it
+    /// once the screen is laid out.
+    void sheet(Element over, Element content) { qubix_ui_sheet(over.handle(), content.handle()); }
+    /// A popover beside an element, such as the focused row.
+    void popover(Element beside, Element content) { qubix_ui_popover(beside.handle(), content.handle()); }
+
 };
+
+/// A bitmap from 24 lines of 24 characters, # for a pixel, as icon files have them.
+inline std::optional<qubix_bitmap> parse_bitmap(std::string_view text) {
+    qubix_bitmap bitmap{};
+    if (!qubix_bitmap_parse(text.data(), text.size(), &bitmap)) return std::nullopt;
+    return bitmap;
+}
+
+/// Builds every frame with view instead of qubix_app_render: the kit clears the screen, and
+/// view adds what is on it, with the frame's theme and device status in ui.
+template <void (*view)(Ui &)> void use_view() {
+    qubix_use_view([](const qubix_context *context) {
+        // The frame ends here, while what view printed is still kept.
+        Ui ui(*context);
+        view(ui);
+    });
+}
 
 } // namespace qubix

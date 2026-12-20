@@ -1,80 +1,78 @@
 //! Text entry: a field where plain letters type, with Backspace and a line to commit.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect};
-use crate::ui;
+use crate::qubix::{key, Field, Hint, Key, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Text entry",
     category: Category::Input,
-    file: "text_entry",
     terms: &["drawTextField", "typing", "field", "input"],
     use_case: "Typing into a field. Plain letters type, so they cannot move.",
     keys: "Type fxzc: they appear as text. Backspace deletes, Ctrl+U clears, Enter commits.",
     result: "The field stops at 30 characters. Committed lines list below, newest first.",
 };
 
-const LINE_LENGTH: usize = 30;
-const KEPT: usize = 3;
+const LIMIT: usize = 30;
 
-#[derive(Default)]
 pub struct TextEntry {
-    line: String,
-    /// The newest line first.
+    line: Field,
+    /// The committed lines, newest first.
     committed: Vec<String>,
+}
+
+impl Default for TextEntry {
+    fn default() -> Self {
+        TextEntry { line: Field::new(LIMIT, false).expect("a free text field"), committed: Vec::new() }
+    }
 }
 
 impl TextEntry {
     fn commit(&mut self) {
-        if self.line.is_empty() {
+        let text = self.line.text();
+        if text.is_empty() {
             return;
         }
-        self.committed.insert(0, std::mem::take(&mut self.line));
-        self.committed.truncate(KEPT);
+        self.committed.insert(0, text.to_string());
+        self.committed.truncate(3);
+        self.line.set_text("");
     }
 }
 
 impl Demo for TextEntry {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
         }
-        let room = self.line.len() < LINE_LENGTH;
-        match key.character() {
-            Some(character) if room && !key.ctrl && !key.alt => self.line.push(character),
-            Some('u') if key.ctrl => self.line.clear(),
-            Some(_) => {}
-            None => match key.named {
-                key::ESC => return Reply::Leave,
-                key::SPACE if room => self.line.push(' '),
-                key::BACKSPACE => {
-                    self.line.pop();
-                }
-                key::ENTER => self.commit(),
-                _ => {}
-            },
+        if key.is(key::ESC) {
+            return Reply::Leave;
+        }
+        if key.is(key::ENTER) {
+            self.commit();
+        } else if key.ctrl && key.character() == Some('u') {
+            self.line.set_text("");
+        } else if (key.is(key::CHARACTER) && !key.ctrl && !key.alt) || key.is(key::SPACE) || key.is(key::BACKSPACE) {
+            // The field takes characters, Space and Backspace, and nothing else.
+            self.line.key(*key);
         }
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        canvas.text_field(Rect::new(4, 22, 312, 23), "~$", &self.line);
-        let count = format!("{} of {} characters", self.line.len(), LINE_LENGTH);
-        canvas.text(ui::LEFT, 52, &count, theme.text);
-        for (index, line) in self.committed.iter().enumerate() {
-            canvas.text(ui::LEFT, 74 + index as i32 * 18, line, if index == 0 { theme.name } else { theme.text });
-        }
-        canvas.title_bar("text entry");
-        let hints = [
+    fn view(&self, ui: &mut Ui) {
+        ui.hints(&[
             Hint { key: "ent", action: "commit" },
             Hint { key: "bksp", action: "delete" },
             Hint { key: "ctrl+u", action: "clear" },
-        ];
-        canvas.hint_bar(&hints, 0, 0);
+        ]);
+        let lines = ui.column().gap(Space::Small);
+        for (index, line) in self.committed.iter().enumerate() {
+            lines.child(ui.text(line).color(if index == 0 { Role::Name } else { Role::Text }));
+        }
+        ui.add([
+            ui.input(&self.line, "~$"),
+            ui.column()
+                .padding(Space::Small)
+                .gap(Space::Medium)
+                .children([ui.textf(format_args!("{} of {} characters", self.line.text().len(), LIMIT)), lines]),
+        ]);
     }
 }

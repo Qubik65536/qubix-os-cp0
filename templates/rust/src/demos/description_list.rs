@@ -1,13 +1,12 @@
 //! Description list: labels and values aligned, with long values shortened.
 
-use crate::control::{self, Control, States};
+use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
 use crate::qubix::{DescriptionListOptions, Hint, Key, TabsState, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Description list",
     category: Category::Data,
-    file: "description_list",
     terms: &["properties", "details", "key value", "info"],
     use_case: "Named properties of one thing, such as a track.",
     keys: "Z/C selects a property. F/X: Normal, Long value and Disabled.",
@@ -16,17 +15,7 @@ static INFO: Info = Info {
 
 const LABELS: [&str; 3] = ["Title", "Album", "Length"];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum State {
-    Normal,
-    LongValue,
-    Disabled,
-}
-
-impl States for State {
-    const ALL: &'static [Self] = &[State::Normal, State::LongValue, State::Disabled];
-    const NAMES: &'static [&'static str] = &["Normal", "Long value", "Disabled"];
-}
+states!(State: Normal, LongValue, Disabled);
 
 #[derive(Default)]
 pub struct DescriptionList {
@@ -42,10 +31,6 @@ impl DescriptionList {
 }
 
 impl Demo for DescriptionList {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
@@ -56,7 +41,7 @@ impl Demo for DescriptionList {
         self.property.handle_key(key, LABELS.len());
         // The result line shows the start of a value that the list shortens.
         let value = self.values()[self.property.selected as usize];
-        self.control.result = if value.len() > 24 { &value[..24] } else { "" };
+        self.control.result = if value.len() > 24 { &value[..24] } else { "" }.into();
         Reply::Stay
     }
 

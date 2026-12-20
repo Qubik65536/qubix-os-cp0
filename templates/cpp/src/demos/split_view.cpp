@@ -1,62 +1,46 @@
 // Split view: two panes side by side, with a divider you can move.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
+#include <cstdint>
 #include <string_view>
 
 namespace split_view {
 namespace {
+using control::Control;
+using qubix::Role;
+
+enum class State { normal, stacked, disabled };
 constexpr std::string_view states[] = {"Normal", "Stacked", "Disabled"};
+/// The left pane's share, in tenths. Neither pane gets less than three.
+constexpr int smallest = 3;
+constexpr int largest = 10 - smallest;
 
-int state = 0;
-/// The left pane's share, in tenths.
-int share = 5;
-std::string_view result;
+struct SplitView {
+    Control<State> control{states};
+    int share = 5;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        share = control::adjust(share, 1, smallest, largest, key);
+        control.result = share == smallest || share == largest ? "Smallest pane reached" : "";
         return Reply::stay;
     }
-    if (control::step(key) == 0) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    // Keep room for the smaller pane.
-    share = control::adjust(share, 1, 3, 7, key);
-    result = share == 3 || share == 7 ? "Smallest pane reached" : "";
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    qubix::Rect area{4, 46, 312, 80};
-    if (state == 1) {
-        int top_height = area.h * share / 10;
-        canvas.stroke({area.x, area.y, area.w, top_height}, 1, theme.main);
-        canvas.stroke({area.x, area.y + top_height, area.w, area.h - top_height}, 1, theme.main);
-        canvas.text(12, area.y + 6, "Files", theme.name);
-        canvas.text(12, area.y + top_height + 6, "Preview", theme.name);
-    } else {
-        int left_width = area.w * share / 10;
-        canvas.stroke({area.x, area.y, left_width, area.h}, 1, theme.main);
-        canvas.stroke({area.x + left_width, area.y, area.w - left_width, area.h}, 1, state == 2 ? theme.wallpaper : theme.main);
-        canvas.fill({area.x + left_width - 1, area.y + 30, 3, 20}, state == 2 ? theme.wallpaper : theme.highlight);
-        canvas.text(12, area.y + 6, "Files", theme.name);
-        canvas.text(area.x + left_width + 8, area.y + 6, "Preview", theme.name);
+    void view(qubix::Ui &ui) const {
+        control.view(ui, {{"z/c", "resize"}}, ui.split_view(ui.text("Files").color(Role::name), ui.text("Preview").color(Role::name), {
+            .share = static_cast<uint8_t>(share * 10),
+            .stacked = control.state() == State::stacked,
+            .disabled = control.disabled(),
+        }));
     }
-    static constexpr qubix::Hint hints[] = {{"z/c", "resize"}};
-    control::frame(canvas, context, {"Split view", states, state, result, hints});
-}
+};
 
 constexpr std::string_view terms[] = {"panes", "divider", "preview", "columns"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<SplitView>({
     .info = {
         .name = "Split view",
         .category = Category::views,
@@ -66,8 +50,6 @@ extern constexpr Demo demo{
         .result = "Neither pane gets smaller than three tenths.",
     },
     .file = "split_view",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace split_view

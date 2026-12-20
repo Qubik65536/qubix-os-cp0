@@ -7,6 +7,7 @@ const font = @import("../font.zig");
 const themes = @import("../theme.zig");
 const TextField = @import("../text_field.zig").TextField;
 const widgets = @import("../widgets.zig");
+const kit = @import("../kit.zig");
 const layout = @import("layout.zig");
 const ui_module = @import("ui.zig");
 
@@ -384,4 +385,64 @@ test "a list can have compact rows, and a disabled one is muted with no row mark
         try std.testing.expectEqual(theme.tile, canvas.pixels[@intCast(row.rect.y * canvases.width + row.rect.x)]);
         try std.testing.expect(ui.element(row.first).resolved.muted);
     }
+}
+
+test "a row's value can have a colour of its own, and a tab a count" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const bitmap: @import("../icon.zig").Bitmap = .{ .rows = @splat(1) };
+    const plain = ui.listRow(.{ .label = "a", .value = "Update", .bitmap = &bitmap, .value_color = .highlight }, false);
+    const filled = ui.listRow(.{ .label = "b", .value = "Update", .value_color = .highlight }, true);
+    const tabs = ui.tabs(&.{}, &.{ "Browse", "Updates" }, .{ .counts = &.{ 0, 2 } });
+    ui.add(.{ plain, filled, tabs });
+    ui.end();
+    // The bitmap comes first, and the value keeps its colour, on a filled row too.
+    try std.testing.expect(ui.element(plain.first).content == .bitmap);
+    try std.testing.expectEqual(ui_module.Role.highlight, ui.element(plain.last).style.color.?);
+    try std.testing.expectEqual(ui_module.Role.highlight, ui.element(filled.last).style.color.?);
+    // Only the tab with a count has a badge after its name.
+    try std.testing.expectEqual(ui.element(tabs.first).first, ui.element(tabs.first).last);
+    try std.testing.expectEqual(ui_module.Role.highlight, ui.element(ui.element(tabs.last).last).style.background.?);
+}
+
+test "dense rows are 16 pixels, so eight fit between the bars with room for a line" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    ui.title("t");
+    ui.hint("esc", "back");
+    const names = [_][]const u8{ "1", "2", "3", "4", "5", "6", "7", "8" };
+    const list = ui.list(&.{ .selected = 7 }, &names, .{ .dense = true, .compact = true });
+    ui.add(list);
+    ui.end();
+    try std.testing.expectEqual(8 * ui_module.dense_height, list.rect.h);
+    try std.testing.expectEqual(ui_module.dense_height, ui.element(list.last).rect.h);
+}
+
+/// The small screen of docs/how-it-works.md, as it is written there, so that it keeps
+/// compiling. The tests of the C++, Rust and OCaml templates build it in their languages.
+const documents = struct {
+    const names = [_][]const u8{ "files", "gps", "ssh" };
+
+    const App = struct {
+        rows: kit.ListState = .{},
+
+        pub fn view(self: *const App, ui: *kit.Ui) void {
+            ui.title("find");
+            ui.hint("ent", "open");
+            ui.add(.{
+                ui.list(&self.rows, &names, .{ .scroll_bar = true }),
+                ui.text("3 apps").color(.highlight).paddingX(.small),
+            });
+        }
+    };
+};
+
+test "the small screen of the documents draws its list under the title" {
+    loadThemes();
+    const app: documents.App = .{};
+    kit.ui.draw(&app, &canvas, context(&default_theme));
+    // The selected row takes the width of the content box, from the top of it.
+    try std.testing.expectEqual(default_theme.selected_tile, canvas.pixels[24 * canvases.width + 6]);
+    try std.testing.expectEqual(default_theme.selected_tile, canvas.pixels[45 * canvases.width + 313]);
+    try std.testing.expectEqual(default_theme.background, canvas.pixels[45 * canvases.width + 317]);
 }

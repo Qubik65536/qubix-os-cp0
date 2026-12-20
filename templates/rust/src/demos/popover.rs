@@ -1,36 +1,32 @@
 //! Popover: a short explanation next to what has the focus.
 
-use crate::control::{self, Screen};
+use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Font, Hint, Key, Rect};
+use crate::qubix::{key, Font, Hint, Key, ListItem, Role, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Popover",
     category: Category::Views,
-    file: "popover",
     terms: &["tooltip", "hint", "explain", "help"],
     use_case: "A short explanation of one setting, next to it.",
     keys: "Z/C moves, Enter shows or hides the hint. F/X: Normal, Extended, Disabled.",
     result: "Esc closes the hint first, then leaves.",
 };
 
-const STATES: [&str; 3] = ["Normal", "Extended", "Disabled"];
 const ROWS: [&str; 3] = ["Screen timeout", "Key sounds", "Theme"];
+/// Short enough for the popover: 16 characters of the small font.
 const HELP: [&str; 3] = ["Dims the screen", "Click per key", "Screen colours"];
+
+states!(State: Normal, Extended, Disabled);
 
 #[derive(Default)]
 pub struct Popover {
-    state: usize,
+    control: Control<State>,
     focus: usize,
     open: bool,
-    result: &'static str,
 }
 
 impl Demo for Popover {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -43,15 +39,10 @@ impl Demo for Popover {
             self.open = false;
             return Reply::Stay;
         }
-        if control::change_state(&mut self.state, STATES.len(), key) {
-            self.result = "";
-            return Reply::Stay;
+        if let Some(reply) = self.control.handle_key(key) {
+            return reply;
         }
-        if !control::acts(key) {
-            return Reply::Stay;
-        }
-        if self.state == 2 {
-            self.result = control::DISABLED_RESULT;
+        if !control::acts(key) || self.control.refused() {
             return Reply::Stay;
         }
         self.focus = control::cycle(self.focus, ROWS.len(), key);
@@ -61,27 +52,31 @@ impl Demo for Popover {
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
+    fn view(&self, ui: &mut Ui) {
+        let list = ui.column().grow().disabled(self.control.disabled());
+        let mut focused = list;
         for (index, row) in ROWS.iter().enumerate() {
-            canvas.list_item(Rect::new(4, 46 + index as i32 * 24, 180, 24), None, row, index == self.focus);
-        }
-        if self.open {
-            let extended = self.state == 1;
-            let y = 46 + self.focus as i32 * 24;
-            let rect = Rect::new(190, y, 126, if extended { 38 } else { 24 });
-            canvas.fill(rect, theme.tile);
-            canvas.stroke(rect, 1, theme.highlight);
-            canvas.text_in(Font::Small, 196, y + 8, HELP[self.focus], theme.name);
-            if extended {
-                canvas.text_in(Font::Small, 196, y + 22, "Fn+H for more", theme.text);
+            let shown = ui.list_row(ListItem { label: row, ..ListItem::default() }, index == self.focus);
+            if index == self.focus {
+                focused = shown;
             }
+            list.child(shown);
         }
-        let hints = [Hint { key: "z/c", action: "move" }, Hint { key: "ent", action: "explain" }];
-        control::frame(
-            canvas,
-            context,
-            Screen { title: "Popover", states: &STATES, state: self.state, result: self.result, hints: &hints },
+        // The rows take half the width, so the popover has room beside them.
+        self.control.view(
+            ui,
+            &[Hint { key: "z/c", action: "move" }, Hint { key: "ent", action: "explain" }],
+            ui.row().fill_width().children([list, ui.spacer()]),
         );
+        if self.open {
+            let extended = self.control.state() == State::Extended;
+            ui.popover(
+                focused,
+                ui.column()
+                    .font(Font::Small)
+                    .child(ui.text(HELP[self.focus]))
+                    .child(extended.then(|| ui.text("Fn+H for more").color(Role::Text))),
+            );
+        }
     }
 }

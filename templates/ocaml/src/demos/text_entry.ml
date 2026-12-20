@@ -1,60 +1,50 @@
 (* Text entry: a field where plain letters type, with Backspace and a line to commit. *)
 
-let capacity = 30
-let line = ref ""
+let limit = 30
+let line = Qubix.field_open limit false
 
-(* The newest line goes first. *)
+(* The committed lines, newest first. *)
 let committed = ref []
 
-let add character = if String.length !line < capacity then line := !line ^ String.make 1 character
-
 let commit () =
-  if !line <> "" then begin
-    committed := List.filteri (fun index _ -> index < 3) (!line :: !committed);
-    line := ""
+  let text = Qubix.field_text line in
+  if text <> "" then begin
+    committed := List.filteri (fun index _ -> index < 3) (text :: !committed);
+    Qubix.field_set_text line ""
   end
 
 let handle_key (key : Qubix.key) : Demo.reply =
   if not key.down then Stay
-  else
-    match Qubix.character key with
-    | Some character ->
-        if String.length !line < capacity && (not key.ctrl) && not key.alt then add character
-        else if key.ctrl && character = 'u' then line := "";
-        Stay
-    | None ->
-        if Qubix.is key Qubix.Key.esc then Leave
-        else begin
-          if Qubix.is key Qubix.Key.space then add ' '
-          else if Qubix.is key Qubix.Key.backspace then begin
-            if !line <> "" then line := String.sub !line 0 (String.length !line - 1)
-          end
-          else if Qubix.is key Qubix.Key.enter then commit ();
-          Stay
-        end
+  else if Qubix.is key Qubix.Key.esc then Leave
+  else begin
+    if Qubix.is key Qubix.Key.enter then commit ()
+    else if key.ctrl && Qubix.character key = Some 'u' then Qubix.field_set_text line ""
+    else if (Qubix.character key <> None && (not key.ctrl) && not key.alt) || Qubix.is key Qubix.Key.space || Qubix.is key Qubix.Key.backspace
+    then
+      (* The field takes characters, Space and Backspace, and nothing else. *)
+      ignore (Qubix.field_key line key);
+    Stay
+  end
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
-  Qubix.text_field (Qubix.rect 4 22 312 23) "~$" !line;
-  Qubix.text Ui.left 52 (Printf.sprintf "%d of %d characters" (String.length !line) capacity) theme.text;
-  List.iteri (fun index text -> Qubix.text Ui.left (74 + (index * 18)) text (if index = 0 then theme.name else theme.text)) !committed;
-  Qubix.title_bar "text entry";
-  Qubix.hint_bar [ ("ent", "commit"); ("bksp", "delete"); ("ctrl+u", "clear") ] 0 0
+let view () =
+  let open Qubix.Ui in
+  hints [ ("ent", "commit"); ("bksp", "delete"); ("ctrl+u", "clear") ];
+  let lines = List.mapi (fun index text_line -> text text_line |> color (if index = 0 then Name else Text)) !committed in
+  add (input line "~$");
+  column () |> padding Small |> gap Medium
+  |> children
+       [ text (Printf.sprintf "%d of %d characters" (String.length (Qubix.field_text line)) limit); column () |> gap Small |> children lines ]
+  |> add
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Text entry";
-        category = Demo.Input;
-        file = "text_entry";
-        terms = [ "drawTextField"; "typing"; "field"; "input" ];
-        use_case = "Typing into a field. Plain letters type, so they cannot move.";
-        keys = "Type fxzc: they appear as text. Backspace deletes, Ctrl+U clears, Enter commits.";
-        result = "The field stops at 30 characters. Committed lines list below, newest first.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "Text entry";
+      category = Input;
+      file = "text_entry";
+      terms = [ "drawTextField"; "typing"; "field"; "input" ];
+      use_case = "Typing into a field. Plain letters type, so they cannot move.";
+      keys = "Type fxzc: they appear as text. Backspace deletes, Ctrl+U clears, Enter commits.";
+      result = "The field stops at 30 characters. Committed lines list below, newest first.";
+    }
+    ~handle_key view

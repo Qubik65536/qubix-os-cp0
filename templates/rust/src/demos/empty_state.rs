@@ -4,10 +4,9 @@ use crate::demo::{Category, Demo, Info, Reply};
 use crate::qubix::{key, EmptyStateOptions, Field, Hint, Key, ListOptions, ListState, Ui};
 use crate::ui;
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Empty state",
     category: Category::Widgets,
-    file: "empty_state",
     terms: &["empty", "no results", "nothing found"],
     use_case: "A list with nothing to show still explains itself and offers the way back.",
     keys: "Backspace clears the filter and the list returns. Type to empty it again.",
@@ -47,10 +46,6 @@ impl Default for EmptyState {
 }
 
 impl Demo for EmptyState {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;

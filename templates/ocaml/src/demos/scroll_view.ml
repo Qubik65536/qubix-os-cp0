@@ -1,6 +1,8 @@
 (* Scroll view: text longer than the screen, with a bar that shows where you are. *)
 
-let states = [| "Normal"; "Page"; "Disabled" |]
+type state = Normal | Page | Disabled
+
+let control = Control.make [| (Normal, "Normal"); (Page, "Page"); (Disabled, "Disabled") |]
 
 let lines =
   [|
@@ -19,56 +21,44 @@ let lines =
   |]
 
 let visible = 5
-let state = ref 0
+
+(* The first line of the last complete view, where scrolling stops. *)
+let last = Array.length lines - visible
+
 let first = ref 0
-let result = ref ""
 
-let handle_key (key : Qubix.key) : Demo.reply =
-  if not key.down then Stay
-  else if Qubix.is key Qubix.Key.esc then Leave
-  else begin
-    let last = Array.length lines - visible in
-    (match Control.change_state !state (Array.length states) key with
-    | Some next ->
-        state := next;
-        result := ""
-    | None when Control.step key = 0 -> ()
-    | None when !state = 2 -> result := Control.disabled_result
-    | None ->
-        let amount = if !state = 1 then visible else 1 in
-        (* Stop at the last complete view. *)
-        first := max 0 (min last (!first + (Control.step key * amount)));
-        result := if !first = last then "The end" else "");
-    Stay
-  end
+let handle_key key : Demo.reply =
+  match Control.handle_key control key with
+  | Some reply -> reply
+  | None ->
+      let step = Control.step key in
+      if step <> 0 && not (Control.refused control) then begin
+        let amount = if Control.state control = Page then visible else 1 in
+        first := max 0 (min last (!first + (step * amount)));
+        control.result <- (if !first = last then "The end" else "")
+      end;
+      Stay
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
-  for index = 0 to visible - 1 do
-    Qubix.text Ui.left (48 + (index * 16)) lines.(!first + index) (if !state = 2 then theme.wallpaper else theme.name)
-  done;
-  let track = Qubix.rect 310 46 4 80 in
-  Qubix.fill track theme.tile;
-  let total = Array.length lines in
-  let thumb_height = track.h * visible / total in
-  let thumb_top = track.y + ((track.h - thumb_height) * !first / (total - visible)) in
-  Qubix.fill (Qubix.rect track.x thumb_top 4 thumb_height) theme.main;
-  Control.frame context ~title:"Scroll view" ~states ~state:!state ~result:!result ~hints:[ ("z/c", "scroll") ]
+let view () =
+  let open Qubix.Ui in
+  let shown = Array.to_list (Array.sub lines !first visible) in
+  row () |> fill_width |> gap Medium |> disabled (Control.disabled control)
+  |> children
+       [
+         column () |> grow |> gap Tiny |> children (List.map (fun line -> text line |> color Name) shown);
+         scroll_bar ~first:!first ~visible ~total:(Array.length lines) |> background Tile;
+       ]
+  |> Control.view control ~hints:[ ("z/c", "scroll") ]
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "Scroll view";
-        category = Demo.Navigation;
-        file = "scroll_view";
-        terms = [ "scroll"; "scrollbar"; "long text"; "pager" ];
-        use_case = "Read text longer than the screen, such as help.";
-        keys = "Z/C scrolls. F/X: Normal, Page and Disabled.";
-        result = "It stops at the last full view. The bar shows the position.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "Scroll view";
+      category = Navigation;
+      file = "scroll_view";
+      terms = [ "scroll"; "scrollbar"; "long text"; "pager" ];
+      use_case = "Read text longer than the screen, such as help.";
+      keys = "Z/C scrolls. F/X: Normal, Page and Disabled.";
+      result = "It stops at the last full view. The bar shows the position.";
+    }
+    ~handle_key view

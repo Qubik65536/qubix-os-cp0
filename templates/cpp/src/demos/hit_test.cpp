@@ -1,57 +1,88 @@
 // Hit test: which rectangle a point is in, with Rect.contains.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <string_view>
 
 namespace hit_test {
 namespace {
+using qubix::Role;
+using qubix::Space;
+
 struct Target {
     std::string_view name;
     qubix::Rect rect;
 };
-constexpr Target targets[] = {{"save", {20, 40, 80, 30}}, {"cancel", {120, 40, 80, 30}}, {"list", {20, 84, 180, 40}}};
+/// Areas on the screen, in screen pixels, as a pointer would see them.
+constexpr Target targets[] = {
+    {"save", {20, 40, 80, 30}},
+    {"cancel", {120, 40, 80, 30}},
+    {"list", {20, 84, 180, 40}},
+};
+constexpr int step = 6;
+/// The arms of the cross reach this far from the point.
+constexpr int arm = 5;
 
-int x = 60, y = 55;
+struct Point {
+    int x, y;
+};
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (auto to = ui::direction(key)) switch (*to) {
-        case ui::Direction::left: x -= 6; break;
-        case ui::Direction::right: x += 6; break;
-        case ui::Direction::up: y -= 6; break;
-        case ui::Direction::down: y += 6; break;
-        }
-    x = std::clamp(x, 0, qubix::width - 1);
-    y = std::clamp(y, 20, 150);
-    return Reply::stay;
+std::optional<size_t> hit_at(Point point) {
+    for (size_t index = 0; index < std::size(targets); index++)
+        if (qubix::contains(targets[index].rect, point.x, point.y)) return index;
+    return std::nullopt;
 }
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    std::string_view hit = "nothing";
+/// The areas, the one under the point filled, and the cross on the point.
+void draw_targets(qubix::Canvas &canvas, qubix::Rect, const qubix::Theme &theme, Point point) {
     for (const Target &target : targets) {
-        bool inside = qubix::contains(target.rect, x, y);
-        if (inside) hit = target.name;
-        canvas.fill(target.rect, inside ? theme.selected_tile : theme.tile);
+        canvas.fill(target.rect, qubix::contains(target.rect, point.x, point.y) ? theme.selected_tile : theme.tile);
         canvas.stroke(target.rect, 1, theme.main);
         canvas.text(target.rect.x + 6, target.rect.y + 6, target.name, theme.name);
     }
-    canvas.fill({x - 5, y, 11, 1}, theme.highlight);
-    canvas.fill({x, y - 5, 1, 11}, theme.highlight);
-    canvas.text(216, 50, ui::format("%d,%d", x, y), theme.text);
-    canvas.text(216, 70, hit, theme.highlight);
-    canvas.title_bar("hit test");
-    static constexpr qubix::Hint hints[] = {{"fxzc", "move"}, {"esc", "back"}};
-    canvas.hint_bar(hints);
+    canvas.fill({point.x - arm, point.y, 2 * arm + 1, 1}, theme.highlight);
+    canvas.fill({point.x, point.y - arm, 1, 2 * arm + 1}, theme.highlight);
 }
+
+struct HitTest {
+    Point point{60, 55};
+
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        if (auto to = qubix::nav(key)) switch (*to) {
+            case qubix::Nav::left: point.x -= step; break;
+            case qubix::Nav::right: point.x += step; break;
+            case qubix::Nav::up: point.y -= step; break;
+            case qubix::Nav::down: point.y += step; break;
+            default: break;
+            }
+        point.x = std::clamp(point.x, 0, qubix::width - 1);
+        point.y = std::clamp(point.y, 20, 150);
+        return Reply::stay;
+    }
+
+    void view(qubix::Ui &ui) const {
+        ui.hints({
+            {"fxzc", "move"},
+            {"esc", "back"},
+        });
+        auto index = hit_at(point);
+        std::string_view hit = index ? targets[*index].name : "nothing";
+        // The readout sits right of the areas, which keep their screen places.
+        ui.add(ui.row().grow().children(
+            ui.paint<draw_targets>(point).grow(),
+            ui.column().padding(Space::large).gap(Space::medium).children(
+                ui.textf("{},{}", point.x, point.y),
+                ui.text(hit).color(Role::highlight))));
+    }
+};
 
 constexpr std::string_view terms[] = {"contains", "Rect", "pointer", "mouse"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<HitTest>({
     .info = {
         .name = "Hit test",
         .category = Category::drawing,
@@ -61,8 +92,6 @@ extern constexpr Demo demo{
         .result = "An edge pixel counts as inside on the left and top, outside on the right and bottom.",
     },
     .file = "hit_test",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace hit_test

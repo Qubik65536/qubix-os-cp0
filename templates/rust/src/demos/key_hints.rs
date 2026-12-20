@@ -3,10 +3,9 @@
 use crate::demo::{Category, Demo, Info, Reply};
 use crate::qubix::{key, Hint, Key, Role, Space, TabsState, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Key hints",
     category: Category::Widgets,
-    file: "key_hints",
     terms: &["drawHintBar", "hint bar", "Hint"],
     use_case: "The keys a screen answers to, so nobody has to remember them.",
     keys: "Z/C switches between Home, Search and an app.",
@@ -53,10 +52,6 @@ pub struct KeyHints {
 }
 
 impl Demo for KeyHints {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if key.down && key.is(key::ESC) {
             return Reply::Leave;

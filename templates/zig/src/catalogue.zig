@@ -13,7 +13,7 @@ const Demo = demo.Demo;
 const category_count = std.enums.values(Category).len;
 const list_rows = 5;
 const search_rows = 4;
-const row_height = 26;
+const row_height = kit.ui.row_height;
 /// Lines of text that fit between the title bar and the source path of a guide.
 const guide_lines = 8;
 

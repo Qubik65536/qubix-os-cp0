@@ -1,85 +1,86 @@
 // Dialog: a question that keeps the focus until it is answered.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
+#include <format>
+#include <span>
 #include <string>
-
-#include <cmath>
-#include <cstdio>
 #include <string_view>
 
 namespace dialog {
 namespace {
+using control::Control;
+
+enum class State { normal, three_keys, disabled };
 constexpr std::string_view states[] = {"Normal", "Three keys", "Disabled"};
 constexpr std::string_view two[] = {"Cancel", "Discard"};
 constexpr std::string_view three[] = {"Cancel", "Save", "Discard"};
+constexpr qubix::Hint answered_hints[] = {
+    {"ent", "ask again"},
+    {"esc", "back"},
+};
+constexpr qubix::Hint asking_hints[] = {
+    {"z/c", "move"},
+    {"ent", "choose"},
+    {"esc", "cancel"},
+};
 
-int state = 0, focus = 0;
-bool answered = false;
-std::string result;
+struct Dialog {
+    Control<State> control{states};
+    qubix::TabsState focus;
+    bool answered = false;
+    std::string chosen;
 
-std::span<const std::string_view> choices() { return state == 1 ? std::span<const std::string_view>(three) : std::span<const std::string_view>(two); }
+    std::span<const std::string_view> answers() const {
+        if (control.state() == State::three_keys) return three;
+        return two;
+    }
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) {
-        // Esc first answers Cancel. Only a closed dialog lets Esc leave.
-        if (answered) return Reply::leave;
-        answered = true;
-        result = "Cancelled: edits kept. Focus back on Editor.";
-        return Reply::stay;
-    }
-    if (control::change_state(state, 3, key)) {
-        focus = 0;
-        answered = false;
-        result.clear();
-        return Reply::stay;
-    }
-    if (answered) {
-        if (qubix::is(key, QUBIX_KEY_ENTER)) answered = false, result.clear();
-        return Reply::stay;
-    }
-    if (!control::acts(key)) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    // Z/C stays inside the dialog: it wraps instead of leaving.
-    focus = control::cycle(focus, static_cast<int>(choices().size()), key);
-    if (qubix::is(key, QUBIX_KEY_ENTER)) {
-        answered = true;
-        result = "Chose " + std::string(choices()[focus]);
-    }
-    return Reply::stay;
-}
-
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.text(ui::left, 50, "Editor: notes.txt (changed)", theme.text);
-    if (!answered) {
-        qubix::Rect rect{30, 62, 260, 60};
-        canvas.fill(rect, theme.tile);
-        canvas.stroke(rect, 1, theme.main);
-        canvas.text(42, 70, "Discard your edits?", theme.name);
-        int width = 236 / static_cast<int>(choices().size());
-        for (int index = 0; index < static_cast<int>(choices().size()); index++) {
-            qubix::Rect button{42 + index * width, 92, width - 6, 20};
-            bool chosen = index == focus && state != 2;
-            canvas.fill(button, chosen ? theme.main : theme.background);
-            std::string_view choice = choices()[index];
-            canvas.text(button.x + (button.w - qubix::text_width(choice)) / 2, 98, choice, chosen ? theme.text_on_main : theme.text);
+    Reply handle_key(const qubix::Key &key) {
+        if (!key.down) return Reply::stay;
+        if (qubix::is(key, QUBIX_KEY_ESC)) {
+            // Esc first answers Cancel. Only a closed dialog lets Esc leave.
+            if (answered) return Reply::leave;
+            answered = true;
+            control.result = "Cancelled: edits kept. Focus back on Editor.";
+            return Reply::stay;
         }
+        if (auto reply = control.handle_key(key)) {
+            focus = {.disabled = control.disabled()};
+            answered = false;
+            return *reply;
+        }
+        if (answered) {
+            if (qubix::is(key, QUBIX_KEY_ENTER)) {
+                answered = false;
+                control.result = {};
+            }
+            return Reply::stay;
+        }
+        if (!control::acts(key) || control.refused()) return Reply::stay;
+        // Z/C stays inside the dialog: it wraps instead of leaving.
+        focus.handle_key(key, answers().size());
+        if (qubix::is(key, QUBIX_KEY_ENTER)) {
+            answered = true;
+            chosen = std::format("Chose {}", answers()[focus.selected]);
+            control.result = chosen;
+        }
+        return Reply::stay;
     }
-    static constexpr qubix::Hint open[] = {{"z/c", "move"}, {"ent", "choose"}, {"esc", "cancel"}};
-    static constexpr qubix::Hint closed[] = {{"ent", "ask again"}, {"esc", "back"}};
-    control::frame(canvas, context, {"Dialog", states, state, result, answered ? std::span<const qubix::Hint>(closed) : std::span<const qubix::Hint>(open)});
-}
+
+    void view(qubix::Ui &ui) const {
+        auto hints = answered ? std::span<const qubix::Hint>(answered_hints) : std::span<const qubix::Hint>(asking_hints);
+        // The question covers the editor until it is answered.
+        if (!answered) ui.dialog("Discard your edits?", answers(), focus);
+        auto editor = answered ? ui.text("Editor: notes.txt (changed)") : qubix::Element();
+        control.view(ui, hints, ui.column().fill_width().fill_height().child(editor));
+    }
+};
 
 constexpr std::string_view terms[] = {"Confirmation", "Focus trap", "modal", "question", "discard"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Dialog>({
     .info = {
         .name = "Dialog",
         .category = Category::views,
@@ -89,8 +90,6 @@ extern constexpr Demo demo{
         .result = "Focus cannot leave the dialog. Cancel keeps the edits.",
     },
     .file = "dialog",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace dialog

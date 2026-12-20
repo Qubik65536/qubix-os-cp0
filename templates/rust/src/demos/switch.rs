@@ -1,30 +1,19 @@
 //! Switch: turns a setting on or off at once, with the value in words too.
 
-use crate::control::{Control, States};
+use crate::control::{states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
 use crate::qubix::{key, Hint, Key, SwitchOptions, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Switch",
     category: Category::Actions,
-    file: "switch",
     terms: &["toggle switch", "on off", "setting"],
     use_case: "A setting that applies at once, such as Mute in Quick Controls.",
     keys: "Enter switches. F/X: Normal, Compact and Disabled.",
     result: "The word on or off repeats the position, even in Compact.",
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum State {
-    Normal,
-    Compact,
-    Disabled,
-}
-
-impl States for State {
-    const ALL: &'static [Self] = &[State::Normal, State::Compact, State::Disabled];
-    const NAMES: &'static [&'static str] = &["Normal", "Compact", "Disabled"];
-}
+states!(State: Normal, Compact, Disabled);
 
 #[derive(Default)]
 pub struct Switch {
@@ -33,10 +22,6 @@ pub struct Switch {
 }
 
 impl Demo for Switch {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
@@ -45,7 +30,7 @@ impl Demo for Switch {
             return Reply::Stay;
         }
         self.on = !self.on;
-        self.control.result = if self.on { "Sound muted" } else { "Sound on" };
+        self.control.result = if self.on { "Sound muted" } else { "Sound on" }.into();
         Reply::Stay
     }
 

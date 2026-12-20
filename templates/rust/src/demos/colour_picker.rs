@@ -1,84 +1,74 @@
 //! Colour picker: chooses a colour role, never a literal colour.
 
-use crate::control::{self, Screen};
+use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Color, Context, Hint, Key, Rect, Theme};
+use crate::qubix::{line_height, text_width, Element, Font, Hint, Key, Role, Space, TabsState, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Colour picker",
     category: Category::Fields,
-    file: "colour_picker",
     terms: &["color picker", "colour role", "accent", "swatch"],
     use_case: "Let someone pick a theme colour by its role name.",
     keys: "Z/C chooses a role. F/X: Normal, Contrast and Disabled.",
     result: "The role name names the choice, so it survives a theme change.",
 };
 
-const STATES: [&str; 3] = ["Normal", "Contrast", "Disabled"];
-const ROLES: [&str; 4] = ["main", "highlight", "icon", "name"];
+/// The roles to choose from, with their names in kit/theme.zig.
+const ROLES: [(&str, Role); 4] =
+    [("main", Role::Main), ("highlight", Role::Highlight), ("icon", Role::Icon), ("name", Role::Name)];
+const SAMPLE: &str = "Aa";
 
-fn color_of(theme: &Theme, index: usize) -> Color {
-    match index {
-        0 => theme.main,
-        1 => theme.highlight,
-        2 => theme.icon,
-        _ => theme.name,
+/// A role's colour, framed when it is the chosen one. Contrast shows text in the background
+/// colour on it; otherwise an empty box of the same size keeps every swatch one size.
+fn swatch<'frame>(ui: &Ui<'frame>, role: Role, contrast: bool, chosen: bool) -> Element<'frame> {
+    let inside = if contrast {
+        ui.text(SAMPLE).color(Role::Background)
+    } else {
+        ui.box_().size(text_width(SAMPLE), line_height(Font::Mono))
+    };
+    let color = ui.row().padding_x(Space::Large).padding_y(Space::Medium).background(role).child(inside);
+    let frame = ui.row().padding(Space::Tiny).child(color);
+    if chosen {
+        frame.border(Role::Name)
+    } else {
+        frame
     }
 }
+
+states!(State: Normal, Contrast, Disabled);
 
 #[derive(Default)]
 pub struct ColourPicker {
-    state: usize,
-    chosen: usize,
-    result: &'static str,
+    control: Control<State>,
+    chosen: TabsState,
 }
 
 impl Demo for ColourPicker {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
+        if let Some(reply) = self.control.handle_key(key) {
+            return reply;
+        }
+        if control::step(key) == 0 || self.control.refused() {
             return Reply::Stay;
         }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
-        if control::change_state(&mut self.state, STATES.len(), key) {
-            self.result = "";
-            return Reply::Stay;
-        }
-        if control::step(key) == 0 {
-            return Reply::Stay;
-        }
-        if self.state == 2 {
-            self.result = control::DISABLED_RESULT;
-            return Reply::Stay;
-        }
-        self.chosen = control::cycle(self.chosen, ROLES.len(), key);
-        self.result = ROLES[self.chosen];
+        self.chosen.handle_key(key, ROLES.len());
+        self.control.result = ROLES[self.chosen.selected as usize].0.into();
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        for index in 0..ROLES.len() {
-            let rect = Rect::new(60 + index as i32 * 52, 56, 44, 30);
-            canvas.fill(rect, color_of(theme, index));
-            if index == self.chosen && self.state != 2 {
-                canvas.stroke(Rect::new(rect.x - 3, rect.y - 3, rect.w + 6, rect.h + 6), 1, theme.name);
-            }
-            if self.state == 1 {
-                canvas.text(rect.x + 10, rect.y + 11, "Aa", theme.background);
-            }
+    fn view(&self, ui: &mut Ui) {
+        let swatches = ui.row().gap(Space::Small);
+        for (index, (_, role)) in ROLES.iter().enumerate() {
+            let chosen = index == self.chosen.selected as usize;
+            swatches.child(swatch(ui, *role, self.control.state() == State::Contrast, chosen));
         }
-        canvas.text(60, 100, ROLES[self.chosen], theme.name);
-        let hints = [Hint { key: "z/c", action: "choose" }];
-        control::frame(
-            canvas,
-            context,
-            Screen { title: "Colour picker", states: &STATES, state: self.state, result: self.result, hints: &hints },
+        self.control.view(
+            ui,
+            &[Hint { key: "z/c", action: "choose" }],
+            ui.column()
+                .gap(Space::Medium)
+                .disabled(self.control.disabled())
+                .children([swatches, ui.text(ROLES[self.chosen.selected as usize].0).color(Role::Name)]),
         );
     }
 }

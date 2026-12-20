@@ -12,9 +12,8 @@ const Checkbox = struct {
     mixed: bool = false,
 
     pub fn handleKey(self: *Checkbox, event: kit.KeyEvent) Reply {
-        const before = self.control.state();
         if (self.control.handleKey(event)) |reply| {
-            if (self.control.state() != before) self.mixed = self.control.state() == .mixed;
+            if (self.control.changed) self.mixed = self.control.state() == .mixed;
             return reply;
         }
         if (!event.is(.enter) or self.control.refused()) return .stay;

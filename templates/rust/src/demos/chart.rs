@@ -1,83 +1,64 @@
 //! Chart: values over time, with a cursor that reads one exactly.
 
-use crate::control::{self, Screen};
+use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Font, Hint, Key, Rect};
+use crate::qubix::{ChartOptions, ChartStyle, Font, Hint, Justify, Key, Role, Space, Ui};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Chart",
     category: Category::Data,
-    file: "chart",
     terms: &["graph", "bars", "line", "history", "signal"],
     use_case: "A history of values, such as Wi-Fi signal.",
     keys: "Z/C moves the cursor. F/X: Normal, Line and Disabled.",
     result: "The selected sample gives its exact value beside the chart.",
 };
 
-const STATES: [&str; 3] = ["Normal", "Line", "Disabled"];
+/// Wi-Fi signal in dBm. The chart shows -80 at the bottom and -40 at the top.
 const SAMPLES: [i32; 8] = [-62, -58, -71, -55, -49, -60, -52, -47];
 
+states!(State: Normal, Line, Disabled);
+
 pub struct Chart {
-    state: usize,
+    control: Control<State>,
     cursor: usize,
-    result: &'static str,
 }
 
 impl Default for Chart {
     fn default() -> Self {
-        Chart { state: 0, cursor: SAMPLES.len() - 1, result: "" }
+        Chart { control: Control::default(), cursor: SAMPLES.len() - 1 }
     }
 }
 
 impl Demo for Chart {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
-            return Reply::Stay;
+        if let Some(reply) = self.control.handle_key(key) {
+            return reply;
         }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
-        if control::change_state(&mut self.state, STATES.len(), key) {
-            self.result = "";
-            return Reply::Stay;
-        }
-        if control::step(key) == 0 {
-            return Reply::Stay;
-        }
-        if self.state == 2 {
-            self.result = control::DISABLED_RESULT;
+        if control::step(key) == 0 || self.control.refused() {
             return Reply::Stay;
         }
         self.cursor = control::cycle(self.cursor, SAMPLES.len(), key);
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let bottom = 118;
-        for (index, sample) in SAMPLES.iter().enumerate() {
-            // -80 dBm at the bottom, -40 dBm at the top.
-            let height = (sample + 80) * 64 / 40;
-            let x = 20 + index as i32 * 26;
-            let color = if index == self.cursor && self.state != 2 { theme.highlight } else { theme.main };
-            if self.state == 1 {
-                canvas.fill(Rect::new(x + 6, bottom - height - 2, 5, 5), color);
-            } else {
-                canvas.fill(Rect::new(x, bottom - height, 18, height), color);
-            }
-        }
-        canvas.fill(Rect::new(16, bottom, 214, 1), theme.wallpaper);
-        canvas.text(238, 60, &format!("{} dBm", SAMPLES[self.cursor]), theme.name);
-        canvas.text_in(Font::Small, 238, 78, "signal", theme.text);
-        let hints = [Hint { key: "z/c", action: "sample" }];
-        control::frame(
-            canvas,
-            context,
-            Screen { title: "Chart", states: &STATES, state: self.state, result: self.result, hints: &hints },
+    fn view(&self, ui: &mut Ui) {
+        let options = ChartOptions {
+            low: -80,
+            high: -40,
+            cursor: Some(self.cursor),
+            style: if self.control.state() == State::Line { ChartStyle::Points } else { ChartStyle::Bars },
+            disabled: self.control.disabled(),
+        };
+        self.control.view(
+            ui,
+            &[Hint { key: "z/c", action: "sample" }],
+            ui.row().fill_width().fill_height().gap(Space::Large).children([
+                ui.chart(&SAMPLES, options),
+                ui.column().justify(Justify::Center).gap(Space::Small).children([
+                    ui.textf(format_args!("{} dBm", SAMPLES[self.cursor])).color(Role::Name),
+                    ui.text("signal").font(Font::Small),
+                ]),
+            ]),
         );
     }
 }

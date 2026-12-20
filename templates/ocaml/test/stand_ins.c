@@ -31,6 +31,18 @@ value qubix_ml_theme_count() { return Val_int(2); }
 value qubix_ml_theme_name() { return caml_copy_string("default"); }
 value qubix_ml_advance() { return Val_int(8); }
 value qubix_ml_cap_height() { return Val_int(10); }
+value qubix_ml_line_height() { return Val_int(14); }
+value qubix_ml_rect_contains(value rect, value x, value y) {
+    long left = Long_val(Field(rect, 0)), top = Long_val(Field(rect, 1)), across = Long_val(x), down = Long_val(y);
+    return Val_bool(across >= left && across < left + Long_val(Field(rect, 2)) && down >= top && down < top + Long_val(Field(rect, 3)));
+}
+/* The kit's measures, in the order of Qubix.measures. */
+value qubix_ml_measures() {
+    static const long measures[] = {320, 170, 19, 134, 26, 18, 16, 23, 3};
+    value record = caml_alloc_tuple(9);
+    for (int i = 0; i < 9; i++) Store_field(record, i, Val_long(measures[i]));
+    return record;
+}
 value qubix_ml_scale() { return Val_int(1); }
 value qubix_ml_frame_size() { return Val_long(320 * 170 * 2); }
 value qubix_ml_clear() { return Val_unit; }
@@ -116,6 +128,11 @@ value qubix_ml_list_key(value state, value key, value count) {
     return Val_int(1);
 }
 
+value qubix_ml_list_clamp(value state, value count) {
+    if (Long_val(Field(state, 0)) >= Long_val(count)) Store_field(state, 0, Val_long(Long_val(count) > 0 ? Long_val(count) - 1 : 0));
+    return Val_unit;
+}
+
 value qubix_ml_list_first(value state, value count) {
     long first = Long_val(Field(state, 0)) + 1 - Long_val(Field(state, 1));
     (void)count;
@@ -156,7 +173,19 @@ value qubix_ml_ui_end() {
 value qubix_ml_ui_root() { return made_as("root"); }
 value qubix_ml_ui_add(value element) { note("add %ld", Long_val(element)); return Val_unit; }
 value qubix_ml_ui_title(value title) { note("title %s", String_val(title)); return Val_unit; }
-value qubix_ml_ui_status(value status) { note("status wifi %d", Int_val(Field(status, 2))); return Val_unit; }
+value qubix_ml_ui_status(value status) { note("status wifi %d uptime %ld", Int_val(Field(status, 2)), Long_val(Field(status, 8))); return Val_unit; }
+
+value qubix_ml_use_view() { note("use view"); return Val_unit; }
+
+/* Calls the view that Qubix.Ui.use_view registered, as the kit does for a frame. */
+value stand_in_render_view(value unit) {
+    made = 0;
+    paint_count = 0;
+    note("begin");
+    caml_callback(*caml_named_value("qubix_view"), unit);
+    note("end");
+    return Val_unit;
+}
 value qubix_ml_ui_hint(value key, value action) { note("hint %s %s", String_val(key), String_val(action)); return Val_unit; }
 value qubix_ml_ui_pages(value count, value current) { note("pages %ld %ld", Long_val(count), Long_val(current)); return Val_unit; }
 value qubix_ml_ui_notification(value message) { note("notification %s", String_val(message)); return Val_unit; }
@@ -167,6 +196,18 @@ value qubix_ml_ui_box() { return made_as("box"); }
 value qubix_ml_ui_spacer() { return made_as("spacer"); }
 value qubix_ml_ui_text(value text) { note("text %ld %s", made, String_val(text)); return Val_long(made++); }
 value qubix_ml_ui_icon() { return made_as("icon"); }
+
+/* Any 24 lines of 24 characters give a bitmap with its top left pixel set. */
+value qubix_ml_bitmap_parse(value text) {
+    CAMLparam1(text);
+    CAMLlocal1(rows);
+    if (caml_string_length(text) != 24 * 25) CAMLreturn(Val_none);
+    rows = caml_alloc_tuple(24);
+    for (int row = 0; row < 24; row++) Store_field(rows, row, Val_long(row == 0));
+    CAMLreturn(caml_alloc_some(rows));
+}
+
+value qubix_ml_ui_bitmap(value rows) { note("bitmap %ld %ld", made, Long_val(Field(rows, 0))); return Val_long(made++); }
 
 value qubix_ml_ui_paint(value number) {
     if (paint_count < 8) painted[paint_count++] = Long_val(number);
@@ -196,6 +237,14 @@ BUILDER1(justify)
 BUILDER1(background)
 BUILDER1(border)
 BUILDER1(border_width)
+BUILDER1(border_top)
+BUILDER1(border_bottom)
+BUILDER1(padding_x)
+BUILDER1(padding_y)
+BUILDER1(padding_top)
+BUILDER1(padding_right)
+BUILDER1(padding_bottom)
+BUILDER1(padding_left)
 BUILDER1(corners)
 BUILDER1(color)
 BUILDER1(font)
@@ -211,12 +260,43 @@ value qubix_ml_ui_at(value corner, value x, value y, value element) {
     return element;
 }
 
-value qubix_ml_ui_list(value state, value names) { note("list %ld of %ld", Long_val(Field(state, 0)), (long)Wosize_val(names)); return Val_long(made++); }
-value qubix_ml_ui_list_items(value state, value items) { note("list %ld of %ld", Long_val(Field(state, 0)), (long)Wosize_val(items)); return Val_long(made++); }
-value qubix_ml_ui_list_row() { return made_as("list row"); }
+/* Options arrive as -1 for none, or the number of their constructor. */
+static long option_number(value option) { return Is_block(option) ? Long_val(Field(option, 0)) : -1; }
 
-value qubix_ml_ui_tabs(value state, value labels, value style) {
-    note("tabs %ld of %ld style %d", Long_val(Field(state, 0)), (long)Wosize_val(labels), Int_val(style));
+/* A list is noted by its selection, its size and its options: scroll bar, compact, dense and
+ * disabled. */
+static void note_list(value state, value rows, value options) {
+    note("list %ld of %ld %d %d %d %d", Long_val(Field(state, 0)), (long)Wosize_val(rows), Bool_val(Field(options, 0)), Bool_val(Field(options, 1)),
+         Bool_val(Field(options, 2)), Bool_val(Field(options, 3)));
+}
+value qubix_ml_ui_list(value state, value names, value options) {
+    note_list(state, names, options);
+    return Val_long(made++);
+}
+/* Items also note the colour of the first and the first row of its bitmap. */
+value qubix_ml_ui_list_items(value state, value items, value options) {
+    note_list(state, items, options);
+    if (Wosize_val(items) > 0) {
+        value first = Field(items, 0);
+        note("first item %s %ld %ld", String_val(Field(first, 0)), option_number(Field(first, 3)),
+             Is_block(Field(first, 4)) ? Long_val(Field(Field(Field(first, 4), 0), 0)) : -1);
+    }
+    return Val_long(made++);
+}
+
+/* A bitmap is noted by its first row. */
+value qubix_ml_ui_list_row(value item, value selected, value value_color, value bitmap) {
+    note("list row %s %d %ld %ld", String_val(Field(item, 0)), Bool_val(selected), option_number(value_color),
+         Is_block(bitmap) ? Long_val(Field(Field(bitmap, 0), 0)) : -1);
+    return Val_long(made++);
+}
+
+/* Counts, when there are any, are noted by the last. */
+value qubix_ml_ui_tabs(value state, value labels, value counts, value style) {
+    if (Wosize_val(counts) == 0) note("tabs %ld of %ld style %d", Long_val(Field(state, 0)), (long)Wosize_val(labels), Int_val(style));
+    else
+        note("tabs %ld of %ld style %d counts to %ld", Long_val(Field(state, 0)), (long)Wosize_val(labels), Int_val(style),
+             Long_val(Field(counts, Wosize_val(counts) - 1)));
     return Val_long(made++);
 }
 
@@ -256,7 +336,78 @@ value qubix_ml_ui_input() { return made_as("input"); }
 value qubix_ml_ui_scroll_bar() { return made_as("scroll bar"); }
 value qubix_ml_ui_tile(value icon, value name) { note("tile %d %s", Int_val(icon), String_val(name)); return Val_long(made++); }
 
+value qubix_ml_ui_pair(value label, value text, value label_width, value selected) {
+    note("pair %s %s %ld %d", String_val(label), String_val(text), Long_val(label_width), Bool_val(selected));
+    return Val_long(made++);
+}
+
 value qubix_ml_ui_description_list(value labels, value values, value selected) {
     note("description list %ld %ld %ld", (long)Wosize_val(labels), (long)Wosize_val(values), Long_val(selected));
+    return Val_long(made++);
+}
+
+value qubix_ml_ui_accordion(value title, value expanded, value body, value selected, value disabled) {
+    note("accordion %s %d %ld %d %d", String_val(title), Bool_val(expanded), Long_val(body), Bool_val(selected), Bool_val(disabled));
+    return Val_long(made++);
+}
+
+value qubix_ml_ui_alert(value title, value message, value failed) {
+    note("alert %s %s %d", String_val(title), String_val(message), Bool_val(failed));
+    return Val_long(made++);
+}
+
+value qubix_ml_ui_menu(value state, value labels) {
+    note("menu %ld of %ld", Long_val(Field(state, 0)), (long)Wosize_val(labels));
+    return Val_long(made++);
+}
+
+value qubix_ml_ui_rating(value stars, value most, value disabled) {
+    note("rating %ld %ld %d", Long_val(stars), Long_val(most), Bool_val(disabled));
+    return Val_long(made++);
+}
+
+value qubix_ml_ui_select(value labels, value saved, value menu, value disabled) {
+    note("select %ld of %ld open %ld %d", Long_val(saved), (long)Wosize_val(labels), Is_block(menu) ? Long_val(Field(Field(menu, 0), 0)) : -1,
+         Bool_val(disabled));
+    return Val_long(made++);
+}
+
+value qubix_ml_ui_skeleton(value characters) {
+    note("skeleton %ld", Long_val(characters));
+    return Val_long(made++);
+}
+
+value qubix_ml_ui_steps(value names, value current, value failed, value disabled) {
+    note("steps %ld of %ld failed %ld %d", Long_val(current), (long)Wosize_val(names), Long_val(failed), Bool_val(disabled));
+    return Val_long(made++);
+}
+
+/* A table is noted by its size, the last column's alignment and colour, and the first cell. */
+value qubix_ml_ui_table(value columns, value rows, value selected, value compact, value disabled) {
+    value last = Field(columns, Wosize_val(columns) - 1);
+    const char *first = Wosize_val(rows) > 0 ? String_val(Field(Field(rows, 0), 0)) : "";
+    note("table %ld by %ld %ld %ld %s %ld %d %d", (long)Wosize_val(columns), (long)Wosize_val(rows), Long_val(Field(last, 1)),
+         option_number(Field(last, 2)), first, Long_val(selected), Bool_val(compact), Bool_val(disabled));
+    return Val_long(made++);
+}
+
+value qubix_ml_ui_chart(value values, value range, value cursor, value style, value disabled) {
+    note("chart %ld from %ld to %ld %ld %ld %d", (long)Wosize_val(values), Long_val(Field(range, 0)), Long_val(Field(range, 1)), Long_val(cursor),
+         Long_val(style), Bool_val(disabled));
+    return Val_long(made++);
+}
+
+value qubix_ml_ui_sheet(value over, value content) {
+    note("sheet %ld %ld", Long_val(over), Long_val(content));
+    return Val_unit;
+}
+
+value qubix_ml_ui_popover(value beside, value content) {
+    note("popover %ld %ld", Long_val(beside), Long_val(content));
+    return Val_unit;
+}
+
+value qubix_ml_ui_split_view(value first, value second, value share, value stacked, value disabled) {
+    note("split view %ld %ld %ld %d %d", Long_val(first), Long_val(second), Long_val(share), Bool_val(stacked), Bool_val(disabled));
     return Val_long(made++);
 }

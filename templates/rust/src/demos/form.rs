@@ -1,39 +1,65 @@
 //! Form: two fields and a save, with validation that keeps the last good value.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect};
-use crate::ui;
+use crate::qubix::{key, text_width, Align, Element, Field, Hint, Key, ListItem, Role, Space, Ui, FIELD_HEIGHT};
 
-static INFO: Info = Info {
+pub static INFO: Info = Info {
     name: "Form",
     category: Category::Recipes,
-    file: "form",
     terms: &["validation", "fields", "tab", "save"],
     use_case: "Several fields, Tab between them, and checks before saving.",
     keys: "Tab to Quantity, type x, then Save with Enter. Fix it and save again.",
     result: "An invalid quantity is refused and the stored value stays.",
 };
 
-const NAME_LENGTH: usize = 16;
-const QUANTITY_LENGTH: usize = 5;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Field {
+enum Focus {
     Name,
     Quantity,
     Save,
 }
 
-impl Field {
-    const ALL: [Field; 3] = [Field::Name, Field::Quantity, Field::Save];
+const ORDER: [Focus; 3] = [Focus::Name, Focus::Quantity, Focus::Save];
 
-    fn after(self, steps: usize) -> Field {
-        Field::ALL[(self as usize + steps) % Field::ALL.len()]
+/// The focus moved forward by some fields, past the last to the first.
+fn moved(focus: Focus, by: usize) -> Focus {
+    ORDER[(focus as usize + by) % ORDER.len()]
+}
+
+fn filled(limit: usize, text: &str) -> Field {
+    let mut field = Field::new(limit, false).expect("a free text field");
+    field.set_text(text);
+    field
+}
+
+/// A label and its field: a text field with the focus, its text without.
+fn line<'frame>(ui: &Ui<'frame>, label: &str, width: i32, field: &Field, focused: bool) -> Element<'frame> {
+    ui.row().height(FIELD_HEIGHT).alignment(Align::Center).gap(Space::Large).padding_left(Space::Small).children([
+        ui.text(label).width(width).color(if focused { Role::Highlight } else { Role::Text }),
+        if focused {
+            ui.input(field, ">")
+        } else {
+            ui.text(field.text()).color(Role::Name).padding_left(Space::Medium)
+        },
+    ])
+}
+
+pub struct Form {
+    name: Field,
+    quantity: Field,
+    focus: Focus,
+    saved: u32,
+    message: &'static str,
+}
+
+impl Default for Form {
+    fn default() -> Self {
+        Form { name: filled(16, "Washers"), quantity: filled(5, "12"), focus: Focus::Name, saved: 12, message: "" }
     }
 }
 
-/// A whole number as the kit's parser reads it: an optional sign, and digits that underscores
-/// may separate. A minus sign allows only zero.
+/// Reads a whole number as the Zig template does: an optional sign, then digits with
+/// underscores between them, any number of them in a row but none at either end.
 fn whole_number(text: &str) -> Option<u32> {
     let (negative, digits) = match text.as_bytes().first() {
         Some(b'-') => (true, &text[1..]),
@@ -44,49 +70,21 @@ fn whole_number(text: &str) -> Option<u32> {
         return None;
     }
     let mut value: u32 = 0;
-    for character in digits.chars().filter(|character| *character != '_') {
-        let digit = character.to_digit(10)?;
-        if negative && digit != 0 {
-            return None;
-        }
+    for byte in digits.bytes().filter(|&byte| byte != b'_') {
+        let digit = char::from(byte).to_digit(10)?;
         value = value.checked_mul(10)?.checked_add(digit)?;
     }
-    Some(value)
-}
-
-/// Types a character into a field, or deletes one with Backspace.
-fn edit(text: &mut String, most: usize, key: &Key) {
-    match key.character() {
-        Some(character) if text.len() < most && !key.ctrl => text.push(character),
-        Some(_) => {}
-        None if key.is(key::BACKSPACE) => {
-            text.pop();
-        }
-        None => {}
-    }
-}
-
-pub struct Form {
-    name: String,
-    quantity: String,
-    focus: Field,
-    saved: u32,
-    message: &'static str,
-}
-
-impl Default for Form {
-    fn default() -> Self {
-        Form { name: "Washers".to_string(), quantity: "12".to_string(), focus: Field::Name, saved: 12, message: "" }
-    }
+    // Only zero has a minus sign that an unsigned number can keep.
+    (!negative || value == 0).then_some(value)
 }
 
 impl Form {
     fn save(&mut self) {
-        let Some(value) = whole_number(&self.quantity) else {
+        let Some(value) = whole_number(self.quantity.text()) else {
             self.message = "Quantity must be a whole number. Kept the last one.";
             return;
         };
-        if self.name.is_empty() {
+        if self.name.text().is_empty() {
             self.message = "A part needs a name.";
             return;
         }
@@ -96,10 +94,6 @@ impl Form {
 }
 
 impl Demo for Form {
-    fn info(&self) -> &'static Info {
-        &INFO
-    }
-
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -108,55 +102,80 @@ impl Demo for Form {
             return Reply::Leave;
         }
         if key.is(key::TAB) || key.is(key::DOWN) {
-            self.focus = self.focus.after(1);
+            self.focus = moved(self.focus, 1);
             return Reply::Stay;
         }
         if key.is(key::UP) {
-            self.focus = self.focus.after(2);
+            self.focus = moved(self.focus, 2);
             return Reply::Stay;
         }
         if key.is(key::ENTER) {
-            if self.focus == Field::Save {
+            if self.focus == Focus::Save {
                 self.save();
             } else {
-                self.focus = self.focus.after(1);
+                self.focus = moved(self.focus, 1);
             }
             return Reply::Stay;
         }
-        match self.focus {
-            Field::Name => edit(&mut self.name, NAME_LENGTH, key),
-            Field::Quantity => edit(&mut self.quantity, QUANTITY_LENGTH, key),
-            Field::Save => {}
+        // The fields take characters, even with Alt, and Backspace.
+        let field = match self.focus {
+            Focus::Name => Some(&mut self.name),
+            Focus::Quantity => Some(&mut self.quantity),
+            Focus::Save => None,
+        };
+        if let Some(typing) = field {
+            if (key.is(key::CHARACTER) && !key.ctrl) || key.is(key::BACKSPACE) {
+                typing.key(Key { alt: false, ..*key });
+            }
         }
         self.message = "";
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let on_name = self.focus == Field::Name;
-        canvas.text(ui::LEFT, 26, "Part", if on_name { theme.highlight } else { theme.text });
-        if on_name {
-            canvas.text_field(Rect::new(70, 21, 246, 20), ">", &self.name);
-        } else {
-            canvas.text(86, 26, &self.name, theme.name);
-        }
-        let on_quantity = self.focus == Field::Quantity;
-        canvas.text(ui::LEFT, 52, "Quantity", if on_quantity { theme.highlight } else { theme.text });
-        if on_quantity {
-            canvas.text_field(Rect::new(86, 47, 230, 20), ">", &self.quantity);
-        } else {
-            canvas.text(102, 52, &self.quantity, theme.name);
-        }
-        canvas.list_item(Rect::new(4, 74, 312, 24), None, "Save", self.focus == Field::Save);
-        canvas.text(ui::LEFT, 106, &format!("stored: {}", self.saved), theme.text);
-        ui::paragraph(canvas, 122, self.message, theme.name);
-        canvas.title_bar("form");
-        let hints = [
+    fn view(&self, ui: &mut Ui) {
+        ui.hints(&[
             Hint { key: "tab", action: "field" },
             Hint { key: "ent", action: "next or save" },
             Hint { key: "esc", action: "back" },
+        ]);
+        let width = text_width("Quantity");
+        ui.add([
+            line(ui, "Part", width, &self.name, self.focus == Focus::Name),
+            line(ui, "Quantity", width, &self.quantity, self.focus == Focus::Quantity),
+            ui.list_row(ListItem { label: "Save", ..ListItem::default() }, self.focus == Focus::Save),
+            ui.column().padding_x(Space::Small).gap(Space::Small).children([
+                ui.textf(format_args!("stored: {}", self.saved)),
+                ui.text(self.message).wrap().color(Role::Name),
+            ]),
+        ]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::whole_number;
+
+    #[test]
+    fn a_quantity_is_read_as_the_zig_template_reads_it() {
+        // Inputs that the fuzzing of ./qubix compare found, and the edges around them.
+        let accepted = [
+            ("12", 12),
+            ("+7", 7),
+            ("-0", 0),
+            ("-00", 0),
+            ("-0_0", 0),
+            ("1_0", 10),
+            ("1__0", 10),
+            ("+1_2", 12),
+            ("007", 7),
         ];
-        canvas.hint_bar(&hints, 0, 0);
+        for (text, value) in accepted {
+            assert_eq!(whole_number(text), Some(value), "{text}");
+        }
+        for text in
+            ["", "+", "-", "x", "_1", "1_", "+_1", "-_0", "-1", "-0_1", "1 2", "1x", "0x10", "４", "99999999999"]
+        {
+            assert_eq!(whole_number(text), None, "{text}");
+        }
     }
 }

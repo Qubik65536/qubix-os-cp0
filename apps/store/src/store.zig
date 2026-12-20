@@ -25,22 +25,15 @@ const max_query = 24;
 const visible_rows = 4;
 const tick_ms = 20;
 const tab_count = std.meta.fieldNames(Tab).len;
-const tabs_top = 22;
-const tab_height = 22;
-const tab_width = 102;
-const tab_step = 105;
-const rows_top = 48;
-const row_height = 26;
-const row_left = 4;
-const row_width = 312;
-const status_right = 308;
-const message_top = 56;
-const outcome_top = 122;
 /// Characters of a title that fit beside the status of a row.
 const title_room = 22;
 /// Characters of a line of text across the screen.
 const line_room = 38;
-const field: kit.Rect = .{ .x = 4, .y = 22, .w = 312, .h = 23 };
+/// Lines of an app's summary that its details show.
+const summary_lines = 2;
+/// The answers of the question before removing. Remove has the focus first.
+const remove_answers = [_][]const u8{ "Keep", "Remove" };
+const remove_answer = 1;
 const nothing_changed = "Nothing changed.";
 
 const Screen = enum { list, find, details };
@@ -48,32 +41,22 @@ const Screen = enum { list, find, details };
 /// Where the catalogue is.
 const Loading = enum { none, loading, ready, failed };
 
-/// What a key means on a list. Fn+F/X/Z/C arrive as the arrow keys, plain letters as themselves.
-const ListKey = enum { up, down, page_up, page_down, previous_tab, next_tab, enter, find, back };
+/// The key as the lists read it: Shift doesn't change what a letter does.
+fn lowered(event: kit.KeyEvent) kit.KeyEvent {
+    var plain = event;
+    if (event.key == .character) plain.key = .{ .character = std.ascii.toLower(event.key.character) };
+    return plain;
+}
 
-fn listKey(event: kit.KeyEvent) ?ListKey {
-    return switch (event.key) {
-        .named => |named| switch (named) {
-            .up => .up,
-            .down => .down,
-            .pgup => .page_up,
-            .pgdn => .page_down,
-            .left => .previous_tab,
-            .right => .next_tab,
-            .enter => .enter,
-            .space => .find,
-            .esc => .back,
-            else => null,
-        },
-        .character => |character| switch (std.ascii.toLower(character)) {
-            'f' => .up,
-            'x' => .down,
-            'z' => .previous_tab,
-            'c' => .next_tab,
-            ' ' => .find,
-            else => null,
-        },
-    };
+/// Page up and page down move a screen of rows.
+fn pageStep(event: kit.KeyEvent) ?isize {
+    if (event.is(.pgup)) return -visible_rows;
+    if (event.is(.pgdn)) return visible_rows;
+    return null;
+}
+
+fn isFindKey(event: kit.KeyEvent) bool {
+    return event.is(.space) or (event.key == .character and event.key.character == ' ');
 }
 
 /// A short reason for a failure, in words.
@@ -97,25 +80,9 @@ fn describe(problem: anyerror) []const u8 {
 }
 
 /// A title that fits its room. A longer one is cut and ends in ~, as on Home.
-fn fitted(text: []const u8, room: usize, buffer: []u8) []const u8 {
+fn fitted(ui: *kit.Ui, text: []const u8, room: usize) []const u8 {
     if (text.len <= room) return text;
-    @memcpy(buffer[0 .. room - 1], text[0 .. room - 1]);
-    buffer[room - 1] = '~';
-    return buffer[0..room];
-}
-
-/// Draws text over several lines, breaking at spaces.
-fn drawWrapped(canvas: *kit.Canvas, x: i32, y: i32, text: []const u8, color: kit.Color, most_lines: usize) void {
-    var rest = std.mem.trim(u8, text, " ");
-    var line: usize = 0;
-    while (rest.len > 0 and line < most_lines) : (line += 1) {
-        var end: usize = @min(rest.len, line_room);
-        if (end < rest.len) {
-            if (std.mem.lastIndexOfScalar(u8, rest[0 .. end + 1], ' ')) |space| end = @max(space, 1);
-        }
-        kit.mono.draw(canvas, x, y + @as(i32, @intCast(line)) * 13, rest[0..end], color);
-        rest = std.mem.trimStart(u8, rest[end..], " ");
-    }
+    return ui.print("{s}~", .{text[0 .. room - 1]});
 }
 
 /// The selected row of a list, and the first row in view.
@@ -141,6 +108,22 @@ const Selection = struct {
         self.index = @intCast(std.math.clamp(target, 0, @as(isize, @intCast(count - 1))));
         self.clamp(count);
     }
+
+    /// The same selection as the kit's lists keep it.
+    fn state(self: Selection) kit.ListState {
+        return .{ .selected = self.index, .top = self.top, .rows = visible_rows, .scroll = .as_needed };
+    }
+
+    /// Moves with F/X or the arrows, or only the arrows while typing, and says what else the
+    /// key did.
+    fn handleKey(self: *Selection, event: kit.KeyEvent, count: usize, typing: bool) ?kit.ListState.Event {
+        var list = self.state();
+        list.typing = typing;
+        const outcome = list.handleKey(event, count);
+        self.index = list.selected;
+        self.top = list.top;
+        return outcome;
+    }
 };
 
 /// The app on the details screen, and what happened to it.
@@ -149,6 +132,8 @@ const Details = struct {
     /// Where Esc goes back to.
     from: Screen = .list,
     confirming: bool = false,
+    /// The focused answer of the question before removing. Z/C move it.
+    answer: kit.TabsState = .{ .selected = remove_answer },
     /// How the last action ended, and a second line for when nothing changed.
     message: Text(line_room) = .{},
     note: []const u8 = "",
@@ -183,7 +168,7 @@ pub const Store = struct {
     screen: Screen = .list,
     tab: Tab = .browse,
     selections: [tab_count]Selection = @splat(.{}),
-    query: Text(max_query) = .{},
+    query: kit.TextField = .init(max_query),
     results: [lists.max_items]Item = undefined,
     result_count: usize = 0,
     result_selection: Selection = .{},
@@ -192,19 +177,20 @@ pub const Store = struct {
     /// How the last job ended: done, failed or cancelled.
     outcome: jobs.Phase = .idle,
 
-    fn view(self: *const Store) View {
+    /// The catalogue and the apps folder together, which every list reads.
+    fn apps(self: *const Store) View {
         return .{ .catalogue = &self.catalogue, .installed = &self.installed };
     }
 
     fn search(self: *Store) void {
-        self.result_count = lists.search(self.view(), &self.lists, self.query.get(), &self.results);
+        self.result_count = lists.search(self.apps(), &self.lists, self.query.text(), &self.results);
         self.result_selection.clamp(self.result_count);
     }
 
     /// Reads the apps folder again and rebuilds the lists, keeping each selection in range.
     fn refresh(self: *Store) void {
         if (self.folders) |folders| folders.load(&self.installed) else self.installed.count = 0;
-        self.lists = .build(self.view());
+        self.lists = .build(self.apps());
         for (&self.selections, std.enums.values(Tab)) |*selection, tab| selection.clamp(self.lists.of(tab).len);
         self.search();
     }
@@ -242,11 +228,11 @@ pub const Store = struct {
     }
 
     fn detailsItem(self: *const Store) ?Item {
-        return self.view().named(self.details.name.get());
+        return self.apps().named(self.details.name.get());
     }
 
     fn openDetails(self: *Store, item: Item) void {
-        self.details = .{ .name = .init(self.view().name(item)), .from = self.screen };
+        self.details = .{ .name = .init(self.apps().name(item)), .from = self.screen };
         self.screen = .details;
     }
 
@@ -260,15 +246,15 @@ pub const Store = struct {
         selection.clamp(self.lists.of(state.tab).len);
         if (state.query) |query| {
             self.screen = .find;
-            self.query.set(query);
+            self.query.setText(query);
             self.search();
         }
         const name = state.details orelse return;
-        const item = self.view().named(name) orelse return;
+        const item = self.apps().named(name) orelse return;
         self.openDetails(item);
         const percent = state.progress orelse return;
-        const entry = self.view().catalogueEntry(item) orelse return;
-        const kind: jobs.Kind = if (self.view().status(item) == .update) .update else .install;
+        const entry = self.apps().catalogueEntry(item) orelse return;
+        const kind: jobs.Kind = if (self.apps().status(item) == .update) .update else .install;
         self.job = .showing(entry, kind, percent);
     }
 
@@ -305,8 +291,8 @@ pub const Store = struct {
     /// Installs or updates the app on screen.
     fn act(self: *Store) void {
         const item = self.detailsItem() orelse return;
-        const status = self.view().status(item);
-        const entry = self.view().catalogueEntry(item) orelse return;
+        const status = self.apps().status(item);
+        const entry = self.apps().catalogueEntry(item) orelse return;
         if (status == .installed) return;
         self.details.message = .{};
         self.job.begin(self.io, self.folders, self.source, entry, if (status == .update) .update else .install);
@@ -323,55 +309,49 @@ pub const Store = struct {
     }
 
     fn handleListKey(self: *Store, event: kit.KeyEvent) kit.Action {
-        const key = listKey(event) orelse return .none;
-        const tab_index: usize = @backingInt(self.tab);
+        if (isFindKey(event)) {
+            self.query = .init(max_query);
+            self.search();
+            self.screen = .find;
+            return .none;
+        }
         const items = self.lists.of(self.tab);
-        const selection = &self.selections[tab_index];
-        switch (key) {
-            .up => selection.move(items.len, -1),
-            .down => selection.move(items.len, 1),
-            .page_up => selection.move(items.len, -visible_rows),
-            .page_down => selection.move(items.len, visible_rows),
-            .previous_tab => self.tab = @fromBackingInt(@intCast((tab_index + tab_count - 1) % tab_count)),
-            .next_tab => self.tab = @fromBackingInt(@intCast((tab_index + 1) % tab_count)),
-            .enter => if (items.len > 0) self.openDetails(items[selection.index]),
-            .find => {
-                self.query = .{};
-                self.search();
-                self.screen = .find;
-            },
-            .back => return .quit,
+        const selection = &self.selections[@backingInt(self.tab)];
+        if (pageStep(event)) |step| {
+            selection.move(items.len, step);
+            return .none;
+        }
+        var chosen: kit.TabsState = .{ .selected = @backingInt(self.tab) };
+        if (chosen.handleKey(event, tab_count) != null) {
+            self.tab = @fromBackingInt(@intCast(chosen.selected));
+            return .none;
+        }
+        switch (selection.handleKey(event, items.len, false) orelse return .none) {
+            .select => {},
+            .confirm => |index| self.openDetails(items[index]),
+            .cancel => return .quit,
         }
         return .none;
     }
 
-    fn typeCharacter(self: *Store, character: u8) void {
-        if (character < ' ' or character > '~' or self.query.length == max_query) return;
-        self.query.bytes[self.query.length] = character;
-        self.query.length += 1;
-        self.result_selection = .{};
-        self.search();
-    }
-
-    /// Letters type here, so moving takes Fn: Fn+F and Fn+X arrive as up and down.
+    /// Letters type here, so moving takes Fn: Fn+F and Fn+X arrive as up and down. The field
+    /// gets every key first, its releases too, so that a word being spelled keeps them.
     fn handleFindKey(self: *Store, event: kit.KeyEvent) void {
-        const count = self.result_count;
-        switch (event.key) {
-            .character => |character| self.typeCharacter(character),
-            .named => |named| switch (named) {
-                .up => self.result_selection.move(count, -1),
-                .down => self.result_selection.move(count, 1),
-                .pgup => self.result_selection.move(count, -visible_rows),
-                .pgdn => self.result_selection.move(count, visible_rows),
-                .space => self.typeCharacter(' '),
-                .backspace => if (self.query.length > 0) {
-                    self.query.length -= 1;
-                    self.search();
-                },
-                .enter => if (count > 0) self.openDetails(self.results[self.result_selection.index]),
-                .esc => self.screen = .list,
-                else => {},
+        switch (self.query.handleKey(event)) {
+            .changed => {
+                self.result_selection = .{};
+                return self.search();
             },
+            .used => return,
+            .ignored => {},
+        }
+        if (!event.down or event.ctrl or event.alt) return;
+        const count = self.result_count;
+        if (pageStep(event)) |step| return self.result_selection.move(count, step);
+        switch (self.result_selection.handleKey(event, count, true) orelse return) {
+            .select => {},
+            .confirm => |index| self.openDetails(self.results[index]),
+            .cancel => self.screen = .list,
         }
     }
 
@@ -389,8 +369,11 @@ pub const Store = struct {
             return;
         }
         if (self.details.confirming) {
-            if (event.is(.enter)) self.remove();
-            if (event.is(.enter) or event.is(.esc)) self.details.confirming = false;
+            // Enter gives the focused answer, Esc keeps the app, and Z/C move the focus.
+            if (event.is(.enter) or event.is(.esc)) {
+                self.details.confirming = false;
+                if (event.is(.enter) and self.details.answer.selected == remove_answer) self.remove();
+            } else _ = self.details.answer.handleKey(lowered(event), remove_answers.len);
             return;
         }
         if (event.is(.esc)) {
@@ -401,11 +384,16 @@ pub const Store = struct {
             const item = self.detailsItem() orelse return;
             if (item.app == null) return;
             self.details.confirming = true;
+            self.details.answer = .{ .selected = remove_answer };
             self.details.message = .{};
         }
     }
 
     pub fn handleKey(self: *Store, event: kit.KeyEvent) kit.Action {
+        if (self.screen == .find) {
+            self.handleFindKey(event);
+            return .none;
+        }
         if (!event.down or event.ctrl or event.alt) return .none;
         switch (self.screen) {
             .list => return self.handleListKey(event),
@@ -442,54 +430,40 @@ pub const Store = struct {
         }
     }
 
-    fn renderTabs(self: *const Store, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        for (std.enums.values(Tab), 0..) |tab, index| {
-            const rect: kit.Rect = .{ .x = row_left + @as(i32, @intCast(index)) * tab_step, .y = tabs_top, .w = tab_width, .h = tab_height };
-            const is_selected = tab == self.tab;
-            const is_filled = is_selected and theme.selected == .fill;
-            canvas.fill(rect, if (is_selected) theme.selected_tile else theme.tile);
-            if (is_selected and !is_filled) canvas.stroke(rect, 1, theme.main);
-            if (is_selected) canvas.fill(.{ .x = rect.x, .y = rect.y + rect.h - 1, .w = rect.w, .h = 1 }, theme.highlight);
-            var label: Text(16) = .init(tab.label());
-            const updates = self.lists.of(.updates).len;
-            // The count shows on every tab, so an update is never missed.
-            if (tab == .updates and updates > 0) label.print("Updates {d}", .{updates});
-            const x = rect.x + @divTrunc(rect.w - kit.mono.measure(label.get()), 2);
-            const y = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
-            kit.mono.draw(canvas, x, y, label.get(), if (is_filled) theme.text_on_main else theme.name);
-        }
+    /// The three lists as tabs. The count of updates shows on every tab, so an update is never
+    /// missed.
+    fn tabs(self: *const Store, ui: *kit.Ui) *kit.ui.Element {
+        var labels: [tab_count][]const u8 = undefined;
+        for (&labels, std.enums.values(Tab)) |*label, tab| label.* = tab.label();
+        var counts: [tab_count]usize = @splat(0);
+        counts[@backingInt(Tab.updates)] = self.lists.of(.updates).len;
+        return ui.tabs(&.{ .selected = @backingInt(self.tab) }, &labels, .{ .counts = &counts });
     }
 
-    fn renderRows(self: *const Store, canvas: *kit.Canvas, theme: *const kit.Theme, items: []const Item, selection: Selection) void {
-        const view_ = self.view();
-        const fallback = kit.Icon.apps.bitmap();
-        const end = @min(selection.top + visible_rows, items.len);
-        for (items[selection.top..end], selection.top..) |item, index| {
-            const rect: kit.Rect = .{ .x = row_left, .y = rows_top + @as(i32, @intCast(index - selection.top)) * row_height, .w = row_width, .h = row_height };
-            const is_selected = index == selection.index;
-            const is_filled = is_selected and theme.selected == .fill;
-            var buffer: [title_room]u8 = undefined;
-            kit.widgets.drawListItemWith(canvas, theme, rect, view_.icon(item) orelse &fallback, fitted(view_.title(item), title_room, &buffer), is_selected);
-            const status = view_.status(item);
-            const color = if (is_filled) theme.text_on_main else switch (status) {
-                .update => theme.highlight,
-                .install => theme.name,
-                .installed => theme.text,
+    /// The rows in view, each with whether you can install the app, have it or can update it.
+    fn rows(self: *const Store, ui: *kit.Ui, items: []const Item, selection: Selection) *kit.ui.Element {
+        const apps_ = self.apps();
+        const state = selection.state();
+        const first = state.first(items.len);
+        const shown = items[first..@min(first + visible_rows, items.len)];
+        var rows_: [visible_rows]kit.ui.ListItem = undefined;
+        // A filled selected row has its own text colour, which the status takes too.
+        const filled = ui.theme.selected == .fill;
+        for (rows_[0..shown.len], shown, first..) |*row, item, index| {
+            const status = apps_.status(item);
+            row.* = .{
+                .label = fitted(ui, apps_.title(item), title_room),
+                .value = status.label(),
+                .bitmap = apps_.icon(item),
+                .icon = .apps,
+                .value_color = if (filled and index == state.selected) null else switch (status) {
+                    .update => .highlight,
+                    .install => .name,
+                    .installed => .text,
+                },
             };
-            kit.mono.drawRightAligned(canvas, status_right, rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2), status.label(), color);
         }
-        // A bar at the right edge says where the rows in view are, when there are more.
-        if (items.len > visible_rows) {
-            const track = visible_rows * row_height;
-            const count: i32 = @intCast(items.len);
-            const top: i32 = @intCast(selection.top);
-            canvas.fill(.{ .x = 317, .y = rows_top + @divTrunc(track * top, count), .w = 2, .h = @divTrunc(track * visible_rows, count) }, theme.main);
-        }
-    }
-
-    fn drawMessage(canvas: *kit.Canvas, theme: *const kit.Theme, lines: [2][]const u8) void {
-        kit.mono.draw(canvas, 8, message_top, lines[0], theme.name);
-        kit.mono.draw(canvas, 8, message_top + 16, lines[1], theme.text);
+        return ui.listWindow(&state, rows_[0..shown.len], items.len, .{ .scroll_bar = true });
     }
 
     fn emptyMessage(self: *const Store) [2][]const u8 {
@@ -505,79 +479,88 @@ pub const Store = struct {
         };
     }
 
-    fn renderList(self: *const Store, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        self.renderTabs(canvas, theme);
+    fn listScreen(self: *const Store, ui: *kit.Ui) void {
         const items = self.lists.of(self.tab);
-        if (items.len == 0) return drawMessage(canvas, theme, self.emptyMessage());
-        self.renderRows(canvas, theme, items, self.selections[@backingInt(self.tab)]);
+        const message = self.emptyMessage();
+        ui.add(.{
+            self.tabs(ui),
+            if (items.len == 0) ui.emptyState(message[0], .{ .detail = message[1] }) else self.rows(ui, items, self.selections[@backingInt(self.tab)]),
+        });
     }
 
-    fn renderFind(self: *const Store, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        kit.wallpaper.drawDots(canvas, theme);
-        kit.widgets.drawTextField(canvas, theme, field, "~$", self.query.get());
-        if (std.mem.trim(u8, self.query.get(), " ").len == 0) {
-            drawMessage(canvas, theme, .{ "Type a name or a share code.", "" });
-        } else if (self.result_count == 0) {
-            drawMessage(canvas, theme, .{ "No app or share code matches.", "Esc returns to the list." });
-        } else self.renderRows(canvas, theme, self.results[0..self.result_count], self.result_selection);
+    fn findScreen(self: *const Store, ui: *kit.Ui) void {
+        const field = ui.input(&self.query, "~$");
+        if (std.mem.trim(u8, self.query.text(), " ").len == 0) return ui.add(.{ field, ui.emptyState("Type a name or a share code.", .{}) });
+        if (self.result_count == 0) return ui.add(.{ field, ui.emptyState("No app or share code matches.", .{ .detail = "Esc returns to the list." }) });
+        ui.add(.{ field, self.rows(ui, self.results[0..self.result_count], self.result_selection) });
     }
 
-    /// The download in progress, the question before removing, or how the last action ended.
-    fn renderOutcome(self: *const Store, canvas: *kit.Canvas, theme: *const kit.Theme, title: []const u8) void {
-        var line: Text(line_room) = .{};
+    /// The download in progress, or how the last action ended. While a removal waits for an
+    /// answer, the dialog asks instead.
+    fn result(self: *const Store, ui: *kit.Ui) ?*kit.ui.Element {
         if (self.job.isBusy()) {
-            switch (self.job.phase) {
-                .downloading => line.print("Downloading {d}%", .{self.job.percent()}),
-                .checking => line.set("Checking the checksum"),
-                else => line.set("Installing"),
-            }
-            kit.mono.draw(canvas, 8, outcome_top, line.get(), theme.name);
-            const bar: kit.Rect = .{ .x = 8, .y = outcome_top + 14, .w = 304, .h = 6 };
-            const done: i32 = if (self.job.phase == .downloading) self.job.percent() else 100;
-            canvas.fill(bar, theme.tile);
-            canvas.fill(.{ .x = bar.x, .y = bar.y, .w = @divTrunc(bar.w * done, 100), .h = bar.h }, theme.highlight);
-            return;
+            const caption = switch (self.job.phase) {
+                .downloading => ui.print("Downloading {d}%", .{self.job.percent()}),
+                .checking => "Checking the checksum",
+                else => "Installing",
+            };
+            return ui.progress(if (self.job.phase == .downloading) self.job.percent() else 100, .{ .caption = caption });
         }
-        if (self.details.confirming) {
-            line.print("Remove {s}?", .{title});
-            kit.mono.draw(canvas, 8, outcome_top, line.get(), theme.highlight);
-            kit.mono.draw(canvas, 8, outcome_top + 14, "Its folder and files go too.", theme.text);
-            return;
-        }
-        kit.mono.draw(canvas, 8, outcome_top, self.details.message.get(), if (self.details.is_problem) theme.highlight else theme.name);
-        kit.mono.draw(canvas, 8, outcome_top + 14, self.details.note, theme.text);
+        if (self.details.confirming) return null;
+        return ui.column().children(.{
+            ui.text(self.details.message.get()).color(if (self.details.is_problem) .highlight else .name),
+            ui.text(self.details.note),
+        });
     }
 
-    fn renderDetails(self: *const Store, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        const view_ = self.view();
-        const item = self.detailsItem() orelse return self.renderOutcome(canvas, theme, self.details.name.get());
-        const fallback = kit.Icon.apps.bitmap();
-        (view_.icon(item) orelse &fallback).draw(canvas, 8, 24, theme.icon);
-        var buffer: [line_room]u8 = undefined;
-        const title = fitted(view_.title(item), line_room - 5, &buffer);
-        kit.mono.draw(canvas, 40, 26, title, theme.name);
-        var line: Text(line_room) = .{};
-        const current = view_.installedVersion(item) orelse "";
-        const entry = view_.catalogueEntry(item);
-        switch (view_.status(item)) {
-            .install => line.print("Version {s}", .{entry.?.version}),
-            .update => line.print("{s}, update to {s}", .{ current, entry.?.version }),
-            .installed => if (current.len > 0) line.print("Version {s}, installed", .{current}) else line.set("Installed"),
+    fn versionLine(self: *const Store, ui: *kit.Ui, item: Item) []const u8 {
+        const apps_ = self.apps();
+        const current = apps_.installedVersion(item) orelse "";
+        return switch (apps_.status(item)) {
+            .install => ui.print("Version {s}", .{apps_.catalogueEntry(item).?.version}),
+            .update => ui.print("{s}, update to {s}", .{ current, apps_.catalogueEntry(item).?.version }),
+            .installed => if (current.len > 0) ui.print("Version {s}, installed", .{current}) else "Installed",
+        };
+    }
+
+    /// The app's icon, name and version, what it does, its size and share code, and at the
+    /// bottom how the last action went.
+    fn detailsScreen(self: *const Store, ui: *kit.Ui) void {
+        const apps_ = self.apps();
+        const content = ui.column().grow().paddingX(.small).gap(.medium);
+        ui.add(content);
+        const item = self.detailsItem() orelse {
+            _ = content.children(.{ ui.spacer(), self.result(ui) });
+            return;
+        };
+        const icon = if (apps_.icon(item)) |bitmap| ui.bitmap(bitmap) else ui.icon(.apps);
+        _ = content.child(ui.row().gap(.medium).alignment(.center).children(.{
+            icon.color(.icon),
+            ui.column().children(.{ ui.text(apps_.title(item)).color(.name), ui.text(self.versionLine(ui, item)) }),
+        }));
+        if (apps_.catalogueEntry(item)) |listed| _ = content.children(.{
+            // Only the start of a long summary shows.
+            ui.column().height(summary_lines * kit.mono.lineHeight()).clip().child(ui.text(listed.summary).wrap()),
+            ui.row().gap(.large).children(.{
+                ui.pair("Size", ui.print("{d} KB", .{(listed.size + 1023) / 1024}), .{}),
+                ui.pair("Code", listed.code, .{}),
+            }),
+        });
+        _ = content.children(.{ ui.spacer(), self.result(ui) });
+        if (self.details.confirming) {
+            const question = ui.print("Remove {s}? Its folder and files go too.", .{apps_.title(item)});
+            ui.dialog(question, &remove_answers, &self.details.answer);
         }
-        kit.mono.draw(canvas, 40, 40, line.get(), theme.text);
-        if (entry) |listed| {
-            drawWrapped(canvas, 8, 60, listed.summary, theme.text, 2);
-            line.print("Size {d} KB   Code {s}", .{ (listed.size + 1023) / 1024, listed.code });
-            kit.mono.draw(canvas, 8, 92, line.get(), theme.text);
-        }
-        self.renderOutcome(canvas, theme, title);
     }
 
     fn detailsHints(self: *const Store) []const kit.widgets.Hint {
         if (self.job.isBusy()) return &.{.{ .key = "esc", .action = "cancel" }};
-        if (self.details.confirming) return &.{ .{ .key = "ent", .action = "remove" }, .{ .key = "esc", .action = "keep" } };
+        if (self.details.confirming) return if (self.details.answer.selected == remove_answer)
+            &.{ .{ .key = "z/c", .action = "move" }, .{ .key = "ent", .action = "remove" }, .{ .key = "esc", .action = "keep" } }
+        else
+            &.{ .{ .key = "z/c", .action = "move" }, .{ .key = "ent", .action = "keep" }, .{ .key = "esc", .action = "keep" } };
         const item = self.detailsItem() orelse return &.{.{ .key = "esc", .action = "back" }};
-        return switch (self.view().status(item)) {
+        return switch (self.apps().status(item)) {
             .install => &.{ .{ .key = "ent", .action = "install" }, .{ .key = "esc", .action = "back" } },
             .update => &.{ .{ .key = "ent", .action = "update" }, .{ .key = "d", .action = "remove" }, .{ .key = "esc", .action = "back" } },
             .installed => &.{ .{ .key = "d", .action = "remove" }, .{ .key = "esc", .action = "back" } },
@@ -592,23 +575,28 @@ pub const Store = struct {
         };
     }
 
-    pub fn render(self: *const Store, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        var title: Text(48) = .init("store");
+    pub fn view(self: *const Store, ui: *kit.Ui) void {
+        ui.hints(self.hints());
         switch (self.screen) {
-            .list => self.renderList(canvas, theme),
+            .list => {
+                ui.title("store");
+                self.listScreen(ui);
+            },
             .find => {
-                title.set("store / find");
-                self.renderFind(canvas, theme);
+                // The input language shows, as in Search.
+                ui.title(ui.print("store / find {s}", .{self.query.language().label()}));
+                self.findScreen(ui);
             },
             .details => {
-                title.print("store / {s}", .{self.details.name.get()});
-                self.renderDetails(canvas, theme);
+                ui.title(ui.print("store / {s}", .{self.details.name.get()}));
+                self.detailsScreen(ui);
             },
         }
-        kit.widgets.drawTitleBar(canvas, theme, title.get(), context.status);
-        kit.widgets.drawHintBar(canvas, theme, self.hints(), null);
+    }
+
+    /// The whole frame, for the snapshots, which draw the Store outside the runtime.
+    pub fn render(self: *const Store, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 };
 
@@ -707,7 +695,7 @@ test "tabs, cancelling an update, and applying the last update with its count" {
     try std.testing.expectEqualStrings("Updated to 1.1.0.", store.details.message.get());
     try std.testing.expectEqual(0, store.lists.of(.updates).len);
     try std.testing.expectEqual(3, store.lists.of(.installed).len);
-    try std.testing.expectEqual(lists.Status.installed, store.view().status(store.lists.of(.browse)[2]));
+    try std.testing.expectEqual(lists.Status.installed, store.apps().status(store.lists.of(.browse)[2]));
     try std.testing.expectEqualStrings("1.1.0", onDisk(store).apps[store.installed.find("pocket-timer").?].version.get());
     try std.testing.expect(try workIsEmpty(&directory));
     renderBoth(store);
@@ -774,13 +762,13 @@ test "search from each tab returns to the same list, by name or share code" {
         try std.testing.expectEqual(Screen.find, store.screen);
         typeText(store, "n42");
         try std.testing.expectEqual(1, store.result_count);
-        try std.testing.expectEqualStrings("Field Notes", store.view().title(store.results[0]));
+        try std.testing.expectEqualStrings("Field Notes", store.apps().title(store.results[0]));
         _ = press(store, .{ .named = .enter });
         try std.testing.expectEqualStrings("field-notes", store.details.name.get());
         renderBoth(store);
         _ = press(store, .{ .named = .esc });
         try std.testing.expectEqual(Screen.find, store.screen);
-        try std.testing.expectEqualStrings("n42", store.query.get());
+        try std.testing.expectEqualStrings("n42", store.query.text());
         _ = press(store, .{ .named = .esc });
         try std.testing.expectEqual(Screen.list, store.screen);
         try std.testing.expectEqual(tab, store.tab);
@@ -790,10 +778,10 @@ test "search from each tab returns to the same list, by name or share code" {
     typeText(store, "trail");
     try std.testing.expectEqual(2, store.result_count);
     _ = press(store, .{ .named = .down });
-    try std.testing.expectEqualStrings("Trail Log", store.view().title(store.results[store.result_selection.index]));
+    try std.testing.expectEqualStrings("Trail Log", store.apps().title(store.results[store.result_selection.index]));
     for (0..5) |_| _ = press(store, .{ .named = .backspace });
     typeText(store, "P08");
-    try std.testing.expectEqualStrings("Pocket Timer", store.view().title(store.results[0]));
+    try std.testing.expectEqualStrings("Pocket Timer", store.apps().title(store.results[0]));
     _ = press(store, .{ .character = 'x' });
     try std.testing.expectEqual(0, store.result_count);
     renderBoth(store);
@@ -826,6 +814,27 @@ test "the documentation states show what they ask for" {
     renderBoth(&test_store);
 }
 
+test "Z/C move the focus of the question before removing, and Enter gives the focused answer" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const store = try openStore(&directory, null, .none);
+    store.tab = .installed;
+    _ = press(store, .{ .named = .enter });
+    _ = press(store, .{ .character = 'd' });
+    try std.testing.expectEqual(remove_answer, store.details.answer.selected);
+    _ = press(store, .{ .character = 'z' });
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expect(!store.details.confirming);
+    try std.testing.expectEqual(3, onDisk(store).count);
+    // A new question has Remove focused again; C wraps back to it from Keep.
+    _ = press(store, .{ .character = 'd' });
+    _ = press(store, .{ .character = 'c' });
+    _ = press(store, .{ .character = 'c' });
+    renderBoth(store);
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expectEqual(2, onDisk(store).count);
+}
+
 /// The rules that hold after every key.
 fn checkRules(store: *const Store) !void {
     for (std.enums.values(Tab)) |tab| {
@@ -839,7 +848,7 @@ fn checkRules(store: *const Store) !void {
     try std.testing.expectEqual(store.installed.count, store.lists.of(.installed).len);
     var updates: usize = 0;
     for (store.lists.of(.browse)) |item| {
-        if (store.view().status(item) == .update) updates += 1;
+        if (store.apps().status(item) == .update) updates += 1;
     }
     try std.testing.expectEqual(updates, store.lists.of(.updates).len);
     if (!store.job.isBusy()) {
