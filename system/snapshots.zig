@@ -66,15 +66,26 @@ const Picture = enum {
     tailscale_details,
     messages,
     messages_radio,
+    messages_incoming,
     ssh,
     python,
     ocaml,
     rust,
     keyboard,
     keyboard_slides,
+    keyboard_modes,
+    keyboard_mouse,
+    keyboard_media,
+    keyboard_macros,
+    keyboard_form,
+    keyboard_shortcut,
     nfc,
     nfc_share,
+    nfc_music,
+    nfc_write,
+    nfc_tap,
     listener,
+    listener_scope,
     listener_bursts,
     trace,
     bank_shot,
@@ -206,15 +217,26 @@ const snapshots = [_]Snapshot{
     .{ .name = "tailscale-details", .events = device, .picture = .tailscale_details },
     .{ .name = "messages", .events = device, .picture = .messages },
     .{ .name = "messages-radio", .events = device, .picture = .messages_radio },
+    .{ .name = "messages-incoming", .events = device, .picture = .messages_incoming },
     .{ .name = "ssh", .events = device, .picture = .ssh },
     .{ .name = "python", .events = device, .picture = .python },
     .{ .name = "ocaml", .events = device, .picture = .ocaml, .in_documents = false },
     .{ .name = "rust", .events = device, .picture = .rust },
     .{ .name = "keyboard", .events = device, .picture = .keyboard },
     .{ .name = "keyboard-slides", .events = device, .picture = .keyboard_slides },
+    .{ .name = "keyboard-modes", .events = device, .picture = .keyboard_modes },
+    .{ .name = "keyboard-mouse", .events = device, .picture = .keyboard_mouse },
+    .{ .name = "keyboard-media", .events = device, .picture = .keyboard_media },
+    .{ .name = "keyboard-macros", .events = device, .picture = .keyboard_macros },
+    .{ .name = "keyboard-form", .events = device, .picture = .keyboard_form },
+    .{ .name = "keyboard-shortcut", .events = device, .picture = .keyboard_shortcut },
     .{ .name = "nfc", .events = device, .picture = .nfc },
     .{ .name = "nfc-share", .events = device, .picture = .nfc_share },
+    .{ .name = "nfc-music", .events = device, .picture = .nfc_music, .in_documents = false },
+    .{ .name = "nfc-write", .events = device, .picture = .nfc_write, .in_documents = false },
+    .{ .name = "nfc-tap", .events = device, .picture = .nfc_tap, .in_documents = false },
     .{ .name = "listener", .events = device, .picture = .listener },
+    .{ .name = "listener-scope", .events = device, .picture = .listener_scope },
     .{ .name = "listener-bursts", .events = device, .picture = .listener_bursts },
     .{ .name = "trace", .events = device, .picture = .trace },
     .{ .name = "bank-shot", .events = device, .picture = .bank_shot },
@@ -296,6 +318,16 @@ fn tapSampleTag(io: std.Io, name: []const u8) void {
     @panic("no such sample tag");
 }
 
+/// Each key pressed and released, for the pictures of Keyboard and mouse.
+fn taps(comptime pressed: []const @FieldType(kit.KeyEvent, "key")) [2 * pressed.len]kit.KeyEvent {
+    var events: [2 * pressed.len]kit.KeyEvent = undefined;
+    for (pressed, 0..) |key, index| {
+        events[2 * index] = .{ .key = key, .down = true };
+        events[2 * index + 1] = .{ .key = key, .down = false };
+    }
+    return events;
+}
+
 /// Puts an app in the state of the picture and renders it.
 fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
     switch (picture) {
@@ -307,8 +339,12 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             tailscale.showSample(io, "apps/tailscale/sample", if (picture == .tailscale) .devices else .details);
             tailscale.render(&canvas, context);
         },
-        .messages, .messages_radio => {
-            messages.showExample(if (picture == .messages) .chat else .talking);
+        .messages, .messages_radio, .messages_incoming => {
+            messages.showExample(switch (picture) {
+                .messages => .chat,
+                .messages_radio => .talking,
+                else => .incoming,
+            });
             messages.render(&canvas, context);
         },
         .ssh => {
@@ -333,14 +369,39 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             keyboard.showing(.{ .screen = .session, .saved_computer = "Laptop", .mode = .slides, .slides_view = .countdown, .slides_elapsed_ms = 480_000 });
             keyboard.render(&canvas, context);
         },
-        .nfc, .nfc_share => {
-            tapSampleTag(io, "05-event.tag");
-            nfc = .showing(io, .{ .simulated = &nfc_simulator }, "apps/nfc/sample/music", if (picture == .nfc) .read else .share);
+        .keyboard_modes, .keyboard_mouse, .keyboard_media, .keyboard_macros, .keyboard_form, .keyboard_shortcut => {
+            keyboard.showing(switch (picture) {
+                .keyboard_modes => .{ .screen = .session, .saved_computer = "Laptop", .mode = .slides, .modes_open = true },
+                // A drag with D, moving right.
+                .keyboard_mouse => .{ .screen = .session, .saved_computer = "Laptop", .mode = .mouse, .keys = &(taps(&.{.{ .character = 'd' }}) ++ [_]kit.KeyEvent{.{ .key = .{ .character = 'c' }, .down = true }}) },
+                .keyboard_media => .{ .screen = .session, .saved_computer = "Laptop", .mode = .media, .keys = &taps(&.{ .{ .character = 'e' }, .{ .character = 'd' }, .{ .character = 'q' } }) },
+                .keyboard_macros => .{ .screen = .session, .saved_computer = "Laptop", .mode = .macros, .tab = .text },
+                // Back at 3 becomes Back at 4.
+                .keyboard_form => .{ .screen = .session, .saved_computer = "Laptop", .mode = .macros, .tab = .text, .keys = &taps(&.{ .{ .character = 'x' }, .{ .character = 'x' }, .{ .character = 'e' }, .{ .named = .tab }, .{ .named = .backspace }, .{ .character = '4' } }) },
+                // 1, 2 and K build Ctrl+Shift+K.
+                else => .{ .screen = .session, .saved_computer = "Laptop", .mode = .macros, .keys = &taps(&.{ .{ .character = 'n' }, .{ .character = 'C' }, .{ .character = 'u' }, .{ .character = 't' }, .{ .named = .tab }, .{ .character = '1' }, .{ .character = '2' }, .{ .character = 'k' } }) },
+            });
+            keyboard.render(&canvas, context);
+        },
+        .nfc, .nfc_share, .nfc_music, .nfc_write, .nfc_tap => {
+            tapSampleTag(io, if (picture == .nfc_music) "06-music-card.tag" else "05-event.tag");
+            nfc = .showing(io, .{ .simulated = &nfc_simulator }, "apps/nfc/sample/music", switch (picture) {
+                .nfc => .read,
+                .nfc_music => .music,
+                .nfc_write => .write,
+                .nfc_tap => .tap,
+                else => .share,
+            });
+            if (picture == .nfc_write) nfc.showConfirm("09-blank-ntag216.tag");
             nfc.render(&canvas, context);
         },
-        .listener, .listener_bursts => {
+        .listener, .listener_scope, .listener_bursts => {
             playback = .init(try listener_screen.Recording.init(listener_screen.sample_recording));
-            listener = .showing(io, .{ .recorded = &playback }, if (picture == .listener) .levels else .bursts, 31, 2);
+            listener = .showing(io, .{ .recorded = &playback }, switch (picture) {
+                .listener => .levels,
+                .listener_scope => .scope,
+                else => .bursts,
+            }, 31, 2);
             listener.render(&canvas, context);
         },
         .trace => Trace.sketched().render(&canvas, context),

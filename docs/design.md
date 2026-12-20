@@ -1058,11 +1058,26 @@ clear its live readings and disable ping and SSH.
 | --- | --- |
 | ![USB cable, Bluetooth LE and a saved laptop](pictures/keyboard.png) | ![Countdown with two minutes left of a ten-minute talk](pictures/keyboard-slides.png) |
 
-**Built: the first version.** All five modes, the Modes list, macros and the macro form
-work against a simulated computer that records every report. The USB gadget is written
-but untested, and Bluetooth LE only shows its state. Macros are saved in
+**Built: the first version, on the kit's layout.** All five modes, the Modes list, macros
+and the macro form work against a simulated computer that records every report. The tests
+run each mode over USB and over Bluetooth LE, and check that every report reaches the
+computer of the session. The macro form uses the kit's text field, so Ctrl+Space spells
+Pinyin in Name and Text, and no key typed in the form reaches the computer. The USB gadget
+is written but untested, and Bluetooth LE only shows its state. Macros are saved in
 `~/.config/qubix/keyboard-macros.txt`. Shift with other keys can't be sent yet, because
 the kit doesn't report Shift. Tested headless.
+
+Small details:
+
+- The screens are built from the kit's elements: Devices is a list, Macros has segmented
+  tabs and a compact list, and the key diagrams of Mouse, Media and the Shortcut field
+  are key boxes. The media symbols are drawn by the app.
+- A macro's text is typed as a US keyboard would. A character such as 你 has no key there,
+  so it is skipped; the progress and the final "Typed 9 characters" count characters,
+  not bytes.
+- A name or a text is cut between whole characters when it is too long.
+- A key with Fn is never typed into a field of the form.
+- The form's title names the active field's input language, such as `macros / text EN`.
 
 Use the CardputerZero as another computer's keyboard and mouse.
 Choose a USB cable or Bluetooth Low Energy (LE) from one list.
@@ -1085,7 +1100,9 @@ the list. Never send pending input to a new destination.
 
 #### Session modes
 
-*Planned.* Press **Fn+Space** in any of the five modes to open the list.
+![The Modes list with Slides selected](pictures/keyboard-modes.png)
+
+Press **Fn+Space** in any of the five modes to open the list.
 The same controls work over USB and Bluetooth LE. Switching modes keeps
 the same computer connected.
 
@@ -1116,7 +1133,9 @@ keystrokes it gets in Type.
 
 ##### Mouse controls
 
-*Planned.* Press `Fn+Space` then `2` to open Mouse.
+![Mouse with C held: the guide and the drag strip](pictures/keyboard-mouse.png)
+
+Press `Fn+Space` then `2` to open Mouse.
 
 | Sketch · Ready | Sketch · Moving right during a one-handed drag |
 | --- | --- |
@@ -1141,7 +1160,9 @@ the first click must work without resuming the old drag.
 
 ##### Media remote
 
-*Planned.* Press `Fn+Space` then `3` to control the connected computer's
+![Media after E, D and Q, with Play/pause highlighted](pictures/keyboard-media.png)
+
+Press `Fn+Space` then `3` to control the connected computer's
 media player. Use the six keys with orange media symbols **without Fn**.
 The screen follows the [printed rows](device.md#keyboard)
 from left to right.
@@ -1164,7 +1185,8 @@ on the CardputerZero.
 
 ##### Slides
 
-*Planned.* Press `Fn+Space` then `4` to open Slides. Tap **V** to cycle
+The [Slides picture](#keyboard-and-mouse) above shows the countdown.
+Press `Fn+Space` then `4` to open Slides. Tap **V** to cycle
 from Controls only to Elapsed time, then Countdown and back to Controls
 only. The strip above the key hints names the next view. Holding `V`
 advances just once. All three views keep the same slide controls.
@@ -1191,7 +1213,9 @@ views nor using the timer sends a key to the computer.
 
 ##### Macros
 
-*Planned.* Press `Fn+Space` then `5` to open Macros. Shortcuts and saved text
+![The Text tab with Welcome selected](pictures/keyboard-macros.png)
+
+Press `Fn+Space` then `5` to open Macros. Shortcuts and saved text
 each have a tab.
 
 | Sketch · Z opens Shortcuts | Sketch · C opens Text |
@@ -1209,6 +1233,10 @@ ending the session or losing the connection also stops the send. Never
 resume it on reconnect.
 
 ###### Editing macros
+
+| Text | Shortcut |
+| --- | --- |
+| ![Break, with Back at 4 being typed in Text](pictures/keyboard-form.png) | ![Cut, with Ctrl and Shift on and Ctrl+Shift+K below](pictures/keyboard-shortcut.png) |
 
 Use one form to create or edit a macro. Show **Name** above **Text** or
 **Shortcut**, depending on the tab. Tab moves between the two fields.
@@ -1381,9 +1409,9 @@ three semitones from E5 to G5, then add a drum hit on step 06.
 
 ### LoRa text and voice
 
-| Chat | Radio |
-| --- | --- |
-| ![Three received texts and a draft reply](pictures/messages.png) | ![Talking with four seconds left and the airtime left](pictures/messages-radio.png) |
+| Chat | Radio | Incoming text in Radio |
+| --- | --- | --- |
+| ![Three received texts and a draft reply](pictures/messages.png) | ![Talking with four seconds left and the airtime left](pictures/messages-radio.png) | ![A new text from the peer below the radio status, with the time left](pictures/messages-incoming.png) |
 
 **Built: the first version**, with a simulated radio. `QUBIX_LORA_SIM=peer` adds a peer that
 texts and talks, and a folder lets two copies of the app chat. `QUBIX_LORA_FAULTS` adds
@@ -1391,10 +1419,23 @@ loss, late packets and a busy channel. Texts are acknowledged and retried, each 
 once, and airtime counts against the hourly limit of the region (`QUBIX_LORA_REGION`,
 eu868 by default). Messages keeps receiving in the background while another app is in
 front. The cap's driver only listens, and voice sends silent frames until
-there is a codec. Tested headless.
+there is a codec. The draft is the kit's text field, so Ctrl+Space writes Pinyin, and
+Tab switches between Chat and Radio without losing it. The incoming banner is built.
+Tested headless.
 
-Tab will switch between Chat
-and Radio without losing a draft. Both use the [LoRa cap](device.md#caps).
+Small details:
+
+- Chat shows the last five lines of the conversation. Long texts wrap by character cells.
+- Above the draft, `24/120 B` counts the bytes of the draft against the 120 bytes of a
+  text. A Chinese character takes three. A letter or a chosen word that doesn't fit is
+  refused with "A text holds 120 bytes".
+- While a word is spelled, Enter, Esc and Tab belong to the spelling: they neither send,
+  quit nor switch.
+- The title shows the draft's input language, such as `messages / chat EN`.
+- In Radio the banner takes the place of the readings below the status box, so the
+  status stays whole. A thin bar under it shows the time left.
+
+Both views use the [LoRa cap](device.md#caps). Both use the [LoRa cap](device.md#caps).
 
 | Sketch · Chat | Sketch · Radio | Sketch · Incoming text in Radio |
 | --- | --- | --- |
@@ -1448,7 +1489,7 @@ statistics and the gap rules below are built and tested with that walk. GPS keep
 in the background: hold Esc, use another app, and come back with the
 [app switcher](#app-switcher). A test runs exactly that through the system, with Editor in
 front. Esc on GPS's own screen still quits it and ends the recording. Not yet tried with the
-cap.
+cap. The screen is built from the kit's elements; the trail is the app's own drawing.
 
 Open on **Motion**. Press Enter to start or stop recording. Use
 `Z` and `C` to cycle through three pages of six readings on the right.
@@ -1471,13 +1512,19 @@ and changes in elevation. Elapsed time keeps running.
 
 ### Sub-GHz listener
 
-| Levels | Bursts |
-| --- | --- |
-| ![Six channels with 433.92 MHz selected](pictures/listener.png) | ![The last six bursts with the third selected](pictures/listener-bursts.png) |
+| Levels | Scope | Bursts |
+| --- | --- | --- |
+| ![Six channels with 433.92 MHz selected](pictures/listener.png) | ![433.92 MHz over 30 seconds, with gaps where nothing was sampled](pictures/listener-scope.png) | ![The last five bursts with the third selected](pictures/listener-bursts.png) |
 
 **Built: the first version**, with a recorded sample (`QUBIX_RADIO`) played in real time.
 Enter saves a reading to `~/sub-ghz/`. The CC1101 driver only tunes and reads the signal
 strength, and is untested. Tested headless.
+
+Small details: the screens are built from the kit's elements. Levels shows six dense rows,
+each with its bar drawn by the app. Bursts is a compact table of five rows with the
+trigger level and the number of hits below it. Scope is the app's own drawing: a bar per
+second, dotted lines at -40, -70 and -100 dBm, and bars above the trigger in the
+highlight colour.
 
 Use `Z` for the previous view and `C` for the next in this
 receive-only app. The views wrap around, so either other view is one key
@@ -1506,8 +1553,11 @@ views. Leave gaps in the chart where the receiver took no samples.
 **Built: the first version**, with simulated tags (`QUBIX_NFC_SIM`; `t` taps the next one).
 It reads notes, links, contact cards, map pins and calendar events. Writing checks the
 tag, asks to confirm and reads it back; sharing by tap ends after one read, 30 seconds or
-Esc. Music cards map a tag to an album in the library's `cards.txt`. The NFC chip's
-driver only checks its ID. Tested headless.
+Esc. Music cards map a tag to an album in the library's `cards.txt`; without a library every
+tag reads as what it holds, a test checks it. The NFC chip's driver only checks its ID.
+The screens are built from the kit's elements: the share methods are a list and writing
+shows a progress bar. There is no text input yet, because a message is only shared after
+it is read. Tested headless.
 
 Read ordinary tags, share a message or use a music card.
 Reading and sharing work independently of the music library.
