@@ -13,7 +13,7 @@ const speeches = @import("speech.zig");
 
 const Dir = std.Io.Dir;
 
-const View = enum { notes, recording, list };
+const Screen = enum { notes, recording, list };
 
 /// What the open recording's transcript is doing.
 const Transcription = enum { none, running, done, empty, missing_program, missing_model, failed, cancelled };
@@ -29,19 +29,29 @@ const visible_lines = 3;
 const visible_entries = 5;
 /// Bars below this level are drawn as a dashed line: silence.
 const quiet_level = 40;
-
-const outline_box: kit.Rect = .{ .x = 8, .y = 45, .w = 304, .h = 21 };
-const live_box: kit.Rect = .{ .x = 8, .y = 45, .w = 304, .h = 64 };
+/// The heights of the recording's outline and of the take's bars: what is left beside the
+/// transcript, and the most that leaves room for two lines under the take.
+const outline_height = 21;
+const live_height = 64;
+/// The answers of the question before a take is discarded. Keep has the focus first, so a
+/// stray Enter never loses a take; Esc again discards, as the first Esc asked.
+const discard_answers = [_][]const u8{ "Keep", "Discard" };
+const discard_answer = 1;
 
 /// The documentation's pictures: the two sketches of the design.
 pub const SampleView = enum { recording, notes };
+
+/// Where the first bar goes, so that a whole outline sits in the middle of its box.
+fn barsLeft(box: kit.Rect) i32 {
+    return box.x + @divTrunc(box.w - live_bars * 3 + 1, 2);
+}
 
 /// Draws the bars of a recording or a take: one every three pixels, centred, a dashed line where
 /// it is quiet. Bars before split are in the highlight colour.
 fn drawBars(canvas: *kit.Canvas, box: kit.Rect, bars: []const u8, split: usize, theme: *const kit.Theme) void {
     const middle = box.y + @divTrunc(box.h, 2);
     for (bars, 0..) |bar, index| {
-        const x = box.x + 2 + @as(i32, @intCast(index)) * 3;
+        const x = barsLeft(box) + @as(i32, @intCast(index)) * 3;
         const color = if (index < split) theme.highlight else theme.main;
         if (bar < quiet_level) {
             canvas.fill(.{ .x = x, .y = middle, .w = 2, .h = 1 }, color);
@@ -52,29 +62,22 @@ fn drawBars(canvas: *kit.Canvas, box: kit.Rect, bars: []const u8, split: usize, 
     }
 }
 
-/// A text that fits so many characters, cut with ~ at the end.
-fn fitted(text: []const u8, room: usize, buffer: []u8) []const u8 {
-    if (text.len <= room) return text;
-    const kept = @min(room - 1, buffer.len - 1);
-    @memcpy(buffer[0..kept], text[0..kept]);
-    buffer[kept] = '~';
-    return buffer[0 .. kept + 1];
+/// A time as m:ss, kept for the frame.
+fn clockText(ui: *kit.Ui, ms: u64) []const u8 {
+    var buffer: [16]u8 = undefined;
+    return ui.keepBytes(recordings.writeClock(ms, &buffer));
 }
 
-/// A line of a list: selected or not, as the theme draws selection.
-fn drawRow(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, is_selected: bool) struct { name: kit.Color, text: kit.Color } {
-    if (!is_selected) {
-        canvas.fill(rect, theme.tile);
-        canvas.strokeCorners(rect, 4, theme.main);
-        return .{ .name = theme.name, .text = theme.text };
-    }
-    canvas.fill(rect, theme.selected_tile);
-    if (theme.selected == .fill) {
-        canvas.strokeCorners(rect, 4, theme.highlight);
-        return .{ .name = theme.text_on_main, .text = theme.text_on_main };
-    }
-    canvas.stroke(rect, 2, theme.main);
-    return .{ .name = theme.name, .text = theme.text };
+/// A recording's name as it reads, kept for the frame.
+fn titleText(ui: *kit.Ui, recording: []const u8) []const u8 {
+    var buffer: [recordings.max_name]u8 = undefined;
+    return ui.keepBytes(recordings.title(recording, &buffer));
+}
+
+/// A name on the left and a time on the right, above a recording's bars. Its text lines up
+/// with that of the rows below.
+fn heading(ui: *kit.Ui, label: []const u8, time: []const u8, time_role: kit.Role) *kit.ui.Element {
+    return ui.row().paddingX(.medium).children(.{ ui.text(label).color(.name).ellipsis().grow(), ui.text(time).color(time_role) });
 }
 
 fn isKey(event: kit.KeyEvent, character: u8, named: ?kit.NamedKey) bool {
@@ -95,7 +98,7 @@ pub const Recorder = struct {
     player: Player,
     speech: speeches.Speech,
     list: recordings.List = .{},
-    view: View = .notes,
+    screen: Screen = .notes,
 
     // The open recording.
     name_buffer: [recordings.max_name]u8 = undefined,
@@ -124,8 +127,10 @@ pub const Recorder = struct {
     /// R or Space while it is held: its repeats are one press.
     held: ?u8 = null,
 
-    list_selected: usize = 0,
-    list_top: usize = 0,
+    /// The selection of the list of recordings, which stays in view as it moves.
+    browse: kit.ListState = .{ .rows = visible_entries, .scroll = .as_needed },
+    /// The focused answer while a discard is asked. Z/C move it.
+    answer: kit.TabsState = .{ .wrap = false },
     message: ?[]const u8 = null,
     message_left_ms: u32 = 0,
 
@@ -173,7 +178,7 @@ pub const Recorder = struct {
         } else if (self.speechName()) |busy| {
             self.transcription = if (std.mem.eql(u8, busy, wanted)) .running else .none;
         } else self.transcription = .none;
-        self.view = .notes;
+        self.screen = .notes;
     }
 
     /// Sets up the app on a folder of recordings, and opens the newest.
@@ -247,7 +252,7 @@ pub const Recorder = struct {
             return self.say("Can't write to the recordings folder.");
         };
         self.input = input;
-        self.view = .recording;
+        self.screen = .recording;
         self.recorded_ms = 0;
         self.live = @splat(0);
         self.live_count = 0;
@@ -265,10 +270,11 @@ pub const Recorder = struct {
     fn saveTake(self: *Recorder) void {
         var take = self.take orelse return;
         self.take = null;
+        self.asking = false;
         self.endInput();
         var saved_name: [recordings.max_name]u8 = undefined;
         const saved = take.save(&saved_name) catch {
-            self.view = .notes;
+            self.screen = .notes;
             return self.say("Can't save the take.");
         };
         self.saved += 1;
@@ -281,10 +287,11 @@ pub const Recorder = struct {
     fn discardTake(self: *Recorder) void {
         var take = self.take orelse return;
         self.take = null;
+        self.asking = false;
         self.endInput();
         take.discard();
         self.discarded += 1;
-        self.view = if (self.name() != null) .notes else .list;
+        self.screen = if (self.name() != null) .notes else .list;
         self.say("Take discarded.");
     }
 
@@ -342,16 +349,9 @@ pub const Recorder = struct {
     fn openList(self: *Recorder) void {
         self.stopPlaying();
         self.list.read(self.io, self.folder());
-        self.list_selected = if (self.name()) |current| self.list.find(current) orelse 0 else 0;
-        self.list_top = self.list_selected -| (visible_entries - 1);
-        self.view = .list;
-    }
-
-    fn moveInList(self: *Recorder, down: bool) void {
-        if (self.list.count == 0) return;
-        self.list_selected = if (down) @min(self.list_selected + 1, self.list.count - 1) else self.list_selected -| 1;
-        if (self.list_selected < self.list_top) self.list_top = self.list_selected;
-        if (self.list_selected >= self.list_top + visible_entries) self.list_top = self.list_selected + 1 - visible_entries;
+        const selected = if (self.name()) |current| self.list.find(current) orelse 0 else 0;
+        self.browse = .{ .rows = visible_entries, .scroll = .as_needed, .selected = selected, .top = selected -| (visible_entries - 1) };
+        self.screen = .list;
     }
 
     fn handleNotesKey(self: *Recorder, event: kit.KeyEvent) kit.Action {
@@ -382,15 +382,32 @@ pub const Recorder = struct {
     }
 
     fn handleListKey(self: *Recorder, event: kit.KeyEvent) kit.Action {
-        if (event.is(.esc)) {
-            if (self.name() == null) return .quit;
-            self.view = .notes;
-            return .none;
+        // Shift doesn't change what a letter does.
+        var plain = event;
+        if (event.key == .character) plain.key = .{ .character = std.ascii.toLower(event.key.character) };
+        switch (self.browse.handleKey(plain, self.list.count) orelse return .none) {
+            .select => {},
+            .confirm => |index| self.open(self.list.entries[index].name()),
+            .cancel => {
+                if (self.name() == null) return .quit;
+                self.screen = .notes;
+            },
         }
-        if (isKey(event, 'f', .up)) self.moveInList(false);
-        if (isKey(event, 'x', .down)) self.moveInList(true);
-        if (event.is(.enter) and self.list.count > 0) self.open(self.list.entries[self.list_selected].name());
         return .none;
+    }
+
+    /// While the question shows, the take goes on: Enter gives the focused answer, Esc
+    /// discards, and Z/C move the focus.
+    fn handleAskingKey(self: *Recorder, event: kit.KeyEvent) void {
+        if (event.is(.esc)) return self.discardTake();
+        if (event.is(.enter)) {
+            self.asking = false;
+            if (self.answer.selected == discard_answer) self.discardTake();
+            return;
+        }
+        var plain = event;
+        if (event.key == .character) plain.key = .{ .character = std.ascii.toLower(event.key.character) };
+        _ = self.answer.handleKey(plain, discard_answers.len);
     }
 
     pub fn handleKey(self: *Recorder, event: kit.KeyEvent) kit.Action {
@@ -403,14 +420,17 @@ pub const Recorder = struct {
             // A held key repeats: only its first press counts.
             if (self.held == key) return .none;
             self.held = key;
-            if (self.view == .recording) self.saveTake() else self.startRecording();
+            if (self.screen == .recording) self.saveTake() else self.startRecording();
             return .none;
         }
-        switch (self.view) {
+        switch (self.screen) {
             .recording => {
-                if (event.is(.esc)) {
-                    if (self.asking) self.discardTake() else self.asking = true;
-                } else if (event.is(.enter)) self.asking = false;
+                if (self.asking) {
+                    self.handleAskingKey(event);
+                } else if (event.is(.esc)) {
+                    self.asking = true;
+                    self.answer = .{ .wrap = false };
+                }
                 return .none;
             },
             .notes => return self.handleNotesKey(event),
@@ -463,7 +483,7 @@ pub const Recorder = struct {
 
     /// Puts the app in the state of a sketch of the design, without files: the packing list
     /// with its second sentence selected at 0:03, or seven seconds into a new recording.
-    pub fn showSample(self: *Recorder, io: std.Io, view: SampleView) void {
+    pub fn showSample(self: *Recorder, io: std.Io, sample: SampleView) void {
         self.* = .{ .io = io, .player = .init(io, "none"), .speech = .{ .io = io } };
         const sample_name = "packing-list";
         @memcpy(self.name_buffer[0..sample_name.len], sample_name);
@@ -484,8 +504,8 @@ pub const Recorder = struct {
         const sample_model = "ggml-base.en.bin";
         @memcpy(self.speech.model_buffer[0..sample_model.len], sample_model);
         self.speech.model_len = sample_model.len;
-        if (view == .notes) return;
-        self.view = .recording;
+        if (sample == .notes) return;
+        self.screen = .recording;
         self.recorded_ms = 7000;
         self.live_count = 70;
         for (self.live[live_bars - 70 ..], 0..) |*bar, index| {
@@ -494,136 +514,129 @@ pub const Recorder = struct {
         }
     }
 
-    fn renderOutline(self: *const Recorder, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        canvas.fill(outline_box, theme.tile);
+    fn drawOutline(self: *const Recorder, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
         const played: usize = if (self.duration_ms == 0) 0 else @intCast(self.position_ms * recordings.outline_bars / self.duration_ms);
-        drawBars(canvas, outline_box, &self.outline, played, theme);
-        const cursor: i32 = if (self.duration_ms == 0) 0 else @intCast(self.position_ms * @as(u64, @intCast(outline_box.w - 4)) / self.duration_ms);
-        canvas.fill(.{ .x = outline_box.x + 1 + cursor, .y = outline_box.y, .w = 1, .h = outline_box.h }, theme.name);
+        drawBars(canvas, box, &self.outline, played, theme);
+        const span: u64 = @intCast(live_bars * 3 - 1);
+        const cursor: i32 = if (self.duration_ms == 0) 0 else @intCast(self.position_ms * span / self.duration_ms);
+        canvas.fill(.{ .x = barsLeft(box) - 1 + cursor, .y = box.y, .w = 1, .h = box.h }, theme.name);
     }
 
-    fn renderLines(self: *const Recorder, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        const count = self.transcript.count;
-        const first = @min(self.selected -| 1, count -| visible_lines);
-        for (first..@min(first + visible_lines, count)) |index| {
-            const row: i32 = @intCast(index - first);
-            const rect: kit.Rect = .{ .x = 6, .y = 71 + row * 26, .w = 308, .h = 23 };
-            const colors = drawRow(canvas, theme, rect, index == self.selected);
-            const top = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
-            var time: [16]u8 = undefined;
-            kit.mono.draw(canvas, rect.x + 6, top, recordings.writeClock(self.transcript.sentences[index].start_ms, &time), colors.text);
-            var cut: [64]u8 = undefined;
-            kit.mono.draw(canvas, rect.x + 56, top, fitted(self.transcript.sentenceText(index), 30, &cut), colors.name);
-        }
-    }
-
-    fn renderTranscriptState(self: *const Recorder, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        var clock: [16]u8 = undefined;
-        var running: [40]u8 = undefined;
-        const lines: [3][]const u8 = switch (self.transcription) {
-            .none => .{ "No transcript yet.", "Press T to transcribe.", "" },
-            .running => .{ std.fmt.bufPrint(&running, "Transcribing... {s}", .{recordings.writeClock(self.speech.elapsed_ms, &clock)}) catch "Transcribing...", "Esc cancels it. The audio plays", "meanwhile." },
-            .done, .empty => .{ "No speech found in this recording.", "", "" },
-            .missing_program => .{ "No speech-to-text program.", "Install whisper-cli from whisper.cpp,", "then press T to transcribe." },
-            .missing_model => .{ "No speech model found.", "Put ggml-base.en.bin in", "~/.local/share/whisper, then press T." },
-            .failed => .{ "Transcription failed.", "Press T to try again.", "" },
-            .cancelled => .{ "Transcription cancelled.", "Press T to start it again.", "" },
-        };
-        for (lines, 0..) |line, index| {
-            const color = if (index == 0) theme.name else theme.text;
-            kit.mono.draw(canvas, 8, 80 + @as(i32, @intCast(index)) * 18, line, color);
-        }
-    }
-
-    fn renderNotes(self: *const Recorder, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        const current = self.name() orelse {
-            kit.mono.draw(canvas, 8, 40, "No recordings yet.", theme.name);
-            kit.mono.draw(canvas, 8, 60, "Press R or Space to record.", theme.text);
-            if (self.message) |message| kit.mono.draw(canvas, 8, 96, message, theme.highlight);
-            return;
-        };
-        var shown: [recordings.max_name]u8 = undefined;
-        if (self.message) |message| {
-            kit.mono.draw(canvas, 8, 27, message, theme.highlight);
-        } else kit.mono.draw(canvas, 8, 27, recordings.title(current, &shown), theme.name);
-        var position: [16]u8 = undefined;
-        var duration: [16]u8 = undefined;
-        var times: [40]u8 = undefined;
-        const time_text = std.fmt.bufPrint(&times, "{s} / {s}", .{ recordings.writeClock(self.position_ms, &position), recordings.writeClock(self.duration_ms, &duration) }) catch unreachable;
-        if (self.message == null or self.message.?.len < 24) kit.mono.drawRightAligned(canvas, 312, 27, time_text, theme.text);
-        self.renderOutline(canvas, theme);
-        if (self.hasLines()) self.renderLines(canvas, theme) else self.renderTranscriptState(canvas, theme);
-    }
-
-    fn renderRecording(self: *const Recorder, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        kit.mono.draw(canvas, 8, 27, "New recording", theme.name);
-        var elapsed: [16]u8 = undefined;
-        kit.mono.drawRightAligned(canvas, 312, 27, recordings.writeClock(self.recorded_ms, &elapsed), theme.highlight);
-        canvas.fill(live_box, theme.tile);
+    fn drawTake(self: *const Recorder, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
         const shown = @min(self.live_count, live_bars);
-        drawBars(canvas, live_box, self.live[live_bars - shown ..], shown, theme);
-        const cursor = live_box.x + 2 + @as(i32, @intCast(shown)) * 3;
-        canvas.fill(.{ .x = @min(cursor, live_box.x + live_box.w - 1), .y = live_box.y, .w = 1, .h = live_box.h }, theme.name);
-        if (self.asking) {
-            kit.mono.draw(canvas, 8, 117, "Discard this take?", theme.highlight);
-            kit.mono.draw(canvas, 8, 135, "Esc discards, Enter keeps going.", theme.text);
-            return;
-        }
-        kit.mono.draw(canvas, 8, 117, "Recording audio", theme.highlight);
-        const after = if (self.speech.model() == null) "Audio only: no speech model" else "Transcribe after saving";
-        kit.mono.draw(canvas, 8, 135, after, theme.text);
+        drawBars(canvas, box, self.live[live_bars - shown ..], shown, theme);
+        const cursor = barsLeft(box) + @as(i32, @intCast(shown)) * 3;
+        canvas.fill(.{ .x = @min(cursor, box.x + box.w - 1), .y = box.y, .w = 1, .h = box.h }, theme.name);
     }
 
-    fn renderList(self: *const Recorder, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        if (self.list.count == 0) {
-            kit.mono.draw(canvas, 8, 40, "No recordings yet.", theme.name);
-            kit.mono.draw(canvas, 8, 60, "Press R or Space to record.", theme.text);
-            return;
+    /// The sentences, each with the time it starts. The selected one follows playback.
+    fn lines(self: *const Recorder, ui: *kit.Ui) *kit.ui.Element {
+        const state: kit.ListState = .{ .selected = self.selected, .rows = visible_lines };
+        const count = self.transcript.count;
+        const first = state.first(count);
+        const column = ui.column();
+        for (first..@min(first + visible_lines, count)) |index| {
+            const selected = index == self.selected;
+            const row = ui.listRow(.{ .label = clockText(ui, self.transcript.sentences[index].start_ms) }, selected);
+            // The time is quieter than the sentence, except on a filled row, which has its own colour.
+            var parts = row.iterator();
+            if (!(selected and ui.theme.selected == .fill)) _ = parts.next().?.color(.text);
+            _ = column.child(row.child(ui.text(ui.keepBytes(self.transcript.sentenceText(index))).ellipsis().grow()));
         }
-        const last = @min(self.list_top + visible_entries, self.list.count);
-        for (self.list_top..last) |index| {
-            const entry = &self.list.entries[index];
-            const row: i32 = @intCast(index - self.list_top);
-            const rect: kit.Rect = .{ .x = 6, .y = 24 + row * 26, .w = 308, .h = 22 };
-            const colors = drawRow(canvas, theme, rect, index == self.list_selected);
-            const top = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
-            var shown: [recordings.max_name]u8 = undefined;
-            var cut: [64]u8 = undefined;
-            kit.mono.draw(canvas, rect.x + 8, top, fitted(recordings.title(entry.name(), &shown), 24, &cut), colors.name);
-            var duration: [16]u8 = undefined;
-            var right: [24]u8 = undefined;
-            const text = std.fmt.bufPrint(&right, "{s}{s}", .{ if (entry.has_transcript) "notes " else "", recordings.writeClock(entry.duration_ms, &duration) }) catch unreachable;
-            kit.mono.drawRightAligned(canvas, rect.x + rect.w - 8, top, text, colors.text);
-        }
+        return column;
     }
 
-    pub fn render(self: *const Recorder, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        switch (self.view) {
-            .notes => self.renderNotes(canvas, theme),
-            .recording => self.renderRecording(canvas, theme),
-            .list => self.renderList(canvas, theme),
+    /// Why there are no sentences, and what to do about it. Work in progress shows a spinner.
+    fn transcriptState(self: *const Recorder, ui: *kit.Ui) *kit.ui.Element {
+        const message: [2][]const u8 = switch (self.transcription) {
+            .none => .{ "No transcript yet.", "Press T to transcribe." },
+            .running => .{ ui.print("Transcribing... {s}", .{clockText(ui, self.speech.elapsed_ms)}), "Esc cancels it. The audio plays meanwhile." },
+            .done, .empty => .{ "No speech found in this recording.", "" },
+            .missing_program => .{ "No speech-to-text program.", "Install whisper-cli from whisper.cpp, then press T to transcribe." },
+            .missing_model => .{ "No speech model found.", "Put ggml-base.en.bin in ~/.local/share/whisper, then press T." },
+            .failed => .{ "Transcription failed.", "Press T to try again." },
+            .cancelled => .{ "Transcription cancelled.", "Press T to start it again." },
+        };
+        const state = ui.emptyState(message[0], .{ .detail = message[1] }).grow();
+        if (self.transcription != .running) return state;
+        const turn = @as(f32, @floatFromInt(self.speech.elapsed_ms / 250 % 8)) * std.math.tau / 8;
+        return ui.row().alignment(.center).children(.{ ui.spinner(turn, true), state });
+    }
+
+    fn notesScreen(self: *const Recorder, ui: *kit.Ui) void {
+        const current = self.name() orelse return ui.add(ui.emptyState("No recordings yet.", .{ .detail = "Press R or Space to record." }));
+        const times = ui.print("{s} / {s}", .{ clockText(ui, self.position_ms), clockText(ui, self.duration_ms) });
+        ui.add(.{
+            heading(ui, titleText(ui, current), times, .text),
+            ui.paint(self, drawOutline).height(outline_height).fillWidth().background(.tile),
+            if (self.hasLines()) self.lines(ui) else self.transcriptState(ui),
+        });
+    }
+
+    fn recordingScreen(self: *const Recorder, ui: *kit.Ui) void {
+        ui.add(.{
+            heading(ui, "New recording", clockText(ui, self.recorded_ms), .highlight),
+            ui.paint(self, drawTake).height(live_height).fillWidth().background(.tile),
+            ui.column().paddingX(.medium).gap(.small).children(.{
+                ui.text("Recording audio").color(.highlight),
+                ui.text(if (self.speech.model() == null) "Audio only: no speech model" else "Transcribe after saving"),
+            }),
+        });
+        if (self.asking) ui.dialog("Discard this take?", &discard_answers, &self.answer);
+    }
+
+    fn listScreen(self: *const Recorder, ui: *kit.Ui) void {
+        if (self.list.count == 0) return ui.add(ui.emptyState("No recordings yet.", .{ .detail = "Press R or Space to record." }));
+        const first = self.browse.first(self.list.count);
+        var rows: [visible_entries]kit.ui.ListItem = undefined;
+        const shown = @min(visible_entries, self.list.count - first);
+        for (rows[0..shown], self.list.entries[first..][0..shown]) |*row, *entry| {
+            const duration = clockText(ui, entry.duration_ms);
+            row.* = .{ .label = titleText(ui, entry.name()), .value = if (entry.has_transcript) ui.print("notes {s}", .{duration}) else duration };
         }
-        kit.widgets.drawTitleBar(canvas, theme, switch (self.view) {
-            .notes => "recorder",
-            .recording => "recorder / rec",
-            .list => "recorder / list",
-        }, context.status);
-        const hints: []const kit.widgets.Hint = switch (self.view) {
+        ui.add(ui.listWindow(&self.browse, rows[0..shown], self.list.count, .{ .scroll_bar = true }));
+    }
+
+    /// The hints go to the Ui here: some name what Enter does now, so they can't be constant.
+    fn hints(self: *const Recorder, ui: *kit.Ui) void {
+        const play = if (self.playing) "pause" else "play";
+        ui.hints(switch (self.screen) {
             .recording => if (self.asking)
-                &.{ .{ .key = "esc", .action = "discard" }, .{ .key = "ent", .action = "keep" }, .{ .key = "r/spc", .action = "save" } }
+                if (self.answer.selected == discard_answer)
+                    &.{ .{ .key = "ent", .action = "discard" }, .{ .key = "esc", .action = "discard" }, .{ .key = "z/c", .action = "move" } }
+                else
+                    &.{ .{ .key = "ent", .action = "keep" }, .{ .key = "esc", .action = "discard" }, .{ .key = "z/c", .action = "move" } }
             else
                 &.{ .{ .key = "r/spc", .action = "save" }, .{ .key = "esc", .action = "cancel" } },
             .list => &.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "open" }, .{ .key = "r/spc", .action = "rec" } },
             .notes => if (self.name() == null)
                 &.{ .{ .key = "r/spc", .action = "rec" }, .{ .key = "b", .action = "list" }, .{ .key = "esc", .action = "back" } }
             else if (self.hasLines())
-                &.{ .{ .key = "f/x", .action = "line" }, .{ .key = "ent", .action = if (self.playing) "pause" else "play" }, .{ .key = "r/spc", .action = "rec" }, .{ .key = "b", .action = "list" } }
+                &.{ .{ .key = "f/x", .action = "line" }, .{ .key = "ent", .action = play }, .{ .key = "r/spc", .action = "rec" }, .{ .key = "b", .action = "list" } }
             else
-                &.{ .{ .key = "z/c", .action = "seek" }, .{ .key = "ent", .action = if (self.playing) "pause" else "play" }, .{ .key = "t", .action = "text" }, .{ .key = "b", .action = "list" } },
-        };
-        kit.widgets.drawHintBar(canvas, theme, hints, null);
+                &.{ .{ .key = "z/c", .action = "seek" }, .{ .key = "ent", .action = play }, .{ .key = "t", .action = "text" }, .{ .key = "b", .action = "list" } },
+        });
+    }
+
+    pub fn view(self: *const Recorder, ui: *kit.Ui) void {
+        ui.title(switch (self.screen) {
+            .notes => "recorder",
+            .recording => "recorder / rec",
+            .list => "recorder / list",
+        });
+        self.hints(ui);
+        switch (self.screen) {
+            .notes => self.notesScreen(ui),
+            .recording => self.recordingScreen(ui),
+            .list => self.listScreen(ui),
+        }
+        // A short message, such as "Saved.", shows over the top for a few seconds.
+        if (self.message) |message| ui.notification(message);
+    }
+
+    /// The whole frame, for the snapshots, which draw the recorder outside the runtime.
+    pub fn render(self: *const Recorder, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 };
 
@@ -687,12 +700,12 @@ test "a take is recorded, saved and played by sentence" {
     const recorder = try startEmpty(&directory, &buffer);
     try std.testing.expectEqual(null, recorder.name());
     tap(recorder, 'r');
-    try std.testing.expectEqual(View.recording, recorder.view);
+    try std.testing.expectEqual(Screen.recording, recorder.screen);
     ticks(recorder, 90, 100);
     try std.testing.expectEqual(9000, recorder.recorded_ms);
     try std.testing.expectEqual(90, recorder.live_count);
     tap(recorder, ' ');
-    try std.testing.expectEqual(View.notes, recorder.view);
+    try std.testing.expectEqual(Screen.notes, recorder.screen);
     try std.testing.expectEqual(1, try expectWholeRecordings(recorder));
     try std.testing.expectEqual(9000, recorder.duration_ms);
     // The tone comes and goes, and so do the bars.
@@ -703,7 +716,7 @@ test "a take is recorded, saved and played by sentence" {
     recorder.transcript.parse(transcripts.sample);
     try recordings.saveTranscript(std.testing.io, recorder.folder(), recorder.name().?, &recorder.transcript, &recorder.text_buffer);
     _ = press(recorder, .{ .character = 'b' });
-    try std.testing.expectEqual(View.list, recorder.view);
+    try std.testing.expectEqual(Screen.list, recorder.screen);
     try std.testing.expect(recorder.list.entries[0].has_transcript);
     _ = press(recorder, .{ .named = .enter });
     try std.testing.expect(recorder.hasLines());
@@ -738,21 +751,34 @@ test "a held key counts once, and Esc asks before discarding" {
     const recorder = try startEmpty(&directory, &buffer);
     // Held down: the key repeats, and it is still one press.
     for (0..5) |_| _ = press(recorder, .{ .character = 'r' });
-    try std.testing.expectEqual(View.recording, recorder.view);
+    try std.testing.expectEqual(Screen.recording, recorder.screen);
     ticks(recorder, 10, 100);
     release(recorder, .{ .character = 'r' });
-    try std.testing.expectEqual(View.recording, recorder.view);
+    try std.testing.expectEqual(Screen.recording, recorder.screen);
     _ = press(recorder, .{ .named = .esc });
     try std.testing.expect(recorder.asking);
     ticks(recorder, 10, 100);
     try std.testing.expectEqual(2000, recorder.recorded_ms);
+    // Keep has the focus first: Enter goes on recording.
     _ = press(recorder, .{ .named = .enter });
     try std.testing.expect(!recorder.asking);
+    try std.testing.expect(recorder.take != null);
+    // C moves the focus to Discard, and Enter discards.
     _ = press(recorder, .{ .named = .esc });
+    _ = press(recorder, .{ .character = 'c' });
+    try std.testing.expectEqual(discard_answer, recorder.answer.selected);
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expectEqual(null, recorder.take);
+    try std.testing.expectEqual(1, recorder.discarded);
+    // A second take: the second Esc discards, as the first one asked.
+    tap(recorder, 'r');
+    ticks(recorder, 5, 100);
+    _ = press(recorder, .{ .named = .esc });
+    try std.testing.expectEqual(0, recorder.answer.selected);
     _ = press(recorder, .{ .named = .esc });
     try std.testing.expectEqual(null, recorder.take);
     try std.testing.expectEqual(0, try expectWholeRecordings(recorder));
-    try std.testing.expectEqual(1, recorder.discarded);
+    try std.testing.expectEqual(2, recorder.discarded);
     // Nothing is open, so the list shows; Esc leaves.
     try std.testing.expectEqual(kit.Action.quit, press(recorder, .{ .named = .esc }));
 }
@@ -768,7 +794,7 @@ test "a take still running when the app ends is saved, and a missing microphone 
     try std.testing.expectEqual(1, try expectWholeRecordings(recorder));
     recorder.input_spec = "/no/such/sound.wav";
     tap(recorder, 'r');
-    try std.testing.expectEqual(View.notes, recorder.view);
+    try std.testing.expectEqual(Screen.notes, recorder.screen);
     try std.testing.expect(recorder.message != null);
 }
 
@@ -814,8 +840,8 @@ test "every screen renders in both themes" {
     for ([_]kit.BuiltInTheme{ .default, .orange }) |theme_name| {
         const theme = theme_name.load();
         const context: kit.Context = .{ .theme = &theme, .status = .{} };
-        for (std.enums.values(SampleView)) |view| {
-            test_recorder.showSample(std.testing.io, view);
+        for (std.enums.values(SampleView)) |sample| {
+            test_recorder.showSample(std.testing.io, sample);
             test_recorder.render(&test_canvas, context);
         }
         const recorder = try startEmpty(&directory, &buffer);
@@ -880,7 +906,7 @@ test "thousands of random keys while audio flows keep every recording whole" {
         try std.testing.expectEqual(saved_before + recorder.saved, files);
         try std.testing.expect(recorder.selected <= recorder.transcript.count);
         try std.testing.expect(recorder.position_ms <= @max(recorder.duration_ms, 0));
-        if (recorder.list.count > 0) try std.testing.expect(recorder.list_selected < recorder.list.count);
+        if (recorder.list.count > 0) try std.testing.expect(recorder.browse.selected < recorder.list.count);
         recorder.render(&test_canvas, context);
         if (step % 500 == 499) {
             try expectEscapeQuits(recorder);
