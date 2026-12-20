@@ -66,9 +66,9 @@ impl KeyState {
 }
 
 /// Puts the modifiers in front of a key name, in the order the protocol reads them:
-/// `ctrl+alt+shift+a`.
-fn with_modifiers(mut name: String, ctrl: bool, alt: bool, shift: bool) -> String {
-    for (prefix, is_down) in [("shift+", shift), ("alt+", alt), ("ctrl+", ctrl)] {
+/// `ctrl+alt+shift+sym+a`.
+fn with_modifiers(mut name: String, ctrl: bool, alt: bool, shift: bool, sym: bool) -> String {
+    for (prefix, is_down) in [("sym+", sym), ("shift+", shift), ("alt+", alt), ("ctrl+", ctrl)] {
         if is_down {
             name.insert_str(0, prefix);
         }
@@ -183,7 +183,8 @@ pub fn keys() -> Vec<Key> {
 
 /// The key name that an action produces with these modifiers. A modifier produces none. Fn with
 /// a named key that has nothing on the Fn layer, such as Tab, keeps the Fn: `fn+tab`. Shift
-/// is sent as `shift+`, and the app types a letter with it as its capital.
+/// is sent as `shift+`, and the app types a letter with it as its capital. Sym is sent as
+/// `sym+` with the character of its layer, such as `sym+!`, as the device reports it.
 pub fn key_name(action: KeyAction, modifiers: StickyModifiers) -> Option<String> {
     let Input(base, function, symbol) = action else {
         return None;
@@ -197,7 +198,7 @@ pub fn key_name(action: KeyAction, modifiers: StickyModifiers) -> Option<String>
     } else {
         base.to_string()
     };
-    Some(with_modifiers(name, modifiers.ctrl, modifiers.alt, modifiers.shift))
+    Some(with_modifiers(name, modifiers.ctrl, modifiers.alt, modifiers.shift, modifiers.symbol))
 }
 
 /// The key name for a keystroke on the host computer. `key` is the key itself and `typed` the
@@ -220,13 +221,13 @@ pub fn from_host_key(key: &str, typed: Option<&str>, ctrl: bool, alt: bool, shif
         _ => return None,
     };
     let name = if shift { name.to_lowercase() } else { name };
-    Some(with_modifiers(name, ctrl, alt, shift))
+    Some(with_modifiers(name, ctrl, alt, shift, false))
 }
 
 /// A key name without its modifiers: `ctrl+shift+a` is `a`. A `+` alone is a key.
 pub fn without_modifiers(name: &str) -> &str {
     let mut name = name;
-    for prefix in ["ctrl+", "alt+", "shift+"] {
+    for prefix in ["ctrl+", "alt+", "shift+", "sym+"] {
         if name.len() > prefix.len() {
             name = name.strip_prefix(prefix).unwrap_or(name);
         }
@@ -270,8 +271,9 @@ mod tests {
         let shift = StickyModifiers { shift: true, ..StickyModifiers::default() };
         assert_eq!(key_name(named("f"), StickyModifiers::default()).as_deref(), Some("f"));
         assert_eq!(key_name(named("f"), function).as_deref(), Some("up"));
-        assert_eq!(key_name(named("f"), symbol).as_deref(), Some("f"));
-        assert_eq!(key_name(named("h"), symbol).as_deref(), Some("<"));
+        assert_eq!(key_name(named("f"), symbol).as_deref(), Some("sym+f"));
+        assert_eq!(key_name(named("h"), symbol).as_deref(), Some("sym+<"));
+        assert_eq!(key_name(named("1"), StickyModifiers { shift: true, ..symbol }).as_deref(), Some("shift+sym+!"));
         assert_eq!(key_name(named("h"), shift).as_deref(), Some("shift+h"));
         assert_eq!(key_name(named("enter"), shift).as_deref(), Some("shift+enter"));
         let all = StickyModifiers { ctrl: true, alt: true, ..shift };
@@ -312,5 +314,7 @@ mod tests {
         assert_eq!(find(&keys, "ctrl+c"), find(&keys, "c"));
         assert_eq!(find(&keys, "ctrl+shift+a"), find(&keys, "a"));
         assert_eq!(without_modifiers("shift++"), "+");
+        assert_eq!(find(&keys, "sym+!"), find(&keys, "1"));
+        assert_eq!(without_modifiers("sym++"), "+");
     }
 }

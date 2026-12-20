@@ -86,9 +86,12 @@ fn codes(name: &str) -> Option<Vec<u16>> {
         }
     }
     let has_shift = codes.contains(&LEFT_SHIFT);
-    // The device's driver applies Fn itself, and Fn+Tab reaches an app as Tab.
-    if name.len() > "fn+".len() {
-        name = name.strip_prefix("fn+").unwrap_or(name);
+    // The device's driver applies Fn and Sym itself: Fn+Tab reaches an app as Tab, and Sym with
+    // 1 as !, which a PC keyboard types with Shift.
+    for prefix in ["sym+", "fn+"] {
+        if name.len() > prefix.len() {
+            name = name.strip_prefix(prefix).unwrap_or(name);
+        }
     }
     if let Some(code) = named_code(name) {
         codes.push(code);
@@ -187,6 +190,8 @@ mod tests {
         assert_eq!(codes("shift++"), Some(vec![LEFT_SHIFT, 13]));
         assert_eq!(codes("up"), Some(vec![103]));
         assert_eq!(codes("fn+tab"), Some(vec![15]));
+        assert_eq!(codes("sym+!"), Some(vec![LEFT_SHIFT, 2]));
+        assert_eq!(codes("sym+f"), Some(vec![33]));
         assert_eq!(codes("warp"), None);
     }
 

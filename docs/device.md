@@ -95,6 +95,10 @@ Each key has up to three legends:
   [keyboard.zig](../kit/keyboard.zig) passes Shift and repeats on to apps. To check: that
   the driver sends Shift as 42, how soon and how fast it repeats, and whether Settings can
   turn repeats off with EVIOCSREP.
+- **Sym** (to check). [keyboard.zig](../kit/keyboard.zig) takes code 383 for Sym, from other
+  software (see the table below), and also reports Sym for a code that only the Sym layer
+  sends, such as that of `!`. To check: that the driver sends 383, and whether a tapped Sym
+  is still down when the key after it arrives.
 
 ## Found in other CardputerZero software
 

@@ -4,7 +4,7 @@
 //! line-based text, so you can also type it by hand:
 //!
 //!     key down enter        key up enter        key down ctrl+c     key down fn+tab
-//!     key down shift+a      key repeat enter
+//!     key down shift+a      key repeat enter    key down sym+!
 //!     battery 82            charging on         wifi 3
 //!     cap lora              clock 14:07         theme orange
 //!     date 2026-12-18       uptime 192          scale 2
@@ -81,6 +81,10 @@ pub const KeyEvent = struct {
     /// Shift was down. A letter still arrives as its capital, so that text fields type it, and
     /// an app that sends keys on, such as Keyboard, can tell Shift+Enter from Enter.
     shift: bool = false,
+    /// Sym was down, or the key is one that only the Sym layer of the device has, such as !.
+    /// The character arrives as the layer gives it, so text fields type it, and the keyboard
+    /// lessons can tell Sym then 1 from a ! typed another way.
+    sym: bool = false,
     /// The key is held and Linux sends it again. `down` stays true, so an app that wants
     /// repeats does nothing more, and one that doesn't checks this.
     repeat: bool = false,
@@ -185,11 +189,12 @@ fn parseKey(state: []const u8, written: []const u8) !KeyEvent {
     var press: KeyEvent = .{ .key = undefined, .down = repeat or std.mem.eql(u8, state, "down"), .repeat = repeat };
     if (!press.down and !std.mem.eql(u8, state, "up")) return error.UnknownKey;
 
-    // The modifiers come in this order: ctrl+shift+a, never shift+ctrl+a.
+    // The modifiers come in this order: ctrl+alt+shift+sym+fn+a, never shift+ctrl+a.
     var name = written;
     press.ctrl = takeModifier(&name, "ctrl+");
     press.alt = takeModifier(&name, "alt+");
     press.shift = takeModifier(&name, "shift+");
+    press.sym = takeModifier(&name, "sym+");
     press.function = takeModifier(&name, "fn+");
     if (name.len == 1 and name[0] > ' ' and name[0] <= '~') {
         // A letter typed with Shift is its capital, as the keyboard of the device types it.
@@ -228,6 +233,18 @@ test "shift is reported, and a shifted letter is its capital" {
     try std.testing.expect(back.ctrl and back.shift and back.is(.tab) and !back.down);
     try std.testing.expectEqual(Key{ .character = '!' }, (try Event.parse("key down shift+!")).key.key);
     try std.testing.expectError(error.UnknownKey, Event.parse("key down shift+"));
+}
+
+test "sym is reported, and the character is the one its layer gives" {
+    const bang = (try Event.parse("key down sym+!")).key;
+    try std.testing.expect(bang.sym and bang.down and !bang.shift);
+    try std.testing.expectEqual(Key{ .character = '!' }, bang.key);
+    try std.testing.expect(!(try Event.parse("key down !")).key.sym);
+    // Sym with a key that has nothing on its layer is that key, with sym set.
+    const letter = (try Event.parse("key up ctrl+alt+shift+sym+fn+tab")).key;
+    try std.testing.expect(letter.ctrl and letter.alt and letter.shift and letter.sym and letter.function and letter.is(.tab));
+    try std.testing.expectEqual(Key{ .character = 's' }, (try Event.parse("key down s")).key.key);
+    try std.testing.expectError(error.UnknownKey, Event.parse("key down sym+"));
 }
 
 test "a repeat is a press that says so" {
@@ -275,7 +292,7 @@ test "unknown events are refused" {
 test "random lines are parsed or refused, never a crash" {
     var prng: std.Random.DefaultPrng = .init(0xe7e7);
     const random = prng.random();
-    const words = [_][]const u8{ "key", "down", "up", "repeat", "ctrl+", "alt+", "shift+", "battery", "wifi", "clock", "date", "theme", "scale", "tick", "sync", "cap", "uptime", "charging", "focus", "on", "off", "enter", "99", "-1", "25:61", "2026-02-30", "orange", " ", "\t", "\r" };
+    const words = [_][]const u8{ "key", "down", "up", "repeat", "ctrl+", "alt+", "shift+", "sym+", "fn+", "battery", "wifi", "clock", "date", "theme", "scale", "tick", "sync", "cap", "uptime", "charging", "focus", "on", "off", "enter", "99", "-1", "25:61", "2026-02-30", "orange", " ", "\t", "\r" };
     var buffer: [64]u8 = undefined;
     for (0..20000) |_| {
         var length: usize = 0;

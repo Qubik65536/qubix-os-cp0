@@ -25,6 +25,8 @@ const left_alt = 56;
 const right_alt = 100;
 /// What the Fn key of the device sends, and the code Linux has for Fn on other keyboards.
 const function_codes = [_]u16{ 389, 464 };
+/// What the Sym key of the device sends.
+const sym_code = 383;
 
 /// The first code of each row of letters, see input-event-codes.h of Linux.
 const letter_rows = [_]struct { first: u16, letters: []const u8 }{
@@ -94,6 +96,13 @@ fn namedKey(code: u16) ?events.NamedKey {
     };
 }
 
+/// Whether a code is one that only the Sym layer of the device sends, such as that of !.
+fn isSymCode(layout: Layout, code: u16) bool {
+    if (layout != .device) return false;
+    for (sym_codes) |entry| if (entry[0] == code) return true;
+    return false;
+}
+
 fn character(layout: Layout, code: u16, shift: bool) ?u8 {
     for (letter_rows) |row| {
         if (code < row.first or code >= row.first + row.letters.len) continue;
@@ -119,6 +128,9 @@ pub const Decoder = struct {
     alt: bool = false,
     /// Fn, for the keys whose Fn layer the driver leaves alone, such as Fn+Tab.
     function: bool = false,
+    /// Sym held down. A tapped Sym may not be down any more when its key arrives, so a code of
+    /// the Sym layer says Sym by itself.
+    sym: bool = false,
     /// What each key was when it went down. A modifier may come up before the key does, and the
     /// release must still name the same key.
     pressed: [256]?KeyEvent = @splat(null),
@@ -132,6 +144,7 @@ pub const Decoder = struct {
             left_ctrl, right_ctrl => self.ctrl = is_down,
             left_alt, right_alt => self.alt = is_down,
             function_codes[0], function_codes[1] => self.function = is_down,
+            sym_code => self.sym = is_down,
             else => {
                 if (code >= self.pressed.len) return null;
                 if (!is_down) {
@@ -151,7 +164,15 @@ pub const Decoder = struct {
                     event.repeat = true;
                     return event;
                 };
-                self.pressed[code] = .{ .key = key, .down = true, .ctrl = self.ctrl, .alt = self.alt, .function = self.function, .shift = self.shift };
+                self.pressed[code] = .{
+                    .key = key,
+                    .down = true,
+                    .ctrl = self.ctrl,
+                    .alt = self.alt,
+                    .function = self.function,
+                    .shift = self.shift,
+                    .sym = self.sym or isSymCode(self.layout, code),
+                };
                 var event = self.pressed[code].?;
                 event.repeat = is_repeat;
                 return event;
@@ -218,6 +239,24 @@ test "shift is reported with the key, and its letter is a capital" {
     try std.testing.expect(enter.shift and enter.is(.enter));
     _ = decoder.decode(right_shift, 0);
     try std.testing.expect(!decoder.decode(31, 1).?.shift);
+}
+
+test "sym is reported with its key, held or not" {
+    var decoder: Decoder = .{ .layout = .device };
+    // A tapped Sym: the driver applies the layer, and the code says Sym on its own.
+    const bang = decoder.decode(26, 1).?;
+    try std.testing.expect(bang.sym and bang.key.character == '!');
+    try std.testing.expect(decoder.decode(26, 0).?.sym);
+    try std.testing.expect(!decoder.decode(2, 1).?.sym);
+    // A held Sym marks a key that has nothing on its layer too.
+    try std.testing.expect(decoder.decode(sym_code, 1) == null);
+    const letter = decoder.decode(33, 1).?;
+    try std.testing.expect(letter.sym and letter.key.character == 'f');
+    _ = decoder.decode(sym_code, 0);
+    try std.testing.expect(!decoder.decode(34, 1).?.sym);
+    // A PC keyboard has no Sym layer: its codes are plain keys.
+    var pc: Decoder = .{ .layout = .us };
+    try std.testing.expect(!pc.decode(26, 1).?.sym);
 }
 
 test "a held key repeats as it went down, and says that it is a repeat" {
