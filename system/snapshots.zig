@@ -92,6 +92,7 @@ const Picture = enum {
     key_lab,
     terminal_finished,
     terminal_fish,
+    terminal_pinyin,
     editor_replace,
     files_rename,
     tracker,
@@ -106,6 +107,9 @@ const Picture = enum {
     store,
     store_details,
     python_prompt,
+    go,
+    go_missing,
+    go_prompt,
 };
 
 const device = "clock 14:07\ndate 2026-12-18\nuptime 192\nbattery 82\nwifi 3\n";
@@ -243,6 +247,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "key-lab", .events = device, .picture = .key_lab },
     .{ .name = "terminal-finished", .events = device, .picture = .terminal_finished, .in_documents = false },
     .{ .name = "terminal-fish", .events = device, .picture = .terminal_fish },
+    .{ .name = "terminal-pinyin", .events = device, .picture = .terminal_pinyin },
     .{ .name = "editor-replace", .events = device, .picture = .editor_replace, .in_documents = false },
     .{ .name = "files-rename", .events = device, .picture = .files_rename },
     .{ .name = "tracker", .events = device, .picture = .tracker },
@@ -257,6 +262,9 @@ const snapshots = [_]Snapshot{
     .{ .name = "store", .events = device, .picture = .store },
     .{ .name = "store-details", .events = device, .picture = .store_details },
     .{ .name = "python-prompt", .events = device, .picture = .python_prompt },
+    .{ .name = "go", .events = device, .picture = .go, .in_documents = false },
+    .{ .name = "go-missing", .events = device, .picture = .go_missing, .in_documents = false },
+    .{ .name = "go-prompt", .events = device, .picture = .go_prompt },
     .{ .name = "switcher-orange", .events = device ++ "theme orange\nkey down z\n", .subject = .switcher, .in_documents = false },
     .{ .name = "walkthrough-greeting", .events = device ++ "key down h\n", .walkthrough = .first_launch },
     .{ .name = "walkthrough-greeting-orange", .events = device ++ "theme orange\nkey down h\nkey down i\n", .walkthrough = .first_launch, .in_documents = false },
@@ -352,13 +360,14 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             ssh.showExample(.saved);
             ssh.render(&canvas, context);
         },
-        .python, .ocaml, .rust => {
+        .python, .ocaml, .rust, .go, .go_missing => {
             runner.io = io;
             runner.showExample(switch (picture) {
                 .python => .python,
                 .ocaml => .ocaml,
-                else => .rust,
-            }, .recent);
+                .rust => .rust,
+                else => .go,
+            }, if (picture == .go_missing) .missing_tool else .recent);
             runner.render(&canvas, context);
         },
         .keyboard => {
@@ -407,8 +416,12 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
         .trace => Trace.sketched().render(&canvas, context),
         .bank_shot => BankShot.firstShot().render(&canvas, context),
         .key_lab => KeyLab.sketched().render(&canvas, context),
-        .terminal_finished, .terminal_fish => {
-            terminal.showExample(if (picture == .terminal_fish) .fish else .finished);
+        .terminal_finished, .terminal_fish, .terminal_pinyin => {
+            terminal.showExample(switch (picture) {
+                .terminal_fish => .fish,
+                .terminal_pinyin => .pinyin,
+                else => .finished,
+            });
             terminal.render(&canvas, context);
         },
         .editor_replace => {
@@ -440,9 +453,9 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             scope.showSample(io, if (picture == .scope_tuner) .tuner else .spectrum);
             scope.render(&canvas, context);
         },
-        .python_prompt => {
+        .python_prompt, .go_prompt => {
             runner.io = io;
-            runner.showPromptExample(.python, .sketch);
+            runner.showPromptExample(if (picture == .python_prompt) .python else .go, .sketch);
             runner.render(&canvas, context);
         },
         .store, .store_details => {

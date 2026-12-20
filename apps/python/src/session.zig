@@ -26,11 +26,17 @@ pub const State = enum {
 };
 
 /// A small interpreter in the app itself, for the tests: it answers at once, as Python would
-/// with the marks of dialect.zig. "loop" runs until Ctrl+C, "bad" fails, a line ending in :
-/// starts a block that an empty line ends, "ask" waits for a line of input, and "quit" ends.
+/// with the marks of dialect.zig, or as yaegi would with its plain prompts. "loop" runs until
+/// Ctrl+C, which ends the interpreter as it ends yaegi, "bad" fails, a line ending in : or {
+/// starts a block that an empty line or } ends, "ask" waits for a line of input, "quit" ends,
+/// and anything else is echoed back after "= ".
 pub const Fake = struct {
     output: [8192]u8 = undefined,
     len: usize = 0,
+    /// Prints yaegi's prompts and errors instead of the marks.
+    plain: bool = false,
+    /// Ctrl+C ends it, as SIGINT ends yaegi.
+    interrupt_ends: bool = false,
     looping: bool = false,
     asking: bool = false,
     in_block: bool = false,
@@ -44,6 +50,14 @@ pub const Fake = struct {
         self.len += length;
     }
 
+    fn ready(self: *Fake) void {
+        self.say(if (self.plain) "> " else transcript.ready_mark);
+    }
+
+    fn more(self: *Fake) void {
+        self.say(if (self.plain) ". " else transcript.more_mark);
+    }
+
     fn answer(self: *Fake, line: []const u8) void {
         if (self.exited) return;
         if (self.looping) return;
@@ -51,12 +65,14 @@ pub const Fake = struct {
             self.asking = false;
             self.say("got ");
             self.say(line);
-            self.say("\r\n" ++ transcript.ready_mark);
+            self.say("\r\n");
+            self.ready();
         } else if (self.in_block) {
-            if (line.len == 0) {
+            if (line.len == 0 or std.mem.eql(u8, line, "}")) {
                 self.in_block = false;
-                self.say("block\r\n" ++ transcript.ready_mark);
-            } else self.say(transcript.more_mark);
+                self.say("block\r\n");
+                self.ready();
+            } else self.more();
         } else if (std.mem.eql(u8, line, "loop")) {
             self.looping = true;
         } else if (std.mem.eql(u8, line, "ask")) {
@@ -64,20 +80,23 @@ pub const Fake = struct {
         } else if (std.mem.eql(u8, line, "quit")) {
             self.exited = true;
         } else if (std.mem.eql(u8, line, "bad")) {
-            self.say("\x0eError: bad\r\n\x0f" ++ transcript.ready_mark);
-        } else if (std.mem.endsWith(u8, line, ":")) {
+            self.say(if (self.plain) "eval:1:1: bad\r\n" else "\x0eError: bad\r\n\x0f");
+            self.ready();
+        } else if (std.mem.endsWith(u8, line, ":") or std.mem.endsWith(u8, line, "{")) {
             self.in_block = true;
-            self.say(transcript.more_mark);
+            self.more();
         } else {
             self.say("= ");
             self.say(line);
-            self.say("\r\n" ++ transcript.ready_mark);
+            self.say("\r\n");
+            self.ready();
         }
     }
 
-    pub fn start(self: *Fake) void {
-        self.* = .{};
-        self.say("Fake 1.0\r\n" ++ transcript.ready_mark);
+    pub fn start(self: *Fake, dialect: Dialect) void {
+        self.* = .{ .plain = dialect.plain_prompts != null, .interrupt_ends = dialect.interrupt_ends };
+        self.say("Fake 1.0\r\n");
+        self.ready();
     }
 
     fn write(self: *Fake, bytes: []const u8) void {
@@ -102,11 +121,17 @@ pub const Fake = struct {
     }
 
     fn interrupt(self: *Fake) void {
+        if (self.interrupt_ends) {
+            self.say("^C");
+            self.exited = true;
+            return;
+        }
         self.looping = false;
         self.asking = false;
         self.in_block = false;
         self.pending_len = 0;
-        self.say("\x0e\r\nKeyboardInterrupt\r\n\x0f" ++ transcript.ready_mark);
+        self.say("\x0e\r\nKeyboardInterrupt\r\n\x0f");
+        self.ready();
     }
 };
 
@@ -153,6 +178,8 @@ pub const Session = struct {
     exit: ?ptys.Exit = null,
     /// Whether OCaml's output is inside an error.
     in_failure: bool = false,
+    /// Ctrl+C was sent, which ends an interpreter such as yaegi.
+    interrupted: bool = false,
     /// Whether the setup has gone to the interpreter. It goes once the interpreter has
     /// written something: what is typed before it has opened its terminal can be lost.
     setup_sent: bool = false,
@@ -181,7 +208,7 @@ pub const Session = struct {
     }
 
     pub fn startFake(dialect: Dialect, fake: *Fake) Session {
-        fake.start();
+        fake.start(dialect);
         return begin(dialect, .{ .fake = fake });
     }
 
@@ -209,6 +236,7 @@ pub const Session = struct {
 
     /// Ctrl+C: SIGINT to the interpreter and what it started.
     pub fn interrupt(self: *Session) void {
+        self.interrupted = true;
         switch (self.backend) {
             .none => {},
             .pty => |*pty| pty.interrupt(),
@@ -262,6 +290,27 @@ pub const Session = struct {
             .unknown => std.fmt.bufPrint(&buffer, "{s} has ended.", .{name}),
         } catch unreachable;
         lines.add(.notice, text);
+        // Where Ctrl+C ended the interpreter, the screen says so, and how to go on.
+        if (self.interrupted and self.dialect.interrupt_ends) {
+            lines.add(.notice, "Ctrl+C ends its session.");
+            lines.add(.notice, "Open the prompt again for a new one.");
+        }
+    }
+
+    /// A prompt that the interpreter printed as it is, which counts once the output stops
+    /// right after it.
+    fn findPlainPrompt(self: *Session, sink: Sink) void {
+        const prompts = self.dialect.plain_prompts orelse return;
+        const partial = self.reader.partialText();
+        const found: transcript.Event = if (std.mem.eql(u8, partial, prompts.ready))
+            .ready
+        else if (std.mem.eql(u8, partial, prompts.more))
+            .more
+        else
+            return;
+        self.reader.partial_len = 0;
+        self.reader.echo_len = null;
+        sink.event(found);
     }
 
     /// Reads what the interpreter wrote into the transcript, without waiting. Returns
@@ -287,6 +336,7 @@ pub const Session = struct {
                 break;
             },
         };
+        if (changed and !closed) self.findPlainPrompt(sink);
         if (!closed and !self.hasExited()) return changed;
         // What is left after the last newline, such as an error without one.
         if (self.reader.partial_len > 0) self.reader.feed("\n", sink);
@@ -352,4 +402,39 @@ test "a session follows the fake interpreter through entries, blocks, input and 
     try std.testing.expect(session.poll(lines));
     try std.testing.expectEqual(State.ended, session.state);
     try expectLast(lines, .notice, "python3 has ended.");
+}
+
+test "yaegi's plain prompts count where the output stops, and Ctrl+C ends its session" {
+    const lines = &test_transcript;
+    lines.* = .{};
+    var session: Session = .startFake(dialects.of(.go).?, &test_fake);
+    _ = session.poll(lines);
+    try std.testing.expectEqual(State.ready, session.state);
+    try std.testing.expectEqual(0, lines.count);
+
+    session.send("c * 9 / 5 + 32");
+    _ = session.poll(lines);
+    try expectLast(lines, .output, "= c * 9 / 5 + 32");
+    try std.testing.expectEqual(State.ready, session.state);
+
+    session.send("bad");
+    _ = session.poll(lines);
+    try expectLast(lines, .failure, "eval:1:1: bad");
+
+    session.send("func square(x int) int {");
+    _ = session.poll(lines);
+    try std.testing.expectEqual(State.more, session.state);
+    session.send("}");
+    _ = session.poll(lines);
+    try expectLast(lines, .output, "block");
+    try std.testing.expectEqual(State.ready, session.state);
+
+    session.send("loop");
+    _ = session.poll(lines);
+    try std.testing.expectEqual(State.busy, session.state);
+    session.interrupt();
+    try std.testing.expect(session.poll(lines));
+    try std.testing.expectEqual(State.ended, session.state);
+    try expectLast(lines, .notice, "Open the prompt again for a new one.");
+    try std.testing.expectEqualStrings("yaegi has ended.", lines.get(lines.count - 3).slice());
 }

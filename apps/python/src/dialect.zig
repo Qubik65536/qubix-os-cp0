@@ -4,7 +4,9 @@
 //!
 //! Python and OCaml are asked to print marks as their prompts, which no program prints by
 //! chance. Python's error stream is wrapped in marks as well; OCaml writes errors to its
-//! standard output, so they are told apart by how they start. Rust has no prompt.
+//! standard output, so they are told apart by how they start. Go's yaegi can't change its
+//! prompts, "> " and ". ", so they count only when the output stops right after them; its
+//! errors are told apart by how they start. Rust has no prompt.
 
 const std = @import("std");
 const language = @import("language.zig");
@@ -24,6 +26,11 @@ pub const Dialect = struct {
     continuation_mark: []const u8,
     /// Says whether a line of output is an error, for an interpreter that doesn't mark them.
     is_failure: ?*const fn (state: *bool, text: []const u8) bool = null,
+    /// The prompts an interpreter prints as they are, for one that can't print marks. They
+    /// count when the output stops right after them.
+    plain_prompts: ?struct { ready: []const u8, more: []const u8 } = null,
+    /// Ctrl+C ends the interpreter instead of the entry, as SIGINT ends yaegi.
+    interrupt_ends: bool = false,
 };
 
 /// Python 3's own prompt without readline: the basic one, which reads lines from the
@@ -72,6 +79,17 @@ pub fn ocamlIsFailure(in_failure: *bool, text: []const u8) bool {
     return in_failure.*;
 }
 
+/// Whether a line of yaegi's output is an error: a compile error ("eval:1:5: ..."), a panic
+/// or a runtime error ("vm eval: ..."). Each takes one line.
+pub fn goIsFailure(in_failure: *bool, text: []const u8) bool {
+    const starts = [_][]const u8{ "eval:", "vm eval:", "panic:", "runtime error:" };
+    in_failure.* = false;
+    for (starts) |start| if (std.mem.startsWith(u8, text, start)) {
+        in_failure.* = true;
+    };
+    return in_failure.*;
+}
+
 /// The language's dialect, or null for a language without a prompt.
 pub fn of(chosen: language.Language) ?Dialect {
     return switch (chosen) {
@@ -91,7 +109,29 @@ pub fn of(chosen: language.Language) ?Dialect {
             .is_failure = ocamlIsFailure,
         },
         .rust => null,
+        .go => .{
+            .tool = .yaegi,
+            .arguments = &.{"-i"},
+            .variables = &plain_terminal,
+            .mark = ">",
+            .continuation_mark = ".",
+            .is_failure = goIsFailure,
+            .plain_prompts = .{ .ready = "> ", .more = ". " },
+            .interrupt_ends = true,
+        },
     };
+}
+
+test "yaegi's errors and panics are failures, and values aren't" {
+    var in_failure = false;
+    const lines = [_]struct { []const u8, bool }{
+        .{ "69", false },
+        .{ "eval:1:1: invalid operation: \"a\" + c (mismatched types untyped string and int)", true },
+        .{ "vm eval: panic: boom", true },
+        .{ "vm eval: runtime error: index out of range [3] with length 1", true },
+        .{ "144", false },
+    };
+    for (lines) |pair| try std.testing.expectEqual(pair[1], goIsFailure(&in_failure, pair[0]));
 }
 
 test "OCaml's errors, warnings and exceptions are failures, and values aren't" {

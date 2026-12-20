@@ -154,7 +154,7 @@ const snapshot_screens = [_]struct { []const u8, []const u8 }{
 };
 
 /// One app for several languages, each its own program; it reads its language from its name.
-const languages = [_][]const u8{ "python", "ocaml", "rust" };
+const languages = [_][]const u8{ "python", "ocaml", "rust", "go" };
 
 pub fn build(b: *std.Build) void {
     catalogue(b);

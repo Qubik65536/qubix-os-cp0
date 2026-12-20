@@ -175,8 +175,8 @@ test "the sample has files for each language" {
     const sample = samplePath(&buffer);
     var path: [1100]u8 = undefined;
     for (std.enums.values(language.Language)) |chosen| {
-        read(std.testing.io, try std.fmt.bufPrint(&path, "{s}/{s}", .{ sample, chosen.info().name }), chosen, &test_scripts);
+        read(std.testing.io, try std.fmt.bufPrint(&path, "{s}/{s}", .{ sample, chosen.info().folder }), chosen, &test_scripts);
         try std.testing.expect(test_scripts.count > 0);
+        if (chosen == .rust) try std.testing.expect(test_scripts.find("counter") != null);
     }
-    try std.testing.expect(test_scripts.find("counter") != null);
 }

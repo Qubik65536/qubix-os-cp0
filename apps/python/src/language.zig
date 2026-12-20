@@ -1,9 +1,15 @@
-//! The languages the app runs, in one table: Python, OCaml and Rust share every screen and
+//! The languages the app runs, in one table: Python, OCaml, Rust and Go share every screen and
 //! differ only in their folder, their files, their tools, their interactive prompt if they
 //! have one, and the commands built from them.
 
 const std = @import("std");
 const shell = @import("shell.zig");
+
+/// How to get a missing tool: what to do, and a command that does it, if there is one.
+pub const Help = struct {
+    message: []const u8,
+    command: ?[]const u8 = null,
+};
 
 /// The commands that a language needs, looked up in PATH.
 pub const Tool = enum {
@@ -11,14 +17,19 @@ pub const Tool = enum {
     ocaml,
     rustc,
     cargo,
+    /// A Go interpreter: one static program, unlike the Go toolchain, which needs more room
+    /// and memory than the device has to build every program it runs.
+    yaegi,
 
     /// How to get it, as lines of a notice: what to do, the command, and another way.
-    pub fn install(self: Tool) [3]?[]const u8 {
+    pub fn install(self: Tool) Help {
         const debian = "On Debian, install it with:";
         return switch (self) {
-            .python3 => .{ debian, "sudo apt install python3", null },
-            .ocaml => .{ debian, "sudo apt install ocaml", null },
-            .rustc, .cargo => .{ debian, "sudo apt install rustc cargo", "or use rustup." },
+            .python3 => .{ .message = debian, .command = "sudo apt install python3" },
+            .ocaml => .{ .message = debian, .command = "sudo apt install ocaml" },
+            .rustc, .cargo => .{ .message = "On Debian, install it with this, or use rustup:", .command = "sudo apt install rustc cargo" },
+            // Distributions package the older version 0 of yaegi, so Qubix builds version 2.
+            .yaegi => .{ .message = "Get it from the Qubix release downloads and put it in PATH, such as in ~/.local/bin." },
         };
     }
 };
@@ -36,8 +47,10 @@ pub const Prompt = struct {
 };
 
 pub const Info = struct {
-    /// The title, and the folder in the home folder that holds the files.
+    /// The title.
     name: []const u8,
+    /// The folder in the home folder that holds the files.
+    folder: []const u8,
     extension: []const u8,
     /// The heading of the recent list, and the row that starts a new file.
     recent: []const u8,
@@ -56,8 +69,9 @@ pub const Language = enum {
     python,
     ocaml,
     rust,
+    go,
 
-    /// The language of a program named qubix-python, qubix-ocaml or qubix-rust, with or
+    /// The language of a program named qubix-python, qubix-ocaml, qubix-rust or qubix-go, with or
     /// without its folder and .exe. Other names are Python, the first language.
     pub fn fromProgram(path: []const u8) Language {
         var name = std.fs.path.basename(path);
@@ -70,6 +84,7 @@ pub const Language = enum {
         return switch (self) {
             .python => .{
                 .name = "python",
+                .folder = "python",
                 .extension = ".py",
                 .recent = "Recent scripts",
                 .new = "New script",
@@ -79,6 +94,7 @@ pub const Language = enum {
             },
             .ocaml => .{
                 .name = "ocaml",
+                .folder = "ocaml",
                 .extension = ".ml",
                 .recent = "Recent scripts",
                 .new = "New script",
@@ -89,6 +105,7 @@ pub const Language = enum {
             },
             .rust => .{
                 .name = "rust",
+                .folder = "rust",
                 .extension = ".rs",
                 .recent = "Recent programs",
                 .new = "New program",
@@ -96,6 +113,17 @@ pub const Language = enum {
                 // No prompt: the REPLs for Rust need more memory than the device has.
                 .template = "fn main() {\n    println!(\"Hello, world!\");\n}\n",
                 .projects = true,
+            },
+            .go => .{
+                .name = "go",
+                // Not ~/go: Go's own tools keep their modules and programs there.
+                .folder = "golang",
+                .extension = ".go",
+                .recent = "Recent programs",
+                .new = "New program",
+                .file_tool = .yaegi,
+                .prompt = .{ .tool = .yaegi, .mark = ">" },
+                .template = "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello, world!\")\n}\n",
             },
         };
     }
@@ -111,10 +139,10 @@ pub fn runTool(language: Language, kind: Kind) Tool {
 
 /// The command line that runs an entry of the language's folder, from the home folder,
 /// where Terminal starts: python3 python/convert.py, ocaml ocaml/hello.ml, rustc into
-/// rust_cache and then the program, or cargo run in a project's folder.
+/// rust_cache and then the program, cargo run in a project's folder, or yaegi golang/hello.go.
 pub fn runLine(language: Language, name: []const u8, kind: Kind, line: *shell.Line) void {
     var buffer: [512]u8 = undefined;
-    const relative = std.fmt.bufPrint(&buffer, "{s}/{s}", .{ language.info().name, name }) catch {
+    const relative = std.fmt.bufPrint(&buffer, "{s}/{s}", .{ language.info().folder, name }) catch {
         line.too_long = true;
         return;
     };
@@ -125,6 +153,10 @@ pub fn runLine(language: Language, name: []const u8, kind: Kind, line: *shell.Li
         },
         .ocaml => {
             line.word("ocaml");
+            line.word(relative);
+        },
+        .go => {
+            line.word("yaegi");
             line.word(relative);
         },
         .rust => if (kind == .project) {
@@ -163,6 +195,7 @@ test "each language has its folder, files and new file" {
     for (std.enums.values(Language)) |language| {
         const info = language.info();
         try std.testing.expectEqualStrings(@tagName(language), info.name);
+        try std.testing.expect(info.folder.len > 0);
         try std.testing.expect(info.extension[0] == '.');
         try std.testing.expect(std.mem.endsWith(u8, info.template, "\n"));
         try std.testing.expect(std.mem.indexOf(u8, info.template, "Hello, world!") != null);
@@ -171,6 +204,8 @@ test "each language has its folder, files and new file" {
     try std.testing.expect(!Language.python.info().projects);
     try std.testing.expectEqual(Tool.ocaml, Language.ocaml.info().prompt.?.tool);
     try std.testing.expectEqual(null, Language.rust.info().prompt);
+    try std.testing.expectEqualStrings("golang", Language.go.info().folder);
+    try std.testing.expectEqual(Language.go, Language.fromProgram("qubix-go"));
 }
 
 fn expectLine(language: Language, name: []const u8, kind: Kind, expected: []const u8) !void {
@@ -188,10 +223,11 @@ test "each language runs its files with its own command, quoted for the shell" {
     try expectLine(.rust, "a b.rs", .file, "rustc 'rust/a b.rs' -o '.cache/qubix/rust/a b' && '.cache/qubix/rust/a b'");
     try expectLine(.rust, "counter", .project, "cd rust/counter && cargo run");
     try expectLine(.rust, "$(x)", .project, "cd 'rust/$(x)' && cargo run");
+    try expectLine(.go, "hello.go", .file, "yaegi golang/hello.go");
 }
 
 test "a tool's notice says how to get it" {
-    try std.testing.expectEqualStrings("sudo apt install rustc cargo", Tool.cargo.install()[1].?);
+    try std.testing.expectEqualStrings("sudo apt install rustc cargo", Tool.cargo.install().command.?);
     try std.testing.expectEqual(Tool.cargo, runTool(.rust, .project));
     try std.testing.expectEqual(Tool.rustc, runTool(.rust, .file));
 }

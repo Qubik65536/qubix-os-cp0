@@ -1,6 +1,6 @@
-//! Builds Python, OCaml and Rust on their own, as three programs from one source. The build
-//! at the root of the repository also builds them, as qubix-python, qubix-ocaml and
-//! qubix-rust beside the system. QUBIX_HOME=sample tries them with the files in sample/.
+//! Builds Python, OCaml, Rust and Go on their own, as four programs from one source. The
+//! build at the root of the repository also builds them, as qubix-python, qubix-ocaml,
+//! qubix-rust and qubix-go beside the system. QUBIX_HOME=sample tries them with the files in sample/.
 //!
 //!     zig build           the apps, for this computer
 //!     zig build test      their tests, and a run of each without a screen
@@ -11,7 +11,7 @@
 const std = @import("std");
 
 /// One program for each language; the program's name chooses the language.
-const languages = [_][]const u8{ "python", "ocaml", "rust" };
+const languages = [_][]const u8{ "python", "ocaml", "rust", "go" };
 
 fn addApp(b: *std.Build, name: []const u8, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize }).module("kit");

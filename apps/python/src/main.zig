@@ -1,9 +1,10 @@
-//! Python, OCaml and Rust: one app for each, built from this source. Each lists the recent
-//! files of its folder and starts new files; Python and OCaml also open an interactive prompt.
+//! Python, OCaml, Rust and Go: one app for each, built from this source. Each lists the
+//! recent files of its folder and starts new files; Python, OCaml and Go also open an
+//! interactive prompt.
 //!
-//! The program's name chooses the language: qubix-python, qubix-ocaml or qubix-rust.
-//! QUBIX_LANGUAGE overrides it. QUBIX_HOME, or else HOME, is the home folder, and the files
-//! are in its python, ocaml or rust folder.
+//! The program's name chooses the language: qubix-python, qubix-ocaml, qubix-rust or
+//! qubix-go. QUBIX_LANGUAGE overrides it. QUBIX_HOME, or else HOME, is the home folder, and
+//! the files are in its python, ocaml, rust or golang folder.
 
 const std = @import("std");
 const kit = @import("kit");

@@ -1,7 +1,7 @@
 //! The interactive prompt's screen: the entries and answers scroll up, and the entry being
 //! typed is at the bottom, after the language's prompt. Enter runs it in the interpreter,
 //! Up and Down recall earlier ones, Ctrl+C stops a running entry, and Esc or Ctrl+D on an
-//! empty line leaves.
+//! empty line leaves. Ctrl+Space switches the input method between English and Chinese.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -16,12 +16,14 @@ const Language = language.Language;
 const Session = sessions.Session;
 const Transcript = transcript.Transcript;
 
-pub const visible_rows = 7;
-const row_height = 18;
-/// The top of the capital letters in the first row.
-const first_row_y = 24;
+const row_height = kit.ui.compact_height;
+pub const visible_rows = kit.widgets.content.h / row_height;
+/// From the top of a row to the top of its capital letters.
+const above_capitals = 5;
+/// Room on the left for the bar beside errors.
 const text_x = 5;
-pub const columns = 39;
+/// How many cells of the system font a row holds.
+pub const columns = (kit.width - text_x) / kit.mono.advance;
 /// Output keeps the fast poll this long. Then the screen polls less often, to save power.
 const busy_ms = 2000;
 const busy_poll_ms = 30;
@@ -71,8 +73,51 @@ fn samplesOf(chosen: Language) ?Samples {
             .failure = &.{ "Line 1, characters 20-22:", "Error: Syntax error" },
             .busy = "let rec loop () = loop () in loop ();;",
         },
+        .go => .{
+            .entry = "21.0 * 9 / 5 + 32",
+            .value = "69.8",
+            .next = "25.0 * 9 / 5 + 32",
+            .block = .{ "func f(c float64) float64 {", "    return c*9/5 + 32" },
+            .failed_entry = "\"a\" + 32",
+            .failure = &.{"eval:1:1: invalid operation: \"a\" + 32 (mismatched types untyped string and untyped int)"},
+            .busy = "for {}",
+        },
         .rust => null,
     };
+}
+
+/// The longest start of `text` that takes at most `room` cells.
+fn fitting(text: []const u8, room: usize) []const u8 {
+    var index: usize = 0;
+    var used: usize = 0;
+    while (index < text.len) {
+        const decoded = kit.utf8.decode(text, index);
+        const width = kit.cellsOf(decoded.code);
+        if (used + width > room) break;
+        used += width;
+        index += decoded.length;
+    }
+    return text[0..index];
+}
+
+/// The `part`th row of text wrapped at the width of the screen. A wide character that
+/// doesn't fit at the end of a row starts the next one.
+fn wrappedRow(text: []const u8, part: usize) []const u8 {
+    var start: usize = 0;
+    var row: usize = 0;
+    while (true) : (row += 1) {
+        const shown = fitting(text[start..], columns);
+        if (row == part or start + shown.len >= text.len) return shown;
+        start += shown.len;
+    }
+}
+
+/// How many rows text takes, wrapped at the width of the screen.
+fn wrappedRows(text: []const u8) usize {
+    var count: usize = 1;
+    var start = fitting(text, columns).len;
+    while (start < text.len) : (count += 1) start += fitting(text[start..], columns).len;
+    return count;
 }
 
 pub const Repl = struct {
@@ -81,6 +126,7 @@ pub const Repl = struct {
     session: Session = .showing(dialects.of(.python).?, .ended),
     lines: Transcript = .{},
     editor: LineEditor = .{},
+    input: kit.InputMethod = .{},
     /// How many rows the view is scrolled back from the newest.
     scroll: usize = 0,
     /// Why there is no interpreter, shown instead of it.
@@ -97,6 +143,7 @@ pub const Repl = struct {
         self.session = .showing(self.dialect, .ended);
         self.lines.clear();
         self.editor.clear();
+        self.input.cancel();
         self.scroll = 0;
         self.problem = null;
         self.quiet_ms = 0;
@@ -195,10 +242,30 @@ pub const Repl = struct {
         self.scroll = @intCast(std.math.clamp(@as(isize, @intCast(self.scroll)) + rows, 0, most));
     }
 
+    /// The input method has the keys first: Ctrl+Space, and every key while a word is spelled.
+    /// Returns whether it took the key.
+    fn typeText(self: *Repl, event: kit.KeyEvent) bool {
+        switch (self.input.handleKey(event, self.editor.text.len - self.editor.len)) {
+            .ignored => return false,
+            .used => {},
+            .commit => |text| self.editor.insert(text),
+        }
+        self.quiet_ms = 0;
+        self.scroll = 0;
+        return true;
+    }
+
+    /// The app has left the front, or come back: a word half spelled is dropped.
+    pub fn focused(self: *Repl, on: bool) void {
+        if (!on) self.input.cancel();
+    }
+
     pub fn handleKey(self: *Repl, event: kit.KeyEvent) Outcome {
+        const live = self.problem == null and self.session.state != .ended;
+        if (live and self.typeText(event)) return .stay;
         if (!event.down) return .stay;
         self.quiet_ms = 0;
-        if (self.problem != null or self.session.state == .ended) return self.leave();
+        if (!live) return self.leave();
         if (event.key == .named and !event.ctrl) switch (event.key.named) {
             .pgup => return self.scrollStay(-1),
             .pgdn => return self.scrollStay(1),
@@ -279,11 +346,17 @@ pub const Repl = struct {
         self.session = .showing(self.dialect, state);
     }
 
+    /// The text of a line as the screen shows it: an entry after its prompt.
+    fn shownText(self: *const Repl, line: *const transcript.Line, buffer: *[8 + transcript.max_text]u8) []const u8 {
+        const mark = self.markOf(line.kind);
+        if (mark.len == 0) return line.slice();
+        return std.fmt.bufPrint(buffer, "{s} {s}", .{ mark, line.slice() }) catch line.slice();
+    }
+
     /// How many rows a line takes, wrapped at the width of the screen.
     fn rowsOf(self: *const Repl, line: *const transcript.Line) usize {
-        const mark = self.markOf(line.kind);
-        const length = if (mark.len > 0) mark.len + 1 + line.len else line.len;
-        return @max(1, (length + columns - 1) / columns);
+        var buffer: [8 + transcript.max_text]u8 = undefined;
+        return wrappedRows(self.shownText(line, &buffer));
     }
 
     /// The prompt shown before a line of an entry, with its space.
@@ -325,15 +398,9 @@ pub const Repl = struct {
         return count;
     }
 
-    fn renderLine(self: *const Repl, canvas: *kit.Canvas, theme: *const kit.Theme, y: i32, line: *const transcript.Line, part: usize) void {
+    fn drawLine(self: *const Repl, canvas: *kit.Canvas, theme: *const kit.Theme, y: i32, line: *const transcript.Line, part: usize) void {
         var buffer: [8 + transcript.max_text]u8 = undefined;
-        const mark = self.markOf(line.kind);
-        const text = if (line.kind == .entry or line.kind == .continuation)
-            std.fmt.bufPrint(&buffer, "{s} {s}", .{ mark, line.slice() }) catch line.slice()
-        else
-            line.slice();
-        const start = @min(part * columns, text.len);
-        const shown = text[start..@min(text.len, start + columns)];
+        const shown = wrappedRow(self.shownText(line, &buffer), part);
         const color = switch (line.kind) {
             .entry, .continuation, .input => theme.name,
             .output => theme.highlight,
@@ -341,11 +408,13 @@ pub const Repl = struct {
             .notice => theme.text,
         };
         // A bar beside errors, so that they stand out by more than their colour.
-        if (line.kind == .failure) canvas.fill(.{ .x = 1, .y = y - 3, .w = 2, .h = row_height }, color);
+        if (line.kind == .failure) canvas.fill(.{ .x = 1, .y = y - above_capitals + 2, .w = 2, .h = row_height }, color);
         kit.mono.draw(canvas, text_x, y, shown, color);
     }
 
-    fn renderEntry(self: *const Repl, canvas: *kit.Canvas, theme: *const kit.Theme, y: i32) void {
+    /// The entry being typed, after its prompt, scrolled so that the cursor shows. A word
+    /// being spelled shows underlined at the cursor, with its candidates.
+    fn drawEntry(self: *const Repl, canvas: *kit.Canvas, theme: *const kit.Theme, y: i32) void {
         const state = self.session.state;
         const working = state == .busy or state == .starting;
         var mark_buffer: [1]u8 = undefined;
@@ -355,45 +424,72 @@ pub const Repl = struct {
         } else if (self.isContinuing()) self.dialect.continuation_mark else self.dialect.mark;
         kit.mono.draw(canvas, text_x, y, mark, theme.highlight);
         const left = text_x + kit.mono.measure(mark) + kit.mono.advance;
-        if (state == .starting and self.editor.len == 0) {
+        if (state == .starting and self.editor.len == 0 and !self.input.isComposing()) {
             var buffer: [32]u8 = undefined;
             const text = std.fmt.bufPrint(&buffer, "starting {t}", .{self.dialect.tool}) catch "starting";
             kit.mono.draw(canvas, left, y, text, theme.text);
             return;
         }
         const room = columns - mark.len - 1;
-        const cursor = self.editor.cursor;
-        const start = if (cursor < room) 0 else cursor + 1 - room;
         const line = self.editor.line();
-        kit.mono.draw(canvas, left, y, line[start..@min(line.len, start + room)], theme.name);
-        const x = left + @as(i32, @intCast(cursor - start)) * kit.mono.advance;
+        const cursor = self.editor.cursor;
+        const spelling = if (self.input.isComposing()) self.input.spelling() else "";
+        const spelled = kit.cells(spelling);
+        var start: usize = 0;
+        while (start < cursor and kit.cells(line[start..cursor]) + spelled + 1 > room) start = kit.utf8.next(line, start);
+        const before = line[start..cursor];
+        kit.mono.draw(canvas, left, y, before, theme.name);
+        var x = left + kit.mono.measure(before);
+        if (spelled > 0) {
+            const width = kit.mono.measure(spelling);
+            kit.mono.draw(canvas, x, y, spelling, theme.highlight);
+            canvas.fill(.{ .x = x, .y = y + kit.mono.cap_height + 2, .w = width, .h = 1 }, theme.highlight);
+            self.input.drawCandidates(canvas, theme, x, y - above_capitals, y - above_capitals + row_height);
+            x += width;
+        }
+        const after_room = room -| (kit.cells(before) + spelled);
+        kit.mono.draw(canvas, x, y, fitting(line[cursor..], after_room), theme.name);
         canvas.fill(.{ .x = x, .y = y - 2, .w = 2, .h = kit.mono.cap_height + 4 }, theme.highlight);
     }
 
     fn hints(self: *const Repl) []const kit.widgets.Hint {
         if (self.problem != null or self.session.state == .ended) return &.{.{ .key = "any key", .action = "back" }};
+        if (self.input.hints()) |spelling| return spelling;
         if (self.scroll > 0) return &.{ .{ .key = "pgup", .action = "older" }, .{ .key = "pgdn", .action = "newer" } };
         return switch (self.session.state) {
-            .busy, .starting => &.{ .{ .key = "^c", .action = "stop" }, .{ .key = "^d", .action = "exit" } },
+            // Where the interpreter can't stop an entry, Ctrl+C ends it, and the hint says so.
+            .busy, .starting => if (self.dialect.interrupt_ends)
+                &.{ .{ .key = "^c", .action = "end" }, .{ .key = "^d", .action = "exit" } }
+            else
+                &.{ .{ .key = "^c", .action = "stop" }, .{ .key = "^d", .action = "exit" } },
             else => &.{ .{ .key = "ent", .action = "run" }, .{ .key = "up", .action = "history" }, .{ .key = "^d", .action = "exit" } },
         };
     }
 
-    pub fn render(self: *const Repl, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        if (self.problem) |problem| {
-            kit.mono.draw(canvas, 10, 40, problem, theme.name);
-        } else {
-            var rows: [visible_rows]Row = undefined;
-            const count = self.visible(&rows);
-            for (rows[0..count], 0..) |row, position| {
-                const y = first_row_y + @as(i32, @intCast(position)) * row_height;
-                if (row.line) |index| self.renderLine(canvas, theme, y, self.lines.get(index), row.part) else self.renderEntry(canvas, theme, y);
-            }
+    /// The rows of the transcript and the entry, newest at the bottom.
+    fn drawRows(self: *const Repl, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
+        var rows: [visible_rows]Row = undefined;
+        const count = self.visible(&rows);
+        for (rows[0..count], 0..) |row, position| {
+            const y = rect.y + above_capitals + @as(i32, @intCast(position)) * row_height;
+            if (row.line) |index| self.drawLine(canvas, theme, y, self.lines.get(index), row.part) else self.drawEntry(canvas, theme, y);
         }
-        kit.widgets.drawTitleBar(canvas, theme, self.language.info().name, context.status);
-        kit.widgets.drawHintBar(canvas, theme, self.hints(), null);
+    }
+
+    pub fn view(self: *const Repl, ui: *kit.Ui) void {
+        ui.title(ui.print("{s} {s}", .{ self.language.info().name, self.input.language.label() }));
+        ui.hints(self.hints());
+        if (self.problem) |problem| return ui.add(ui.emptyState(problem, .{}));
+        // The rows take the whole width, as Terminal's do.
+        const root = ui.root();
+        root.style.padding = .{};
+        root.style.gap = 0;
+        ui.add(ui.paint(self, drawRows).grow());
+    }
+
+    /// The whole frame, for the tests, which draw the screen outside the runtime.
+    pub fn render(self: *const Repl, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 };
 
@@ -499,6 +595,47 @@ test "the cursor edits the line, and Esc or Ctrl+D on an empty line leaves" {
     try std.testing.expect(!repl.session.isRunning());
     repl.openFake(.python, &test_fake);
     try std.testing.expectEqual(Outcome.leave, repl.handleKey(ctrlKey('d')));
+}
+
+test "Pinyin types Chinese into the entry, and Esc drops a word being spelled first" {
+    const repl = &test_repl;
+    repl.* = .{};
+    repl.openFake(.python, &test_fake);
+    repl.tick(10);
+    typeText(repl, "x");
+    _ = repl.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    try std.testing.expectEqualStrings("CN", repl.input.language.label());
+    typeText(repl, "nihao1");
+    try std.testing.expectEqualStrings("x你好", repl.editor.line());
+    typeText(repl, "shi");
+    try std.testing.expect(repl.input.isComposing());
+    try std.testing.expectEqual(Outcome.stay, repl.handleKey(namedKey(.esc)));
+    try std.testing.expect(!repl.input.isComposing());
+    try std.testing.expectEqualStrings("x你好", repl.editor.line());
+    _ = repl.handleKey(namedKey(.backspace));
+    try std.testing.expectEqualStrings("x你", repl.editor.line());
+    // A word half spelled is dropped when the app leaves the front.
+    typeText(repl, "hao");
+    repl.focused(false);
+    try std.testing.expect(!repl.input.isComposing());
+}
+
+/// Text made of `count` copies of `text`, for the tests.
+fn repeated(comptime text: []const u8, comptime count: usize) [text.len * count]u8 {
+    var result: [text.len * count]u8 = undefined;
+    for (0..count) |index| @memcpy(result[index * text.len ..][0..text.len], text);
+    return result;
+}
+
+test "rows wrap at the width of the screen, by cells" {
+    const ascii: [columns + 1]u8 = @splat('x');
+    try std.testing.expectEqual(2, wrappedRows(&ascii));
+    try std.testing.expectEqual(1, wrappedRows(""));
+    // A wide character that doesn't fit at the end of a row starts the next one.
+    const wide = "xx" ++ comptime repeated("\xe4\xbd\xa0", columns / 2);
+    try std.testing.expectEqual(2, wrappedRows(wide));
+    try std.testing.expectEqual(columns - 1, kit.cells(wrappedRow(wide, 0)));
+    try std.testing.expectEqualStrings("\xe4\xbd\xa0", wrappedRow(wide, 1));
 }
 
 test "an interpreter that ends leaves its screen at the next key" {

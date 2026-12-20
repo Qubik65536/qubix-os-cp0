@@ -1,7 +1,9 @@
 //! The line being typed at the interactive prompt: typing, moving, deleting, and recalling
-//! earlier entries with Up and Down (Fn+F and Fn+X on the device).
+//! earlier entries with Up and Down (Fn+F and Fn+X on the device). The text is UTF-8, and
+//! the cursor moves and deletes a whole character at a time.
 
 const std = @import("std");
+const kit = @import("kit");
 
 pub const max_line = 1024;
 const max_history = 64;
@@ -88,16 +90,19 @@ pub const LineEditor = struct {
         self.cursor += bytes.len;
     }
 
+    /// Removes the character that starts at `position`.
     fn deleteAt(self: *LineEditor, position: usize) void {
         if (position >= self.len) return;
-        std.mem.copyForwards(u8, self.text[position .. self.len - 1], self.text[position + 1 .. self.len]);
-        self.len -= 1;
-        if (self.cursor > position) self.cursor -= 1;
+        const end = kit.utf8.next(self.line(), position);
+        const length = end - position;
+        std.mem.copyForwards(u8, self.text[position .. self.len - length], self.text[end..self.len]);
+        self.len -= length;
+        if (self.cursor > position) self.cursor -= length;
     }
 
     /// Backspace: the character before the cursor.
     pub fn deleteBefore(self: *LineEditor) void {
-        if (self.cursor > 0) self.deleteAt(self.cursor - 1);
+        if (self.cursor > 0) self.deleteAt(kit.utf8.previous(self.line(), self.cursor));
     }
 
     /// Delete: the character under the cursor.
@@ -106,11 +111,11 @@ pub const LineEditor = struct {
     }
 
     pub fn moveLeft(self: *LineEditor) void {
-        self.cursor -|= 1;
+        self.cursor = kit.utf8.previous(self.line(), self.cursor);
     }
 
     pub fn moveRight(self: *LineEditor) void {
-        self.cursor = @min(self.cursor + 1, self.len);
+        self.cursor = kit.utf8.next(self.line(), self.cursor);
     }
 
     pub fn moveHome(self: *LineEditor) void {
@@ -148,6 +153,24 @@ test "typing, moving and deleting edit the line" {
     editor.deleteBefore();
     try std.testing.expectEqual(0, editor.cursor);
     try std.testing.expectEqualStrings(">ac<", editor.line());
+}
+
+test "the cursor moves over and deletes whole characters" {
+    const editor = &test_editor;
+    editor.* = .{};
+    editor.insert("a你好b");
+    editor.moveLeft();
+    editor.moveLeft();
+    try std.testing.expectEqual(4, editor.cursor);
+    editor.deleteBefore();
+    try std.testing.expectEqualStrings("a好b", editor.line());
+    editor.deleteUnder();
+    try std.testing.expectEqualStrings("ab", editor.line());
+    editor.moveHome();
+    editor.insert("世");
+    editor.moveRight();
+    try std.testing.expectEqual(4, editor.cursor);
+    try std.testing.expect(std.unicode.utf8ValidateSlice(editor.line()));
 }
 
 test "Up and Down recall earlier entries and come back to the draft" {

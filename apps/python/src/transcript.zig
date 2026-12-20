@@ -4,6 +4,7 @@
 //! and drops an echo of the entry.
 
 const std = @import("std");
+const kit = @import("kit");
 
 pub const Kind = enum {
     /// An entry, after the prompt.
@@ -58,12 +59,13 @@ pub const Transcript = struct {
         self.added += 1;
     }
 
-    /// Adds a line. A longer one than a line holds becomes several.
+    /// Adds a line. A longer one than a line holds becomes several, cut between characters.
     pub fn add(self: *Transcript, kind: Kind, text: []const u8) void {
         var rest = text;
         while (rest.len > max_text) {
-            self.push(kind, rest[0..max_text]);
-            rest = rest[max_text..];
+            const part = kit.utf8.cut(rest, max_text);
+            self.push(kind, part);
+            rest = rest[part.len..];
         }
         self.push(kind, rest);
     }
@@ -90,8 +92,9 @@ pub const more_mark = "\x1emore\x1f";
 pub const failure_start = 0x0e;
 pub const failure_end = 0x0f;
 
-/// What the font can draw for a character: ASCII as it is, box drawing as - | and +, and ?
-/// for the rest. The same as Terminal's glyphFor in apps/terminal/src/terminal.zig.
+/// What the font can draw for a character that takes one cell: ASCII as it is, box drawing as
+/// - | and +, and ? for the rest. The same as Terminal's glyphFor in
+/// apps/terminal/src/terminal.zig. Wide characters, such as Chinese, are kept as they are.
 fn glyphFor(character: u21) u8 {
     if (character >= 0x20 and character <= 0x7e) return @intCast(character);
     return switch (character) {
@@ -161,14 +164,20 @@ pub const Reader = struct {
         if (self.partial_len > 0) self.endLine(sink);
     }
 
-    fn put(self: *Reader, character: u8, sink: anytype) void {
+    /// Adds a character's bytes to the line. A full line ends first, so a character is never
+    /// split between two.
+    fn putBytes(self: *Reader, bytes: []const u8, sink: anytype) void {
         if (self.carriage) {
             self.partial_len = 0;
             self.carriage = false;
         }
-        if (self.partial_len == max_text) self.endLine(sink);
-        self.partial[self.partial_len] = character;
-        self.partial_len += 1;
+        if (self.partial_len + bytes.len > max_text) self.endLine(sink);
+        @memcpy(self.partial[self.partial_len..][0..bytes.len], bytes);
+        self.partial_len += bytes.len;
+    }
+
+    fn put(self: *Reader, character: u8, sink: anytype) void {
+        self.putBytes(&.{character}, sink);
     }
 
     fn finishMark(self: *Reader, sink: anytype) void {
@@ -189,6 +198,11 @@ pub const Reader = struct {
     fn finishCharacter(self: *Reader, character: u21, sink: anytype) void {
         // C1 control characters draw nothing.
         if (character >= 0x80 and character < 0xa0) return;
+        if (kit.cellsOf(character) == 2) {
+            var bytes: [4]u8 = undefined;
+            const length = std.unicode.utf8Encode(character, &bytes) catch return self.put('?', sink);
+            return self.putBytes(bytes[0..length], sink);
+        }
         self.put(glyphFor(character), sink);
     }
 
@@ -203,7 +217,7 @@ pub const Reader = struct {
             failure_end => self.failing = false,
             '\n' => self.endLine(sink),
             '\r' => self.carriage = true,
-            0x08 => self.partial_len -|= 1,
+            0x08 => self.partial_len = kit.utf8.previous(self.partialText(), self.partial_len),
             '\t' => {
                 const spaces = 8 - self.partial_len % 8;
                 for (0..spaces) |_| self.put(' ', sink);
@@ -318,7 +332,10 @@ test "control sequences are left out, and colours and titles too" {
 }
 
 test "Unicode becomes what the font draws" {
-    try expectRead(&.{ "\xe2\x94\x80\xe2\x94\x82\xe2\x95\xb0 \xc3", "\xa9 \xe2\x80\x9cq\xe2\x80\x9d\n" }, "|-|+ ? \"q\"\n");
+    try expectRead(&.{ "\xe2\x94\x80\xe2\x94\x82\xe2\x95\xb0 \xc3", "\xa9 q\n" }, "|-|+ ? q\n");
+    // Wide characters stay as they are, as the Chinese font draws them: Han, and the
+    // punctuation that it has, such as curly quotes.
+    try expectRead(&.{ "\xe4\xbd\xa0\xe5", "\xa5\xbd \xe2\x80\x9cq\xe2\x80\x9d\n" }, "|你好 “q”\n");
     // A character cut short by another byte.
     try expectRead(&.{"\xe2\x94x\n"}, "|?x\n");
 }
@@ -350,6 +367,27 @@ test "a long line becomes several" {
     try std.testing.expectEqualStrings("|" ++ full ++ "\n|yyyyy\n", sink.slice());
 }
 
+/// Text made of `count` copies of `text`, for the tests.
+fn repeated(comptime text: []const u8, comptime count: usize) [text.len * count]u8 {
+    var result: [text.len * count]u8 = undefined;
+    for (0..count) |index| @memcpy(result[index * text.len ..][0..text.len], text);
+    return result;
+}
+
+test "a long line of wide characters becomes several, cut between characters, and Backspace takes a whole one" {
+    var reader: Reader = .{};
+    var sink: TestSink = .{};
+    // 你 is three bytes, so 54 of them are one more than a line holds.
+    for (0..max_text / 3 + 1) |_| reader.feed("\xe4\xbd\xa0", &sink);
+    reader.feed("\n", &sink);
+    const lines = std.mem.count(u8, sink.slice(), "\n");
+    try std.testing.expectEqual(2, lines);
+    try std.testing.expect(std.unicode.utf8ValidateSlice(sink.slice()));
+    var after: TestSink = .{};
+    reader.feed("a\xe4\xbd\xa0\x08b\n", &after);
+    try std.testing.expectEqualStrings("|ab\n", after.slice());
+}
+
 // Too large for the stack.
 var test_transcript: Transcript = .{};
 
@@ -367,6 +405,11 @@ test "the transcript keeps the newest lines" {
     try std.testing.expectEqual(max_lines, transcript.count);
     try std.testing.expectEqualStrings("last", transcript.get(max_lines - 1).slice());
     try std.testing.expectEqual(max_lines + 4, transcript.added);
+    // A long line of wide characters is cut between them.
+    const wide = comptime repeated("\xe4\xbd\xa0", max_text / 3 + 1);
+    transcript.add(.output, &wide);
+    try std.testing.expect(std.unicode.utf8ValidateSlice(transcript.get(max_lines - 2).slice()));
+    try std.testing.expectEqualStrings("\xe4\xbd\xa0", transcript.get(max_lines - 1).slice());
     transcript.clear();
     try std.testing.expectEqual(0, transcript.count);
 }

@@ -16,15 +16,13 @@ pub const Language = language.Language;
 
 const max_path = 1024;
 const max_lines = scripts.max_entries + 6;
-const list_top = kit.widgets.content.y;
-const list_height = kit.widgets.content.h;
-const header_height = 23;
-const item_height = 25;
-const item_gap = 2;
-const row_left = 4;
-const row_width = 312;
-const text_x = 12;
-const label_right = 293;
+const header_height = kit.ui.compact_height;
+const item_height = kit.ui.row_height;
+/// The room between the bars, inside the screen's padding.
+const list_height = kit.widgets.content.h - kit.ui.screen_padding.top - kit.ui.screen_padding.bottom;
+/// How many cells a row's name and value share: the row less its padding and the gap
+/// between them.
+const row_room: usize = @divTrunc(kit.width - 2 * kit.ui.Space.small.pixels() - 3 * kit.ui.Space.medium.pixels(), kit.mono.advance);
 const exe = if (builtin.os.tag == .windows) ".exe" else "";
 const terminal_name = "qubix-terminal" ++ exe;
 const editor_name = "qubix-editor" ++ exe;
@@ -49,18 +47,23 @@ pub const Places = struct {
 /// What a row of the list does.
 pub const Choice = union(enum) { script: usize, prompt, new };
 
-/// A line of the list, at its place from the top of the list.
+/// A line of the list.
 const Line = struct {
     kind: enum { header, script, empty, prompt, new },
     /// The script's index, for a script line.
     index: usize = 0,
-    y: i32,
+
+    fn height(self: Line) i32 {
+        return if (self.kind == .header) header_height else item_height;
+    }
 };
 
-/// A box over the list, until the next key: what went wrong and how to fix it.
+/// A sheet over the list, until the next key: what went wrong and how to fix it.
 pub const Notice = struct {
     title: []const u8,
-    lines: [3]?[]const u8 = .{ null, null, null },
+    message: []const u8,
+    /// A command that fixes it, shown on its own line.
+    command: ?[]const u8 = null,
 };
 
 fn joinPath(buffer: []u8, parts: []const []const u8) []const u8 {
@@ -97,8 +100,8 @@ pub const Runner = struct {
     list: scripts.Scripts = .{},
     /// The selected choice, counted over scripts, the prompt and New.
     selected: usize = 0,
-    /// How far the list is scrolled, in pixels.
-    scroll: i32 = 0,
+    /// The first line in view.
+    top: usize = 0,
     notice: ?Notice = null,
     notice_buffer: [48]u8 = undefined,
     /// The file that New made, to select when Editor quits.
@@ -139,24 +142,34 @@ pub const Runner = struct {
         };
     }
 
-    /// The lines of the list and their places. Returns how many there are, and the height.
-    fn layout(self: *const Runner, lines: *[max_lines]Line) struct { count: usize, height: i32 } {
+    /// The lines of the list. Returns how many there are.
+    fn layout(self: *const Runner, lines: *[max_lines]Line) usize {
         var count: usize = 0;
-        var y: i32 = 0;
         const add = struct {
-            fn line(all: *[max_lines]Line, length: *usize, top: *i32, kind: @FieldType(Line, "kind"), index: usize) void {
-                all[length.*] = .{ .kind = kind, .index = index, .y = top.* };
+            fn line(all: *[max_lines]Line, length: *usize, kind: @FieldType(Line, "kind"), index: usize) void {
+                all[length.*] = .{ .kind = kind, .index = index };
                 length.* += 1;
-                top.* += if (kind == .header) header_height else item_height + item_gap;
             }
         }.line;
-        add(lines, &count, &y, .header, 0);
-        if (self.list.count == 0) add(lines, &count, &y, .empty, 0);
-        for (0..self.list.count) |index| add(lines, &count, &y, .script, index);
-        add(lines, &count, &y, .header, 1);
-        if (self.hasPrompt()) add(lines, &count, &y, .prompt, 0);
-        add(lines, &count, &y, .new, 0);
-        return .{ .count = count, .height = y - item_gap };
+        add(lines, &count, .header, 0);
+        if (self.list.count == 0) add(lines, &count, .empty, 0);
+        for (0..self.list.count) |index| add(lines, &count, .script, index);
+        add(lines, &count, .header, 1);
+        if (self.hasPrompt()) add(lines, &count, .prompt, 0);
+        add(lines, &count, .new, 0);
+        return count;
+    }
+
+    /// How many lines from `first` on fit between the bars.
+    fn fittingFrom(lines: []const Line, first: usize) usize {
+        var used: i32 = 0;
+        var count: usize = 0;
+        for (lines[first..]) |line| {
+            used += line.height();
+            if (used > list_height) break;
+            count += 1;
+        }
+        return count;
     }
 
     fn isChoiceLine(self: *const Runner, line: Line) bool {
@@ -168,17 +181,18 @@ pub const Runner = struct {
     }
 
     /// Scrolls so that the selected row shows, with its heading when it is the first below it.
+    /// It scrolls by whole lines, so that no row is cut.
     fn showSelected(self: *Runner) void {
-        var lines: [max_lines]Line = undefined;
-        const shape = self.layout(&lines);
-        for (lines[0..shape.count], 0..) |line, position| {
+        var buffer: [max_lines]Line = undefined;
+        const lines = buffer[0..self.layout(&buffer)];
+        for (lines, 0..) |line, position| {
             if (!self.isChoiceLine(line)) continue;
-            const top = if (position > 0 and lines[position - 1].kind == .header) lines[position - 1].y else line.y;
-            const bottom = line.y + item_height;
-            if (top < self.scroll) self.scroll = top;
-            if (bottom > self.scroll + list_height) self.scroll = bottom - list_height;
+            const first = if (position > 0 and lines[position - 1].kind == .header) position - 1 else position;
+            if (first < self.top) self.top = first;
+            while (self.top + fittingFrom(lines, self.top) <= position) self.top += 1;
         }
-        self.scroll = std.math.clamp(self.scroll, 0, @max(0, shape.height - list_height));
+        // No empty room at the end while there are lines above.
+        while (self.top > 0 and self.top - 1 + fittingFrom(lines, self.top - 1) >= lines.len) self.top -= 1;
     }
 
     fn selectedName(self: *const Runner) ?[]const u8 {
@@ -224,7 +238,7 @@ pub const Runner = struct {
             self.path_variable_len = places.path.len;
         }
         var buffer: [max_path]u8 = undefined;
-        const folder = joinPath(&buffer, &.{ places.home, chosen.info().name });
+        const folder = joinPath(&buffer, &.{ places.home, chosen.info().folder });
         // Editor gets a full path; it doesn't start in the home folder.
         self.folder_len = std.Io.Dir.cwd().realPathFile(io, folder, &self.folder) catch blk: {
             @memcpy(self.folder[0..folder.len], folder);
@@ -237,7 +251,7 @@ pub const Runner = struct {
         self.read();
         // The first row, whatever was there before.
         self.selected = 0;
-        self.scroll = 0;
+        self.top = 0;
     }
 
     /// Terminal or Editor has quit: a file may be new or changed, or a tool installed.
@@ -253,7 +267,8 @@ pub const Runner = struct {
 
     fn missingTool(self: *Runner, tool: language.Tool) void {
         const title = std.fmt.bufPrint(&self.notice_buffer, "{t} isn't installed.", .{tool}) catch unreachable;
-        self.notice = .{ .title = title, .lines = tool.install() };
+        const help = tool.install();
+        self.notice = .{ .title = title, .message = help.message, .command = help.command };
     }
 
     /// Whether the tool and Terminal are there. If not, a notice says which is missing.
@@ -263,7 +278,7 @@ pub const Runner = struct {
             return false;
         }
         if (!self.isInstalled(self.terminal[0..self.terminal_len])) {
-            self.notice = .{ .title = "Terminal isn't installed." };
+            self.notice = .{ .title = "Terminal isn't installed.", .message = "Files run in Terminal, which comes with Qubix OS." };
             return false;
         }
         return true;
@@ -272,7 +287,7 @@ pub const Runner = struct {
     fn openTerminal(self: *Runner, tool: language.Tool) kit.Action {
         if (!self.canRun(tool)) return .none;
         const line = self.command.text() orelse {
-            self.notice = .{ .title = "The command is too long." };
+            self.notice = .{ .title = "The command is too long.", .message = "Give the file a shorter name." };
             return .none;
         };
         return .{ .open = .{ .path = self.terminal[0..self.terminal_len], .argument = line } };
@@ -287,7 +302,7 @@ pub const Runner = struct {
             var buffer: [max_path]u8 = undefined;
             const home = std.fs.path.dirname(self.folderPath()) orelse ".";
             std.Io.Dir.cwd().createDirPath(self.io, joinPath(&buffer, &.{ home, language.rust_cache })) catch {
-                self.notice = .{ .title = "The cache folder can't be made." };
+                self.notice = .{ .title = "The cache folder can't be made.", .message = "Rust builds its programs in " ++ language.rust_cache ++ " in the home folder." };
                 return .none;
             };
         }
@@ -311,7 +326,7 @@ pub const Runner = struct {
         if (self.fake) |fake| return self.repl.openFake(self.language, fake);
         const environment = self.environment orelse {
             self.prompt_open = false;
-            self.notice = .{ .title = "The prompt has no environment." };
+            self.notice = .{ .title = "The prompt has no environment.", .message = "Start the app again." };
             return;
         };
         self.repl.open(self.language, environment, self.promptFolder());
@@ -319,7 +334,7 @@ pub const Runner = struct {
 
     fn openEditor(self: *Runner, path: []const u8) kit.Action {
         if (path.len == 0) {
-            self.notice = .{ .title = "The path is too long." };
+            self.notice = .{ .title = "The path is too long.", .message = "Give the file a shorter name." };
             return .none;
         }
         return .{ .open = .{ .path = self.editor[0..self.editor_len], .argument = path } };
@@ -328,7 +343,7 @@ pub const Runner = struct {
     /// Opens the script in Editor; for a cargo project, its main file.
     fn edit(self: *Runner, index: usize) kit.Action {
         if (!self.isInstalled(self.editor[0..self.editor_len])) {
-            self.notice = .{ .title = "Editor isn't installed." };
+            self.notice = .{ .title = "Editor isn't installed.", .message = "Files open in Editor, which comes with Qubix OS." };
             return .none;
         }
         const entry = &self.list.entries[index];
@@ -342,22 +357,22 @@ pub const Runner = struct {
     /// Makes a file with a short program in the language's folder, and opens it in Editor.
     fn newFile(self: *Runner) kit.Action {
         if (!self.isInstalled(self.editor[0..self.editor_len])) {
-            self.notice = .{ .title = "Editor isn't installed." };
+            self.notice = .{ .title = "Editor isn't installed.", .message = "Files open in Editor, which comes with Qubix OS." };
             return .none;
         }
         const cwd = std.Io.Dir.cwd();
         cwd.createDirPath(self.io, self.folderPath()) catch {
-            self.notice = .{ .title = "The folder can't be made." };
+            self.notice = .{ .title = "The folder can't be made.", .message = "Check that the home folder can be written to." };
             return .none;
         };
         var name_buffer: [64]u8 = undefined;
         const name = scripts.newName(self.io, self.folderPath(), self.language, &name_buffer) orelse {
-            self.notice = .{ .title = "No free name for a new file." };
+            self.notice = .{ .title = "No free name for a new file.", .message = "Rename or delete some untitled files." };
             return .none;
         };
         const path = joinPath(&self.argument, &.{ self.folderPath(), name });
         cwd.writeFile(self.io, .{ .sub_path = path, .data = self.about().template, .flags = .{ .exclusive = true } }) catch {
-            self.notice = .{ .title = "The file can't be made." };
+            self.notice = .{ .title = "The file can't be made.", .message = "Check that the folder can be written to." };
             return .none;
         };
         @memcpy(self.created[0..name.len], name);
@@ -416,13 +431,14 @@ pub const Runner = struct {
     /// convert.py for Python, and two entries for the others.
     pub fn showExample(self: *Runner, chosen: Language, example: Example) void {
         self.* = .{ .io = self.io, .language = chosen };
-        self.tools = .initMany(&.{ .python3, .ocaml, .rustc, .cargo });
+        self.tools = .initMany(&.{ .python3, .ocaml, .rustc, .cargo, .yaegi });
         const names: []const []const u8 = switch (example) {
             .empty => &.{},
             else => switch (chosen) {
                 .python => &.{"convert.py"},
                 .ocaml => &.{ "convert.ml", "hello.ml" },
                 .rust => &.{ "counter", "hello.rs" },
+                .go => &.{ "convert.go", "hello.go" },
             },
         };
         for (names, 0..) |name, index| {
@@ -453,77 +469,66 @@ pub const Runner = struct {
         self.repl.showExample(chosen, example);
     }
 
-    fn renderItem(self: *const Runner, canvas: *kit.Canvas, theme: *const kit.Theme, top: i32, name: []const u8, label: []const u8, is_selected: bool) void {
-        _ = self;
-        const rect: kit.Rect = .{ .x = row_left, .y = top, .w = row_width, .h = item_height };
-        const is_filled = is_selected and theme.selected == .fill;
-        canvas.fill(rect, if (is_selected) theme.selected_tile else theme.tile);
-        if (is_selected and !is_filled) canvas.stroke(rect, 1, theme.main);
-        const text_y = top + @divTrunc(item_height - kit.mono.cap_height, 2);
-        const room: usize = @intCast(@divTrunc(label_right - text_x - kit.mono.measure(label) - kit.mono.advance, kit.mono.advance));
-        var buffer: [64]u8 = undefined;
-        const shown = if (name.len <= room) name else blk: {
-            const kept = @min(room -| 1, buffer.len - 1);
-            @memcpy(buffer[0..kept], name[0..kept]);
-            buffer[kept] = '~';
-            break :blk buffer[0 .. kept + 1];
-        };
-        kit.mono.draw(canvas, text_x, text_y, shown, if (is_filled) theme.text_on_main else theme.name);
-        kit.mono.drawRightAligned(canvas, label_right, text_y, label, if (is_filled) theme.text_on_main else theme.text);
+    /// A row's name, cut to the room that its value leaves.
+    fn rowItem(ui: *kit.Ui, name: []const u8, value: []const u8) kit.ui.ListItem {
+        const room = row_room -| value.len -| 1;
+        const shown = if (name.len <= room) name else ui.print("{s}~", .{kit.utf8.cut(name, room -| 1)});
+        return .{ .label = shown, .value = value };
     }
 
-    fn renderList(self: *const Runner, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        var lines: [max_lines]Line = undefined;
-        const shape = self.layout(&lines);
+    fn lineElement(self: *const Runner, ui: *kit.Ui, line: Line) *kit.ui.Element {
         const info = self.about();
-        for (lines[0..shape.count]) |line| {
-            const top = list_top + line.y - self.scroll;
-            if (top + item_height < list_top or top >= list_top + list_height) continue;
-            const text_y = top + @divTrunc(item_height - kit.mono.cap_height, 2);
-            const is_selected = self.isChoiceLine(line);
-            switch (line.kind) {
-                .header => kit.mono.draw(canvas, text_x - 2, top + 6, if (line.index == 0) info.recent else "Start", theme.highlight),
-                .empty => kit.mono.draw(canvas, text_x, text_y, "Nothing here yet.", theme.text),
-                .script => {
-                    const entry = &self.list.entries[line.index];
-                    var buffer: [scripts.max_name + 1]u8 = undefined;
-                    const name = if (entry.kind == .project) std.fmt.bufPrint(&buffer, "{s}/", .{entry.slice()}) catch entry.slice() else entry.slice();
-                    self.renderItem(canvas, theme, top, name, "Run", is_selected);
-                },
-                .prompt => self.renderItem(canvas, theme, top, "Interactive prompt", info.prompt.?.mark, is_selected),
-                .new => self.renderItem(canvas, theme, top, info.new, "New", is_selected),
-            }
-        }
-    }
-
-    fn renderNotice(canvas: *kit.Canvas, theme: *const kit.Theme, notice: Notice) void {
-        var count: i32 = 0;
-        for (notice.lines) |line| count += @intFromBool(line != null);
-        const rect: kit.Rect = .{ .x = 10, .y = 36, .w = kit.width - 20, .h = 30 + count * 16 };
-        canvas.fill(rect, theme.background);
-        canvas.stroke(rect, 1, theme.main);
-        canvas.strokeCorners(rect, 4, theme.highlight);
-        kit.mono.draw(canvas, rect.x + 10, rect.y + 10, notice.title, theme.highlight);
-        var y = rect.y + 30;
-        for (notice.lines) |line| if (line) |text| {
-            kit.mono.draw(canvas, rect.x + 10, y, text, if (std.mem.endsWith(u8, text, ":")) theme.text else theme.name);
-            y += 16;
+        const selected = self.isChoiceLine(line);
+        return switch (line.kind) {
+            .header => ui.row().height(header_height).alignment(.center).paddingLeft(.small)
+                .child(ui.text(if (line.index == 0) info.recent else "Start").color(.highlight)),
+            .empty => ui.row().height(item_height).alignment(.center).paddingLeft(.medium)
+                .child(ui.text("Nothing here yet.").color(.text)),
+            .script => blk: {
+                const entry = &self.list.entries[line.index];
+                const name = if (entry.kind == .project) ui.print("{s}/", .{entry.slice()}) else entry.slice();
+                break :blk ui.listRow(rowItem(ui, name, "Run"), selected);
+            },
+            .prompt => ui.listRow(rowItem(ui, "Interactive prompt", info.prompt.?.mark), selected),
+            .new => ui.listRow(rowItem(ui, info.new, "New"), selected),
         };
     }
 
-    pub fn render(self: *const Runner, canvas: *kit.Canvas, context: kit.Context) void {
-        if (self.prompt_open) return self.repl.render(canvas, context);
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        self.renderList(canvas, theme);
-        if (self.notice) |notice| renderNotice(canvas, theme, notice);
-        kit.widgets.drawTitleBar(canvas, theme, self.about().name, context.status);
+    /// The notice: a sheet over the list, with the fix on its own line.
+    fn noticeElement(ui: *kit.Ui, notice: Notice) *kit.ui.Element {
+        const alert = ui.alert(notice.title, notice.message, .{ .failed = true });
+        if (notice.command) |command| _ = alert.child(ui.text(command).font(.mono).color(.name));
+        return alert;
+    }
+
+    pub fn view(self: *const Runner, ui: *kit.Ui) void {
+        if (self.prompt_open) return self.repl.view(ui);
+        ui.title(self.about().name);
         const is_script = self.choice(self.selected) == .script;
-        kit.widgets.drawHintBar(canvas, theme, &.{
+        ui.hints(&.{
             .{ .key = "f/x", .action = "move" },
             .{ .key = "ent", .action = "open" },
             if (is_script) .{ .key = "e", .action = "edit" } else .{ .key = "esc", .action = "quit" },
-        }, null);
+        });
+        var buffer: [max_lines]Line = undefined;
+        const lines = buffer[0..self.layout(&buffer)];
+        const shown = fittingFrom(lines, self.top);
+        // The rows touch, as in the kit's lists; the headings stand between them.
+        const column = ui.column().grow();
+        for (lines[self.top..][0..shown]) |line| _ = column.child(self.lineElement(ui, line));
+        if (shown < lines.len) _ = column.child(ui.scrollBar(self.top, shown, lines.len).at(.top_right, .px(-3), .none).fillHeight());
+        ui.add(column);
+        if (self.notice) |notice| ui.sheet(column, noticeElement(ui, notice));
+    }
+
+    /// The whole frame, for the tests and the snapshots, which draw outside the runtime.
+    pub fn render(self: *const Runner, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
+    }
+
+    /// The app has left the front, or come back: a word half spelled is dropped.
+    pub fn focused(self: *Runner, on: bool) void {
+        if (self.prompt_open) self.repl.focused(on);
     }
 };
 
@@ -579,6 +584,7 @@ const Scratch = struct {
             .python => &.{ "python/hello.py", "python/convert.py" },
             .ocaml => &.{ "ocaml/hello.ml", "ocaml/convert.ml" },
             .rust => &.{ "rust/hello.rs", "rust/counter/Cargo.toml", "rust/counter/src/main.rs" },
+            .go => &.{ "golang/hello.go", "golang/convert.go" },
         };
         for (files, 1..) |file, order| {
             const target = joinPath(&to, &.{ self.home[0..self.home_len], file });
@@ -648,7 +654,7 @@ test "a missing tool is named with how to get it, instead of failing in Terminal
     runner.init(std.testing.io, .ocaml, scratch.places());
     try std.testing.expectEqual(kit.Action.none, runner.handleKey(namedKey(.enter)));
     try std.testing.expectEqualStrings("ocaml isn't installed.", runner.notice.?.title);
-    try std.testing.expectEqualStrings("sudo apt install ocaml", runner.notice.?.lines[1].?);
+    try std.testing.expectEqualStrings("sudo apt install ocaml", runner.notice.?.command.?);
     _ = runner.handleKey(letterKey('x'));
     try std.testing.expectEqual(null, runner.notice);
     _ = runner.handleKey(letterKey('x'));
@@ -669,7 +675,7 @@ test "the prompt needs its interpreter, and Rust's list has no prompt" {
     _ = runner.handleKey(namedKey(.enter));
     try std.testing.expect(!runner.prompt_open);
     try std.testing.expectEqualStrings("ocaml isn't installed.", runner.notice.?.title);
-    try std.testing.expectEqualStrings("sudo apt install ocaml", runner.notice.?.lines[1].?);
+    try std.testing.expectEqualStrings("sudo apt install ocaml", runner.notice.?.command.?);
     // Installed meanwhile, as in Terminal: it is found when the app resumes.
     try scratch.directory.dir.writeFile(std.testing.io, .{ .sub_path = "bin/ocaml", .data = "", .flags = .{ .permissions = .executable_file } });
     var environment: kit.Environment = .init();
@@ -689,8 +695,7 @@ test "the prompt needs its interpreter, and Rust's list has no prompt" {
     for (0..3) |_| _ = runner.handleKey(letterKey('x'));
     try std.testing.expectEqual(Choice.new, runner.choice(runner.selected));
     var lines: [max_lines]Line = undefined;
-    const shape = runner.layout(&lines);
-    for (lines[0..shape.count]) |line| try std.testing.expect(line.kind != .prompt);
+    for (lines[0..runner.layout(&lines)]) |line| try std.testing.expect(line.kind != .prompt);
 }
 
 test "New makes a file with a short program, opens it in Editor and selects it after" {
@@ -702,14 +707,14 @@ test "New makes a file with a short program, opens it in Editor and selects it a
         defer scratch.directory.cleanup();
         // A home without the language's folder yet.
         var folder: [max_path]u8 = undefined;
-        try std.Io.Dir.cwd().deleteTree(io, joinPath(&folder, &.{ scratch.home[0..scratch.home_len], chosen.info().name }));
+        try std.Io.Dir.cwd().deleteTree(io, joinPath(&folder, &.{ scratch.home[0..scratch.home_len], chosen.info().folder }));
         const runner = &test_runner;
         runner.init(io, chosen, scratch.places());
         runner.selected = runner.choiceIndex(.new);
         const action = runner.handleKey(namedKey(.enter));
         try std.testing.expect(std.mem.endsWith(u8, action.open.path, editor_name));
         var expected: [64]u8 = undefined;
-        try std.testing.expect(std.mem.endsWith(u8, action.open.argument.?, try std.fmt.bufPrint(&expected, "/{s}/untitled-1{s}", .{ chosen.info().name, chosen.info().extension })));
+        try std.testing.expect(std.mem.endsWith(u8, action.open.argument.?, try std.fmt.bufPrint(&expected, "/{s}/untitled-1{s}", .{ chosen.info().folder, chosen.info().extension })));
         var content: [256]u8 = undefined;
         try std.testing.expectEqualStrings(chosen.info().template, try std.Io.Dir.cwd().readFile(io, action.open.argument.?, &content));
         var environment: kit.Environment = .init();
@@ -768,13 +773,14 @@ test "every language's screens render in both themes" {
 
 fn expectRules(runner: *const Runner) !void {
     try std.testing.expect(runner.selected < runner.choiceCount());
-    var lines: [max_lines]Line = undefined;
-    const shape = runner.layout(&lines);
-    try std.testing.expect(runner.scroll >= 0 and runner.scroll <= @max(0, shape.height - list_height));
+    var buffer: [max_lines]Line = undefined;
+    const lines = buffer[0..runner.layout(&buffer)];
+    const shown = Runner.fittingFrom(lines, runner.top);
+    try std.testing.expect(shown > 0 and runner.top + shown <= lines.len);
     var found = false;
-    for (lines[0..shape.count]) |line| if (runner.isChoiceLine(line)) {
+    for (lines, 0..) |line, position| if (runner.isChoiceLine(line)) {
         found = true;
-        try std.testing.expect(line.y >= runner.scroll and line.y + item_height <= runner.scroll + list_height);
+        try std.testing.expect(position >= runner.top and position < runner.top + shown);
     };
     try std.testing.expect(found);
     // Newest first.
@@ -792,7 +798,7 @@ test "thousands of random keys keep every rule, in each language" {
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
     for (std.enums.values(Language), 0..) |chosen, seed| {
         var scratch: Scratch = undefined;
-        try scratch.init(chosen, &.{ .python3, .ocaml, .rustc, .cargo });
+        try scratch.init(chosen, &.{ .python3, .ocaml, .rustc, .cargo, .yaegi });
         defer scratch.directory.cleanup();
         const runner = &test_runner;
         runner.init(std.testing.io, chosen, scratch.places());

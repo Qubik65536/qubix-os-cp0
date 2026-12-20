@@ -1,5 +1,5 @@
-//! Tests of the interactive prompt with the real interpreters: python3 and ocaml, each where
-//! it is installed. The others are skipped, and the test log says which ran.
+//! Tests of the interactive prompt with the real interpreters: python3, ocaml and yaegi, each
+//! where it is installed. The others are skipped, and the test log says which ran.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -139,4 +139,48 @@ test "ocaml at the prompt: values, an error, a function and Ctrl+C" {
     try expectLast(repl, .failure, "Interrupted.");
     try enter(repl, "square 3;;", 10_000);
     try expectLast(repl, .output, "- : int = 9");
+}
+
+test "yaegi at the prompt: values, an error, a function, Chinese, and Ctrl+C ends it" {
+    const repl = try start(.go);
+    defer repl.close();
+    try enter(repl, "21.0 * 9 / 5 + 32", 10_000);
+    try expectLast(repl, .output, "69.8");
+    try enter(repl, "\"a\" + 32", 10_000);
+    try std.testing.expect(std.mem.startsWith(u8, lastLine(repl, 0).slice(), "eval:"));
+    try std.testing.expectEqual(transcript.Kind.failure, lastLine(repl, 0).kind);
+    try enter(repl, "func square(n int) int {", 10_000);
+    try std.testing.expectEqual(sessions.State.more, repl.session.state);
+    try enter(repl, "return n * n", 10_000);
+    try enter(repl, "}", 10_000);
+    try std.testing.expectEqual(sessions.State.ready, repl.session.state);
+    try enter(repl, "square(12)", 10_000);
+    try expectLast(repl, .output, "144");
+    // A word spelled in Pinyin goes into the entry as UTF-8, and comes back whole.
+    try enter(repl, "import \"fmt\"", 10_000);
+    typeText(repl, "fmt.Println(\"");
+    const switch_language: kit.KeyEvent = .{ .key = .{ .named = .space }, .down = true, .ctrl = true };
+    press(repl, switch_language);
+    typeText(repl, "nihao1");
+    press(repl, switch_language);
+    try enter(repl, "\")", 10_000);
+    try expectLast(repl, .output, "你好");
+    // yaegi can't stop a running entry: Ctrl+C ends it, and the screen says so.
+    typeText(repl, "for {}");
+    press(repl, .{ .key = .{ .named = .enter }, .down = true });
+    for (0..25) |_| {
+        repl.tick(20);
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(20), .awake);
+    }
+    try std.testing.expectEqual(sessions.State.busy, repl.session.state);
+    press(repl, .{ .key = .{ .character = 'c' }, .down = true, .ctrl = true });
+    var waited_ms: u32 = 0;
+    while (repl.session.state != .ended and waited_ms < 10_000) : (waited_ms += 20) {
+        repl.tick(20);
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(20), .awake);
+    }
+    try std.testing.expectEqual(sessions.State.ended, repl.session.state);
+    var said = false;
+    for (0..repl.lines.count) |index| said = said or std.mem.eql(u8, repl.lines.get(index).slice(), "Ctrl+C ends its session.");
+    try std.testing.expect(said);
 }
