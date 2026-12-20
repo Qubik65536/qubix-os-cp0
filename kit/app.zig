@@ -3,6 +3,12 @@
 //! An app is any struct with two functions:
 //!
 //!     pub fn handleKey(self: *App, event: kit.KeyEvent) kit.Action
+//!     pub fn view(self: *const App, ui: *kit.Ui) void
+//!
+//! view says what is on the screen with the Ui (see ui/ui.zig); the runtime clears the canvas
+//! with the theme's background and dots before it, and lays out and paints after it. An app
+//! that draws every pixel itself has render instead:
+//!
 //!     pub fn render(self: *const App, canvas: *kit.Canvas, context: kit.Context) void
 //!
 //! The runtime is event-driven. It renders a frame only after an event, so an idle app
@@ -42,6 +48,8 @@ const events = @import("event.zig");
 const Host = @import("host.zig").Host;
 const settings = @import("settings.zig");
 const themes = @import("theme.zig");
+const Ui = @import("ui/ui.zig").Ui;
+const wallpaper = @import("wallpaper.zig");
 const widgets = @import("widgets.zig");
 
 /// What the runtime does after a key event.
@@ -150,6 +158,17 @@ fn act(io: std.Io, host: *Host, environment: *Environment, app: anytype, action:
     return false;
 }
 
+/// Draws the app's frame: with its view and the Ui, or by its own render.
+fn draw(app: anytype, context: Context) void {
+    if (@hasDecl(std.meta.Child(@TypeOf(app)), "view")) {
+        canvas.clear(context.theme.background);
+        wallpaper.drawDots(&canvas, context.theme);
+        var ui: Ui = .begin(&canvas, context);
+        app.view(&ui);
+        ui.end();
+    } else app.render(&canvas, context);
+}
+
 /// Passes the time to the app. Returns true when the app quits.
 fn tickApp(io: std.Io, host: *Host, environment: *Environment, app: anytype, elapsed_ms: u32) !bool {
     const App = std.meta.Child(@TypeOf(app));
@@ -176,7 +195,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         // Events that arrived together need only one frame.
         if (needs_frame and !hidden and !host.hasPending()) {
             canvas.setScale(environment.scale);
-            app.render(&canvas, environment.context());
+            draw(app, environment.context());
             const size = canvas.frameSize();
             canvas.encodeRgb565(frame[0..size]);
             try host.present(io, frame[0..size]);
@@ -320,6 +339,35 @@ test "out of the front the app runs on, draws nothing and gets no keys" {
     try std.testing.expectEqual(1000, counter.ticked_ms);
     try std.testing.expectEqual(40, environment.status.battery);
     try std.testing.expectEqualSlices(bool, &.{ false, true }, counter.focus[0..counter.focus_count]);
+}
+
+/// An app for the test of view: a title, a line of text and a hint.
+const Viewer = struct {
+    pub fn handleKey(_: *Viewer, _: events.KeyEvent) Action {
+        return .none;
+    }
+
+    pub fn view(_: *const Viewer, ui: *Ui) void {
+        ui.title("viewer");
+        ui.hint("esc", "back");
+        ui.add(ui.text("hello").color(.highlight));
+    }
+};
+
+test "an app with view gets a cleared canvas and the kit's bars" {
+    const theme = themes.BuiltIn.default.load();
+    var viewer: Viewer = .{};
+    canvas.setScale(1);
+    canvas.clear(.{ .r = 1, .g = 2, .b = 3 });
+    draw(&viewer, .{ .theme = &theme, .status = .{} });
+    // The background, the title bar's line, and the text in the content box.
+    try std.testing.expectEqual(theme.background, canvas.pixels[2 * canvases.width + 160]);
+    try std.testing.expectEqual(theme.main, canvas.pixels[18 * canvases.width + 160]);
+    var lit: usize = 0;
+    for (24..37) |y| for (4..44) |x| {
+        if (std.meta.eql(canvas.pixels[y * canvases.width + x], theme.highlight)) lit += 1;
+    };
+    try std.testing.expect(lit > 10);
 }
 
 test "ending a program that isn't open does nothing" {

@@ -178,11 +178,48 @@ An app implements two functions:
 
 ```zig
 pub fn handleKey(self: *App, event: kit.KeyEvent) kit.Action
-pub fn render(self: *const App, canvas: *kit.Canvas, context: kit.Context) void
+pub fn view(self: *const App, ui: *kit.Ui) void
 ```
 
 The runtime of the kit does the rest. It waits for an event, passes key events to the app, and then asks it
 for a new frame. It is event-driven, so an idle app doesn't use the CPU.
+
+`view` says what is on the screen, from the app's state, every frame. The runtime clears the
+canvas with the theme's background and its dots, gives the app a [`kit.Ui`](../kit/ui/ui.zig),
+calls `view`, then lays out and paints what it built. Nothing is kept between frames, and
+nothing is allocated: the elements of a frame live in a fixed buffer.
+
+```zig
+pub fn view(self: *const App, ui: *kit.Ui) void {
+    ui.title("find");
+    ui.hint("ent", "open");
+    ui.add(.{
+        ui.input(&self.query, "~$"),
+        ui.list(&self.results, names, .{}),
+    });
+}
+```
+
+`ui.add` puts elements into the content box of the
+[standard screen](design.md#layout-and-components), one under the other. `ui.row()`,
+`ui.column()`, `ui.text(...)` and `ui.icon(...)` make elements, and methods such as
+`.gap(.small)`, `.padding(.medium)`, `.grow()`, `.center()` and `.color(.highlight)` style
+them; each returns the element, so calls chain. Distances come from the spacing scale
+(`.tiny`, `.small`, `.medium`, `.large`), and `.px(n)` gives any other. Components, such as
+`ui.list`, `ui.tabs`, `ui.checkbox` and `ui.progress`, are made of the same elements. The
+title, hints, page dots, `ui.dialog` and `ui.notification` are drawn by the kit, on top.
+A drawing of the app's own goes into `ui.paint`, which calls it with the place that layout
+gave it.
+
+Components only draw. The keys of a list or of tabs go to a `kit.ListState` or
+`kit.TabsState` in the app's state, whose `handleKey` moves the selection and says what
+happened, such as `.confirm` for Enter on a row.
+
+An app that draws every pixel itself, such as a game, has `render` instead of `view`:
+
+```zig
+pub fn render(self: *const App, canvas: *kit.Canvas, context: kit.Context) void
+```
 
 An app that needs time, for an animation or to notice a key that is held, has two more functions:
 
@@ -298,6 +335,7 @@ template, and the changes a Zig manifest needs.
 qubix                     the launcher: runs scripts/qubix
 scripts/qubix/            the command, in OCaml (bin, lib, test)
 kit/                      the kit, a Zig package that apps depend on
+kit/ui/                   the Ui: elements, layout, components, list and tab states
 kit/include/qubix.h       the kit's C interface, for C++, Rust and OCaml
 kit/c_app.zig             the main program of an app in those languages
 templates/zig/            what ./qubix new zig copies
@@ -325,8 +363,19 @@ The kit stays the main program. [c_app.zig](../kit/c_app.zig) runs the event loo
 calls five functions that the app provides: `qubix_app_start`, `_handle_key`,
 `_render`, `_tick_interval` and `_tick`. While it renders, the app draws with the
 `qubix_` functions of [qubix.h](../kit/include/qubix.h): shapes, text, icons and the
-launcher's widgets, and also blending, built-in and parsed themes and dates. A kit test
-checks that the header lists every key and icon with the number the kit gives it.
+launcher's widgets, and also blending, built-in and parsed themes and dates.
+
+The Ui is there too. An element is a number that holds until the frame ends;
+`qubix_ui_row`, `qubix_ui_text` and the components make one, the `qubix_element_`
+functions style and nest it and return it, and `qubix_ui_add` puts it on the screen. Text
+is copied, so a string of the app may change once the call returns. An app that calls
+`qubix_use_view` in `qubix_app_start` gets its view called for each frame, as a Zig app
+with `view` does; within `render`, `qubix_ui_begin` and `qubix_ui_end` open and close a
+frame of the Ui over what is drawn. `qubix_list_key` and `qubix_tabs_key` are the states
+of lists and tabs. Kit tests check that the header lists every key, icon and value of the
+Ui with the number the kit gives it, that it declares every exported function and no
+other, and that a screen built through the C functions has the pixels of the same screen
+built in Zig.
 
 `zig build` builds every template. Zig compiles C++ itself. For Rust it runs cargo,
 which builds the app as a static library. For OCaml it runs dune, which builds the
@@ -343,9 +392,12 @@ each logical pixel, scaled up by the kit like everything else.
 device's glibc. OCaml has no device build yet: it needs an OCaml cross compiler.
 
 A demo is a module with its own state and three things: a description for the list and its
-guide, `handleKey` and `render`. The proposed controls also use `control.zig`: F/X steps
-through their states, such as Normal, Fine and Disabled, and extra hints give way when the
-bar is full. An animated demo adds `tickInterval` and `tick`. The
+guide, `handleKey` and `render`. A demo written as a struct with `view` becomes one with
+`Demo.of`, which keeps its state and titles the screen with its name. The proposed controls
+also use `control.zig`: F/X steps through their states, such as Normal, Fine and Disabled,
+and extra hints give way when the bar is full. Its `Control` is the frame of a control
+written with `view`: the states along the top, the result line and the hints, so the demo
+describes only its control. An animated demo adds `tickInterval` and `tick`. The
 catalogue asks for ticks only while a demo is open and its guide is closed, so a closed or
 paused demo costs nothing. Delete a demo's file and its line in `src/demos.zig`, and the app
 still builds. Tests check that every guide fits on the screen and that each file is named
@@ -355,7 +407,9 @@ Every language shows the same catalogue, pixel for pixel. Text on the screen nam
 function of one language; the names are in the source and in the search terms.
 `./qubix compare templates/zig templates/cpp` builds both, runs every demo with the same
 keys, ticks and device state in both themes at 1× and opens each at 4×, and reports the
-first frame that differs, with pictures. Only the source path in a guide may differ.
+first frame that differs, with pictures. Only the source path in a guide may differ. For now the ten Zig demos
+that use the [Ui](design.md#layout-and-components) are laid out by its rules, and the
+other languages follow, so compare reports the nine whose pixels moved.
 
 `./qubix new` copies the template into `apps/<name>`, or any folder given as a path. It
 renames the Zig package, makes a new fingerprint from the name as Zig requires, and points

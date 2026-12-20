@@ -17,6 +17,7 @@ const text_field = @import("text_field.zig");
 const theme = @import("theme.zig");
 
 pub const settings = @import("settings.zig");
+pub const ui = @import("ui/ui.zig");
 pub const utf8 = @import("utf8.zig");
 pub const wallpaper = @import("wallpaper.zig");
 pub const widgets = @import("widgets.zig");
@@ -35,12 +36,17 @@ pub const IconBitmap = icon.Bitmap;
 pub const InputMethod = input_method.InputMethod;
 pub const InputLanguage = input_method.Language;
 pub const KeyEvent = event.KeyEvent;
+pub const ListState = ui.ListState;
 pub const Leave = child.Leave;
 pub const OpenProgram = child.OpenProgram;
 pub const NamedKey = event.NamedKey;
+pub const Nav = ui.Nav;
 pub const Theme = theme.Theme;
 pub const Rect = canvas.Rect;
+pub const Role = ui.Role;
+pub const TabsState = ui.TabsState;
 pub const TextField = text_field.TextField;
+pub const Ui = ui.Ui;
 
 /// How long Esc or Tab must be down to count as held.
 pub const hold_ms = child.hold_ms;
@@ -56,25 +62,111 @@ pub const cells = font.cells;
 pub const cellsOf = font.cellsOf;
 pub const clock = font.clock;
 pub const mono = font.mono;
+pub const nav = ui.nav;
 pub const run = app.run;
 pub const small = font.small;
 
 /// Whether the C header has the line for a value: "pgdn" in Zig is QUBIX_KEY_PGDN = 15 in C.
-fn headerLists(header: []const u8, prefix: []const u8, name: []const u8, number: usize) !bool {
+fn headerLists(header: []const u8, prefix: []const u8, name: []const u8, number: i64) !bool {
     var buffer: [64]u8 = undefined;
-    const line = try @import("std").fmt.bufPrint(&buffer, "{s}{s} = {d},", .{ prefix, name, number });
+    const line = try @import("std").fmt.bufPrint(&buffer, "{s}{s} = {d}", .{ prefix, name, number });
     for (line[prefix.len..][0..name.len]) |*character| character.* = @import("std").ascii.toUpper(character.*);
-    return @import("std").mem.indexOf(u8, header, line) != null;
+    var from: usize = 0;
+    while (@import("std").mem.indexOfPos(u8, header, from, line)) |at| : (from = at + 1) {
+        // "= 1" must not match "= 10".
+        const after = at + line.len;
+        if (after < header.len and (header[after] == ',' or header[after] == ' ')) return true;
+    }
+    return false;
 }
 
-test "the C header lists every key and icon with its number" {
+/// Checks that the header lists every value of an enum, numbered from first.
+fn expectEnumListed(header: []const u8, prefix: []const u8, comptime E: type, first: i64) !void {
+    const std = @import("std");
+    for (std.meta.fieldNames(E), 0..) |name, index| {
+        std.testing.expect(try headerLists(header, prefix, name, first + @as(i64, @intCast(index)))) catch |err| {
+            std.debug.print("qubix.h lacks {s}{s}\n", .{ prefix, name });
+            return err;
+        };
+    }
+}
+
+test "the C header lists every key, icon and value of the Ui with its number" {
     const std = @import("std");
     const header = @embedFile("include/qubix.h");
-    for (std.enums.values(NamedKey), 1..) |key, number| try std.testing.expect(try headerLists(header, "QUBIX_KEY_", @tagName(key), number));
-    for (std.enums.values(Icon), 0..) |drawing, number| try std.testing.expect(try headerLists(header, "QUBIX_ICON_", @tagName(drawing), number));
+    for (std.enums.values(NamedKey), 1..) |key, number| try std.testing.expect(try headerLists(header, "QUBIX_KEY_", @tagName(key), @intCast(number)));
+    for (std.enums.values(Icon), 0..) |drawing, number| try std.testing.expect(try headerLists(header, "QUBIX_ICON_", @tagName(drawing), @intCast(number)));
+    try expectEnumListed(header, "QUBIX_ROLE_", Role, 0);
+    try expectEnumListed(header, "QUBIX_ALIGN_", ui.Align, 0);
+    try expectEnumListed(header, "QUBIX_JUSTIFY_", ui.Justify, 0);
+    try expectEnumListed(header, "QUBIX_CORNER_", ui.Corner, 0);
+    try expectEnumListed(header, "QUBIX_TAB_STYLE_", ui.TabStyle, 0);
+    try expectEnumListed(header, "QUBIX_SCROLL_", ListState.Scroll, 0);
+    try expectEnumListed(header, "QUBIX_NAV_", Nav, 1);
+    try expectEnumListed(header, "QUBIX_LIST_", @typeInfo(ListState.Event).@"union".tag_type.?, 1);
+    try expectEnumListed(header, "QUBIX_TABS_", @typeInfo(TabsState.Event).@"union".tag_type.?, 1);
+    inline for (comptime std.meta.fieldNames(ui.Space)) |name| {
+        try std.testing.expect(try headerLists(header, "QUBIX_SPACE_", name, @field(ui.Space, name).pixels()));
+    }
+}
+
+/// The names of the functions a text declares or exports: each qubix_ name right before "(".
+fn functionNames(text: []const u8, buffer: [][]const u8) [][]const u8 {
+    const std = @import("std");
+    var count: usize = 0;
+    var from: usize = 0;
+    while (std.mem.indexOfPos(u8, text, from, "qubix_")) |at| {
+        var end = at + "qubix_".len;
+        while (end < text.len and (std.ascii.isAlphanumeric(text[end]) or text[end] == '_')) end += 1;
+        from = end;
+        if (end == text.len or text[end] != '(' or (at > 0 and text[at - 1] == '"')) continue;
+        const name = text[at..end];
+        if (std.mem.startsWith(u8, name, "qubix_app_")) continue;
+        for (buffer[0..count]) |seen| {
+            if (std.mem.eql(u8, seen, name)) break;
+        } else {
+            buffer[count] = name;
+            count += 1;
+        }
+    }
+    return buffer[0..count];
+}
+
+test "the C header declares every function that c_app.zig exports, and no other" {
+    const std = @import("std");
+    const header = @embedFile("include/qubix.h");
+    const source = @embedFile("c_app.zig");
+    var declared_buffer: [256][]const u8 = undefined;
+    var exported_buffer: [256][]const u8 = undefined;
+    const declared = functionNames(header, &declared_buffer);
+    var exported: usize = 0;
+    var lines = std.mem.splitScalar(u8, source, '\n');
+    while (lines.next()) |line| {
+        const start = std.mem.indexOf(u8, line, "export fn qubix_") orelse continue;
+        const name = line[start + "export fn ".len ..][0 .. std.mem.indexOfScalar(u8, line[start..], '(').? - "export fn ".len];
+        exported_buffer[exported] = name;
+        exported += 1;
+    }
+    for (exported_buffer[0..exported]) |name| {
+        for (declared) |other| {
+            if (std.mem.eql(u8, name, other)) break;
+        } else {
+            std.debug.print("qubix.h doesn't declare {s}\n", .{name});
+            return error.TestUnexpectedResult;
+        }
+    }
+    for (declared) |name| {
+        for (exported_buffer[0..exported]) |other| {
+            if (std.mem.eql(u8, name, other)) break;
+        } else {
+            std.debug.print("c_app.zig doesn't export {s}\n", .{name});
+            return error.TestUnexpectedResult;
+        }
+    }
+    try std.testing.expect(exported > 100);
 }
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, canvas, child, date, event, font, host, icon, input, input_method, keyboard, linux, pinyin, text_field, theme, utf8, wallpaper, widgets };
+    _ = .{ app, canvas, child, date, event, font, host, icon, input, input_method, keyboard, linux, pinyin, text_field, theme, ui, utf8, wallpaper, widgets };
 }

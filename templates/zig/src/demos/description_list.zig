@@ -1,60 +1,40 @@
 //! Description list: labels and values aligned, with long values shortened.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Long value", "Disabled" };
 const labels = [_][]const u8{ "Title", "Album", "Length" };
 
-var state: usize = 0;
-var selected: usize = 0;
-var result: []const u8 = "";
+const DescriptionList = struct {
+    control: control.Control(enum { normal, long_value, disabled }) = .{},
+    property: kit.TabsState = .{},
 
-fn value(index: usize) []const u8 {
-    return switch (index) {
-        0 => if (state == 1) "A very long title that does not fit on this line" else "Night train",
-        1 => "Platforms",
-        else => "3:18",
-    };
-}
+    fn values(self: *const DescriptionList) [labels.len][]const u8 {
+        const long = self.control.state() == .long_value;
+        return .{ if (long) "A very long title that does not fit on this line" else "Night train", "Platforms", "3:18" };
+    }
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
+    pub fn handleKey(self: *DescriptionList, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (control.step(event) == 0 or self.control.refused()) return .stay;
+        _ = self.property.handleKey(event, labels.len);
+        // The result line shows the start of a value that the list shortens.
+        const value = self.values()[self.property.selected];
+        self.control.result = if (value.len > 24) value[0..24] else "";
         return .stay;
     }
-    if (control.step(event) == 0) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    selected = control.cycle(selected, labels.len, event);
-    result = if (value(selected).len > 24) value(selected)[0..24] else "";
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    for (labels, 0..) |label, index| {
-        const y = 50 + @as(i32, @intCast(index)) * 22;
-        const chosen = index == selected and state != 2;
-        kit.mono.draw(canvas, 12, y, label, if (chosen) theme.highlight else theme.text);
-        const text = value(index);
-        // Labels keep their column. A value that does not fit ends in an ellipsis.
-        var buffer: [24]u8 = undefined;
-        const shown = if (text.len > 24) std.fmt.bufPrint(&buffer, "{s}...", .{text[0..21]}) catch unreachable else text;
-        kit.mono.draw(canvas, 100, y, shown, theme.name);
+    pub fn view(self: *const DescriptionList, ui: *kit.Ui) void {
+        const shown = self.values();
+        self.control.view(ui, &.{.{ .key = "z/c", .action = "select" }}, ui.descriptionList(&labels, &shown, .{
+            .selected = if (self.control.disabled()) null else self.property.selected,
+        }).fillWidth());
     }
-    control.frame(canvas, context, .{ .title = "Description list", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "z/c", .action = "select" }} });
-}
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(DescriptionList, .{
     .info = .{
         .name = "Description list",
         .category = .data,
@@ -64,6 +44,4 @@ pub const demo: Demo = .{
         .result = "Long values end in ... and the labels stay aligned.",
     },
     .file = "description_list",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

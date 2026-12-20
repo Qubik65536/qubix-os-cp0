@@ -1,12 +1,79 @@
 //! What the proposed controls share: states along the top that F/X steps through, a line for
-//! the result of the last action, and the hint bar.
+//! the result of the last action, and the hint bar. Control is the frame for demos written as
+//! a struct with a view; the functions after it are for those that draw by hand.
 
 const std = @import("std");
 const kit = @import("kit");
+const Reply = @import("demo.zig").Reply;
 const ui = @import("ui.zig");
 
 /// What a key does in the Disabled state, which every control has.
 pub const disabled_result = "Disabled: no change";
+
+/// The names of the states of an enum, as the strip shows them: long_value is "Long value".
+fn stateNames(comptime State: type) [std.meta.fieldNames(State).len][]const u8 {
+    return comptime names: {
+        var names: [std.meta.fieldNames(State).len][]const u8 = undefined;
+        for (std.meta.fieldNames(State), 0..) |field, index| {
+            var name: [field.len]u8 = undefined;
+            for (field, 0..) |character, at| name[at] = if (character == '_') ' ' else character;
+            name[0] = std.ascii.toUpper(name[0]);
+            const final = name;
+            names[index] = &final;
+        }
+        break :names names;
+    };
+}
+
+/// The frame of a control demo: its states along the top, the control in the middle, the
+/// result of the last key under it, and the hints. State lists the states, such as
+/// enum { normal, mixed, disabled }; the one called disabled refuses every key.
+pub fn Control(comptime State: type) type {
+    return struct {
+        const Self = @This();
+        const names = stateNames(State);
+
+        states: kit.TabsState = .{ .vertical = true },
+        /// What the last key did, or why it did nothing.
+        result: []const u8 = "",
+
+        pub fn state(self: *const Self) State {
+            return @fromBackingInt(@intCast(self.states.selected));
+        }
+
+        pub fn disabled(self: *const Self) bool {
+            return self.state() == .disabled;
+        }
+
+        /// The keys every control shares: Esc leaves, and F/X moves to another state and
+        /// clears the result. Null when the key is the control's own.
+        pub fn handleKey(self: *Self, event: kit.KeyEvent) ?Reply {
+            if (!event.down) return .stay;
+            if (event.is(.esc)) return .leave;
+            if (self.states.handleKey(event, names.len) == null) return null;
+            self.result = "";
+            return .stay;
+        }
+
+        /// In the Disabled state, says that the key changes nothing. Returns whether it did.
+        pub fn refused(self: *Self) bool {
+            if (self.disabled()) self.result = disabled_result;
+            return self.disabled();
+        }
+
+        /// The screen: the control's own hints, then F/X and Fn+H while they fit.
+        pub fn view(self: *const Self, screen: *kit.Ui, hints: []const kit.widgets.Hint, control: *kit.ui.Element) void {
+            screen.hints(hints);
+            screen.hint("f/x", "state");
+            screen.hint("fn+h", "help");
+            screen.add(.{
+                screen.tabs(&self.states, &names, .{ .style = .segmented }),
+                screen.column().grow().center().paddingX(.large).child(control),
+                screen.text(self.result).color(.highlight).padding(.small),
+            });
+        }
+    };
+}
 
 /// F/X, or Fn with them, moves to the previous or next state. Returns whether it did.
 pub fn changeState(state: *usize, count: usize, event: kit.KeyEvent) bool {
@@ -95,6 +162,12 @@ pub fn frame(canvas: *kit.Canvas, context: kit.Context, screen: Screen) void {
     kit.widgets.drawTitleBar(canvas, theme, ui.lower(&title, screen.title), context.status);
     var hints: [5]kit.widgets.Hint = undefined;
     kit.widgets.drawHintBar(canvas, theme, hintsFor(&hints, screen.hints), null);
+}
+
+test "states are named from their enum" {
+    const names = stateNames(enum { normal, long_value, disabled });
+    try std.testing.expectEqualStrings("Normal", names[0]);
+    try std.testing.expectEqualStrings("Long value", names[1]);
 }
 
 test "extra hints give way when the bar is full" {

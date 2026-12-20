@@ -26,5 +26,14 @@ pub fn build(b: *std.Build) void {
     kit.addOptions("config", config);
 
     const tests = b.addTest(.{ .root_module = kit });
-    b.step("test", "Run the kit's tests").dependOn(&b.addRunArtifact(tests).step);
+    const test_step = b.step("test", "Run the kit's tests");
+    test_step.dependOn(&b.addRunArtifact(tests).step);
+    // The C interface, which apps in other languages link with.
+    const c_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("c_app.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "kit", .module = kit }},
+    }) });
+    test_step.dependOn(&b.addRunArtifact(c_tests).step);
 }

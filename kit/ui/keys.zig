@@ -1,0 +1,249 @@
+//! Keys: the movement keys of the device as one small enum, and the state of lists and tabs,
+//! which keep their selection and answer their own keys.
+//!
+//! The device has no arrow keys. They are printed on F, X, Z and C, and Fn with those letters
+//! gives the arrows. So a screen without a text field moves with the plain letters, and one
+//! with a field moves only with the arrows, because there the letters type.
+
+const std = @import("std");
+const events = @import("../event.zig");
+
+const KeyEvent = events.KeyEvent;
+
+pub const Nav = enum { up, down, left, right, enter, back };
+
+fn arrow(event: KeyEvent) ?Nav {
+    if (event.key != .named) return null;
+    return switch (event.key.named) {
+        .up => .up,
+        .down => .down,
+        .left => .left,
+        .right => .right,
+        .enter => .enter,
+        .esc => .back,
+        else => null,
+    };
+}
+
+/// F, X, Z and C or the arrows, Enter and Esc, whether the key goes down or up. Modifiers are
+/// not looked at: an app that gives Ctrl+C a job of its own checks for it first.
+pub fn nav(event: KeyEvent) ?Nav {
+    return switch (event.key) {
+        .named => arrow(event),
+        .character => |character| switch (character) {
+            'f' => .up,
+            'x' => .down,
+            'z' => .left,
+            'c' => .right,
+            else => null,
+        },
+    };
+}
+
+/// The selection of a list of rows, one under the other, and the rows in view. The app passes
+/// the number of rows with each key, so a list that a filter shortens never has a selection
+/// past its end.
+pub const ListState = struct {
+    selected: usize = 0,
+    /// How many rows show at once. The list scrolls to keep the selection among them. 0 shows
+    /// every row.
+    rows: usize = 0,
+    scroll: Scroll = .last_row,
+    /// The first row in view, which scroll = .as_needed keeps between keys.
+    top: usize = 0,
+    /// Up at the top goes to the bottom, and down at the bottom to the top.
+    wrap: bool = false,
+    /// A text field takes the letters, so only the arrows move.
+    typing: bool = false,
+
+    pub const Scroll = enum {
+        /// Once the list scrolls, the selection is on the last row in view, as on Home and in
+        /// Search.
+        last_row,
+        /// The view moves only as far as it must to keep the selection in it.
+        as_needed,
+    };
+
+    pub const Event = union(enum) {
+        /// The selection moved to this row.
+        select: usize,
+        /// Enter, on this row.
+        confirm: usize,
+        /// Esc.
+        cancel,
+    };
+
+    /// Keeps the selection on a list of this many rows.
+    pub fn clamp(self: *ListState, count: usize) void {
+        self.selected = @min(self.selected, count -| 1);
+    }
+
+    /// The first row in view, in a list of count rows.
+    pub fn first(self: *const ListState, count: usize) usize {
+        if (self.rows == 0) return 0;
+        const selected = @min(self.selected, count -| 1);
+        const top = switch (self.scroll) {
+            .last_row => (selected + 1) -| self.rows,
+            .as_needed => if (selected < self.top)
+                selected
+            else if (selected >= self.top + self.rows)
+                selected + 1 - self.rows
+            else
+                self.top,
+        };
+        // A list that got shorter shows as many rows as it can.
+        return @min(top, count -| self.rows);
+    }
+
+    pub fn handleKey(self: *ListState, event: KeyEvent, count: usize) ?Event {
+        if (!event.down) return null;
+        self.clamp(count);
+        defer self.top = self.first(count);
+        const key = (if (self.typing) arrow(event) else nav(event)) orelse return null;
+        switch (key) {
+            .up => {
+                if (self.selected > 0) {
+                    self.selected -= 1;
+                } else if (self.wrap and count > 1) {
+                    self.selected = count - 1;
+                } else return null;
+                return .{ .select = self.selected };
+            },
+            .down => {
+                if (self.selected + 1 < count) {
+                    self.selected += 1;
+                } else if (self.wrap and count > 1) {
+                    self.selected = 0;
+                } else return null;
+                return .{ .select = self.selected };
+            },
+            .enter => return if (count > 0) .{ .confirm = self.selected } else null,
+            .back => return .cancel,
+            .left, .right => return null,
+        }
+    }
+};
+
+/// The chosen one of a few options side by side, such as tabs or the states of a demo.
+pub const TabsState = struct {
+    selected: usize = 0,
+    /// Past the last comes the first again.
+    wrap: bool = true,
+    /// F/X and up/down move, for options one above the other. Otherwise Z/C and left/right.
+    vertical: bool = false,
+    /// Shown muted. Keys don't change it, but say why.
+    disabled: bool = false,
+
+    pub const Event = union(enum) {
+        select: usize,
+        /// A key would have changed the tab, but the tabs are disabled.
+        disabled,
+    };
+
+    fn move(self: *TabsState, forward: bool, count: usize) ?Event {
+        if (count == 0) return null;
+        if (self.disabled) return .disabled;
+        if (forward) {
+            if (self.selected + 1 < count) self.selected += 1 else if (self.wrap) self.selected = 0 else return null;
+        } else {
+            if (self.selected > 0) self.selected -= 1 else if (self.wrap) self.selected = count - 1 else return null;
+        }
+        return .{ .select = self.selected };
+    }
+
+    /// The next tab, as Ctrl+Tab gives in Editor.
+    pub fn next(self: *TabsState, count: usize) ?Event {
+        return self.move(true, count);
+    }
+
+    pub fn handleKey(self: *TabsState, event: KeyEvent, count: usize) ?Event {
+        if (!event.down) return null;
+        self.selected = @min(self.selected, count -| 1);
+        const key = nav(event) orelse return null;
+        const back: Nav, const forward: Nav = if (self.vertical) .{ .up, .down } else .{ .left, .right };
+        if (key == back) return self.move(false, count);
+        if (key == forward) return self.move(true, count);
+        return null;
+    }
+};
+
+fn press(key: events.Key) KeyEvent {
+    return .{ .key = key, .down = true };
+}
+
+const letter_x = press(.{ .character = 'x' });
+const arrow_down = press(.{ .named = .down });
+
+test "letters move only where they don't type" {
+    try std.testing.expectEqual(Nav.down, nav(letter_x).?);
+    try std.testing.expectEqual(null, nav(press(.{ .character = 'X' })));
+    var typing: ListState = .{ .typing = true };
+    try std.testing.expectEqual(null, typing.handleKey(letter_x, 3));
+    try std.testing.expectEqual(ListState.Event{ .select = 1 }, typing.handleKey(arrow_down, 3).?);
+}
+
+test "a list scrolls to the last row, or only as far as it must" {
+    var list: ListState = .{ .rows = 3 };
+    for (0..4) |_| _ = list.handleKey(letter_x, 10);
+    try std.testing.expectEqual(2, list.first(10));
+    _ = list.handleKey(press(.{ .character = 'f' }), 10);
+    try std.testing.expectEqual(1, list.first(10));
+    var steady: ListState = .{ .rows = 3, .scroll = .as_needed };
+    for (0..4) |_| _ = steady.handleKey(letter_x, 10);
+    try std.testing.expectEqual(2, steady.first(10));
+    // Up stays in view, so the view stays.
+    _ = steady.handleKey(press(.{ .character = 'f' }), 10);
+    try std.testing.expectEqual(2, steady.first(10));
+    // A filter that leaves four rows shows the last three.
+    steady.selected = 3;
+    try std.testing.expectEqual(1, steady.first(4));
+}
+
+test "a list stops at its ends, or wraps" {
+    var list: ListState = .{};
+    try std.testing.expectEqual(null, list.handleKey(press(.{ .named = .up }), 3));
+    _ = list.handleKey(letter_x, 3);
+    _ = list.handleKey(letter_x, 3);
+    try std.testing.expectEqual(null, list.handleKey(letter_x, 3));
+    try std.testing.expectEqual(2, list.selected);
+    list.wrap = true;
+    try std.testing.expectEqual(ListState.Event{ .select = 0 }, list.handleKey(letter_x, 3).?);
+    try std.testing.expectEqual(ListState.Event{ .confirm = 0 }, list.handleKey(press(.{ .named = .enter }), 3).?);
+    try std.testing.expectEqual(null, list.handleKey(press(.{ .named = .enter }), 0));
+    try std.testing.expectEqual(ListState.Event.cancel, list.handleKey(press(.{ .named = .esc }), 3).?);
+}
+
+test "random keys keep the selection on the list and in view" {
+    var prng: std.Random.DefaultPrng = .init(7);
+    const random = prng.random();
+    for (0..200) |_| {
+        const rows = 1 + random.uintLessThan(usize, 6);
+        var list: ListState = .{ .rows = rows, .wrap = random.boolean(), .typing = random.boolean(), .scroll = random.enumValue(ListState.Scroll) };
+        var count = random.uintLessThan(usize, 20);
+        for (0..200) |_| {
+            if (random.uintLessThan(u8, 10) == 0) count = random.uintLessThan(usize, 20);
+            const keys = [_]events.Key{ .{ .named = .up }, .{ .named = .down }, .{ .character = 'f' }, .{ .character = 'x' }, .{ .named = .enter } };
+            _ = list.handleKey(press(keys[random.uintLessThan(usize, keys.len)]), count);
+            try std.testing.expect(count == 0 or list.selected < count);
+            const top = list.first(count);
+            try std.testing.expect(count == 0 or (list.selected >= top and list.selected < top + rows));
+            try std.testing.expect(top + rows <= @max(count, rows));
+        }
+    }
+}
+
+test "tabs wrap, follow their axis, and refuse while disabled" {
+    var tabs: TabsState = .{};
+    try std.testing.expectEqual(TabsState.Event{ .select = 2 }, tabs.handleKey(press(.{ .character = 'z' }), 3).?);
+    try std.testing.expectEqual(null, tabs.handleKey(letter_x, 3));
+    try std.testing.expectEqual(TabsState.Event{ .select = 0 }, tabs.next(3).?);
+    var states: TabsState = .{ .vertical = true };
+    try std.testing.expectEqual(TabsState.Event{ .select = 1 }, states.handleKey(letter_x, 3).?);
+    tabs.disabled = true;
+    try std.testing.expectEqual(TabsState.Event.disabled, tabs.handleKey(press(.{ .character = 'c' }), 3).?);
+    try std.testing.expectEqual(0, tabs.selected);
+    var stopping: TabsState = .{ .wrap = false };
+    try std.testing.expectEqual(null, stopping.handleKey(press(.{ .named = .left }), 3));
+    for (0..10) |_| _ = stopping.handleKey(press(.{ .named = .right }), 3);
+    try std.testing.expectEqual(2, stopping.selected);
+}

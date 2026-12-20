@@ -148,6 +148,9 @@ pub fn cells(text: []const u8) usize {
     return count;
 }
 
+/// Room above the capitals and below the baseline in a line of text. See Font.lineHeight.
+pub const line_room = 2;
+
 /// A monospaced font. Its measures are logical pixels, the same at every render scale.
 pub const Font = struct {
     advance: i32,
@@ -156,6 +159,14 @@ pub const Font = struct {
 
     /// Room above the cap height in a cell, in logical pixels: ABOVE in font.py.
     const above = 3;
+
+    /// The height of a line of text: the capitals, with 2 pixels above them and 2 below the
+    /// baseline. Centring this box centres the capitals, so text lines up in rows, bars and
+    /// buttons alike. Wrapped lines are this far apart. Accents and Chinese characters reach
+    /// into the room above, and descenders into the room below.
+    pub fn lineHeight(self: Font) i32 {
+        return self.cap_height + 2 * line_room;
+    }
 
     pub fn measure(self: Font, text: []const u8) i32 {
         return self.advance * @as(i32, @intCast(cells(text)));

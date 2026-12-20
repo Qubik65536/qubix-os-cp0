@@ -1,10 +1,8 @@
 //! Key hints: the keys of a screen and what they do, at the bottom.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
 const Screen = struct { name: []const u8, hints: []const kit.widgets.Hint, pages: ?kit.widgets.PageIndicator = null };
 
@@ -26,31 +24,31 @@ const screens = [_]Screen{
     } },
 };
 
-var shown: usize = 0;
+const KeyHints = struct {
+    shown: kit.TabsState = .{},
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (ui.direction(event)) |to| switch (to) {
-        .left => shown = (shown + screens.len - 1) % screens.len,
-        .right => shown = (shown + 1) % screens.len,
-        else => {},
-    };
-    return .stay;
-}
+    pub fn handleKey(self: *KeyHints, event: kit.KeyEvent) Reply {
+        if (event.down and event.is(.esc)) return .leave;
+        _ = self.shown.handleKey(event, screens.len);
+        return .stay;
+    }
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    const screen = screens[shown];
-    kit.widgets.drawTitleBar(canvas, theme, "key hints", context.status);
-    var buffer: [32]u8 = undefined;
-    kit.mono.draw(canvas, ui.left, 30, std.fmt.bufPrint(&buffer, "{s}  {d} of {d}", .{ screen.name, shown + 1, screens.len }) catch unreachable, theme.highlight);
-    _ = ui.paragraph(canvas, 52, "Z/C compares screens. Each bar is a hint bar with its own keys. Esc goes back.", theme.name);
-    kit.mono.draw(canvas, ui.left, 138, "live demo: hint bar  v", theme.highlight);
-    kit.widgets.drawHintBar(canvas, theme, screen.hints, screen.pages);
-}
+    pub fn view(self: *const KeyHints, ui: *kit.Ui) void {
+        const screen = screens[self.shown.selected];
+        ui.hints(screen.hints);
+        if (screen.pages) |pages| ui.pages(pages.count, pages.current);
+        ui.add(.{
+            ui.column().padding(.small).gap(.medium).children(.{
+                ui.textf("{s}  {d} of {d}", .{ screen.name, self.shown.selected + 1, screens.len }).color(.highlight),
+                ui.text("Z/C compares screens. Each bar is a hint bar with its own keys. Esc goes back.").wrap().color(.name),
+            }),
+            ui.spacer(),
+            ui.text("live demo: hint bar  v").color(.highlight).padding(.small),
+        });
+    }
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(KeyHints, .{
     .info = .{
         .name = "Key hints",
         .category = .widgets,
@@ -60,6 +58,4 @@ pub const demo: Demo = .{
         .result = "Short key names in badges, actions beside them, page dots at the right end.",
     },
     .file = "key_hints",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

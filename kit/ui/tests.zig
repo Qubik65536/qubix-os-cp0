@@ -1,0 +1,366 @@
+//! Tests of the Ui: layout, painting in both themes, the components against the widgets they
+//! match, and random trees.
+
+const std = @import("std");
+const canvases = @import("../canvas.zig");
+const font = @import("../font.zig");
+const themes = @import("../theme.zig");
+const TextField = @import("../text_field.zig").TextField;
+const widgets = @import("../widgets.zig");
+const layout = @import("layout.zig");
+const ui_module = @import("ui.zig");
+
+const Canvas = canvases.Canvas;
+const Rect = canvases.Rect;
+const Ui = ui_module.Ui;
+const Element = ui_module.Element;
+
+// Too large for the stack.
+var canvas: Canvas = .{};
+var expected: Canvas = .{};
+
+fn context(theme: *const themes.Theme) @import("../app.zig").Context {
+    return .{ .theme = theme, .status = .{} };
+}
+
+// Parsed at run time: at compile time it would take too long.
+var default_theme: themes.Theme = undefined;
+var orange_theme: themes.Theme = undefined;
+
+fn loadThemes() void {
+    default_theme = themes.BuiltIn.default.load();
+    orange_theme = themes.BuiltIn.orange.load();
+}
+
+fn expectRect(element: *const Element, x: i32, y: i32, w: i32, h: i32) !void {
+    try std.testing.expectEqual(Rect{ .x = x, .y = y, .w = w, .h = h }, element.rect);
+}
+
+test "a row puts children side by side, with gaps and padding" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const a = ui.box().size(10, 10);
+    const b = ui.box().size(20, 10);
+    const row = ui.row().padding(.tiny).gap(.px(5)).children(.{ a, b });
+    ui.add(.{row});
+    ui.end();
+    // The root fills the content box of the screen, and stretches the row across it.
+    try expectRect(row, 4, 3, 312, 14);
+    try expectRect(a, 6, 5, 10, 10);
+    try expectRect(b, 21, 5, 20, 10);
+}
+
+test "a column puts children one under the other, and stretches them" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    ui.title("t");
+    const a = ui.box().height(10);
+    const b = ui.box().height(5).width(40);
+    ui.add(.{ui.column().paddingX(.small).gap(.small).children(.{ a, b })});
+    ui.end();
+    // The content box starts a gap below the title bar.
+    try expectRect(a, 8, 22, 304, 10);
+    try expectRect(b, 8, 36, 40, 5);
+}
+
+test "growing children share the free room, rounded down" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const fixed = ui.box().width(20);
+    const one = ui.box().grow();
+    const two = ui.box().grow();
+    const three = ui.box().grow();
+    ui.add(.{ui.row().width(102).children(.{ fixed, one, two, three })});
+    ui.end();
+    try std.testing.expectEqual(27, one.rect.w);
+    try std.testing.expectEqual(51, two.rect.x);
+    try std.testing.expectEqual(78, three.rect.x);
+}
+
+test "children align across and are justified along" {
+    loadThemes();
+    for ([_]ui_module.Align{ .start, .center, .end }, [_]i32{ 0, 15, 30 }) |alignment, y| {
+        var ui: Ui = .begin(&canvas, context(&default_theme));
+        const small = ui.box().size(10, 10);
+        ui.add(.{ui.row().height(40).alignment(alignment).child(small)});
+        ui.end();
+        try std.testing.expectEqual(3 + y, small.rect.y);
+    }
+    for ([_]ui_module.Justify{ .start, .center, .end, .between }, [_][2]i32{ .{ 0, 10 }, .{ 40, 50 }, .{ 80, 90 }, .{ 0, 90 } }) |justify, xs| {
+        var ui: Ui = .begin(&canvas, context(&default_theme));
+        const a = ui.box().size(10, 10);
+        const b = ui.box().size(10, 10);
+        ui.add(.{ui.row().width(100).justify(justify).children(.{ a, b })});
+        ui.end();
+        try std.testing.expectEqual(4 + xs[0], a.rect.x);
+        try std.testing.expectEqual(4 + xs[1], b.rect.x);
+    }
+}
+
+test "nested boxes, text sizes and anchored children" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const label = ui.text("abc");
+    const wide = ui.text("\u{4f60}\u{597d}");
+    const small = ui.text("abc").font(.small);
+    const wrapped = ui.text("aaaa bbbb cccc").wrap();
+    const badge = ui.box().size(8, 8).at(.top_right, .px(6), .px(-4));
+    const inner = ui.row().gap(.px(1)).alignment(.start).children(.{ label, wide, small });
+    const outer = ui.column().padding(.px(10)).children(.{ inner, ui.column().width(72).child(wrapped), badge });
+    ui.add(.{outer});
+    ui.end();
+    // Each line of text is a line box: the capitals and 2 pixels above and below.
+    try expectRect(label, 14, 13, 24, 13);
+    try std.testing.expectEqual(32, wide.rect.w);
+    try std.testing.expectEqual(21, small.rect.w);
+    try std.testing.expectEqual(12, small.rect.h);
+    // 72 pixels hold nine cells: two words to a line.
+    try std.testing.expectEqual(2 * 13, wrapped.rect.h);
+    try expectRect(badge, 316 - 6 - 8, 3 - 4, 8, 8);
+    try std.testing.expectEqual(10 + 13 + 26 + 10, outer.rect.h);
+}
+
+test "a percent width is a part of the parent's room" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const bar = ui.box().widthPercent(60).fillHeight();
+    ui.add(.{ui.box().size(280, 12).padding(.tiny).child(bar)});
+    ui.end();
+    try expectRect(bar, 6, 5, 165, 8);
+}
+
+test "too many elements still draw, with a marker" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    canvas.clear(default_theme.background);
+    const column = ui.column();
+    for (0..ui_module.max_elements + 10) |_| _ = column.child(ui.text("x"));
+    ui.add(.{column});
+    ui.end();
+    try std.testing.expect(ui.overflowed);
+    try std.testing.expectEqual(default_theme.highlight, canvas.pixels[316]);
+}
+
+test "an element joins one parent, and never its own child" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const a = ui.column();
+    const b = ui.column();
+    _ = a.child(b);
+    _ = b.child(a);
+    const c = ui.column().child(b);
+    ui.add(.{ a, c });
+    ui.end();
+    try std.testing.expectEqual(a.index, b.parent);
+    try std.testing.expectEqual(ui_module.Element, @TypeOf(a.*));
+    try std.testing.expectEqual(@as(u16, ui.root_index), a.parent);
+}
+
+test "a list row draws what drawListItem draws, in both themes" {
+    loadThemes();
+    for ([_]*const themes.Theme{ &default_theme, &orange_theme }) |theme| {
+        for ([_]?@import("../icon.zig").Icon{ null, .files }) |icon| for ([_]bool{ false, true }) |selected| {
+            const rect: Rect = .{ .x = 4, .y = 48, .w = 312, .h = 26 };
+            expected.clear(theme.background);
+            widgets.drawListItem(&expected, theme, rect, icon, "settings", selected);
+            canvas.clear(theme.background);
+            var ui: Ui = .begin(&canvas, context(theme));
+            _ = ui.root().padding(.none);
+            ui.add(.{ui.column().paddingTop(.px(48)).paddingX(.small).child(ui.listRow(.{ .label = "settings", .icon = icon }, selected))});
+            ui.end();
+            try std.testing.expectEqualSlices(canvases.Color, &expected.pixels, &canvas.pixels);
+        };
+    }
+}
+
+test "an input draws what drawTextField draws, and the bars what the widgets draw" {
+    loadThemes();
+    for ([_]*const themes.Theme{ &default_theme, &orange_theme }) |theme| {
+        var field: TextField = .init(24);
+        field.setText("ter");
+        expected.clear(theme.background);
+        widgets.drawTextField(&expected, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$", "ter");
+        widgets.drawTitleBar(&expected, theme, "find", .{});
+        widgets.drawHintBar(&expected, theme, &.{.{ .key = "ent", .action = "open" }}, .{ .count = 2, .current = 1 });
+        canvas.clear(theme.background);
+        var ui: Ui = .begin(&canvas, context(theme));
+        ui.title("find");
+        ui.hint("ent", "open");
+        ui.pages(2, 1);
+        ui.add(ui.input(&field, "~$"));
+        ui.end();
+        try std.testing.expectEqualSlices(canvases.Color, &expected.pixels, &canvas.pixels);
+    }
+}
+
+test "hints that don't fit are left out from the end" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    for (0..6) |_| ui.hint("fn+h", "help");
+    try std.testing.expectEqual(3, ui.fittingHints().len);
+    ui.end();
+}
+
+test "every component renders in both themes" {
+    loadThemes();
+    for ([_]*const themes.Theme{ &default_theme, &orange_theme }) |theme| {
+        for ([_]bool{ false, true }) |disabled| {
+            canvas.clear(theme.background);
+            var ui: Ui = .begin(&canvas, context(theme));
+            var field: TextField = .init(24);
+            field.setText("\u{4f60}\u{597d} ok");
+            const list_state: ui_module.ListState = .{ .selected = 3, .rows = 2 };
+            const tabs_state: ui_module.TabsState = .{ .selected = 1, .disabled = disabled };
+            ui.title("components");
+            ui.hints(&.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } });
+            ui.add(.{
+                ui.input(&field, "~$"),
+                ui.row().gap(.small).children(.{
+                    ui.list(&list_state, &[_][]const u8{ "a", "b", "c", "d", "e" }, .{ .scroll_bar = true }).grow(),
+                    ui.list(&list_state, &[_]ui_module.ListItem{ .{ .label = "x", .value = "1", .icon = .gps }, .{ .label = "y" } }, .{}).grow(),
+                }),
+                ui.tabs(&tabs_state, &.{ "one", "two", "three" }, .{}),
+                ui.tabs(&tabs_state, &.{ "one", "two" }, .{ .style = .segmented }),
+                ui.row().gap(.small).children(.{
+                    ui.button("Save", .{ .primary = true, .disabled = disabled }),
+                    ui.checkbox("a", .{ .checked = true, .disabled = disabled }),
+                    ui.radio("b", .{ .chosen = true, .disabled = disabled }),
+                    ui.toggleSwitch(true, .{ .label = "c", .disabled = disabled }),
+                }),
+                ui.row().gap(.small).children(.{
+                    ui.box().width(48).child(ui.slider(70, .{ .disabled = disabled })),
+                    ui.progress(40, .{ .caption = "40%", .muted = disabled }).width(60),
+                    ui.badge(120, .{ .disabled = disabled }),
+                    ui.badge(3, .{ .dot = true }),
+                    ui.badge(0, .{}),
+                    ui.keyBadge("ent"),
+                    ui.spinner(1.0, !disabled),
+                    ui.tile(.files, "files", true).at(.bottom_right, .none, .none),
+                }),
+                ui.descriptionList(&.{ "Title", "Album" }, &.{ "A very long title that does not fit", "x" }, .{ .selected = 0 }),
+                ui.emptyState("nothing", .{ .detail = "Backspace clears the filter, and the list returns." }),
+                ui.paint(@as(u8, 3), struct {
+                    fn draw(value: u8, on: *Canvas, rect: Rect, roles: *const themes.Theme) void {
+                        on.fill(.{ .x = rect.x, .y = rect.y, .w = value, .h = value }, roles.icon);
+                    }
+                }.draw).size(10, 10),
+            });
+            ui.dialog("Discard your edits?", &.{ "Discard", "Keep" }, &tabs_state);
+            ui.notification("Ben: on my way, and this message is far too long to fit");
+            ui.end();
+            try std.testing.expect(!ui.overflowed);
+        }
+    }
+}
+
+test "centring needs no offsets: a line box sits in the middle of a row" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const label = ui.text("Mute");
+    const centred = ui.column().grow().center().child(label);
+    ui.title("t");
+    ui.hint("ent", "go");
+    ui.add(.{centred});
+    ui.end();
+    // The content box is 312 by 130 at 4, 22, and the line box 32 by 13.
+    try expectRect(centred, 4, 22, 312, 130);
+    try expectRect(label, 4 + 140, 22 + 58, 32, 13);
+    // In a list row the capitals start 8 pixels down, as drawListItem draws them.
+    var row: Ui = .begin(&canvas, context(&default_theme));
+    const name = row.text("files");
+    row.add(row.row().height(ui_module.row_height).alignment(.center).child(name));
+    row.end();
+    try std.testing.expectEqual(3 + 8, name.rect.y + font.line_room);
+}
+
+test "a box that clips cuts what its children draw at its edge" {
+    loadThemes();
+    canvas.clear(default_theme.background);
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    _ = ui.root().padding(.none);
+    ui.add(ui.row().size(10, 10).clip().child(ui.box().size(40, 40).background(.highlight)));
+    ui.end();
+    try std.testing.expectEqual(default_theme.highlight, canvas.pixels[9 * canvases.width + 9]);
+    try std.testing.expectEqual(default_theme.background, canvas.pixels[9 * canvases.width + 10]);
+    try std.testing.expectEqual(default_theme.background, canvas.pixels[10 * canvases.width + 9]);
+    try std.testing.expectEqual(canvases.Rect{ .x = 0, .y = 0, .w = 320, .h = 170 }, canvas.clip);
+}
+
+test "a dialog is centred between the bars, and a notification sits at the top" {
+    loadThemes();
+    var focus: ui_module.TabsState = .{};
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    ui.title("t");
+    ui.hint("ent", "go");
+    ui.dialog("Discard?", &.{ "Discard", "Keep" }, &focus);
+    ui.notification("Ben: on my way");
+    ui.end();
+    const dialog = ui.element(ui.overlays[0].index);
+    try std.testing.expectEqual(@divTrunc(320 - dialog.rect.w, 2), dialog.rect.x);
+    try std.testing.expectEqual(19 + @divTrunc(134 - dialog.rect.h, 2), dialog.rect.y);
+    try expectRect(ui.element(ui.overlays[1].index), 4, 22, 312, ui_module.compact_height);
+}
+
+/// Builds a random tree under parent, sized so that it can fit, and returns how many
+/// elements it made.
+fn randomTree(ui: *Ui, random: std.Random, parent: *Element, depth: usize) void {
+    const count = random.uintLessThan(usize, 4);
+    for (0..count) |_| {
+        const leaf = depth == 0 or random.uintLessThan(u8, 3) == 0;
+        const made = if (leaf) switch (random.uintLessThan(u8, 4)) {
+            0 => ui.text("abc"),
+            1 => ui.icon(.gps),
+            2 => ui.box().size(random.uintLessThan(u8, 30), random.uintLessThan(u8, 30)),
+            else => ui.spacer(),
+        } else if (random.boolean()) ui.row() else ui.column();
+        _ = made.gap(.px(random.uintLessThan(u8, 4))).padding(.px(random.uintLessThan(u8, 4)));
+        _ = made.alignment(random.enumValue(ui_module.Align)).justify(random.enumValue(ui_module.Justify));
+        if (random.uintLessThan(u8, 4) == 0) _ = made.grow();
+        if (random.uintLessThan(u8, 6) == 0) _ = made.fillWidth();
+        if (random.uintLessThan(u8, 6) == 0) _ = made.border(.main).corners(.highlight).background(.tile);
+        if (random.uintLessThan(u8, 8) == 0) _ = made.clip();
+        _ = parent.child(made);
+        if (!leaf) randomTree(ui, random, made, depth - 1);
+    }
+}
+
+fn checkInside(element: *const Element) !void {
+    // A box that clips may be squeezed below its content, which it then cuts.
+    if (element.style.clip) return;
+    var children = element.iterator();
+    while (children.next()) |child| {
+        if (child.style.anchor != null) continue;
+        const outer = element.rect;
+        const inner = child.rect;
+        std.testing.expect(inner.x >= outer.x and inner.y >= outer.y and inner.x + inner.w <= outer.x + outer.w and inner.y + inner.h <= outer.y + outer.h) catch |err| {
+            std.debug.print("{any} {any} {any}\n is outside {any} {any}\n", .{ inner, child.style, child.content, outer, element.style });
+            return err;
+        };
+        try checkInside(child);
+    }
+}
+
+test "random trees: what fits lies inside its parent, and nothing panics" {
+    loadThemes();
+    var prng: std.Random.DefaultPrng = .init(0x51de);
+    const random = prng.random();
+    var checked: usize = 0;
+    for (0..2000) |_| {
+        var ui: Ui = .begin(&canvas, context(if (random.boolean()) &default_theme else &orange_theme));
+        if (random.boolean()) ui.title("random");
+        const top = if (random.boolean()) ui.row() else ui.column();
+        randomTree(&ui, random, top, 4);
+        ui.add(.{top});
+        const fits = blk: {
+            layout.inherit(ui.root(), .mono, .text, false);
+            const size = layout.measure(ui.root(), canvases.width);
+            break :blk size[0] <= canvases.width and size[1] <= canvases.height - 19;
+        };
+        ui.end();
+        if (fits) {
+            try checkInside(ui.root());
+            checked += 1;
+        }
+    }
+    try std.testing.expect(checked > 1000);
+}

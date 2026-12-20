@@ -1,48 +1,31 @@
 //! Switch: turns a setting on or off at once, with the value in words too.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
-const control = @import("../control.zig");
+const Control = @import("../control.zig").Control;
 
-const states = [_][]const u8{ "Normal", "Compact", "Disabled" };
+const Switch = struct {
+    control: Control(enum { normal, compact, disabled }) = .{},
+    on: bool = false,
 
-var state: usize = 0;
-var on = false;
-var result: []const u8 = "";
-
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
+    pub fn handleKey(self: *Switch, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (!event.is(.enter) or self.control.refused()) return .stay;
+        self.on = !self.on;
+        self.control.result = if (self.on) "Sound muted" else "Sound on";
         return .stay;
     }
-    if (!event.is(.enter)) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
+
+    pub fn view(self: *const Switch, ui: *kit.Ui) void {
+        self.control.view(ui, &.{.{ .key = "ent", .action = "switch" }}, ui.toggleSwitch(self.on, .{
+            .label = if (self.control.state() == .compact) "" else "Mute sound",
+            .disabled = self.control.disabled(),
+        }));
     }
-    on = !on;
-    result = if (on) "Sound muted" else "Sound on";
-    return .stay;
-}
+};
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    const muted = state == 2;
-    const track: kit.Rect = .{ .x = 200, .y = 72, .w = 36, .h = 16 };
-    canvas.fill(track, if (on and !muted) theme.main else theme.tile);
-    canvas.stroke(track, 1, if (muted) theme.wallpaper else theme.main);
-    canvas.fill(.{ .x = if (on) 222 else 202, .y = 74, .w = 12, .h = 12 }, if (muted) theme.wallpaper else theme.highlight);
-    if (state != 1) kit.mono.draw(canvas, 70, 76, "Mute sound", if (muted) theme.wallpaper else theme.name);
-    kit.mono.draw(canvas, 246, 76, if (on) "on" else "off", theme.text);
-    control.frame(canvas, context, .{ .title = "Switch", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "ent", .action = "switch" }} });
-}
-
-pub const demo: Demo = .{
+pub const demo = Demo.of(Switch, .{
     .info = .{
         .name = "Switch",
         .category = .actions,
@@ -52,6 +35,4 @@ pub const demo: Demo = .{
         .result = "The word on or off repeats the position, even in Compact.",
     },
     .file = "switch",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

@@ -35,6 +35,15 @@ pub const Rect = struct {
         return x >= self.x and y >= self.y and x < self.x + self.w and y < self.y + self.h;
     }
 
+    /// The part that both rectangles cover: empty, with no width or height, when they don't meet.
+    pub fn intersect(self: Rect, other: Rect) Rect {
+        const left = @max(self.x, other.x);
+        const top = @max(self.y, other.y);
+        const right = @min(self.x + self.w, other.x + other.w);
+        const bottom = @min(self.y + self.h, other.y + other.h);
+        return .{ .x = left, .y = top, .w = @max(0, right - left), .h = @max(0, bottom - top) };
+    }
+
     fn scaled(self: Rect, scale: i32) Rect {
         return .{ .x = self.x * scale, .y = self.y * scale, .w = self.w * scale, .h = self.h * scale };
     }
@@ -88,9 +97,19 @@ fn quantise(value: u8, highest: u16) u16 {
 
 pub const Canvas = struct {
     scale: usize = 1,
+    /// Drawing outside this rectangle, in logical pixels, changes nothing. See setClip.
+    clip: Rect = bounds,
     pixels: [max_pixels]Color = undefined,
 
     const bounds: Rect = .{ .x = 0, .y = 0, .w = width, .h = height };
+
+    /// Limits drawing to a rectangle and returns the limit it had, to put back the same way.
+    /// The Ui uses it for a box whose children must not draw past its edges.
+    pub fn setClip(self: *Canvas, rect: Rect) Rect {
+        const before = self.clip;
+        self.clip = rect.intersect(bounds);
+        return before;
+    }
 
     /// Sets the render scale. A larger one than this build supports becomes the largest.
     pub fn setScale(self: *Canvas, scale: usize) void {
@@ -102,10 +121,11 @@ pub const Canvas = struct {
         return width * height * self.scale * self.scale * 2;
     }
 
-    /// Blends one real pixel, in real coordinates. Pixels outside the canvas are clipped.
+    /// Blends one real pixel, in real coordinates. Pixels outside the canvas or the clip are
+    /// left alone.
     pub fn blendPixel(self: *Canvas, x: i32, y: i32, color: Color, alpha: u8) void {
         const scale: i32 = @intCast(self.scale);
-        if (!bounds.scaled(scale).contains(x, y)) return;
+        if (!self.clip.scaled(scale).contains(x, y)) return;
         const index: usize = @intCast(y * width * scale + x);
         self.pixels[index] = blend(self.pixels[index], color, alpha);
     }
@@ -113,14 +133,12 @@ pub const Canvas = struct {
     /// Fills a rectangle, in logical coordinates.
     pub fn fill(self: *Canvas, rect: Rect, color: Color) void {
         const scale: i32 = @intCast(self.scale);
-        const area = rect.scaled(scale);
+        const area = rect.intersect(self.clip).scaled(scale);
+        if (area.w == 0 or area.h == 0) return;
         const stride = width * scale;
-        const left = @max(area.x, 0);
-        const right = @min(area.x + area.w, stride);
-        if (left >= right) return;
-        var y = @max(area.y, 0);
-        while (y < @min(area.y + area.h, height * scale)) : (y += 1) {
-            @memset(self.pixels[@intCast(y * stride + left)..@intCast(y * stride + right)], color);
+        var y = area.y;
+        while (y < area.y + area.h) : (y += 1) {
+            @memset(self.pixels[@intCast(y * stride + area.x)..@intCast(y * stride + area.x + area.w)], color);
         }
     }
 
@@ -277,6 +295,28 @@ test "a polygon is filled inside and smooth at its edge" {
         try std.testing.expect(edge.r > 0 and edge.r < 255);
     }
     test_canvas.fillPolygon(&.{ .{ -50, -50 }, .{ 900, -50 }, .{ 900, 900 } }, white); // clipped
+}
+
+test "drawing outside the clip changes nothing, and the clip can be put back" {
+    const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+    const white: Color = .{ .r = 255, .g = 255, .b = 255 };
+    test_canvas.setScale(2);
+    test_canvas.clear(black);
+    const before = test_canvas.setClip(.{ .x = 10, .y = 10, .w = 5, .h = 5 });
+    test_canvas.fill(.{ .x = 0, .y = 0, .w = 320, .h = 170 }, white);
+    test_canvas.fillPolygon(&.{ .{ 0, 0 }, .{ 320, 0 }, .{ 320, 170 }, .{ 0, 170 } }, white);
+    _ = test_canvas.setClip(before);
+    var inked: usize = 0;
+    for (test_canvas.pixels[0 .. width * height * 4]) |pixel| {
+        if (pixel.r == 255) inked += 1;
+    }
+    // Five by five logical pixels, each two by two real ones.
+    try std.testing.expectEqual(5 * 5 * 4, inked);
+    try std.testing.expectEqual(Rect{ .x = 0, .y = 0, .w = width, .h = height }, test_canvas.clip);
+    // A clip past the edge is cut at it.
+    _ = test_canvas.setClip(.{ .x = 300, .y = -5, .w = 100, .h = 10 });
+    try std.testing.expectEqual(Rect{ .x = 300, .y = 0, .w = 20, .h = 5 }, test_canvas.clip);
+    _ = test_canvas.setClip(before);
 }
 
 test "the scale stays within what this build supports" {

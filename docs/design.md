@@ -338,11 +338,17 @@ live in `apps/`; the command also takes a path to a folder anywhere else.
 ### Sample apps
 
 **Christmas tree** (`apps/christmas-tree`, Rust). A turning tree of about 7,000 glowing
-particles around a spiral ribbon, with fairy lights, sparkles, falling snow and shooting
-stars. Every pixel is computed by the app and drawn by the kit as an image. Its colours come
-from the theme: **Dusk** runs from main at the ground to highlight at the top, and Enter
-switches to highlight, icon, name or main alone. Z/C spin it, Space stops it, F/X loosen or
-tighten the cloud, S changes the snow, L turns the lights off and Esc quits. Try it with
+particles around a spiral ribbon, with fairy lights in Christmas colours, sparkles, falling
+snow and shooting stars. Every pixel is computed by the app and drawn by the kit as an image.
+The scene is artwork, like a photo, so its palettes have colours of their own: **Dusk**, from
+#56728B at the ground to #FF7E30 at the top, then Lavender, Gold, Ice, Rose and Mint on a black
+sky, and **Theme**, which takes main, highlight and the background from the theme. Enter goes
+to the next palette, and 1 to 7 choose one. Z/C spin the tree, Space pauses it, F/X loosen or
+tighten the cloud, S changes the snow and L turns the lights off. Each change shows its new
+value at the bottom for a moment, such as `Snow Heavy`. Fn+H opens a card with every key and
+its value; Esc closes it, and Esc again quits. Text over the scene uses the theme's colour
+roles. The palette and the other choices, except a pause, are kept in
+`~/.config/qubix/christmas-tree.conf`. Tested headless; not yet on the device. Try it with
 `./qubix run christmas-tree`.
 
 ### App templates
@@ -460,6 +466,62 @@ and behaviours as search terms. `Choices` finds Radio, `Toggle` finds the
 pressed state of Button, and `Confirmation` and `Focus trap` find Dialog. A focus trap keeps keyboard
 focus inside an open dialog. Keep separate demos when the behaviour differs.
 A checkbox marks an item for inclusion. A switch changes a setting immediately.
+
+#### Layout and components
+
+**Built.** The kit's [Ui](../kit/ui/ui.zig) builds a screen from elements: rows,
+columns, text, icons and components. An app says what is on the screen in `view`,
+and the kit lays it out and paints it. Ten Zig demos use it: List, Empty state, Title
+bar, Key hints, Checkbox, Switch, Tabs, Progress, Badge and Description list. The C
+interface has it too. *Next:* the C++, Rust and OCaml catalogues. Until then
+`./qubix compare` reports nine of these demos; List kept its pixels.
+
+| Placed by hand | Built from the rules |
+| --- | --- |
+| ![Checkbox demo with its parts placed by hand](pictures/layout-checkbox-before.png) | ![The same demo built from the rules below](pictures/layout-checkbox-after.png) |
+
+These rules make every screen line up with Home and Search, and keep the code of a
+screen free of numbers.
+
+- **Line box.** Each line of text is a box: the capitals with 2 pixels above them and
+  2 below the baseline. In the system font it is 13 pixels high, in the small font 12
+  and in the clock font 23. The baseline is always at the same place in the box, so
+  centring the box centres the text, in a list row, a bar or a button alike. Wrapped
+  lines are one box apart.
+- **Spacing scale.** Gaps and padding are one of four steps: *tiny* 2 pixels, between
+  a frame and what it holds; *small* 4, the side margin and small parts that belong
+  together; *medium* 8, from the edge of a box to its text and between the lines of a
+  group; *large* 12, between groups and inside dialogs. Home, Search and the widgets
+  already use these distances. A drawing of an app's own may use other numbers.
+- **Standard screen.** The title bar at the top, the hint bar at the bottom, the
+  content between them. The content box is 312 by 130 pixels at x 4, y 22: 4 pixels
+  from the sides, 3 below the title bar's line and 1 above the hint bar's line, as the
+  bar's badges keep. Its parts stack 3 pixels apart, like the tiles of Home. Search
+  fills it exactly: a field of 23 pixels and four rows.
+- **Rows and heights.** A list row is 26 pixels, two line boxes. A compact control,
+  such as a tab, a part of a segmented control or a dialog's button, is 18, as high as
+  the title bar. A text field is 23 and a tile 102 by 62. Equal parts share the width
+  with 3 pixels between them, so three line up with the columns of Home. A list
+  scrolls so that the selection is on its last row, as on Home; it can also scroll only
+  as far as it must.
+- **Selection and focus.** The selected row or tab looks like the selected tile:
+  filled in a theme that fills, framed in one that frames. The chosen part of a
+  segmented control and the focused button of a dialog are filled with the main
+  colour. One look for each meaning, so it is learnt once.
+- **Disabled and busy.** A disabled control is drawn in the muted colour, the
+  wallpaper role, and keeps its place. A key it ignores says why on the result line,
+  such as `Disabled: no change`. Work in progress shows a spinner or a progress bar,
+  and a key that would start it again does nothing. The state is always on the
+  screen.
+- **Layers belong to the kit.** An app names its title, hints, page dots, dialog and
+  notification; the kit draws them in their places and on top. A text field's
+  candidates, and its hints while a word is spelled, take over by themselves. No app
+  places a bar or a dialog by hand, so every screen agrees.
+- **Behaviour apart from looks.** `ListState` and `TabsState` take the keys and say
+  what happened. Components only draw what the state says, in the colour roles of the
+  theme.
+- **Keyboard first.** F/X/Z/C or the arrows, Enter and Esc move through lists and
+  tabs. Where a text field has the letters, only the arrows move.
 
 ## The emulator
 

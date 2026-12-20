@@ -1,5 +1,6 @@
 //! What a demo gives the catalogue: a description for its list and guide, and its functions.
 
+const std = @import("std");
 const kit = @import("kit");
 
 /// Where a demo is listed. The kit's examples fill the first page, the proposed controls the second.
@@ -59,6 +60,16 @@ pub const Info = struct {
 /// After a key: keep the demo open, or go back to the list.
 pub const Reply = enum { stay, leave };
 
+fn lowercase(comptime text: []const u8) []const u8 {
+    comptime var buffer: [text.len]u8 = undefined;
+    _ = std.ascii.lowerString(&buffer, text);
+    const result = buffer;
+    return &result;
+}
+
+/// What a demo written as a struct says about itself: see Demo.of.
+pub const About = struct { info: Info, file: []const u8 };
+
 pub const Demo = struct {
     info: Info,
     /// The source, without folder and extension: "title_bar" is src/demos/title_bar.zig.
@@ -69,4 +80,47 @@ pub const Demo = struct {
     /// For animations: milliseconds until the next tick, or none while the demo rests.
     tickInterval: ?*const fn () ?u32 = null,
     tick: ?*const fn (elapsed_ms: u32) void = null,
+
+    /// A demo written as a struct whose fields are its state, with
+    ///
+    ///     pub fn handleKey(self: *T, event: kit.KeyEvent) Reply
+    ///     pub fn view(self: *const T, ui: *kit.Ui) void
+    ///
+    /// and tickInterval and tick if it animates. The catalogue keeps one of each, so a demo
+    /// keeps its state while you look elsewhere. The title bar shows the demo's name, in
+    /// lowercase as titles are, unless the view sets another.
+    pub fn of(comptime T: type, about: About) Demo {
+        const Instance = struct {
+            var state: T = .{};
+            const title = lowercase(about.info.name);
+
+            fn handleKey(event: kit.KeyEvent) Reply {
+                return state.handleKey(event);
+            }
+
+            fn render(canvas: *kit.Canvas, context: kit.Context) void {
+                var ui: kit.Ui = .begin(canvas, context);
+                defer ui.end();
+                ui.title(title);
+                state.view(&ui);
+            }
+
+            fn tickInterval() ?u32 {
+                return state.tickInterval();
+            }
+
+            fn tick(elapsed_ms: u32) void {
+                state.tick(elapsed_ms);
+            }
+        };
+        const animates = @hasDecl(T, "tick");
+        return .{
+            .info = about.info,
+            .file = about.file,
+            .handleKey = Instance.handleKey,
+            .render = Instance.render,
+            .tickInterval = if (animates) Instance.tickInterval else null,
+            .tick = if (animates) Instance.tick else null,
+        };
+    }
 };

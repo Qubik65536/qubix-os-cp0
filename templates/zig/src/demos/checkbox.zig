@@ -1,51 +1,40 @@
 //! Checkbox: marks an item for inclusion. Mixed means only some of a group are on.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
-const control = @import("../control.zig");
+const Control = @import("../control.zig").Control;
 
-const states = [_][]const u8{ "Normal", "Mixed", "Disabled" };
+const Checkbox = struct {
+    control: Control(enum { normal, mixed, disabled }) = .{},
+    checked: bool = false,
+    /// Only the Mixed state starts with some of the group on.
+    mixed: bool = false,
 
-var state: usize = 0;
-var checked = false;
-/// Only the Mixed state starts with some of the group on.
-var mixed = false;
-var result: []const u8 = "";
-
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
-        mixed = state == 1;
+    pub fn handleKey(self: *Checkbox, event: kit.KeyEvent) Reply {
+        const before = self.control.state();
+        if (self.control.handleKey(event)) |reply| {
+            if (self.control.state() != before) self.mixed = self.control.state() == .mixed;
+            return reply;
+        }
+        if (!event.is(.enter) or self.control.refused()) return .stay;
+        // From mixed, Enter checks everything first.
+        self.checked = self.mixed or !self.checked;
+        self.mixed = false;
+        self.control.result = if (self.checked) "Labels included" else "Labels left out";
         return .stay;
     }
-    if (!event.is(.enter)) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
+
+    pub fn view(self: *const Checkbox, ui: *kit.Ui) void {
+        self.control.view(ui, &.{.{ .key = "ent", .action = "check" }}, ui.checkbox("Include labels", .{
+            .checked = self.checked,
+            .mixed = self.mixed,
+            .disabled = self.control.disabled(),
+        }));
     }
-    // From mixed, Enter checks everything first.
-    checked = if (mixed) true else !checked;
-    mixed = false;
-    result = if (checked) "Labels included" else "Labels left out";
-    return .stay;
-}
+};
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    const muted = state == 2;
-    const square: kit.Rect = .{ .x = 100, .y = 72, .w = 16, .h = 16 };
-    canvas.stroke(square, 2, if (muted) theme.wallpaper else theme.main);
-    if (mixed) canvas.fill(.{ .x = 104, .y = 79, .w = 8, .h = 2 }, theme.highlight) else if (checked) canvas.fill(.{ .x = 104, .y = 76, .w = 8, .h = 8 }, if (muted) theme.wallpaper else theme.highlight);
-    kit.mono.draw(canvas, 126, 76, "Include labels", if (muted) theme.wallpaper else theme.name);
-    control.frame(canvas, context, .{ .title = "Checkbox", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "ent", .action = "check" }} });
-}
-
-pub const demo: Demo = .{
+pub const demo = Demo.of(Checkbox, .{
     .info = .{
         .name = "Checkbox",
         .category = .actions,
@@ -55,6 +44,4 @@ pub const demo: Demo = .{
         .result = "From Mixed, Enter checks all. A switch changes a setting at once.",
     },
     .file = "checkbox",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

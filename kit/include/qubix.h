@@ -1,8 +1,9 @@
 /* The kit's C interface, for apps in C++, Rust and OCaml.
  *
  * The kit runs the app: kit/c_app.zig is its main program. The app provides the five
- * qubix_app_ functions and draws with the qubix_ functions while it renders. Widgets use the
- * theme and device status of the frame being drawn. Text is UTF-8, given with its length.
+ * qubix_app_ functions and draws with the qubix_ functions while it renders, or builds its
+ * screens with the Ui (see the end of this file). Widgets use the theme and device status of
+ * the frame being drawn. Text is UTF-8, given with its length.
  */
 #ifndef QUBIX_H
 #define QUBIX_H
@@ -220,6 +221,161 @@ const char *qubix_field_label(int32_t field, size_t *length); /* "EN" or "CN", f
 void qubix_field_draw(qubix_canvas *canvas, int32_t field, qubix_rect rect, const char *prompt, size_t prompt_length);
 /* The hints while a word is spelled, or 0 for the app's own. */
 size_t qubix_field_hints(int32_t field, qubix_hint *hints, size_t room);
+
+/* The Ui: screens built from elements, as kit/ui/ui.zig builds them. Between qubix_ui_begin
+ * and qubix_ui_end the app makes elements, styles and nests them, and adds them to the
+ * screen; the kit lays them out, paints them and draws the bars, dialogs and notifications
+ * on top. An element is a number that is valid until the frame ends; -1 is none, and
+ * functions given none do nothing. Text is copied, so it need not outlive the call. Each
+ * qubix_element_ function returns the element it was given, so calls nest:
+ *
+ *     qubix_ui_add(qubix_element_gap(qubix_element_child(qubix_ui_row(), label), QUBIX_SPACE_SMALL));
+ */
+typedef int32_t qubix_element;
+typedef struct {
+    const char *text;
+    size_t length;
+} qubix_string;
+
+/* Colour roles, in the order of qubix_theme. */
+enum {
+    QUBIX_ROLE_MAIN = 0,
+    QUBIX_ROLE_TEXT_ON_MAIN = 1,
+    QUBIX_ROLE_HIGHLIGHT = 2,
+    QUBIX_ROLE_BACKGROUND = 3,
+    QUBIX_ROLE_TILE = 4,
+    QUBIX_ROLE_SELECTED_TILE = 5,
+    QUBIX_ROLE_ICON = 6,
+    QUBIX_ROLE_NAME = 7,
+    QUBIX_ROLE_TEXT = 8,
+    QUBIX_ROLE_WALLPAPER = 9,
+};
+
+/* The spacing scale, in pixels. Gaps, padding and offsets take these, or any other number. */
+enum {
+    QUBIX_SPACE_NONE = 0,
+    QUBIX_SPACE_TINY = 2,
+    QUBIX_SPACE_SMALL = 4,
+    QUBIX_SPACE_MEDIUM = 8,
+    QUBIX_SPACE_LARGE = 12,
+};
+
+/* Where children sit across their parent's direction. */
+enum { QUBIX_ALIGN_STRETCH = 0, QUBIX_ALIGN_START = 1, QUBIX_ALIGN_CENTER = 2, QUBIX_ALIGN_END = 3 };
+/* How children share the free room along it. */
+enum { QUBIX_JUSTIFY_START = 0, QUBIX_JUSTIFY_CENTER = 1, QUBIX_JUSTIFY_END = 2, QUBIX_JUSTIFY_BETWEEN = 3 };
+enum { QUBIX_CORNER_TOP_LEFT = 0, QUBIX_CORNER_TOP_RIGHT = 1, QUBIX_CORNER_BOTTOM_LEFT = 2, QUBIX_CORNER_BOTTOM_RIGHT = 3 };
+enum { QUBIX_TAB_STYLE_PLAIN = 0, QUBIX_TAB_STYLE_SEGMENTED = 1 };
+
+/* The view: once set, the kit clears each frame with the background and its dots, opens the
+ * Ui, calls view and paints, and no longer calls qubix_app_render. NULL goes back to render. */
+void qubix_use_view(void (*view)(void));
+/* A frame of the Ui inside qubix_app_render, drawn over what the canvas has. */
+void qubix_ui_begin(qubix_canvas *canvas);
+void qubix_ui_end(void);
+
+/* What every screen shares. The kit places it. */
+qubix_element qubix_ui_root(void); /* the column between the bars, with the standard padding */
+void qubix_ui_add(qubix_element element); /* into the root, under what is there */
+void qubix_ui_title(const char *title, size_t length);
+void qubix_ui_status(const qubix_status *status); /* what the title bar shows */
+void qubix_ui_hint(const char *key, size_t key_length, const char *action, size_t action_length);
+void qubix_ui_pages(uint32_t count, uint32_t current);
+void qubix_ui_notification(const char *message, size_t length);
+
+/* Elements. */
+qubix_element qubix_ui_column(void);
+qubix_element qubix_ui_row(void);
+qubix_element qubix_ui_box(void);
+qubix_element qubix_ui_spacer(void); /* grows, and pushes what follows to the end */
+qubix_element qubix_ui_text(const char *text, size_t length);
+qubix_element qubix_ui_icon(int32_t icon);
+/* A drawing of the app's own, in the rect that layout gives it. data is not copied. */
+typedef void (*qubix_paint)(qubix_canvas *canvas, qubix_rect rect, const qubix_theme *theme, void *data);
+qubix_element qubix_ui_paint(qubix_paint paint, void *data);
+
+qubix_element qubix_element_child(qubix_element parent, qubix_element child);
+qubix_element qubix_element_gap(qubix_element element, int32_t space);
+qubix_element qubix_element_padding(qubix_element element, int32_t top, int32_t right, int32_t bottom, int32_t left);
+qubix_element qubix_element_width(qubix_element element, int32_t width);
+qubix_element qubix_element_height(qubix_element element, int32_t height);
+qubix_element qubix_element_fill_width(qubix_element element);
+qubix_element qubix_element_fill_height(qubix_element element);
+qubix_element qubix_element_width_percent(qubix_element element, uint8_t percent);
+qubix_element qubix_element_grow(qubix_element element);
+qubix_element qubix_element_alignment(qubix_element element, uint32_t alignment);
+qubix_element qubix_element_justify(qubix_element element, uint32_t justify);
+qubix_element qubix_element_center(qubix_element element); /* children in the middle, both ways */
+qubix_element qubix_element_background(qubix_element element, uint32_t role);
+qubix_element qubix_element_border(qubix_element element, uint32_t role);
+qubix_element qubix_element_border_width(qubix_element element, int32_t width);
+qubix_element qubix_element_corners(qubix_element element, uint32_t role);
+qubix_element qubix_element_color(qubix_element element, uint32_t role);
+qubix_element qubix_element_font(qubix_element element, uint32_t font);
+qubix_element qubix_element_disabled(qubix_element element, bool disabled);
+qubix_element qubix_element_clip(qubix_element element);
+qubix_element qubix_element_at(qubix_element element, uint32_t corner, int32_t x, int32_t y);
+qubix_element qubix_element_wrap(qubix_element element);
+qubix_element qubix_element_ellipsis(qubix_element element);
+
+/* Movement keys: F, X, Z and C or the arrows, Enter and Esc. */
+enum { QUBIX_NAV_NONE = 0, QUBIX_NAV_UP = 1, QUBIX_NAV_DOWN = 2, QUBIX_NAV_LEFT = 3, QUBIX_NAV_RIGHT = 4, QUBIX_NAV_ENTER = 5, QUBIX_NAV_BACK = 6 };
+uint32_t qubix_nav(qubix_key key);
+
+/* The selection of a list and the rows in view. Start from qubix_list_init. */
+enum { QUBIX_SCROLL_LAST_ROW = 0, QUBIX_SCROLL_AS_NEEDED = 1 };
+typedef struct {
+    uint32_t selected;
+    uint32_t rows;   /* rows in view; 0 shows them all */
+    uint32_t top;    /* the first row in view, kept for QUBIX_SCROLL_AS_NEEDED */
+    uint32_t scroll;
+    bool wrap;       /* past the last row comes the first */
+    bool typing;     /* a text field has the letters: only the arrows move */
+} qubix_list_state;
+/* What a key did: nothing, moved the selection, Enter on it, or Esc. */
+enum { QUBIX_LIST_NONE = 0, QUBIX_LIST_SELECT = 1, QUBIX_LIST_CONFIRM = 2, QUBIX_LIST_CANCEL = 3 };
+qubix_list_state qubix_list_init(void);
+uint32_t qubix_list_key(qubix_list_state *state, qubix_key key, size_t count);
+uint32_t qubix_list_first(const qubix_list_state *state, size_t count);
+
+/* The chosen one of a few options side by side, such as tabs. Start from qubix_tabs_init. */
+typedef struct {
+    uint32_t selected;
+    bool wrap;     /* past the last comes the first */
+    bool vertical; /* F/X move instead of Z/C */
+    bool disabled; /* shown muted; keys say QUBIX_TABS_DISABLED */
+} qubix_tabs_state;
+enum { QUBIX_TABS_NONE = 0, QUBIX_TABS_SELECT = 1, QUBIX_TABS_DISABLED = 2 };
+qubix_tabs_state qubix_tabs_init(void);
+uint32_t qubix_tabs_key(qubix_tabs_state *state, qubix_key key, size_t count);
+uint32_t qubix_tabs_next(qubix_tabs_state *state, size_t count); /* as Ctrl+Tab */
+
+/* Components. They only draw: the states above handle the keys. */
+typedef struct {
+    qubix_string label;
+    qubix_string value; /* length 0 for none */
+    int32_t icon;       /* QUBIX_ICON_NONE for none */
+} qubix_list_entry;
+qubix_element qubix_ui_list(const qubix_list_state *state, const qubix_list_entry *items, size_t count, bool scroll_bar);
+qubix_element qubix_ui_list_row(qubix_list_entry item, bool selected);
+qubix_element qubix_ui_tabs(const qubix_tabs_state *state, const qubix_string *labels, size_t count, uint32_t style);
+qubix_element qubix_ui_button(const char *label, size_t length, bool primary, bool disabled);
+qubix_element qubix_ui_checkbox(const char *label, size_t length, bool checked, bool mixed, bool disabled);
+qubix_element qubix_ui_radio(const char *label, size_t length, bool chosen, bool disabled);
+qubix_element qubix_ui_toggle_switch(bool on, const char *label, size_t length, bool disabled);
+qubix_element qubix_ui_slider(uint8_t percent, bool disabled);
+qubix_element qubix_ui_progress(uint8_t percent, const char *caption, size_t length, bool muted);
+qubix_element qubix_ui_badge(uint32_t count, bool dot, bool disabled);
+qubix_element qubix_ui_key_badge(const char *key, size_t length);
+qubix_element qubix_ui_empty_state(const char *message, size_t length, const char *detail, size_t detail_length);
+qubix_element qubix_ui_spinner(float angle, bool running);
+qubix_element qubix_ui_input(int32_t field, const char *prompt, size_t length); /* a field of qubix_field_open */
+qubix_element qubix_ui_scroll_bar(uint32_t first, uint32_t visible, uint32_t total);
+qubix_element qubix_ui_tile(int32_t icon, const char *name, size_t length, bool selected);
+/* selected: the row whose label is marked, or -1. */
+qubix_element qubix_ui_description_list(const qubix_string *labels, const qubix_string *values, size_t count, int32_t selected);
+/* A question over the screen with a button for each answer; focus says which is focused. */
+void qubix_ui_dialog(const char *message, size_t length, const qubix_string *answers, size_t count, const qubix_tabs_state *focus);
 
 #ifdef __cplusplus
 }

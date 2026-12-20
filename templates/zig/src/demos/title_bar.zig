@@ -1,53 +1,57 @@
 //! Title bar: the title on the left; signal, clock and battery on the right.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
-// A simulated device, so that the demo works without hardware.
-var wifi: u3 = 3;
-var charging = false;
-var full = false;
-var late = false;
+const labels = [_][]const u8{ "Wi-Fi  z/c", "Battery  f", "Charging  x", "Clock  ent" };
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (event.is(.enter)) late = !late;
-    if (ui.direction(event)) |to| switch (to) {
-        .left => wifi -|= 1,
-        .right => wifi = @min(wifi + 1, 4),
-        .up => full = !full,
-        .down => charging = !charging,
-    };
-    return .stay;
-}
+/// A simulated device, so that the demo works without hardware.
+const TitleBar = struct {
+    wifi: u3 = 3,
+    charging: bool = false,
+    full: bool = false,
+    late: bool = false,
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    var status = context.status;
-    status.wifi = wifi;
-    status.charging = charging;
-    status.battery = if (full) 100 else 82;
-    status.clock = if (late) .{ 23, 59 } else .{ 14, 7 };
-    kit.widgets.drawTitleBar(canvas, theme, "qubix@cp0:~$", status);
-    kit.mono.draw(canvas, ui.left, 26, "^ live demo: title bar", theme.highlight);
-    var buffer: [16]u8 = undefined;
-    ui.readout(canvas, theme, 0, "Wi-Fi  z/c", std.fmt.bufPrint(&buffer, "{d} of 4 bars", .{wifi}) catch unreachable);
-    ui.readout(canvas, theme, 1, "Battery  f", if (full) "100%" else "82%");
-    ui.readout(canvas, theme, 2, "Charging  x", if (charging) "on" else "off");
-    ui.readout(canvas, theme, 3, "Clock  ent", if (late) "23:59" else "14:07");
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "z/c", .action = "wifi" },
-        .{ .key = "x", .action = "charge" },
-        .{ .key = "f", .action = "full" },
-        .{ .key = "ent", .action = "clock" },
-    }, null);
-}
+    pub fn handleKey(self: *TitleBar, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        switch (kit.nav(event) orelse return .stay) {
+            .left => self.wifi -|= 1,
+            .right => self.wifi = @min(self.wifi + 1, 4),
+            .up => self.full = !self.full,
+            .down => self.charging = !self.charging,
+            .enter => self.late = !self.late,
+            .back => return .leave,
+        }
+        return .stay;
+    }
 
-pub const demo: Demo = .{
+    pub fn view(self: *const TitleBar, ui: *kit.Ui) void {
+        ui.title("qubix@cp0:~$");
+        ui.status.wifi = self.wifi;
+        ui.status.charging = self.charging;
+        ui.status.battery = if (self.full) 100 else 82;
+        ui.status.clock = if (self.late) .{ 23, 59 } else .{ 14, 7 };
+        ui.hints(&.{
+            .{ .key = "z/c", .action = "wifi" },
+            .{ .key = "x", .action = "charge" },
+            .{ .key = "f", .action = "full" },
+            .{ .key = "ent", .action = "clock" },
+        });
+        const values = [_][]const u8{
+            ui.print("{d} of 4 bars", .{self.wifi}),
+            if (self.full) "100%" else "82%",
+            if (self.charging) "on" else "off",
+            if (self.late) "23:59" else "14:07",
+        };
+        ui.add(ui.column().padding(.small).gap(.large).children(.{
+            ui.text("^ live demo: title bar").color(.highlight),
+            ui.descriptionList(&labels, &values, .{}),
+        }));
+    }
+};
+
+pub const demo = Demo.of(TitleBar, .{
     .info = .{
         .name = "Title bar",
         .category = .widgets,
@@ -57,6 +61,4 @@ pub const demo: Demo = .{
         .result = "The clock stays put whatever the battery shows. No bars: Wi-Fi off.",
     },
     .file = "title_bar",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

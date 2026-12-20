@@ -4,50 +4,58 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
 const names = [_][]const u8{ "settings", "files", "terminal", "network" };
+/// The first match is always the selected one here.
+const first_match: kit.ListState = .{};
 
-var query: [24]u8 = "zz".* ++ @as([22]u8, @splat(0));
-var length: usize = 2;
-
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    switch (event.key) {
-        .character => |character| if (length < query.len and !event.ctrl) {
-            query[length] = character;
-            length += 1;
-        },
-        .named => |named| switch (named) {
-            .esc => return .leave,
-            .backspace => length -|= 1,
-            else => {},
-        },
-    }
-    return .stay;
-}
-
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    kit.widgets.drawTextField(canvas, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$", query[0..length]);
-    var shown: usize = 0;
+fn filter(query: []const u8, buffer: *[names.len][]const u8) []const []const u8 {
+    var count: usize = 0;
     for (names) |name| {
-        if (std.ascii.findIgnoreCase(name, query[0..length]) == null) continue;
-        kit.widgets.drawListItem(canvas, theme, .{ .x = 4, .y = 48 + @as(i32, @intCast(shown)) * 26, .w = 312, .h = 26 }, null, name, shown == 0);
-        shown += 1;
+        if (std.ascii.findIgnoreCase(name, query) == null) continue;
+        buffer[count] = name;
+        count += 1;
     }
-    if (shown == 0) {
-        kit.mono.draw(canvas, 12, 58, "no app has this in its name", theme.text);
-        _ = ui.paragraph(canvas, 80, "Say what is missing and how to fix it: Backspace clears the filter.", theme.name);
-    }
-    kit.widgets.drawTitleBar(canvas, theme, "find", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "bksp", .action = "clear" },
-        .{ .key = "esc", .action = "back" },
-    }, null);
+    return buffer[0..count];
 }
 
-pub const demo: Demo = .{
+fn startingQuery() kit.TextField {
+    var field: kit.TextField = .init(24);
+    field.setText("zz");
+    return field;
+}
+
+const EmptyState = struct {
+    query: kit.TextField = startingQuery(),
+
+    pub fn handleKey(self: *EmptyState, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        // As in the other templates, the field takes letters, even with Alt, and Backspace.
+        var plain = event;
+        plain.alt = false;
+        if ((event.key == .character and !event.ctrl) or event.is(.backspace)) _ = self.query.handleKey(plain);
+        return .stay;
+    }
+
+    pub fn view(self: *const EmptyState, ui: *kit.Ui) void {
+        var buffer: [names.len][]const u8 = undefined;
+        const found = filter(self.query.text(), &buffer);
+        ui.title("find");
+        ui.hints(&.{
+            .{ .key = "bksp", .action = "clear" },
+            .{ .key = "esc", .action = "back" },
+        });
+        ui.add(.{
+            ui.input(&self.query, "~$"),
+            if (found.len > 0) ui.list(&first_match, found, .{}) else ui.emptyState("no app has this in its name", .{
+                .detail = "Say what is missing and how to fix it: Backspace clears the filter.",
+            }),
+        });
+    }
+};
+
+pub const demo = Demo.of(EmptyState, .{
     .info = .{
         .name = "Empty state",
         .category = .widgets,
@@ -57,6 +65,4 @@ pub const demo: Demo = .{
         .result = "The message replaces the rows. The text field keeps what you typed.",
     },
     .file = "empty_state",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

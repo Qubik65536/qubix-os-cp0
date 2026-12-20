@@ -1,6 +1,7 @@
 //! The main program of an app written in C++, Rust or OCaml. The kit runs the app and calls
 //! the five qubix_app_ functions; the app draws with the exported functions below and keeps
-//! its text fields here. include/qubix.h declares both sides.
+//! its text fields here. It may also build its screens with the Ui, through the qubix_ui_
+//! and qubix_element_ functions. include/qubix.h declares both sides.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -45,6 +46,10 @@ extern fn qubix_app_tick(elapsed_ms: u32) void;
 
 /// The context of the frame being drawn, for the widgets.
 var frame: kit.Context = undefined;
+/// The app's view, when it builds its screens with the Ui instead of rendering them.
+var view: ?*const fn () callconv(.c) void = null;
+/// The Ui of the frame being built, between qubix_ui_begin and qubix_ui_end.
+var screen: ?kit.Ui = null;
 
 fn color(value: Color) kit.Color {
     return .{ .r = value.r, .g = value.g, .b = value.b };
@@ -123,28 +128,6 @@ fn iconOf(index: i32) ?kit.Icon {
     if (index < 0 or index >= all.len) return null;
     return all[@intCast(index)];
 }
-
-const App = struct {
-    pub fn handleKey(_: *App, event: kit.KeyEvent) kit.Action {
-        return if (qubix_app_handle_key(keyOf(event))) .quit else .none;
-    }
-
-    pub fn render(_: *const App, canvas: *kit.Canvas, context: kit.Context) void {
-        frame = context;
-        const theme = themeOf(context.theme);
-        const exported_context: Context = .{ .theme = &theme, .status = statusOf(context.status) };
-        qubix_app_render(canvas, &exported_context);
-    }
-
-    pub fn tickInterval(_: *const App) ?u32 {
-        const interval = qubix_app_tick_interval();
-        return if (interval < 0) null else @intCast(interval);
-    }
-
-    pub fn tick(_: *App, elapsed_ms: u32) void {
-        qubix_app_tick(elapsed_ms);
-    }
-};
 
 export fn qubix_fill(canvas: *kit.Canvas, area: Rect, value: Color) void {
     canvas.fill(rect(area), color(value));
@@ -372,8 +355,539 @@ export fn qubix_field_hints(id: i32, hints: [*]Hint, room: usize) usize {
     return count;
 }
 
+// The Ui. Elements are numbers into the frame being built; text is copied into the frame, so
+// a string of the app may change or go away once the call returns.
+
+const Element = kit.ui.Element;
+const String = extern struct { text: [*]const u8, length: usize };
+const ListItem = extern struct { label: String, value: String, icon: i32 };
+const ListState = extern struct { selected: u32, rows: u32, top: u32, scroll: u32, wrap: bool, typing: bool };
+const TabsState = extern struct { selected: u32, wrap: bool, vertical: bool, disabled: bool };
+const PaintFunction = *const fn (canvas: *kit.Canvas, area: Rect, theme: *const Theme, data: ?*anyopaque) callconv(.c) void;
+
+const no_element: i32 = -1;
+/// Room for the labels of tabs, a description list or a dialog, and for the items of a list.
+const max_labels = 32;
+const max_items = 512;
+var items: [max_items]kit.ui.ListItem = undefined;
+
+fn openUi() ?*kit.Ui {
+    return if (screen) |*open| open else null;
+}
+
+fn kept(text: [*]const u8, length: usize) []const u8 {
+    const open = openUi() orelse return "";
+    return open.keepBytes(text[0..length]);
+}
+
+fn handle(element: *Element) i32 {
+    return element.index;
+}
+
+/// The element a number stands for, or null for one that isn't in the frame.
+fn elementAt(number: i32) ?*Element {
+    const open = openUi() orelse return null;
+    if (number < 0 or number > kit.ui.max_elements) return null;
+    const index: u16 = @intCast(number);
+    if (index >= open.count and index != kit.ui.max_elements) return null;
+    return open.element(index);
+}
+
+/// Applies a change to an element and gives back its number, so that calls nest.
+fn change(number: i32, comptime apply: anytype, arguments: anytype) i32 {
+    if (elementAt(number)) |element| _ = @call(.auto, apply, .{element} ++ arguments);
+    return number;
+}
+
+fn enumOf(comptime E: type, value: u32) ?E {
+    const all = comptime std.enums.values(E);
+    return if (value < all.len) all[value] else null;
+}
+
+fn spaceOf(pixels: i32) kit.ui.Space {
+    return .px(pixels);
+}
+
+fn listStateOf(state: *const ListState) kit.ListState {
+    return .{
+        .selected = state.selected,
+        .rows = state.rows,
+        .top = state.top,
+        .scroll = enumOf(kit.ListState.Scroll, state.scroll) orelse .last_row,
+        .wrap = state.wrap,
+        .typing = state.typing,
+    };
+}
+
+fn tabsStateOf(state: *const TabsState) kit.TabsState {
+    return .{ .selected = state.selected, .wrap = state.wrap, .vertical = state.vertical, .disabled = state.disabled };
+}
+
+/// Copies an array of strings into the frame; returns how many fit in labels.
+fn labelsOf(strings: [*]const String, count: usize, labels: *[max_labels][]const u8) []const []const u8 {
+    const used = @min(count, max_labels);
+    for (labels[0..used], strings[0..used]) |*label, string| label.* = kept(string.text, string.length);
+    return labels[0..used];
+}
+
+export fn qubix_use_view(function: ?*const fn () callconv(.c) void) void {
+    view = function;
+}
+
+export fn qubix_ui_begin(canvas: *kit.Canvas) void {
+    screen = kit.Ui.begin(canvas, frame);
+}
+
+export fn qubix_ui_end() void {
+    if (openUi()) |open| open.end();
+    screen = null;
+}
+
+export fn qubix_ui_root() i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.root());
+}
+
+export fn qubix_ui_add(element: i32) void {
+    const open = openUi() orelse return;
+    if (elementAt(element)) |found| open.add(found);
+}
+
+export fn qubix_ui_title(title: [*]const u8, length: usize) void {
+    if (openUi()) |open| open.title(kept(title, length));
+}
+
+export fn qubix_ui_status(status: *const Status) void {
+    if (openUi()) |open| open.status = fromStatus(status.*);
+}
+
+export fn qubix_ui_hint(key: [*]const u8, key_length: usize, action: [*]const u8, action_length: usize) void {
+    if (openUi()) |open| open.hint(kept(key, key_length), kept(action, action_length));
+}
+
+export fn qubix_ui_pages(count: u32, current: u32) void {
+    if (openUi()) |open| open.pages(count, current);
+}
+
+export fn qubix_ui_dialog(message: [*]const u8, length: usize, answers: [*]const String, count: usize, focus: *const TabsState) void {
+    const open = openUi() orelse return;
+    var labels: [max_labels][]const u8 = undefined;
+    const state = tabsStateOf(focus);
+    open.dialog(kept(message, length), labelsOf(answers, count, &labels), &state);
+}
+
+export fn qubix_ui_notification(message: [*]const u8, length: usize) void {
+    if (openUi()) |open| open.notification(kept(message, length));
+}
+
+export fn qubix_ui_column() i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.column());
+}
+
+export fn qubix_ui_row() i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.row());
+}
+
+export fn qubix_ui_box() i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.box());
+}
+
+export fn qubix_ui_spacer() i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.spacer());
+}
+
+export fn qubix_ui_text(text: [*]const u8, length: usize) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.text(kept(text, length)));
+}
+
+export fn qubix_ui_icon(icon: i32) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.icon(iconOf(icon) orelse .widgets));
+}
+
+const PaintCall = struct { function: PaintFunction, data: ?*anyopaque };
+
+fn paintCall(call: PaintCall, canvas: *kit.Canvas, area: kit.Rect, theme: *const kit.Theme) void {
+    const exported_theme = themeOf(theme);
+    call.function(canvas, .{ .x = area.x, .y = area.y, .w = area.w, .h = area.h }, &exported_theme, call.data);
+}
+
+export fn qubix_ui_paint(function: PaintFunction, data: ?*anyopaque) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.paint(PaintCall{ .function = function, .data = data }, paintCall));
+}
+
+export fn qubix_element_child(parent: i32, child: i32) i32 {
+    if (elementAt(child)) |found| return change(parent, Element.child, .{found});
+    return parent;
+}
+
+export fn qubix_element_gap(element: i32, space: i32) i32 {
+    return change(element, Element.gap, .{spaceOf(space)});
+}
+
+export fn qubix_element_padding(element: i32, top: i32, right: i32, bottom: i32, left: i32) i32 {
+    if (elementAt(element)) |found| found.style.padding = .{ .top = top, .right = right, .bottom = bottom, .left = left };
+    return element;
+}
+
+export fn qubix_element_width(element: i32, width: i32) i32 {
+    return change(element, Element.width, .{width});
+}
+
+export fn qubix_element_height(element: i32, height: i32) i32 {
+    return change(element, Element.height, .{height});
+}
+
+export fn qubix_element_fill_width(element: i32) i32 {
+    return change(element, Element.fillWidth, .{});
+}
+
+export fn qubix_element_fill_height(element: i32) i32 {
+    return change(element, Element.fillHeight, .{});
+}
+
+export fn qubix_element_width_percent(element: i32, percent: u8) i32 {
+    return change(element, Element.widthPercent, .{percent});
+}
+
+export fn qubix_element_grow(element: i32) i32 {
+    return change(element, Element.grow, .{});
+}
+
+export fn qubix_element_alignment(element: i32, alignment: u32) i32 {
+    return change(element, Element.alignment, .{enumOf(kit.ui.Align, alignment) orelse .stretch});
+}
+
+export fn qubix_element_justify(element: i32, justify: u32) i32 {
+    return change(element, Element.justify, .{enumOf(kit.ui.Justify, justify) orelse .start});
+}
+
+export fn qubix_element_center(element: i32) i32 {
+    return change(element, Element.center, .{});
+}
+
+export fn qubix_element_background(element: i32, role: u32) i32 {
+    return change(element, Element.background, .{enumOf(kit.Role, role) orelse .background});
+}
+
+export fn qubix_element_border(element: i32, role: u32) i32 {
+    return change(element, Element.border, .{enumOf(kit.Role, role) orelse .main});
+}
+
+export fn qubix_element_border_width(element: i32, width: i32) i32 {
+    return change(element, Element.borderWidth, .{width});
+}
+
+export fn qubix_element_corners(element: i32, role: u32) i32 {
+    return change(element, Element.corners, .{enumOf(kit.Role, role) orelse .main});
+}
+
+export fn qubix_element_color(element: i32, role: u32) i32 {
+    return change(element, Element.color, .{enumOf(kit.Role, role) orelse .text});
+}
+
+export fn qubix_element_font(element: i32, which: u32) i32 {
+    const chosen: kit.ui.Font = switch (which) {
+        0 => .small,
+        2 => .clock,
+        else => .mono,
+    };
+    return change(element, Element.font, .{chosen});
+}
+
+export fn qubix_element_disabled(element: i32, disabled: bool) i32 {
+    return change(element, Element.disabled, .{disabled});
+}
+
+export fn qubix_element_clip(element: i32) i32 {
+    return change(element, Element.clip, .{});
+}
+
+export fn qubix_element_at(element: i32, corner: u32, x: i32, y: i32) i32 {
+    return change(element, Element.at, .{ enumOf(kit.ui.Corner, corner) orelse .top_left, spaceOf(x), spaceOf(y) });
+}
+
+export fn qubix_element_wrap(element: i32) i32 {
+    return change(element, Element.wrap, .{});
+}
+
+export fn qubix_element_ellipsis(element: i32) i32 {
+    return change(element, Element.ellipsis, .{});
+}
+
+export fn qubix_list_init() ListState {
+    return .{ .selected = 0, .rows = 0, .top = 0, .scroll = 0, .wrap = false, .typing = false };
+}
+
+export fn qubix_list_key(state: *ListState, key: Key, count: usize) u32 {
+    const event = eventOf(key) orelse return 0;
+    var list = listStateOf(state);
+    defer {
+        state.selected = @intCast(list.selected);
+        state.top = @intCast(list.top);
+    }
+    const outcome = list.handleKey(event, count) orelse return 0;
+    return @as(u32, @backingInt(std.meta.activeTag(outcome))) + 1;
+}
+
+export fn qubix_list_first(state: *const ListState, count: usize) u32 {
+    return @intCast(listStateOf(state).first(count));
+}
+
+export fn qubix_tabs_init() TabsState {
+    return .{ .selected = 0, .wrap = true, .vertical = false, .disabled = false };
+}
+
+fn tabsReply(state: *TabsState, tabs: kit.TabsState, outcome: ?kit.TabsState.Event) u32 {
+    state.selected = @intCast(tabs.selected);
+    const happened = outcome orelse return 0;
+    return @as(u32, @backingInt(std.meta.activeTag(happened))) + 1;
+}
+
+export fn qubix_tabs_key(state: *TabsState, key: Key, count: usize) u32 {
+    const event = eventOf(key) orelse return 0;
+    var tabs = tabsStateOf(state);
+    const outcome = tabs.handleKey(event, count);
+    return tabsReply(state, tabs, outcome);
+}
+
+export fn qubix_tabs_next(state: *TabsState, count: usize) u32 {
+    var tabs = tabsStateOf(state);
+    const outcome = tabs.next(count);
+    return tabsReply(state, tabs, outcome);
+}
+
+export fn qubix_nav(key: Key) u32 {
+    const event = eventOf(key) orelse return 0;
+    const direction = kit.nav(event) orelse return 0;
+    return @as(u32, @backingInt(direction)) + 1;
+}
+
+export fn qubix_ui_list(state: *const ListState, list: [*]const ListItem, count: usize, scroll_bar: bool) i32 {
+    const open = openUi() orelse return no_element;
+    const used = @min(count, max_items);
+    const zig_state = listStateOf(state);
+    // Only the rows in view are drawn, so only their text is copied.
+    const first = zig_state.first(used);
+    const last = if (zig_state.rows == 0) used else @min(used, first + zig_state.rows);
+    for (items[0..used], list[0..used], 0..) |*item, from, index| {
+        const shown = index >= first and index < last;
+        item.* = .{
+            .label = if (shown) kept(from.label.text, from.label.length) else "",
+            .value = if (shown and from.value.length > 0) kept(from.value.text, from.value.length) else null,
+            .icon = iconOf(from.icon),
+        };
+    }
+    return handle(open.list(&zig_state, items[0..used], .{ .scroll_bar = scroll_bar }));
+}
+
+export fn qubix_ui_list_row(item: ListItem, selected: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.listRow(.{
+        .label = kept(item.label.text, item.label.length),
+        .value = if (item.value.length > 0) kept(item.value.text, item.value.length) else null,
+        .icon = iconOf(item.icon),
+    }, selected));
+}
+
+export fn qubix_ui_tabs(state: *const TabsState, strings: [*]const String, count: usize, style: u32) i32 {
+    const open = openUi() orelse return no_element;
+    var labels: [max_labels][]const u8 = undefined;
+    const tabs = tabsStateOf(state);
+    return handle(open.tabs(&tabs, labelsOf(strings, count, &labels), .{ .style = enumOf(kit.ui.TabStyle, style) orelse .plain }));
+}
+
+export fn qubix_ui_button(label: [*]const u8, length: usize, primary: bool, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.button(kept(label, length), .{ .primary = primary, .disabled = disabled }));
+}
+
+export fn qubix_ui_checkbox(label: [*]const u8, length: usize, checked: bool, mixed: bool, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.checkbox(kept(label, length), .{ .checked = checked, .mixed = mixed, .disabled = disabled }));
+}
+
+export fn qubix_ui_radio(label: [*]const u8, length: usize, chosen: bool, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.radio(kept(label, length), .{ .chosen = chosen, .disabled = disabled }));
+}
+
+export fn qubix_ui_toggle_switch(on: bool, label: [*]const u8, length: usize, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.toggleSwitch(on, .{ .label = kept(label, length), .disabled = disabled }));
+}
+
+export fn qubix_ui_slider(percent: u8, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.slider(percent, .{ .disabled = disabled }));
+}
+
+export fn qubix_ui_progress(percent: u8, caption: [*]const u8, length: usize, muted: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.progress(percent, .{ .caption = kept(caption, length), .muted = muted }));
+}
+
+export fn qubix_ui_badge(count: u32, dot: bool, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.badge(count, .{ .dot = dot, .disabled = disabled }));
+}
+
+export fn qubix_ui_key_badge(key: [*]const u8, length: usize) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.keyBadge(kept(key, length)));
+}
+
+export fn qubix_ui_empty_state(message: [*]const u8, length: usize, detail: [*]const u8, detail_length: usize) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.emptyState(kept(message, length), .{ .detail = kept(detail, detail_length) }));
+}
+
+export fn qubix_ui_spinner(angle: f32, running: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.spinner(angle, running));
+}
+
+export fn qubix_ui_input(field: i32, prompt: [*]const u8, length: usize) i32 {
+    const open = openUi() orelse return no_element;
+    const found = fieldAt(field) orelse return no_element;
+    return handle(open.input(found, kept(prompt, length)));
+}
+
+export fn qubix_ui_scroll_bar(first: u32, visible: u32, total: u32) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.scrollBar(first, visible, total));
+}
+
+export fn qubix_ui_tile(icon: i32, name: [*]const u8, length: usize, selected: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.tile(iconOf(icon) orelse .widgets, kept(name, length), selected));
+}
+
+export fn qubix_ui_description_list(label_strings: [*]const String, value_strings: [*]const String, count: usize, selected: i32) i32 {
+    const open = openUi() orelse return no_element;
+    var labels: [max_labels][]const u8 = undefined;
+    var values: [max_labels][]const u8 = undefined;
+    const chosen: ?usize = if (selected < 0) null else @intCast(selected);
+    return handle(open.descriptionList(labelsOf(label_strings, count, &labels), labelsOf(value_strings, count, &values), .{ .selected = chosen }));
+}
+
+const App = struct {
+    pub fn handleKey(_: *App, event: kit.KeyEvent) kit.Action {
+        return if (qubix_app_handle_key(keyOf(event))) .quit else .none;
+    }
+
+    pub fn render(_: *const App, canvas: *kit.Canvas, context: kit.Context) void {
+        frame = context;
+        if (view) |build| {
+            // As the runtime does for a Zig app's view.
+            canvas.clear(context.theme.background);
+            kit.wallpaper.drawDots(canvas, context.theme);
+            qubix_ui_begin(canvas);
+            build();
+            qubix_ui_end();
+            return;
+        }
+        const theme = themeOf(context.theme);
+        const exported_context: Context = .{ .theme = &theme, .status = statusOf(context.status) };
+        qubix_app_render(canvas, &exported_context);
+    }
+
+    pub fn tickInterval(_: *const App) ?u32 {
+        const interval = qubix_app_tick_interval();
+        return if (interval < 0) null else @intCast(interval);
+    }
+
+    pub fn tick(_: *App, elapsed_ms: u32) void {
+        qubix_app_tick(elapsed_ms);
+    }
+};
+
 pub fn main(init: std.process.Init) !void {
     qubix_app_start();
     var app: App = .{};
     try kit.run(init, &app);
+}
+
+var by_c: kit.Canvas = .{};
+var by_zig: kit.Canvas = .{};
+
+fn stringOf(text: []const u8) String {
+    return .{ .text = text.ptr, .length = text.len };
+}
+
+fn press(character: u8) Key {
+    return .{ .named = 0, .character = character, .down = true, .ctrl = false, .alt = false };
+}
+
+test "a screen built through the C interface draws what the Ui draws" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        frame = .{ .theme = &theme, .status = .{} };
+        var list = qubix_list_init();
+        list.rows = 2;
+        list.selected = 2;
+        var focus = qubix_tabs_init();
+        focus.selected = 1;
+        const entries = [_]ListItem{
+            .{ .label = stringOf("files"), .value = stringOf(""), .icon = 1 },
+            .{ .label = stringOf("gps"), .value = stringOf("on"), .icon = -1 },
+            .{ .label = stringOf("ssh"), .value = stringOf(""), .icon = -1 },
+        };
+        const answers = [_]String{ stringOf("Discard"), stringOf("Keep") };
+
+        by_c.clear(theme.background);
+        qubix_ui_begin(&by_c);
+        qubix_ui_title("find", 4);
+        qubix_ui_hint("ent", 3, "open", 4);
+        qubix_ui_add(qubix_ui_list(&list, &entries, entries.len, true));
+        qubix_ui_add(qubix_ui_tabs(&focus, &answers, answers.len, 1));
+        const middle = qubix_element_center(qubix_element_grow(qubix_ui_column()));
+        _ = qubix_element_child(middle, qubix_ui_checkbox("Include labels", 14, true, false, false));
+        qubix_ui_add(middle);
+        qubix_ui_add(qubix_element_padding(qubix_element_color(qubix_ui_text("Labels included", 15), 2), 4, 4, 4, 4));
+        qubix_ui_dialog("Discard your edits?", 19, &answers, answers.len, &focus);
+        qubix_ui_end();
+
+        by_zig.clear(theme.background);
+        var ui: kit.Ui = .begin(&by_zig, frame);
+        const zig_list: kit.ListState = .{ .rows = 2, .selected = 2 };
+        const zig_focus: kit.TabsState = .{ .selected = 1 };
+        ui.title("find");
+        ui.hint("ent", "open");
+        ui.add(.{
+            ui.list(&zig_list, &[_]kit.ui.ListItem{ .{ .label = "files", .icon = .files }, .{ .label = "gps", .value = "on" }, .{ .label = "ssh" } }, .{ .scroll_bar = true }),
+            ui.tabs(&zig_focus, &.{ "Discard", "Keep" }, .{ .style = .segmented }),
+            ui.column().grow().center().child(ui.checkbox("Include labels", .{ .checked = true })),
+            ui.text("Labels included").color(.highlight).padding(.small),
+        });
+        ui.dialog("Discard your edits?", &.{ "Discard", "Keep" }, &zig_focus);
+        ui.end();
+        try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+    }
+}
+
+test "keys through the C interface move lists and tabs, and elements outside the frame do nothing" {
+    var list = qubix_list_init();
+    list.rows = 2;
+    try std.testing.expectEqual(1, qubix_list_key(&list, press('x'), 5));
+    try std.testing.expectEqual(1, qubix_list_key(&list, press('x'), 5));
+    try std.testing.expectEqual(2, list.selected);
+    try std.testing.expectEqual(1, qubix_list_first(&list, 5));
+    const enter: Key = .{ .named = 1, .character = 0, .down = true, .ctrl = false, .alt = false };
+    try std.testing.expectEqual(2, qubix_list_key(&list, enter, 5));
+    var tabs = qubix_tabs_init();
+    try std.testing.expectEqual(1, qubix_tabs_key(&tabs, press('z'), 3));
+    try std.testing.expectEqual(2, tabs.selected);
+    tabs.disabled = true;
+    try std.testing.expectEqual(2, qubix_tabs_next(&tabs, 3));
+    try std.testing.expectEqual(4, qubix_nav(press('c')));
+    // No frame is open, so nothing is made.
+    try std.testing.expectEqual(-1, qubix_ui_text("a", 1));
+    try std.testing.expectEqual(7, qubix_element_gap(7, 4));
 }

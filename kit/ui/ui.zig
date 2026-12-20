@@ -1,0 +1,373 @@
+//! The Ui: what an app builds a screen with. It keeps the elements of one frame in a fixed
+//! buffer, lays them out and paints them when the frame ends, and draws on top what every
+//! screen shares: the title bar, the hint bar, dialogs and notifications. So an app says what
+//! is on the screen, and never where a layer goes.
+//!
+//!     pub fn view(self: *const App, ui: *kit.Ui) void {
+//!         ui.title("find");
+//!         ui.hint("ent", "open");
+//!         ui.add(.{ ui.input(&self.query, "~$"), ui.list(&self.results, names, .{}) });
+//!     }
+//!
+//! One Ui is open at a time. Elements live until the frame ends, and so must the text they
+//! show; ui.print keeps text that is made for one frame.
+
+const std = @import("std");
+const app = @import("../app.zig");
+const canvases = @import("../canvas.zig");
+const mono = @import("../font.zig").mono;
+const icons = @import("../icon.zig");
+const themes = @import("../theme.zig");
+const TextField = @import("../text_field.zig").TextField;
+const widgets = @import("../widgets.zig");
+const components = @import("components.zig");
+const elements = @import("element.zig");
+const keys = @import("keys.zig");
+const layout = @import("layout.zig");
+const painting = @import("paint.zig");
+
+const Canvas = canvases.Canvas;
+const Rect = canvases.Rect;
+const Theme = themes.Theme;
+const none = elements.none;
+
+pub const Align = elements.Align;
+pub const Corner = elements.Corner;
+pub const Element = elements.Element;
+pub const Font = elements.Font;
+pub const Justify = elements.Justify;
+pub const ListItem = components.ListItem;
+pub const ListOptions = components.ListOptions;
+pub const ListState = keys.ListState;
+pub const Nav = keys.Nav;
+pub const Role = elements.Role;
+pub const Space = elements.Space;
+pub const TabStyle = components.TabStyle;
+pub const TabsState = keys.TabsState;
+pub const nav = keys.nav;
+
+pub const compact_height = components.compact_height;
+pub const field_height = components.field_height;
+pub const row_height = components.row_height;
+pub const screen_gap = components.screen_gap;
+
+/// Where the content of the standard screen sits between the bars: 4 pixels from the sides,
+/// a gap below the title bar's line, and 1 pixel above the hint bar's line, as its badges are.
+/// So the content box is 312 by 130 pixels, at 4, 22.
+pub const screen_padding: elements.Sides = .{ .top = screen_gap, .right = Space.small.pixels(), .bottom = 1, .left = Space.small.pixels() };
+
+pub const max_elements = 256;
+/// Room for text that the Ui keeps or prints, and for the data of drawings, each frame.
+pub const max_bytes = 8192;
+pub const max_hints = 8;
+const max_overlays = 4;
+
+/// Something drawn over the screen: centred, as a dialog, or at the top, as a notification.
+const Overlay = struct { index: u16, centered: bool };
+
+// Too large for the stack. The last element is a spare that takes the calls made after the
+// buffer is full, so a screen with too many elements still draws, with a marker.
+var storage: [max_elements + 1]Element = undefined;
+var arena: [max_bytes]u8 align(16) = undefined;
+
+pub const Ui = struct {
+    canvas: *Canvas,
+    theme: *const Theme,
+    /// What the title bar shows. An app may change it before the frame ends.
+    status: widgets.DeviceStatus,
+    count: u16 = 0,
+    used: usize = 0,
+    /// More elements or text than the buffers hold: the frame shows a marker.
+    overflowed: bool = false,
+    root_index: u16 = none,
+    title_text: ?[]const u8 = null,
+    hint_buffer: [max_hints]widgets.Hint = undefined,
+    hint_count: usize = 0,
+    page_indicator: ?widgets.PageIndicator = null,
+    /// The text field that has the keys. While it spells a word, its hints replace the app's.
+    focus: ?*const TextField = null,
+    overlays: [max_overlays]Overlay = undefined,
+    overlay_count: usize = 0,
+
+    /// Starts a frame. It draws over what is on the canvas: the runtime clears it first.
+    pub fn begin(canvas: *Canvas, context: app.Context) Ui {
+        return .{ .canvas = canvas, .theme = context.theme, .status = context.status };
+    }
+
+    /// The element at an index of this frame, for the parts of the kit that walk the tree.
+    pub fn element(self: *Ui, index: u16) *Element {
+        _ = self;
+        return &storage[index];
+    }
+
+    /// An element that holds this content. The constructors below are the usual way.
+    pub fn new(self: *Ui, content: elements.Content) *Element {
+        const index: u16 = if (self.count < max_elements) self.count else max_elements;
+        if (index == max_elements) self.overflowed = true else self.count += 1;
+        storage[index] = .{ .ui = self, .index = index, .content = content };
+        return &storage[index];
+    }
+
+    fn isAncestor(self: *Ui, candidate: *const Element, of: *const Element) bool {
+        var at = of.index;
+        while (at != none) : (at = self.element(at).parent) if (at == candidate.index) return true;
+        return false;
+    }
+
+    fn link(self: *Ui, parent: *Element, child: *Element) void {
+        if (parent.index == max_elements or child.index == max_elements) return;
+        if (child.parent != none or child.index == self.root_index or self.isAncestor(child, parent)) return;
+        child.parent = parent.index;
+        if (parent.last == none) parent.first = child.index else self.element(parent.last).next = child.index;
+        parent.last = child.index;
+    }
+
+    /// Adds an element, nothing for null, or each element of a slice. Element.child calls it.
+    pub fn attach(self: *Ui, parent: *Element, item: anytype) void {
+        const T = @TypeOf(item);
+        if (T == @TypeOf(null)) return;
+        if (T == *Element) return self.link(parent, item);
+        if (T == ?*Element) {
+            if (item) |found| self.link(parent, found);
+            return;
+        }
+        if (@typeInfo(T) == .pointer) {
+            for (item) |each| self.attach(parent, each);
+            return;
+        }
+        @compileError("a child is an element, null or a slice of elements, not " ++ @typeName(T));
+    }
+
+    /// The column that fills the screen between the bars, with the standard padding and gap.
+    /// Add puts elements into it; change it for a screen of another kind, such as a game.
+    pub fn root(self: *Ui) *Element {
+        if (self.root_index == none) {
+            const created = self.new(.none);
+            created.style.padding = screen_padding;
+            created.style.gap = screen_gap;
+            if (created.index != max_elements) self.root_index = created.index;
+            return created;
+        }
+        return self.element(self.root_index);
+    }
+
+    /// Puts elements on the screen, from the top down: one, or a tuple of them.
+    pub fn add(self: *Ui, items: anytype) void {
+        const parent = self.root();
+        if (@typeInfo(@TypeOf(items)) == .@"struct" and @typeInfo(@TypeOf(items)).@"struct".is_tuple) {
+            inline for (items) |item| self.attach(parent, item);
+        } else self.attach(parent, items);
+    }
+
+    /// Children one under the other.
+    pub fn column(self: *Ui) *Element {
+        return self.new(.none);
+    }
+
+    /// Children side by side.
+    pub fn row(self: *Ui) *Element {
+        const created = self.new(.none);
+        created.style.direction = .row;
+        return created;
+    }
+
+    /// An empty box, for a shape or a colour.
+    pub fn box(self: *Ui) *Element {
+        return self.new(.none);
+    }
+
+    /// An empty box that grows: it pushes what follows it to the end.
+    pub fn spacer(self: *Ui) *Element {
+        return self.new(.none).grow();
+    }
+
+    /// A line of text, one line box high (see Font.lineHeight), or several with wrap.
+    pub fn text(self: *Ui, value: []const u8) *Element {
+        return self.new(.{ .text = value });
+    }
+
+    /// Text printed into the frame's buffer, such as "60%".
+    pub fn print(self: *Ui, comptime format: []const u8, arguments: anytype) []const u8 {
+        const written = std.fmt.bufPrint(arena[self.used..], format, arguments) catch {
+            self.overflowed = true;
+            return "";
+        };
+        self.used += written.len;
+        return written;
+    }
+
+    /// Text printed into the frame's buffer, as an element.
+    pub fn textf(self: *Ui, comptime format: []const u8, arguments: anytype) *Element {
+        return self.text(self.print(format, arguments));
+    }
+
+    pub fn icon(self: *Ui, value: icons.Icon) *Element {
+        return self.new(.{ .icon = value });
+    }
+
+    /// An icon read at run time, such as that of an installed app.
+    pub fn bitmap(self: *Ui, value: *const icons.Bitmap) *Element {
+        return self.new(.{ .bitmap = value });
+    }
+
+    /// A copy of bytes that lives until the frame ends, such as text from another language.
+    pub fn keepBytes(self: *Ui, bytes: []const u8) []const u8 {
+        if (self.used + bytes.len > arena.len) {
+            self.overflowed = true;
+            return "";
+        }
+        const kept = arena[self.used..][0..bytes.len];
+        @memcpy(kept, bytes);
+        self.used += bytes.len;
+        return kept;
+    }
+
+    /// A copy of a value that lives until the frame ends.
+    fn keep(self: *Ui, value: anytype) ?*const @TypeOf(value) {
+        const T = @TypeOf(value);
+        const start = std.mem.alignForward(usize, self.used, @alignOf(T));
+        if (start + @sizeOf(T) > arena.len) {
+            self.overflowed = true;
+            return null;
+        }
+        const kept: *T = @ptrCast(@alignCast(&arena[start]));
+        kept.* = value;
+        self.used = start + @sizeOf(T);
+        return kept;
+    }
+
+    /// An element that the app draws itself, such as a chart or a game, in the rect that
+    /// layout gives it. The data is copied, so pass a pointer for large state. Give it a size,
+    /// or let it grow: on its own it has none.
+    pub fn paint(
+        self: *Ui,
+        data: anytype,
+        comptime function: fn (data: @TypeOf(data), canvas: *Canvas, rect: Rect, theme: *const Theme) void,
+    ) *Element {
+        const Data = @TypeOf(data);
+        const Call = struct {
+            fn call(erased: *const anyopaque, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
+                const typed: *const Data = @ptrCast(@alignCast(erased));
+                function(typed.*, canvas, rect, theme);
+            }
+        };
+        const kept = self.keep(data) orelse return self.new(.none);
+        return self.new(.{ .paint = .{ .function = Call.call, .data = kept } });
+    }
+
+    /// The title bar, with the device status on its right.
+    pub fn title(self: *Ui, value: []const u8) void {
+        self.title_text = value;
+    }
+
+    /// A key and what it does, for the hint bar. Hints that don't fit are left out from the end.
+    pub fn hint(self: *Ui, key: []const u8, action: []const u8) void {
+        if (self.hint_count == max_hints) return;
+        self.hint_buffer[self.hint_count] = .{ .key = key, .action = action };
+        self.hint_count += 1;
+    }
+
+    pub fn hints(self: *Ui, all: []const widgets.Hint) void {
+        for (all) |each| self.hint(each.key, each.action);
+    }
+
+    /// The page dots at the right end of the hint bar.
+    pub fn pages(self: *Ui, count: usize, current: usize) void {
+        self.page_indicator = .{ .count = count, .current = current };
+    }
+
+    fn overlay(self: *Ui, top: *Element, centered: bool) void {
+        if (self.overlay_count == max_overlays or top.index == max_elements) return;
+        self.overlays[self.overlay_count] = .{ .index = top.index, .centered = centered };
+        self.overlay_count += 1;
+    }
+
+    /// A question over the screen, with a button for each answer. The focused button is the
+    /// one that the state has selected; Z/C move it, as on any tabs.
+    pub fn dialog(self: *Ui, message: []const u8, answers: []const []const u8, focus: *const keys.TabsState) void {
+        self.overlay(components.dialogBox(self, message, answers, focus), true);
+    }
+
+    /// A short message over the top of the screen, such as one that just arrived.
+    pub fn notification(self: *Ui, message: []const u8) void {
+        self.overlay(components.banner(self, message), false);
+    }
+
+    /// The area between the bars that are shown.
+    fn contentRect(self: *const Ui) Rect {
+        const top: i32 = if (self.title_text != null) widgets.content.y else 0;
+        const has_hints = self.hint_count > 0 or self.page_indicator != null or self.focus != null;
+        const bottom: i32 = if (has_hints) widgets.content.y + widgets.content.h else canvases.height;
+        return .{ .x = 0, .y = top, .w = canvases.width, .h = bottom - top };
+    }
+
+    /// The hints the bar shows: as many from the start as there is room for, or those of a
+    /// word being spelled.
+    pub fn fittingHints(self: *const Ui) []const widgets.Hint {
+        if (self.focus) |field| if (field.hints()) |spelling| return spelling;
+        var width: i32 = 4;
+        for (self.hint_buffer[0..self.hint_count], 0..) |each, index| {
+            // The badge, a gap, the action and a wider gap, as drawHintBar spaces them.
+            width += mono.measure(each.key) + 8 + 5 + mono.measure(each.action) + 10;
+            if (width > canvases.width) return self.hint_buffer[0..index];
+        }
+        return self.hint_buffer[0..self.hint_count];
+    }
+
+    fn layOutAndPaint(self: *Ui, top: *Element, rect: Rect) void {
+        layout.inherit(top, .mono, .text, false);
+        layout.place(top, rect);
+        var deferred: painting.Deferred = .{};
+        painting.paint(self.canvas, self.theme, top, &deferred);
+        for (deferred.items[0..deferred.count]) |waiting| {
+            const field = waiting.content.input;
+            field.field.draw(self.canvas, self.theme, waiting.rect, field.prompt);
+        }
+    }
+
+    /// Lays out and paints the frame: the elements, then the bars, then dialogs and
+    /// notifications over everything.
+    pub fn end(self: *Ui) void {
+        const content = self.contentRect();
+        if (self.root_index != none) self.layOutAndPaint(self.element(self.root_index), content);
+        if (self.title_text) |shown| widgets.drawTitleBar(self.canvas, self.theme, shown, self.status);
+        const shown_hints = self.fittingHints();
+        if (shown_hints.len > 0 or self.page_indicator != null) widgets.drawHintBar(self.canvas, self.theme, shown_hints, self.page_indicator);
+        const inner_width = content.w - screen_padding.left - screen_padding.right;
+        for (self.overlays[0..self.overlay_count]) |shown| {
+            const top = self.element(shown.index);
+            layout.inherit(top, .mono, .text, false);
+            const size = layout.measure(top, inner_width);
+            const rect: Rect = if (shown.centered)
+                .{ .x = @divTrunc(canvases.width - size[0], 2), .y = content.y + @divTrunc(content.h - size[1], 2), .w = size[0], .h = size[1] }
+            else
+                .{ .x = screen_padding.left, .y = content.y + screen_padding.top, .w = inner_width, .h = size[1] };
+            self.layOutAndPaint(top, rect);
+        }
+        if (self.overflowed) self.canvas.fill(.{ .x = canvases.width - 6, .y = 0, .w = 6, .h = 6 }, self.theme.highlight);
+    }
+
+    pub const badge = components.badge;
+    pub const button = components.button;
+    pub const checkbox = components.checkbox;
+    pub const descriptionList = components.descriptionList;
+    pub const emptyState = components.emptyState;
+    pub const input = components.input;
+    pub const keyBadge = components.keyBadge;
+    pub const list = components.list;
+    pub const listRow = components.listRow;
+    pub const pair = components.pair;
+    pub const progress = components.progress;
+    pub const radio = components.radio;
+    pub const scrollBar = components.scrollBar;
+    pub const slider = components.slider;
+    pub const spinner = components.spinner;
+    pub const tabs = components.tabs;
+    pub const tile = components.tile;
+    pub const toggleSwitch = components.toggleSwitch;
+};
+
+test {
+    _ = @import("example.zig");
+    _ = @import("tests.zig");
+}
