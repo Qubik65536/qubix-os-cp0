@@ -48,6 +48,7 @@ impl Demo for Chart {
             cursor: Some(self.cursor),
             style: if self.control.state() == State::Line { ChartStyle::Points } else { ChartStyle::Bars },
             disabled: self.control.disabled(),
+            threshold: None,
         };
         self.control.view(
             ui,

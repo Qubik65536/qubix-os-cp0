@@ -40,9 +40,9 @@ value qubix_ml_rect_contains(value rect, value x, value y) {
 }
 /* The kit's measures, in the order of Qubix.measures. */
 value qubix_ml_measures() {
-    static const long measures[] = {320, 170, 19, 134, 26, 18, 16, 23, 3};
-    value record = caml_alloc_tuple(9);
-    for (int i = 0; i < 9; i++) Store_field(record, i, Val_long(measures[i]));
+    static const long measures[] = {320, 170, 19, 134, 26, 18, 16, 23, 3, 24};
+    value record = caml_alloc_tuple(10);
+    for (int i = 0; i < 10; i++) Store_field(record, i, Val_long(measures[i]));
     return record;
 }
 value qubix_ml_scale() { return Val_int(1); }
@@ -294,6 +294,10 @@ BUILDER(center)
 BUILDER(clip)
 BUILDER(wrap)
 BUILDER(ellipsis)
+BUILDER1(selectable)
+BUILDER1(selectable_tile)
+/* The stand-in theme fills the selection: a selected part takes Text_on_main, 1. */
+value qubix_ml_ui_selected_role(value selected, value role) { return Bool_val(selected) ? Val_long(1) : role; }
 BUILDER1(gap)
 BUILDER1(width)
 BUILDER1(height)
@@ -457,9 +461,11 @@ value qubix_ml_ui_table(value columns, value rows, value selected, value compact
     return Val_long(made++);
 }
 
-value qubix_ml_ui_chart(value values, value range, value cursor, value style, value disabled) {
-    note("chart %ld from %ld to %ld %ld %ld %d", (long)Wosize_val(values), Long_val(Field(range, 0)), Long_val(Field(range, 1)), Long_val(cursor),
+/* A threshold, unless it is the missing sample's number, is noted after the chart. */
+value qubix_ml_ui_chart(value values, value range, value marks, value style, value disabled) {
+    note("chart %ld from %ld to %ld %ld %ld %d", (long)Wosize_val(values), Long_val(Field(range, 0)), Long_val(Field(range, 1)), Long_val(Field(marks, 0)),
          Long_val(style), Bool_val(disabled));
+    if (Long_val(Field(marks, 1)) != -2147483648L) note("threshold %ld", Long_val(Field(marks, 1)));
     return Val_long(made++);
 }
 

@@ -107,8 +107,9 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | Event | Meaning |
 | --- | --- |
 | `key down enter`, `key up enter` | a key is pressed and released |
-| `key down ctrl+c`, `key down ctrl+shift+tab` | a key with modifiers, in the order `ctrl+`, `alt+`, `shift+`, `fn+` |
+| `key down ctrl+c`, `key down ctrl+shift+tab` | a key with modifiers, in the order `ctrl+`, `alt+`, `shift+`, `sym+`, `fn+` |
 | `key down shift+a` | Shift with a letter: the app gets `A`, with Shift set, so a text field types the capital |
+| `key down sym+!` | a key typed with Sym: the app gets the character of the Sym layer, with Sym set |
 | `key repeat enter` | a held key that the keyboard sends again: a press with `repeat` set |
 | `battery 82`, `charging on` | the battery |
 | `wifi 3` | signal strength, 0 to 4; 0 is off |
@@ -259,6 +260,16 @@ title, hints, page dots, `ui.dialog` and `ui.notification` are drawn by the kit,
 A drawing of the app's own goes into `ui.paint`, which calls it with the place that layout
 gave it.
 
+A box of the app's own can look selected as the kit's do: `ui.selectable(box, selected)` gives
+it the look of a selected list row, filled or framed as the theme says, and
+`ui.selectableTile` that of a tile of Home. Text and icons inside follow; a part with a colour
+of its own takes `ui.selectedRole(selected, .icon)`, which is text-on-main on a filled
+selection. The kit cuts what would overlap: the title bar ends a title longer than
+`kit.ui.title_room` characters in `~` before the device status, and a list row with a value
+ends a long label in `...` and keeps the value whole. `ui.chart` leaves a gap for a value of
+`kit.ui.missing_sample`, and with `.threshold` draws the values that reach it in the highlight
+colour, as the listener's trigger needs.
+
 Components only draw. The keys of a list or of tabs go to a `kit.ListState` or
 `kit.TabsState` in the app's state, whose `handleKey` moves the selection and says what
 happened, such as `.confirm` for Enter on a row.
@@ -389,7 +400,11 @@ process ID, and an app reads that pipe only when the system is its parent, so a 
 a shell in Terminal runs leaves its input alone. When an app comes back to the front it
 drops the keys that arrived while it was away. Key events carry `fn` for keys the Fn layer
 doesn't change, such as `key down fn+tab`, and Shift for every key, such as Shift+Enter; a
-letter typed with Shift is still its capital. Linux sends a held key again with value 2:
+letter typed with Shift is still its capital. They carry Sym for a key typed with it, such
+as the `!` of Sym and 1, so the keyboard lessons can tell it from a `!` typed another way.
+The device sends the Sym characters with codes of their own, so the kit reports Sym for
+those codes even when a tapped Sym is no longer down, and for any key while Sym is held. The
+emulator sends `sym+` with the character of the layer. Linux sends a held key again with value 2:
 it arrives as a press with `repeat` set, under the name it went down with, so an app that
 sends keys on, such as Keyboard, can tell a held key from a new press. The emulator sends
 `key repeat` when the key of the computer repeats, and the clicked keys of the skin never
@@ -520,10 +535,13 @@ changes. A list may be longer than the kit holds: `qubix_ui_list_window` takes o
 rows in view and the number of all of them, and `qubix_ui_list_window_with` also takes each
 row's value colour and bitmap, as Zig's `ListItem` has them. Its options make the rows
 compact or dense. `qubix_list_key`, `qubix_list_clamp` and `qubix_tabs_key` are the states
-of lists and tabs.
+of lists and tabs. `qubix_element_selectable` and `_selectable_tile` give a box the
+selected look, `qubix_ui_selected_role` the role of a part inside it, and
+`qubix_ui_chart_with` takes a chart's options with a threshold; `QUBIX_CHART_MISSING` is a
+missing sample.
 
 A `qubix_key` has the fields of a Zig key: `named` or `character`, `down`, and `ctrl`,
-`alt`, `shift`, `function` and `repeat`. New fields go at the end, so an app built before
+`alt`, `shift`, `function`, `repeat` and `sym`. New fields go at the end, so an app built before
 them still reads the first ones. `qubix_local_time` gives the date and time of a moment in
 the device's time zone, `qubix_config_path` and `qubix_state_path` where an app keeps a
 file, and `qubix_spi_open`, `_transfer` and `_close` an SPI device by number. These are
@@ -534,7 +552,8 @@ heap.
 
 The header names the kit's limits, such as `QUBIX_MAX_ELEMENTS`, and its measures: the
 screen, the content area between the bars, and the heights of rows, compact controls, dense
-rows and text fields, and the gap between the parts of a screen, such as `QUBIX_ROW_HEIGHT`.
+rows and text fields, the gap between the parts of a screen, such as `QUBIX_ROW_HEIGHT`, and
+the characters of a title that fit before the device status, `QUBIX_TITLE_ROOM`.
 `qubix_line_height` gives the line box of a font and `qubix_rect_contains` whether a point
 is in a rectangle. Kit tests check that the header lists every key, icon, value, limit and
 measure of the Ui with the number the kit gives it, that it declares every exported function
@@ -587,8 +606,8 @@ grid of categories with its page dots, a category's list, search and the guide. 
 their selection in a `ListState`. Search is the kit's text field, as in Home search: it gets
 every key first, releases too, so Ctrl+Space switches to Pinyin there, and the keys it
 ignores, such as Fn with F and X, move through what it found. In C++, Rust and OCaml the
-unit tests' stand-ins type plain letters into a field and have no Pinyin, so the Zig tests
-cover Pinyin in search.
+unit tests' stand-ins type plain letters and Space into a field, up to its limit, and have
+no Pinyin, so the Zig tests cover Pinyin in search.
 
 Every language shows the same catalogue, pixel for pixel. Text on the screen names no
 function of one language; the names are in the source and in the search terms.

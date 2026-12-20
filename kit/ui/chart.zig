@@ -1,4 +1,5 @@
-//! Chart: values as bars or points over a baseline, one of them marked by a cursor.
+//! Chart: values as bars or points over a baseline, one of them marked by a cursor. A sample
+//! that wasn't taken leaves a gap, and values that reach a threshold stand out.
 
 const std = @import("std");
 const canvases = @import("../canvas.zig");
@@ -17,6 +18,9 @@ pub const ChartStyle = enum { bars, points };
 pub const max_values = 128;
 /// The side of a point.
 const point_size = 5;
+/// A sample that wasn't taken, such as a second in which a receiver didn't listen: its slot
+/// stays empty, so the chart shows a gap instead of a value that was never measured.
+pub const missing = std.math.minInt(i32);
 
 pub const ChartOptions = struct {
     /// The values at the baseline and at the top. Values outside are drawn at the edge.
@@ -24,6 +28,9 @@ pub const ChartOptions = struct {
     high: i32,
     /// The value marked in the highlight colour, such as the one a readout shows.
     cursor: ?usize = null,
+    /// Values at or above it are drawn in the highlight colour too, such as levels that reach
+    /// a trigger.
+    threshold: ?i32 = null,
     style: ChartStyle = .bars,
     disabled: bool = false,
 };
@@ -51,7 +58,9 @@ fn draw(data: Data, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
         const room = rect.h - 1;
         const bottom = rect.y + room;
         for (data.values[0..data.count], 0..) |value, index| {
-            const lit = options.cursor == index and !options.disabled;
+            if (value == missing) continue;
+            const reached = if (options.threshold) |threshold| value >= threshold else false;
+            const lit = (options.cursor == index or reached) and !options.disabled;
             const color = if (options.disabled) muted else if (lit) theme.highlight else theme.main;
             const x = rect.x + @as(i32, @intCast(index)) * slot;
             const height = heightOf(value, options, room);
@@ -107,4 +116,22 @@ test "a chart draws values to scale, marks the cursor and mutes when disabled" {
     // A point sits on its value, in the muted colour, and the cursor isn't lit.
     try std.testing.expectEqual(theme.wallpaper, at(points.rect.x + 30, points.rect.y));
     try std.testing.expectEqual(theme.background, at(points.rect.x + 30, points.rect.y + 20));
+}
+
+test "a missing sample leaves a gap, and values at the threshold are lit" {
+    const theme = themes.BuiltIn.default.load();
+    var ui: Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    test_canvas.clear(theme.background);
+    const shown = chart(&ui, &.{ -50, missing, -70, -60 }, .{ .low = -80, .high = -40, .threshold = -60 });
+    ui.add(ui.box().size(64, 41).child(shown));
+    ui.end();
+    const rect = shown.rect;
+    const bottom = rect.y + rect.h - 1;
+    // Slots of 18: the first and the last reach the threshold, the second has nothing, and the
+    // third is below it. The baseline runs under the gap all the same.
+    try std.testing.expectEqual(theme.highlight, at(rect.x + 2, bottom - 1));
+    try std.testing.expectEqual(theme.background, at(rect.x + 20, bottom - 1));
+    try std.testing.expectEqual(theme.wallpaper, at(rect.x + 20, bottom));
+    try std.testing.expectEqual(theme.main, at(rect.x + 38, bottom - 1));
+    try std.testing.expectEqual(theme.highlight, at(rect.x + 56, bottom - 1));
 }

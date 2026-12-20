@@ -48,7 +48,7 @@ void qubix_app_start(void) {
 bool qubix_app_handle_key(qubix_key key) {
     CAMLparam0();
     CAMLlocal1(record);
-    record = caml_alloc_tuple(8);
+    record = caml_alloc_tuple(9);
     Store_field(record, 0, Val_int(key.named));
     Store_field(record, 1, Val_int(key.character));
     Store_field(record, 2, Val_bool(key.down));
@@ -57,6 +57,7 @@ bool qubix_app_handle_key(qubix_key key) {
     Store_field(record, 5, Val_bool(key.shift));
     Store_field(record, 6, Val_bool(key.function));
     Store_field(record, 7, Val_bool(key.repeat));
+    Store_field(record, 8, Val_bool(key.sym));
     bool quit = Bool_val(call("qubix_handle_key", record));
     CAMLreturnT(bool, quit);
 }
@@ -210,7 +211,8 @@ value qubix_ml_rect_contains(value rect, value x, value y) { return Val_bool(qub
 value qubix_ml_measures(value unit) {
     (void)unit;
     static const int32_t measures[] = {QUBIX_SCREEN_WIDTH, QUBIX_SCREEN_HEIGHT, QUBIX_CONTENT_Y,     QUBIX_CONTENT_HEIGHT, QUBIX_ROW_HEIGHT,
-                                       QUBIX_COMPACT_HEIGHT, QUBIX_DENSE_HEIGHT, QUBIX_FIELD_HEIGHT, QUBIX_SCREEN_GAP};
+                                       QUBIX_COMPACT_HEIGHT, QUBIX_DENSE_HEIGHT, QUBIX_FIELD_HEIGHT, QUBIX_SCREEN_GAP,
+                                       QUBIX_TITLE_ROOM};
     value record = caml_alloc_tuple(sizeof measures / sizeof measures[0]);
     for (size_t index = 0; index < sizeof measures / sizeof measures[0]; index++) Store_field(record, index, Val_int(measures[index]));
     return record;
@@ -373,7 +375,8 @@ value qubix_ml_spi_close(value spi) {
 
 static qubix_key key_of(value key) {
     return (qubix_key){(uint32_t)Int_val(Field(key, 0)), (uint8_t)Int_val(Field(key, 1)), Bool_val(Field(key, 2)), Bool_val(Field(key, 3)),
-                       Bool_val(Field(key, 4)),            Bool_val(Field(key, 5)),          Bool_val(Field(key, 6)), Bool_val(Field(key, 7))};
+                       Bool_val(Field(key, 4)),            Bool_val(Field(key, 5)),          Bool_val(Field(key, 6)), Bool_val(Field(key, 7)),
+                       Bool_val(Field(key, 8))};
 }
 
 value qubix_ml_field_open(value limit, value wrap) { return Val_int(qubix_field_open((size_t)Long_val(limit), Bool_val(wrap))); }
@@ -717,6 +720,15 @@ value qubix_ml_ui_wrap(value element) { return Val_long(qubix_element_wrap(eleme
 
 value qubix_ml_ui_ellipsis(value element) { return Val_long(qubix_element_ellipsis(element_of(element))); }
 
+value qubix_ml_ui_selectable(value selected, value element) { return Val_long(qubix_element_selectable(element_of(element), Bool_val(selected))); }
+
+value qubix_ml_ui_selectable_tile(value selected, value element) {
+    return Val_long(qubix_element_selectable_tile(element_of(element), Bool_val(selected)));
+}
+
+/* 1 when the part takes Text_on_main, else the role's own number. */
+value qubix_ml_ui_selected_role(value selected, value role) { return Val_long(qubix_ui_selected_role(Bool_val(selected), role_of(role))); }
+
 /* A role option: none is -1, the row's own colour. */
 static int32_t role_option_of(value role) { return Is_block(role) ? (int32_t)role_of(Field(role, 0)) : -1; }
 
@@ -921,12 +933,15 @@ value qubix_ml_ui_table(value columns, value rows, value selected, value compact
     return Val_long(qubix_ui_table(table_columns, width, table_cells, height, Int_val(selected), Bool_val(compact), Bool_val(disabled)));
 }
 
-value qubix_ml_ui_chart(value values, value range, value cursor, value style, value disabled) {
+/* marks are the cursor, or -1, and the threshold, or QUBIX_CHART_MISSING for none. */
+value qubix_ml_ui_chart(value values, value range, value marks, value style, value disabled) {
     int32_t numbers[QUBIX_MAX_CHART_VALUES];
     size_t count = Wosize_val(values) < QUBIX_MAX_CHART_VALUES ? Wosize_val(values) : QUBIX_MAX_CHART_VALUES;
     for (size_t index = 0; index < count; index++) numbers[index] = Int_val(Field(values, index));
-    return Val_long(qubix_ui_chart(numbers, count, Int_val(Field(range, 0)), Int_val(Field(range, 1)), Int_val(cursor), (uint32_t)Int_val(style),
-                                   Bool_val(disabled)));
+    int32_t low = Int_val(Field(range, 0)), high = Int_val(Field(range, 1)), cursor = Int_val(Field(marks, 0)), threshold = Int_val(Field(marks, 1));
+    if (threshold == QUBIX_CHART_MISSING) return Val_long(qubix_ui_chart(numbers, count, low, high, cursor, (uint32_t)Int_val(style), Bool_val(disabled)));
+    qubix_chart_options options = {low, high, cursor, (uint32_t)Int_val(style), Bool_val(disabled), threshold};
+    return Val_long(qubix_ui_chart_with(numbers, count, options));
 }
 
 value qubix_ml_ui_sheet(value over, value content) {

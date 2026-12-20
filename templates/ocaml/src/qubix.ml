@@ -36,7 +36,8 @@ type status = {
 
 (* A key that goes down, repeats while held, or comes up. A letter typed with Shift is its
    capital, with shift set. A repeat has down and repeat set. fn is set only for a key that
-   has nothing of its own on the Fn layer, such as Fn+Tab. *)
+   has nothing of its own on the Fn layer, such as Fn+Tab. sym is set for a key typed with
+   Sym, which arrives as its layer gives it, such as '!'. *)
 type key = {
   named : int;
   character : char;
@@ -46,6 +47,7 @@ type key = {
   shift : bool;
   fn : bool;
   repeat : bool;
+  sym : bool;
 }
 
 (* A date and a time of day, as local time gives them. Before date, so that a record of a
@@ -149,6 +151,7 @@ type measures = {
   dense_height : int;
   field_height : int;
   screen_gap : int;
+  title_room : int;
 }
 
 external measures : unit -> measures = "qubix_ml_measures"
@@ -417,6 +420,13 @@ module Ui = struct
   let field_height = measures.field_height
   let screen_gap = measures.screen_gap
 
+  (* Characters of a title that fit before the device status. The title bar cuts a longer one,
+     ending in ~; an app that cuts its own, such as a path from the left, cuts to this. *)
+  let title_room = measures.title_room
+
+  (* A sample of a chart that wasn't taken: its slot stays empty, so the chart shows a gap. *)
+  let missing_sample = Int32.to_int Int32.min_int
+
   let pixels = function Tiny -> 2 | Small -> 4 | Medium -> 8 | Large -> 12 | Px amount -> amount
 
   external begin_frame : unit -> unit = "qubix_ml_ui_begin"
@@ -568,6 +578,17 @@ module Ui = struct
   external wrap : element -> element = "qubix_ml_ui_wrap" [@@noalloc]
   external ellipsis : element -> element = "qubix_ml_ui_ellipsis" [@@noalloc]
 
+  (* The selected look of the theme on a box of the app's own, as list rows and tabs have it:
+     filled in a theme that fills, framed in one that frames. Text and icons inside follow. The
+     tile's look, as on Home, has short corners, and a frame of 2 pixels in a theme that frames. *)
+  external selectable : bool -> element -> element = "qubix_ml_ui_selectable" [@@noalloc]
+  external selectable_tile : bool -> element -> element = "qubix_ml_ui_selectable_tile" [@@noalloc]
+  external selected_role_number : bool -> role -> int = "qubix_ml_ui_selected_role" [@@noalloc]
+
+  (* The role of a part with a colour of its own, such as an icon, inside a selectable box:
+     Text_on_main where the selection is filled, so that it can be read, and role elsewhere. *)
+  let selected_role selected role = if selected_role_number selected role = 1 then Text_on_main else role
+
   (* Components. They only draw: List_state and Tabs_state handle the keys. *)
   module Stub = struct
     external list : List_state.t -> string array -> list_options -> element = "qubix_ml_ui_list" [@@noalloc]
@@ -593,7 +614,7 @@ module Ui = struct
     external select : string array -> int -> Tabs_state.t option -> bool -> element = "qubix_ml_ui_select" [@@noalloc]
     external steps : string array -> int -> int -> bool -> element = "qubix_ml_ui_steps" [@@noalloc]
     external table : table_column array -> string array array -> int -> bool -> bool -> element = "qubix_ml_ui_table" [@@noalloc]
-    external chart : int array -> int * int -> int -> chart_style -> bool -> element = "qubix_ml_ui_chart" [@@noalloc]
+    external chart : int array -> int * int -> int * int -> chart_style -> bool -> element = "qubix_ml_ui_chart" [@@noalloc]
     external split_view : element -> element -> int -> bool -> bool -> element = "qubix_ml_ui_split_view" [@@noalloc]
   end
 
@@ -697,9 +718,12 @@ module Ui = struct
   let table ?selected ?(compact = false) ?(disabled = false) columns rows =
     Stub.table columns rows (Option.value selected ~default:(-1)) compact disabled
 
-  (* Values between low and high; cursor shows one in the highlight. It grows to the room it has. *)
-  let chart ?cursor ?(style = Bars) ?(disabled = false) ~low ~high values =
-    Stub.chart values (low, high) (Option.value cursor ~default:(-1)) style disabled
+  (* Values between low and high; cursor shows one in the highlight, and so do values at or above
+     threshold, such as levels that reach a trigger. A missing_sample leaves a gap. It grows to
+     the room it has. *)
+  let chart ?cursor ?threshold ?(style = Bars) ?(disabled = false) ~low ~high values =
+    let marks = (Option.value cursor ~default:(-1), Option.value threshold ~default:missing_sample) in
+    Stub.chart values (low, high) marks style disabled
 
   (* Layers that the kit places once the screen is laid out: a sheet over the bottom of an element,
      leaving its first row in view, and a popover beside an element. *)

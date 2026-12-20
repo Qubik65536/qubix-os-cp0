@@ -88,7 +88,8 @@ impl Context {
 
 /// A key that goes down, repeats while held, or comes up. A letter typed with Shift is its
 /// capital, with `shift` set. A repeat has `down` and `repeat` set. `function` is set only for
-/// a key that has nothing of its own on the Fn layer, such as Fn+Tab.
+/// a key that has nothing of its own on the Fn layer, such as Fn+Tab. `sym` is set for a key
+/// typed with Sym, which arrives as its layer gives it, such as '!'.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Key {
@@ -100,6 +101,7 @@ pub struct Key {
     pub shift: bool,
     pub function: bool,
     pub repeat: bool,
+    pub sym: bool,
 }
 
 impl Key {
@@ -114,7 +116,17 @@ impl Key {
 
     #[cfg(test)]
     pub fn named(named: u32) -> Key {
-        Key { named, character: 0, down: true, ctrl: false, alt: false, shift: false, function: false, repeat: false }
+        Key {
+            named,
+            character: 0,
+            down: true,
+            ctrl: false,
+            alt: false,
+            shift: false,
+            function: false,
+            repeat: false,
+            sym: false,
+        }
     }
 
     #[cfg(test)]
@@ -1041,6 +1053,9 @@ extern "C" {
     fn qubix_element_at(element: i32, corner: u32, x: i32, y: i32) -> i32;
     fn qubix_element_wrap(element: i32) -> i32;
     fn qubix_element_ellipsis(element: i32) -> i32;
+    fn qubix_element_selectable(element: i32, selected: bool) -> i32;
+    fn qubix_element_selectable_tile(element: i32, selected: bool) -> i32;
+    fn qubix_ui_selected_role(selected: bool, role: u32) -> u32;
     fn qubix_nav(key: Key) -> u32;
     fn qubix_list_key(state: *mut ListState, key: Key, count: usize) -> u32;
     fn qubix_list_first(state: *const ListState, count: usize) -> u32;
@@ -1134,6 +1149,7 @@ extern "C" {
         style: u32,
         disabled: bool,
     ) -> i32;
+    fn qubix_ui_chart_with(values: *const i32, count: usize, options: RawChartOptions) -> i32;
     fn qubix_ui_sheet(over: i32, content: i32);
     fn qubix_ui_popover(beside: i32, content: i32);
     fn qubix_ui_split_view(first: i32, second: i32, share: u8, stacked: bool, disabled: bool) -> i32;
@@ -1446,6 +1462,20 @@ impl<'frame> Element<'frame> {
         unsafe { qubix_element_ellipsis(self.id) };
         self
     }
+
+    /// The selected look of the theme, as list rows and tabs have it: filled in a theme that
+    /// fills, framed in one that frames. Text and icons inside follow.
+    pub fn selectable(self, selected: bool) -> Self {
+        unsafe { qubix_element_selectable(self.id, selected) };
+        self
+    }
+
+    /// The same for a tile, as on Home: short corners, and a frame of 2 pixels in a theme that
+    /// frames.
+    pub fn selectable_tile(self, selected: bool) -> Self {
+        unsafe { qubix_element_selectable_tile(self.id, selected) };
+        self
+    }
 }
 
 /// The most bytes that print keeps.
@@ -1584,6 +1614,11 @@ pub const DENSE_HEIGHT: i32 = header::DENSE_HEIGHT;
 pub const FIELD_HEIGHT: i32 = header::FIELD_HEIGHT;
 /// Between the parts of the standard screen, and between tiles and segments.
 pub const SCREEN_GAP: i32 = header::SCREEN_GAP;
+/// Characters of a title that fit before the device status. The title bar cuts a longer one,
+/// ending in ~; an app that cuts its own, such as a path from the left, cuts to this.
+pub const TITLE_ROOM: usize = header::TITLE_ROOM as usize;
+/// A sample of a chart that wasn't taken: its slot stays empty, so the chart shows a gap.
+pub const MISSING_SAMPLE: i32 = header::CHART_MISSING;
 /// Room for the drawings of a frame, which paint copies.
 const PAINT_ROOM: usize = 1024;
 
@@ -1776,6 +1811,19 @@ pub struct ChartOptions {
     pub cursor: Option<usize>,
     pub style: ChartStyle,
     pub disabled: bool,
+    /// Values at or above it in the highlight colour too, such as levels that reach a trigger.
+    pub threshold: Option<i32>,
+}
+
+/// A chart's options as the C interface takes them.
+#[repr(C)]
+struct RawChartOptions {
+    low: i32,
+    high: i32,
+    cursor: i32,
+    style: u32,
+    disabled: bool,
+    threshold: i32,
 }
 
 #[derive(Clone, Copy)]
@@ -1853,6 +1901,17 @@ impl<'frame> Ui<'frame> {
 
     pub fn theme(&self) -> &Theme {
         &self.theme
+    }
+
+    /// The role of a part with a colour of its own, such as an icon, inside a selectable box:
+    /// text on main where the selection is filled, so that it can be read, and `role` elsewhere.
+    pub fn selected_role(&self, selected: bool, role: Role) -> Role {
+        let given = unsafe { qubix_ui_selected_role(selected, role as u32) };
+        if given == Role::TextOnMain as u32 {
+            Role::TextOnMain
+        } else {
+            role
+        }
     }
 
     /// Real pixels per logical pixel in this frame.
@@ -2189,12 +2248,19 @@ impl<'frame> Ui<'frame> {
         })
     }
 
-    /// Values as bars or points over a baseline. It grows to the room it is given.
+    /// Values as bars or points over a baseline. A `MISSING_SAMPLE` leaves a gap. It grows to
+    /// the room it is given.
     pub fn chart(&self, values: &[i32], options: ChartOptions) -> Element<'frame> {
         let count = values.len().min(MAX_CHART_VALUES);
         let cursor = options.cursor.map_or(-1, |at| at as i32);
-        let ChartOptions { low, high, style, disabled, .. } = options;
-        Element::of(unsafe { qubix_ui_chart(values.as_ptr(), count, low, high, cursor, style as u32, disabled) })
+        let ChartOptions { low, high, style, disabled, threshold, .. } = options;
+        let Some(threshold) = threshold else {
+            return Element::of(unsafe {
+                qubix_ui_chart(values.as_ptr(), count, low, high, cursor, style as u32, disabled)
+            });
+        };
+        let raw = RawChartOptions { low, high, cursor, style: style as u32, disabled, threshold };
+        Element::of(unsafe { qubix_ui_chart_with(values.as_ptr(), count, raw) })
     }
 
     /// A sheet over the bottom of an element, leaving its first row in view. The kit places
@@ -2419,55 +2485,92 @@ pub mod stand_ins {
         String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(text, length) }).into_owned()
     }
 
-    thread_local! {
-        /// The text of each open field, by number. A key types a character or deletes one.
-        static FIELDS: RefCell<Vec<Option<String>>> = const { RefCell::new(Vec::new()) };
+    /// An open field: its text, and the most bytes it takes.
+    struct OpenField {
+        text: String,
+        limit: usize,
     }
 
-    fn with_field<R>(field: i32, use_text: impl FnOnce(&mut String) -> R) -> Option<R> {
-        FIELDS.with_borrow_mut(|fields| fields.get_mut(field as usize)?.as_mut().map(use_text))
+    thread_local! {
+        /// The open fields, by number; a closed field's number is given to the next one. A key
+        /// types a character or Space, or Backspace deletes the last character. There is no
+        /// Pinyin.
+        static FIELDS: RefCell<Vec<Option<OpenField>>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn with_field<R>(field: i32, use_field: impl FnOnce(&mut OpenField) -> R) -> Option<R> {
+        FIELDS.with_borrow_mut(|fields| fields.get_mut(usize::try_from(field).ok()?)?.as_mut().map(use_field))
     }
 
     #[no_mangle]
-    extern "C" fn qubix_field_open(_: usize, _: bool) -> i32 {
+    extern "C" fn qubix_field_open(limit: usize, _: bool) -> i32 {
         FIELDS.with_borrow_mut(|fields| {
-            fields.push(Some(String::new()));
-            fields.len() as i32 - 1
+            let open = Some(OpenField { text: String::new(), limit });
+            match fields.iter().position(Option::is_none) {
+                Some(free) => {
+                    fields[free] = open;
+                    free as i32
+                }
+                None if fields.len() < MAX_FIELDS => {
+                    fields.push(open);
+                    fields.len() as i32 - 1
+                }
+                None => -1,
+            }
         })
     }
     #[no_mangle]
     extern "C" fn qubix_field_close(field: i32) {
-        FIELDS.with_borrow_mut(|fields| fields.get_mut(field as usize).map(Option::take));
+        FIELDS
+            .with_borrow_mut(|fields| usize::try_from(field).ok().and_then(|at| fields.get_mut(at)).map(Option::take));
     }
     #[no_mangle]
     extern "C" fn qubix_field_key(field: i32, key: Key) -> u32 {
+        const IGNORED: u32 = 0;
+        const USED: u32 = 1;
+        const CHANGED: u32 = 2;
         if !key.down || key.ctrl || key.alt {
-            return 0;
+            return IGNORED;
         }
-        with_field(field, |text| match key.named {
-            key::CHARACTER => {
-                text.push(key.character as char);
-                2
+        with_field(field, |field| {
+            let typed = match key.named {
+                key::CHARACTER => key.character as char,
+                key::SPACE => ' ',
+                key::BACKSPACE => return if field.text.pop().is_some() { CHANGED } else { USED },
+                _ => return IGNORED,
+            };
+            if field.text.len() + typed.len_utf8() > field.limit {
+                return USED;
             }
-            key::BACKSPACE => {
-                text.pop();
-                2
-            }
-            _ => 0,
+            field.text.push(typed);
+            CHANGED
         })
-        .unwrap_or(0)
+        .unwrap_or(IGNORED)
     }
     #[no_mangle]
     extern "C" fn qubix_field_text(field: i32, length: *mut usize) -> *const u8 {
         // The text stays where it is until the field changes, as in the kit.
-        let (text, size) = with_field(field, |text| (text.as_ptr(), text.len())).unwrap_or((b"".as_ptr(), 0));
+        let (text, size) =
+            with_field(field, |field| (field.text.as_ptr(), field.text.len())).unwrap_or((b"".as_ptr(), 0));
         unsafe { *length = size };
         text
     }
     #[no_mangle]
     extern "C" fn qubix_field_set_text(field: i32, text: *const u8, length: usize) {
         let new = text_of(text, length);
-        with_field(field, |text| *text = new);
+        with_field(field, |field| field.text = new);
+    }
+    // A field here has no Pinyin: it never spells a word, and it types English.
+    #[no_mangle]
+    extern "C" fn qubix_field_composing(_: i32) -> bool {
+        false
+    }
+    #[no_mangle]
+    extern "C" fn qubix_field_leave(_: i32) {}
+    #[no_mangle]
+    extern "C" fn qubix_field_label(_: i32, length: *mut usize) -> *const u8 {
+        unsafe { *length = 2 };
+        b"EN".as_ptr()
     }
     #[no_mangle]
     extern "C" fn qubix_field_draw(_: *mut RawCanvas, _: i32, _: Rect, _: *const u8, _: usize) {}
@@ -2776,6 +2879,23 @@ pub mod stand_ins {
     #[no_mangle]
     extern "C" fn qubix_element_ellipsis(element: i32) -> i32 {
         style(element, "ellipsis", 1)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_element_selectable(element: i32, selected: bool) -> i32 {
+        style(element, "selectable", selected.into())
+    }
+    #[no_mangle]
+    extern "C" fn qubix_element_selectable_tile(element: i32, selected: bool) -> i32 {
+        style(element, "selectable_tile", selected.into())
+    }
+    // The theme of these tests fills the selection.
+    #[no_mangle]
+    extern "C" fn qubix_ui_selected_role(selected: bool, role: u32) -> u32 {
+        if selected {
+            Role::TextOnMain as u32
+        } else {
+            role
+        }
     }
 
     /// The movement keys, as kit/ui/keys.zig reads them: 1 up to 6 back, 0 for none.
@@ -3136,6 +3256,12 @@ pub mod stand_ins {
         style(chart, "disabled", disabled.into())
     }
     #[no_mangle]
+    extern "C" fn qubix_ui_chart_with(values: *const i32, count: usize, options: RawChartOptions) -> i32 {
+        let chart =
+            qubix_ui_chart(values, count, options.low, options.high, options.cursor, options.style, options.disabled);
+        style(chart, "threshold", options.threshold)
+    }
+    #[no_mangle]
     extern "C" fn qubix_ui_sheet(over: i32, content: i32) {
         call(format!("sheet {over} {content}"));
     }
@@ -3485,5 +3611,43 @@ mod tests {
         assert_eq!(style_of(&elements[0], "scroll_bar"), Some(1));
         assert_eq!(style_of(&elements[1], "color"), Some(Role::Highlight as i32));
         assert_eq!(calls[..2], ["title find", "hint ent open"]);
+    }
+
+    #[test]
+    fn boxes_of_the_apps_own_take_the_selected_look() {
+        let (elements, _) = build(|ui| {
+            ui.add([ui.row().selectable(true), ui.column().selectable_tile(false)]);
+            assert_eq!(ui.selected_role(true, Role::Icon), Role::TextOnMain);
+            assert_eq!(ui.selected_role(false, Role::Icon), Role::Icon);
+        });
+        assert_eq!(style_of(&elements[0], "selectable"), Some(1));
+        assert_eq!(style_of(&elements[1], "selectable_tile"), Some(0));
+        assert_eq!(TITLE_ROOM, 24);
+    }
+
+    #[test]
+    fn a_chart_with_a_threshold_and_a_gap_reaches_the_kit() {
+        let (elements, _) = build(|ui| {
+            let options = ChartOptions { low: -80, high: -40, threshold: Some(-60), ..ChartOptions::default() };
+            ui.add([ui.chart(&[-50, MISSING_SAMPLE], options), ui.chart(&[-50], ChartOptions::default())]);
+        });
+        assert_eq!(elements[0].text, format!("-50,{}", i32::MIN));
+        assert_eq!(style_of(&elements[0], "threshold"), Some(-60));
+        assert_eq!(style_of(&elements[1], "threshold"), None);
+    }
+
+    #[test]
+    fn a_field_types_space_and_keeps_to_its_limit() {
+        let mut field = Field::new(3, false).expect("a field is free");
+        assert_eq!(field.key(Key::typed('a')), FieldOutcome::Changed);
+        assert_eq!(field.key(Key::named(key::SPACE)), FieldOutcome::Changed);
+        assert_eq!(field.key(Key::typed('b')), FieldOutcome::Changed);
+        assert_eq!(field.key(Key::typed('c')), FieldOutcome::Used);
+        assert_eq!(field.text(), "a b");
+        assert_eq!((field.label(), field.composing()), ("EN", false));
+        field.leave();
+        field.set_text("");
+        assert_eq!(field.key(Key::named(key::BACKSPACE)), FieldOutcome::Used);
+        assert_eq!(field.key(Key { ctrl: true, ..Key::typed('x') }), FieldOutcome::Ignored);
     }
 }

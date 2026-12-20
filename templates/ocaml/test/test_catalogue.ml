@@ -12,7 +12,7 @@ external render_view : unit -> unit = "stand_in_render_view"
 
 let check label condition = if not condition then failwith ("failed: " ^ label)
 let key ?(character = '\000') named =
-  { Qubix.named; character; down = true; ctrl = false; alt = false; shift = false; fn = false; repeat = false }
+  { Qubix.named; character; down = true; ctrl = false; alt = false; shift = false; fn = false; repeat = false; sym = false }
 let typed character = key ~character Qubix.Key.character
 let type_text catalogue text = String.iter (fun c -> ignore (Catalogue.handle_key catalogue (typed c))) text
 let press catalogue named = Catalogue.handle_key catalogue (key named)
@@ -253,7 +253,16 @@ let test_builders () =
       seen := !seen + 1;
       Qubix.Ui.title "view");
   render_view ();
-  check "a view is called for each frame" (!seen = 1 && noted_in_order [ "use view"; "begin"; "title view"; "end" ])
+  check "a view is called for each frame" (!seen = 1 && noted_in_order [ "use view"; "begin"; "title view"; "end" ]);
+  Qubix.Ui.frame (fun () ->
+      let open Qubix.Ui in
+      add (row () |> selectable true);
+      add (box () |> selectable_tile false);
+      add (chart [| -50; missing_sample |] ~low:(-80) ~high:(-40) ~threshold:(-60));
+      check "a part keeps its colour unless the selection is filled"
+        (selected_role true Icon = Text_on_main && selected_role false Icon = Icon && title_room = 24));
+  check "boxes of the app's own take the selected look, and a chart its threshold"
+    (noted_in_order [ "selectable 0 1"; "selectable_tile 1 0"; "chart 2 from -80 to -40 -1 0 0"; "threshold -60" ])
 
 (* The small screen of docs/how-it-works.md, as it is written there, so that it keeps compiling. *)
 let rows = Qubix.List_state.make ()

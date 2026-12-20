@@ -44,6 +44,7 @@ const Key = extern struct {
     shift: bool = false,
     function: bool = false,
     repeat: bool = false,
+    sym: bool = false,
 };
 const Hint = extern struct { key: [*]const u8, key_length: usize, action: [*]const u8, action_length: usize };
 const Date = extern struct { year: u16, month: u8, day: u8 };
@@ -130,6 +131,7 @@ fn eventOf(key: Key) ?kit.KeyEvent {
         .shift = key.shift,
         .function = key.function,
         .repeat = key.repeat,
+        .sym = key.sym,
     };
     if (key.named > 0) {
         if (key.named > all.len) return null;
@@ -148,6 +150,7 @@ fn keyOf(event: kit.KeyEvent) Key {
         .shift = event.shift,
         .function = event.function,
         .repeat = event.repeat,
+        .sym = event.sym,
     };
     switch (event.key) {
         .character => |character| key.character = character,
@@ -778,6 +781,28 @@ export fn qubix_element_ellipsis(element: i32) i32 {
     return change(element, Element.ellipsis, .{});
 }
 
+fn markSelected(element: *Element, selected: bool) void {
+    _ = kit.ui.Ui.selectable(element.ui, element, selected);
+}
+
+fn markSelectedTile(element: *Element, selected: bool) void {
+    _ = kit.ui.Ui.selectableTile(element.ui, element, selected);
+}
+
+export fn qubix_element_selectable(element: i32, selected: bool) i32 {
+    return change(element, markSelected, .{selected});
+}
+
+export fn qubix_element_selectable_tile(element: i32, selected: bool) i32 {
+    return change(element, markSelectedTile, .{selected});
+}
+
+export fn qubix_ui_selected_role(selected: bool, role: u32) u32 {
+    const own = enumOf(kit.Role, role) orelse return role;
+    const open = openUi() orelse return role;
+    return @backingInt(open.selectedRole(selected, own));
+}
+
 export fn qubix_list_init() ListState {
     return .{ .selected = 0, .rows = 0, .top = 0, .scroll = 0, .wrap = false, .typing = false };
 }
@@ -1102,6 +1127,20 @@ export fn qubix_ui_chart(values: [*]const i32, count: usize, low: i32, high: i32
     return handle(open.chart(values[0..count], .{ .low = low, .high = high, .cursor = marked, .style = enumOf(kit.ui.ChartStyle, style) orelse .bars, .disabled = disabled }));
 }
 
+const ChartOptions = extern struct { low: i32, high: i32, cursor: i32, style: u32, disabled: bool, threshold: i32 };
+
+export fn qubix_ui_chart_with(values: [*]const i32, count: usize, options: ChartOptions) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.chart(values[0..count], .{
+        .low = options.low,
+        .high = options.high,
+        .cursor = if (options.cursor < 0) null else @intCast(options.cursor),
+        .threshold = if (options.threshold == kit.ui.missing_sample) null else options.threshold,
+        .style = enumOf(kit.ui.ChartStyle, options.style) orelse .bars,
+        .disabled = options.disabled,
+    }));
+}
+
 export fn qubix_ui_sheet(over: i32, content: i32) void {
     const open = openUi() orelse return;
     open.sheet(elementAt(over) orelse return, elementAt(content) orelse return);
@@ -1219,12 +1258,14 @@ test "a screen built through the C interface draws what the Ui draws" {
 }
 
 test "a key keeps its modifiers and its repeat through the C interface" {
-    for ([_][]const u8{ "key down shift+a", "key repeat ctrl+shift+tab", "key up fn+tab", "key down alt+f12" }) |line| {
+    for ([_][]const u8{ "key down shift+a", "key repeat ctrl+shift+tab", "key up fn+tab", "key down alt+f12", "key down sym+!" }) |line| {
         const event = (try kit.Event.parse(line)).key;
         try std.testing.expectEqual(event, eventOf(keyOf(event)).?);
     }
     // An app that gives no Shift, as one built before it existed, gives a plain key.
     try std.testing.expect(!eventOf(press('a')).?.shift);
+    try std.testing.expect(!eventOf(press('!')).?.sym);
+    try std.testing.expect(keyOf((try kit.Event.parse("key down sym+!")).key).sym);
 }
 
 test "keys through the C interface move lists and tabs, and elements outside the frame do nothing" {
@@ -1558,6 +1599,59 @@ test "a list window with coloured values, bitmaps and dense rows through the C i
                 .{ .label = "Files", .value = "1.2", .icon = .files },
             }, .{}),
             ui.list(&zig_state, &[_]kit.ui.ListItem{ .{ .label = "Wi-Fi", .value = "on", .value_color = .highlight }, .{ .label = "Mute", .value = "off" } }, .{ .dense = true }),
+        });
+        ui.end();
+        try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+    }
+}
+
+test "boxes of an app's own take the selected look through the C interface" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        frame = .{ .theme = &theme, .status = .{} };
+        by_c.clear(theme.background);
+        qubix_ui_begin(&by_c);
+        const text_role: u32 = @backingInt(kit.Role.text);
+        const time = qubix_element_color(qubix_ui_text("0:12", 4), qubix_ui_selected_role(true, text_role));
+        qubix_ui_add(qubix_element_child(qubix_element_height(qubix_element_selectable(qubix_ui_row(), true), 26), time));
+        qubix_ui_add(qubix_element_selectable(qubix_ui_text("plain", 5), false));
+        qubix_ui_add(qubix_element_child(qubix_ui_row(), qubix_element_selectable_tile(qubix_element_center(qubix_element_width(qubix_element_height(qubix_ui_box(), 62), 102)), true)));
+        qubix_ui_add(qubix_element_selectable_tile(qubix_ui_box(), false));
+        try std.testing.expectEqual(text_role, qubix_ui_selected_role(false, text_role));
+        qubix_ui_end();
+
+        by_zig.clear(theme.background);
+        var ui: kit.Ui = .begin(&by_zig, frame);
+        ui.add(.{
+            ui.selectable(ui.row().height(26), true).child(ui.text("0:12").color(ui.selectedRole(true, .text))),
+            ui.selectable(ui.text("plain"), false),
+            ui.row().child(ui.selectableTile(ui.box().size(102, 62).center(), true)),
+            ui.selectableTile(ui.box(), false),
+        });
+        ui.end();
+        try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+    }
+}
+
+test "a chart with gaps and a threshold through the C interface draws what the Ui draws" {
+    const missing = kit.ui.missing_sample;
+    const values = [_]i32{ -62, missing, -71, -45, missing, -49 };
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        frame = .{ .theme = &theme, .status = .{} };
+        by_c.clear(theme.background);
+        qubix_ui_begin(&by_c);
+        qubix_ui_add(qubix_ui_chart_with(&values, values.len, .{ .low = -80, .high = -40, .cursor = 2, .style = 0, .disabled = false, .threshold = -50 }));
+        qubix_ui_add(qubix_ui_chart_with(&values, values.len, .{ .low = -80, .high = -40, .cursor = -1, .style = 1, .disabled = false, .threshold = missing }));
+        qubix_ui_add(qubix_ui_chart(&values, values.len, -80, -40, -1, 0, true));
+        qubix_ui_end();
+
+        by_zig.clear(theme.background);
+        var ui: kit.Ui = .begin(&by_zig, frame);
+        ui.add(.{
+            ui.chart(&values, .{ .low = -80, .high = -40, .cursor = 2, .threshold = -50 }),
+            ui.chart(&values, .{ .low = -80, .high = -40, .style = .points }),
+            ui.chart(&values, .{ .low = -80, .high = -40, .disabled = true }),
         });
         ui.end();
         try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);

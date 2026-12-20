@@ -273,6 +273,10 @@ qubix_element qubix_element_at(qubix_element element, uint32_t corner, int32_t x
 }
 qubix_element qubix_element_wrap(qubix_element element) { return changed("wrap", element); }
 qubix_element qubix_element_ellipsis(qubix_element element) { return changed("ellipsis", element); }
+qubix_element qubix_element_selectable(qubix_element element, bool selected) { return changed("selectable", element, selected); }
+qubix_element qubix_element_selectable_tile(qubix_element element, bool selected) { return changed("selectable_tile", element, selected); }
+// The stand-in themes fill the selection.
+uint32_t qubix_ui_selected_role(bool selected, uint32_t role) { return selected ? QUBIX_ROLE_TEXT_ON_MAIN : role; }
 
 uint32_t qubix_nav(qubix_key key) {
     switch (key.named) {
@@ -398,6 +402,9 @@ qubix_element qubix_ui_table(const qubix_table_column *columns, size_t column_co
 }
 qubix_element qubix_ui_chart(const int32_t *, size_t count, int32_t, int32_t, int32_t cursor, uint32_t style, bool) {
     return made("chart", static_cast<int32_t>(count * 100) + (cursor + 1) * 10 + static_cast<int32_t>(style));
+}
+qubix_element qubix_ui_chart_with(const int32_t *, size_t count, qubix_chart_options options) {
+    return made("chart_with", static_cast<int32_t>(count * 100) + (options.cursor + 1) * 10 + static_cast<int32_t>(options.style) + options.threshold * 1000);
 }
 void qubix_ui_sheet(qubix_element over, qubix_element content) { note("sheet", over, content); }
 void qubix_ui_popover(qubix_element beside, qubix_element content) { note("popover", beside, content); }

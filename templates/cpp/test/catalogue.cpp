@@ -19,9 +19,9 @@ void check(bool ok, const char *test, const std::string &detail = "") {
     std::fprintf(stderr, "failed: %s%s%s\n", test, detail.empty() ? "" : ": ", detail.c_str());
 }
 
-qubix::Key named(uint32_t key) { return {key, 0, true, false, false, false, false, false}; }
+qubix::Key named(uint32_t key) { return {key, 0, true, false, false, false, false, false, false}; }
 qubix::Key character(char key) {
-    return {QUBIX_KEY_CHARACTER, static_cast<uint8_t>(key), true, false, false, false, false, false};
+    return {QUBIX_KEY_CHARACTER, static_cast<uint8_t>(key), true, false, false, false, false, false, false};
 }
 
 bool press(Catalogue &catalogue, uint32_t key) { return catalogue.handle_key(named(key)); }
@@ -151,7 +151,7 @@ struct CatalogueTest {
         press(catalogue, QUBIX_KEY_SPACE);
         press(catalogue, QUBIX_KEY_SPACE); // a repeat
         check(query(catalogue).empty(), test, "the repeat typed");
-        catalogue.handle_key({QUBIX_KEY_SPACE, 0, false, false, false, false, false, false});
+        catalogue.handle_key({QUBIX_KEY_SPACE, 0, false, false, false, false, false, false, false});
         press(catalogue, QUBIX_KEY_SPACE);
         check(query(catalogue) == " ", test, "Space didn't type after its release");
     }

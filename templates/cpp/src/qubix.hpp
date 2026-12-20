@@ -307,6 +307,9 @@ constexpr int32_t dense_height = QUBIX_DENSE_HEIGHT;
 constexpr int32_t field_height = QUBIX_FIELD_HEIGHT;
 /// The gap between the parts of a screen, and between tiles and segments.
 constexpr int32_t screen_gap = QUBIX_SCREEN_GAP;
+/// Characters of a title that fit before the device status. The title bar cuts a longer one,
+/// ending in ~; an app that cuts its own, such as a path from the left, cuts to this.
+constexpr int32_t title_room = QUBIX_TITLE_ROOM;
 
 /// Where children sit across their parent's direction.
 enum class Align : uint32_t { stretch = QUBIX_ALIGN_STRETCH, start = QUBIX_ALIGN_START, center = QUBIX_ALIGN_CENTER, end = QUBIX_ALIGN_END };
@@ -498,6 +501,11 @@ class Element {
     Element wrap() const { return Element(qubix_element_wrap(handle_)); }
     /// Text: a line that is too long ends in "...".
     Element ellipsis() const { return Element(qubix_element_ellipsis(handle_)); }
+    /// The selected look of the theme, as list rows and tabs have it: filled in a theme that
+    /// fills, framed in one that frames. Text and icons inside follow.
+    Element selectable(bool selected) const { return Element(qubix_element_selectable(handle_, selected)); }
+    /// The same for a tile, as on Home: short corners, and a frame of 2 pixels in a theme that frames.
+    Element selectable_tile(bool selected) const { return Element(qubix_element_selectable_tile(handle_, selected)); }
 
   private:
     qubix_element handle_ = -1;
@@ -609,6 +617,8 @@ struct TableOptions {
     bool disabled = false;
 };
 enum class ChartStyle : uint32_t { bars = QUBIX_CHART_STYLE_BARS, points = QUBIX_CHART_STYLE_POINTS };
+/// A sample of a chart that wasn't taken: its slot stays empty, so the chart shows a gap.
+constexpr int32_t missing_sample = QUBIX_CHART_MISSING;
 struct ChartOptions {
     /// The values at the baseline and at the top. Values outside are drawn at the edge.
     int32_t low;
@@ -617,6 +627,8 @@ struct ChartOptions {
     std::optional<size_t> cursor = std::nullopt;
     ChartStyle style = ChartStyle::bars;
     bool disabled = false;
+    /// Values at or above it in the highlight colour too, such as levels that reach a trigger.
+    std::optional<int32_t> threshold = std::nullopt;
 };
 struct SplitOptions {
     /// The first pane's part of the room, from 0 to 100.
@@ -697,6 +709,11 @@ class Ui {
     Ui &operator=(const Ui &) = delete;
 
     const Theme &theme() const { return *theme_; }
+    /// The role of a part with a colour of its own, such as an icon, inside a selectable box:
+    /// text on main where the selection is filled, so that it can be read, and role elsewhere.
+    Role selected_role(bool selected, Role role) const {
+        return static_cast<Role>(qubix_ui_selected_role(selected, static_cast<uint32_t>(role)));
+    }
     /// Real pixels per logical pixel in this frame.
     uint32_t scale() const { return scale_; }
     /// The bytes of one frame in RGB565 at that scale.
@@ -869,10 +886,14 @@ class Ui {
             for (size_t column = 0; column < width; column++) raw_cells[row * width + column] = string(cells[row * columns.size() + column]);
         return Element(qubix_ui_table(raw_columns.data(), width, raw_cells.data(), rows, index_or_none(options.selected), options.compact, options.disabled));
     }
-    /// Values as bars or points; the kit copies them. It grows to the room it is given.
+    /// Values as bars or points; the kit copies them. A missing_sample leaves a gap. It grows to
+    /// the room it is given.
     Element chart(std::span<const int32_t> values, ChartOptions options) {
-        return Element(qubix_ui_chart(values.data(), values.size(), options.low, options.high, index_or_none(options.cursor),
-                                      static_cast<uint32_t>(options.style), options.disabled));
+        auto style = static_cast<uint32_t>(options.style);
+        if (!options.threshold)
+            return Element(qubix_ui_chart(values.data(), values.size(), options.low, options.high, index_or_none(options.cursor), style, options.disabled));
+        qubix_chart_options raw{options.low, options.high, index_or_none(options.cursor), style, options.disabled, *options.threshold};
+        return Element(qubix_ui_chart_with(values.data(), values.size(), raw));
     }
     /// Two framed panes that share the room. It fills its parent.
     Element split_view(Element first, Element second, SplitOptions options = {}) {

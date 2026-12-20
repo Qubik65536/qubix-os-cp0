@@ -105,12 +105,14 @@ enum {
 
 /* A key that goes down, repeats while held, or comes up. A letter typed with Shift is its
  * capital, with shift set. A repeat has down and repeat set. function is set only for a key
- * that has nothing of its own on the Fn layer, such as Fn+Tab. */
+ * that has nothing of its own on the Fn layer, such as Fn+Tab. sym is set for a key typed with
+ * Sym, which arrives as its layer gives it, such as !. New fields go at the end. */
 typedef struct {
     uint32_t named;    /* QUBIX_KEY_CHARACTER for a character */
     uint8_t character; /* when named is QUBIX_KEY_CHARACTER */
     bool down, ctrl, alt;
     bool shift, function, repeat;
+    bool sym;
 } qubix_key;
 
 enum { QUBIX_FONT_SMALL = 0, QUBIX_FONT_MONO = 1, QUBIX_FONT_CLOCK = 2 };
@@ -188,6 +190,7 @@ enum {
     QUBIX_DENSE_HEIGHT = 16,   /* a row of a dense list, which shows every row */
     QUBIX_FIELD_HEIGHT = 23,   /* a text field */
     QUBIX_SCREEN_GAP = 3,      /* between the parts of a screen, and between tiles and segments */
+    QUBIX_TITLE_ROOM = 24,     /* characters of a title before the device status; more end in ~ */
 };
 
 /* Whether a point is inside: the left and top edges are, the right and bottom ones are not. */
@@ -404,6 +407,14 @@ qubix_element qubix_element_clip(qubix_element element);
 qubix_element qubix_element_at(qubix_element element, uint32_t corner, int32_t x, int32_t y);
 qubix_element qubix_element_wrap(qubix_element element);
 qubix_element qubix_element_ellipsis(qubix_element element);
+/* The selected look of the theme on a box of the app's own, as list rows and tabs have it:
+ * filled in a theme that fills, framed in one that frames. Text and icons inside follow. */
+qubix_element qubix_element_selectable(qubix_element element, bool selected);
+/* The same for a tile, as on Home: short corners, and a frame of 2 pixels in a theme that frames. */
+qubix_element qubix_element_selectable_tile(qubix_element element, bool selected);
+/* The role of a part with a colour of its own inside such a box, such as an icon:
+ * QUBIX_ROLE_TEXT_ON_MAIN where the selection is filled, else role. */
+uint32_t qubix_ui_selected_role(bool selected, uint32_t role);
 
 /* Movement keys: F, X, Z and C or the arrows, Enter and Esc. */
 enum { QUBIX_NAV_NONE = 0, QUBIX_NAV_UP = 1, QUBIX_NAV_DOWN = 2, QUBIX_NAV_LEFT = 3, QUBIX_NAV_RIGHT = 4, QUBIX_NAV_ENTER = 5, QUBIX_NAV_BACK = 6 };
@@ -528,6 +539,18 @@ enum { QUBIX_CHART_STYLE_BARS = 0, QUBIX_CHART_STYLE_POINTS = 1 };
 /* Up to 128 values between low and high, copied. cursor: the value in the highlight colour,
  * or -1. It grows to the room it is given. */
 qubix_element qubix_ui_chart(const int32_t *values, size_t count, int32_t low, int32_t high, int32_t cursor, uint32_t style, bool disabled);
+/* A sample that wasn't taken, such as a second in which a receiver didn't listen: its slot stays
+ * empty, so the chart shows a gap. */
+enum { QUBIX_CHART_MISSING = -2147483648 };
+typedef struct {
+    int32_t low, high;
+    int32_t cursor;    /* the value in the highlight colour, or -1 */
+    uint32_t style;
+    bool disabled;
+    int32_t threshold; /* values at or above it in the highlight too, or QUBIX_CHART_MISSING for none */
+} qubix_chart_options;
+/* As qubix_ui_chart, with a threshold, such as the level of a trigger. */
+qubix_element qubix_ui_chart_with(const int32_t *values, size_t count, qubix_chart_options options);
 /* Layers that the kit places once the screen is laid out: a sheet over the bottom of an
  * element, leaving its first row in view, and a popover beside an element. */
 void qubix_ui_sheet(qubix_element over, qubix_element content);

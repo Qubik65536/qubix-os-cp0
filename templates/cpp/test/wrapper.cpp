@@ -20,9 +20,9 @@ void check(bool ok, const char *test, const std::string &detail = "") {
     std::fprintf(stderr, "failed: %s%s%s\n", test, detail.empty() ? "" : ": ", detail.c_str());
 }
 
-qubix::Key named(uint32_t key) { return {key, 0, true, false, false, false, false, false}; }
+qubix::Key named(uint32_t key) { return {key, 0, true, false, false, false, false, false, false}; }
 qubix::Key character(char key) {
-    return {QUBIX_KEY_CHARACTER, static_cast<uint8_t>(key), true, false, false, false, false, false};
+    return {QUBIX_KEY_CHARACTER, static_cast<uint8_t>(key), true, false, false, false, false, false, false};
 }
 
 /// Whether a call was noted, with this element and value.
@@ -52,6 +52,12 @@ void styles_chain_on_one_element() {
     check(called("at", 0, QUBIX_CORNER_TOP_RIGHT * 10000 + 2 * 100 - 3), test, "at");
     auto column = ui.column().padding(Space::none, Space::large);
     check(called("padding", column.handle(), 12), test, "padding across");
+    auto tile = ui.box().selectable_tile(true);
+    auto row_of_mine = ui.row().selectable(false);
+    check(called("selectable_tile", tile.handle(), 1) && called("selectable", row_of_mine.handle(), 0), test, "selectable");
+    check(ui.selected_role(true, qubix::Role::icon) == qubix::Role::text_on_main && ui.selected_role(false, qubix::Role::icon) == qubix::Role::icon, test,
+          "selected role");
+    check(qubix::title_room == 24, test, "title room");
 }
 
 void children_come_in_order_and_none_is_skipped_by_the_kit() {
@@ -309,6 +315,8 @@ void the_catalogues_components_reach_the_kit() {
     check(called("steps", ui.steps(names, 1).handle(), 310), test, "steps without a failure");
     constexpr int32_t values[] = {-62, -58, -71};
     check(called("chart", ui.chart(values, {.low = -80, .high = -40, .cursor = 2, .style = qubix::ChartStyle::points}).handle(), 331), test, "chart");
+    constexpr int32_t gapped[] = {-62, qubix::missing_sample, -71};
+    check(called("chart_with", ui.chart(gapped, {.low = -80, .high = -40, .threshold = -60}).handle(), 300 - 60000), test, "chart with a threshold");
     auto split = ui.split_view(ui.text("Files"), ui.text("Preview"), {.share = 30, .stacked = true});
     check(called("split_view", split.handle(), 301), test, "split view");
     ui.sheet(split, body);
@@ -358,7 +366,7 @@ void a_control_changes_state_and_refuses_when_disabled() {
     control.handle_key(character('x'));
     check(control.disabled() && control.refused() && control.result == control::disabled_result, test, "Disabled");
     check(control.handle_key(named(QUBIX_KEY_ESC)) == Reply::leave, test, "esc");
-    check(control.handle_key({QUBIX_KEY_CHARACTER, 'x', false, false, false, false, false, false}) == Reply::stay && control.disabled(), test, "a release");
+    check(control.handle_key({QUBIX_KEY_CHARACTER, 'x', false, false, false, false, false, false, false}) == Reply::stay && control.disabled(), test, "a release");
 }
 
 struct Still {

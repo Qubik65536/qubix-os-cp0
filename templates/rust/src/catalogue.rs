@@ -298,14 +298,6 @@ mod tests {
     use crate::qubix::stand_ins::{context, THEME};
     use crate::qubix::Theme;
 
-    /// The stand-ins of qubix.rs have no label for a field. This one answers as the kit does
-    /// for a field that types English.
-    #[no_mangle]
-    extern "C" fn qubix_field_label(_: i32, length: *mut usize) -> *const u8 {
-        unsafe { *length = 2 };
-        b"EN".as_ptr()
-    }
-
     fn press(catalogue: &mut Catalogue, named: u32) -> bool {
         catalogue.handle_key(&Key::named(named))
     }
@@ -374,6 +366,8 @@ mod tests {
         press(&mut catalogue, key::SPACE);
         type_text(&mut catalogue, "x");
         assert_eq!(catalogue.query.text(), "x");
+        // Its fields close first: the kit has room for the fields of one catalogue at a time.
+        drop(catalogue);
         let mut catalogue = Catalogue::new();
         press(&mut catalogue, key::SPACE);
         press(&mut catalogue, key::SPACE);

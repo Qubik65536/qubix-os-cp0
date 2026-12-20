@@ -117,6 +117,7 @@ test "the C header lists every key, icon and value of the Ui with its number" {
     try expectEnumListed(header, "QUBIX_CORNER_", ui.Corner, 0);
     try expectEnumListed(header, "QUBIX_TAB_STYLE_", ui.TabStyle, 0);
     try expectEnumListed(header, "QUBIX_CHART_STYLE_", ui.ChartStyle, 0);
+    try std.testing.expect(try headerLists(header, "QUBIX_CHART_", "missing", ui.missing_sample));
     try expectEnumListed(header, "QUBIX_SCROLL_", ListState.Scroll, 0);
     try expectEnumListed(header, "QUBIX_NAV_", Nav, 1);
     try expectEnumListed(header, "QUBIX_LIST_", @typeInfo(ListState.Event).@"union".tag_type.?, 1);
@@ -150,6 +151,7 @@ test "the C header gives the measures of the screen and the components" {
     try std.testing.expect(try headerLists(header, "QUBIX_", "dense_height", ui.dense_height));
     try std.testing.expect(try headerLists(header, "QUBIX_", "field_height", ui.field_height));
     try std.testing.expect(try headerLists(header, "QUBIX_", "screen_gap", ui.screen_gap));
+    try std.testing.expect(try headerLists(header, "QUBIX_", "title_room", ui.title_room));
 }
 
 /// The names of the functions a text declares or exports: each qubix_ name right before "(".

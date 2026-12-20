@@ -44,8 +44,9 @@ pub const ListItem = struct {
     value_color: ?Role = null,
 };
 
-/// How a box shows that it is the selected one of several: filled in a theme that fills,
-/// framed in one that frames. The text and icons follow.
+/// How a box shows that it is the selected one of several, as list rows and tabs do: filled in
+/// a theme that fills, framed in one that frames. The text and icons follow; a part with a
+/// colour of its own takes selectedRole.
 pub fn selectable(ui: *Ui, box: *Element, selected: bool) *Element {
     const filled = selected and ui.theme.selected == .fill;
     _ = box.background(if (selected) .selected_tile else .tile).color(if (filled) .text_on_main else .name);
@@ -53,19 +54,44 @@ pub fn selectable(ui: *Ui, box: *Element, selected: bool) *Element {
     return box;
 }
 
-/// A row as lists draw it. The measures are those of drawListItem, which Home and Search
-/// use, so a list built with the Ui looks the same as theirs.
-pub fn listRow(ui: *Ui, item: ListItem, selected: bool) *Element {
+/// The same for a tile, as Home draws them: short corners, in the highlight colour when the
+/// tile is filled, and a frame of 2 pixels in a theme that frames.
+pub fn selectableTile(ui: *Ui, box: *Element, selected: bool) *Element {
     const filled = selected and ui.theme.selected == .fill;
+    _ = box.background(if (selected) .selected_tile else .tile).color(if (filled) .text_on_main else .name);
+    if (selected and !filled) return box.border(.main).borderWidth(2);
+    return box.corners(if (filled) .highlight else .main);
+}
+
+/// The role of a part that has a colour of its own, such as an icon or a quieter time, inside
+/// a box that selectable marks: text on main where the selection is filled, so that it can be
+/// read, and its own role elsewhere.
+pub fn selectedRole(ui: *const Ui, selected: bool, role: Role) Role {
+    return if (selected and ui.theme.selected == .fill) .text_on_main else role;
+}
+
+/// A row as lists draw it. The measures are those of drawListItem, which Home and Search
+/// use, so a list built with the Ui looks the same as theirs. A label too long for the room
+/// its value leaves ends in "...", and the value stays whole.
+pub fn listRow(ui: *Ui, item: ListItem, selected: bool) *Element {
     const has_icon = item.icon != null or item.bitmap != null;
     const row = selectable(ui, ui.row().height(row_height).alignment(.center).gap(.px(10)), selected)
         .paddingLeft(if (has_icon) .medium else .px(9)).paddingRight(.medium);
-    const icon_color: Role = if (filled) .text_on_main else .icon;
+    const icon_color = selectedRole(ui, selected, .icon);
     if (item.bitmap) |shown| {
         _ = row.child(ui.bitmap(shown).color(icon_color));
     } else if (item.icon) |shown| _ = row.child(ui.icon(shown).color(icon_color));
-    _ = row.child(ui.text(item.label));
-    if (item.value) |value| _ = row.children(.{ ui.spacer(), ui.text(value).color(item.value_color orelse if (filled) .text_on_main else .text) });
+    const label = ui.text(item.label);
+    _ = row.child(label);
+    if (item.value) |value| {
+        // The label takes the room the value leaves, so a long one ends in dots and the value
+        // stays whole. The spacer stays, not growing, so apps that look at a row's parts still
+        // find the label, a spacer and the value.
+        _ = label.ellipsis().grow();
+        const spacer = ui.spacer();
+        spacer.style.grow = 0;
+        _ = row.children(.{ spacer, ui.text(value).color(item.value_color orelse selectedRole(ui, selected, .text)) });
+    }
     return row;
 }
 

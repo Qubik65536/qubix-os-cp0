@@ -498,8 +498,9 @@ Its components are lists (whole, as a window of a long list, or dense), list row
 a coloured value or an icon read at run time, tabs with counts, buttons, checkboxes,
 radio buttons, switches, sliders, progress bars, badges, key badges, spinners, text
 fields, tiles, label and value pairs, description lists, empty states, menus, selects,
-steps, ratings, skeletons, alerts, accordions, tables, charts and split views. The
-layers are dialogs, sheets, popovers and notifications. The [C interface](../kit/include/qubix.h)
+steps, ratings, skeletons, alerts, accordions, tables, charts and split views. A chart
+leaves a gap where a sample is missing, and can light the values that reach a threshold,
+such as a trigger level. The layers are dialogs, sheets, popovers and notifications. The [C interface](../kit/include/qubix.h)
 has all of it, with the measures below, and the C++, Rust and OCaml templates wrap it
 in their own style.
 
@@ -539,7 +540,13 @@ screen free of numbers.
 - **Selection and focus.** The selected row or tab looks like the selected tile:
   filled in a theme that fills, framed in one that frames. The chosen part of a
   segmented control and the focused button of a dialog are filled with the main
-  colour. One look for each meaning, so it is learnt once.
+  colour. One look for each meaning, so it is learnt once. A box of an app's own, such
+  as a row with a bar in it or a tile of buttons, takes the same look from the kit
+  (`selectable` for a row, `selectableTile` for a tile), and a part with a colour of its
+  own, such as an icon, turns to the text-on-main colour on a filled selection.
+- **Cut, never overlap.** A title longer than 24 characters ends in `~` before the
+  device status, as a name on a tile does. A list label too long for its row ends in
+  `...`, and its value stays whole.
 - **Disabled and busy.** A disabled control is drawn in the muted colour, the
   wallpaper role, and keeps its place. A key it ignores says why on the result line,
   such as `Disabled: no change`. Work in progress shows a spinner or a progress bar,

@@ -7,6 +7,7 @@ const font = @import("font.zig");
 const Date = @import("date.zig").Date;
 const icons = @import("icon.zig");
 const themes = @import("theme.zig");
+const utf8 = @import("utf8.zig");
 
 const Canvas = canvases.Canvas;
 const Rect = canvases.Rect;
@@ -18,6 +19,16 @@ pub const content: Rect = .{ .x = 0, .y = 19, .w = canvases.width, .h = 134 };
 
 const title_bar_height = 18;
 const hint_bar_top = content.y + content.h;
+
+/// Where the title starts, and where the device status ends: the battery field, as wide as
+/// "100%" so that the clock never moves, the clock left of it, and the signal strength.
+const title_x = 5;
+const status_right = canvases.width - 4;
+const clock_right = status_right - mono.advance * 4 - 8;
+const signal_x = clock_right - mono.advance * 5 - 24;
+/// Characters of a title that fit before the device status, a medium gap of 8 pixels away.
+/// A longer title is cut, and ends in ~.
+pub const title_room: usize = @intCast(@divTrunc(signal_x - 8 - title_x, mono.advance));
 
 /// The state of the device that screens can show.
 pub const DeviceStatus = struct {
@@ -46,26 +57,43 @@ fn drawSignalStrength(canvas: *Canvas, theme: *const Theme, x: i32, bottom: i32,
     }
 }
 
-/// Title on the left; signal strength, time and battery on the right.
+/// A title that fits before the device status. A longer one is cut where title_room ends and
+/// ends in ~, as a name on a tile does; a Chinese character that would cross the cut is left out.
+pub fn fittedTitle(title: []const u8, buffer: *[4 * title_room]u8) []const u8 {
+    if (font.cells(title) <= title_room) return title;
+    var index: usize = 0;
+    var used: usize = 0;
+    while (index < title.len) {
+        const decoded = utf8.decode(title, index);
+        const width = font.cellsOf(decoded.code);
+        if (used + width > title_room - 1) break;
+        used += width;
+        index += decoded.length;
+    }
+    @memcpy(buffer[0..index], title[0..index]);
+    buffer[index] = '~';
+    return buffer[0 .. index + 1];
+}
+
+/// Title on the left, cut before the device status; signal strength, time and battery on the
+/// right.
 pub fn drawTitleBar(canvas: *Canvas, theme: *const Theme, title: []const u8, status: DeviceStatus) void {
     canvas.fill(.{ .x = 0, .y = 0, .w = canvases.width, .h = title_bar_height }, theme.background);
     canvas.fill(.{ .x = 0, .y = title_bar_height, .w = canvases.width, .h = 1 }, theme.main);
 
     const top = @divTrunc(title_bar_height - mono.cap_height, 2);
-    mono.draw(canvas, 5, top, title, theme.highlight);
+    var title_buffer: [4 * title_room]u8 = undefined;
+    mono.draw(canvas, title_x, top, fittedTitle(title, &title_buffer), theme.highlight);
 
-    // The battery field is as wide as "100%", so that the clock never moves.
-    const right = canvases.width - 4;
     var battery_buffer: [8]u8 = undefined;
     const unit = if (status.charging) "+" else "%";
     const battery = std.fmt.bufPrint(&battery_buffer, "{d}{s}", .{ status.battery, unit }) catch unreachable;
-    mono.drawRightAligned(canvas, right, top, battery, theme.text);
+    mono.drawRightAligned(canvas, status_right, top, battery, theme.text);
 
-    const clock_right = right - mono.advance * 4 - 8;
     var clock_buffer: [5]u8 = undefined;
     const clock = std.fmt.bufPrint(&clock_buffer, "{d:0>2}:{d:0>2}", .{ status.clock[0], status.clock[1] }) catch unreachable;
     mono.drawRightAligned(canvas, clock_right, top, clock, theme.text);
-    drawSignalStrength(canvas, theme, clock_right - mono.measure(clock) - 24, top + mono.cap_height, status.wifi);
+    drawSignalStrength(canvas, theme, signal_x, top + mono.cap_height, status.wifi);
 }
 
 /// The keys of this screen and their actions, and the page indicator.
@@ -201,6 +229,22 @@ pub fn drawTextField(canvas: *Canvas, theme: *const Theme, rect: Rect, prompt: [
     mono.draw(canvas, x, top, text, theme.name);
     x += mono.measure(text) + 1;
     canvas.fill(.{ .x = x, .y = top - 2, .w = mono.advance - 1, .h = mono.cap_height + 4 }, theme.highlight);
+}
+
+test "a long title is cut before the device status, and ends in ~" {
+    var buffer: [4 * title_room]u8 = undefined;
+    try std.testing.expectEqual(24, title_room);
+    const whole = "files / ~/projects/qubix";
+    try std.testing.expectEqualStrings(whole, fittedTitle(whole, &buffer));
+    try std.testing.expectEqualStrings("files / ~/projects/qubi~", fittedTitle(whole ++ "x", &buffer));
+    // A Chinese character takes two cells, and one that would cross the cut is left out.
+    const word = "\u{4f60}\u{597d}\u{4f60}\u{597d}\u{4f60}\u{597d}\u{4f60}";
+    try std.testing.expectEqualStrings("notes / " ++ word ++ "~", fittedTitle("notes / " ++ word ++ "\u{597d}\u{4f60}", &buffer));
+    // The longest title ends at least a medium gap before the signal strength; one more
+    // character would not.
+    const room: i32 = title_room;
+    try std.testing.expect(title_x + mono.advance * room <= signal_x - 8);
+    try std.testing.expect(title_x + mono.advance * (room + 1) > signal_x - 8);
 }
 
 test "a long name is cut to fit its tile" {

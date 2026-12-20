@@ -446,3 +446,88 @@ test "the small screen of the documents draws its list under the title" {
     try std.testing.expectEqual(default_theme.selected_tile, canvas.pixels[45 * canvases.width + 313]);
     try std.testing.expectEqual(default_theme.background, canvas.pixels[45 * canvases.width + 317]);
 }
+
+fn pixelAt(target: *const Canvas, x: i32, y: i32) canvases.Color {
+    return target.pixels[@intCast(y * canvases.width + x)];
+}
+
+test "a box of an app's own takes the selected look of a tile of Home" {
+    loadThemes();
+    const rect: Rect = .{ .x = 4, .y = 22, .w = 102, .h = 62 };
+    for ([_]*const themes.Theme{ &default_theme, &orange_theme }) |theme| for ([_]bool{ false, true }) |selected| {
+        expected.clear(theme.background);
+        widgets.drawTile(&expected, theme, rect, .settings, "x", selected);
+        canvas.clear(theme.background);
+        var ui: Ui = .begin(&canvas, context(theme));
+        _ = ui.root().padding(.none);
+        const tile = ui.selectableTile(ui.box().size(rect.w, rect.h), selected);
+        ui.add(ui.column().paddingTop(.px(rect.y)).paddingX(.small).child(tile));
+        ui.end();
+        try expectRect(tile, rect.x, rect.y, rect.w, rect.h);
+        // The frame, the corners and the fill agree; the icon and name are the tile's own.
+        for (0..2) |ring| {
+            const inset: i32 = @intCast(ring);
+            var x = rect.x;
+            while (x < rect.x + rect.w) : (x += 1) for ([_]i32{ rect.y + inset, rect.y + rect.h - 1 - inset }) |y| {
+                try std.testing.expectEqual(pixelAt(&expected, x, y), pixelAt(&canvas, x, y));
+            };
+            var y = rect.y;
+            while (y < rect.y + rect.h) : (y += 1) for ([_]i32{ rect.x + inset, rect.x + rect.w - 1 - inset }) |at| {
+                try std.testing.expectEqual(pixelAt(&expected, at, y), pixelAt(&canvas, at, y));
+            };
+        }
+        try std.testing.expectEqual(pixelAt(&expected, rect.x + 4, rect.y + 4), pixelAt(&canvas, rect.x + 4, rect.y + 4));
+        const filled = selected and theme.selected == .fill;
+        try std.testing.expectEqual(if (filled) ui_module.Role.text_on_main else .name, tile.style.color.?);
+    };
+}
+
+test "a part with a colour of its own stays readable on a filled selection" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    try std.testing.expectEqual(ui_module.Role.text_on_main, ui.selectedRole(true, .text));
+    try std.testing.expectEqual(ui_module.Role.text, ui.selectedRole(false, .text));
+    ui.end();
+    var framed: Ui = .begin(&canvas, context(&orange_theme));
+    try std.testing.expectEqual(ui_module.Role.icon, framed.selectedRole(true, .icon));
+    // A box of an app's own is marked as a list row is.
+    const row = framed.selectable(framed.row(), true);
+    try std.testing.expectEqual(ui_module.Role.main, row.style.border.?);
+    framed.end();
+}
+
+test "a long label ends in dots before its value, which stays whole" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const long = "a label far too long for the room of this row";
+    const row = ui.listRow(.{ .label = long, .value = "12.5" }, false);
+    const short = ui.listRow(.{ .label = "short", .value = "12.5" }, false);
+    ui.add(.{ row, short });
+    ui.end();
+    const label = ui.element(row.first);
+    const value = ui.element(row.last);
+    try std.testing.expectEqual(font.mono.measure("12.5"), value.rect.w);
+    try std.testing.expectEqual(row.rect.x + row.rect.w - row.style.padding.right, value.rect.x + value.rect.w);
+    try std.testing.expect(label.style.ellipsis);
+    // The label ends two gaps before the value, one each side of the spacer that does not grow.
+    try std.testing.expectEqual(value.rect.x - 2 * row.style.gap, label.rect.x + label.rect.w);
+    // A label that fits starts where it always did, and its value ends the row all the same.
+    try std.testing.expectEqual(label.rect.x, ui.element(short.first).rect.x);
+    try std.testing.expectEqual(value.rect.x, ui.element(short.last).rect.x);
+}
+
+test "a title too long for the bar ends in ~ before the device status" {
+    loadThemes();
+    canvas.clear(default_theme.background);
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    ui.title("calc / tools: a title that would run into the clock");
+    ui.end();
+    expected.clear(default_theme.background);
+    widgets.drawTitleBar(&expected, &default_theme, "calc / tools: a title t~", .{});
+    try std.testing.expectEqualSlices(canvases.Color, expected.pixels[0 .. 19 * canvases.width], canvas.pixels[0 .. 19 * canvases.width]);
+    // Nothing of the title is drawn in the gap before the signal strength.
+    const end = 5 + font.mono.advance * @as(i32, ui_module.title_room);
+    for (0..18) |y| for (@intCast(end)..212) |x| {
+        try std.testing.expectEqual(default_theme.background, canvas.pixels[y * canvases.width + x]);
+    };
+}

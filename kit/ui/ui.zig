@@ -46,6 +46,8 @@ const none = elements.none;
 
 pub const Align = elements.Align;
 pub const ChartStyle = charts.ChartStyle;
+/// A sample of a chart that wasn't taken: its slot stays empty.
+pub const missing_sample = charts.missing;
 pub const TableColumn = tables.Column;
 pub const Corner = elements.Corner;
 pub const Element = elements.Element;
@@ -66,6 +68,9 @@ pub const dense_height = components.dense_height;
 pub const field_height = components.field_height;
 pub const row_height = components.row_height;
 pub const screen_gap = components.screen_gap;
+/// Characters of a title that fit before the device status. The title bar cuts a longer one,
+/// ending in ~; an app that cuts its own, such as a path from the left, cuts to this.
+pub const title_room = widgets.title_room;
 
 /// Where the content of the standard screen sits between the bars: 4 pixels from the sides,
 /// a gap below the title bar's line, and 1 pixel above the hint bar's line, as its badges are.
@@ -415,6 +420,9 @@ pub const Ui = struct {
     pub const rating = ratings.rating;
     pub const scrollBar = components.scrollBar;
     pub const select = selects.select;
+    pub const selectable = components.selectable;
+    pub const selectableTile = components.selectableTile;
+    pub const selectedRole = components.selectedRole;
     pub const skeleton = skeletons.skeleton;
     pub const slider = components.slider;
     pub const spinner = components.spinner;
