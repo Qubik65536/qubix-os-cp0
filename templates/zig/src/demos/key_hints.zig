@@ -45,8 +45,8 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
     kit.widgets.drawTitleBar(canvas, theme, "key hints", context.status);
     var buffer: [32]u8 = undefined;
     kit.mono.draw(canvas, ui.left, 30, std.fmt.bufPrint(&buffer, "{s}  {d} of {d}", .{ screen.name, shown + 1, screens.len }) catch unreachable, theme.highlight);
-    _ = ui.paragraph(canvas, 52, "Z/C compares screens. Each bar is drawHintBar with its own keys. Esc goes back.", theme.name);
-    kit.mono.draw(canvas, ui.left, 138, "live demo: drawHintBar  v", theme.highlight);
+    _ = ui.paragraph(canvas, 52, "Z/C compares screens. Each bar is a hint bar with its own keys. Esc goes back.", theme.name);
+    kit.mono.draw(canvas, ui.left, 138, "live demo: hint bar  v", theme.highlight);
     kit.widgets.drawHintBar(canvas, theme, screen.hints, screen.pages);
 }
 

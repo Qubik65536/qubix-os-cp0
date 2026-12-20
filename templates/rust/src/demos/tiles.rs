@@ -8,7 +8,7 @@ static INFO: Info = Info {
     name: "Tiles",
     category: Category::Widgets,
     file: "tiles",
-    terms: &["tile", "grid", "home"],
+    terms: &["drawTile", "grid", "home"],
     use_case: "A launcher-style grid: big targets that four keys reach.",
     keys: "F/X/Z/C move, also across the page edge. Enter opens a placeholder, Esc returns.",
     result: "A short last row ends at its last tile. The selection survives the placeholder.",

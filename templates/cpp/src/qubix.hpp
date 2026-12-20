@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace qubix {
@@ -16,6 +17,7 @@ using Theme = qubix_theme;
 using Context = qubix_context;
 using Key = qubix_key;
 using Status = qubix_status;
+using Date = qubix_date;
 
 enum class Font : uint32_t { small = QUBIX_FONT_SMALL, mono = QUBIX_FONT_MONO, clock = QUBIX_FONT_CLOCK };
 
@@ -34,6 +36,69 @@ inline bool is_character(const Key &key) { return key.named == QUBIX_KEY_CHARACT
 inline int text_width(std::string_view text, Font font = Font::mono) {
     return qubix_text_width(static_cast<uint32_t>(font), text.size());
 }
+inline int text_height(Font font = Font::mono) { return qubix_text_height(static_cast<uint32_t>(font)); }
+
+/// Whether a point is inside: the left and top edges are, the right and bottom ones are not.
+inline bool contains(Rect rect, int x, int y) { return x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h; }
+
+/// The name of a key without a character, such as "enter" or "pgup".
+inline std::string_view key_name(const Key &key) {
+    // Index 0 is a character, which has no name.
+    static constexpr std::string_view names[] = {
+        "",       "enter",    "esc",        "tab",  "space",    "backspace", "delete", "insert", "up",  "down",
+        "left",   "right",    "home",       "end",  "pgup",     "pgdn",      "help",   "mute",   "quieter", "louder",
+        "darker", "brighter", "screenshot", "play", "previous", "next",      "f1",     "f2",     "f3",  "f4",
+        "f5",     "f6",       "f7",         "f8",   "f9",       "f10",       "f11",    "f12"};
+    return key.named < std::size(names) ? names[key.named] : "";
+}
+
+inline int icon_count() { return static_cast<int>(qubix_icon_count()); }
+inline std::string_view icon_name(int icon) {
+    size_t length = 0;
+    const char *name = qubix_icon_name(icon, &length);
+    return {name, length};
+}
+
+/// The themes that come with the system.
+inline int theme_count() { return static_cast<int>(qubix_theme_count()); }
+inline std::string_view theme_name(int index) {
+    size_t length = 0;
+    const char *name = qubix_theme_name(static_cast<uint32_t>(index), &length);
+    return {name, length};
+}
+inline Theme builtin_theme(int index) {
+    Theme theme{};
+    qubix_theme_builtin(static_cast<uint32_t>(index), &theme);
+    return theme;
+}
+
+/// A theme file read: the theme, or the name of its mistake, such as "MissingRole".
+struct ParsedTheme {
+    bool ok;
+    Theme theme;
+    std::string_view error;
+};
+inline ParsedTheme parse_theme(std::string_view source) {
+    ParsedTheme parsed{};
+    const char *error = nullptr;
+    size_t length = 0;
+    parsed.ok = qubix_theme_parse(source.data(), source.size(), &parsed.theme, &error, &length);
+    if (!parsed.ok) parsed.error = {error, length};
+    return parsed;
+}
+
+/// days after Jan 1, 1970.
+inline Date date_from_days(uint32_t days) { return qubix_date_from_days(days); }
+inline std::string_view weekday(Date date) {
+    size_t length = 0;
+    const char *name = qubix_date_weekday(date, &length);
+    return {name, length};
+}
+/// The date as dates are written everywhere, such as "Dec 18, 2026".
+inline std::string print(Date date) {
+    char buffer[12];
+    return std::string(buffer, qubix_date_print(date, buffer));
+}
 
 class Canvas {
   public:
@@ -45,6 +110,11 @@ class Canvas {
     /// A convex polygon, given as x and y pairs.
     void polygon(std::span<const float> xy, Color color) { qubix_fill_polygon(raw_, xy.data(), xy.size() / 2, color); }
     unsigned scale() const { return qubix_canvas_scale(raw_); }
+    /// The bytes of one frame in RGB565 at the current scale.
+    size_t frame_size() const { return qubix_frame_size(raw_); }
+    void clear(Color color) { qubix_clear(raw_, color); }
+    /// Mixes color into one real pixel, not a logical one: alpha 0 leaves it, 255 replaces it.
+    void blend_pixel(int x, int y, Color color, uint8_t alpha) { qubix_blend_pixel(raw_, x, y, color, alpha); }
     /// An image of RGB triples, one for each logical pixel of rect, row by row.
     void image(Rect rect, std::span<const uint8_t> rgb) {
         if (rgb.size() >= static_cast<size_t>(rect.w) * static_cast<size_t>(rect.h) * 3) qubix_image(raw_, rect, rgb.data());
@@ -59,6 +129,7 @@ class Canvas {
     void icon(int index, int x, int y, Color color) { qubix_icon(raw_, index, x, y, color); }
 
     void background() { qubix_background(raw_); }
+    void dots() { qubix_dots(raw_); }
     void wallpaper(Rect area) { qubix_wallpaper(raw_, area); }
     void title_bar(std::string_view title) { qubix_title_bar(raw_, title.data(), title.size()); }
     void title_bar(std::string_view title, const Status &status) {

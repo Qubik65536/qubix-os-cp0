@@ -38,7 +38,7 @@ fn handleKey(event: kit.KeyEvent) Reply {
 
 fn render(canvas: *kit.Canvas, context: kit.Context) void {
     const theme = context.theme;
-    for (rows, 0..) |row, index| kit.widgets.drawListItem(canvas, theme, .{ .x = 4, .y = 60 + @as(i32, @intCast(index)) * 22, .w = 312, .h = 22 }, null, row, index == focus);
+    for (rows, 0..) |row, index| kit.widgets.drawListItem(canvas, theme, .{ .x = 4, .y = 70 + @as(i32, @intCast(index)) * 22, .w = 312, .h = 22 }, null, row, index == focus);
     if (shown) {
         const banner: kit.Rect = .{ .x = 20, .y = 44, .w = 280, .h = 22 };
         canvas.fill(banner, theme.tile);

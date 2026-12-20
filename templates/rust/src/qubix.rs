@@ -27,6 +27,7 @@ impl Rect {
 
 /// Colour roles. Apps never use literal colours.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Theme {
     pub main: Color,
     pub text_on_main: Color,
@@ -103,6 +104,52 @@ impl Key {
 
 /// Keys without a character, in the order of kit/event.zig.
 pub mod key {
+    /// The names that kit/event.zig gives the keys, such as "backspace".
+    const NAMES: [&str; 38] = [
+        "character",
+        "enter",
+        "esc",
+        "tab",
+        "space",
+        "backspace",
+        "delete",
+        "insert",
+        "up",
+        "down",
+        "left",
+        "right",
+        "home",
+        "end",
+        "pgup",
+        "pgdn",
+        "help",
+        "mute",
+        "quieter",
+        "louder",
+        "darker",
+        "brighter",
+        "screenshot",
+        "play",
+        "previous",
+        "next",
+        "f1",
+        "f2",
+        "f3",
+        "f4",
+        "f5",
+        "f6",
+        "f7",
+        "f8",
+        "f9",
+        "f10",
+        "f11",
+        "f12",
+    ];
+
+    pub fn name(named: u32) -> &'static str {
+        NAMES.get(named as usize).copied().unwrap_or("")
+    }
+
     pub const CHARACTER: u32 = 0;
     pub const ENTER: u32 = 1;
     pub const ESC: u32 = 2;
@@ -198,6 +245,15 @@ struct RawHint {
     action_length: usize,
 }
 
+/// A day of the calendar.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Date {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+}
+
 /// The kit's canvas. Only the kit creates one.
 #[repr(C)]
 pub struct RawCanvas {
@@ -210,11 +266,31 @@ extern "C" {
     fn qubix_stroke_corners(canvas: *mut RawCanvas, rect: Rect, length: i32, color: Color);
     fn qubix_fill_polygon(canvas: *mut RawCanvas, xy: *const f32, corners: usize, color: Color);
     fn qubix_canvas_scale(canvas: *const RawCanvas) -> u32;
+    fn qubix_frame_size(canvas: *const RawCanvas) -> usize;
+    fn qubix_clear(canvas: *mut RawCanvas, color: Color);
+    fn qubix_blend_pixel(canvas: *mut RawCanvas, x: i32, y: i32, color: Color, alpha: u8);
     fn qubix_image(canvas: *mut RawCanvas, rect: Rect, rgb: *const u8);
     fn qubix_text(canvas: *mut RawCanvas, font: u32, x: i32, y: i32, text: *const u8, length: usize, color: Color);
     fn qubix_text_width(font: u32, length: usize) -> i32;
+    fn qubix_text_height(font: u32) -> i32;
     fn qubix_icon(canvas: *mut RawCanvas, icon: i32, x: i32, y: i32, color: Color);
+    fn qubix_icon_count() -> u32;
+    fn qubix_icon_name(icon: i32, length: *mut usize) -> *const u8;
+    fn qubix_theme_count() -> u32;
+    fn qubix_theme_name(index: u32, length: *mut usize) -> *const u8;
+    fn qubix_theme_builtin(index: u32, theme: *mut Theme) -> bool;
+    fn qubix_theme_parse(
+        source: *const u8,
+        length: usize,
+        theme: *mut Theme,
+        error: *mut *const u8,
+        error_length: *mut usize,
+    ) -> bool;
+    fn qubix_date_from_days(days: u32) -> Date;
+    fn qubix_date_weekday(date: Date, length: *mut usize) -> *const u8;
+    fn qubix_date_print(date: Date, buffer: *mut u8) -> usize;
     fn qubix_background(canvas: *mut RawCanvas);
+    fn qubix_dots(canvas: *mut RawCanvas);
     fn qubix_wallpaper(canvas: *mut RawCanvas, area: Rect);
     fn qubix_title_bar(canvas: *mut RawCanvas, title: *const u8, length: usize);
     fn qubix_title_bar_status(canvas: *mut RawCanvas, title: *const u8, length: usize, status: *const Status);
@@ -233,7 +309,92 @@ extern "C" {
 
 /// The width of text in a font. Every character has the same advance.
 pub fn text_width(text: &str) -> i32 {
-    unsafe { qubix_text_width(Font::Mono as u32, text.len()) }
+    width_in(Font::Mono, text)
+}
+
+pub fn width_in(font: Font, text: &str) -> i32 {
+    unsafe { qubix_text_width(font as u32, text.len()) }
+}
+
+/// The advance of one character in a font.
+pub fn advance(font: Font) -> i32 {
+    unsafe { qubix_text_width(font as u32, 1) }
+}
+
+/// The height of a capital letter in a font.
+pub fn cap_height(font: Font) -> i32 {
+    unsafe { qubix_text_height(font as u32) }
+}
+
+/// Text that the kit keeps for the life of the program, given as a pointer and a length.
+fn kept(text: *const u8, length: usize) -> &'static str {
+    if text.is_null() {
+        return "";
+    }
+    // The kit's names are ASCII and live in its static memory.
+    std::str::from_utf8(unsafe { std::slice::from_raw_parts(text, length) }).unwrap_or("")
+}
+
+pub fn icon_count() -> i32 {
+    unsafe { qubix_icon_count() as i32 }
+}
+
+/// The name of an icon in kit/icon.zig, such as "settings".
+pub fn icon_name(icon: i32) -> &'static str {
+    let mut length = 0;
+    let text = unsafe { qubix_icon_name(icon, &mut length) };
+    kept(text, length)
+}
+
+/// The themes that come with the system, by index.
+pub fn theme_count() -> u32 {
+    unsafe { qubix_theme_count() }
+}
+
+pub fn theme_name(index: u32) -> &'static str {
+    let mut length = 0;
+    let text = unsafe { qubix_theme_name(index, &mut length) };
+    kept(text, length)
+}
+
+pub fn builtin_theme(index: u32) -> Option<Theme> {
+    let mut theme = std::mem::MaybeUninit::<Theme>::uninit();
+    // The kit fills the whole theme when it returns true.
+    unsafe { qubix_theme_builtin(index, theme.as_mut_ptr()).then(|| theme.assume_init()) }
+}
+
+/// Reads a theme file. A mistake comes back as its name, such as "MissingRole".
+pub fn parse_theme(source: &str) -> Result<Theme, &'static str> {
+    let mut theme = std::mem::MaybeUninit::<Theme>::uninit();
+    let mut error: *const u8 = std::ptr::null();
+    let mut error_length = 0;
+    let parsed =
+        unsafe { qubix_theme_parse(source.as_ptr(), source.len(), theme.as_mut_ptr(), &mut error, &mut error_length) };
+    if parsed {
+        Ok(unsafe { theme.assume_init() })
+    } else {
+        Err(kept(error, error_length))
+    }
+}
+
+impl Date {
+    /// The day that is this many days after Jan 1, 1970.
+    pub fn from_days(days: u32) -> Date {
+        unsafe { qubix_date_from_days(days) }
+    }
+
+    pub fn weekday(self) -> &'static str {
+        let mut length = 0;
+        let text = unsafe { qubix_date_weekday(self, &mut length) };
+        kept(text, length)
+    }
+
+    /// The date as the system writes it, such as "Dec 18, 2026".
+    pub fn print(self) -> String {
+        let mut buffer = [0u8; 12];
+        let length = unsafe { qubix_date_print(self, buffer.as_mut_ptr()) };
+        String::from_utf8_lossy(&buffer[..length.min(12)]).into_owned()
+    }
 }
 
 /// Draws into the frame that the kit is rendering. It lives only during qubix_app_render.
@@ -275,6 +436,20 @@ impl Canvas<'_> {
         unsafe { qubix_canvas_scale(self.raw) }
     }
 
+    /// The size of one frame in RGB565 at the current scale, in bytes.
+    pub fn frame_size(&self) -> usize {
+        unsafe { qubix_frame_size(self.raw) }
+    }
+
+    pub fn clear(&mut self, color: Color) {
+        unsafe { qubix_clear(self.raw, color) }
+    }
+
+    /// Mixes color into one real pixel, not a logical one: alpha 0 leaves it, 255 replaces it.
+    pub fn blend_pixel(&mut self, x: i32, y: i32, color: Color, alpha: u8) {
+        unsafe { qubix_blend_pixel(self.raw, x, y, color, alpha) }
+    }
+
     pub fn text(&mut self, x: i32, y: i32, text: &str, color: Color) {
         self.text_in(Font::Mono, x, y, text, color);
     }
@@ -293,6 +468,11 @@ impl Canvas<'_> {
 
     pub fn background(&mut self) {
         unsafe { qubix_background(self.raw) }
+    }
+
+    /// The grid of dots of the background, without its colour.
+    pub fn dots(&mut self) {
+        unsafe { qubix_dots(self.raw) }
     }
 
     pub fn wallpaper(&mut self, area: Rect) {
@@ -336,8 +516,44 @@ impl Canvas<'_> {
 
 /// Stand-ins for the kit, so that cargo test runs without it. Text is 8 pixels a character.
 #[cfg(test)]
-mod stand_ins {
+pub mod stand_ins {
     use super::*;
+
+    const GREY: Color = Color { r: 128, g: 128, b: 128 };
+
+    /// A theme for tests, with one colour in every role.
+    pub const THEME: Theme = Theme {
+        main: GREY,
+        text_on_main: GREY,
+        highlight: GREY,
+        background: GREY,
+        tile: GREY,
+        selected_tile: GREY,
+        icon: GREY,
+        name: GREY,
+        text: GREY,
+        wallpaper: GREY,
+        selected_fill: true,
+    };
+
+    /// A context as the kit gives it to render, for a theme.
+    pub fn context(theme: &Theme) -> Context {
+        Context {
+            theme,
+            status: Status {
+                battery: 82,
+                charging: false,
+                wifi: 3,
+                hour: 14,
+                minute: 7,
+                year: 2026,
+                month: 12,
+                day: 19,
+                uptime: 192,
+                cap: 0,
+            },
+        }
+    }
 
     #[no_mangle]
     extern "C" fn qubix_fill(_: *mut RawCanvas, _: Rect, _: Color) {}
@@ -360,9 +576,75 @@ mod stand_ins {
         length as i32 * 8
     }
     #[no_mangle]
+    extern "C" fn qubix_frame_size(_: *const RawCanvas) -> usize {
+        320 * 170 * 2
+    }
+    #[no_mangle]
+    extern "C" fn qubix_clear(_: *mut RawCanvas, _: Color) {}
+    #[no_mangle]
+    extern "C" fn qubix_blend_pixel(_: *mut RawCanvas, _: i32, _: i32, _: Color, _: u8) {}
+    #[no_mangle]
+    extern "C" fn qubix_text_height(_: u32) -> i32 {
+        10
+    }
+    #[no_mangle]
     extern "C" fn qubix_icon(_: *mut RawCanvas, _: i32, _: i32, _: i32, _: Color) {}
     #[no_mangle]
+    extern "C" fn qubix_icon_count() -> u32 {
+        26
+    }
+    #[no_mangle]
+    extern "C" fn qubix_icon_name(_: i32, length: *mut usize) -> *const u8 {
+        unsafe { *length = 4 };
+        b"icon".as_ptr()
+    }
+    #[no_mangle]
+    extern "C" fn qubix_theme_count() -> u32 {
+        2
+    }
+    #[no_mangle]
+    extern "C" fn qubix_theme_name(_: u32, length: *mut usize) -> *const u8 {
+        unsafe { *length = 5 };
+        b"theme".as_ptr()
+    }
+    #[no_mangle]
+    extern "C" fn qubix_theme_builtin(index: u32, theme: *mut Theme) -> bool {
+        if index >= 2 {
+            return false;
+        }
+        unsafe { *theme = THEME };
+        true
+    }
+    #[no_mangle]
+    extern "C" fn qubix_theme_parse(
+        _: *const u8,
+        _: usize,
+        theme: *mut Theme,
+        _: *mut *const u8,
+        _: *mut usize,
+    ) -> bool {
+        unsafe { *theme = THEME };
+        true
+    }
+    #[no_mangle]
+    extern "C" fn qubix_date_from_days(_: u32) -> Date {
+        Date { year: 1970, month: 1, day: 1 }
+    }
+    #[no_mangle]
+    extern "C" fn qubix_date_weekday(_: Date, length: *mut usize) -> *const u8 {
+        unsafe { *length = 8 };
+        b"Thursday".as_ptr()
+    }
+    #[no_mangle]
+    extern "C" fn qubix_date_print(_: Date, buffer: *mut u8) -> usize {
+        let text = b"Jan 1, 1970";
+        unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), buffer, text.len()) };
+        text.len()
+    }
+    #[no_mangle]
     extern "C" fn qubix_background(_: *mut RawCanvas) {}
+    #[no_mangle]
+    extern "C" fn qubix_dots(_: *mut RawCanvas) {}
     #[no_mangle]
     extern "C" fn qubix_wallpaper(_: *mut RawCanvas, _: Rect) {}
     #[no_mangle]

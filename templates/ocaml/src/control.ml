@@ -31,6 +31,14 @@ let hints_for own =
     own
     [ ("f/x", "state"); ("fn+h", "help") ]
 
+(* A labelled box for buttons and fields, centred across the screen. *)
+let box (theme : Qubix.theme) y width label ~filled ~muted =
+  let rect = Qubix.rect (160 - (width / 2)) y width 24 in
+  Qubix.fill rect (if filled && not muted then theme.main else theme.tile);
+  Qubix.corners rect 4 (if muted then theme.wallpaper else theme.highlight);
+  let color = if muted then theme.wallpaper else if filled then theme.text_on_main else theme.name in
+  Qubix.text (rect.x + ((width - Qubix.text_width label) / 2)) (y + 8) label color
+
 (* Draws everything around the control: its title, states, result and hints. *)
 let frame (context : Qubix.context) ~title ~states ~state ~result ~hints =
   let theme = context.theme in

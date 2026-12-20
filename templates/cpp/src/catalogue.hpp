@@ -16,6 +16,9 @@ class Catalogue {
     void tick(uint32_t elapsed_ms);
 
   private:
+    // The unit tests in test/catalogue.cpp look at the views and selections.
+    friend struct CatalogueTest;
+
     enum class View { grid, list, search, demo };
 
     View view_ = View::grid;

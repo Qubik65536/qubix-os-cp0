@@ -108,7 +108,7 @@ void render(qubix::Canvas &canvas, const qubix::Context &context) {
 constexpr std::string_view terms[] = {"calculator", "parser", "expression", "repl"};
 } // namespace
 
-constexpr Demo demo{
+extern constexpr Demo demo{
     .info = {
         .name = "Arithmetic",
         .category = Category::recipes,

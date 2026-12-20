@@ -43,10 +43,10 @@ void render(qubix::Canvas &canvas, const qubix::Context &context) {
     canvas.hint_bar(screen.hints, screen.pages, 0);
 }
 
-constexpr std::string_view terms[] = {"hint_bar", "hint bar", "Hint"};
+constexpr std::string_view terms[] = {"drawHintBar", "hint bar", "Hint"};
 } // namespace
 
-constexpr Demo demo{
+extern constexpr Demo demo{
     .info = {
         .name = "Key hints",
         .category = Category::widgets,

@@ -24,7 +24,7 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
     ui.readout(canvas, theme, 3, "Wi-Fi", std.fmt.bufPrint(&wifi, "{d} of 4", .{status.wifi}) catch unreachable);
     var uptime: [16]u8 = undefined;
     ui.readout(canvas, theme, 4, "Up", std.fmt.bufPrint(&uptime, "{d} h {d} min", .{ status.uptime / 60, status.uptime % 60 }) catch unreachable);
-    kit.mono.draw(canvas, ui.left, 28, "context.status", theme.highlight);
+    kit.mono.draw(canvas, ui.left, 28, "the device status", theme.highlight);
     kit.widgets.drawTitleBar(canvas, theme, "device status", status);
     kit.widgets.drawHintBar(canvas, theme, &.{.{ .key = "esc", .action = "back" }}, null);
 }

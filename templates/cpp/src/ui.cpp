@@ -1,7 +1,10 @@
 // Movement keys, page turning and text layout, shared by the catalogue and the demos.
 #include "ui.hpp"
 
+#include <algorithm>
 #include <cctype>
+#include <cstdarg>
+#include <cstdio>
 
 namespace ui {
 
@@ -76,6 +79,15 @@ void readout(qubix::Canvas &canvas, const qubix::Theme &theme, int index, std::s
     int y = 50 + index * 18;
     canvas.text(left, y, label, theme.text);
     canvas.text(left + 13 * qubix::text_width("x"), y, value, theme.name);
+}
+
+std::string format(const char *pattern, ...) {
+    char buffer[128];
+    va_list arguments;
+    va_start(arguments, pattern);
+    int length = std::vsnprintf(buffer, sizeof buffer, pattern, arguments);
+    va_end(arguments);
+    return std::string(buffer, static_cast<size_t>(std::clamp(length, 0, static_cast<int>(sizeof buffer) - 1)));
 }
 
 std::string lower(std::string_view text) {

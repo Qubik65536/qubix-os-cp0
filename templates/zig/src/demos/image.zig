@@ -30,15 +30,41 @@ fn handleKey(event: kit.KeyEvent) Reply {
     return .stay;
 }
 
-/// A cover drawn from shapes, different for each album.
+/// Mixes two colours, `at` of `last` of the way from `from` to `to`. Whole numbers only, so
+/// that every language gets the same pixels.
+fn mix(from: kit.Color, to: kit.Color, at: u32, last: u32) [3]u8 {
+    const channel = struct {
+        fn of(a: u8, b: u8, step: u32, steps: u32) u8 {
+            return @intCast((@as(u32, a) * (steps - step) + @as(u32, b) * step) / steps);
+        }
+    }.of;
+    return .{ channel(from.r, to.r, at, last), channel(from.g, to.g, at, last), channel(from.b, to.b, at, last) };
+}
+
+/// Picture pixels, one RGB triple each, for a cover of 70 by 70.
+var pixels: [70 * 70 * 3]u8 = undefined;
+
+/// A cover, different for each album: a gradient as a picture, with a shape on it.
 fn drawCover(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, index: usize) void {
-    canvas.fill(rect, theme.tile);
+    const ends = [_][2]kit.Color{ .{ theme.main, theme.highlight }, .{ theme.icon, theme.main }, .{ theme.tile, theme.highlight } };
+    const from = ends[index][0];
+    const to = ends[index][1];
+    for (0..70) |row| for (0..70) |column| {
+        // Down, across, or along the diagonal.
+        const at: u32 = @intCast(switch (index) {
+            0 => row,
+            1 => column,
+            else => (row + column) / 2,
+        });
+        pixels[(row * 70 + column) * 3 ..][0..3].* = mix(from, to, at, 69);
+    };
+    canvas.image(rect, &pixels);
     const x: f32 = @floatFromInt(rect.x);
     const y: f32 = @floatFromInt(rect.y);
     switch (index) {
-        0 => canvas.fillPolygon(&.{ .{ x + 10, y + 60 }, .{ x + 35, y + 15 }, .{ x + 60, y + 60 } }, theme.main),
-        1 => canvas.fillPolygon(&.{ .{ x + 10, y + 40 }, .{ x + 60, y + 30 }, .{ x + 60, y + 60 }, .{ x + 10, y + 60 } }, theme.icon),
-        else => canvas.fillPolygon(&.{ .{ x + 35, y + 10 }, .{ x + 60, y + 35 }, .{ x + 35, y + 60 }, .{ x + 10, y + 35 } }, theme.highlight),
+        0 => canvas.fillPolygon(&.{ .{ x + 10, y + 60 }, .{ x + 35, y + 15 }, .{ x + 60, y + 60 } }, theme.tile),
+        1 => canvas.fillPolygon(&.{ .{ x + 10, y + 40 }, .{ x + 60, y + 30 }, .{ x + 60, y + 60 }, .{ x + 10, y + 60 } }, theme.tile),
+        else => canvas.fillPolygon(&.{ .{ x + 35, y + 10 }, .{ x + 60, y + 35 }, .{ x + 35, y + 60 }, .{ x + 10, y + 35 } }, theme.background),
     }
 }
 
@@ -57,7 +83,7 @@ pub const demo: Demo = .{
     .info = .{
         .name = "Image",
         .category = .views,
-        .terms = &.{ "picture", "cover", "album art", "thumbnail" },
+        .terms = &.{ "picture", "cover", "album art", "thumbnail", "Canvas.image", "pixels" },
         .use = "A picture, such as album art, with its name beside it.",
         .keys = "Z/C chooses a cover. F/X: Normal, Missing and Disabled.",
         .result = "Missing art shows the name in its place. The layout stays.",

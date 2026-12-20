@@ -35,8 +35,9 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
     const theme = context.theme;
     kit.widgets.drawListItem(canvas, theme, .{ .x = 4, .y = 46, .w = 312, .h = 24 }, null, if (open) "v Audio" else "> Audio", state != 2);
     if (open) {
-        ui.readout(canvas, theme, 1, "  Volume", "70%");
-        ui.readout(canvas, theme, 2, "  Key sounds", "on");
+        // Below the header, which ends at row 1.
+        ui.readout(canvas, theme, 2, "  Volume", "70%");
+        ui.readout(canvas, theme, 3, "  Key sounds", "on");
     } else kit.mono.draw(canvas, 20, 78, "Volume 70%, key sounds on", theme.text);
     control.frame(canvas, context, .{ .title = "Accordion", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "ent", .action = "expand" }} });
 }

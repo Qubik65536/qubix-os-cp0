@@ -11,7 +11,8 @@ const states = [_][]const u8{ "Normal", "Mixed", "Disabled" };
 
 var state: usize = 0;
 var checked = false;
-var mixed = true;
+/// Only the Mixed state starts with some of the group on.
+var mixed = false;
 var result: []const u8 = "";
 
 fn handleKey(event: kit.KeyEvent) Reply {

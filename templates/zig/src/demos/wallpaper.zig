@@ -21,7 +21,7 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
         canvas.clear(theme.background);
         kit.wallpaper.drawDots(canvas, theme);
     }
-    kit.mono.draw(canvas, ui.left, 30, if (cube) "wallpaper.draw" else "wallpaper.drawDots", theme.highlight);
+    kit.mono.draw(canvas, ui.left, 30, if (cube) "the wallpaper" else "the dots alone", theme.highlight);
     kit.widgets.drawTitleBar(canvas, theme, "wallpaper", context.status);
     kit.widgets.drawHintBar(canvas, theme, &.{
         .{ .key = "z/c", .action = "switch" },

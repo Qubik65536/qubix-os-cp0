@@ -25,7 +25,8 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
     const theme = context.theme;
     const date = kit.Date.fromDays(days);
     var printed: [12]u8 = undefined;
-    kit.clock.draw(canvas, ui.left, 34, date.print(&printed), theme.name);
+    // The clock font has digits only; a date has letters.
+    kit.mono.draw(canvas, ui.left, 40, date.print(&printed), theme.name);
     kit.mono.draw(canvas, ui.left, 70, date.weekday(), theme.highlight);
     var buffer: [40]u8 = undefined;
     kit.mono.draw(canvas, ui.left, 92, std.fmt.bufPrint(&buffer, "day {d} since Jan 1, 1970", .{days}) catch unreachable, theme.text);

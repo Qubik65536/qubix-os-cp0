@@ -50,7 +50,8 @@ impl Demo for EmptyState {
     fn render(&self, canvas: &mut Canvas, context: &Context) {
         let theme = context.theme();
         canvas.text_field(Rect::new(4, 22, 312, 23), "~$", &self.query);
-        let shown: Vec<&str> = NAMES.iter().copied().filter(|name| name.contains(&self.query)).collect();
+        let shown: Vec<&str> =
+            NAMES.iter().copied().filter(|name| name.contains(&self.query.to_ascii_lowercase())).collect();
         for (row, name) in shown.iter().enumerate() {
             canvas.list_item(Rect::new(4, 48 + row as i32 * 26, 312, 26), None, name, row == 0);
         }

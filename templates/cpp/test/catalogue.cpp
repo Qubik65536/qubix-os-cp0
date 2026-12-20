@@ -1,0 +1,202 @@
+// Unit tests of the catalogue, the page turning and the demo descriptions. zig build test runs them.
+#include "../src/catalogue.hpp"
+#include "../src/demos.hpp"
+#include "../src/ui.hpp"
+
+#include <cctype>
+#include <cstdio>
+#include <set>
+#include <string>
+#include <string_view>
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const char *test, const std::string &detail = "") {
+    if (ok) return;
+    failures++;
+    std::fprintf(stderr, "failed: %s%s%s\n", test, detail.empty() ? "" : ": ", detail.c_str());
+}
+
+qubix::Key named(uint32_t key) { return {key, 0, true, false, false}; }
+qubix::Key character(char key) { return {QUBIX_KEY_CHARACTER, static_cast<uint8_t>(key), true, false, false}; }
+
+bool press(Catalogue &catalogue, uint32_t key) { return catalogue.handle_key(named(key)); }
+
+/// Types text as the keyboard sends it: spaces are the Space key, the rest characters.
+void type(Catalogue &catalogue, std::string_view text) {
+    for (char key : text) catalogue.handle_key(key == ' ' ? named(QUBIX_KEY_SPACE) : character(key));
+}
+
+int index_of(std::string_view name) {
+    auto demos = all_demos();
+    for (int index = 0; index < static_cast<int>(demos.size()); index++)
+        if (demos[index]->info.name == name) return index;
+    return -1;
+}
+
+/// "Title bar" is in title_bar.cpp: the guide shows the path, so it must be right.
+std::string file_name(std::string_view name) {
+    std::string file;
+    for (char letter : name) file.push_back(letter == ' ' ? '_' : static_cast<char>(std::tolower(static_cast<unsigned char>(letter))));
+    return file;
+}
+
+} // namespace
+
+/// Opens the catalogue up for the tests: the views and selections are private.
+struct CatalogueTest {
+    using View = Catalogue::View;
+    static View view(const Catalogue &catalogue) { return catalogue.view_; }
+    static int category(const Catalogue &catalogue) { return catalogue.category_; }
+    static int open(const Catalogue &catalogue) { return catalogue.open_; }
+    static bool guide(const Catalogue &catalogue) { return catalogue.guide_; }
+    static int row(const Catalogue &catalogue, int category) { return catalogue.rows_[category]; }
+    static const std::string &query(const Catalogue &catalogue) { return catalogue.query_; }
+
+    static void pages_turn_at_the_side_edges() {
+        const char *test = "pages turn at the side edges and stop at the outer ones";
+        check(ui::turn_page(0, ui::Direction::left, 12) == 0, test);
+        check(ui::turn_page(0, ui::Direction::up, 12) == 0, test);
+        check(ui::turn_page(2, ui::Direction::right, 12) == 6, test);
+        check(ui::turn_page(6, ui::Direction::left, 12) == 2, test);
+        check(ui::turn_page(5, ui::Direction::right, 12) == 9, test);
+        check(ui::turn_page(11, ui::Direction::right, 12) == 11, test);
+        check(ui::turn_page(8, ui::Direction::down, 12) == 11, test);
+    }
+
+    static void a_partial_page_ends_at_its_last_tile() {
+        const char *test = "a partial page ends at its last tile";
+        // Ten tiles: the second page has four, so its second row has only one.
+        check(ui::turn_page(5, ui::Direction::right, 10) == 9, test);
+        check(ui::turn_page(8, ui::Direction::down, 10) == 8, test);
+        check(ui::turn_page(7, ui::Direction::right, 10) == 8, test);
+        // Eight tiles: turning from the second row lands on the last tile of the next page.
+        check(ui::turn_page(5, ui::Direction::right, 8) == 7, test);
+    }
+
+    static void c_past_the_right_edge_turns_to_the_components() {
+        const char *test = "C past the right edge turns to the components";
+        Catalogue catalogue;
+        type(catalogue, "ccc");
+        check(category(catalogue) == 6, test);
+        type(catalogue, "z");
+        check(category(catalogue) == 2, test);
+    }
+
+    static void search_finds_kit_names_and_keeps_the_query() {
+        const char *test = "search finds kit names and keeps the query after a demo";
+        Catalogue catalogue;
+        press(catalogue, QUBIX_KEY_SPACE);
+        type(catalogue, "drawTile");
+        press(catalogue, QUBIX_KEY_ENTER);
+        check(view(catalogue) == View::demo, test, "no demo opened");
+        check(open(catalogue) == index_of("Tiles"), test, "another demo opened");
+        for (int presses = 0; view(catalogue) == View::demo && presses < 10; presses++) press(catalogue, QUBIX_KEY_ESC);
+        check(view(catalogue) == View::search, test, "Esc didn't go back to the search");
+        check(query(catalogue) == "drawTile", test, "the query changed");
+        press(catalogue, QUBIX_KEY_ESC);
+        check(view(catalogue) == View::grid, test, "Esc didn't go back to the grid");
+    }
+
+    static void other_names_find_a_control() {
+        const char *test = "other names find a control";
+        for (auto [query, name] : {std::pair{"Choices", "Radio"}, {"Toggle", "Button"}, {"Focus trap", "Dialog"}, {"Confirmation", "Dialog"}}) {
+            Catalogue catalogue;
+            press(catalogue, QUBIX_KEY_SPACE);
+            type(catalogue, query);
+            press(catalogue, QUBIX_KEY_ENTER);
+            check(view(catalogue) == View::demo && open(catalogue) == index_of(name), test, query);
+        }
+    }
+
+    static void an_empty_search_opens_nothing() {
+        Catalogue catalogue;
+        press(catalogue, QUBIX_KEY_SPACE);
+        type(catalogue, "qqq");
+        press(catalogue, QUBIX_KEY_ENTER);
+        check(view(catalogue) == View::search, "an empty search opens nothing");
+    }
+
+    static void a_list_keeps_its_selection_across_a_demo() {
+        const char *test = "a list keeps its selection across a demo";
+        Catalogue catalogue;
+        press(catalogue, QUBIX_KEY_ENTER);
+        type(catalogue, "x");
+        press(catalogue, QUBIX_KEY_ENTER);
+        int opened = open(catalogue);
+        press(catalogue, QUBIX_KEY_HELP);
+        check(guide(catalogue), test, "Fn+H didn't open the guide");
+        check(catalogue.tick_interval() == -1, test, "the guide asks for ticks");
+        press(catalogue, QUBIX_KEY_ESC);
+        check(!guide(catalogue), test, "Esc didn't close the guide");
+        for (int presses = 0; view(catalogue) == View::demo && presses < 10; presses++) press(catalogue, QUBIX_KEY_ESC);
+        check(view(catalogue) == View::list, test, "Esc didn't go back to the list");
+        check(row(catalogue, 0) == 1, test, "the selection moved");
+        press(catalogue, QUBIX_KEY_ENTER);
+        check(open(catalogue) == opened, test, "Enter opened another demo");
+    }
+
+    static void esc_on_the_grid_quits() {
+        Catalogue catalogue;
+        check(press(catalogue, QUBIX_KEY_ESC), "Esc on the grid quits");
+    }
+
+    static void every_guide_fits_above_its_source_path() {
+        for (const Demo *demo : all_demos()) {
+            int lines = ui::line_count(demo->info.use) + ui::line_count(demo->info.keys) + ui::line_count(demo->info.result);
+            check(lines <= 8, "every guide fits above its source path", std::string(demo->info.name) + " needs " + std::to_string(lines) + " lines");
+        }
+    }
+
+    static void each_file_is_named_after_its_demo() {
+        const char *test = "each demo's file is named after it, and names are unique";
+        std::set<std::string_view> names;
+        for (const Demo *demo : all_demos()) {
+            check(file_name(demo->info.name) == demo->file, test, std::string(demo->file));
+            check(names.insert(demo->info.name).second, test, std::string(demo->info.name) + " twice");
+        }
+    }
+
+    static void every_screen_renders_in_both_themes() {
+        for (int index = 0; index < 2; index++) {
+            qubix::Theme theme = qubix::builtin_theme(index);
+            qubix::Context context{&theme, {}};
+            // The stand-ins never look at the canvas, so it needs no pixels.
+            qubix::Canvas canvas(nullptr);
+            Catalogue catalogue;
+            for (int category = 0; category < category_count; category++) {
+                catalogue.category_ = category;
+                catalogue.view_ = View::grid;
+                catalogue.render(canvas, context);
+                catalogue.view_ = View::list;
+                catalogue.render(canvas, context);
+            }
+            catalogue.view_ = View::search;
+            catalogue.render(canvas, context);
+            for (int demo = 0; demo < static_cast<int>(all_demos().size()); demo++) {
+                catalogue.open_demo(demo, View::list);
+                catalogue.render(canvas, context);
+                catalogue.guide_ = true;
+                catalogue.render(canvas, context);
+            }
+        }
+    }
+};
+
+int main() {
+    CatalogueTest::pages_turn_at_the_side_edges();
+    CatalogueTest::a_partial_page_ends_at_its_last_tile();
+    CatalogueTest::c_past_the_right_edge_turns_to_the_components();
+    CatalogueTest::search_finds_kit_names_and_keeps_the_query();
+    CatalogueTest::other_names_find_a_control();
+    CatalogueTest::an_empty_search_opens_nothing();
+    CatalogueTest::a_list_keeps_its_selection_across_a_demo();
+    CatalogueTest::esc_on_the_grid_quits();
+    CatalogueTest::every_guide_fits_above_its_source_path();
+    CatalogueTest::each_file_is_named_after_its_demo();
+    CatalogueTest::every_screen_renders_in_both_themes();
+    if (failures > 0) std::fprintf(stderr, "%d checks failed\n", failures);
+    return failures > 0 ? 1 : 0;
+}

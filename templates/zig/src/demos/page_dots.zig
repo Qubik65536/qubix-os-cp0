@@ -30,7 +30,7 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
     var buffer: [24]u8 = undefined;
     ui.readout(canvas, theme, 0, "Page  z/c", std.fmt.bufPrint(&buffer, "{d} of {d}", .{ current + 1, count }) catch unreachable);
     ui.readout(canvas, theme, 1, "Pages  f/x", std.fmt.bufPrint(&buffer, "{d}", .{count}) catch unreachable);
-    kit.mono.draw(canvas, ui.left, 26, "PageIndicator{ .count, .current }", theme.highlight);
+    kit.mono.draw(canvas, ui.left, 26, "pages: a count and the current one", theme.highlight);
     kit.mono.draw(canvas, 220, 138, "live demo  v", theme.highlight);
     kit.widgets.drawHintBar(canvas, theme, &.{
         .{ .key = "z/c", .action = "page" },

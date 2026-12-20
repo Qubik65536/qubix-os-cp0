@@ -46,6 +46,7 @@ fn handleKey(event: kit.KeyEvent) Reply {
             .space => if (length < query.len) {
                 query[length] = ' ';
                 length += 1;
+                selected = 0;
             },
             .backspace => {
                 length -|= 1;

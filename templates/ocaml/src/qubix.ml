@@ -35,6 +35,9 @@ type status = {
 }
 
 type key = { named : int; character : char; down : bool; ctrl : bool; alt : bool }
+
+(* A day of the calendar, as the kit's dates give it. *)
+type date = { year : int; month : int; day : int }
 type context = { theme : theme; status : status }
 type font = Small | Mono | Clock
 
@@ -78,6 +81,14 @@ module Key = struct
   let f10 = 35
   let f11 = 36
   let f12 = 37
+
+  (* How the kit names each key, in the same order. *)
+  let names =
+    [| "enter"; "esc"; "tab"; "space"; "backspace"; "delete"; "insert"; "up"; "down"; "left"; "right"; "home"; "end"; "pgup";
+       "pgdn"; "help"; "mute"; "quieter"; "louder"; "darker"; "brighter"; "screenshot"; "play"; "previous"; "next"; "f1";
+       "f2"; "f3"; "f4"; "f5"; "f6"; "f7"; "f8"; "f9"; "f10"; "f11"; "f12" |]
+
+  let name named = if named >= 1 && named <= Array.length names then names.(named - 1) else ""
 end
 
 (* The kit's icons, in the order of kit/icon.zig. *)
@@ -126,9 +137,27 @@ external polygon : float array -> color -> unit = "qubix_ml_polygon"
 
 external text_in : font -> int -> int -> string -> color -> unit = "qubix_ml_text"
 external text_width : string -> int = "qubix_ml_text_width"
+
+(* The width of one character, and the height of a capital, in a font. *)
+external advance : font -> int = "qubix_ml_advance"
+external cap_height : font -> int = "qubix_ml_cap_height"
+
+(* Real pixels per logical pixel, and the bytes of one frame in RGB565. *)
+external scale : unit -> int = "qubix_ml_scale"
+external frame_size : unit -> int = "qubix_ml_frame_size"
+external clear : color -> unit = "qubix_ml_clear"
+
+(* Mixes a colour into one real pixel: alpha 0 leaves it, 255 replaces it. *)
+external blend_pixel : int -> int -> color -> int -> unit = "qubix_ml_blend_pixel"
+
+(* RGB triples, one for each logical pixel of the rectangle, row by row. *)
+external image : rect -> bytes -> unit = "qubix_ml_image"
 external icon : int -> int -> int -> color -> unit = "qubix_ml_icon"
 external background : unit -> unit = "qubix_ml_background"
 external wallpaper : rect -> unit = "qubix_ml_wallpaper"
+
+(* The background's dots without the background colour. *)
+external dots : unit -> unit = "qubix_ml_dots"
 external title_bar : string -> unit = "qubix_ml_title_bar"
 external title_bar_status : string -> status -> unit = "qubix_ml_title_bar_status"
 
@@ -140,7 +169,25 @@ external list_item : rect -> int -> string -> bool -> unit = "qubix_ml_list_item
 external text_field : rect -> string -> string -> unit = "qubix_ml_text_field"
 external theme : unit -> theme = "qubix_ml_theme"
 external status : unit -> status = "qubix_ml_status"
+external icon_count : unit -> int = "qubix_ml_icon_count"
+external icon_name : int -> string = "qubix_ml_icon_name"
+
+(* The themes that come with the system, by number, and theme files. *)
+external theme_count : unit -> int = "qubix_ml_theme_count"
+external theme_name : int -> string = "qubix_ml_theme_name"
+external theme_builtin : int -> theme option = "qubix_ml_theme_builtin"
+
+(* A theme file, or the name of its first mistake, such as "MissingRole". *)
+external theme_parse : string -> (theme, string) result = "qubix_ml_theme_parse"
+
+(* Days after Jan 1, 1970, as a date. *)
+external date_from_days : int -> date = "qubix_ml_date_from_days"
+external date_weekday : date -> string = "qubix_ml_date_weekday"
+
+(* As the kit writes dates: "Dec 18, 2026". *)
+external date_print : date -> string = "qubix_ml_date_print"
 
 let text x y s color = text_in Mono x y s color
 let text_right right y s color = text (right - text_width s) y s color
+let measure font s = advance font * String.length s
 let rect x y w h = { x; y; w; h }

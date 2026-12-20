@@ -32,16 +32,16 @@ void render(qubix::Canvas &canvas, const qubix::Context &context) {
     std::snprintf(pages, sizeof pages, "%d", count);
     ui::readout(canvas, theme, 0, "Page  z/c", page);
     ui::readout(canvas, theme, 1, "Pages  f/x", pages);
-    canvas.text(ui::left, 26, "hint_bar(hints, pages, page)", theme.highlight);
+    canvas.text(ui::left, 26, "pages: a count and the current one", theme.highlight);
     canvas.text(220, 138, "live demo  v", theme.highlight);
     static constexpr qubix::Hint hints[] = {{"z/c", "page"}, {"f/x", "pages"}};
     canvas.hint_bar(hints, static_cast<uint32_t>(count), static_cast<uint32_t>(current));
 }
 
-constexpr std::string_view terms[] = {"pages", "hint_bar", "indicator"};
+constexpr std::string_view terms[] = {"PageIndicator", "pages", "drawHintBar"};
 } // namespace
 
-constexpr Demo demo{
+extern constexpr Demo demo{
     .info = {
         .name = "Page dots",
         .category = Category::widgets,

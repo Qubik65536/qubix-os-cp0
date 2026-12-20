@@ -23,7 +23,7 @@ let render (context : Qubix.context) =
   Qubix.title_bar "page dots";
   Ui.readout theme 0 "Page  z/c" (Printf.sprintf "%d of %d" (!current + 1) !count);
   Ui.readout theme 1 "Pages  f/x" (string_of_int !count);
-  Qubix.text Ui.left 26 "hint_bar hints pages page" theme.highlight;
+  Qubix.text Ui.left 26 "pages: a count and the current one" theme.highlight;
   Qubix.text 220 138 "live demo  v" theme.highlight;
   Qubix.hint_bar [ ("z/c", "page"); ("f/x", "pages") ] !count !current
 
@@ -34,7 +34,7 @@ let demo : Demo.t =
         name = "Page dots";
         category = Demo.Widgets;
         file = "page_dots";
-        terms = [ "pages"; "hint_bar"; "indicator" ];
+        terms = [ "PageIndicator"; "pages"; "drawHintBar" ];
         use_case = "Shows that a screen has more pages, and which one you are on.";
         keys = "Z/C changes the page. F/X adds or removes pages, from one to six.";
         result = "The highlighted dot follows the page. One page still shows one dot.";

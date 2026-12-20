@@ -144,16 +144,20 @@ value qubix_ml_text_field(value rect, value prompt, value text) {
     return Val_unit;
 }
 
-value qubix_ml_theme(value unit) {
-    CAMLparam1(unit);
+static value value_of_theme(const qubix_theme *roles) {
+    CAMLparam0();
     CAMLlocal1(theme);
-    const qubix_theme *roles = context->theme;
     const qubix_color colors[] = {roles->main, roles->text_on_main, roles->highlight, roles->background, roles->tile,
                                   roles->selected_tile, roles->icon, roles->name, roles->text, roles->wallpaper};
     theme = caml_alloc_tuple(11);
     for (int index = 0; index < 10; index++) Store_field(theme, index, value_of_color(colors[index]));
     Store_field(theme, 10, Val_bool(roles->selected_fill));
     CAMLreturn(theme);
+}
+
+value qubix_ml_theme(value unit) {
+    (void)unit;
+    return value_of_theme(context->theme);
 }
 
 value qubix_ml_status(value unit) {
@@ -172,4 +176,118 @@ value qubix_ml_status(value unit) {
     Store_field(status, 8, Val_int(device->uptime));
     Store_field(status, 9, Val_int(device->cap));
     CAMLreturn(status);
+}
+
+value qubix_ml_advance(value font) { return Val_int(qubix_text_width((uint32_t)Int_val(font), 1)); }
+
+value qubix_ml_cap_height(value font) { return Val_int(qubix_text_height((uint32_t)Int_val(font))); }
+
+value qubix_ml_scale(value unit) {
+    (void)unit;
+    return Val_int(qubix_canvas_scale(canvas));
+}
+
+value qubix_ml_frame_size(value unit) {
+    (void)unit;
+    return Val_long(qubix_frame_size(canvas));
+}
+
+value qubix_ml_clear(value color) {
+    qubix_clear(canvas, color_of(color));
+    return Val_unit;
+}
+
+value qubix_ml_blend_pixel(value x, value y, value color, value alpha) {
+    qubix_blend_pixel(canvas, Int_val(x), Int_val(y), color_of(color), (uint8_t)Int_val(alpha));
+    return Val_unit;
+}
+
+/* A buffer shorter than the rectangle needs draws nothing, rather than reading past its end. */
+value qubix_ml_image(value rect, value rgb) {
+    qubix_rect area = rect_of(rect);
+    if (area.w > 0 && area.h > 0 && caml_string_length(rgb) >= (size_t)area.w * (size_t)area.h * 3)
+        qubix_image(canvas, area, (const uint8_t *)Bytes_val(rgb));
+    return Val_unit;
+}
+
+value qubix_ml_dots(value unit) {
+    (void)unit;
+    qubix_dots(canvas);
+    return Val_unit;
+}
+
+value qubix_ml_icon_count(value unit) {
+    (void)unit;
+    return Val_int(qubix_icon_count());
+}
+
+value qubix_ml_icon_name(value icon) {
+    size_t length;
+    const char *name = qubix_icon_name(Int_val(icon), &length);
+    return caml_alloc_initialized_string(length, name);
+}
+
+value qubix_ml_theme_count(value unit) {
+    (void)unit;
+    return Val_int(qubix_theme_count());
+}
+
+value qubix_ml_theme_name(value index) {
+    size_t length;
+    const char *name = qubix_theme_name((uint32_t)Int_val(index), &length);
+    return caml_alloc_initialized_string(length, name);
+}
+
+value qubix_ml_theme_builtin(value index) {
+    CAMLparam1(index);
+    CAMLlocal1(theme);
+    qubix_theme roles;
+    if (Int_val(index) < 0 || !qubix_theme_builtin((uint32_t)Int_val(index), &roles)) CAMLreturn(Val_none);
+    theme = value_of_theme(&roles);
+    CAMLreturn(caml_alloc_some(theme));
+}
+
+value qubix_ml_theme_parse(value source) {
+    CAMLparam1(source);
+    CAMLlocal2(payload, outcome);
+    qubix_theme roles;
+    const char *error;
+    size_t error_length;
+    /* The kit keeps no pointer to the source, so the OCaml string can move afterwards. */
+    if (qubix_theme_parse(String_val(source), caml_string_length(source), &roles, &error, &error_length)) {
+        payload = value_of_theme(&roles);
+        outcome = caml_alloc_small(1, 0);
+    } else {
+        payload = caml_alloc_initialized_string(error_length, error);
+        outcome = caml_alloc_small(1, 1);
+    }
+    Field(outcome, 0) = payload;
+    CAMLreturn(outcome);
+}
+
+static qubix_date date_of(value date) {
+    return (qubix_date){(uint16_t)Int_val(Field(date, 0)), (uint8_t)Int_val(Field(date, 1)), (uint8_t)Int_val(Field(date, 2))};
+}
+
+value qubix_ml_date_from_days(value days) {
+    CAMLparam1(days);
+    CAMLlocal1(date);
+    qubix_date converted = qubix_date_from_days((uint32_t)Long_val(days));
+    date = caml_alloc_tuple(3);
+    Store_field(date, 0, Val_int(converted.year));
+    Store_field(date, 1, Val_int(converted.month));
+    Store_field(date, 2, Val_int(converted.day));
+    CAMLreturn(date);
+}
+
+value qubix_ml_date_weekday(value date) {
+    size_t length;
+    const char *name = qubix_date_weekday(date_of(date), &length);
+    return caml_alloc_initialized_string(length, name);
+}
+
+value qubix_ml_date_print(value date) {
+    char buffer[12];
+    size_t length = qubix_date_print(date_of(date), buffer);
+    return caml_alloc_initialized_string(length, buffer);
 }

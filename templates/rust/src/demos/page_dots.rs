@@ -8,7 +8,7 @@ static INFO: Info = Info {
     name: "Page dots",
     category: Category::Widgets,
     file: "page_dots",
-    terms: &["pages", "hint_bar", "indicator"],
+    terms: &["PageIndicator", "pages", "drawHintBar"],
     use_case: "Shows that a screen has more pages, and which one you are on.",
     keys: "Z/C changes the page. F/X adds or removes pages, from one to six.",
     result: "The highlighted dot follows the page. One page still shows one dot.",
@@ -55,7 +55,7 @@ impl Demo for PageDots {
         canvas.title_bar("page dots");
         ui::readout(canvas, theme, 0, "Page  z/c", &format!("{} of {}", self.current + 1, self.count));
         ui::readout(canvas, theme, 1, "Pages  f/x", &self.count.to_string());
-        canvas.text(ui::LEFT, 26, "hint_bar(hints, pages, page)", theme.highlight);
+        canvas.text(ui::LEFT, 26, "pages: a count and the current one", theme.highlight);
         canvas.text(220, 138, "live demo  v", theme.highlight);
         canvas.hint_bar(
             &[Hint { key: "z/c", action: "page" }, Hint { key: "f/x", action: "pages" }],

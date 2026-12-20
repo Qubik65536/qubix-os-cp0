@@ -129,7 +129,10 @@ impl Catalogue {
             return;
         }
         match key.named {
-            key::SPACE if self.query.len() < MAX_QUERY => self.query.push(' '),
+            key::SPACE if self.query.len() < MAX_QUERY => {
+                self.query.push(' ');
+                self.found = 0;
+            }
             key::BACKSPACE => {
                 self.query.pop();
                 self.found = 0;
@@ -264,6 +267,8 @@ impl Catalogue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::qubix::stand_ins::{context, THEME};
+    use crate::qubix::Theme;
 
     fn press(catalogue: &mut Catalogue, named: u32) -> bool {
         catalogue.handle_key(&Key::named(named))
@@ -275,23 +280,33 @@ mod tests {
         }
     }
 
+    fn index_of(catalogue: &Catalogue, name: &str) -> usize {
+        catalogue.demos.iter().position(|demo| demo.info().name == name).expect("a demo of that name")
+    }
+
     #[test]
     fn c_past_the_right_edge_turns_to_the_components() {
         let mut catalogue = Catalogue::new();
         type_text(&mut catalogue, "ccc");
         assert_eq!(catalogue.category, 6);
+        type_text(&mut catalogue, "z");
+        assert_eq!(catalogue.category, 2);
     }
 
     #[test]
-    fn search_keeps_the_query_after_a_demo() {
+    fn search_finds_kit_functions_and_keeps_the_query_after_a_demo() {
         let mut catalogue = Catalogue::new();
         press(&mut catalogue, key::SPACE);
-        type_text(&mut catalogue, "motion");
+        type_text(&mut catalogue, "drawTile");
         press(&mut catalogue, key::ENTER);
         assert_eq!(catalogue.view, View::Demo);
-        press(&mut catalogue, key::ESC);
+        assert_eq!(catalogue.open, index_of(&catalogue, "Tiles"));
+        // Tiles keeps Esc for its own placeholder until the grid shows, then leaves.
+        while catalogue.view == View::Demo {
+            press(&mut catalogue, key::ESC);
+        }
         assert_eq!(catalogue.view, View::Search);
-        assert_eq!(catalogue.query, "motion");
+        assert_eq!(catalogue.query, "drawTile");
         press(&mut catalogue, key::ESC);
         assert_eq!(catalogue.view, View::Grid);
     }
@@ -299,8 +314,53 @@ mod tests {
     #[test]
     fn other_names_find_a_control() {
         let catalogue = Catalogue::new();
-        let found = catalogue.search("Focus trap");
-        assert_eq!(catalogue.demos[found[0]].info().name, "Dialog");
+        for (query, name) in
+            [("Choices", "Radio"), ("Toggle", "Button"), ("Focus trap", "Dialog"), ("Confirmation", "Dialog")]
+        {
+            let found = catalogue.search(query);
+            assert!(!found.is_empty(), "nothing found for {query}");
+            assert_eq!(catalogue.demos[found[0]].info().name, name);
+        }
+    }
+
+    #[test]
+    fn an_empty_search_opens_nothing() {
+        let mut catalogue = Catalogue::new();
+        press(&mut catalogue, key::SPACE);
+        type_text(&mut catalogue, "qqq");
+        press(&mut catalogue, key::ENTER);
+        assert_eq!(catalogue.view, View::Search);
+    }
+
+    #[test]
+    fn a_space_in_the_search_starts_from_the_first_match() {
+        let mut catalogue = Catalogue::new();
+        press(&mut catalogue, key::SPACE);
+        press(&mut catalogue, key::DOWN);
+        press(&mut catalogue, key::DOWN);
+        press(&mut catalogue, key::SPACE);
+        assert_eq!(catalogue.found, 0);
+    }
+
+    #[test]
+    fn a_list_keeps_its_selection_across_a_demo() {
+        let mut catalogue = Catalogue::new();
+        press(&mut catalogue, key::ENTER);
+        type_text(&mut catalogue, "x");
+        press(&mut catalogue, key::ENTER);
+        let opened = catalogue.open;
+        press(&mut catalogue, key::HELP);
+        assert!(catalogue.guide);
+        assert_eq!(catalogue.tick_interval(), None);
+        press(&mut catalogue, key::ESC);
+        assert!(!catalogue.guide);
+        while catalogue.view == View::Demo {
+            press(&mut catalogue, key::ESC);
+        }
+        assert_eq!(catalogue.view, View::List);
+        assert_eq!(catalogue.rows[0], 1);
+        press(&mut catalogue, key::ENTER);
+        assert_eq!(catalogue.open, opened);
     }
 
     #[test]
@@ -315,5 +375,28 @@ mod tests {
     #[test]
     fn esc_on_the_grid_quits() {
         assert!(press(&mut Catalogue::new(), key::ESC));
+    }
+
+    #[test]
+    fn every_screen_renders_in_both_themes() {
+        // The stand-ins draw nothing, so this checks that no screen panics.
+        for theme in [THEME, Theme { selected_fill: false, ..THEME }] {
+            let context = context(&theme);
+            let mut canvas = Canvas::new(std::ptr::null_mut());
+            let mut catalogue = Catalogue::new();
+            for category in 0..Category::ALL.len() {
+                catalogue.category = category;
+                catalogue.view = View::Grid;
+                catalogue.render(&mut canvas, &context);
+                catalogue.view = View::List;
+                catalogue.render(&mut canvas, &context);
+            }
+            for index in 0..catalogue.demos.len() {
+                catalogue.open_demo(index, View::List);
+                catalogue.render(&mut canvas, &context);
+                catalogue.guide = true;
+                catalogue.render(&mut canvas, &context);
+            }
+        }
     }
 }

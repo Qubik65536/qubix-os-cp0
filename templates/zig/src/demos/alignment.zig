@@ -39,9 +39,9 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
         .right => kit.mono.drawRightAligned(canvas, box.x + box.w - 8, y, sample, theme.name),
     }
     const code = switch (alignment) {
-        .left => "draw(x, ...)",
-        .centre => "draw(x + (w - measure) / 2, ...)",
-        .right => "drawRightAligned(right, ...)",
+        .left => "starts at x",
+        .centre => "x + (width - text width) / 2",
+        .right => "ends at the right edge",
     };
     kit.mono.draw(canvas, 20, 90, code, theme.highlight);
     kit.widgets.drawTitleBar(canvas, theme, "alignment", context.status);

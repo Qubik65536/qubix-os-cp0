@@ -40,8 +40,8 @@ pub const demo: Demo = .{
     .info = .{
         .name = "Icons",
         .category = .style,
-        .terms = &.{ "Icon", "icon.draw", "kit/assets/icons" },
-        .use = "Icons are text files where # is a pixel. Add one to kit/assets/icons and kit/icon.zig.",
+        .terms = &.{ "Icon", "icon.draw", "kit/assets/icons", "icon.txt" },
+        .use = "Icons are text files where # is a pixel, like your app's icon.txt. The kit's are in kit/assets/icons.",
         .keys = "Z/C browses every icon.",
         .result = "Each icon is centred at 24 by 24 and drawn in the icon role.",
     },

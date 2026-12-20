@@ -69,7 +69,7 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
     canvas.fill(.{ .x = @intFromFloat(x), .y = @intFromFloat(y), .w = size, .h = size }, theme.highlight);
     var buffer: [48]u8 = undefined;
     const speed = @sqrt(speed_x * speed_x + speed_y * speed_y);
-    kit.mono.draw(canvas, ui.left, 136, std.fmt.bufPrint(&buffer, "x {d:>3}  y {d:>3}  {d:>3} px/s{s}", .{ @as(i32, @intFromFloat(x)), @as(i32, @intFromFloat(y)), @as(i32, @intFromFloat(speed)), if (paused) "  paused" else "" }) catch unreachable, theme.text);
+    kit.mono.draw(canvas, ui.left, 136, std.fmt.bufPrint(&buffer, "x {d:>3}  y {d:>3}  {d:>3} px/s{s}", .{ @as(u32, @intFromFloat(@max(0, x))), @as(u32, @intFromFloat(@max(0, y))), @as(u32, @intFromFloat(@max(0, speed))), if (paused) "  paused" else "" }) catch unreachable, theme.text);
     kit.widgets.drawTitleBar(canvas, theme, "motion", context.status);
     kit.widgets.drawHintBar(canvas, theme, &.{
         .{ .key = "fxzc", .action = "push" },
@@ -83,7 +83,7 @@ pub const demo: Demo = .{
         .name = "Motion",
         .category = .runtime,
         .terms = &.{ "tick", "tickInterval", "animation", "physics" },
-        .use = "Animation with tickInterval and tick. The app sleeps when nothing moves.",
+        .use = "Animation with ticks. The app sleeps when nothing moves.",
         .keys = "F/X/Z/C push the ball. Space pauses, Enter stops it.",
         .result = "It slows down and stops asking for ticks. Paused, it asks for none.",
     },

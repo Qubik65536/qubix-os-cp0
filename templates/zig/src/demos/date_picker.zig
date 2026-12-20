@@ -28,7 +28,8 @@ fn handleKey(event: kit.KeyEvent) Reply {
         return .stay;
     }
     const before = kit.Date.fromDays(@intCast(days));
-    days += step * @as(i32, if (state == 1) 7 else 1);
+    // Dates start at Jan 1, 1970.
+    days = @max(0, days + step * @as(i32, if (state == 1) 7 else 1));
     result = if (kit.Date.fromDays(@intCast(days)).month != before.month) "A new month" else "";
     return .stay;
 }
@@ -38,7 +39,8 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
     const date = kit.Date.fromDays(@intCast(days));
     var printed: [12]u8 = undefined;
     const text = date.print(&printed);
-    kit.clock.draw(canvas, 160 - @divTrunc(kit.clock.measure(text), 2), 60, text, if (state == 2) theme.wallpaper else theme.name);
+    // The clock font has digits only; a date has letters.
+    kit.mono.draw(canvas, 160 - @divTrunc(kit.mono.measure(text), 2), 70, text, if (state == 2) theme.wallpaper else theme.name);
     kit.mono.draw(canvas, 160 - @divTrunc(kit.mono.measure(date.weekday()), 2), 96, date.weekday(), theme.text);
     control.frame(canvas, context, .{ .title = "Date picker", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "z/c", .action = "day" }} });
 }

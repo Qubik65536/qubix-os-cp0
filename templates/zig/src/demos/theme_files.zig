@@ -49,10 +49,10 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
     var index: i32 = 0;
     while (lines.next()) |line| : (index += 1) {
         if (index == 12) break;
-        kit.small.draw(canvas, ui.left + @divTrunc(index, 6) * 152, 44 + @mod(index, 6) * 13, line, theme.text);
+        kit.small.draw(canvas, ui.left + @divTrunc(index, 6) * 164, 44 + @mod(index, 6) * 13, line, theme.text);
     }
     var buffer: [40]u8 = undefined;
-    const result = if (kit.Theme.parse(sample.source)) |_| "parse: ok" else |err| std.fmt.bufPrint(&buffer, "parse: error.{t}", .{err}) catch unreachable;
+    const result = if (kit.Theme.parse(sample.source)) |_| "parse: ok" else |err| std.fmt.bufPrint(&buffer, "parse: {t}", .{err}) catch unreachable;
     kit.mono.draw(canvas, ui.left, 130, result, theme.name);
     kit.widgets.drawTitleBar(canvas, theme, "theme files", context.status);
     kit.widgets.drawHintBar(canvas, theme, &.{

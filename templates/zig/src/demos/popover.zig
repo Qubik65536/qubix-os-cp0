@@ -9,7 +9,8 @@ const control = @import("../control.zig");
 
 const states = [_][]const u8{ "Normal", "Extended", "Disabled" };
 const rows = [_][]const u8{ "Screen timeout", "Key sounds", "Theme" };
-const help = [_][]const u8{ "Dims after this long", "A click for each key", "Colours of the screens" };
+/// Short enough for the popover: 16 characters of the small font.
+const help = [_][]const u8{ "Dims the screen", "Click per key", "Screen colours" };
 
 var state: usize = 0;
 var focus: usize = 0;

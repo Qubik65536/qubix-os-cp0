@@ -64,15 +64,15 @@ void render(qubix::Canvas &canvas, const qubix::Context &context) {
     canvas.hint_bar(hints);
 }
 
-constexpr std::string_view terms[] = {"tick", "tick_interval", "animation", "physics"};
+constexpr std::string_view terms[] = {"tick", "tickInterval", "animation", "physics"};
 } // namespace
 
-constexpr Demo demo{
+extern constexpr Demo demo{
     .info = {
         .name = "Motion",
         .category = Category::runtime,
         .terms = terms,
-        .use = "Animation with tick_interval and tick. The app sleeps when nothing moves.",
+        .use = "Animation with ticks. The app sleeps when nothing moves.",
         .keys = "F/X/Z/C push the ball. Space pauses, Enter stops it.",
         .result = "It slows down and stops asking for ticks. Paused, it asks for none.",
     },

@@ -48,7 +48,7 @@ void render(qubix::Canvas &canvas, const qubix::Context &context) {
 constexpr std::string_view terms[] = {"range", "volume", "value"};
 } // namespace
 
-constexpr Demo demo{
+extern constexpr Demo demo{
     .info = {
         .name = "Slider",
         .category = Category::fields,

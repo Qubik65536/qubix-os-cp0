@@ -33,7 +33,7 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
     status.battery = if (full) 100 else 82;
     status.clock = if (late) .{ 23, 59 } else .{ 14, 7 };
     kit.widgets.drawTitleBar(canvas, theme, "qubix@cp0:~$", status);
-    kit.mono.draw(canvas, ui.left, 26, "^ live demo: drawTitleBar", theme.highlight);
+    kit.mono.draw(canvas, ui.left, 26, "^ live demo: title bar", theme.highlight);
     var buffer: [16]u8 = undefined;
     ui.readout(canvas, theme, 0, "Wi-Fi  z/c", std.fmt.bufPrint(&buffer, "{d} of 4 bars", .{wifi}) catch unreachable);
     ui.readout(canvas, theme, 1, "Battery  f", if (full) "100%" else "82%");

@@ -41,7 +41,7 @@ fn render(canvas: *kit.Canvas, context: kit.Context) void {
     const theme = context.theme;
     const bar: kit.Rect = .{ .x = ui.left, .y = 50, .w = 300, .h = 12 };
     canvas.stroke(bar, 1, theme.main);
-    const filled: i32 = @intCast(@min(held_ms, hold_ms) * 298 / hold_ms);
+    const filled: i32 = @intCast(@as(u32, @min(held_ms, hold_ms)) * 298 / hold_ms);
     canvas.fill(.{ .x = bar.x + 1, .y = bar.y + 1, .w = filled, .h = 10 }, theme.highlight);
     kit.mono.draw(canvas, ui.left, 30, verdict, theme.name);
     var buffer: [32]u8 = undefined;

@@ -37,7 +37,7 @@ fn handleKey(event: kit.KeyEvent) Reply {
         return .stay;
     }
     if (event.is(.up)) {
-        focus = @fromBackingInt(@intCast((@backingInt(focus) + 2) % 3));
+        focus = @fromBackingInt(@intCast((@as(u8, @backingInt(focus)) + 2) % 3));
         return .stay;
     }
     if (event.is(.enter)) {

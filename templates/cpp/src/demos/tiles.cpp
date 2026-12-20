@@ -52,10 +52,10 @@ void render(qubix::Canvas &canvas, const qubix::Context &context) {
     canvas.hint_bar(hints, (count + ui::per_page - 1) / ui::per_page, static_cast<uint32_t>(page));
 }
 
-constexpr std::string_view terms[] = {"tile", "grid", "home"};
+constexpr std::string_view terms[] = {"drawTile", "grid", "home"};
 } // namespace
 
-constexpr Demo demo{
+extern constexpr Demo demo{
     .info = {
         .name = "Tiles",
         .category = Category::widgets,

@@ -368,3 +368,56 @@ test "every screen renders in both themes" {
         }
     }
 }
+
+/// What must hold after any key: every selection is on its list, and only an open demo with
+/// its guide closed may ask for time.
+fn checkRules(catalogue: *const Catalogue) !void {
+    try std.testing.expect(catalogue.category < category_count);
+    for (catalogue.rows, 0..) |row, category| {
+        var buffer: [demos.all.len]usize = undefined;
+        const listed = inCategory(@fromBackingInt(@intCast(category)), &buffer);
+        try std.testing.expect(listed.len == 0 or row < listed.len);
+    }
+    if (catalogue.view == .search) {
+        var buffer: [demos.all.len]usize = undefined;
+        const found = search(catalogue.text(), &buffer);
+        try std.testing.expect(found.len == 0 or catalogue.found < found.len);
+    }
+    if (catalogue.view != .demo or catalogue.guide) try std.testing.expectEqual(null, catalogue.tickInterval());
+    try std.testing.expect(catalogue.query_length <= catalogue.query.len);
+}
+
+test "random keys keep every rule, and Esc always leads out" {
+    const theme = kit.BuiltInTheme.orange.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    var prng: std.Random.DefaultPrng = .init(0xca7a);
+    const random = prng.random();
+    const keys = [_]kit.NamedKey{ .enter, .space, .backspace, .up, .down, .left, .right, .help, .tab, .home, .end, .delete };
+    for (0..40) |_| {
+        var catalogue: Catalogue = .{};
+        for (0..1500) |step| {
+            const event: kit.KeyEvent = switch (random.uintLessThan(u8, 10)) {
+                0...3 => .{ .key = .{ .character = "fxzcFXZC "[random.uintLessThan(usize, 9)] }, .down = true },
+                4...6 => .{ .key = .{ .named = keys[random.uintLessThan(usize, keys.len)] }, .down = random.uintLessThan(u8, 5) != 0 },
+                7 => .{ .key = .{ .character = random.intRangeAtMost(u8, 33, 126) }, .down = true, .ctrl = random.boolean() },
+                8 => .{ .key = .{ .named = .esc }, .down = random.uintLessThan(u8, 3) == 0 }, // mostly releases: a press on the grid quits
+                else => {
+                    if (catalogue.tickInterval() != null) catalogue.tick(random.uintLessThan(u32, 500));
+                    continue;
+                },
+            };
+            if (catalogue.view == .grid and event.down and event.is(.esc)) continue; // that would quit
+            _ = catalogue.handleKey(event);
+            try checkRules(&catalogue);
+            if (step % 25 == 0) catalogue.render(&test_canvas, context);
+        }
+        // From wherever the walk ended, Esc gets back to the grid, and then quits.
+        var presses: usize = 0;
+        while (catalogue.view != .grid) : (presses += 1) {
+            try std.testing.expect(presses < 20);
+            _ = catalogue.handleKey(.{ .key = .{ .named = .esc }, .down = true });
+            _ = catalogue.handleKey(.{ .key = .{ .named = .esc }, .down = false });
+        }
+        try std.testing.expectEqual(kit.Action.quit, pressNamed(&catalogue, .esc));
+    }
+}

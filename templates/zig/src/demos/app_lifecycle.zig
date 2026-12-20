@@ -30,10 +30,10 @@ fn tick(_: u32) void {
 fn render(canvas: *kit.Canvas, context: kit.Context) void {
     const theme = context.theme;
     var buffer: [32]u8 = undefined;
-    ui.readout(canvas, theme, 0, "handleKey", std.fmt.bufPrint(&buffer, "{d} keys", .{keys}) catch unreachable);
+    ui.readout(canvas, theme, 0, "Keys", std.fmt.bufPrint(&buffer, "{d} keys", .{keys}) catch unreachable);
     var tick_buffer: [32]u8 = undefined;
-    ui.readout(canvas, theme, 1, "tick", std.fmt.bufPrint(&tick_buffer, "{d} s{s}", .{ ticks, if (running) "" else ", paused" }) catch unreachable);
-    _ = ui.paragraph(canvas, 92, "render follows every event. With no tick asked for, the app sleeps.", theme.text);
+    ui.readout(canvas, theme, 1, "Ticks", std.fmt.bufPrint(&tick_buffer, "{d} s{s}", .{ ticks, if (running) "" else ", paused" }) catch unreachable);
+    _ = ui.paragraph(canvas, 92, "A frame follows every event. With no tick asked for, the app sleeps.", theme.text);
     kit.widgets.drawTitleBar(canvas, theme, "app lifecycle", context.status);
     kit.widgets.drawHintBar(canvas, theme, &.{
         .{ .key = "spc", .action = if (running) "pause" else "run" },
@@ -46,7 +46,7 @@ pub const demo: Demo = .{
         .name = "App lifecycle",
         .category = .runtime,
         .terms = &.{ "handleKey", "render", "tick", "tickInterval", "run", "quit" },
-        .use = "An app is handleKey and render. tick and tickInterval add time.",
+        .use = "An app handles keys and draws frames. Ticks add time.",
         .keys = "Space runs or pauses the seconds. Any key counts.",
         .result = "Paused, nothing ticks and the CPU rests. Esc on the catalogue quits.",
     },

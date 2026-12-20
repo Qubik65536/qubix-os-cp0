@@ -39,6 +39,10 @@ let turn_page index towards count =
   (* A row or page that is shorter than the others ends at its last tile. *)
   if target < count then target else if target / per_page = index / per_page then index else count - 1
 
+(* Rounds to single precision. The kit's angles and corners are 32-bit floats, and rounding each
+   step as they do lands shapes on the same pixels. *)
+let single x = Int32.float_of_bits (Int32.bits_of_float x)
+
 let tile_rect slot = Qubix.rect (4 + (slot mod columns * 105)) (22 + (slot / columns * 66)) 102 62
 let left = 10
 let line_height = 13

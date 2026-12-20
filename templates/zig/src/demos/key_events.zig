@@ -47,7 +47,7 @@ pub const demo: Demo = .{
         .name = "Key events",
         .category = .input,
         .terms = &.{ "KeyEvent", "handleKey", "modifiers", "ctrl", "Fn" },
-        .use = "What handleKey receives: the key, down or up, and Ctrl and Alt.",
+        .use = "What an app receives for a key: the key, down or up, and Ctrl and Alt.",
         .keys = "Type fxzc, then Fn with the same keys, then Ctrl+C.",
         .result = "Plain letters arrive as characters, Fn+F/X/Z/C as up, down, left and right.",
     },

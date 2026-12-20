@@ -80,5 +80,14 @@ inline void frame(qubix::Canvas &canvas, const qubix::Context &context, const Sc
     canvas.hint_bar(std::span(hints.data(), count));
 }
 
+/// A labelled box for buttons and fields, centred across the screen.
+inline void box(qubix::Canvas &canvas, const qubix::Theme &theme, int y, int width, std::string_view label, bool filled, bool muted) {
+    qubix::Rect rect{160 - width / 2, y, width, 24};
+    canvas.fill(rect, filled && !muted ? theme.main : theme.tile);
+    canvas.corners(rect, 4, muted ? theme.wallpaper : theme.highlight);
+    qubix::Color color = muted ? theme.wallpaper : filled ? theme.text_on_main : theme.name;
+    canvas.text(rect.x + (width - qubix::text_width(label)) / 2, y + 8, label, color);
+}
+
 
 } // namespace control

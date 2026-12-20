@@ -80,6 +80,10 @@ fn handleKey(event: kit.KeyEvent) Reply {
         },
         .named => |named| switch (named) {
             .esc => return .leave,
+            .space => if (length < line.len) {
+                line[length] = ' ';
+                length += 1;
+            },
             .backspace => length -|= 1,
             .enter => {
                 const result = if (evaluate(line[0..length])) |value|

@@ -79,7 +79,7 @@ void render(qubix::Canvas &canvas, const qubix::Context &context) {
 constexpr std::string_view terms[] = {"Confirmation", "Focus trap", "modal", "question", "discard"};
 } // namespace
 
-constexpr Demo demo{
+extern constexpr Demo demo{
     .info = {
         .name = "Dialog",
         .category = Category::views,

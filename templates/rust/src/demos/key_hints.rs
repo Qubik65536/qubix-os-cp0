@@ -8,7 +8,7 @@ static INFO: Info = Info {
     name: "Key hints",
     category: Category::Widgets,
     file: "key_hints",
-    terms: &["hint_bar", "hint bar", "Hint"],
+    terms: &["drawHintBar", "hint bar", "Hint"],
     use_case: "The keys a screen answers to, so nobody has to remember them.",
     keys: "Z/C switches between Home, Search and an app.",
     result: "Short key names in badges, actions beside them, page dots at the right end.",

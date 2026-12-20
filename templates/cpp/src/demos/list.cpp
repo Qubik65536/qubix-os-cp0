@@ -74,10 +74,10 @@ void render(qubix::Canvas &canvas, const qubix::Context &context) {
     canvas.hint_bar(hints);
 }
 
-constexpr std::string_view terms[] = {"list_item", "text_field", "search", "filter"};
+constexpr std::string_view terms[] = {"drawListItem", "drawTextField", "search", "filter"};
 } // namespace
 
-constexpr Demo demo{
+extern constexpr Demo demo{
     .info = {
         .name = "List",
         .category = Category::widgets,

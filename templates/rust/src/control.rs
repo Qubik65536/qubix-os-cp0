@@ -1,7 +1,7 @@
 //! What the proposed controls share: states along the top that F/X steps through, a line for
 //! the result of the last action, and the hint bar.
 
-use crate::qubix::{key, text_width, Canvas, Context, Hint, Key, Rect, WIDTH};
+use crate::qubix::{key, text_width, Canvas, Context, Hint, Key, Rect, Theme, WIDTH};
 use crate::ui::{self, Direction};
 
 /// What a key does in the Disabled state, which every control has.
@@ -82,4 +82,19 @@ pub fn frame(canvas: &mut Canvas, context: &Context, screen: Screen) {
         }
     }
     canvas.hint_bar(&hints, 0, 0);
+}
+
+/// A labelled box for buttons and fields, centred across the screen.
+pub fn label_box(canvas: &mut Canvas, theme: &Theme, y: i32, width: i32, label: &str, filled: bool, muted: bool) {
+    let rect = Rect::new(160 - width / 2, y, width, 24);
+    canvas.fill(rect, if filled && !muted { theme.main } else { theme.tile });
+    canvas.corners(rect, 4, if muted { theme.wallpaper } else { theme.highlight });
+    let color = if muted {
+        theme.wallpaper
+    } else if filled {
+        theme.text_on_main
+    } else {
+        theme.name
+    };
+    canvas.text(rect.x + (width - text_width(label)) / 2, y + 8, label, color);
 }
