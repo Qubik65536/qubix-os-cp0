@@ -69,6 +69,7 @@ const Picture = enum {
     network_channels,
     tailscale,
     tailscale_details,
+    tailscale_switch,
     messages,
     messages_radio,
     messages_incoming,
@@ -77,6 +78,8 @@ const Picture = enum {
     ocaml,
     rust,
     keyboard,
+    keyboard_usb,
+    keyboard_type,
     keyboard_slides,
     keyboard_modes,
     keyboard_mouse,
@@ -104,6 +107,8 @@ const Picture = enum {
     tracker,
     infrared,
     infrared_rename,
+    infrared_more,
+    infrared_learn,
     camera,
     gallery,
     recorder,
@@ -227,6 +232,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "wifi-channels", .events = device, .picture = .network_channels },
     .{ .name = "tailscale", .events = device, .picture = .tailscale },
     .{ .name = "tailscale-details", .events = device, .picture = .tailscale_details },
+    .{ .name = "tailscale-switch", .events = device, .picture = .tailscale_switch },
     .{ .name = "messages", .events = device, .picture = .messages },
     .{ .name = "messages-radio", .events = device, .picture = .messages_radio },
     .{ .name = "messages-incoming", .events = device, .picture = .messages_incoming },
@@ -235,6 +241,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "ocaml", .events = device, .picture = .ocaml, .in_documents = false },
     .{ .name = "rust", .events = device, .picture = .rust },
     .{ .name = "keyboard", .events = device, .picture = .keyboard },
+    .{ .name = "keyboard-usb", .events = device, .picture = .keyboard_usb },
+    .{ .name = "keyboard-type", .events = device, .picture = .keyboard_type },
     .{ .name = "keyboard-slides", .events = device, .picture = .keyboard_slides },
     .{ .name = "keyboard-modes", .events = device, .picture = .keyboard_modes },
     .{ .name = "keyboard-mouse", .events = device, .picture = .keyboard_mouse },
@@ -262,6 +270,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "tracker", .events = device, .picture = .tracker },
     .{ .name = "infrared", .events = device, .picture = .infrared },
     .{ .name = "infrared-rename", .events = device, .picture = .infrared_rename },
+    .{ .name = "infrared-more", .events = device, .picture = .infrared_more },
+    .{ .name = "infrared-learn", .events = device, .picture = .infrared_learn },
     .{ .name = "camera", .events = device, .picture = .camera },
     .{ .name = "gallery", .events = device, .picture = .gallery },
     .{ .name = "recorder", .events = device, .picture = .recorder },
@@ -359,8 +369,12 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             network.showSample(io, "apps/network/sample", .channels);
             network.render(&canvas, context);
         },
-        .tailscale, .tailscale_details => {
-            tailscale.showSample(io, "apps/tailscale/sample", if (picture == .tailscale) .devices else .details);
+        .tailscale, .tailscale_details, .tailscale_switch => {
+            tailscale.showSample(io, "apps/tailscale/sample", switch (picture) {
+                .tailscale => .devices,
+                .tailscale_details => .details,
+                else => .confirm,
+            });
             tailscale.render(&canvas, context);
         },
         .messages, .messages_radio, .messages_incoming => {
@@ -388,6 +402,14 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
         },
         .keyboard => {
             keyboard.showing(.{ .saved_computer = "Laptop" });
+            keyboard.render(&canvas, context);
+        },
+        .keyboard_usb => {
+            keyboard.showing(.{ .screen = .usb });
+            keyboard.render(&canvas, context);
+        },
+        .keyboard_type => {
+            keyboard.showing(.{ .screen = .session, .saved_computer = "Laptop" });
             keyboard.render(&canvas, context);
         },
         .keyboard_slides => {
@@ -454,8 +476,14 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             tracker.showExample(.playing);
             tracker.render(&canvas, context);
         },
-        .infrared, .infrared_rename => {
-            infrared.showing(io, .{ .slot = 3, .mode = if (picture == .infrared) .browse else .renaming });
+        .infrared, .infrared_rename, .infrared_more, .infrared_learn => {
+            infrared.showing(io, switch (picture) {
+                .infrared => .{ .slot = 3 },
+                .infrared_rename => .{ .slot = 3, .mode = .renaming },
+                // Back, on the second page.
+                .infrared_more => .{ .page = 1, .slot = 3 },
+                else => .{ .slot = 3, .mode = .captured },
+            });
             infrared.render(&canvas, context);
         },
         .camera, .gallery => {

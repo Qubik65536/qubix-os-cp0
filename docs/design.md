@@ -1002,12 +1002,15 @@ Each will have its own tile on the first page of [Home](#home). [Keyboard and mo
 
 ![Network with Wi-Fi selected and Ethernet carrying the default route](pictures/network.png)
 
-**Built: the first version.** The `network` tile opens the IP panel below, read from
-`/sys/class/net` and `/proc/net` every two seconds. The link row shows the signal in dBm;
-the Wi-Fi channel comes with the channel chart. The connections are a list of the kit with
-compact rows, so that two of them and the details below fit; page dots show where a longer
-list is. `QUBIX_LINUX_ROOT=apps/network/sample`
-shows simulated files in the emulator. Tested with simulated files; not yet on the device.
+**Built.** The `network` tile opens the IP panel below, read from `/sys/class/net` and
+`/proc/net` every two seconds. The connections are a list of the kit with compact rows, so
+that two of them and the details below fit; page dots show where a longer list is. The star
+follows the default route while the selection stays on its connection. A link that goes
+down clears its address, mask and gateway, and without a default route the details say
+`No route`. The link row shows the Wi-Fi channel, from the scan of the
+[channel chart](#wi-fi-channels), and the signal in dBm.
+`QUBIX_LINUX_ROOT=apps/network/sample` shows simulated files in the emulator. Tested
+headless with simulated files, with links going down and coming back; not yet on the device.
 
 The IP panel in Network shows the CardputerZero's local Wi-Fi and
 Ethernet addresses together. Use `F/X` to select a connection. Its network mask,
@@ -1074,12 +1077,14 @@ is open, typing `p` sends it to the shell.
 | --- | --- |
 | ![Four devices, three online, with their paths and times](pictures/tailscale.png) | ![nas went from relay at 42 ms to direct at 9 ms](pictures/tailscale-details.png) |
 
-**Built.** The app reads `tailscale status --json`, checks devices with `tailscale ping` and
-switches with `tailscale switch`, all in the background. S opens SSH in Terminal. The
-question before a switch has two buttons, Cancel and Switch; Switch has the focus, and Z/C
-move it.
-`QUBIX_TAILSCALE_SAMPLE` shows a sample tailnet. Tested with samples in the commands'
-formats; not yet against a real tailnet on the device.
+**Built.** The app reads `tailscale status --json`, checks devices with `tailscale ping`,
+lists saved networks with `tailscale switch --list` and switches with `tailscale switch`,
+all in the background. Enter opens a device's details, where P checks it and the last six
+checks stay in the chart. S opens SSH in Terminal. An offline device shows no live readings,
+and P and S say that it is offline instead. T lists the saved networks with the active one
+marked. The question before a switch has two buttons, Cancel and Switch; Switch has the
+focus, and Z/C move it. `QUBIX_TAILSCALE_SAMPLE` shows a sample tailnet. Tested headless
+with samples in the commands' formats; not yet against a real tailnet on the device.
 
 Tailscale opens on the devices in the active Tailscale network, called a *tailnet*.
 The [Linux client](https://tailscale.com/docs/features/client/fast-user-switching)
@@ -1095,6 +1100,8 @@ online device. Press `T` to list saved networks. The active one is marked.
 Choosing another network asks for confirmation because switching can interrupt existing
 connections. Enter confirms and shows the new network's devices. Esc cancels the switch.
 
+![The question before switching to lab.example, with Switch focused](pictures/tailscale-switch.png)
+
 On an online device's details screen, press `P` to check the connection.
 Keep the current and previous path and round-trip time above a chart of
 the last six checks for that device. Taller bars mean longer times.
@@ -1109,7 +1116,10 @@ clear its live readings and disable ping and SSH.
 | --- | --- |
 | ![USB cable, Bluetooth LE and a saved laptop](pictures/keyboard.png) | ![Countdown with two minutes left of a ten-minute talk](pictures/keyboard-slides.png) |
 
-**Built: the first version, on the kit's layout.** All five modes, the Modes list, macros
+**Built: the first version, on the kit's layout.** Devices lists the USB cable, Bluetooth LE
+pairing and the saved computers, which reconnect from the list; S sets a computer's system,
+which changes only the label of the system key. USB shows the warning about the hub and
+Ethernet while it waits for the cable. All five modes, the Modes list, macros
 and the macro form work against a simulated computer that records every report. The tests
 run each mode over USB and over Bluetooth LE, and check that every report reaches the
 computer of the session. The macro form uses the kit's text field, so Ctrl+Space spells
@@ -1144,6 +1154,10 @@ Only one destination receives input at a time.
 | Sketch · Choose a destination | Sketch · Connect by USB |
 | --- | --- |
 | ![USB cable and Bluetooth LE in one list](pictures/sketch-keyboard-devices.png) | ![USB setup with a warning about the hub and Ethernet](pictures/sketch-keyboard-usb.png) |
+
+| Connect by USB | Type |
+| --- | --- |
+| ![Waiting for a data cable, with the warning that the hub and Ethernet turn off](pictures/keyboard-usb.png) | ![Type on the laptop over Bluetooth LE, with Fn+Space and Fn+Esc](pictures/keyboard-type.png) |
 
 - **USB** uses a data cable in the right USB-C port. Show the
   [effect on the USB hub and Ethernet](device.md#official) before asking
@@ -1336,9 +1350,13 @@ are still proposals. None has been tested on the device.
 | TV, page one | Renaming Mute |
 | --- | --- |
 | ![Six buttons with Mute selected and empty, ready to learn](pictures/infrared.png) | ![The label Mute in a text field above the remote's name, TV](pictures/infrared-rename.png) |
+| **TV, page two** | **Mute learned** |
+| ![Back selected on the second page, ready to send](pictures/infrared-more.png) | ![An NEC command captured for Mute, which Enter saves](pictures/infrared-learn.png) |
 
-**Built: the first version.** NEC codes and raw timings are learned with L and sent with
-Enter; a held button sends repeat codes. R renames the selected button and its remote: two
+**Built: the first version.** Each remote has up to four pages of six buttons. Tab switches
+remotes, N turns the page, and F X Z C move, turning the page at its edge as on Home. NEC
+codes and raw timings are learned with L and sent with Enter; a held button sends repeat
+codes. R renames the selected button and its remote: two
 text fields with [Pinyin input](#simplified-chinese-input), the button's label first.
 Fn+F/X move between them, Enter saves both and Esc keeps the old names. A label is one word
 of up to 11 bytes, because the file keeps it as one; a space is refused with a reason on the
@@ -1346,7 +1364,8 @@ screen. A remote's name has up to 12 bytes and can't be empty. Remotes are saved
 `~/.config/qubix/infrared.conf`. The device uses the Linux LIRC devices of the receiver and
 transmitter; in the emulator `QUBIX_IR_SIM` plays recorded timings and `QUBIX_IR_SENT`
 records what is sent. Tested headless, renaming in English and Pinyin too; the LIRC path is
-untested.
+untested. Up to six remotes and their pages come from the file, or from the TV and Sound
+examples on a first start; adding a remote or a page in the app is not designed yet.
 
 The buttons are tiles, three to a row as on Home, with the label and below it what the button
 holds. They are built from the kit's elements, and the kit marks the selected one as it marks a
