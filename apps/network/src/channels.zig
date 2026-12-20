@@ -13,9 +13,13 @@ const Band = scans.Band;
 pub const scan_every_ms = 10_000;
 pub const scan_idle_ms = 30_000;
 const scan_timeout_ms = 15_000;
-const chart_bottom = 88;
+/// The chart's drawing: room above the bars, the tallest bar, the channel numbers below
+/// them and the line under it all.
+const chart_top = 10;
 const chart_height = 40;
-const readings_top = 119;
+const label_gap = 5;
+const line_gap = 17;
+const drawing_height = chart_top + chart_height + line_gap + 1;
 
 /// Why there are no readings.
 pub const Problem = enum { scanning, missing, failed };
@@ -27,11 +31,11 @@ fn isLetter(event: kit.KeyEvent, letter: u8) bool {
     return event.key == .character and std.ascii.toLower(event.key.character) == letter;
 }
 
-/// Where each bar of a band stands: its left edge and its width.
-pub fn barPlace(band: Band, index: usize) struct { x: i32, w: i32 } {
+/// Where each bar of a band stands in a chart `width` wide: its left edge and its width.
+pub fn barPlace(band: Band, index: usize, width: i32) struct { x: i32, w: i32 } {
     const count: i32 = @intCast(band.channels().len);
-    const pitch: i32 = @divTrunc(300, count);
-    const left = @divTrunc(320 - pitch * count, 2);
+    const pitch: i32 = @divTrunc(width - 12, count);
+    const left = @divTrunc(width - pitch * count, 2);
     const gap: i32 = if (pitch > 16) 5 else 3;
     return .{ .x = left + @as(i32, @intCast(index)) * pitch + @divTrunc(gap, 2), .w = pitch - gap };
 }
@@ -156,77 +160,74 @@ pub const Channels = struct {
         return true;
     }
 
-    fn renderChart(self: *const Channels, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    /// The bars of the band, the channel numbers and the line below them.
+    fn drawChart(self: *const Channels, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
         const channels = self.band.channels();
         const selected = self.selected[@backingInt(self.band)];
         const most = scans.busiest(&self.scan, self.band);
+        const bottom = rect.y + chart_top + chart_height;
         for (channels, 0..) |number, index| {
-            const place = barPlace(self.band, index);
+            const place = barPlace(self.band, index, rect.w);
+            const x = rect.x + place.x;
             const count = scans.readingAt(&self.scan, self.band, number).count;
             const height = scans.barHeight(count, most, chart_height);
             const color = if (index == selected) theme.highlight else theme.main;
-            canvas.fill(.{ .x = place.x, .y = chart_bottom - height, .w = place.w, .h = height }, color);
+            canvas.fill(.{ .x = x, .y = bottom - height, .w = place.w, .h = height }, color);
             if (!labelShows(self.band, index, selected)) continue;
             var label: [4]u8 = undefined;
             const text = std.fmt.bufPrint(&label, "{d}", .{number}) catch unreachable;
-            const x = place.x + @divTrunc(place.w - kit.mono.measure(text), 2);
-            kit.mono.draw(canvas, x, chart_bottom + 5, text, if (index == selected) theme.highlight else theme.name);
+            kit.mono.draw(canvas, x + @divTrunc(place.w - kit.mono.measure(text), 2), bottom + label_gap, text, if (index == selected) theme.highlight else theme.name);
         }
+        canvas.fill(.{ .x = rect.x + 3, .y = bottom + line_gap, .w = rect.w - 6, .h = 1 }, theme.main);
     }
 
-    fn renderReadings(self: *const Channels, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        var line: [48]u8 = undefined;
-        if (self.problem) |problem| if (!self.scanned) {
-            switch (problem) {
-                .scanning => kit.mono.draw(canvas, 10, readings_top, "Scanning...", theme.name),
-                .missing => {
-                    kit.mono.draw(canvas, 10, readings_top, "iw isn't installed.", theme.name);
-                    kit.mono.draw(canvas, 10, readings_top + 18, "It scans for nearby networks.", theme.text);
-                },
-                .failed => {
-                    kit.mono.draw(canvas, 10, readings_top, "Can't scan for networks.", theme.name);
-                    kit.mono.draw(canvas, 10, readings_top + 18, self.reason_buffer[0..self.reason_len], theme.text);
-                },
-            }
-            return;
+    /// The selected channel's count and strongest signal, or why there are none.
+    fn readings(self: *const Channels, ui: *kit.Ui) *kit.ui.Element {
+        if (self.problem) |problem| if (!self.scanned) return switch (problem) {
+            .scanning => ui.emptyState("Scanning...", .{}),
+            .missing => ui.emptyState("iw isn't installed.", .{ .detail = "It scans for nearby networks." }),
+            .failed => ui.emptyState("Can't scan for networks.", .{ .detail = ui.keepBytes(self.reason_buffer[0..self.reason_len]) }),
         };
         const now = self.reading();
-        kit.mono.draw(canvas, 10, readings_top, std.fmt.bufPrint(&line, "Ch {d}", .{self.channel()}) catch unreachable, theme.highlight);
-        const networks = std.fmt.bufPrint(&line, "{d} {s}", .{ now.count, if (now.count == 1) "network" else "networks" }) catch unreachable;
-        kit.mono.draw(canvas, 82, readings_top, networks, theme.name);
-        kit.mono.draw(canvas, 10, readings_top + 18, "Strongest signal", theme.text);
-        const signal = if (now.strongest) |dbm| std.fmt.bufPrint(&line, "{d} dBm", .{dbm}) catch unreachable else "--";
-        kit.mono.draw(canvas, 170, readings_top + 18, signal, theme.name);
+        const values = [_][]const u8{
+            ui.print("{d} {s}", .{ now.count, if (now.count == 1) "network" else "networks" }),
+            if (now.strongest) |dbm| ui.print("{d} dBm", .{dbm}) else "--",
+        };
+        const labels = [_][]const u8{ ui.print("Ch {d}", .{self.channel()}), "Strongest signal" };
+        return ui.descriptionList(ui.keep(labels).?, ui.keep(values).?, .{ .selected = 0 }).paddingX(.medium);
     }
 
-    pub fn render(self: *const Channels, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        kit.mono.draw(canvas, 8, 25, "Networks per channel", theme.text);
-        var number: [8]u8 = undefined;
-        kit.mono.drawRightAligned(canvas, 312, 25, std.fmt.bufPrint(&number, "Ch {d}", .{self.channel()}) catch unreachable, theme.highlight);
-        self.renderChart(canvas, theme);
-        canvas.fill(.{ .x = 7, .y = 110, .w = 306, .h = 1 }, theme.main);
-        self.renderReadings(canvas, theme);
-        var title: [24]u8 = undefined;
-        kit.widgets.drawTitleBar(canvas, theme, std.fmt.bufPrint(&title, "channels / {s}", .{self.band.label()}) catch unreachable, context.status);
-        kit.widgets.drawHintBar(canvas, theme, &.{
+    pub fn view(self: *const Channels, ui: *kit.Ui) void {
+        ui.title(ui.print("channels / {s}", .{self.band.label()}));
+        ui.hints(&.{
             .{ .key = "z/c", .action = "channel" },
             .{ .key = "b", .action = "band" },
             .{ .key = "esc", .action = "back" },
-        }, null);
+        });
+        ui.add(.{
+            ui.row().paddingX(.small).children(.{
+                ui.text("Networks per channel"),
+                ui.spacer(),
+                ui.textf("Ch {d}", .{self.channel()}).color(.highlight),
+            }),
+            ui.paint(self, drawChart).height(drawing_height),
+            self.readings(ui),
+        });
     }
 };
+
+/// The width of the chart on the standard screen.
+const chart_width = kit.width - 2 * kit.ui.Space.small.pixels();
 
 test "the bars of a band fit the screen and don't overlap" {
     for ([_]Band{ .ghz_2_4, .ghz_5 }) |band| {
         var right: i32 = 0;
         for (0..band.channels().len) |index| {
-            const place = barPlace(band, index);
+            const place = barPlace(band, index, chart_width);
             try std.testing.expect(place.x > right and place.w >= 6);
             right = place.x + place.w;
         }
-        try std.testing.expect(right <= 315);
+        try std.testing.expect(right <= chart_width - 3);
     }
 }
 
@@ -236,7 +237,7 @@ test "5 GHz labels never touch" {
         var last_right: i32 = -100;
         for (0..band.channels().len) |index| {
             if (!labelShows(band, index, selected)) continue;
-            const place = barPlace(band, index);
+            const place = barPlace(band, index, chart_width);
             const width = kit.mono.advance * 3;
             const x = place.x + @divTrunc(place.w - width, 2);
             try std.testing.expect(x > last_right);

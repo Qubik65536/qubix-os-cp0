@@ -18,16 +18,16 @@ const History = checks.History;
 const status_every_ms = 15_000;
 /// How often a running command is looked at.
 const busy_poll_ms = 100;
+/// List rows in view below the line above the list.
 const visible_rows = 4;
-const row_top = 42;
-const row_height = 25;
-const row_pitch = 27;
-const hint_text_top = kit.widgets.content.y + kit.widgets.content.h + 4;
-const chart_left = 12;
+/// Characters of a device's name in its row, before its path and time.
+const name_room = 12;
+/// The chart of the last six checks: each bar's place and width, and the tallest bar.
 const chart_pitch = 50;
 const chart_bar_width = 44;
-const chart_bottom = 144;
 const chart_height = 60;
+const switch_answers = [_][]const u8{ "Cancel", "Switch" };
+const switch_answer = 1;
 const terminal_name = "qubix-terminal" ++ (if (builtin.os.tag == .windows) ".exe" else "");
 const max_path = 512;
 const max_queue = 40;
@@ -144,7 +144,9 @@ pub const Tailscale = struct {
     current: ?Request = null,
     queue: [max_queue]Request = undefined,
     queued: usize = 0,
-    /// Shown in place of the key hints until the next key.
+    /// The focused answer of the question before switching. Z/C move it.
+    switch_focus: kit.TabsState = .{ .selected = switch_answer },
+    /// Shown over the top of the screen until the next key.
     message: ?[]const u8 = null,
     message_buffer: [64]u8 = undefined,
     terminal: [max_path]u8 = undefined,
@@ -438,12 +440,21 @@ pub const Tailscale = struct {
         if (!event.is(.enter) or self.selected_profile >= self.profiles.count) return;
         // The active one needs no switch.
         self.screen = if (self.profiles.profiles[self.selected_profile].active) .devices else .confirm;
+        self.switch_focus = .{ .selected = switch_answer };
     }
 
+    /// Enter gives the focused answer, Switch unless Z/C moved it, and Esc cancels.
     fn handleConfirm(self: *Tailscale, event: kit.KeyEvent) void {
         if (self.switching) return;
         if (event.is(.esc)) self.screen = .networks;
-        if (!event.is(.enter)) return;
+        if (!event.is(.enter)) {
+            _ = self.switch_focus.handleKey(event, switch_answers.len);
+            return;
+        }
+        if (self.switch_focus.selected != switch_answer) {
+            self.screen = .networks;
+            return;
+        }
         self.switching = true;
         self.ask(.with(.switch_to, self.profiles.profiles[self.selected_profile].id()));
     }
@@ -460,49 +471,22 @@ pub const Tailscale = struct {
         return .none;
     }
 
-    // Rendering.
+    // The view.
 
-    fn renderNote(canvas: *kit.Canvas, theme: *const kit.Theme, first: []const u8, second: []const u8) void {
-        kit.mono.draw(canvas, 10, 44, first, theme.name);
-        kit.mono.draw(canvas, 10, 62, second, theme.text);
-    }
-
-    fn renderProblem(self: *const Tailscale, canvas: *kit.Canvas, theme: *const kit.Theme) bool {
-        var cut: [40]u8 = undefined;
-        if (self.problem) |problem| {
-            switch (problem) {
-                .checking => renderNote(canvas, theme, "Checking Tailscale...", ""),
-                .missing => renderNote(canvas, theme, "Tailscale isn't installed.", "Install it to see your devices."),
-                .failed => renderNote(canvas, theme, "Can't read Tailscale's status.", fitted(self.reason_buffer[0..self.reason_len], 37, &cut)),
-            }
-            return true;
-        }
-        switch (self.tailnet.state) {
-            .running => {},
-            .stopped => renderNote(canvas, theme, "Tailscale is off.", "Turn it on with: tailscale up"),
-            .needs_login => renderNote(canvas, theme, "This network needs a login.", "Log in with: tailscale login"),
-            .starting => renderNote(canvas, theme, "Tailscale is starting...", ""),
-            .other => renderNote(canvas, theme, "Tailscale isn't running.", ""),
-        }
-        if (self.tailnet.state != .running) return true;
-        if (self.tailnet.count == 0) {
-            renderNote(canvas, theme, "No other devices on this network.", "");
-            return true;
-        }
-        return false;
-    }
-
-    fn rowRect(row: usize) kit.Rect {
-        return .{ .x = 4, .y = row_top + @as(i32, @intCast(row)) * row_pitch, .w = 308, .h = row_height };
-    }
-
-    fn renderScrollbar(canvas: *kit.Canvas, theme: *const kit.Theme, first: usize, count: usize) void {
-        if (count <= visible_rows) return;
-        const track: i32 = visible_rows * row_pitch - 2;
-        const length = @divTrunc(track * visible_rows, @as(i32, @intCast(count)));
-        const top = @divTrunc(track * @as(i32, @intCast(first)), @as(i32, @intCast(count)));
-        canvas.fill(.{ .x = 315, .y = row_top, .w = 2, .h = track }, theme.tile);
-        canvas.fill(.{ .x = 315, .y = row_top + top, .w = 2, .h = length }, theme.main);
+    /// Why there are no devices, or null when there are.
+    fn problemNote(self: *const Tailscale, ui: *kit.Ui) ?*kit.ui.Element {
+        if (self.problem) |problem| return switch (problem) {
+            .checking => ui.emptyState("Checking Tailscale...", .{}),
+            .missing => ui.emptyState("Tailscale isn't installed.", .{ .detail = "Install it to see your devices." }),
+            .failed => ui.emptyState("Can't read Tailscale's status.", .{ .detail = ui.keepBytes(self.reason_buffer[0..self.reason_len]) }),
+        };
+        return switch (self.tailnet.state) {
+            .running => if (self.tailnet.count == 0) ui.emptyState("No other devices on this network.", .{}) else null,
+            .stopped => ui.emptyState("Tailscale is off.", .{ .detail = "Turn it on with: tailscale up" }),
+            .needs_login => ui.emptyState("This network needs a login.", .{ .detail = "Log in with: tailscale login" }),
+            .starting => ui.emptyState("Tailscale is starting...", .{}),
+            .other => ui.emptyState("Tailscale isn't running.", .{}),
+        };
     }
 
     /// The path and time a device's row shows: its newest check, or what Tailscale reports.
@@ -516,117 +500,107 @@ pub const Tailscale = struct {
         };
     }
 
-    fn renderDevices(self: *const Tailscale, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        if (self.renderProblem(canvas, theme)) return;
-        var header: [48]u8 = undefined;
+    /// A device's row: its name, then its path and time. A direct path stands out; a relay, no
+    /// reply or an offline device is quieter.
+    fn deviceItem(self: *const Tailscale, ui: *kit.Ui, index: usize) kit.ui.ListItem {
+        const device = &self.tailnet.devices[index];
+        var time: [16]u8 = undefined;
+        const path, const ms = self.rowReading(index, &time);
+        const strong = device.online and !std.mem.eql(u8, path, "relay") and !std.mem.eql(u8, path, "no reply");
+        var name: [name_room + 1]u8 = undefined;
+        return .{
+            .label = ui.keepBytes(fitted(device.name(), name_room, &name)),
+            .value = ui.print("{s:<9}{s:>7}", .{ path, ms }),
+            .icon = .network,
+            .value_color = if (strong and index != self.selected) .name else null,
+        };
+    }
+
+    /// The rows in view of a list of `total`, made by `itemAt`.
+    fn window(self: *const Tailscale, ui: *kit.Ui, selected: usize, total: usize, comptime itemAt: fn (*const Tailscale, *kit.Ui, usize) kit.ui.ListItem) *kit.ui.Element {
+        const rows: kit.ListState = .{ .selected = selected, .rows = visible_rows };
+        const first = rows.first(total);
+        var items: [visible_rows]kit.ui.ListItem = undefined;
+        const shown = @min(visible_rows, total - first);
+        for (0..shown) |offset| items[offset] = itemAt(self, ui, first + offset);
+        return ui.listWindow(&rows, items[0..shown], total, .{ .scroll_bar = true });
+    }
+
+    fn devicesView(self: *const Tailscale, ui: *kit.Ui) void {
+        if (self.problemNote(ui)) |note| return ui.add(note);
         var cut: [32]u8 = undefined;
-        const line = std.fmt.bufPrint(&header, "{s} / {d} online", .{ fitted(self.tailnet.name(), 26, &cut), self.tailnet.online() }) catch "";
-        kit.mono.draw(canvas, 10, 25, line, theme.text);
-        const first = (self.selected + 1) -| visible_rows;
-        for (first..@min(first + visible_rows, self.tailnet.count), 0..) |index, row| {
-            const device = &self.tailnet.devices[index];
-            const rect = rowRect(row);
-            const is_selected = index == self.selected;
-            const filled = is_selected and theme.selected == .fill;
-            var name: [16]u8 = undefined;
-            kit.widgets.drawListItem(canvas, theme, rect, .network, fitted(device.name(), 12, &name), is_selected);
-            var time: [16]u8 = undefined;
-            const path, const ms = self.rowReading(index, &time);
-            const strong = if (filled) theme.text_on_main else theme.name;
-            const color = if (device.online and !std.mem.eql(u8, path, "relay") and !std.mem.eql(u8, path, "no reply")) strong else if (filled) theme.text_on_main else theme.text;
-            const text_y = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
-            kit.mono.draw(canvas, 150, text_y, path, color);
-            kit.mono.drawRightAligned(canvas, 304, text_y, ms, color);
-        }
-        renderScrollbar(canvas, theme, first, self.tailnet.count);
+        ui.add(.{
+            ui.textf("{s} / {d} online", .{ fitted(self.tailnet.name(), 26, &cut), self.tailnet.online() }).paddingX(.small),
+            self.window(ui, self.selected, self.tailnet.count, deviceItem),
+        });
     }
 
-    fn renderReading(canvas: *kit.Canvas, y: i32, label: []const u8, check: ?checks.Check, checking: bool, color: kit.Color, theme: *const kit.Theme) void {
-        kit.mono.draw(canvas, 10, y, label, theme.text);
-        if (checking) return kit.mono.draw(canvas, 130, y, "checking...", color);
-        const shown = check orelse return kit.mono.draw(canvas, 130, y, "--", theme.text);
-        switch (shown) {
-            .reply => |reply| {
+    /// A check as its line shows it: the path and the time, "no reply", or a dash.
+    fn readingText(ui: *kit.Ui, check: ?checks.Check, checking: bool) []const u8 {
+        if (checking) return "checking...";
+        const shown = check orelse return "--";
+        return switch (shown) {
+            .reply => |reply| blk: {
                 var time: [16]u8 = undefined;
-                kit.mono.draw(canvas, 130, y, reply.path.label(), color);
-                kit.mono.drawRightAligned(canvas, 250, y, checks.writeTime(reply.us, &time), color);
+                break :blk ui.print("{s:<9}{s:>7}", .{ reply.path.label(), checks.writeTime(reply.us, &time) });
             },
-            .no_reply => kit.mono.draw(canvas, 130, y, "no reply", color),
-        }
+            .no_reply => "no reply",
+        };
     }
 
-    fn renderChart(canvas: *kit.Canvas, theme: *const kit.Theme, history: *const History) void {
+    /// The last six checks, the newest on the right. Taller bars mean longer times.
+    fn drawChart(history: *const History, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
         const scale = history.scale();
-        // The newest check stands at the right.
+        const bottom = rect.y + rect.h - 2;
+        const left = rect.x + @divTrunc(rect.w - checks.kept * chart_pitch + (chart_pitch - chart_bar_width), 2);
         const empty = checks.kept - history.count;
         for (history.all(), 0..) |check, index| {
-            const x = chart_left + @as(i32, @intCast(empty + index)) * chart_pitch;
+            const x = left + @as(i32, @intCast(empty + index)) * chart_pitch;
             const newest = index + 1 == history.count;
             switch (check) {
                 .reply => |reply| {
-                    const height = checks.barHeight(reply.us, scale, chart_height);
-                    canvas.fill(.{ .x = x, .y = chart_bottom - height, .w = chart_bar_width, .h = height }, if (newest) theme.highlight else theme.main);
+                    const height = checks.barHeight(reply.us, scale, @min(chart_height, rect.h - 2));
+                    canvas.fill(.{ .x = x, .y = bottom - height, .w = chart_bar_width, .h = height }, if (newest) theme.highlight else theme.main);
                 },
-                .no_reply => kit.mono.draw(canvas, x + @divTrunc(chart_bar_width - kit.mono.measure("--"), 2), chart_bottom - kit.mono.cap_height - 2, "--", if (newest) theme.highlight else theme.text),
+                .no_reply => kit.mono.draw(canvas, x + @divTrunc(chart_bar_width - kit.mono.measure("--"), 2), bottom - kit.mono.cap_height - 2, "--", if (newest) theme.highlight else theme.text),
             }
         }
-        canvas.fill(.{ .x = 10, .y = chart_bottom + 1, .w = 300, .h = 1 }, theme.text);
+        canvas.fill(.{ .x = rect.x + 2, .y = bottom + 1, .w = rect.w - 4, .h = 1 }, theme.text);
     }
 
-    fn renderDetails(self: *const Tailscale, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    fn detailsView(self: *const Tailscale, ui: *kit.Ui) void {
         const device = self.selectedDevice() orelse return;
         const history = &self.extras[self.selected].history;
         var cut: [24]u8 = undefined;
         const name = fitted(device.name(), 20, &cut);
-        kit.mono.draw(canvas, 10, 25, name, theme.name);
-        const state = if (device.online) "Online" else "Offline";
-        kit.mono.drawRightAligned(canvas, 310, 25, state, if (device.online) theme.highlight else theme.text);
-        // The address, when it fits between the name and the state.
-        const address_x = 10 + kit.mono.measure(name) + 2 * kit.mono.advance;
-        if (address_x + kit.mono.measure(device.address()) < 310 - kit.mono.measure(state) - kit.mono.advance)
-            kit.mono.draw(canvas, address_x, 25, device.address(), theme.text);
-        canvas.fill(.{ .x = 10, .y = 40, .w = 300, .h = 1 }, theme.main);
         const checking = device.online and self.isChecking(device.name());
+        // An offline device keeps no live readings.
         const now = if (device.online) history.latest(0) else null;
         const previous = if (device.online) history.latest(1) else null;
-        renderReading(canvas, 48, "Now", now, checking, theme.highlight, theme);
-        renderReading(canvas, 66, "Previous", previous, false, theme.name, theme);
-        renderChart(canvas, theme, history);
+        const values = [_][]const u8{ readingText(ui, now, checking), readingText(ui, previous, false) };
+        ui.add(.{
+            ui.row().paddingX(.small).gap(.medium).children(.{
+                ui.text(ui.keepBytes(name)).color(.name),
+                ui.text(ui.keepBytes(device.address())).grow().ellipsis(),
+                ui.text(if (device.online) "Online" else "Offline").color(if (device.online) .highlight else .text),
+            }),
+            ui.box().height(1).background(.main),
+            ui.descriptionList(&.{ "Now", "Previous" }, ui.keep(values).?, .{ .selected = 0 }).paddingX(.small),
+            ui.paint(history, drawChart).grow(),
+        });
     }
 
-    fn renderNetworks(self: *const Tailscale, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        kit.mono.draw(canvas, 10, 25, "saved on this device", theme.text);
-        if (!self.profiles_loaded) return renderNote(canvas, theme, "", "Checking saved networks...");
-        if (self.profiles.count == 0) return renderNote(canvas, theme, "", "No saved networks.");
-        const first = (self.selected_profile + 1) -| visible_rows;
-        for (first..@min(first + visible_rows, self.profiles.count), 0..) |index, row| {
-            const profile = &self.profiles.profiles[index];
-            const rect = rowRect(row);
-            const is_selected = index == self.selected_profile;
-            var name: [24]u8 = undefined;
-            kit.widgets.drawListItem(canvas, theme, rect, .network, fitted(profile.name(), 24, &name), is_selected);
-            const filled = is_selected and theme.selected == .fill;
-            const text_y = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
-            kit.mono.drawRightAligned(canvas, 304, text_y, if (profile.active) "active" else "saved", if (filled) theme.text_on_main else theme.text);
-        }
-        renderScrollbar(canvas, theme, first, self.profiles.count);
+    fn profileItem(self: *const Tailscale, ui: *kit.Ui, index: usize) kit.ui.ListItem {
+        const profile = &self.profiles.profiles[index];
+        var name: [24]u8 = undefined;
+        return .{ .label = ui.keepBytes(fitted(profile.name(), 24, &name)), .value = if (profile.active) "active" else "saved", .icon = .network };
     }
 
-    fn renderConfirm(self: *const Tailscale, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        const box: kit.Rect = .{ .x = 14, .y = 36, .w = 292, .h = 100 };
-        canvas.fill(box, theme.tile);
-        canvas.strokeCorners(box, 4, theme.main);
-        const target = &self.profiles.profiles[self.selected_profile];
-        var cut: [32]u8 = undefined;
-        var line: [64]u8 = undefined;
-        if (self.switching) {
-            kit.mono.draw(canvas, 26, 50, "Switching to", theme.text);
-            kit.mono.draw(canvas, 26, 70, fitted(target.name(), 32, &cut), theme.highlight);
-            return;
-        }
-        kit.mono.draw(canvas, 26, 50, std.fmt.bufPrint(&line, "Switch to {s}?", .{fitted(target.name(), 22, &cut)}) catch "", theme.name);
-        kit.mono.draw(canvas, 26, 80, "Switching can interrupt", theme.text);
-        kit.mono.draw(canvas, 26, 98, "existing connections.", theme.text);
+    fn networksView(self: *const Tailscale, ui: *kit.Ui) void {
+        const heading = ui.text("saved on this device").paddingX(.small);
+        if (!self.profiles_loaded) return ui.add(.{ heading, ui.emptyState("Checking saved networks...", .{}) });
+        if (self.profiles.count == 0) return ui.add(.{ heading, ui.emptyState("No saved networks.", .{}) });
+        ui.add(.{ heading, self.window(ui, self.selected_profile, self.profiles.count, profileItem) });
     }
 
     fn hints(self: *const Tailscale) []const kit.widgets.Hint {
@@ -643,32 +617,35 @@ pub const Tailscale = struct {
             else
                 &.{.{ .key = "esc", .action = "back" }},
             .networks => &.{ .{ .key = "ent", .action = "open" }, .{ .key = "f/x", .action = "move" }, .{ .key = "esc", .action = "back" } },
-            .confirm => if (self.switching) &.{} else &.{ .{ .key = "ent", .action = "switch" }, .{ .key = "esc", .action = "cancel" } },
+            .confirm => if (self.switching) &.{} else &.{ .{ .key = "ent", .action = "answer" }, .{ .key = "z/c", .action = "choose" }, .{ .key = "esc", .action = "cancel" } },
         };
     }
 
-    pub fn render(self: *const Tailscale, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        switch (self.screen) {
-            .devices => self.renderDevices(canvas, theme),
-            .details => self.renderDetails(canvas, theme),
-            .networks => self.renderNetworks(canvas, theme),
-            .confirm => self.renderConfirm(canvas, theme),
-        }
-        const title = switch (self.screen) {
+    pub fn view(self: *const Tailscale, ui: *kit.Ui) void {
+        ui.title(switch (self.screen) {
             .devices => "tailscale / devices",
             .details => "tailscale",
             .networks, .confirm => "tailscale / networks",
-        };
-        kit.widgets.drawTitleBar(canvas, theme, title, context.status);
-        if (self.message) |message| {
-            kit.widgets.drawHintBar(canvas, theme, &.{}, null);
-            var cut: [40]u8 = undefined;
-            kit.mono.draw(canvas, 8, hint_text_top, fitted(message, 38, &cut), theme.highlight);
-            return;
+        });
+        ui.hints(self.hints());
+        if (self.message) |message| ui.notification(message);
+        switch (self.screen) {
+            .devices => self.devicesView(ui),
+            .details => self.detailsView(ui),
+            .networks => self.networksView(ui),
+            .confirm => {
+                // The question stands over the list it came from.
+                self.networksView(ui);
+                const target = self.profiles.profiles[self.selected_profile].name();
+                if (self.switching) return ui.dialog(ui.print("Switching to {s}...", .{target}), &.{}, &self.switch_focus);
+                ui.dialog(ui.print("Switch to {s}? Switching can interrupt existing connections.", .{target}), &switch_answers, &self.switch_focus);
+            },
         }
-        kit.widgets.drawHintBar(canvas, theme, self.hints(), null);
+    }
+
+    /// The whole frame, for the snapshots, which draw Tailscale outside the runtime.
+    pub fn render(self: *const Tailscale, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 
     /// Puts the app in a state for a documentation picture, with the recorded answers in
@@ -846,6 +823,22 @@ test "T lists the saved networks; Esc cancels a switch and Enter confirms it" {
     _ = app.handleKey(namedKey(.enter));
     try std.testing.expectEqual(status.State.needs_login, app.tailnet.state);
     try std.testing.expectEqual(kit.Action.quit, app.handleKey(namedKey(.esc)));
+}
+
+test "the question before switching: Z/C move to Cancel, and Enter then switches nothing" {
+    const app = startInSample(null);
+    _ = app.handleKey(letterKey('t'));
+    _ = app.handleKey(letterKey('x'));
+    _ = app.handleKey(namedKey(.enter));
+    try std.testing.expectEqual(Screen.confirm, app.screen);
+    try std.testing.expectEqual(switch_answer, app.switch_focus.selected);
+    _ = app.handleKey(letterKey('z'));
+    _ = app.handleKey(namedKey(.enter));
+    try std.testing.expectEqual(Screen.networks, app.screen);
+    try std.testing.expectEqualStrings("home.example", app.tailnet.name());
+    // Asked again, the focus is back on Switch.
+    _ = app.handleKey(namedKey(.enter));
+    try std.testing.expectEqual(switch_answer, app.switch_focus.selected);
 }
 
 test "a missing tailscale program, or a status that can't be read, is told" {

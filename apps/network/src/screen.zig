@@ -13,9 +13,9 @@ const Connection = connections.Connection;
 const refresh_ms = 2000;
 /// How often a running scan is looked at.
 const busy_poll_ms = 200;
+/// Connections in view above the details, in compact rows so that the details fit; more
+/// scroll, with page dots.
 const visible_rows = 2;
-const row_height = 24;
-const details_top = 76;
 
 pub const View = enum { ip, channels };
 
@@ -27,7 +27,7 @@ pub const Network = struct {
     scan_file: ?[]const u8 = null,
     snapshot: connections.Snapshot = .{},
     selected: usize = 0,
-    view: View = .ip,
+    showing: View = .ip,
     wifi: channels.Channels = .{},
     since_refresh_ms: u32 = 0,
     buffer: [8192]u8 = undefined,
@@ -67,14 +67,14 @@ pub const Network = struct {
 
     pub fn handleKey(self: *Network, event: kit.KeyEvent) kit.Action {
         if (!event.down) return .none;
-        if (self.view == .channels) {
-            if (event.is(.esc)) self.view = .ip;
+        if (self.showing == .channels) {
+            if (event.is(.esc)) self.showing = .ip;
             _ = self.wifi.handleKey(event);
             return .none;
         }
         if (event.is(.esc)) return .quit;
         if (event.is(.enter)) {
-            self.view = .channels;
+            self.showing = .channels;
             // Fresh readings for the chart.
             if (!self.wifi.isScanning() and self.wifi.since_scan_ms >= refresh_ms) self.scan();
         }
@@ -86,7 +86,7 @@ pub const Network = struct {
     }
 
     fn scanInterval(self: *const Network) u32 {
-        return if (self.view == .channels) channels.scan_every_ms else channels.scan_idle_ms;
+        return if (self.showing == .channels) channels.scan_every_ms else channels.scan_idle_ms;
     }
 
     pub fn tickInterval(self: *const Network) ?u32 {
@@ -102,23 +102,13 @@ pub const Network = struct {
         if (!self.wifi.isScanning() and self.wifi.since_scan_ms >= self.scanInterval()) self.scan();
     }
 
-    fn renderRow(self: *const Network, canvas: *kit.Canvas, theme: *const kit.Theme, index: usize, row: usize) void {
+    fn item(self: *const Network, ui: *kit.Ui, index: usize) kit.ui.ListItem {
         const connection = &self.snapshot.connections[index];
-        const rect: kit.Rect = .{ .x = 4, .y = 22 + @as(i32, @intCast(row)) * row_height, .w = 312, .h = row_height - 2 };
-        var label: [16]u8 = undefined;
         const is_default = self.snapshot.default_route == index;
-        const name = std.fmt.bufPrint(&label, "{s} {s}", .{ if (is_default) "*" else " ", connection.kind.label() }) catch unreachable;
-        const is_selected = index == self.selected;
-        kit.widgets.drawListItem(canvas, theme, rect, null, name, is_selected);
         var address: [16]u8 = undefined;
         const value = if (!connection.is_up) "Disconnected" else if (connection.address) |ip| connections.writeDotted(ip, &address) else "No address";
-        const filled = is_selected and theme.selected == .fill;
-        kit.mono.drawRightAligned(canvas, 308, rect.y + 7, value, if (filled) theme.text_on_main else theme.name);
-    }
-
-    fn renderValue(canvas: *kit.Canvas, theme: *const kit.Theme, y: i32, label: []const u8, value: []const u8) void {
-        kit.mono.draw(canvas, 8, y, label, theme.text);
-        kit.mono.drawRightAligned(canvas, 312, y, value, theme.name);
+        // A star marks the default route.
+        return .{ .label = ui.print("{s} {s}", .{ if (is_default) "*" else " ", connection.kind.label() }), .value = ui.keepBytes(value) };
     }
 
     /// The link row: the channel and signal for Wi-Fi, when it is connected.
@@ -133,52 +123,65 @@ pub const Network = struct {
         return "Connected";
     }
 
-    fn renderDetails(self: *const Network, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    /// The state of the selected connection, beside its name.
+    fn stateText(self: *const Network) []const u8 {
         const connection = &self.snapshot.connections[self.selected];
-        var title: [40]u8 = undefined;
-        kit.mono.draw(canvas, 8, details_top, std.fmt.bufPrint(&title, "{s} / {s}", .{ connection.kind.label(), connection.name() }) catch unreachable, theme.highlight);
         // Without a default route nothing reaches other networks, which matters most.
-        const state = if (self.snapshot.default_route == null)
-            "No route"
-        else if (!connection.is_up)
-            "Link down"
-        else if (self.snapshot.default_route == self.selected) "Default route" else "Connected";
-        kit.mono.drawRightAligned(canvas, 312, details_top, state, theme.text);
+        if (self.snapshot.default_route == null) return "No route";
+        if (!connection.is_up) return "Link down";
+        return if (self.snapshot.default_route == self.selected) "Default route" else "Connected";
+    }
+
+    /// The selected connection's name and state, then its netmask, gateway and link.
+    fn details(self: *const Network, ui: *kit.Ui) *kit.ui.Element {
+        const connection = &self.snapshot.connections[self.selected];
         var mask: [16]u8 = undefined;
         var gateway: [16]u8 = undefined;
         var link: [32]u8 = undefined;
-        renderValue(canvas, theme, details_top + 20, "Netmask", if (connection.prefix) |prefix| connections.writeDotted(connections.maskOf(prefix), &mask) else "--");
-        renderValue(canvas, theme, details_top + 38, "Gateway", if (connection.gateway) |ip| connections.writeDotted(ip, &gateway) else "--");
-        renderValue(canvas, theme, details_top + 56, "Link", self.writeLink(connection, &link));
+        const values = [_][]const u8{
+            ui.keepBytes(if (connection.prefix) |prefix| connections.writeDotted(connections.maskOf(prefix), &mask) else "--"),
+            ui.keepBytes(if (connection.gateway) |ip| connections.writeDotted(ip, &gateway) else "--"),
+            ui.keepBytes(self.writeLink(connection, &link)),
+        };
+        return ui.column().paddingX(.medium).paddingTop(.tiny).gap(.medium).children(.{
+            ui.row().children(.{
+                ui.textf("{s} / {s}", .{ connection.kind.label(), connection.name() }).color(.highlight),
+                ui.spacer(),
+                ui.text(self.stateText()),
+            }),
+            ui.descriptionList(&.{ "Netmask", "Gateway", "Link" }, ui.keep(values).?, .{}),
+        });
     }
 
-    pub fn render(self: *const Network, canvas: *kit.Canvas, context: kit.Context) void {
-        if (self.view == .channels) return self.wifi.render(canvas, context);
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        kit.wallpaper.drawDots(canvas, theme);
-        if (self.snapshot.count == 0) {
-            kit.mono.draw(canvas, 8, 40, "No network interfaces found.", theme.name);
-            kit.mono.draw(canvas, 8, 60, "Linux lists them in /sys/class/net.", theme.text);
-        } else {
-            const first = (self.selected + 1) -| visible_rows;
-            for (first..@min(first + visible_rows, self.snapshot.count), 0..) |index, row| self.renderRow(canvas, theme, index, row);
-            self.renderDetails(canvas, theme);
-        }
-        kit.widgets.drawTitleBar(canvas, theme, "network", context.status);
-        kit.widgets.drawHintBar(canvas, theme, &.{
+    pub fn view(self: *const Network, ui: *kit.Ui) void {
+        if (self.showing == .channels) return self.wifi.view(ui);
+        ui.title("network");
+        ui.hints(&.{
             .{ .key = "f/x", .action = "select" },
             .{ .key = "ent", .action = "channels" },
             .{ .key = "esc", .action = "back" },
-        }, if (self.snapshot.count > visible_rows) .{ .count = self.snapshot.count, .current = self.selected } else null);
+        });
+        if (self.snapshot.count == 0) return ui.add(ui.emptyState("No network interfaces found.", .{ .detail = "Linux lists them in /sys/class/net." }));
+        if (self.snapshot.count > visible_rows) ui.pages(self.snapshot.count, self.selected);
+        const rows: kit.ListState = .{ .selected = self.selected, .rows = visible_rows };
+        const first = rows.first(self.snapshot.count);
+        var items: [visible_rows]kit.ui.ListItem = undefined;
+        const shown = @min(visible_rows, self.snapshot.count - first);
+        for (0..shown) |offset| items[offset] = self.item(ui, first + offset);
+        ui.add(.{ ui.listWindow(&rows, items[0..shown], self.snapshot.count, .{ .compact = true }), self.details(ui) });
+    }
+
+    /// The whole frame, for the snapshots, which draw Network outside the runtime.
+    pub fn render(self: *const Network, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 
     /// Puts the app in a state for a documentation picture, with the simulated files in "root":
     /// the IP panel with Wi-Fi selected, or the 2.4 GHz chart on the connected channel.
-    pub fn showSample(self: *Network, io: std.Io, root: []const u8, view: View) void {
+    pub fn showSample(self: *Network, io: std.Io, root: []const u8, shown: View) void {
         self.* = .{ .io = io, .root = root };
         self.refresh();
-        self.view = view;
+        self.showing = shown;
     }
 };
 
@@ -312,7 +315,7 @@ test "a link that drops clears its values; the star follows the default route" {
 test "channels 6 and 11: the chart, the count and the strongest signal agree" {
     var network = sampleNetwork();
     _ = network.handleKey(namedKey(.enter));
-    try std.testing.expectEqual(View.channels, network.view);
+    try std.testing.expectEqual(View.channels, network.showing);
     // It opens on the connected network's channel.
     try std.testing.expectEqual(scans.Band.ghz_2_4, network.wifi.band);
     try std.testing.expectEqual(6, network.wifi.channel());
@@ -340,7 +343,7 @@ test "channels 6 and 11: the chart, the count and the strongest signal agree" {
     for (0..20) |_| _ = network.handleKey(letterKey('z'));
     try std.testing.expectEqual(1, network.wifi.channel());
     try std.testing.expectEqual(kit.Action.none, network.handleKey(namedKey(.esc)));
-    try std.testing.expectEqual(View.ip, network.view);
+    try std.testing.expectEqual(View.ip, network.showing);
 }
 
 test "a saved scan can come from QUBIX_WIFI_SCAN, and a missing one is told" {
@@ -356,7 +359,7 @@ test "every state renders in both themes" {
         const context: kit.Context = .{ .theme = &theme, .status = .{} };
         var network = sampleNetwork();
         network.render(&test_canvas, context);
-        network.view = .channels;
+        network.showing = .channels;
         network.render(&test_canvas, context);
         network.wifi.band = .ghz_5;
         network.render(&test_canvas, context);
@@ -365,7 +368,7 @@ test "every state renders in both themes" {
             network.wifi.problem = problem;
             network.render(&test_canvas, context);
         }
-        network.view = .ip;
+        network.showing = .ip;
         network.snapshot.connections[0].is_up = false;
         network.snapshot.default_route = null;
         network.render(&test_canvas, context);

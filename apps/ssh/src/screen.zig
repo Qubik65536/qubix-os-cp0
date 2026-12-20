@@ -8,21 +8,15 @@ const config = @import("config.zig");
 const pins = @import("pins.zig");
 const shell = @import("shell.zig");
 
-const visible_rows = 6;
-const row_pitch = 22;
-const row_height = 19;
-const list_top = 22;
-const list_left = 5;
-const list_width = 306;
-const scrollbar_x = 314;
-const marker_x = 7;
-const name_x = 23;
-const right_padding = 10;
-const title_bar_height = 18;
+/// List rows that fit between the bars.
+const visible_rows: usize = @divTrunc(kit.widgets.content.h - kit.ui.screen_padding.top - kit.ui.screen_padding.bottom, kit.ui.row_height);
+/// Characters of a row beside the pin marker: the row's width less its padding and the gap
+/// before the value.
+const row_room: usize = @divTrunc(kit.width - 2 * kit.ui.Space.small.pixels() - 3 * kit.ui.Space.medium.pixels(), kit.mono.advance) - pin_marker.len;
+const pin_marker = "* ";
 const max_path = 1024;
 const max_config_size = 64 * 1024;
 const terminal_name = "qubix-terminal" ++ (if (builtin.os.tag == .windows) ".exe" else "");
-const hint_text_top = kit.widgets.content.y + kit.widgets.content.h + 4;
 
 /// Screens for the documentation, with sample connections.
 pub const Example = enum { saved, empty };
@@ -315,82 +309,57 @@ pub const Ssh = struct {
         self.rearrange("Media");
     }
 
-    fn renderRow(self: *const Ssh, canvas: *kit.Canvas, theme: *const kit.Theme, row: usize, place: usize) void {
-        const rect: kit.Rect = .{ .x = list_left, .y = list_top + @as(i32, @intCast(place)) * row_pitch, .w = list_width, .h = row_height };
-        const is_selected = row == self.selected;
-        const is_filled = is_selected and theme.selected == .fill;
-        if (!is_selected) {
-            canvas.fill(rect, theme.tile);
-            canvas.strokeCorners(rect, 4, theme.main);
-        } else {
-            canvas.fill(rect, theme.selected_tile);
-            if (is_filled) canvas.strokeCorners(rect, 4, theme.highlight) else canvas.stroke(rect, 2, theme.main);
-        }
-        const text_y = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
-        const name_color = if (is_filled) theme.text_on_main else theme.name;
-        const detail_color = if (is_filled) theme.text_on_main else theme.text;
-        if (self.isPinned(row)) kit.mono.draw(canvas, rect.x + marker_x, text_y, "*", name_color);
-
+    /// A row of the list: the pin marker and the name, and the destination at the right.
+    fn item(self: *const Ssh, ui: *kit.Ui, row: usize) kit.ui.ListItem {
         const host = self.hostAt(row);
-        const room: usize = @intCast(@divTrunc(rect.w - name_x - right_padding, kit.mono.advance));
         var destination_buffer: [256]u8 = undefined;
         var detail_buffer: [40]u8 = undefined;
         // The name keeps up to half the room, and the destination gets the rest.
-        const name_room = @min(host.name.len, room / 2);
-        const detail = fitted(config.destination(host, &destination_buffer), room - name_room - 1, &detail_buffer);
-        kit.mono.drawRightAligned(canvas, rect.x + rect.w - right_padding, text_y, detail, detail_color);
+        const name_room = @min(host.name.len, row_room / 2);
+        const detail = fitted(config.destination(host, &destination_buffer), row_room - name_room - 1, &detail_buffer);
         var name_buffer: [64]u8 = undefined;
-        const name = fitted(host.name.slice(), room - detail.len - 1, &name_buffer);
-        kit.mono.draw(canvas, rect.x + name_x, text_y, name, name_color);
+        const name = fitted(host.name.slice(), row_room - detail.len - 1, &name_buffer);
+        return .{
+            .label = ui.print("{s}{s}", .{ if (self.isPinned(row)) pin_marker else "  ", name }),
+            .value = ui.keepBytes(detail),
+        };
     }
 
-    fn renderScrollbar(self: *const Ssh, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        if (self.count() <= visible_rows) return;
-        const track: kit.Rect = .{ .x = scrollbar_x, .y = list_top, .w = 3, .h = visible_rows * row_pitch - (row_pitch - row_height) };
-        canvas.fill(track, theme.tile);
-        const length: i32 = @max(6, @divTrunc(track.h * visible_rows, @as(i32, @intCast(self.count()))));
-        const last_top: i32 = @intCast(self.count() - visible_rows);
-        const offset = @divTrunc((track.h - length) * @as(i32, @intCast(self.top)), last_top);
-        canvas.fill(.{ .x = track.x, .y = track.y + offset, .w = track.w, .h = length }, theme.highlight);
-    }
-
-    /// The title on the left and the place in the list on the right, such as "2 / 8".
-    fn renderTitleBar(self: *const Ssh, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        canvas.fill(.{ .x = 0, .y = 0, .w = kit.width, .h = title_bar_height }, theme.background);
-        canvas.fill(.{ .x = 0, .y = title_bar_height, .w = kit.width, .h = 1 }, theme.main);
-        const top = @divTrunc(title_bar_height - kit.mono.cap_height, 2);
-        kit.mono.draw(canvas, 5, top, self.title[0..self.title_len], theme.highlight);
-        if (self.count() == 0) return;
-        var buffer: [16]u8 = undefined;
-        const place = std.fmt.bufPrint(&buffer, "{d} / {d}", .{ self.selected + 1, self.count() }) catch unreachable;
-        kit.mono.drawRightAligned(canvas, kit.width - 6, top, place, theme.text);
-    }
-
-    pub fn render(self: *const Ssh, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        if (self.count() == 0) {
-            const first = if (self.config_read) "No saved connections." else "No ~/.ssh/config yet.";
-            kit.mono.draw(canvas, 8, 40, first, theme.name);
-            kit.mono.draw(canvas, 8, 60, "Add Host entries to", theme.text);
-            kit.mono.draw(canvas, 8, 76, "~/.ssh/config to list them.", theme.text);
-        } else {
-            const last = @min(self.top + visible_rows, self.count());
-            for (self.top..last, 0..) |row, place| self.renderRow(canvas, theme, row, place);
-            self.renderScrollbar(canvas, theme);
-        }
-        self.renderTitleBar(canvas, theme);
-        if (self.message) |message| {
-            kit.widgets.drawHintBar(canvas, theme, &.{}, null);
-            kit.mono.draw(canvas, 8, hint_text_top, message, theme.highlight);
-            return;
-        }
-        if (self.count() == 0) return kit.widgets.drawHintBar(canvas, theme, &.{.{ .key = "esc", .action = "quit" }}, null);
-        kit.widgets.drawHintBar(canvas, theme, &.{
+    fn hints(self: *const Ssh) []const kit.widgets.Hint {
+        if (self.count() == 0) return &.{.{ .key = "esc", .action = "quit" }};
+        return if (self.isPinned(self.selected)) &.{
             .{ .key = "f/x", .action = "move" },
             .{ .key = "ent", .action = "open" },
-            .{ .key = "p", .action = if (self.isPinned(self.selected)) "unpin" else "pin" },
-        }, null);
+            .{ .key = "p", .action = "unpin" },
+        } else &.{
+            .{ .key = "f/x", .action = "move" },
+            .{ .key = "ent", .action = "open" },
+            .{ .key = "p", .action = "pin" },
+        };
+    }
+
+    pub fn view(self: *const Ssh, ui: *kit.Ui) void {
+        const title = self.title[0..self.title_len];
+        ui.hints(self.hints());
+        if (self.message) |message| ui.notification(message);
+        if (self.count() == 0) {
+            ui.title(title);
+            const first = if (self.config_read) "No saved connections." else "No ~/.ssh/config yet.";
+            return ui.add(ui.emptyState(first, .{ .detail = "Add Host entries to ~/.ssh/config to list them." }));
+        }
+        // The place in the list follows the title, as in "qubix@cp0:~/ssh 2/8".
+        ui.title(ui.print("{s} {d}/{d}", .{ title, self.selected + 1, self.count() }));
+        const rows: kit.ListState = .{ .selected = self.selected, .rows = visible_rows, .scroll = .as_needed, .top = self.top };
+        const first = rows.first(self.count());
+        var items: [visible_rows]kit.ui.ListItem = undefined;
+        const shown = @min(visible_rows, self.count() - first);
+        for (0..shown) |offset| items[offset] = self.item(ui, first + offset);
+        ui.add(ui.listWindow(&rows, items[0..shown], self.count(), .{ .scroll_bar = true }));
+    }
+
+    /// The whole frame, for the snapshots, which draw SSH outside the runtime.
+    pub fn render(self: *const Ssh, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 };
 
