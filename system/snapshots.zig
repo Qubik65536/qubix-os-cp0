@@ -35,6 +35,7 @@ const Recorder = @import("recorder").Recorder;
 const scope_screen = @import("scope");
 const Store = @import("store").Store;
 const System = @import("system.zig").System;
+const Walkthrough = @import("walkthrough.zig").Walkthrough;
 
 const differing = "zig-out/snapshots";
 
@@ -51,6 +52,8 @@ const Snapshot = struct {
     subject: enum { system, colors, calculator, network, gps, settings, files, editor, terminal, terminal_wide, switcher } = .system,
     /// With two installed apps after the built-in pages.
     installed: bool = false,
+    /// The walkthrough as the system starts: on a first launch, or with the tour's offer.
+    walkthrough: enum { none, first_launch, offer, fresh_image } = .none,
     in_documents: bool = true,
     /// A screen that the app puts in a state of its own, instead of the subject.
     picture: ?Picture = null,
@@ -98,6 +101,25 @@ const device = "clock 14:07\ndate 2026-12-18\nuptime 192\nbattery 82\nwifi 3\n";
 const lock = "key down tab\nwait 600\nkey up tab\n";
 const scrambled = "wait 6240\n";
 const second_page = "key down right\nkey down right\nkey down right\n";
+/// A tap of Tab: the walkthrough acts on its release.
+const tab = "key down tab\nkey up tab\n";
+/// The events that type text, without Enter.
+fn keys(comptime text: []const u8) []const u8 {
+    comptime var events: []const u8 = "";
+    inline for (text) |character| events = events ++ (if (character == ' ') "key down space\n" else "key down " ++ [_]u8{character} ++ "\n");
+    return events;
+}
+/// OS setup up to the account, with Paris and the sample name.
+const setup_to_account = keys("par") ++ tab ++ "key down enter\nkey down enter\n" ++ tab ++ "key down enter\nkey down enter\n";
+/// OS setup up to review: offline, with the clock set by hand.
+const setup_to_review = setup_to_account ++ keys("sampleuser") ++ tab ++ keys("secret1") ++ tab ++ keys("secret1") ++ tab ++
+    "key down enter\nkey down x\nkey down x\nkey down enter\n" ++ tab ++ keys("2026-12-19") ++ tab ++ keys("12:00") ++ tab ++
+    "key down enter\nkey down c\n" ++ tab ++ "key down enter\n";
+/// Takes the tour that Home offers and skips its lessons.
+const take_tour = "key down enter\nkey down 0\n";
+/// The tour's lessons up to the Pinyin one, done with the keys as the device sends them.
+const tour_lessons = "key down enter\n" ++ typed("Ab") ++ typed("ABC") ++ typed("a") ++ typed("Hi Qubix!") ++
+    "key down c\nkey down space\nkey down enter\nkey down f\nkey down down\nkey down enter\n";
 const installed_page = second_page ++ second_page;
 
 /// Lets that many seconds pass, one at a time.
@@ -197,6 +219,19 @@ const snapshots = [_]Snapshot{
     .{ .name = "store-details", .events = device, .picture = .store_details },
     .{ .name = "python-prompt", .events = device, .picture = .python_prompt },
     .{ .name = "switcher-orange", .events = device ++ "theme orange\nkey down z\n", .subject = .switcher, .in_documents = false },
+    .{ .name = "walkthrough-greeting", .events = device ++ "key down h\n", .walkthrough = .first_launch },
+    .{ .name = "walkthrough-greeting-orange", .events = device ++ "theme orange\nkey down h\nkey down i\n", .walkthrough = .first_launch, .in_documents = false },
+    .{ .name = "walkthrough-lesson", .events = device ++ typed("hi") ++ "key down a\nkey down b\nkey down x\n", .walkthrough = .first_launch },
+    .{ .name = "walkthrough-pinyin", .events = device ++ tour_lessons ++ "key down ctrl+space\nkey down n\nkey down i\nkey down h\n", .walkthrough = .offer, .in_documents = false },
+    .{ .name = "walkthrough-reference", .events = device ++ typed("hi") ++ "key down help\nkey down x\n", .walkthrough = .first_launch, .in_documents = false },
+    .{ .name = "setup-zone", .events = device ++ keys("par"), .walkthrough = .fresh_image },
+    .{ .name = "setup-account", .events = device ++ setup_to_account ++ keys("sampleuser") ++ tab ++ keys("secret"), .walkthrough = .fresh_image, .in_documents = false },
+    .{ .name = "setup-review", .events = device ++ setup_to_review ++ "key down f\nkey down enter\n", .walkthrough = .fresh_image },
+    .{ .name = "tour-offer", .events = device, .walkthrough = .offer },
+    .{ .name = "tour-example", .events = device ++ take_tour ++ "key down c\n", .walkthrough = .offer, .in_documents = false },
+    .{ .name = "tour-guide", .events = device ++ take_tour ++ second_page, .walkthrough = .offer },
+    .{ .name = "tour-topics", .events = device ++ take_tour ++ second_page ++ "key down tab\nkey up tab\n", .walkthrough = .offer, .in_documents = false },
+    .{ .name = "tour-topic", .events = device ++ take_tour ++ second_page ++ "key down tab\nkey up tab\nkey down enter\nkey down x\n", .walkthrough = .offer, .in_documents = false },
 };
 
 /// The apps of the switcher's picture, open as programs.
@@ -398,6 +433,13 @@ fn openSwitcher(system: *System) void {
 fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     var system: System = .{};
     if (snapshot.installed) system.home.pages = &with_installed;
+    system.walkthrough = switch (snapshot.walkthrough) {
+        .none => null,
+        .first_launch => Walkthrough.atLaunch(.{}, false, null),
+        .offer => Walkthrough.atLaunch(.{ .greeted = true }, false, null),
+        // OS setup, as after the greeting on a fresh image.
+        .fresh_image => Walkthrough.atLaunch(.{ .greeted = true }, true, null),
+    };
     calculator = .{};
     // The simulated files of the app, read from the root of the repository.
     network = .{ .io = io, .root = "apps/network/sample" };

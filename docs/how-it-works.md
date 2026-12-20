@@ -370,6 +370,44 @@ starts.
 [colour role](design.md#themes) such as `theme.main` or `theme.highlight`, and the theme file defines the colour. A new theme is
 therefore a new text file, like [default.theme](../kit/assets/themes/default.theme).
 
+### The walkthrough on the device
+
+The system shows the [walkthrough](design.md#first-boot-and-keyboard-guide) itself, before
+Home: [walkthrough.zig](../system/walkthrough.zig) leads from the greeting
+([greeting.zig](../system/greeting.zig)) through the [lessons](../system/lessons.zig) to
+Home's offer and the [tour](../system/tour.zig). Each screen has a `view`, which the system
+draws with `kit.ui.draw`.
+
+A state file remembers what was seen: `setup.conf` beside the settings file, or the file
+that `QUBIX_SETUP` names. It holds `key value` lines: `greeted`, `tour-offered` and
+`os-setup`, each `yes` or `no`.
+Without the file the system starts with the greeting. In the emulator the walkthrough runs
+only when `QUBIX_SETUP` is set, so a computer that runs it isn't taken for a new device:
+
+```sh
+cd emulator
+QUBIX_SETUP=/tmp/qubix-setup.conf cargo run
+```
+
+Delete that file to see the greeting again.
+
+[OS setup](../system/setup.zig) runs after the five lessons on a fresh image: one with
+`/etc/qubix/fresh-image`, under `QUBIX_LINUX_ROOT` when that is set. Its screens check what
+is typed, and apply goes through an `Applier`. The only one so far is a simulation: it writes
+the choices to `os-setup.conf` beside the state file, without the password, and changes
+nothing in Linux. Then the state file says `os-setup yes`, and Home offers the tour.
+
+While a walkthrough screen is in front, the system holds Esc and Tab back until they are
+released or held, and tells the walkthrough which: a tap acts as Esc or Tab, a hold is
+practised in the lessons. The device's keyboard driver applies Shift and Sym itself, so a
+lesson step such as Sym, then 1, is done by the `!` that arrives.
+
+An example of the tour runs on the system's own screens. After each key and tick, the system
+tells the tour what it shows (the page of Home, the lock screen, the selected search result),
+and the tour opens its guide when the task is done. The guide shows a small copy of the
+screen, taken from the canvas just before. Search finds **Launcher tour** and **Keyboard
+guide** to replay them.
+
 ## Apps from a template
 
 `./qubix` is a small shell launcher. It runs the [command](../scripts/qubix/bin/main.ml),

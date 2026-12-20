@@ -19,6 +19,9 @@ const Lock = @import("lock.zig").Lock;
 const Quick = @import("quick.zig").Quick;
 const Search = @import("search.zig").Search;
 const switcher = @import("switcher.zig");
+const tours = @import("tour.zig");
+const walkthroughs = @import("walkthrough.zig");
+const Walkthrough = walkthroughs.Walkthrough;
 
 const Switcher = switcher.Switcher;
 
@@ -50,6 +53,19 @@ pub const Saved = struct {
     path: []const u8,
 };
 
+/// The screen of an example, for the guide that opens when it is done. Too large for the stack.
+var thumbnail: tours.Thumbnail = .{};
+
+/// A frame of the walkthrough, with the screen of the example it talks about.
+const WalkthroughFrame = struct {
+    walkthrough: *const Walkthrough,
+    thumbnail: ?*const tours.Thumbnail,
+
+    pub fn view(self: *const WalkthroughFrame, ui: *kit.Ui) void {
+        self.walkthrough.view(ui, self.thumbnail);
+    }
+};
+
 pub const System = struct {
     home: Home = .{},
     saved: ?Saved = null,
@@ -77,6 +93,10 @@ pub const System = struct {
     input_language: kit.InputLanguage = .english,
     /// Esc or Tab, as long as it is down.
     held: ?struct { key: kit.NamedKey, time_ms: u32 = 0, is_done: bool = false } = null,
+    /// The first launch, the tour that Home offers, or a guide opened from search.
+    walkthrough: ?Walkthrough = null,
+    /// Where the walkthrough's state file is.
+    walkthrough_saved: ?Saved = null,
 
     /// Follows how long Esc and Tab are down. Returns whether the event is only a repeat. With
     /// a modifier they are other keys, such as Ctrl+Tab in Editor.
@@ -190,8 +210,94 @@ pub const System = struct {
         return self.openApp(self.home.pages[self.home.group][self.home.selected]);
     }
 
+    /// What the examples of the tour need to know about the screens.
+    fn facts(self: *const System) tours.Facts {
+        const is_clear = self.quick == null and self.switcher == null and self.lock == null;
+        var found: tours.Facts = .{
+            .on_home = self.screen == .home and is_clear,
+            .page = self.home.group,
+            .page_count = self.home.pages.len,
+            .locked = self.lock != null,
+            .in_search = self.screen == .search and is_clear,
+        };
+        if (found.in_search) {
+            var buffer: [@import("search.zig").max_results]@import("search.zig").Result = undefined;
+            const results = self.screen.search.matches(self.home.pages, &buffer);
+            if (self.screen.search.selected < results.len) found.search_pick = results[self.screen.search.selected].name();
+        }
+        return found;
+    }
+
+    /// Writes the walkthrough's state when it changed. A failed save only means that the
+    /// greeting or the offer shows again next time.
+    fn saveWalkthrough(self: *System) void {
+        const walkthrough = if (self.walkthrough) |*shown| shown else return;
+        if (!walkthrough.changed) return;
+        walkthrough.changed = false;
+        if (builtin.os.tag == .freestanding) return;
+        const saved = self.walkthrough_saved orelse return;
+        walkthrough.state.save(saved.io, saved.path) catch |err| std.log.info("can't save {s}: {t}", .{ saved.path, err });
+    }
+
+    fn follow(self: *System, command: walkthroughs.Command) void {
+        self.saveWalkthrough();
+        switch (command) {
+            .none => {},
+            .begin => self.goHome(),
+            .close => self.walkthrough = null,
+            .home => {
+                self.walkthrough = null;
+                self.goHome();
+            },
+        }
+    }
+
+    /// Opens the guide when an example is done.
+    fn watch(self: *System) void {
+        const walkthrough = if (self.walkthrough) |*shown| shown else return;
+        if (walkthrough.takesKeys()) return;
+        // Esc or Tab may still be down: their release must not act on the guide.
+        if (walkthrough.watch(self.facts())) if (self.held) |*held| {
+            held.is_done = true;
+        };
+    }
+
+    /// Keys while the walkthrough is in front. Esc and Tab act when they are released, so that
+    /// a hold can be practised.
+    fn walkthroughKey(self: *System, walkthrough: *Walkthrough, event: kit.KeyEvent, was_held: bool) kit.Action {
+        const is_plain = !event.ctrl and !event.alt and !event.function;
+        if (is_plain and (event.is(.esc) or event.is(.tab))) {
+            if (event.down or was_held) return .none;
+            self.follow(walkthrough.tapped(event.key.named));
+            return .none;
+        }
+        self.follow(walkthrough.handleKey(event));
+        return .none;
+    }
+
     pub fn handleKey(self: *System, event: kit.KeyEvent) kit.Action {
+        const was_held = if (self.held) |held| held.is_done else false;
         if (self.trackHold(event)) return .none;
+        if (self.lock == null) if (self.walkthrough) |*walkthrough| {
+            if (walkthrough.takesKeys()) return self.walkthroughKey(walkthrough, event, was_held);
+            // An example: Esc on Home opens the guide, and Fn+H its How to.
+            const facts_now = self.facts();
+            if (event.down and facts_now.on_home and event.is(.esc) and !event.ctrl and !event.alt) {
+                walkthrough.pause();
+                if (self.held) |*held| held.is_done = true;
+                return .none;
+            }
+            if (event.down and event.is(.help)) {
+                walkthrough.help();
+                return .none;
+            }
+        };
+        const action = self.handleSystemKey(event);
+        self.watch();
+        return action;
+    }
+
+    fn handleSystemKey(self: *System, event: kit.KeyEvent) kit.Action {
         if (self.lock) |*lock| {
             if (!lock.handleKey(event)) return .none;
             self.lock = null;
@@ -249,6 +355,8 @@ pub const System = struct {
                 if (result) |found| switch (found) {
                     .app => |app| return self.openApp(app),
                     .setting => |setting| return self.openSetting(setting),
+                    // Search stays behind the guide, with its query.
+                    .guide => |guide| self.walkthrough = if (guide == .tour) .launcherTour() else .keyboardGuide(),
                 };
             },
             .app => if (is_back) {
@@ -263,23 +371,33 @@ pub const System = struct {
         if (self.held) |held| if (!held.is_done) {
             interval = @min(interval orelse hold_ms, hold_ms -| held.time_ms);
         };
+        if (self.walkthrough) |*walkthrough| if (walkthrough.tickInterval()) |wanted| {
+            interval = @min(interval orelse wanted, wanted);
+        };
         return interval;
     }
 
     pub fn tick(self: *System, elapsed_ms: u32) void {
         if (self.lock) |*lock| lock.cube.tick(elapsed_ms);
+        if (self.walkthrough) |*walkthrough| walkthrough.tick(elapsed_ms);
         const held = if (self.held) |*held| held else return;
         held.time_ms +|= elapsed_ms;
         if (held.is_done or held.time_ms < hold_ms) return;
         held.is_done = true;
         if (self.lock != null) return;
+        // In front, the walkthrough decides what a hold does: practice keeps it.
+        if (self.walkthrough) |*walkthrough| if (walkthrough.takesKeys() and !(held.key == .tab and walkthrough.allowsLock())) {
+            walkthrough.held(held.key);
+            return;
+        };
         if (held.key == .tab) self.lock = .{} else self.goHome();
+        self.watch();
     }
 
-    pub fn render(self: *const System, canvas: *kit.Canvas, context: kit.Context) void {
+    /// The screens of the system, without the walkthrough.
+    fn renderScreens(self: *const System, canvas: *kit.Canvas, context: kit.Context) void {
         canvas.clear(context.theme.background);
         kit.wallpaper.drawDots(canvas, context.theme);
-        if (self.lock) |*lock| return lock.render(canvas, context);
         if (self.switcher) |*shown| return shown.render(canvas, context);
         if (self.quick) |*quick| return quick.render(canvas, context, &self.values);
         switch (self.screen) {
@@ -287,6 +405,30 @@ pub const System = struct {
             .search => |*search| search.render(canvas, context, self.home.pages, &self.values),
             .app => |app| drawPlaceholder(canvas, context, app),
         }
+    }
+
+    pub fn render(self: *const System, canvas: *kit.Canvas, context: kit.Context) void {
+        if (self.lock) |*lock| {
+            canvas.clear(context.theme.background);
+            kit.wallpaper.drawDots(canvas, context.theme);
+            return lock.render(canvas, context);
+        }
+        const walkthrough = if (self.walkthrough) |*shown| shown else return self.renderScreens(canvas, context);
+        if (walkthrough.showsSystem()) {
+            self.renderScreens(canvas, context);
+            var ui: kit.Ui = .begin(canvas, context);
+            walkthrough.viewOver(&ui, self.facts());
+            ui.end();
+            return;
+        }
+        // The guide of an example shows its screen, small.
+        const with_thumbnail = walkthrough.stage == .tour and walkthrough.tour.screen == .card;
+        if (with_thumbnail) {
+            self.renderScreens(canvas, context);
+            thumbnail.capture(canvas);
+        }
+        const frame: WalkthroughFrame = .{ .walkthrough = walkthrough, .thumbnail = if (with_thumbnail) &thumbnail else null };
+        kit.ui.draw(&frame, canvas, context);
     }
 };
 
@@ -667,4 +809,139 @@ test "a theme changed in Settings applies when the app quits" {
     environment.apply(.{ .theme = .default });
     system.resumed(&environment);
     try std.testing.expectEqual(kit.BuiltInTheme.default, environment.theme_name);
+}
+
+/// A tap of Esc or Tab, short enough not to count as held.
+fn tapShort(system: *System, named: kit.NamedKey) void {
+    send(system, named, true);
+    system.tick(hold_ms / 2);
+    send(system, named, false);
+}
+
+fn holdKey(system: *System, named: kit.NamedKey) void {
+    send(system, named, true);
+    system.tick(hold_ms);
+    send(system, named, true); // a repeat
+    send(system, named, false);
+}
+
+fn typeAll(system: *System, text: []const u8) void {
+    for (text) |character| _ = press(system, character);
+}
+
+test "first launch: the greeting, the five lessons with held keys kept inside, then the offer" {
+    var system: System = .{ .walkthrough = Walkthrough.atLaunch(.{}, false, null) };
+    typeAll(&system, "hi");
+    tap(&system, .enter);
+    typeAll(&system, "abc");
+    tap(&system, .enter);
+    typeAll(&system, "A");
+    tap(&system, .enter);
+    typeAll(&system, "!@#");
+    tap(&system, .enter);
+    for ([_]kit.NamedKey{ .up, .down, .quieter, .louder }) |key| tap(&system, key);
+    tap(&system, .enter);
+    // Esc and Tab, tapped and held: practice keeps them, so nothing goes Home or locks.
+    tapShort(&system, .esc);
+    holdKey(&system, .esc);
+    tapShort(&system, .tab);
+    holdKey(&system, .tab);
+    try std.testing.expect(system.lock == null);
+    try std.testing.expect(system.walkthrough.?.stage.lessons.practice.isReady());
+    tap(&system, .enter);
+    try std.testing.expect(system.walkthrough.?.stage == .offer);
+    try std.testing.expect(system.walkthrough.?.state.greeted);
+    // The offer sits over Home and takes the keys: c moves nothing.
+    _ = press(&system, 'c');
+    try std.testing.expectEqual(0, system.home.selected);
+    tapShort(&system, .esc);
+    try std.testing.expect(system.walkthrough == null and system.screen == .home);
+    _ = press(&system, 'c');
+    try std.testing.expectEqual(1, system.home.selected);
+}
+
+test "the tour's examples run on the real Home, lock screen and Search" {
+    var system: System = .{ .walkthrough = Walkthrough.atLaunch(.{ .greeted = true }, false, null) };
+    tap(&system, .enter);
+    _ = press(&system, '0');
+    // Turn the page: three times C on Home opens the guide, which ignores a quick Enter.
+    for (0..2) |_| _ = press(&system, 'c');
+    try std.testing.expect(!system.walkthrough.?.takesKeys());
+    _ = press(&system, 'c');
+    try std.testing.expect(system.walkthrough.?.takesKeys());
+    tap(&system, .enter);
+    try std.testing.expect(system.walkthrough.?.tour.screen == .card);
+    // Esc resumes on page two, and the example doesn't interrupt again.
+    tapShort(&system, .esc);
+    try std.testing.expectEqual(1, system.home.group);
+    _ = press(&system, 'z');
+    _ = press(&system, 'c');
+    try std.testing.expect(!system.walkthrough.?.takesKeys());
+    // Esc on Home: the guide again, then Enter for the next example, which starts on page one.
+    send(&system, .esc, true);
+    send(&system, .esc, false);
+    system.tick(tours.settle_ms);
+    tap(&system, .enter);
+    try std.testing.expectEqual(0, system.home.group);
+    // Lock and unlock.
+    send(&system, .tab, true);
+    system.tick(hold_ms);
+    send(&system, .tab, false);
+    try std.testing.expect(system.lock != null);
+    tap(&system, .tab);
+    tap(&system, .enter);
+    try std.testing.expect(system.walkthrough.?.tour.screen == .card);
+    system.tick(tours.settle_ms);
+    tap(&system, .enter);
+    // Find SSH.
+    tap(&system, .space);
+    typeAll(&system, "ssh");
+    try std.testing.expect(system.walkthrough.?.tour.screen == .card);
+    system.tick(tours.settle_ms);
+    tap(&system, .enter);
+    // The halfway break, then the finale and the summary, which leaves for Home.
+    try std.testing.expect(system.walkthrough.?.stage.typing.beat == .halfway);
+    _ = press(&system, 'Q');
+    tap(&system, .enter);
+    typeAll(&system, "Hi Qubix!");
+    tap(&system, .enter);
+    try std.testing.expect(system.walkthrough.?.tour.screen == .summary);
+    tap(&system, .enter);
+    try std.testing.expect(system.walkthrough == null and system.screen == .home);
+}
+
+test "search replays the keyboard guide, and search is still there after it" {
+    var system: System = .{};
+    tap(&system, .space);
+    typeAll(&system, "guide");
+    tap(&system, .enter);
+    try std.testing.expect(system.walkthrough.?.stage == .lessons);
+    _ = press(&system, '0');
+    try std.testing.expect(system.walkthrough == null);
+    try std.testing.expectEqualStrings("guide", system.screen.search.query());
+}
+
+test "random keys and time never break the walkthrough" {
+    const theme = kit.BuiltInTheme.default.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    var prng: std.Random.DefaultPrng = .init(0x7a1c);
+    const random = prng.random();
+    const named = std.enums.values(kit.NamedKey);
+    for (0..20) |_| {
+        var system: System = .{ .walkthrough = Walkthrough.atLaunch(.{ .greeted = random.boolean() }, random.boolean(), null) };
+        for (0..2000) |step| {
+            switch (random.uintLessThan(u8, 10)) {
+                0...6 => {
+                    const key: @FieldType(kit.KeyEvent, "key") = if (random.boolean())
+                        .{ .named = named[random.uintLessThan(usize, named.len)] }
+                    else
+                        .{ .character = random.intRangeAtMost(u8, 32, 126) };
+                    _ = system.handleKey(.{ .key = key, .down = random.uintLessThan(u8, 4) != 0, .ctrl = random.uintLessThan(u8, 8) == 0, .function = random.uintLessThan(u8, 10) == 0 });
+                },
+                else => system.tick(random.uintLessThan(u32, 700)),
+            }
+            try expectRules(&system);
+            if (step % 50 == 0) system.render(&fuzz_canvas, context);
+        }
+    }
 }

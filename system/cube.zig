@@ -73,11 +73,15 @@ fn towardsViewer(vector: Vector) f32 {
     return @reduce(.Add, vector * viewer);
 }
 
-/// Projects a point onto the screen, without perspective.
-fn project(center: [2]f32, point: Vector) [2]f32 {
+/// Projects a point onto the screen, without perspective, with edges of `size` pixels.
+fn projectAt(center: [2]f32, point: Vector, size: f32) [2]f32 {
     const right = (point[0] - point[2]) * std.math.sqrt1_2;
     const down = (point[0] + point[2]) * std.math.sqrt1_2 * down_sine - point[1] * down_cosine;
-    return .{ center[0] + right * unit, center[1] + down * unit };
+    return .{ center[0] + right * size, center[1] + down * size };
+}
+
+fn project(center: [2]f32, point: Vector) [2]f32 {
+    return projectAt(center, point, unit);
 }
 
 const solved: [54]Sticker = stickers: {
@@ -260,6 +264,44 @@ pub const Cube = struct {
         }
     }
 };
+
+/// The three faces that the viewer sees: the top, then the left and the right.
+const shown_faces = [_]Axis{ .y, .z, .x };
+
+/// The roles that light the faces of the typing breaks, one for each face.
+fn litColor(theme: *const kit.Theme, face: usize) kit.Color {
+    return switch (face) {
+        0 => theme.name,
+        1 => theme.highlight,
+        else => theme.icon,
+    };
+}
+
+/// Draws the solved cube at rest, small, with stickers lit: all of the faces before `face`
+/// and `lit` of its nine. The face being lit shows its other stickers in the main colour and
+/// the faces after it are tiles. The typing breaks of the walkthrough light it.
+pub fn drawLit(canvas: *kit.Canvas, theme: *const kit.Theme, center: [2]f32, size: f32, face: usize, lit: usize) void {
+    const outline = [_][2]f32{ .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 } };
+    for (shown_faces, 0..) |axis, index| {
+        const a = @backingInt(axis);
+        var count: usize = 0;
+        for (solved) |sticker| {
+            if (sticker.facing[a] != 1) continue;
+            defer count += 1;
+            const is_lit = index < face or (index == face and count < lit);
+            const color = if (is_lit) litColor(theme, index) else if (index == face) theme.main else theme.tile;
+            const middle = toVector(sticker.position) + toVector(sticker.facing) * @as(Vector, @splat(0.5));
+            var corners: [4][2]f32 = undefined;
+            for (&corners, outline) |*corner, signs| {
+                var offset: [3]f32 = .{ 0, 0, 0 };
+                offset[(a + 1) % 3] = signs[0] * 0.43;
+                offset[(a + 2) % 3] = signs[1] * 0.43;
+                corner.* = projectAt(center, middle + @as(Vector, offset), size);
+            }
+            canvas.fillPolygon(&corners, color);
+        }
+    }
+}
 
 fn isSolved(cube: Cube) bool {
     for (cube.stickers) |sticker| {

@@ -1,7 +1,7 @@
 //! Search: type part of a name, then open an app or a setting with Enter.
 //!
-//! Apps and individual settings are found together. Names that start with the query come
-//! first, apps before settings. The query is a kit text field, so plain letters and digits
+//! Apps, individual settings and the two guides are found together. Names that start with the
+//! query come first, apps before settings. The query is a kit text field, so plain letters and digits
 //! type and Ctrl+Space switches to Pinyin. Fn+F/X (up, down) move one result and Fn+L/M
 //! (Page Up, Page Down) three.
 
@@ -21,20 +21,36 @@ const value_right = kit.width - 14;
 /// Icons are 24 pixels square.
 const icon_size = 24;
 
-/// A result: an app to open, or a setting to open in Settings.
-pub const Result = union(enum) {
-    app: App,
-    setting: Setting,
+/// The walkthrough again, at any time: the launcher tour or the keyboard guide.
+pub const Guide = enum {
+    tour,
+    keyboard,
 
-    fn name(self: *const Result) []const u8 {
-        return switch (self.*) {
-            .app => |*app| app.name,
-            .setting => |setting| setting.label(),
+    fn label(self: Guide) []const u8 {
+        return switch (self) {
+            .tour => "Launcher tour",
+            .keyboard => "Keyboard guide",
         };
     }
 };
 
-pub const max_results = apps.max_apps + std.meta.fieldNames(Setting).len;
+/// A result: an app to open, a setting to open in Settings, or a guide.
+pub const Result = union(enum) {
+    app: App,
+    setting: Setting,
+    guide: Guide,
+
+    pub fn name(self: *const Result) []const u8 {
+        return switch (self.*) {
+            .app => |*app| app.name,
+            .setting => |setting| setting.label(),
+            .guide => |guide| guide.label(),
+        };
+    }
+};
+
+const guide_count = std.meta.fieldNames(Guide).len;
+pub const max_results = apps.max_apps + std.meta.fieldNames(Setting).len + guide_count;
 
 /// The second line of a setting: where Settings has it.
 fn place(setting: Setting, buffer: *[32]u8) []const u8 {
@@ -50,6 +66,7 @@ fn drawResult(canvas: *kit.Canvas, theme: *const kit.Theme, result: *const Resul
     const icon = switch (result.*) {
         .app => |*app| app.bitmap orelse app.icon.bitmap(),
         .setting => kit.Icon.settings.bitmap(),
+        .guide => |guide| (if (guide == .tour) kit.Icon.home else kit.Icon.keyboard).bitmap(),
     };
     icon.draw(canvas, rect.x + 11, rect.y + @divTrunc(rect.h - icon_size, 2), if (filled) theme.text_on_main else theme.icon);
     const first_line = rect.y + 5;
@@ -58,6 +75,7 @@ fn drawResult(canvas: *kit.Canvas, theme: *const kit.Theme, result: *const Resul
     const detail_color = if (filled) theme.text_on_main else theme.text;
     switch (result.*) {
         .app => kit.mono.draw(canvas, rect.x + name_left, second_line, "App", detail_color),
+        .guide => kit.mono.draw(canvas, rect.x + name_left, second_line, "Guide", detail_color),
         .setting => |setting| {
             var place_buffer: [32]u8 = undefined;
             kit.mono.draw(canvas, rect.x + name_left, second_line, place(setting, &place_buffer), detail_color);
@@ -85,7 +103,7 @@ pub const Search = struct {
         return self.field.text();
     }
 
-    /// Finds the apps and settings whose names contain the query. Names that start with it
+    /// Finds the apps, settings and guides whose names contain the query. Names that start with it
     /// come first.
     pub fn matches(self: *const Search, pages: apps.Pages, buffer: *[max_results]Result) []const Result {
         var count: usize = 0;
@@ -100,6 +118,12 @@ pub const Search = struct {
                 const position = std.ascii.findIgnoreCase(setting.label(), self.query()) orelse continue;
                 if ((position == 0) != at_start) continue;
                 buffer[count] = .{ .setting = setting };
+                count += 1;
+            }
+            for (std.enums.values(Guide)) |guide| {
+                const position = std.ascii.findIgnoreCase(guide.label(), self.query()) orelse continue;
+                if ((position == 0) != at_start) continue;
+                buffer[count] = .{ .guide = guide };
                 count += 1;
             }
         }
@@ -168,7 +192,7 @@ pub const Search = struct {
 };
 
 const all_apps = apps.built_in_count;
-const all_results = all_apps + std.meta.fieldNames(Setting).len;
+const all_results = all_apps + std.meta.fieldNames(Setting).len + guide_count;
 
 fn typeText(search: *Search, text: []const u8) void {
     for (text) |character| _ = search.handleKey(.{ .key = .{ .character = character }, .down = true }, &apps.built_in);
@@ -202,6 +226,15 @@ test "enter opens the selected match" {
     try std.testing.expectEqualStrings("ssh", press(&search, .enter).?.app.name);
     for (0..3) |_| _ = press(&search, .down);
     try std.testing.expectEqual(Setting.screen_timeout, press(&search, .enter).?.setting);
+}
+
+test "tour and guide find the walkthrough again" {
+    var search: Search = .{};
+    typeText(&search, "tour");
+    try std.testing.expectEqual(Guide.tour, press(&search, .enter).?.guide);
+    search = .{};
+    typeText(&search, "guide");
+    try std.testing.expectEqual(Guide.keyboard, press(&search, .enter).?.guide);
 }
 
 test "the word quick finds Quick Controls" {

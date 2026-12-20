@@ -1754,7 +1754,48 @@ launcher preferences.
 *Interactive sketches.* Run `zig build catalogue` and open
 `zig-out/setup.html`, or download the [offline demo](walkthrough.html).
 The [preview](how-it-works.md#first-time-setup) simulates the tour and
-system setup. Native implementation is planned.
+system setup.
+
+**Built on the device's screen.** The system runs the greeting, the twelve
+lessons, Home's offer and the tour natively, with the kit's Ui. Three examples
+work end to end on the real screens: Turn the page, Lock and unlock and The
+Qubix prompt. All topics lists the other 21 as planned, and the summary's
+preferences row is planned too. OS setup on a fresh
+image has its screens and checks, but applying only writes a summary and changes
+nothing in Linux yet; it waits for the device. Tested headless with simulated
+keys and a manual clock, not on the device. See [how it works](how-it-works.md#the-walkthrough-on-the-device).
+
+| Light the cube | A lesson | The guide after an example |
+| --- | --- | --- |
+| ![The opening greeting with one letter typed and the cube beside it](pictures/walkthrough-greeting.png) | ![The first lesson with a wrong key](pictures/walkthrough-lesson.png) | ![The guide after Turn the page, with the screen of the example](pictures/tour-guide.png) |
+
+Details on the device, where the sketches are silent:
+
+- **Replay.** Search on Home finds **Launcher tour** and **Keyboard guide**.
+  Search stays behind a replayed guide, with its query.
+- **Esc and Tab act on release** in the greeting, lessons and guide screens, so a
+  hold can be practised. Holding Tab locks in the tour, but not in practice or
+  before setup.
+- **The offer** is a dialog over Home with **Tour** and **Later**. Enter takes
+  the focused answer, Z/C move it and Esc means later.
+- **Shift, Sym and Fn steps** are done by the key after them, which arrives with
+  its layer applied, such as `A` or `!`, until the kit reports modifier keys.
+- **The guide** has no room for Fn+H in its hint bar, so it names it beside the
+  next example. While an example runs, the hint bar shows its first key and
+  **esc guide**, and **ok done** once it is done.
+- **The cube** of the typing breaks is the lock screen's cube at rest, smaller.
+- **A fresh image** is one whose maker left the file `/etc/qubix/fresh-image`.
+  Nothing else counts, so an existing system never runs OS setup.
+- **OS setup on the device** uses the 24 sample places with their standard
+  offset until it reads the time zone database, and sample Wi-Fi networks until
+  it scans. Passwords show as stars and stay in English. A wrong confirmation
+  clears only the confirmation. A restart in the middle of setup starts it
+  again; nothing typed is kept. Failed connections and a failed restart come
+  with applying for real.
+
+| OS setup: time zone | Review and apply | Home offers the tour |
+| --- | --- | --- |
+| ![Time zone with par typed and Paris among the matches](pictures/setup-zone.png) | ![Review with every section done and the question before apply](pictures/setup-review.png) | ![The offer over Home with Tour and Later](pictures/tour-offer.png) |
 
 | Start from | First launch | After the five lessons or Skip |
 | --- | --- | --- |
