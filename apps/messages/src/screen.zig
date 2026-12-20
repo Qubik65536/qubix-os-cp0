@@ -58,6 +58,12 @@ const message_lines = 5;
 /// Cells of a message line: the width left by the sender and the delivery mark.
 const text_columns = 28;
 
+/// Whether a voice frame takes less time on air than the speech it carries. If not, live
+/// speech can't keep up on these settings, and only text works.
+fn voiceFits(link: *const links.Link) bool {
+    return link.voiceAirtimeUs() < voice_frame_ms * 1000;
+}
+
 /// Where the line that starts at `start` ends: after at most `width` cells, at the last space
 /// if the text goes on. A Chinese character takes two cells.
 pub fn lineEnd(text: []const u8, start: usize, width: usize) usize {
@@ -221,6 +227,10 @@ pub const Messages = struct {
     fn startTalking(self: *Messages) void {
         if (self.talk != null) return; // a repeated key while held
         const link = if (self.link) |*link| link else return self.say("No radio: plug in the LoRa cap", .{});
+        if (!voiceFits(link)) {
+            var buffer: [24]u8 = undefined;
+            return self.say("{s} is too slow for voice", .{link.settings.describe(&buffer)});
+        }
         if (self.now_ms < self.peer_talking_until_ms) return self.say("Peer has the channel", .{});
         if (!link.budget.allows(self.now_ms, link.voiceAirtimeUs())) return self.sayAirtimeSpent(link, link.voiceAirtimeUs());
         self.session +%= 1;
@@ -228,7 +238,7 @@ pub const Messages = struct {
         self.notice = null;
     }
 
-    /// Ends the turn on release, at the time limit, or when Radio loses focus.
+    /// Ends the turn on release, at the time limit, or when Radio or the app loses focus.
     fn stopTalking(self: *Messages) void {
         const talk = self.talk orelse return;
         self.talk = null;
@@ -325,6 +335,12 @@ pub const Messages = struct {
             .radio => if (event.is(.esc)) self.switchView(.chat) else if (event.is(.space)) self.startTalking(),
         }
         return .none;
+    }
+
+    /// The system says the app left the front or came back. A turn ends when it leaves: the
+    /// release of Space would go to another app.
+    pub fn focused(self: *Messages, on: bool) void {
+        if (!on) self.stopTalking();
     }
 
     pub fn tickInterval(self: *const Messages) ?u32 {
@@ -441,6 +457,8 @@ pub const Messages = struct {
             line = ui.text("No radio").color(.name);
         } else if (self.now_ms < self.peer_talking_until_ms) {
             line = ui.text("Listening / Peer").color(.highlight);
+        } else if (!voiceFits(link.?)) {
+            line = ui.text("Text only: too slow for voice").color(.name);
         } else if (link.?.radio.channelBusy(self.now_ms)) {
             line = ui.text("Channel busy").color(.name);
         } else line = ui.text("Ready").color(.name);
@@ -783,6 +801,49 @@ test "a turn ends at the talk limit" {
     // About one frame every 160 ms, each 38.5 ms on air.
     const used = app.link.?.budget.used(app.now_ms);
     try std.testing.expect(used > 35 * 38_000 and used < 40 * 39_000);
+}
+
+test "a turn ends when the app leaves the front" {
+    setUpPair(.{}, 0xf0c5);
+    const app = &test_apps[0];
+    _ = press(app, .{ .named = .tab });
+    _ = press(app, .{ .named = .space });
+    runPair(500);
+    try std.testing.expect(app.talk != null);
+    app.focused(false);
+    try std.testing.expect(app.talk == null);
+    // No more speech goes out, and the peer has the channel free again.
+    runPair(100);
+    const used = app.link.?.budget.used(app.now_ms);
+    runPair(1000);
+    try std.testing.expectEqual(used, app.link.?.budget.used(app.now_ms));
+    try std.testing.expect(test_apps[1].now_ms >= test_apps[1].peer_talking_until_ms);
+    app.focused(true);
+    try std.testing.expect(app.talk == null);
+}
+
+test "settings too slow for live speech refuse to talk, and text still goes" {
+    // SF9 at 125 kHz: a voice frame is 246.8 ms on air for 160 ms of speech.
+    const slow: airtime.Settings = .{ .spreading_factor = 9, .bandwidth_hz = 125_000 };
+    test_air = .{};
+    test_radios = sim.pair(&test_air, slow, .{}, 0x51e9);
+    test_apps = .{
+        .{ .link = .init(.{ .simulated = &test_radios[0] }, 0xA11C, slow, .eu868, 1) },
+        .{ .link = .init(.{ .simulated = &test_radios[1] }, 0x5A44, slow, .eu868, 2) },
+    };
+    const app = &test_apps[0];
+    _ = press(app, .{ .named = .tab });
+    _ = press(app, .{ .named = .space });
+    try std.testing.expect(app.talk == null);
+    try std.testing.expectEqualStrings("SF9 125 kHz is too slow for voice", app.notice.?.bytes[0..app.notice.?.len]);
+    try std.testing.expectEqual(0, app.link.?.budget.used(app.now_ms));
+    renderBoth(app);
+    _ = press(app, .{ .named = .tab });
+    typeText(app, "Text works");
+    _ = press(app, .{ .named = .enter });
+    runPair(3000);
+    try std.testing.expectEqual(Status.delivered, app.message(app.total - 1).status);
+    try std.testing.expectEqual(1, test_apps[1].received_total);
 }
 
 test "a spent budget refuses a text and keeps the draft" {
