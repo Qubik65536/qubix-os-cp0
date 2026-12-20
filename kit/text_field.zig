@@ -91,13 +91,22 @@ pub const TextField = struct {
         return self.input.hints();
     }
 
-    fn insert(self: *TextField, value: []const u8) bool {
+    fn put(self: *TextField, value: []const u8) bool {
         if (value.len > self.limit - self.length) return false;
         std.mem.copyBackwards(u8, self.bytes[self.cursor + value.len .. self.length + value.len], self.bytes[self.cursor..self.length]);
         @memcpy(self.bytes[self.cursor..][0..value.len], value);
         self.length += value.len;
         self.cursor += value.len;
         return true;
+    }
+
+    /// Puts text at the cursor, such as a pasted line or a word from a list, and moves the cursor
+    /// after it. It drops an unfinished word first, as a key would. All or nothing: text that is
+    /// not UTF-8 or doesn't fit changes nothing and gives false.
+    pub fn insert(self: *TextField, value: []const u8) bool {
+        if (!std.unicode.utf8ValidateSlice(value)) return false;
+        self.input.cancel();
+        return self.put(value);
     }
 
     fn remove(self: *TextField, start: usize, end: usize) void {
@@ -109,7 +118,7 @@ pub const TextField = struct {
     pub fn handleKey(self: *TextField, event: events.KeyEvent) Outcome {
         switch (self.input.handleKey(event, self.limit - self.length)) {
             .used => return .used,
-            .commit => |value| return if (self.insert(value)) .changed else .used,
+            .commit => |value| return if (self.put(value)) .changed else .used,
             .ignored => {},
         }
         if (!event.down or event.ctrl or event.alt) return .ignored;
@@ -117,10 +126,10 @@ pub const TextField = struct {
         switch (event.key) {
             .character => |character| {
                 if (character < ' ' or character > '~') return .ignored;
-                return if (self.insert(&.{character})) .changed else .used;
+                return if (self.put(&.{character})) .changed else .used;
             },
             .named => |named| switch (named) {
-                .space => return if (self.insert(" ")) .changed else .used,
+                .space => return if (self.put(" ")) .changed else .used,
                 .backspace => {
                     if (self.cursor == 0) return .used;
                     self.remove(utf8.previous(current, self.cursor), self.cursor);
@@ -478,6 +487,23 @@ test "leaving a field drops its word, so it can't reach the next one" {
     try std.testing.expect(!name.isComposing());
     try std.testing.expectEqualStrings("a", place.input.spelling());
     try std.testing.expectEqualStrings("", place.text());
+}
+
+test "an app inserts at the cursor, whole or not at all" {
+    var field: TextField = .init(8);
+    field.setText("ab");
+    try tapAll(&field, &.{press(.left)});
+    try std.testing.expect(field.insert("\u{4f60}"));
+    try std.testing.expectEqualStrings("a\u{4f60}b", field.text());
+    try std.testing.expectEqual(4, field.cursor);
+    try std.testing.expect(!field.insert("wxyz")); // four bytes don't fit in three
+    try std.testing.expect(!field.insert("\xff"));
+    try std.testing.expectEqualStrings("a\u{4f60}b", field.text());
+    try tapAll(&field, &.{switch_key});
+    try typeText(&field, "ni");
+    try std.testing.expect(field.insert("c"));
+    try std.testing.expect(!field.isComposing());
+    try std.testing.expectEqualStrings("a\u{4f60}cb", field.text());
 }
 
 test "editing moves by whole characters" {
