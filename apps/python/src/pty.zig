@@ -342,9 +342,9 @@ pub const Pty = struct {
         return self.exit != null;
     }
 
-    /// Sends SIGINT, as Ctrl+C in a terminal does, to the program and what it started, such
-    /// as evcxr's process that runs the entries. Once the program has been collected, its
-    /// process ID may belong to another program, so nothing is sent then.
+    /// Sends SIGINT, as Ctrl+C in a terminal does, to the program and the processes it
+    /// started. Once the program has been collected, its process ID may belong to another
+    /// program, so nothing is sent then.
     pub fn interrupt(self: *const Pty) void {
         if (self.exit == null) calls.signalGroup(self.pid, .INT);
     }

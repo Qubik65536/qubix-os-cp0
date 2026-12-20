@@ -5,18 +5,23 @@
 //! that state when it starts. On Linux both read the keyboard.
 //!
 //! An app that keeps programs open, as Qubix OS does, has a `left` function. Then holding Esc
-//! goes home, holding Tab locks and Fn+Tab opens the app switcher, and each of them pauses the
-//! program in front instead of ending it: SIGSTOP to its process group, so that the programs it
-//! runs stop too. A copy of its last frame is kept for the switcher. Opening the same program
-//! with the same argument brings it back: SIGCONT continues it, and it draws again with the
-//! device state it missed. In the emulator a held Esc or Tab never reaches the program: it
-//! gets a tap only when the key comes up in time.
+//! goes home, holding Tab locks and Fn+Tab opens the app switcher, and each of them takes the
+//! program out of the front instead of ending it. It gets "focus off" and is paused: SIGSTOP to
+//! its process group, so that the programs it runs stop too. A program that works in the
+//! background, such as GPS while it records, keeps running instead: it doesn't draw, gets no
+//! keys, and in the emulator still gets the ticks and the device state. A copy of its last frame
+//! is kept for the switcher. Opening the same program with the same argument brings it back:
+//! SIGCONT continues a paused one, and "focus on" makes it draw again with the device state it
+//! missed. In the emulator a held Esc or Tab never reaches the program: it gets a tap only when
+//! the key comes up in time. `end` closes an open program from the switcher.
 //!
 //! On Linux the program reads the keyboard itself, so this app grabs the keyboard
-//! (EVIOCGRAB) while the program is paused. Otherwise the keys of the lock screen or the
-//! switcher would wait in the program's queue and act when it continues. The program draws
-//! again at its next event, so its last frame is put back first. Windows has no signals:
-//! there programs run one at a time, and holding Esc ends the one in front.
+//! (EVIOCGRAB) while no program is in front. Otherwise the keys of the lock screen or the
+//! switcher would wait in a program's queue and act when it continues. A program in the
+//! background reads the keys of the one in front, and drops them until it is in front again.
+//! Its input is a pipe that carries only "focus off" and "focus on" (see linux.zig). The
+//! program draws again at its next event, so its last frame is put back first. Windows has no
+//! signals: there programs run one at a time, and holding Esc ends the one in front.
 //!
 //! Other apps run one program at a time. Holding Esc ends it, as the sticker on the device says.
 
@@ -40,6 +45,9 @@ pub const preview_size = canvases.width * canvases.height * 2;
 const quit_ms = 1000;
 /// How often this app looks whether the program has quit.
 const poll_ms = 50;
+/// How long a program that keeps running may take to finish a frame it was drawing when it
+/// left the front, so that this app's frame lands after it.
+const settle_ms = 20;
 /// The longest path or argument that is kept for an open program.
 const max_text = 512;
 /// Linux's request to read a keyboard alone: _IOW('E', 0x90, int).
@@ -69,6 +77,8 @@ pub const OpenProgram = struct {
     preview: ?*const [preview_size]u8,
     /// Its resident memory in KiB, where Linux reports it.
     memory_kib: ?u32,
+    /// It keeps running out of the front, rather than being paused.
+    background: bool = false,
 };
 
 const Watch = struct {
@@ -86,9 +96,17 @@ const Slot = struct {
     watch: Watch,
     waiting: ?std.Io.Future(void) = null,
     pipe: ?std.Io.File,
+    /// Whether it gets every event through its pipe, as in the emulator. On Linux it reads the
+    /// keyboard itself, and its pipe only says when it leaves and comes back to the front.
+    gets_events: bool,
     /// Whether it runs in a process group of its own, which is paused as a whole.
     own_group: bool,
+    /// Whether it keeps running out of the front.
+    background: bool = false,
+    /// Out of the front and stopped.
     paused: bool = false,
+    /// Out of the front and running: a program that works in the background.
+    hidden: bool = false,
     /// When it was last in front, to find the one used longest ago.
     used: u64 = 0,
     path: [max_text]u8 = undefined,
@@ -220,6 +238,33 @@ fn finish(io: std.Io, slot: *Slot) void {
     slots[indexOf(slot)] = null;
 }
 
+/// Gives the program the device state it missed, where it gets events through its pipe.
+fn passState(io: std.Io, slot: *const Slot, environment: *const Environment) void {
+    if (!slot.gets_events) return;
+    var state: [256]u8 = undefined;
+    pass(io, slot.pipe, environment.stateLines(&state));
+}
+
+/// An event as the line that passes it on to programs in the background: the time and the
+/// device state. Keys, "sync" and the focus are for the program in front alone.
+fn sharedLine(event: Event, buffer: *[32]u8) []const u8 {
+    return switch (event) {
+        .key, .sync, .focus => "",
+        .tick => |ms| std.fmt.bufPrint(buffer, "tick {d}\n", .{ms}) catch "",
+        else => event.print(buffer),
+    };
+}
+
+/// Passes the time and the device state on to the programs that run in the background, as
+/// the emulator sends them. On Linux they read both themselves.
+pub fn share(io: std.Io, host: *const Host, event: Event) void {
+    if (host.* != .emulator) return;
+    var buffer: [32]u8 = undefined;
+    const line = sharedLine(event, &buffer);
+    if (line.len == 0) return;
+    for (&slots) |*entry| if (entry.*) |*slot| if (slot.hidden) pass(io, slot.pipe, line);
+}
+
 /// Ends a program, paused or not: it gets the end of its input, and is killed if it doesn't
 /// quit in time.
 fn end(io: std.Io, slot: *Slot) void {
@@ -238,26 +283,34 @@ fn end(io: std.Io, slot: *Slot) void {
     finish(io, slot);
 }
 
-/// Pauses the program in front and keeps a copy of its last frame.
+/// Takes the program out of the front and keeps a copy of its last frame. It is paused, or keeps
+/// running when it works in the background.
 fn pause(io: std.Io, host: *Host, slot: *Slot) void {
     grabKeyboard(host, true);
-    signal(slot.watch.child.id, slot.own_group, .stop);
-    slot.paused = true;
+    pass(io, slot.pipe, "focus off\n");
+    if (slot.background) {
+        slot.hidden = true;
+        io.sleep(.fromMilliseconds(settle_ms), .awake) catch {};
+    } else {
+        signal(slot.watch.child.id, slot.own_group, .stop);
+        slot.paused = true;
+    }
     slot.has_preview = readScreen(io, host, &previews[indexOf(slot)]);
     slot.memory_kib = readMemory(io, slot.watch.child.id);
 }
 
-/// Continues a paused program, which draws again with the state it missed.
+/// Brings a program back to the front, which draws again with the state it missed.
 fn proceed(io: std.Io, host: *Host, environment: *const Environment, slot: *Slot) void {
     uses += 1;
     slot.used = uses;
-    if (!slot.paused) return;
+    if (!slot.paused and !slot.hidden) return;
     grabKeyboard(host, false);
     if (slot.has_preview) restoreScreen(io, host, &previews[indexOf(slot)]);
-    signal(slot.watch.child.id, slot.own_group, .@"continue");
+    if (slot.paused) signal(slot.watch.child.id, slot.own_group, .@"continue");
     slot.paused = false;
-    var state: [256]u8 = undefined;
-    pass(io, slot.pipe, environment.stateLines(&state));
+    slot.hidden = false;
+    passState(io, slot, environment);
+    pass(io, slot.pipe, "focus on\n");
 }
 
 /// Makes room for one more program by ending the one used longest ago.
@@ -280,14 +333,20 @@ fn copyText(buffer: *[max_text]u8, text: []const u8) !usize {
 fn start(io: std.Io, host: *const Host, environment: *const Environment, program: Program, keeps_open: bool) !*Slot {
     const index = freeSlot(io);
     const own_group = can_pause and keeps_open;
-    // On Linux the program reads the keyboard itself.
-    const passes_events = host.* == .emulator;
+    // On Linux the program reads the keyboard itself, and its input says only where it is.
+    const gets_events = host.* == .emulator;
+    const child_environment = switch (host.*) {
+        .linux => |*linux| if (linux.child_environment) |*map| map else null,
+        .emulator => null,
+    };
     const with_argument = [_][]const u8{ program.path, program.argument orelse "" };
     slots[index] = .{
         .id = next_id,
         .watch = .{ .child = undefined },
         .pipe = null,
+        .gets_events = gets_events,
         .own_group = own_group,
+        .background = program.background and own_group,
     };
     const slot = &slots[index].?;
     errdefer slots[index] = null;
@@ -295,15 +354,15 @@ fn start(io: std.Io, host: *const Host, environment: *const Environment, program
     if (program.argument) |argument| slot.argument_length = try copyText(&slot.argument, argument);
     slot.watch.child = try std.process.spawn(io, .{
         .argv = if (program.argument != null) &with_argument else with_argument[0..1],
-        .stdin = if (passes_events) .pipe else .inherit,
+        .stdin = if (gets_events or child_environment != null) .pipe else .inherit,
         .pgid = if (own_group) 0 else null,
+        .environ_map = child_environment,
     });
     next_id += 1;
     // This app closes the pipe, so that the program can be asked to quit while it is waited for.
     slot.pipe = slot.watch.child.stdin;
     slot.watch.child.stdin = null;
-    var state: [256]u8 = undefined;
-    pass(io, slot.pipe, environment.stateLines(&state));
+    passState(io, slot, environment);
     slot.waiting = io.concurrent(Watch.wait, .{ &slot.watch, io }) catch null;
     return slot;
 }
@@ -378,6 +437,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
             .linux => |*linux| try linux.next(io, poll_ms) orelse continue,
         };
         environment.apply(event);
+        share(io, host, event);
         if (!keeps_open) {
             if (escChange(event)) |down| esc_down_at = if (!down) null else esc_down_at orelse now;
             continue;
@@ -444,6 +504,7 @@ pub fn list() []const OpenProgram {
             .argument = slot.argumentText(),
             .preview = if (slot.has_preview) &previews[index] else null,
             .memory_kib = slot.memory_kib,
+            .background = slot.hidden,
         };
         last = slot.id;
         count += 1;
@@ -454,6 +515,32 @@ pub fn list() []const OpenProgram {
 /// Ends every open program, as when this app quits.
 pub fn endAll(io: std.Io) void {
     for (&slots) |*entry| if (entry.*) |*slot| end(io, slot);
+}
+
+/// Ends one open program, such as one closed in the app switcher. A kit app quits as at the end
+/// of its input, so Editor keeps its unsaved work as a draft. Returns false when no open program
+/// has that id.
+pub fn endProgram(io: std.Io, id: u32) bool {
+    for (&slots) |*entry| if (entry.*) |*slot| if (slot.id == id) {
+        end(io, slot);
+        return true;
+    };
+    return false;
+}
+
+/// Frees the places of programs that quit by themselves while they ran in the background, such
+/// as Terminal when its shell ended.
+pub fn reap(io: std.Io) void {
+    for (&slots) |*entry| if (entry.*) |*slot| if (slot.hidden and slot.watch.done.load(.acquire)) finish(io, slot);
+}
+
+test "programs in the background get the time and the device state, never keys" {
+    var buffer: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("tick 1000\n", sharedLine(.{ .tick = 1000 }, &buffer));
+    try std.testing.expectEqualStrings("battery 40\n", sharedLine(.{ .battery = 40 }, &buffer));
+    for ([_]Event{ .{ .key = .{ .key = .{ .named = .enter }, .down = true } }, .sync, .{ .focus = true } }) |event| {
+        try std.testing.expectEqualStrings("", sharedLine(event, &buffer));
+    }
 }
 
 test "the memory comes from the VmRSS line" {

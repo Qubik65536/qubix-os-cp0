@@ -204,6 +204,9 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run every test");
     test_step.dependOn(&compare.step);
+    // The headless run of the real system needs GPS and Editor beside it.
+    const headless_folder = b.addWriteFiles();
+    _ = headless_folder.addCopyFile(system.getEmittedBin(), system.out_filename);
     for (built_in_apps) |name| {
         const app = b.addExecutable(.{
             .name = b.fmt("qubix-{s}", .{name}),
@@ -217,6 +220,8 @@ pub fn build(b: *std.Build) void {
             }),
         });
         b.installArtifact(app);
+        if (std.mem.eql(u8, name, "gps") or std.mem.eql(u8, name, "editor"))
+            _ = headless_folder.addCopyFile(app.getEmittedBin(), app.out_filename);
         // In the app's folder, where its sample files are.
         const app_tests = b.addRunArtifact(b.addTest(.{ .root_module = app.root_module }));
         app_tests.setCwd(b.path(b.fmt("apps/{s}", .{name})));
@@ -249,4 +254,16 @@ pub fn build(b: *std.Build) void {
     const system_tests = b.addTest(.{ .root_module = system.root_module });
     test_step.dependOn(&b.addRunArtifact(kit_tests).step);
     test_step.dependOn(&b.addRunArtifact(system_tests).step);
+
+    // GPS keeps recording behind Editor, through the real system. Windows has no background.
+    if (target.result.os.tag != .windows) {
+        const headless = b.addRunArtifact(b.addExecutable(.{
+            .name = "headless",
+            .root_module = b.createModule(.{ .root_source_file = b.path("system/headless.zig"), .target = b.graph.host, .optimize = optimize }),
+        }));
+        headless.addDirectoryArg(headless_folder.getDirectory());
+        headless.addFileArg(b.path("apps/gps/src/walk.nmea"));
+        _ = headless.addOutputDirectoryArg("headless");
+        test_step.dependOn(&headless.step);
+    }
 }

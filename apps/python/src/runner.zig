@@ -1,5 +1,6 @@
-//! The app's screen: a language's recent files, its interactive prompt and a new file. Enter
-//! runs a file in Terminal or opens the prompt's own screen, and E opens a file in Editor.
+//! The app's screen: a language's recent files, its interactive prompt if it has one, and a
+//! new file. Enter runs a file in Terminal or opens the prompt's own screen, and E opens a
+//! file in Editor.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -116,13 +117,17 @@ pub const Runner = struct {
         return self.folder[0..self.folder_len];
     }
 
+    fn hasPrompt(self: *const Runner) bool {
+        return self.about().prompt != null;
+    }
+
     pub fn choiceCount(self: *const Runner) usize {
-        return self.list.count + 2;
+        return self.list.count + @intFromBool(self.hasPrompt()) + 1;
     }
 
     pub fn choice(self: *const Runner, index: usize) Choice {
         if (index < self.list.count) return .{ .script = index };
-        if (index == self.list.count) return .prompt;
+        if (index == self.list.count and self.hasPrompt()) return .prompt;
         return .new;
     }
 
@@ -149,7 +154,7 @@ pub const Runner = struct {
         if (self.list.count == 0) add(lines, &count, &y, .empty, 0);
         for (0..self.list.count) |index| add(lines, &count, &y, .script, index);
         add(lines, &count, &y, .header, 1);
-        add(lines, &count, &y, .prompt, 0);
+        if (self.hasPrompt()) add(lines, &count, &y, .prompt, 0);
         add(lines, &count, &y, .new, 0);
         return .{ .count = count, .height = y - item_gap };
     }
@@ -298,12 +303,10 @@ pub const Runner = struct {
         return self.folderPath();
     }
 
-    /// Opens the interactive prompt on its own screen, if the interpreter is installed. evcxr
-    /// also needs cargo, to build each entry.
+    /// Opens the interactive prompt on its own screen, if the interpreter is installed.
     fn openPrompt(self: *Runner) void {
-        const tool = self.about().prompt_tool;
+        const tool = (self.about().prompt orelse return).tool;
         if (!self.tools.contains(tool)) return self.missingTool(tool);
-        if (tool == .evcxr and !self.tools.contains(.cargo)) return self.missingTool(.cargo);
         self.prompt_open = true;
         if (self.fake) |fake| return self.repl.openFake(self.language, fake);
         const environment = self.environment orelse {
@@ -413,7 +416,7 @@ pub const Runner = struct {
     /// convert.py for Python, and two entries for the others.
     pub fn showExample(self: *Runner, chosen: Language, example: Example) void {
         self.* = .{ .io = self.io, .language = chosen };
-        self.tools = .initMany(&.{ .python3, .ocaml, .rustc, .cargo, .evcxr });
+        self.tools = .initMany(&.{ .python3, .ocaml, .rustc, .cargo });
         const names: []const []const u8 = switch (example) {
             .empty => &.{},
             else => switch (chosen) {
@@ -443,7 +446,7 @@ pub const Runner = struct {
 
     /// Puts the app on the interactive prompt's screen for a documentation snapshot, without
     /// an interpreter: the sketch's conversion with the next entry being typed, a block being
-    /// typed, an error, or an entry that is still running.
+    /// typed, an error, or an entry that is still running. The language must have a prompt.
     pub fn showPromptExample(self: *Runner, chosen: Language, example: PromptExample) void {
         self.showExample(chosen, .recent);
         self.prompt_open = true;
@@ -487,7 +490,7 @@ pub const Runner = struct {
                     const name = if (entry.kind == .project) std.fmt.bufPrint(&buffer, "{s}/", .{entry.slice()}) catch entry.slice() else entry.slice();
                     self.renderItem(canvas, theme, top, name, "Run", is_selected);
                 },
-                .prompt => self.renderItem(canvas, theme, top, "Interactive prompt", info.prompt_mark, is_selected),
+                .prompt => self.renderItem(canvas, theme, top, "Interactive prompt", info.prompt.?.mark, is_selected),
                 .new => self.renderItem(canvas, theme, top, info.new, "New", is_selected),
             }
         }
@@ -654,22 +657,21 @@ test "a missing tool is named with how to get it, instead of failing in Terminal
     try std.testing.expectEqualStrings("ocaml isn't installed.", runner.notice.?.title);
 }
 
-test "the prompt needs its interpreter, and Rust's needs evcxr and cargo" {
+test "the prompt needs its interpreter, and Rust's list has no prompt" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     var scratch: Scratch = undefined;
-    try scratch.init(.rust, &.{ .rustc, .cargo });
+    try scratch.init(.ocaml, &.{.python3});
     defer scratch.directory.cleanup();
     const runner = &test_runner;
-    runner.init(std.testing.io, .rust, scratch.places());
+    runner.init(std.testing.io, .ocaml, scratch.places());
     runner.fake = &test_fake;
     runner.selected = runner.choiceIndex(.prompt);
     _ = runner.handleKey(namedKey(.enter));
     try std.testing.expect(!runner.prompt_open);
-    try std.testing.expectEqualStrings("evcxr isn't installed.", runner.notice.?.title);
-    try std.testing.expectEqualStrings("Get evcxr-aarch64-linux.tar.gz", runner.notice.?.lines[0].?);
-    try std.testing.expectEqualStrings("cargo install --locked evcxr_repl", runner.notice.?.lines[2].?);
+    try std.testing.expectEqualStrings("ocaml isn't installed.", runner.notice.?.title);
+    try std.testing.expectEqualStrings("sudo apt install ocaml", runner.notice.?.lines[1].?);
     // Installed meanwhile, as in Terminal: it is found when the app resumes.
-    try scratch.directory.dir.writeFile(std.testing.io, .{ .sub_path = "bin/evcxr", .data = "", .flags = .{ .permissions = .executable_file } });
+    try scratch.directory.dir.writeFile(std.testing.io, .{ .sub_path = "bin/ocaml", .data = "", .flags = .{ .permissions = .executable_file } });
     var environment: kit.Environment = .init();
     runner.resumed(&environment);
     try std.testing.expectEqual(Choice.prompt, runner.choice(runner.selected));
@@ -677,29 +679,18 @@ test "the prompt needs its interpreter, and Rust's needs evcxr and cargo" {
     try std.testing.expect(runner.prompt_open);
     _ = runner.handleKey(namedKey(.esc));
 
-    var ocaml_scratch: Scratch = undefined;
-    try ocaml_scratch.init(.ocaml, &.{.python3});
-    defer ocaml_scratch.directory.cleanup();
-    runner.init(std.testing.io, .ocaml, ocaml_scratch.places());
-    runner.fake = &test_fake;
-    runner.selected = runner.choiceIndex(.prompt);
-    _ = runner.handleKey(namedKey(.enter));
-    try std.testing.expectEqualStrings("ocaml isn't installed.", runner.notice.?.title);
-    try std.testing.expectEqualStrings("sudo apt install ocaml", runner.notice.?.lines[1].?);
-}
-
-test "evcxr without cargo says that cargo is missing" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
-    var scratch: Scratch = undefined;
-    try scratch.init(.rust, &.{.evcxr});
-    defer scratch.directory.cleanup();
-    const runner = &test_runner;
-    runner.init(std.testing.io, .rust, scratch.places());
-    runner.fake = &test_fake;
-    runner.selected = runner.choiceIndex(.prompt);
-    _ = runner.handleKey(namedKey(.enter));
-    try std.testing.expect(!runner.prompt_open);
-    try std.testing.expectEqualStrings("cargo isn't installed.", runner.notice.?.title);
+    // Rust's files, then New.
+    var rust_scratch: Scratch = undefined;
+    try rust_scratch.init(.rust, &.{ .rustc, .cargo });
+    defer rust_scratch.directory.cleanup();
+    runner.init(std.testing.io, .rust, rust_scratch.places());
+    try std.testing.expectEqual(3, runner.choiceCount());
+    try std.testing.expectEqual(Choice.new, runner.choice(2));
+    for (0..3) |_| _ = runner.handleKey(letterKey('x'));
+    try std.testing.expectEqual(Choice.new, runner.choice(runner.selected));
+    var lines: [max_lines]Line = undefined;
+    const shape = runner.layout(&lines);
+    for (lines[0..shape.count]) |line| try std.testing.expect(line.kind != .prompt);
 }
 
 test "New makes a file with a short program, opens it in Editor and selects it after" {
@@ -767,6 +758,7 @@ test "every language's screens render in both themes" {
         const theme = name.load();
         const context: kit.Context = .{ .theme = &theme, .status = .{} };
         for (std.enums.values(Language)) |chosen| for (std.enums.values(PromptExample)) |example| {
+            if (chosen.info().prompt == null) continue;
             test_runner.showPromptExample(chosen, example);
             test_runner.render(&test_canvas, context);
         };
@@ -800,7 +792,7 @@ test "thousands of random keys keep every rule, in each language" {
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
     for (std.enums.values(Language), 0..) |chosen, seed| {
         var scratch: Scratch = undefined;
-        try scratch.init(chosen, &.{ .python3, .ocaml, .rustc, .cargo, .evcxr });
+        try scratch.init(chosen, &.{ .python3, .ocaml, .rustc, .cargo });
         defer scratch.directory.cleanup();
         const runner = &test_runner;
         runner.init(std.testing.io, chosen, scratch.places());

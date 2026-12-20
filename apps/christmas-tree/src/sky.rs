@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+// SPDX-FileCopyrightText: 2026 Qian Qian "Qubik"
 // SPDX-License-Identifier: MIT
 
 //! The night behind the tree: the theme's background, with faint star particles and a few brighter

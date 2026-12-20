@@ -116,6 +116,7 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | `theme orange` | the theme |
 | `scale 2` | the [render scale](#the-render-scale) |
 | `tick 100` | 100 ms have passed |
+| `focus off`, `focus on` | the app has left the front, or is back in front. Out of the front it draws nothing and gets no keys, but its ticks go on |
 | `sync` | the app writes `sync 16` or `sync none` to standard output once its frame shows every event before it, with the tick interval it asks for |
 
 With `QUBIX_CLOCK=manual` time passes only with `tick` events. Tests use this and `sync`
@@ -192,13 +193,17 @@ pub fn tick(self: *App, elapsed_ms: u32) void   // the time since the last tick
 
 The cube on the [lock screen](design.md#lock-screen) asks for 25 ticks a second while it turns, and for none while it rests.
 
-`handleKey` returns `.none`, `.quit` or `.{ .open = .{ .path = program } }`. With `.open` the kit runs
+`handleKey` returns `.none`, `.quit`, `.{ .open = .{ .path = program } }` or `.{ .end = id }`. With `.open` the kit runs
 another program in front of the app until it quits; this is how Qubix OS starts an
-installed app, and how Files opens a file in Editor with `.argument`, the file's path. [child.zig](../kit/child.zig) does it. In the emulator the events still
+installed app, and how Files opens a file in Editor with `.argument`, the file's path.
+`.background = true` lets the program keep running when it leaves the front. `.end` closes
+an open program, as the app switcher does with Backspace. [child.zig](../kit/child.zig) does it. In the emulator the events still
 come to the system first: it keeps the device state, passes each line on to the app, and
 sends the app that state when it starts. On Linux both read the keyboard, and the system
 only watches for Esc, Tab and Fn+Tab. Holding Esc for 0.6 s goes Home and pauses the app
-(see apps in the background below); a kit app that is ended quits at the end of its input. An app that wants to act before the first event has
+(see apps in the background below); a kit app that is ended quits at the end of its input. An app that
+wants to know when it leaves the front and comes back has `pub fn focused(self: *App, on: bool)
+void`. An app that wants to act before the first event has
 `start`; Qubix OS uses it to open the app that `QUBIX_OPEN` names. An app that opens
 programs can have `resumed`, which runs each time one of them has quit: Files reads the
 folder again, so a file saved in Editor shows its new size, and the system applies a theme
@@ -243,9 +248,8 @@ Settings saves it, so apps can keep their own settings there. When an app quits,
 reads the installed apps again, so an app that the Store installed appears on Home at once.
 
 The language apps open their REPL on a pseudoterminal with echo off, and set prompts of their
-own where the interpreter allows, so the screen knows when an entry has finished.
-`scripts/evcxr.sh` cross-compiles evcxr for the device (`--docker` builds it natively in an
-arm64 container, `--test` tries it), and the release workflow attaches it to each release.
+own where the interpreter allows, so the screen knows when an entry has finished. Python
+and OCaml have a REPL; Rust has none, so its list has no prompt row.
 
 Terminal runs the shell, or the command it is given: one argument is run with `/bin/sh -c`,
 several are run as a program and its arguments. A command's screen stays with its exit
@@ -253,11 +257,25 @@ status until a key. SSH, Tailscale and the language apps open Terminal this way.
 
 **Apps in the background.** In the emulator the system sees every event before the app in
 front. It holds back Esc and Tab until it knows whether they are tapped or held. Holding
-Esc or Tab, or Fn+Tab for the app switcher, pauses the app with SIGSTOP; the system keeps a
-copy of its last screen from the framebuffer as the preview. Resuming sends SIGCONT and the
-device state, which makes a kit app draw again. On Linux the system also takes the keyboard
-for itself (EVIOCGRAB) while an app is paused, so the keys don't wait in the app's queue, and
-puts the saved screen back on resuming. Key events carry `fn` for keys the Fn layer
+Esc or Tab, or Fn+Tab for the app switcher, takes the app out of the front: the system
+sends it `focus off` and keeps a copy of its last screen from the framebuffer as the
+preview. Most apps are then paused with SIGSTOP. An app that works in the background,
+`background = yes` in its `app.conf` or `.background` in [apps.zig](../system/apps.zig),
+keeps running. The kit's runtime draws nothing for it and drops its keys while it is out of
+the front, and passes on its ticks, so GPS keeps recording. In the emulator the system
+passes it the ticks and the device state, but never keys. Resuming sends SIGCONT to a paused
+app, then the device state and `focus on`, which makes a kit app draw again. Backspace in
+the switcher closes the input of the selected app, which ends a kit app as at the end of
+its input; one that takes longer than a second is killed.
+
+On Linux every app reads the keyboard itself. The system takes the keyboard (EVIOCGRAB)
+while no app is in front, so the keys of Home or the switcher don't wait in an app's queue,
+and puts the saved screen back on resuming. While another app is in front, an app in the
+background still reads its keys, and its runtime drops them. Its standard input is a pipe
+that carries only `focus off` and `focus on`. The system sets `QUBIX_CONTROL` to its own
+process ID, and an app reads that pipe only when the system is its parent, so a program that
+a shell in Terminal runs leaves its input alone. When an app comes back to the front it
+drops the keys that arrived while it was away. Key events carry `fn` for keys the Fn layer
 doesn't change, such as `key down fn+tab`.
 
 Installed apps live in `QUBIX_APPS`, or else `~/.local/share/qubix/apps`, the same place on
@@ -476,7 +494,9 @@ open page. No Linux settings or network connections change.
 - **Snapshot tests** render each built screen and compare it pixel by pixel with a saved image.
   The [planned tool sketches](design.md#tools-in-the-first-version) are outside these tests.
 - **Integration tests** start the real system as a child process, send it events and check the frames, through
-  both app interfaces.
+  both app interfaces. [headless.zig](../system/headless.zig) runs the system with GPS and Editor beside it: GPS
+  records a walk for 15 seconds, 10 of them behind Editor, and must end on the same frame as a GPS that stayed in
+  front. Then Editor is closed in the switcher and must leave its draft.
 - **Window tests** click keys and panel controls in a headless window.
 - **Template comparison**: `./qubix compare` runs every demo of two or more templates with the
   same events and checks that their frames are the same.
@@ -490,7 +510,8 @@ open page. No Linux settings or network connections change.
   validation and failure recovery. A separate pass reads the highlighted
   action, sends browser key events or uses the on-screen control, and
   checks the visible instructions for stray design notes. It tries the
-  switcher, file switching, remote Escape and the camera controls.
+  switcher, closing an app in it, GPS recording behind Editor, the Files keys,
+  selecting in Editor, file switching, remote Escape and the camera controls.
   For all 24 exercises, the checks compare the
   visible app area before the first key with the full-size app. In both themes they check the space between the last key hint
   and the completion mark. They exercise all four screen timeouts, Quick Controls,

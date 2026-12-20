@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+// SPDX-FileCopyrightText: 2026 Qian Qian "Qubik"
 // SPDX-License-Identifier: MIT
 
 //! Falling snow, as glowing particles like the tree. Far flakes are small, dim and

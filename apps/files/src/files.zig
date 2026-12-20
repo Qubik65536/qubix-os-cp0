@@ -1060,6 +1060,8 @@ test "thousands of random keys keep every rule, and change nothing outside home"
                 quits += 1;
                 try std.testing.expectEqualStrings(home, files.folder());
             },
+            // Files keeps no programs open, so it ends none.
+            .end => unreachable,
             .open => |program| {
                 opens += 1;
                 try std.testing.expect(std.mem.endsWith(u8, program.path, editor_name));

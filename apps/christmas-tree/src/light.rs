@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+// SPDX-FileCopyrightText: 2026 Qian Qian "Qubik"
 // SPDX-License-Identifier: MIT
 
 //! The picture the scene draws into: one colour for each pixel, where particles add their

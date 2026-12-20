@@ -121,6 +121,12 @@ function checkControls(check, enter) {
     openStop(d, stopIndex('editor'))
     enter(d, 'Enter', 'Tab')
     check(!d.trial.notes && d.trial.pos === 1, 'plain Tab keeps the file')
+    enter(d, 'Ctrl+M', 'ArrowDown')
+    check(d.trial.mark && d.trial.selected, 'Ctrl+M and a move select text')
+    enter(d, 'Ctrl+F')
+    check(d.trial.pos === 1, 'find waits for the copy')
+    enter(d, 'Ctrl+C')
+    check(d.trial.copied && !d.trial.mark && !d.trial.selected, 'Ctrl+C copies and clears the mark')
     enter(d, 'Ctrl+Tab', 'Hold-Tab', 'Tab', 'Enter')
     check(!d.lock && d.trial.notes, 'notes survive lock')
     enter(d, 'Ctrl+Tab', 'Ctrl+F')
@@ -151,8 +157,25 @@ function checkControls(check, enter) {
       paint(d, cv)
       enter(d, 'c')
     }
-    enter(d, 'z', 'z', 'Enter', 'Escape', 'Fn+Tab', 'c', 'Escape')
+    enter(d, 'Backspace')
+    check(d.trial.open.length === 6 && d.error, 'Editor stays open')
+    enter(d, 'z', 'Backspace')
+    check(d.trial.open.length === 5 && d.trial.open[d.trial.selection] === 4, 'closing Settings selects GPS')
+    enter(d, 'z', 'Enter')
+    check(d.trial.origin === 3 && !d.trial.complete, 'resuming another app is not the goal')
+    enter(d, 'Fn+Tab', 'c')
+    check(d.trial.open[d.trial.selection] === 4, 'the switcher opens on the app in front')
+    enter(d, 'Enter', 'Escape', 'Fn+Tab', 'c', 'Escape')
     check(d.trial.origin === 4 && d.trial.complete && d.trial.selection == null, 'cancel back to GPS')
+    openStop(d, stopIndex('gps'))
+    enter(d, 'c', 'c', 'Hold-Esc')
+    check(d.trial.away === 'home', 'hold Esc leaves GPS recording')
+    enter(d, '6', 'Fn+Tab')
+    check(d.trial.away === 'switcher' && d.trial.strip === 1, 'the switcher opens on Editor')
+    enter(d, 'Escape')
+    check(d.trial.away === 'editor', 'Esc returns to Editor')
+    enter(d, 'Fn+Tab', 'z', 'Enter')
+    check(d.trial.back && !d.trial.away && d.trial.complete, 'GPS kept recording behind Editor')
     openStop(d, stopIndex('quick'))
     enter(d, 'c', 'd', 'f', 'c', 'c', 'x', 'ArrowRight')
     paint(d, cv)
@@ -188,6 +211,11 @@ function checkControls(check, enter) {
   enter(d, 'Space', ...'fxzc')
   check(d.trial.typed === 'fxzc' && d.trial.tab === 0, 'Store query does not switch tabs')
   openStop(d, stopIndex('input'))
+  act(d, 'n')
+  check(d.trial.files && d.error, 'this example renames')
+  enter(d, 'Tab', 'r')
+  check(d.trial.moreKeys && !d.trial.files && d.trial.typed === 'Hello', 'Tab shows the file keys and R renames')
+  act(d, ' ')
   act(d, '?')
   act(d, 'help')
   check(d.view === 'how', 'Fn+H opens the steps from a text field')
@@ -315,16 +343,16 @@ function walkVisibleControls(check) {
         check(buttons.length === 1, id + ' step ' + i + ' must have one next action')
         const button = buttons[0],
           label = button.textContent
-        if (onScreen || label === 'Hold Tab') button.click()
+        if (onScreen || label === 'Hold Tab' || label === 'Hold Esc') button.click()
         else if (label === 'Ctrl+Space') sendKey(' ', { ctrlKey: true })
         else if (label.startsWith('Fn+') || label === 'Ctrl+Tab') {
           if (label === 'Ctrl+Tab') sendKey('Tab', { ctrlKey: true })
           else
             sendKey(
-              { 'Fn+L': 'l', 'Fn+M': 'm', 'Fn+Esc': 'Escape', 'Fn+Tab': 'Tab', 'Fn+Space': ' ' }[label],
+              { 'Fn+L': 'l', 'Fn+M': 'm', 'Fn+X': 'x', 'Fn+Esc': 'Escape', 'Fn+Tab': 'Tab', 'Fn+Space': ' ' }[label],
               { modifierFn: true },
             )
-        } else if (label === 'Ctrl+F') sendKey('f', { ctrlKey: true })
+        } else if (/^Ctrl\+[A-Z]$/.test(label)) sendKey(label.at(-1).toLowerCase(), { ctrlKey: true })
         else if (label.startsWith('Esc ·')) sendKey('Escape')
         else if (label === 'Hold Space' || label === 'Space') sendKey(' ')
         else if (/^[FXZC] /.test(label)) sendKey(label[0].toLowerCase())
@@ -657,7 +685,7 @@ async function checkSetup() {
     }
   }
   openStop(d, stopIndex('input'))
-  enter(d, 'Ctrl+Space', 'n', 'i', 'h', 'a', 'o', 'Ctrl+Space')
+  enter(d, 'Tab', 'r', 'Space', 'Ctrl+Space', 'n', 'i', 'h', 'a', 'o', 'Ctrl+Space')
   check(d.trial.cn && d.trial.spell === 'nihao' && d.error, 'pending composition')
   enter(d, '1', 'Ctrl+Space', 'B')
   check(d.trial.typed === 'Hello 你好B', 'keep text')

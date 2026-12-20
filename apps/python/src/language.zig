@@ -1,5 +1,6 @@
 //! The languages the app runs, in one table: Python, OCaml and Rust share every screen and
-//! differ only in their folder, their files, their tools and the commands built from them.
+//! differ only in their folder, their files, their tools, their interactive prompt if they
+//! have one, and the commands built from them.
 
 const std = @import("std");
 const shell = @import("shell.zig");
@@ -10,7 +11,6 @@ pub const Tool = enum {
     ocaml,
     rustc,
     cargo,
-    evcxr,
 
     /// How to get it, as lines of a notice: what to do, the command, and another way.
     pub fn install(self: Tool) [3]?[]const u8 {
@@ -19,8 +19,6 @@ pub const Tool = enum {
             .python3 => .{ debian, "sudo apt install python3", null },
             .ocaml => .{ debian, "sudo apt install ocaml", null },
             .rustc, .cargo => .{ debian, "sudo apt install rustc cargo", "or use rustup." },
-            // The Qubix release has evcxr built for the device, which takes long to build there.
-            .evcxr => .{ "Get evcxr-aarch64-linux.tar.gz", "from a Qubix release, or run:", "cargo install --locked evcxr_repl" },
         };
     }
 };
@@ -29,6 +27,30 @@ pub const Tools = std.EnumSet(Tool);
 
 /// What a recent entry is: a source file, or a folder that cargo builds.
 pub const Kind = enum { file, project };
+
+pub const Prompt = struct {
+    /// The interpreter that it runs.
+    tool: Tool,
+    /// Shown at the end of the prompt's row.
+    mark: []const u8,
+};
+
+pub const Info = struct {
+    /// The title, and the folder in the home folder that holds the files.
+    name: []const u8,
+    extension: []const u8,
+    /// The heading of the recent list, and the row that starts a new file.
+    recent: []const u8,
+    new: []const u8,
+    /// What runs a file.
+    file_tool: Tool,
+    /// The interactive prompt, if the language has one.
+    prompt: ?Prompt = null,
+    /// A new file starts with this.
+    template: []const u8,
+    /// Whether folders with a Cargo.toml are listed too.
+    projects: bool = false,
+};
 
 pub const Language = enum {
     python,
@@ -52,8 +74,7 @@ pub const Language = enum {
                 .recent = "Recent scripts",
                 .new = "New script",
                 .file_tool = .python3,
-                .prompt_tool = .python3,
-                .prompt_mark = ">>>",
+                .prompt = .{ .tool = .python3, .mark = ">>>" },
                 .template = "print(\"Hello, world!\")\n",
             },
             .ocaml => .{
@@ -63,8 +84,7 @@ pub const Language = enum {
                 .new = "New script",
                 .file_tool = .ocaml,
                 // Not utop: it draws a full-screen interface, and the screen edits lines itself.
-                .prompt_tool = .ocaml,
-                .prompt_mark = "#",
+                .prompt = .{ .tool = .ocaml, .mark = "#" },
                 .template = "let () = print_endline \"Hello, world!\"\n",
             },
             .rust => .{
@@ -73,32 +93,12 @@ pub const Language = enum {
                 .recent = "Recent programs",
                 .new = "New program",
                 .file_tool = .rustc,
-                .prompt_tool = .evcxr,
-                .prompt_mark = ">>",
+                // No prompt: the REPLs for Rust need more memory than the device has.
                 .template = "fn main() {\n    println!(\"Hello, world!\");\n}\n",
                 .projects = true,
             },
         };
     }
-};
-
-pub const Info = struct {
-    /// The title, and the folder in the home folder that holds the files.
-    name: []const u8,
-    extension: []const u8,
-    /// The heading of the recent list, and the row that starts a new file.
-    recent: []const u8,
-    new: []const u8,
-    /// What runs a file.
-    file_tool: Tool,
-    /// The interpreter that the interactive prompt runs.
-    prompt_tool: Tool,
-    /// Shown at the end of the prompt's row.
-    prompt_mark: []const u8,
-    /// A new file starts with this.
-    template: []const u8,
-    /// Whether folders with a Cargo.toml are listed too.
-    projects: bool = false,
 };
 
 /// Where Rust keeps the programs it compiles from single files, in the home folder.
@@ -169,6 +169,8 @@ test "each language has its folder, files and new file" {
     }
     try std.testing.expect(Language.rust.info().projects);
     try std.testing.expect(!Language.python.info().projects);
+    try std.testing.expectEqual(Tool.ocaml, Language.ocaml.info().prompt.?.tool);
+    try std.testing.expectEqual(null, Language.rust.info().prompt);
 }
 
 fn expectLine(language: Language, name: []const u8, kind: Kind, expected: []const u8) !void {
@@ -190,7 +192,6 @@ test "each language runs its files with its own command, quoted for the shell" {
 
 test "a tool's notice says how to get it" {
     try std.testing.expectEqualStrings("sudo apt install rustc cargo", Tool.cargo.install()[1].?);
-    try std.testing.expectEqualStrings("cargo install --locked evcxr_repl", Tool.evcxr.install()[2].?);
     try std.testing.expectEqual(Tool.cargo, runTool(.rust, .project));
     try std.testing.expectEqual(Tool.rustc, runTool(.rust, .file));
 }

@@ -982,6 +982,14 @@ pub const Editor = struct {
         return self.draft_wait_ms;
     }
 
+    /// Leaving the front can end in the switcher closing Editor, so the draft is written at
+    /// once instead of after the usual wait.
+    pub fn focused(self: *Editor, on: bool) void {
+        if (on) return;
+        self.draft_wait_ms = null;
+        self.writeDrafts();
+    }
+
     pub fn tick(self: *Editor, elapsed_ms: u32) void {
         const wait = self.draft_wait_ms orelse return;
         if (elapsed_ms < wait) {
@@ -2090,4 +2098,18 @@ test "a save on a full disk keeps the original file and the draft" {
     _ = pressCtrl(editor, 's');
     try std.testing.expectEqualStrings("XYoriginal\n", try directory.dir.readFile(io, "main.zig", &read_buffer));
     try std.testing.expectEqual(null, draftOf(draft_folder, file_path));
+}
+
+test "leaving the front writes the draft at once" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = &test_editor;
+    var paths: [2][256]u8 = undefined;
+    const file_path, const draft_folder = try startWithFile(editor, &directory, "one\n", &paths);
+    _ = editor.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    typeKeys(editor, "ab");
+    try std.testing.expectEqual(null, draftOf(draft_folder, file_path));
+    editor.focused(false);
+    try std.testing.expectEqualStrings("abone\n", draftOf(draft_folder, file_path).?);
+    try std.testing.expectEqual(null, editor.tickInterval());
 }

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+// SPDX-FileCopyrightText: 2026 Qian Qian "Qubik"
 // SPDX-License-Identifier: MIT
 
 //! A small pseudo-random generator (xorshift32), so the particles need no crates.

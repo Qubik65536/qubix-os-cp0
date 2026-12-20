@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+// SPDX-FileCopyrightText: 2026 Qian Qian "Qubik"
 // SPDX-License-Identifier: MIT
 
 //! Christmas Tree: a turning cloud of glowing particles spiralling up into a tree, under a

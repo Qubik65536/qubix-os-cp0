@@ -22,7 +22,6 @@ const row_height = 18;
 const first_row_y = 24;
 const text_x = 5;
 pub const columns = 39;
-const max_entry = 8 * 1024;
 /// Output keeps the fast poll this long. Then the screen polls less often, to save power.
 const busy_ms = 2000;
 const busy_poll_ms = 30;
@@ -39,15 +38,49 @@ pub const Example = enum { sketch, more, failure, busy };
 /// A row of the screen: part of a line of the transcript, or the entry being typed.
 const Row = struct { line: ?usize, part: usize = 0 };
 
+/// What the documentation's screens show in a language: the sketch's conversion and the
+/// next entry, a block being typed, an entry that fails, and one that runs long.
+const Samples = struct {
+    entry: []const u8,
+    value: []const u8,
+    next: []const u8,
+    block: [2][]const u8,
+    failed_entry: []const u8,
+    failure: []const []const u8,
+    busy: []const u8,
+};
+
+/// The samples of a language with a prompt.
+fn samplesOf(chosen: Language) ?Samples {
+    return switch (chosen) {
+        .python => .{
+            .entry = "21 * 9 / 5 + 32",
+            .value = "69.8",
+            .next = "25 * 9 / 5 + 32",
+            .block = .{ "def fahrenheit(c):", "    return c * 9 / 5 + 32" },
+            .failed_entry = "21 * 9 / 5 +",
+            .failure = &.{ "  File \"<stdin>\", line 1", "    21 * 9 / 5 +", "                ^", "SyntaxError: invalid syntax" },
+            .busy = "sum(range(10 ** 9))",
+        },
+        .ocaml => .{
+            .entry = "21. *. 9. /. 5. +. 32.;;",
+            .value = "- : float = 69.8",
+            .next = "25. *. 9. /. 5. +. 32.;;",
+            .block = .{ "let fahrenheit c =", "  c *. 9. /. 5. +. 32.;;" },
+            .failed_entry = "21. *. 9. /. 5. +.;;",
+            .failure = &.{ "Line 1, characters 20-22:", "Error: Syntax error" },
+            .busy = "let rec loop () = loop () in loop ();;",
+        },
+        .rust => null,
+    };
+}
+
 pub const Repl = struct {
     language: Language = .python,
-    dialect: dialects.Dialect = dialects.of(.python),
-    session: Session = .showing(dialects.of(.python), .ended),
+    dialect: dialects.Dialect = dialects.of(.python).?,
+    session: Session = .showing(dialects.of(.python).?, .ended),
     lines: Transcript = .{},
     editor: LineEditor = .{},
-    /// For Rust, the lines of the entry so far: the screen sends it once it is complete.
-    pending: [max_entry]u8 = undefined,
-    pending_len: usize = 0,
     /// How many rows the view is scrolled back from the newest.
     scroll: usize = 0,
     /// Why there is no interpreter, shown instead of it.
@@ -57,13 +90,13 @@ pub const Repl = struct {
     quiet_ms: u32 = 0,
     spin_ms: u32 = 0,
 
+    /// The language must have a prompt.
     fn reset(self: *Repl, chosen: Language) void {
         self.language = chosen;
-        self.dialect = dialects.of(chosen);
+        self.dialect = dialects.of(chosen).?;
         self.session = .showing(self.dialect, .ended);
         self.lines.clear();
         self.editor.clear();
-        self.pending_len = 0;
         self.scroll = 0;
         self.problem = null;
         self.quiet_ms = 0;
@@ -97,41 +130,7 @@ pub const Repl = struct {
 
     /// Whether a further line of an entry is being typed.
     fn isContinuing(self: *const Repl) bool {
-        return self.session.state == .more or self.pending_len > 0;
-    }
-
-    fn addPending(self: *Repl, text: []const u8) bool {
-        const separator: usize = @intFromBool(self.pending_len > 0);
-        if (self.pending_len + separator + text.len > self.pending.len) return false;
-        if (separator == 1) self.pending[self.pending_len] = '\n';
-        @memcpy(self.pending[self.pending_len + separator ..][0..text.len], text);
-        self.pending_len += separator + text.len;
-        return true;
-    }
-
-    /// For an interpreter that doesn't ask for more itself: keeps the line, and sends the
-    /// entry once its brackets and strings are closed, its lines joined as it expects.
-    fn submitWhole(self: *Repl, text: []const u8) void {
-        if (self.pending_len == 0 and std.mem.trim(u8, text, " ").len == 0) return;
-        if (!self.addPending(text)) {
-            self.pending_len = 0;
-            self.session.state = .ready;
-            self.lines.add(.notice, "The entry is too long.");
-            return;
-        }
-        if (dialects.needsMore(self.pending[0..self.pending_len])) {
-            self.session.state = .more;
-            return;
-        }
-        var joined: [max_entry * 3]u8 = undefined;
-        var length: usize = 0;
-        for (self.pending[0..self.pending_len]) |byte| {
-            const part: []const u8 = if (byte == '\n') self.dialect.joiner else &.{byte};
-            @memcpy(joined[length..][0..part.len], part);
-            length += part.len;
-        }
-        self.pending_len = 0;
-        self.session.send(joined[0..length], self.lines.added);
+        return self.session.state == .more;
     }
 
     /// Enter: runs the entry, or sends a line of it, or a line of input to a running entry.
@@ -147,10 +146,7 @@ pub const Repl = struct {
             .ready, .more => {
                 self.lines.add(if (self.isContinuing()) .continuation else .entry, text);
                 self.editor.remember(text);
-                if (self.dialect.asks_for_more)
-                    self.session.send(text, self.lines.added)
-                else
-                    self.submitWhole(text);
+                self.session.send(text);
             },
         }
         self.editor.clear();
@@ -161,12 +157,9 @@ pub const Repl = struct {
     fn cancel(self: *Repl) void {
         switch (self.session.state) {
             .busy => self.session.interrupt(),
-            .more => if (self.dialect.asks_for_more) {
+            .more => {
                 self.session.interrupt();
                 self.session.state = .busy;
-            } else {
-                self.pending_len = 0;
-                self.session.state = .ready;
             },
             else => {},
         }
@@ -256,16 +249,12 @@ pub const Repl = struct {
         if (self.session.poll(&self.lines)) self.quiet_ms = 0;
     }
 
-    /// Puts the screen in a state for a documentation snapshot, without an interpreter.
+    /// Puts the screen in a state for a documentation snapshot, without an interpreter. The
+    /// language must have a prompt.
     pub fn showExample(self: *Repl, chosen: Language, example: Example) void {
         self.reset(chosen);
         self.editor = .{};
-        const Sample = struct { entry: []const u8, value: []const u8, next: []const u8 };
-        const sample: Sample = switch (chosen) {
-            .python => .{ .entry = "21 * 9 / 5 + 32", .value = "69.8", .next = "25 * 9 / 5 + 32" },
-            .ocaml => .{ .entry = "21. *. 9. /. 5. +. 32.;;", .value = "- : float = 69.8", .next = "25. *. 9. /. 5. +. 32.;;" },
-            .rust => .{ .entry = "21.0 * 9.0 / 5.0 + 32.0", .value = "69.8", .next = "25.0 * 9.0 / 5.0 + 32.0" },
-        };
+        const sample = samplesOf(chosen).?;
         self.lines.add(.entry, sample.entry);
         self.lines.add(.output, sample.value);
         self.editor.remember(sample.entry);
@@ -273,31 +262,16 @@ pub const Repl = struct {
         switch (example) {
             .sketch => self.editor.insert(sample.next),
             .more => {
-                const block: [2][]const u8 = switch (chosen) {
-                    .python => .{ "def fahrenheit(c):", "    return c * 9 / 5 + 32" },
-                    .ocaml => .{ "let fahrenheit c =", "  c *. 9. /. 5. +. 32.;;" },
-                    .rust => .{ "fn fahrenheit(c: f64) -> f64 {", "    c * 9.0 / 5.0 + 32.0" },
-                };
-                self.lines.add(.entry, block[0]);
-                if (chosen == .rust) _ = self.addPending(block[0]);
-                self.editor.insert(block[1]);
+                self.lines.add(.entry, sample.block[0]);
+                self.editor.insert(sample.block[1]);
                 state = .more;
             },
             .failure => {
-                const failure: []const []const u8 = switch (chosen) {
-                    .python => &.{ "  File \"<stdin>\", line 1", "    21 * 9 / 5 +", "                ^", "SyntaxError: invalid syntax" },
-                    .ocaml => &.{ "Line 1, characters 20-22:", "Error: Syntax error" },
-                    .rust => &.{ "[E0423] Error: expected value, found", "        macro `println`" },
-                };
-                self.lines.add(.entry, if (chosen == .ocaml) "21. *. 9. /. 5. +.;;" else if (chosen == .rust) "println" else "21 * 9 / 5 +");
-                for (failure) |text| self.lines.add(.failure, text);
+                self.lines.add(.entry, sample.failed_entry);
+                for (sample.failure) |text| self.lines.add(.failure, text);
             },
             .busy => {
-                self.lines.add(.entry, switch (chosen) {
-                    .python => "sum(range(10 ** 9))",
-                    .ocaml => "let rec loop () = loop () in loop ();;",
-                    .rust => "(0..u64::MAX).sum::<u64>()",
-                });
+                self.lines.add(.entry, sample.busy);
                 self.spin_ms = spin_ms;
                 state = .busy;
             },
@@ -527,27 +501,6 @@ test "the cursor edits the line, and Esc or Ctrl+D on an empty line leaves" {
     try std.testing.expectEqual(Outcome.leave, repl.handleKey(ctrlKey('d')));
 }
 
-test "Rust's entry is sent when its brackets close, its lines joined as evcxr reads them" {
-    const repl = &test_repl;
-    repl.* = .{};
-    // The fake answers every line it is sent, as one line.
-    repl.openFake(.rust, &test_fake);
-    repl.session.reader.options = .{};
-    repl.tick(10);
-    _ = typeLine(repl, "fn f() {");
-    try std.testing.expectEqual(sessions.State.more, repl.session.state);
-    try std.testing.expectEqual(0, test_fake.len);
-    _ = typeLine(repl, "1 }");
-    // The font has no U+2028, so it shows as ?.
-    try expectLine(repl, 0, .output, "= fn f() {?1 }");
-    try expectLine(repl, 1, .continuation, "1 }");
-    // Ctrl+C drops an unfinished entry.
-    _ = typeLine(repl, "(");
-    _ = repl.handleKey(ctrlKey('c'));
-    try std.testing.expectEqual(sessions.State.ready, repl.session.state);
-    try std.testing.expectEqual(0, repl.pending_len);
-}
-
 test "an interpreter that ends leaves its screen at the next key" {
     const repl = &test_repl;
     repl.* = .{};
@@ -592,6 +545,7 @@ test "every example renders in both themes" {
         const theme = name.load();
         const context: kit.Context = .{ .theme = &theme, .status = .{} };
         for (std.enums.values(Language)) |chosen| for (std.enums.values(Example)) |example| {
+            if (chosen.info().prompt == null) continue;
             test_repl.showExample(chosen, example);
             test_repl.render(&test_canvas, context);
         };
@@ -630,10 +584,10 @@ test "thousands of random keys keep every rule against the fake interpreter" {
     const theme = kit.BuiltInTheme.default.load();
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
     for (std.enums.values(Language), 0..) |chosen, seed| {
+        if (chosen.info().prompt == null) continue;
         const repl = &test_repl;
         repl.* = .{};
         repl.openFake(chosen, &test_fake);
-        if (chosen == .rust) repl.session.reader.options = .{};
         var prng: std.Random.DefaultPrng = .init(0x5e1 + seed);
         const random = prng.random();
         var leaves: usize = 0;
@@ -649,7 +603,6 @@ test "thousands of random keys keep every rule against the fake interpreter" {
                 leaves += 1;
                 try std.testing.expect(!repl.session.isRunning());
                 repl.openFake(chosen, &test_fake);
-                if (chosen == .rust) repl.session.reader.options = .{};
                 continue;
             }
             try expectRules(repl, history_before);
@@ -658,7 +611,6 @@ test "thousands of random keys keep every rule against the fake interpreter" {
             if (step % 97 == 0 and repl.problem == null) {
                 if (repl.handleKey(namedKey(.esc)) != .leave) try std.testing.expectEqual(Outcome.leave, repl.handleKey(namedKey(.esc)));
                 repl.openFake(chosen, &test_fake);
-                if (chosen == .rust) repl.session.reader.options = .{};
             }
         }
         try std.testing.expect(leaves > 0 and entries > 0);

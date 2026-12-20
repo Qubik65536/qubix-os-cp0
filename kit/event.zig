@@ -7,12 +7,17 @@
 //!     battery 82            charging on         wifi 3
 //!     cap lora              clock 14:07         theme orange
 //!     date 2026-12-18       uptime 192          scale 2
-//!     tick 100              sync
+//!     tick 100              sync                focus off
 //!
 //! "tick" says that time has passed, in milliseconds. Tests use it with QUBIX_CLOCK=manual, so
 //! that animations move only when they say so. After "sync" the app writes a line to standard
 //! output once its frame shows every event before it: "sync" and the tick interval it asks
 //! for, such as "sync 16", or "sync none".
+//!
+//! "focus off" says that the app has left the front: the system shows something else. The app
+//! must not draw then, and it gets no keys. An app that works in the background, such as GPS
+//! while it records, keeps running and gets its ticks. Others are paused soon after. "focus on"
+//! brings it back to the front, and it draws again.
 
 const std = @import("std");
 const BuiltIn = @import("theme.zig").BuiltIn;
@@ -98,6 +103,8 @@ pub const Event = union(enum) {
     tick: u32,
     /// Asks for "sync" on standard output after the next frame.
     sync,
+    /// Whether the app is in front. Out of the front it must not draw. See the top of this file.
+    focus: bool,
 
     /// Parses one line of the protocol.
     pub fn parse(line: []const u8) !Event {
@@ -125,11 +132,15 @@ pub const Event = union(enum) {
         if (std.mem.eql(u8, kind, "uptime")) return .{ .uptime = std.fmt.parseInt(u32, value, 10) catch return error.UnknownEvent };
         if (std.mem.eql(u8, kind, "scale")) return .{ .scale = std.fmt.parseInt(u8, value, 10) catch return error.UnknownEvent };
         if (std.mem.eql(u8, kind, "tick")) return .{ .tick = std.fmt.parseInt(u32, value, 10) catch return error.UnknownEvent };
+        if (std.mem.eql(u8, kind, "focus")) {
+            if (std.mem.eql(u8, value, "on")) return .{ .focus = true };
+            if (std.mem.eql(u8, value, "off")) return .{ .focus = false };
+        }
         return error.UnknownEvent;
     }
 
-    /// Writes a change of the device state as a line of the protocol. Key events and ticks
-    /// aren't state, and write nothing.
+    /// Writes a change of the device state, or of the focus, as a line of the protocol. Key
+    /// events and ticks aren't state, and write nothing.
     pub fn print(self: Event, buffer: []u8) []const u8 {
         return switch (self) {
             .key, .tick, .sync => "",
@@ -142,6 +153,7 @@ pub const Event = union(enum) {
             .uptime => |minutes| std.fmt.bufPrint(buffer, "uptime {d}\n", .{minutes}),
             .theme => |name| std.fmt.bufPrint(buffer, "theme {t}\n", .{name}),
             .scale => |scale| std.fmt.bufPrint(buffer, "scale {d}\n", .{scale}),
+            .focus => |on| std.fmt.bufPrint(buffer, "focus {s}\n", .{if (on) "on" else "off"}),
         } catch "";
     }
 };
@@ -207,9 +219,15 @@ test "device state is parsed" {
     try std.testing.expectEqual(Event.sync, try Event.parse("sync"));
 }
 
+test "the focus comes and goes" {
+    try std.testing.expectEqual(Event{ .focus = false }, try Event.parse("focus off"));
+    try std.testing.expectEqual(Event{ .focus = true }, try Event.parse("focus on\r\n"));
+    for ([_][]const u8{ "focus", "focus maybe", "focus 1" }) |line| try std.testing.expectError(error.UnknownEvent, Event.parse(line));
+}
+
 test "device state is written as it is read" {
     var buffer: [32]u8 = undefined;
-    for ([_][]const u8{ "battery 82", "charging on", "wifi 3", "cap lora", "clock 09:05", "date 2026-12-08", "uptime 192", "theme orange", "scale 4" }) |line| {
+    for ([_][]const u8{ "battery 82", "charging on", "wifi 3", "cap lora", "clock 09:05", "date 2026-12-08", "uptime 192", "theme orange", "scale 4", "focus off", "focus on" }) |line| {
         const printed = (try Event.parse(line)).print(&buffer);
         try std.testing.expectEqualStrings(line, printed[0 .. printed.len - 1]);
     }
@@ -224,7 +242,7 @@ test "unknown events are refused" {
 test "random lines are parsed or refused, never a crash" {
     var prng: std.Random.DefaultPrng = .init(0xe7e7);
     const random = prng.random();
-    const words = [_][]const u8{ "key", "down", "up", "ctrl+", "alt+", "battery", "wifi", "clock", "date", "theme", "scale", "tick", "sync", "cap", "uptime", "charging", "enter", "99", "-1", "25:61", "2026-02-30", "orange", " ", "\t", "\r" };
+    const words = [_][]const u8{ "key", "down", "up", "ctrl+", "alt+", "battery", "wifi", "clock", "date", "theme", "scale", "tick", "sync", "cap", "uptime", "charging", "focus", "on", "off", "enter", "99", "-1", "25:61", "2026-02-30", "orange", " ", "\t", "\r" };
     var buffer: [64]u8 = undefined;
     for (0..20000) |_| {
         var length: usize = 0;

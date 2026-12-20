@@ -1,5 +1,5 @@
-//! Tests of the interactive prompt with the real interpreters: python3, ocaml and evcxr,
-//! each where it is installed. The others are skipped, and the test log says which ran.
+//! Tests of the interactive prompt with the real interpreters: python3 and ocaml, each where
+//! it is installed. The others are skipped, and the test log says which ran.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -61,14 +61,14 @@ fn expectLast(repl: *const Repl, kind: transcript.Kind, text: []const u8) !void 
     try std.testing.expectEqual(kind, line.kind);
 }
 
-/// Starts the language's interpreter, or says that the test is skipped.
+/// Starts the interpreter of a language with a prompt, or says that the test is skipped.
 fn start(chosen: language.Language) !*Repl {
     if (!ptys.supported) return error.SkipZigTest;
     const environment = try std.testing.environ.createMap(std.testing.allocator);
     defer @constCast(&environment).deinit();
     const found = tools.find(std.testing.io, environment.get("PATH") orelse "");
-    const tool = chosen.info().prompt_tool;
-    if (!found.contains(tool) or (tool == .evcxr and !found.contains(.cargo))) {
+    const tool = chosen.info().prompt.?.tool;
+    if (!found.contains(tool)) {
         std.log.info("{t} isn't installed: its test is skipped", .{tool});
         return error.SkipZigTest;
     }
@@ -76,8 +76,7 @@ fn start(chosen: language.Language) !*Repl {
     const repl = &live_repl;
     repl.* = .{};
     repl.open(chosen, &environment, null);
-    // evcxr builds a first program as it starts.
-    try waitForPrompt(repl, if (tool == .evcxr) 180_000 else 20_000);
+    try waitForPrompt(repl, 20_000);
     return repl;
 }
 
@@ -140,26 +139,4 @@ test "ocaml at the prompt: values, an error, a function and Ctrl+C" {
     try expectLast(repl, .failure, "Interrupted.");
     try enter(repl, "square 3;;", 10_000);
     try expectLast(repl, .output, "- : int = 9");
-}
-
-test "evcxr at the prompt: values, an error, a function and Ctrl+C" {
-    const repl = try start(.rust);
-    defer repl.close();
-    const slow = 180_000;
-    try enter(repl, "let x = 21;", slow);
-    try enter(repl, "x * 9 / 5 + 32", slow);
-    try expectLast(repl, .output, "69");
-    try enter(repl, "fn square(n: i32) -> i32 {", slow);
-    try std.testing.expectEqual(sessions.State.more, repl.session.state);
-    try enter(repl, "n * n }", slow);
-    try enter(repl, "square(12)", slow);
-    try expectLast(repl, .output, "144");
-    const before = repl.lines.count;
-    try enter(repl, "undefined_name + 1", slow);
-    try std.testing.expect(repl.lines.count > before + 1);
-    for (before + 1..repl.lines.count) |index| try std.testing.expectEqual(transcript.Kind.failure, repl.lines.get(index).kind);
-    try expectInterrupt(repl, "loop {}", slow);
-    try std.testing.expectEqual(transcript.Kind.failure, lastLine(repl, 0).kind);
-    try enter(repl, "square(3)", slow);
-    try expectLast(repl, .output, "9");
 }

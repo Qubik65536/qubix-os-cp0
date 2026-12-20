@@ -141,8 +141,6 @@ const Sink = struct {
                 session.in_failure = false;
             },
             .more => session.state = .more,
-            .succeeded => {},
-            .failed => self.lines.markFailures(session.entry_start),
         }
     }
 };
@@ -153,8 +151,6 @@ pub const Session = struct {
     backend: Backend = .none,
     state: State = .ended,
     exit: ?ptys.Exit = null,
-    /// The number of the first line of the running entry's answer, for evcxr's failed mark.
-    entry_start: u64 = 0,
     /// Whether OCaml's output is inside an error.
     in_failure: bool = false,
     /// Whether the setup has gone to the interpreter. It goes once the interpreter has
@@ -162,7 +158,7 @@ pub const Session = struct {
     setup_sent: bool = false,
 
     fn begin(dialect: Dialect, backend: Backend) Session {
-        return .{ .dialect = dialect, .reader = .{ .options = dialect.reader }, .backend = backend, .state = .starting };
+        return .{ .dialect = dialect, .backend = backend, .state = .starting };
     }
 
     fn write(self: *Session, bytes: []const u8) void {
@@ -196,13 +192,11 @@ pub const Session = struct {
         return session;
     }
 
-    /// Sends an entry, or a line of one, and waits for the answer. `answer_start` is the
-    /// number of the transcript's next line.
-    pub fn send(self: *Session, text: []const u8, answer_start: u64) void {
+    /// Sends an entry, or a line of one, and waits for the answer.
+    pub fn send(self: *Session, text: []const u8) void {
         self.reader.expectEcho(text);
         self.write(text);
         self.write("\n");
-        self.entry_start = answer_start;
         self.state = .busy;
     }
 
@@ -315,38 +309,38 @@ fn expectLast(lines: *const Transcript, kind: transcript.Kind, text: []const u8)
 test "a session follows the fake interpreter through entries, blocks, input and Ctrl+C" {
     const lines = &test_transcript;
     lines.* = .{};
-    var session: Session = .startFake(dialects.of(.python), &test_fake);
+    var session: Session = .startFake(dialects.of(.python).?, &test_fake);
     try std.testing.expectEqual(State.starting, session.state);
     _ = session.poll(lines);
     // The banner is gone with the first prompt.
     try std.testing.expectEqual(State.ready, session.state);
     try std.testing.expectEqual(0, lines.count);
 
-    session.send("1 + 1", lines.added);
+    session.send("1 + 1");
     try std.testing.expectEqual(State.busy, session.state);
     _ = session.poll(lines);
     try expectLast(lines, .output, "= 1 + 1");
     try std.testing.expectEqual(State.ready, session.state);
 
-    session.send("bad", lines.added);
+    session.send("bad");
     _ = session.poll(lines);
     try expectLast(lines, .failure, "Error: bad");
 
-    session.send("def f():", lines.added);
+    session.send("def f():");
     _ = session.poll(lines);
     try std.testing.expectEqual(State.more, session.state);
-    session.send("", lines.added);
+    session.send("");
     _ = session.poll(lines);
     try expectLast(lines, .output, "block");
 
-    session.send("ask", lines.added);
+    session.send("ask");
     _ = session.poll(lines);
     try std.testing.expectEqual(State.busy, session.state);
     session.sendInput("yes");
     _ = session.poll(lines);
     try expectLast(lines, .output, "got yes");
 
-    session.send("loop", lines.added);
+    session.send("loop");
     try std.testing.expect(!session.poll(lines));
     try std.testing.expectEqual(State.busy, session.state);
     session.interrupt();
@@ -354,25 +348,8 @@ test "a session follows the fake interpreter through entries, blocks, input and 
     try expectLast(lines, .failure, "KeyboardInterrupt");
     try std.testing.expectEqual(State.ready, session.state);
 
-    session.send("quit", lines.added);
+    session.send("quit");
     try std.testing.expect(session.poll(lines));
     try std.testing.expectEqual(State.ended, session.state);
     try expectLast(lines, .notice, "python3 has ended.");
-}
-
-test "evcxr's failed mark turns the entry's output into failures" {
-    const lines = &test_transcript;
-    lines.* = .{};
-    var session: Session = .showing(dialects.of(.rust), .starting);
-    const sink: Sink = .{ .session = &session, .lines = lines };
-    session.reader.feed("Welcome to evcxr.\r\n\x1b[33m>> \x1b[0m", sink);
-    try std.testing.expectEqual(State.ready, session.state);
-    try std.testing.expectEqual(0, lines.count);
-    lines.add(.entry, "undefined + 1");
-    session.state = .busy;
-    session.entry_start = lines.added;
-    session.reader.feed("[E0425] Error: cannot find value\r\n\xc2\x92\x1b[33m>> \x1b[0m", sink);
-    try expectLast(lines, .failure, "[E0425] Error: cannot find value");
-    try std.testing.expectEqual(transcript.Kind.entry, lines.get(0).kind);
-    try std.testing.expectEqual(State.ready, session.state);
 }

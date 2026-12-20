@@ -9,6 +9,14 @@ pub const App = struct {
     name: []const u8,
     /// The program of an installed app. The built-in apps aren't programs yet.
     program: ?[]const u8 = null,
+    /// It keeps running when it leaves the front, such as GPS while it records. Others are
+    /// paused. An installed app asks for it with `background = yes` in its app.conf.
+    background: bool = false,
+
+    /// What opening the app runs.
+    pub fn launch(self: *const App) ?kit.Program {
+        return .{ .path = self.program orelse return null, .background = self.background };
+    }
 
     pub fn drawTile(self: *const App, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, is_selected: bool) void {
         if (self.bitmap) |*bitmap| return kit.widgets.drawTileWith(canvas, theme, rect, bitmap, self.name, is_selected);
@@ -30,14 +38,16 @@ pub const built_in = [_][]const App{
     &.{
         .{ .icon = .settings, .name = "settings" },
         .{ .icon = .files, .name = "files" },
-        .{ .icon = .terminal, .name = "terminal" },
+        // Running jobs go on.
+        .{ .icon = .terminal, .name = "terminal", .background = true },
         .{ .icon = .network, .name = "network" },
         .{ .icon = .ssh, .name = "ssh" },
         .{ .icon = .keyboard, .name = "keyboard" },
     },
     &.{
-        .{ .icon = .gps, .name = "gps" },
-        .{ .icon = .messages, .name = "messages" },
+        // GPS keeps recording, and Messages keeps receiving.
+        .{ .icon = .gps, .name = "gps", .background = true },
+        .{ .icon = .messages, .name = "messages", .background = true },
         .{ .icon = .listener, .name = "listener" },
         .{ .icon = .nfc, .name = "nfc" },
         .{ .icon = .calculator, .name = "calculator" },
@@ -52,9 +62,10 @@ pub const built_in = [_][]const App{
         .{ .icon = .store, .name = "store" },
     },
     &.{
-        .{ .icon = .recorder, .name = "recorder" },
+        // The recorder keeps recording, and the tracker keeps playing.
+        .{ .icon = .recorder, .name = "recorder", .background = true },
         .{ .icon = .scope, .name = "scope" },
-        .{ .icon = .tracker, .name = "tracker" },
+        .{ .icon = .tracker, .name = "tracker", .background = true },
         .{ .icon = .camera, .name = "camera" },
     },
     &.{

@@ -91,7 +91,6 @@ const Picture = enum {
     store,
     store_details,
     python_prompt,
-    rust_prompt,
 };
 
 const device = "clock 14:07\ndate 2026-12-18\nuptime 192\nbattery 82\nwifi 3\n";
@@ -159,6 +158,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "search-setting", .events = device ++ "key down space\nkey down s\nkey down down\nkey down down\n" },
     .{ .name = "search-page", .events = device ++ "key down space\nkey down pgdn\nkey down pgdn\n", .in_documents = false },
     .{ .name = "switcher", .events = device, .subject = .switcher },
+    .{ .name = "switcher-running", .events = device ++ "key down c\n", .subject = .switcher },
     .{ .name = "wifi-channels", .events = device, .picture = .network_channels },
     .{ .name = "tailscale", .events = device, .picture = .tailscale },
     .{ .name = "tailscale-details", .events = device, .picture = .tailscale_details },
@@ -192,7 +192,6 @@ const snapshots = [_]Snapshot{
     .{ .name = "store", .events = device, .picture = .store },
     .{ .name = "store-details", .events = device, .picture = .store_details },
     .{ .name = "python-prompt", .events = device, .picture = .python_prompt },
-    .{ .name = "rust-prompt", .events = device, .picture = .rust_prompt, .in_documents = false },
     .{ .name = "switcher-orange", .events = device ++ "theme orange\nkey down z\n", .subject = .switcher, .in_documents = false },
 };
 
@@ -200,7 +199,7 @@ const snapshots = [_]Snapshot{
 const switcher_apps = [_]apps.App{
     .{ .icon = .settings, .name = "settings", .program = "qubix-settings" },
     .{ .icon = .calculator, .name = "calculator", .program = "qubix-calculator" },
-    .{ .icon = .gps, .name = "gps", .program = "qubix-gps" },
+    .{ .icon = .gps, .name = "gps", .program = "qubix-gps", .background = true },
 };
 const switcher_pages = [_][]const apps.App{&switcher_apps};
 var previews: [switcher_apps.len][kit.preview_size]u8 = undefined;
@@ -324,9 +323,9 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             scope.showSample(io, if (picture == .scope_tuner) .tuner else .spectrum);
             scope.render(&canvas, context);
         },
-        .python_prompt, .rust_prompt => {
+        .python_prompt => {
             runner.io = io;
-            runner.showPromptExample(if (picture == .python_prompt) .python else .rust, .sketch);
+            runner.showPromptExample(.python, .sketch);
             runner.render(&canvas, context);
         },
         .store, .store_details => {
@@ -370,6 +369,9 @@ fn openSwitcher(system: *System) void {
     var display = Settings.showing(.{}, .display, 1, null);
     var typed_lines = std.mem.tokenizeScalar(u8, calculator_lines, '\n');
     while (typed_lines.next()) |line| _ = calculator.handleKey((kit.Event.parse(line) catch continue).key);
+    // GPS records in the background.
+    _ = gps.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    for (0..90) |_| gps.tick(1000);
     canvas.setScale(1);
     for (0..switcher_apps.len) |index| {
         switch (index) {
@@ -383,7 +385,7 @@ fn openSwitcher(system: *System) void {
     const programs = [_]kit.OpenProgram{
         .{ .id = 1, .path = "qubix-settings", .argument = "screen-timeout", .preview = &previews[0], .memory_kib = 9 * 1024 },
         .{ .id = 2, .path = "qubix-calculator", .argument = null, .preview = &previews[1], .memory_kib = 12 * 1024 },
-        .{ .id = 3, .path = "qubix-gps", .argument = null, .preview = &previews[2], .memory_kib = 16 * 1024 },
+        .{ .id = 3, .path = "qubix-gps", .argument = null, .preview = &previews[2], .memory_kib = 16 * 1024, .background = true },
     };
     system.left(.switcher, 2, &programs);
 }

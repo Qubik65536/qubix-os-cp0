@@ -126,6 +126,9 @@ const shortcuts = [
   ['On Home, 7-0', 'Favourites'],
   ['Tab on a tile', 'Pin favourite'],
   ['Fn+Tab', 'Switch apps'],
+  ['Switcher, Del', 'Close an app'],
+  ['Files, Tab', 'N M R D keys'],
+  ['Editor, Ctrl+M', 'Select'],
   ['Ctrl+Tab', 'Editor files'],
   ['Fn+Space', 'Keyboard modes'],
   ['Fn+Esc', 'Send Esc in Type'],
@@ -1325,9 +1328,17 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
+  // In Editor, Fn with F, X, Z or C moves the cursor, as on the device.
+  const arrow = fn && id === 'editor' && { f: 'ArrowUp', x: 'ArrowDown', z: 'ArrowLeft', c: 'ArrowRight' }[k.toLowerCase()]
+  if (arrow && !d.lock) {
+    e.preventDefault()
+    act(d, arrow)
+    render()
+    return
+  }
   if (fn || (e.ctrlKey && k === 'Tab')) {
     const shortcut = fn
-      ? id === 'switch' && k === 'Tab'
+      ? ['switch', 'gps'].includes(id) && k === 'Tab'
         ? 'Fn+Tab'
         : id === 'keyboard' && k === ' '
           ? 'Fn+Space'
@@ -1344,7 +1355,7 @@ document.addEventListener('keydown', (e) => {
     }
     if (shortcut || ['Tab', 'Escape', ' '].includes(k)) return
   }
-  if (e.ctrlKey && k !== ' ' && !(id === 'editor' && k === 'f')) return
+  if (e.ctrlKey && k !== ' ' && !(id === 'editor' && ['f', 'm', 'c'].includes(k))) return
   if (id === 'messages' && d.trial.pos && !d.lock && k === ' ') {
     e.preventDefault()
     d.trial.talking = true
@@ -1370,7 +1381,7 @@ document.addEventListener('keydown', (e) => {
     if (k === ' ') k = 'Space'
   }
   const dualKey =
-    (k === 'Tab' && canLock(d)) || (k === 'Escape' && (liveView(d) || (id === 'keyboard' && !d.lock)))
+    (k === 'Tab' && canLock(d)) || (k === 'Escape' && (liveView(d) || (['keyboard', 'gps'].includes(id) && !d.lock)))
   if (dualKey && e.target === $('lcd') && !e.shiftKey) {
     e.preventDefault()
     if (!e.repeat) beginHold(d, k)
@@ -1380,7 +1391,7 @@ document.addEventListener('keydown', (e) => {
     if (e.ctrlKey) {
       e.preventDefault()
       if (e.repeat) return
-      if (k === 'f') k = 'Ctrl+F'
+      if (['f', 'm', 'c'].includes(k)) k = 'Ctrl+' + k.toUpperCase()
     } else if (['Control', 'Shift'].includes(k)) return
   }
 
@@ -1411,7 +1422,8 @@ function openPreview() {
     openTyping(d, ['opening', 'middle', 'finale'].indexOf(page))
   else if (page === 'pinyin') {
     openStop(d, stopIndex('input'))
-    for (const k of stopOf(d).keys.slice(0, 7)) act(d, k)
+    // Up to the spelling of shijie in the rename field.
+    for (const k of stopOf(d).keys.slice(0, 10)) act(d, k)
   } else if (i >= 0) {
     d.browsing = false
     openStop(d, i)

@@ -36,7 +36,7 @@ pub const Transcript = struct {
     lines: [max_lines]Line = undefined,
     first: usize = 0,
     count: usize = 0,
-    /// How many lines were ever added, so that a line keeps its number when older ones go.
+    /// How many lines were ever added, which goes on growing once the ring is full.
     added: u64 = 0,
 
     pub fn clear(self: *Transcript) void {
@@ -72,17 +72,6 @@ pub const Transcript = struct {
     pub fn get(self: *const Transcript, index: usize) *const Line {
         return &self.lines[(self.first + index) % max_lines];
     }
-
-    /// Marks the output since line number `since` (counted as `added`) as failure, for an
-    /// interpreter that says only at the end that an entry failed.
-    pub fn markFailures(self: *Transcript, since: u64) void {
-        const oldest = self.added - self.count;
-        const start: usize = @intCast(@max(since, oldest) - oldest);
-        for (start..self.count) |index| {
-            const line = &self.lines[(self.first + index) % max_lines];
-            if (line.kind == .output) line.kind = .failure;
-        }
-    }
 };
 
 /// What the reader found besides lines of output.
@@ -91,18 +80,6 @@ pub const Event = enum {
     ready,
     /// The interpreter waits for the next line of an unfinished entry.
     more,
-    /// The entry has finished well, or failed: evcxr says so before its prompt.
-    succeeded,
-    failed,
-};
-
-/// How an interpreter marks its output.
-pub const Options = struct {
-    /// A literal prompt that says the interpreter is ready, when it can't be changed to a
-    /// mark, as with evcxr: it counts at the start and after a succeeded or failed mark.
-    prompt: ?[]const u8 = null,
-    /// U+0091 and U+0092 say that an entry succeeded or failed, as evcxr's --ide-mode prints.
-    done_marks: bool = false,
 };
 
 /// The marks that the screen asks an interpreter to print as its prompts: control
@@ -136,7 +113,6 @@ fn glyphFor(character: u21) u8 {
 /// Reads the interpreter's output a piece at a time, as it comes. It hands complete lines
 /// and events to a sink with `line(text, is_failure)` and `event(Event)`.
 pub const Reader = struct {
-    options: Options = .{},
     state: enum { ground, escape, csi, osc, osc_escape, mark, utf8 } = .ground,
     mark: [16]u8 = undefined,
     mark_len: usize = 0,
@@ -150,8 +126,6 @@ pub const Reader = struct {
     carriage: bool = false,
     /// Between Shift Out and Shift In.
     failing: bool = false,
-    /// Whether the literal prompt counts now.
-    prompt_armed: bool = true,
     /// The entry just sent, which a program that echoes shows as its first line.
     echo: [max_text]u8 = undefined,
     echo_len: ?usize = null,
@@ -195,12 +169,6 @@ pub const Reader = struct {
         if (self.partial_len == max_text) self.endLine(sink);
         self.partial[self.partial_len] = character;
         self.partial_len += 1;
-        if (self.options.prompt) |prompt| if (self.prompt_armed and std.mem.eql(u8, self.partialText(), prompt)) {
-            self.partial_len = 0;
-            self.prompt_armed = false;
-            self.echo_len = null;
-            sink.event(.ready);
-        };
     }
 
     fn finishMark(self: *Reader, sink: anytype) void {
@@ -219,13 +187,7 @@ pub const Reader = struct {
     }
 
     fn finishCharacter(self: *Reader, character: u21, sink: anytype) void {
-        if (self.options.done_marks and (character == 0x91 or character == 0x92)) {
-            self.endPartial(sink);
-            self.prompt_armed = true;
-            sink.event(if (character == 0x91) .succeeded else .failed);
-            return;
-        }
-        // Other C1 control characters draw nothing.
+        // C1 control characters draw nothing.
         if (character >= 0x80 and character < 0xa0) return;
         self.put(glyphFor(character), sink);
     }
@@ -332,49 +294,37 @@ const TestSink = struct {
     }
 };
 
-fn expectRead(options: Options, chunks: []const []const u8, expected: []const u8) !void {
-    var reader: Reader = .{ .options = options };
+fn expectRead(chunks: []const []const u8, expected: []const u8) !void {
+    var reader: Reader = .{};
     var sink: TestSink = .{};
     for (chunks) |chunk| reader.feed(chunk, &sink);
     try std.testing.expectEqualStrings(expected, sink.slice());
 }
 
 test "the prompt marks end an entry, even split between reads" {
-    try expectRead(.{}, &.{"69.8\r\n\x1eready\x1f"}, "|69.8\n<ready>\n");
-    try expectRead(.{}, &.{ "\x1emo", "re\x1f", "8\r", "\n\x1ere", "ady\x1f" }, "<more>\n|8\n<ready>\n");
+    try expectRead(&.{"69.8\r\n\x1eready\x1f"}, "|69.8\n<ready>\n");
+    try expectRead(&.{ "\x1emo", "re\x1f", "8\r", "\n\x1ere", "ady\x1f" }, "<more>\n|8\n<ready>\n");
     // Output without a newline ends before the prompt, as print(end="") leaves it.
-    try expectRead(.{}, &.{"hi\x1eready\x1f"}, "|hi\n<ready>\n");
+    try expectRead(&.{"hi\x1eready\x1f"}, "|hi\n<ready>\n");
     // A word that isn't a mark is left out, and so is a mark cut short.
-    try expectRead(.{}, &.{"a\x1eother\x1fb\n\x1e0123456789abcdefXYZ\x1f\n"}, "|ab\n|XYZ\n");
+    try expectRead(&.{"a\x1eother\x1fb\n\x1e0123456789abcdefXYZ\x1f\n"}, "|ab\n|XYZ\n");
 }
 
 test "control sequences are left out, and colours and titles too" {
-    try expectRead(.{}, &.{"\x1b[33m>> \x1b[0mx\x1b]0;title\x07y\x1b]2;t\x1b\\z\x1b(B\x1b=!\r\n"}, "|>> xyzB!\n");
-    try expectRead(.{}, &.{"a\tb\x08c\x07\x00\r\n"}, "|a       c\n");
+    try expectRead(&.{"\x1b[33m>> \x1b[0mx\x1b]0;title\x07y\x1b]2;t\x1b\\z\x1b(B\x1b=!\r\n"}, "|>> xyzB!\n");
+    try expectRead(&.{"a\tb\x08c\x07\x00\r\n"}, "|a       c\n");
     // A carriage return without a newline starts the line again, as a progress bar does.
-    try expectRead(.{}, &.{"10%\r50%\r100%\r\n"}, "|100%\n");
+    try expectRead(&.{"10%\r50%\r100%\r\n"}, "|100%\n");
 }
 
 test "Unicode becomes what the font draws" {
-    try expectRead(.{}, &.{ "\xe2\x94\x80\xe2\x94\x82\xe2\x95\xb0 \xc3", "\xa9 \xe2\x80\x9cq\xe2\x80\x9d\n" }, "|-|+ ? \"q\"\n");
+    try expectRead(&.{ "\xe2\x94\x80\xe2\x94\x82\xe2\x95\xb0 \xc3", "\xa9 \xe2\x80\x9cq\xe2\x80\x9d\n" }, "|-|+ ? \"q\"\n");
     // A character cut short by another byte.
-    try expectRead(.{}, &.{"\xe2\x94x\n"}, "|?x\n");
+    try expectRead(&.{"\xe2\x94x\n"}, "|?x\n");
 }
 
 test "what goes to the error stream is a failure" {
-    try expectRead(.{}, &.{"ok\n\x0eTraceback\r\n\x0f\x0e\x0f\x0eNameError: x\r\n\x0f\x1eready\x1f"}, "|ok\n!Traceback\n!NameError: x\n<ready>\n");
-}
-
-test "evcxr's marks and its literal prompt" {
-    const options: Options = .{ .prompt = ">> ", .done_marks = true };
-    try expectRead(options, &.{ "Welcome\r\n\x1b[33m>", "> \x1b[0m" }, "|Welcome\n<ready>\n");
-    // After the first prompt, >> is output until a mark says that the entry is done.
-    var reader: Reader = .{ .options = options };
-    var sink: TestSink = .{};
-    reader.feed("\x1b[33m>> \x1b[0m>> 1\r\n\xc2\x91\x1b[33m>> \x1b[0m", &sink);
-    reader.feed("error\r\n\xc2", &sink);
-    reader.feed("\x92>> ", &sink);
-    try std.testing.expectEqualStrings("<ready>\n|>> 1\n<succeeded>\n<ready>\n|error\n<failed>\n<ready>\n", sink.slice());
+    try expectRead(&.{"ok\n\x0eTraceback\r\n\x0f\x0e\x0f\x0eNameError: x\r\n\x0f\x1eready\x1f"}, "|ok\n!Traceback\n!NameError: x\n<ready>\n");
 }
 
 test "an echo of the entry is dropped, once" {
@@ -403,7 +353,7 @@ test "a long line becomes several" {
 // Too large for the stack.
 var test_transcript: Transcript = .{};
 
-test "the transcript keeps the newest lines, and marks failures since a line" {
+test "the transcript keeps the newest lines" {
     const transcript = &test_transcript;
     transcript.* = .{};
     transcript.add(.entry, "first");
@@ -413,16 +363,10 @@ test "the transcript keeps the newest lines, and marks failures since a line" {
     try std.testing.expectEqual(1, transcript.get(2).len);
     for (0..max_lines) |_| transcript.add(.output, "out");
     try std.testing.expectEqual(max_lines, transcript.count);
-    const since = transcript.added;
-    transcript.add(.entry, "bad");
-    transcript.add(.output, "error");
-    transcript.markFailures(since);
-    try std.testing.expectEqual(Kind.entry, transcript.get(max_lines - 2).kind);
-    try std.testing.expectEqual(Kind.failure, transcript.get(max_lines - 1).kind);
-    try std.testing.expectEqual(Kind.output, transcript.get(max_lines - 3).kind);
-    // A number older than every kept line marks them all.
-    transcript.markFailures(0);
-    try std.testing.expectEqual(Kind.failure, transcript.get(0).kind);
+    transcript.add(.entry, "last");
+    try std.testing.expectEqual(max_lines, transcript.count);
+    try std.testing.expectEqualStrings("last", transcript.get(max_lines - 1).slice());
+    try std.testing.expectEqual(max_lines + 4, transcript.added);
     transcript.clear();
     try std.testing.expectEqual(0, transcript.count);
 }

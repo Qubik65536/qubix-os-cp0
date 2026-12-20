@@ -24,8 +24,13 @@
 //! An app that keeps programs open, as Qubix OS does, has `pub fn left(self: *App, leave:
 //! kit.Leave, id: u32, open: []const kit.OpenProgram) void`. Holding Esc or Tab, or Fn+Tab,
 //! then pauses the program in front instead of ending it, and `left` says why and which
-//! programs are open. Opening the same program with the same argument brings it back. See
-//! child.zig.
+//! programs are open. Opening the same program with the same argument brings it back, and
+//! `.{ .end = id }` closes one. See child.zig.
+//!
+//! The system says when the app leaves the front and comes back: "focus off" and "focus on".
+//! Out of the front the runtime draws nothing and passes no keys, but ticks go on, so an app
+//! that works in the background, such as GPS while it records, keeps working. An app that
+//! wants to know has `pub fn focused(self: *App, on: bool) void`.
 //!
 //! With QUBIX_CLOCK=manual, time passes only with "tick" events, so a test sees the same
 //! frames every time.
@@ -46,12 +51,19 @@ pub const Action = union(enum) {
     /// Runs another program in front of this app until it quits, such as an installed app. In
     /// an app that keeps programs open, one that is open already comes back.
     open: Program,
+    /// Ends an open program, by the id that `left` gave, in an app that keeps programs open.
+    /// A kit app quits as at the end of its input. One that takes longer than a second is
+    /// killed.
+    end: u32,
 };
 
 /// A program to run, and the one argument it may take, such as the file for Editor to open.
 pub const Program = struct {
     path: []const u8,
     argument: ?[]const u8 = null,
+    /// It keeps running when it leaves the front, rather than being paused, as GPS does to
+    /// record. Only an app that keeps programs open lets it.
+    background: bool = false,
 };
 
 /// What an app needs to render, besides its own state.
@@ -91,7 +103,7 @@ pub const Environment = struct {
                 self.theme_name = name;
             },
             .scale => |scale| self.scale = scale,
-            .tick, .sync => {},
+            .tick, .sync, .focus => {},
         }
     }
 
@@ -121,6 +133,7 @@ fn act(io: std.Io, host: *Host, environment: *Environment, app: anytype, action:
     const outcome: ?child.Outcome = switch (action) {
         .none => return false,
         .quit => return true,
+        .end => |id| if (keeps_open and child.endProgram(io, id)) .{ .leave = .quit, .id = id } else return false,
         .open => |program| child.open(io, host, environment, program, keeps_open) catch |err| switch (err) {
             error.EndOfStream => return true,
             else => failed: {
@@ -129,7 +142,10 @@ fn act(io: std.Io, host: *Host, environment: *Environment, app: anytype, action:
             },
         },
     };
-    if (keeps_open) if (outcome) |done| app.left(done.leave, done.id, child.list());
+    if (keeps_open) if (outcome) |done| {
+        child.reap(io);
+        app.left(done.leave, done.id, child.list());
+    };
     if (@hasDecl(App, "resumed")) app.resumed(environment);
     return false;
 }
@@ -143,32 +159,22 @@ fn tickApp(io: std.Io, host: *Host, environment: *Environment, app: anytype, ela
     return false;
 }
 
-/// Runs the app until it quits or the host has gone.
-pub fn run(init: std.process.Init, app: anytype) !void {
-    const io = init.io;
-    var host: Host = try .open(init);
-    defer host.close(io);
-    // Programs kept open end with this app, rather than wait paused for ever.
-    defer child.endAll(io);
-
-    var environment: Environment = .init();
-    // On the device nothing else sends a theme, so the one chosen in Settings applies. In the
-    // emulator its panel chooses the theme.
-    var settings_path: [512]u8 = undefined;
-    if (host == .linux) if (settings.path(init.environ_map, &settings_path)) |saved|
-        environment.apply(.{ .theme = settings.load(io, saved).theme });
+/// Passes events to the app and presents its frames, until it quits or the host has gone.
+fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual_clock: bool) !void {
     const App = std.meta.Child(@TypeOf(app));
     const has_ticks = comptime @hasDecl(App, "tick");
-    const manual_clock = if (init.environ_map.get("QUBIX_CLOCK")) |clock| std.mem.eql(u8, clock, "manual") else false;
-    if (@hasDecl(App, "start") and try act(io, &host, &environment, app, app.start())) return;
+    const keeps_open = comptime @hasDecl(App, "left");
+    if (@hasDecl(App, "start") and try act(io, host, environment, app, app.start())) return;
     var needs_frame = true;
+    // Out of the front the app draws nothing and gets no keys. See event.zig.
+    var hidden = false;
     // When the app got its last tick, while it wants any.
     var ticked_at: ?i64 = null;
     // "sync" events still to answer.
     var syncs: usize = 0;
     while (true) {
         // Events that arrived together need only one frame.
-        if (needs_frame and !host.hasPending()) {
+        if (needs_frame and !hidden and !host.hasPending()) {
             canvas.setScale(environment.scale);
             app.render(&canvas, environment.context());
             const size = canvas.frameSize();
@@ -190,7 +196,7 @@ pub fn run(init: std.process.Init, app: anytype) !void {
                 const elapsed = now - (ticked_at orelse now);
                 if (ticked_at == null) ticked_at = now;
                 if (elapsed >= interval) {
-                    if (try tickApp(io, &host, &environment, app, @intCast(elapsed))) return;
+                    if (try tickApp(io, host, environment, app, @intCast(elapsed))) return;
                     ticked_at = now;
                     needs_frame = true;
                     continue;
@@ -203,14 +209,42 @@ pub fn run(init: std.process.Init, app: anytype) !void {
             else => return err,
         } orelse continue;
         environment.apply(event);
+        // Programs that run in the background get the time and the state from here.
+        if (keeps_open) child.share(io, host, event);
         if (event == .sync) syncs += 1;
-        if (has_ticks and event == .tick and app.tickInterval() != null and try tickApp(io, &host, &environment, app, event.tick)) return;
+        if (event == .focus) {
+            hidden = !event.focus;
+            if (@hasDecl(App, "focused")) app.focused(event.focus);
+            needs_frame = true;
+            continue;
+        }
+        if (has_ticks and event == .tick and app.tickInterval() != null and try tickApp(io, host, environment, app, event.tick)) return;
+        // On Linux an app out of the front still reads the keys of the one in front.
+        if (hidden and event == .key) continue;
         // Fn+Tab belongs to the system. On Linux an app reads it from the keyboard too.
         const is_switch_key = event == .key and event.key.function and event.key.is(.tab);
-        if (is_switch_key and !@hasDecl(App, "left")) continue;
-        if (event == .key and try act(io, &host, &environment, app, app.handleKey(event.key))) return;
+        if (is_switch_key and !keeps_open) continue;
+        if (event == .key and try act(io, host, environment, app, app.handleKey(event.key))) return;
         needs_frame = true;
     }
+}
+
+/// Runs the app until it quits or the host has gone.
+pub fn run(init: std.process.Init, app: anytype) !void {
+    const io = init.io;
+    var host: Host = try .open(init);
+    defer host.close(io);
+    // Programs kept open end with this app, rather than wait paused for ever.
+    defer child.endAll(io);
+
+    var environment: Environment = .init();
+    // On the device nothing else sends a theme, so the one chosen in Settings applies. In the
+    // emulator its panel chooses the theme.
+    var settings_path: [512]u8 = undefined;
+    if (host == .linux) if (settings.path(init.environ_map, &settings_path)) |saved|
+        environment.apply(.{ .theme = settings.load(io, saved).theme });
+    const manual_clock = if (init.environ_map.get("QUBIX_CLOCK")) |clock| std.mem.eql(u8, clock, "manual") else false;
+    try loop(io, &host, &environment, app, manual_clock);
 }
 
 test "the environment follows the events" {
@@ -231,4 +265,67 @@ test "the state is written for a program that starts in front" {
     const lines = environment.stateLines(&buffer);
     try std.testing.expect(std.mem.startsWith(u8, lines, "theme orange\nbattery 12\ncharging off\n"));
     try std.testing.expect(std.mem.endsWith(u8, lines, "scale 1\n"));
+}
+
+/// An app for the tests of the runtime, which counts what it gets.
+const Counter = struct {
+    keys: usize = 0,
+    ticked_ms: u32 = 0,
+    focus: [4]bool = undefined,
+    focus_count: usize = 0,
+
+    /// Frames rendered, which the runtime presents each time.
+    var frames: usize = 0;
+
+    pub fn handleKey(self: *Counter, _: events.KeyEvent) Action {
+        self.keys += 1;
+        return .none;
+    }
+
+    pub fn render(_: *const Counter, _: *canvases.Canvas, _: Context) void {
+        frames += 1;
+    }
+
+    pub fn tickInterval(_: *const Counter) ?u32 {
+        return 1000;
+    }
+
+    pub fn tick(self: *Counter, elapsed_ms: u32) void {
+        self.ticked_ms += elapsed_ms;
+    }
+
+    pub fn focused(self: *Counter, on: bool) void {
+        self.focus[self.focus_count] = on;
+        self.focus_count += 1;
+    }
+};
+
+test "out of the front the app runs on, draws nothing and gets no keys" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "events", .data = "focus off\nkey down a\ntick 1000\nbattery 40\nfocus on\nkey down b\n" });
+    const input = try directory.dir.openFile(io, "events", .{});
+    defer input.close(io);
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    var counter: Counter = .{};
+    Counter.frames = 0;
+    try loop(io, &host, &environment, &counter, true);
+    // The first frame, then one when it is in front again with the key that came after.
+    try std.testing.expectEqual(2, Counter.frames);
+    try std.testing.expectEqual(1, counter.keys);
+    try std.testing.expectEqual(1000, counter.ticked_ms);
+    try std.testing.expectEqual(40, environment.status.battery);
+    try std.testing.expectEqualSlices(bool, &.{ false, true }, counter.focus[0..counter.focus_count]);
+}
+
+test "ending a program that isn't open does nothing" {
+    var counter: Counter = .{};
+    var host: Host = undefined;
+    var environment: Environment = .init();
+    try std.testing.expect(!try act(std.testing.io, &host, &environment, &counter, .{ .end = 7 }));
+    try std.testing.expect(!child.endProgram(std.testing.io, 7));
 }

@@ -181,8 +181,7 @@ tested on Linux and Windows, and the system is built for the device.
 | the Pinyin dictionary in `kit/assets/pinyin` | the dictionary of the Pinyin input method of the Android Open Source Project | [Apache-2.0](kit/assets/pinyin/LICENSE.txt) |
 | the font of the side panel in `emulator/assets/fonts` | Monaspace Krypton, by GitHub | [OFL 1.1](emulator/assets/fonts/LICENSE.txt) |
 | the key legends in `emulator/assets` | glyphs of Montserrat, by the Montserrat project | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
-| the Christmas tree app in `apps/christmas-tree` | adapted from code © 2026 M5Stack Technology CO LTD | [MIT](apps/christmas-tree/LICENSE) |
-| `evcxr-aarch64-linux.tar.gz` in each release, built by `scripts/evcxr.sh` | evcxr 0.23.0, the Rust REPL, by the Evcxr authors | [MIT or Apache-2.0](https://github.com/evcxr/evcxr/blob/v0.23.0/LICENSE), both texts in the download |
+| the Christmas tree app in `apps/christmas-tree` | © 2026 Qian Qian "Qubik", the author of Qubix OS, also under MIT | [MIT](apps/christmas-tree/LICENSE) |
 
 This is a personal project, not made or supported by M5Stack. CardputerZero and M5Stack are
 names of their owner.

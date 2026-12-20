@@ -50,8 +50,20 @@ kit and Home search, the [voice recorder](design.md#voice-recorder), the
 [Camera](design.md#camera), each with simulated hardware. Editor gained replace,
 selection, cut/copy/paste, brackets and crash recovery; Files creates, renames and
 deletes; Terminal has the [Fish profile](design.md#optional-fish-profile).
-Next: Pinyin in every app, evcxr and a REPL screen for the language apps, apps that keep
-running in the background, and native first-time setup.
+The language apps open a REPL screen of their own for Python and OCaml; Rust runs files
+only, because its REPLs need more memory than the device has. Holding Esc or Fn+Tab keeps
+apps open for the [app switcher](design.md#app-switcher), where Backspace closes one, and
+GPS, Messages, Terminal, the recorder and the tracker keep working in the background.
+Next: the kit's layout and components, a typed language to replace Rust's REPL, Pinyin
+in every app, and native first-time setup.
+
+**Progress (Dec 20, 2026, background apps).** [Apps that work in the background](design.md#installed-apps)
+keep running out of the front: GPS, Messages, Terminal, the recorder and the tracker, and any
+installed app with `background = yes`. The kit tells an app `focus off` and `focus on`, and
+draws nothing and passes no keys while it is away. Backspace in the
+[app switcher](design.md#app-switcher) closes an app. The keys chosen for Files, Editor and
+Terminal are in the [shortcuts](design.md#shortcuts), and the tour teaches them. Tested
+headless, including GPS recording behind Editor through the system; not on the device.
 
 Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](design.md#app-switcher).
 
@@ -105,6 +117,14 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   eight apps. Open with Fn+Tab. Check both ends of the strip and the selected app's preview,
   task and memory. Resume with Enter. Cancel with Esc and verify that
   Editor still has its unsaved draft and cursor position.
+- Close apps in the switcher with Backspace: the first, the last and the one you came from.
+  Check that the next app takes the place, that Esc then stays on Home, and that closing the
+  last app returns Home. Close Editor with an unsaved change older than three seconds and
+  check that it offers the draft next time.
+- Start a GPS recording, hold Esc and use Editor for a minute. Check that the switcher marks
+  GPS **running** and that its time has moved on when it is back. Repeat with a Terminal job,
+  a recorder take and a playing tracker loop. On the device, check that an app in the
+  background never draws over the app in front and never acts on its keys.
 
 ## Next
 
@@ -321,6 +341,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 14. [App switcher](design.md#app-switcher) — `Z/C` browses a horizontal
     preview strip with the selected app's task and memory below. Enter
     resumes the selection and Esc returns to the original app. Use Fn+Tab to open it.
+    Backspace closes the selected app. Apps that work in the background show **running**.
 15. [Keyboard and mouse](design.md#keyboard-and-mouse) — choose USB or
     Bluetooth LE from one list. Use one destination at a time. Both offer
     five [modes](design.md#session-modes) — Type, Mouse, Media, Slides and Macros.

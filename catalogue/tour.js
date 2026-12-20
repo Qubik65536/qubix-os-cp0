@@ -45,17 +45,17 @@ const stops = [
   [
     'input',
     'One field, two inputs',
-    'Ctrl+Space, shijie, 1, Ctrl+Space.',
-    'Keep “Hello ” in place. Switch to CN and type shijie. Pick 1 for 世界. Switch back to EN and add !. English and Simplified Chinese Pinyin are both available everywhere you type.',
-    'Ctrl+Space s h i j i e 1 Ctrl+Space !',
+    'Tab, R. Then Ctrl+Space, shijie, 1.',
+    'Files shows your home folder. Tab shows the keys for files and folders: N makes a file, M a folder, R renames and D deletes. Rename Hello: add a space, switch to CN and type shijie, pick 1 for 世界, then switch back to EN and add !. English and Simplified Chinese Pinyin are both available everywhere you type.',
+    'Tab r Space Ctrl+Space s h i j i e 1 Ctrl+Space !',
     'input',
   ],
   [
     'editor',
     'Editor',
-    'Enter edits. Ctrl+Tab switches files.',
-    'View uses letters for navigation. Enter changes to Edit. Switch to your notes and back, then find square without losing the draft.',
-    'Enter Ctrl+Tab Ctrl+Tab Ctrl+F',
+    'Enter edits. Ctrl+M selects. Ctrl+Tab switches.',
+    'View uses letters for navigation. Enter changes to Edit. Ctrl+M sets a mark, and moving selects the text up to the cursor. Copy it, switch to your notes and back, then find square without losing the draft.',
+    'Enter Ctrl+M ArrowDown Ctrl+C Ctrl+Tab Ctrl+Tab Ctrl+F',
     'editor-view editor find',
   ],
   [
@@ -85,9 +85,9 @@ const stops = [
   [
     'switch',
     'App switcher',
-    'Fn+Tab opens the switcher. Z twice, Enter.',
-    'Start in Editor with six apps open. Switch to the running GPS task without losing your draft. The centre card shows the selected app, task and memory.',
-    'Fn+Tab z z Enter',
+    'Fn+Tab opens the switcher. Z, Backspace, Enter.',
+    'Start in Editor with six apps open. Close Settings with Backspace, the Del key, then resume GPS without losing your draft. The centre card shows the selected app, task and memory, and running for an app that works in the background.',
+    'Fn+Tab z Backspace Enter',
     'switcher',
   ],
   [
@@ -133,9 +133,9 @@ const stops = [
   [
     'gps',
     'GPS track',
-    'Z/C moves between data pages.',
-    'The trail stays visible as you move between Motion, Position and Trip. This example uses simulated data for the LoRa cap.',
-    'c c',
+    'C turns pages. Hold Esc, 6, Fn+Tab, Z, Enter.',
+    'The trail stays visible as you move between Motion, Position and Trip. GPS keeps recording when it leaves the front: hold Esc, open Editor, then come back with the switcher. This example uses simulated data for the LoRa cap.',
+    'c c Hold-Esc 6 Fn+Tab z Enter',
     'gps-track gps-position gps-trip',
   ],
   [
@@ -230,14 +230,14 @@ const instructions = {
     'Type ssh to narrow the list. Enter opens a match.',
   ],
   input: [
-    'In a text field press Ctrl+Space to switch to Pinyin.',
-    'Type shijie and press 1 to choose the first candidate.',
+    'In Files press Tab for N, M, R and D. R renames Hello.',
+    'Add a space. Ctrl+Space switches to Pinyin. Type shijie, press 1.',
     'Press Ctrl+Space again and type ! to finish the name.',
   ],
   editor: [
     'Press Enter to edit main.zig. Tab indents in Edit.',
-    'Press Ctrl+Tab for notes.md. Press it again for main.zig.',
-    'Ctrl+F finds square. Esc closes Find and keeps the draft.',
+    'Ctrl+M sets a mark. Fn+X selects down to line 6. Ctrl+C copies.',
+    'Ctrl+Tab twice visits notes.md. Ctrl+F finds square.',
   ],
   calc: [
     'In Calculator press Tab. Plot graph is already selected.',
@@ -256,8 +256,8 @@ const instructions = {
   ],
   switch: [
     'In an app, hold Fn and tap Tab. Release both to browse open apps.',
-    'From Editor, press Z twice to reach GPS. C moves the other way.',
-    'Enter resumes the selected app. Esc cancels and keeps your draft.',
+    'From Editor, press Z for Settings. Backspace, the Del key, closes it.',
+    'GPS takes its place, still running. Enter resumes it.',
   ],
   connections: [
     'Start in Network. Esc opens the tour list. X then Enter opens SSH.',
@@ -285,9 +285,9 @@ const instructions = {
     'Press Fn+Space for Modes, then 2 for Mouse.',
   ],
   gps: [
-    'Open GPS with the LoRa cap. Check the fix on Motion.',
-    'This example is recording. Tap C to see Position.',
-    'Tap C again to see Trip. Z goes back. The trail stays visible.',
+    'GPS is recording. Tap C for Position and again for Trip.',
+    'Hold Esc for Home. GPS keeps recording. Press 6 to open Editor.',
+    'Press Fn+Tab, Z for GPS and Enter. The time has moved on.',
   ],
   scope: [
     'Open Audio scope. The microphone supplies all three views.',
@@ -384,7 +384,12 @@ function openStop(d, i) {
   }
   if (sampleLists[stops[i].id]) d.trial.list = sampleLists[stops[i].id]
   if (stops[i].id === 'quick') d.trial.controls = { row: 4, values: [1, 0, 0, 0, 70, 40] }
-  if (stops[i].id === 'input') d.trial.typed = 'Hello '
+  if (stops[i].id === 'input') {
+    // Files lists the home folder first. R renames the selected folder.
+    d.trial.files = true
+    d.trial.typed = 'Hello'
+  }
+  if (stops[i].id === 'switch') d.trial.open = tasks.map((_, n) => n)
   visit(d, 'demo')
 }
 function library(d) {
@@ -438,8 +443,25 @@ function instruction(d) {
   if (id === 'editor') {
     if (t.notes) return 'Ctrl+Tab'
     if (t.pos === 0) return 'Enter'
+    if (t.pos === 1 && !t.copied) return !t.mark ? 'Ctrl+M' : !t.selected ? 'ArrowDown' : 'Ctrl+C'
     if (t.pos === 1) return t.visitedNotes ? 'Ctrl+F' : 'Ctrl+Tab'
     return
+  }
+  if (id === 'switch') {
+    if (t.closed && t.origin === gpsTask && t.selection == null) return
+    if (t.selection == null) return 'Fn+Tab'
+    // Close Settings first, then resume GPS.
+    const target = t.open.indexOf(t.closed ? gpsTask : t.open.at(-1))
+    if (t.selection === target) return t.closed ? 'Enter' : 'Backspace'
+    const n = t.open.length
+    return (target - t.selection + n) % n < (t.selection - target + n) % n ? 'c' : 'z'
+  }
+  if (id === 'gps') {
+    if (t.back) return
+    if (!t.away) return t.paged ? 'Hold-Esc' : 'c'
+    if (t.away === 'home') return '6'
+    if (t.away === 'editor') return 'Fn+Tab'
+    return t.strip ? 'z' : 'Enter'
   }
   if (id === 'keyboard') {
     if (t.pos === 0) return 'Enter'
@@ -468,6 +490,7 @@ function instruction(d) {
     return t.opened ? 'Space' : 'd'
   }
   if (id === 'input') {
+    if (t.files) return t.moreKeys ? 'r' : 'Tab'
     if (t.spell) {
       if (!'shijie'.startsWith(t.spell)) return 'Backspace'
       if (t.candidatePage) return 'ArrowLeft'
@@ -541,7 +564,7 @@ function inputPicture(t) {
   )
   text(12, 32, 'Rename folder', name)
   text(12, 54, 'Current name', txt)
-  right(54, 'Drafts', name)
+  right(54, 'Hello', name)
   const y = t.spell ? 73 : 83
   rect(4, y, 312, 25, tile)
   text(12, y + 6, 'name', accent)
@@ -770,35 +793,124 @@ const tasks = [
   ['gps-track', 'GPS', 'Recording', '16 MB'],
   ['settings', 'Settings', 'Display', '8 MB'],
 ]
-function switcherScreen(t) {
-  const i = t.selection
-  if (i == null) return picture(tasks[t.origin ?? 0][0])
-  if (i === 0 || i === 4) return picture(i === 0 ? 'switch-editor' : 'switch-gps')
-  bars('switcher  ' + (i + 1) + '/6', 'z/c|move|ent|resume|esc|back')
-  for (const offset of [-1, 0, 1]) {
+const gpsTask = 4
+// GPS works in the background, so the switcher says it is running, left of its memory.
+function runningMark(memory) {
+  text(312 - 8 * (memory.length + 8), 136, 'running', txt)
+}
+// The strip of open apps, as the switcher draws it. Each row is one of the tasks above.
+function drawStrip(open, i) {
+  bars('switcher  ' + (i + 1) + '/' + open.length, 'z/c|move|ent|open|del|close|esc|back')
+  for (const offset of open.length > 1 ? [-1, 0, 1] : [0]) {
     const x = 60 + 207 * offset
     rect(x, 23, 200, 108, offset ? main : accent)
     ctx.save()
     if (offset) ctx.globalAlpha = 0.45
-    ctx.drawImage(pictures[tasks[next(i + offset, tasks.length)][0]], x + 2, 25, 196, 104)
+    ctx.drawImage(pictures[tasks[open[next(i + offset, open.length)]][0]], x + 2, 25, 196, 104)
     ctx.restore()
   }
-  text(6, 136, tasks[i][1], name)
-  text(113, 136, tasks[i][2], txt)
-  right(136, tasks[i][3], accent)
+  const [, title, task, memory] = tasks[open[i]]
+  text(6, 136, title, name)
+  text(113, 136, task, txt)
+  right(136, memory, accent)
+  if (open[i] === gpsTask) runningMark(memory)
 }
-function switcherKey(t, key) {
-  if (t.selection == null) {
-    if (key !== 'fn+tab') return
-    t.selection = t.origin ?? 0
-  } else if (key === 'escape' || key === 'enter') {
-    if (key === 'enter') t.origin = t.selection
-    t.selection = null
-    t.pos = t.origin === 4 ? 4 : 0
+function switcherScreen(t) {
+  const i = t.selection
+  if (i == null) return picture(tasks[t.origin ?? 0][0])
+  const shown = t.open[i]
+  // The agreed sketches show the whole strip of six.
+  if (t.open.length === tasks.length && (shown === 0 || shown === gpsTask)) {
+    picture(shown ? 'switch-gps' : 'switch-editor')
+    if (shown) runningMark(tasks[gpsTask][3])
     return
-  } else if (key === 'z' || key === 'c')
-    t.selection = next(t.selection + (key === 'z' ? -1 : 1), tasks.length)
-  t.pos = t.selection === 4 ? 3 : t.selection === 5 ? 2 : 1
+  }
+  drawStrip(t.open, i)
+}
+function switcherKey(d, key) {
+  const t = d.trial
+  if (t.selection == null) {
+    if (key === 'fn+tab') t.selection = Math.max(0, t.open.indexOf(t.origin ?? 0))
+  } else if (key === 'escape' || key === 'enter') {
+    if (key === 'enter') t.origin = t.open[t.selection]
+    t.selection = null
+  } else if (key === 'backspace') {
+    // Closing Editor or GPS would end this example.
+    if ([0, gpsTask].includes(t.open[t.selection])) {
+      d.error = 'Keep Editor and GPS open in this example. Close another app.'
+      return
+    }
+    t.open.splice(t.selection, 1)
+    t.selection = Math.min(t.selection, t.open.length - 1)
+    t.closed = true
+  } else if (key === 'z' || key === 'c') t.selection = next(t.selection + (key === 'z' ? -1 : 1), t.open.length)
+}
+// GPS in the background: Home, then Editor, then the switcher with GPS and Editor.
+const gpsStrip = [gpsTask, 0]
+function gpsAway(t) {
+  if (t.away === 'home') {
+    startFrame()
+    for (const k of ['c', 'c', 'c']) keyToZig(k)
+    return ctx.putImageData(raster(0), 0, 0)
+  }
+  if (t.away === 'editor') return picture('editor-view')
+  drawStrip(gpsStrip, t.strip)
+}
+function gpsKey(t, raw, key) {
+  if (!t.away) {
+    if (raw === 'Hold-Esc') t.away = 'home'
+    else if (key === 'c' || key === 'z') {
+      t.pos = next(t.pos + (key === 'c' ? 1 : -1), 3)
+      if (t.pos === 2) t.paged = true
+    }
+  } else if (t.away === 'home') {
+    if (key === '6') t.away = 'editor'
+  } else if (t.away === 'editor') {
+    if (raw === 'Fn+Tab') {
+      t.away = 'switcher'
+      t.strip = 1
+    }
+  } else if (key === 'z' || key === 'c') t.strip ^= 1
+  else if (key === 'escape' || key === 'enter') {
+    // Enter on GPS resumes it. Esc, or Enter on Editor, returns to Editor.
+    const resumed = key === 'enter' && !t.strip
+    t.away = resumed ? null : 'editor'
+    if (resumed) t.back = true
+  }
+}
+// The time GPS shows after it recorded behind Editor.
+function gpsResumed(stop, t) {
+  picture(stop.frames[t.pos])
+  rect(52, 24, 46, 15, bg)
+  text(54, 26, '01:46', name)
+}
+// Files as it opens on the home folder, before R renames the selected folder.
+function filesList(t) {
+  bars('~/', t.moreKeys ? 'n|file|m|folder|r|rename|d|delete' : 'ent|open|esc|quit|.|hidden|tab|more')
+  ;[
+    ['Drafts/', ''],
+    ['Hello/', ''],
+    ['notes.md', '94 B'],
+    ['todo.txt', '51 B'],
+  ].forEach(([entry, size], i) => {
+    const y = 22 + 18 * i
+    rect(4, y, 308, 16, i === 1 ? sel : tile)
+    text(13, y + 4, entry, i === 1 && !orange ? on : name)
+    text(304 - 8 * size.length, y + 4, size, txt)
+  })
+}
+// Editor after Ctrl+M and a move down: the text from the mark to the cursor is selected.
+function editorSelection(t) {
+  picture('editor')
+  // The cursor leaves the end of line 5 for the end of line 6.
+  rect(225, 110, 4, 16, tile)
+  if (t.selected) {
+    ctx.save()
+    ctx.globalAlpha = 0.5
+    rect(33, 127, 184, 15, sel)
+    ctx.restore()
+  }
+  rect(217, 127, 2, 15, accent)
 }
 function cameraScreen(t, stop) {
   const shot = pictures[t.photos.at(-1)]
@@ -830,8 +942,10 @@ function drawDemo(d) {
     t.list.forEach((item, i) => lineAt(54 + 28 * i, item, i === t.picker ? 'Open' : '', i === t.picker))
     return
   }
-  if (stop?.id === 'input') return inputPicture(t)
+  if (stop?.id === 'input') return t.files ? filesList(t) : inputPicture(t)
   if (stop?.id === 'switch') return switcherScreen(t)
+  if (stop?.id === 'gps' && t.away) return gpsAway(t)
+  if (stop?.id === 'gps' && t.back) return gpsResumed(stop, t)
   if (t.controls && [1, 4].includes(t.pos)) return quickPanel(t.controls)
   if (stop?.id === 'camera') return cameraScreen(t, stop)
   if (stop?.id === 'ir' && t.soundRemote) {
@@ -871,6 +985,7 @@ function drawDemo(d) {
     text(34, 74, 'Find square in main.zig.', name)
     return
   }
+  if (stop?.id === 'editor' && t.pos === 1 && t.moved) return editorSelection(t)
   if (stop?.id === 'keyboard' && t.pos === 3) {
     picture('mouse-ready')
     rect(170, 20, 150, 22, bg)
@@ -979,7 +1094,14 @@ function tryKey(d, k) {
   const raw = k === 'Space' ? ' ' : k
   const move = { ArrowUp: 'f', ArrowDown: 'x', ArrowLeft: 'z', ArrowRight: 'c' }
   const key = (move[raw] || raw).toLowerCase()
-  if (stop.id === 'switch') return switcherKey(t, key)
+  if (stop.id === 'switch') return switcherKey(d, key)
+  if (stop.id === 'gps') return gpsKey(t, raw, key)
+  if (stop.id === 'input' && t.files) {
+    if (raw === 'Tab') t.moreKeys = !t.moreKeys
+    else if (key === 'r') t.files = false
+    else if (['n', 'm', 'd'].includes(key)) d.error = 'This example renames the Hello folder. Press R.'
+    return
+  }
   if (t.list) return listKey(t, key, stop.id)
   if (stop.id === 'ir') {
     if (raw === 'Tab') {
@@ -997,7 +1119,18 @@ function tryKey(d, k) {
       t.notes = !t.notes
       t.visitedNotes = true
     } else if (raw === 'Enter' && !t.notes && !t.pos) t.pos = 1
-    else if (raw === 'Ctrl+F' && !t.notes && t.pos === 1 && t.visitedNotes) t.pos = 2
+    else if (raw === 'Ctrl+M' && !t.notes && t.pos === 1) {
+      t.mark = !t.mark
+      t.selected = false
+    } else if (raw === 'ArrowDown' && !t.notes && t.pos === 1) {
+      t.moved = true
+      t.selected = !!t.mark
+    } else if (raw === 'Ctrl+C' && !t.notes && t.selected) {
+      // Copying keeps the text and clears the mark, as in Editor.
+      t.copied = true
+      t.mark = false
+      t.selected = false
+    } else if (raw === 'Ctrl+F' && !t.notes && t.pos === 1 && t.visitedNotes && t.copied) t.pos = 2
     return
   }
   if (stop.id === 'keyboard') {
@@ -1071,7 +1204,7 @@ function tryKey(d, k) {
   } else if (stop.id === 'store') {
     if (raw === ' ') t.search = true
     else if (['z', 'c'].includes(key)) t.tab = next(t.tab + (key === 'z' ? -1 : 1), 3)
-  } else if (['gps', 'radio', 'scope'].includes(stop.id) && ['c', 'z'].includes(key)) {
+  } else if (['radio', 'scope'].includes(stop.id) && ['c', 'z'].includes(key)) {
     t.pos = next(t.pos + (key === 'c' ? 1 : -1), stop.frames.length)
     return
   } else if (!match) {
@@ -1092,7 +1225,7 @@ function escapeTarget(d) {
   if (t.menu) return 'cancel'
   if (t.list && t.picker == null && !(stopOf(d).id === 'sound' && !t.pos)) return 'list'
   if (t.pos > 0 && ['calc', 'editor', 'python', 'nfc', 'settings'].includes(stopOf(d).id)) return 'back'
-  if (t.selection != null) return 'cancel'
+  if (t.selection != null || t.away === 'switcher') return 'cancel'
   if (t.spell) return 'cancel'
   if (t.search) return stopOf(d).id === 'store' ? 'store' : 'home'
   if (t.focus === 'app') return 'home'
@@ -1183,7 +1316,15 @@ function practiceHint(d) {
   const t = d.trial,
     id = stopOf(d).id,
     goal = instruction(d)
-  if (t.selection != null) return 'z/c|move|ent|resume'
+  if (t.selection != null || t.away === 'switcher') {
+    const shown = t.away ? gpsStrip[t.strip] : t.open[t.selection]
+    if (goal === 'Backspace') return 'del|close ' + tasks[shown][1]
+    if (goal === 'Enter') return 'ent|resume ' + tasks[shown][1]
+    return 'z/c|move|ent|open'
+  }
+  if (id === 'input' && t.files) return t.moreKeys ? 'r|rename|n/m|new|d|delete' : 'tab|more keys'
+  if (id === 'gps' && !t.complete && goal !== 'c')
+    return { 'Hold-Esc': 'hold esc|home', 6: '6|editor', 'Fn+Tab': 'fn+tab|switch apps' }[goal]
   if (t.menu) return '7-0|assign'
   if (t.spell)
     return syllables[t.spell]
@@ -1230,6 +1371,9 @@ function practiceHint(d) {
   if (goal === 'Fn+Esc') return 'fn+esc|send Esc'
   if (goal === 'Fn+Space' || (id === 'keyboard' && t.pos === 3)) return 'fn+space|modes'
   if (goal === 'Ctrl+Tab') return 'ctrl+tab|' + (t.notes ? 'main.zig' : 'notes.md')
+  if (goal === 'Ctrl+M') return '^m|mark'
+  if (goal === 'ArrowDown') return 'fn+x|select down'
+  if (goal === 'Ctrl+C') return '^c|copy'
   if (id === 'camera')
     return (
       { c: 'c|zoom in', z: 'z|zoom out', 6: '6|take photo', 4: '4|gallery' }[goal] || 'z/c|zoom|4|gallery'
@@ -1286,18 +1430,18 @@ const takeaways = {
   quick: 'EXT power is now in row 3. Airplane is a spare in row 7.',
   settings: 'Display shows when the screen sleeps.',
   search: 'In Search, letters type. On Home, C moves right.',
-  input: 'Ctrl+Space changes input and keeps the same text.',
-  editor: 'Ctrl+F finds text while editing.',
+  input: 'Tab shows the file keys. Ctrl+Space keeps the text.',
+  editor: 'Ctrl+M selects, and Ctrl+F finds text while editing.',
   calc: 'The curve shows y = 4 at x = 2.',
   store: 'A share code can find an app by itself.',
   pins: 'Key 2 follows the page. Key 7 stays with Messages.',
-  switch: 'GPS keeps tracking while you edit.',
+  switch: 'Backspace closed Settings. GPS kept recording.',
   connections: 'T shows your saved networks.',
   messages: 'Radio shows new texts. Tab returns to Chat.',
   nfc: 'You can read a tag or share a note.',
   camera: 'Z/C zoom. Press 4 for Gallery.',
   keyboard: 'Switch modes to control a pointer or type.',
-  gps: 'The trail stays in view across pages.',
+  gps: 'GPS kept recording while Editor was in front.',
   scope: 'Spectrum shows the frequency peaks.',
   radio: 'Compare bursts with signal levels.',
   ir: 'Tab changes remotes. N turns a page.',
@@ -1359,18 +1503,18 @@ const tasksToTry = {
   quick: 'Replace Airplane with EXT power.',
   settings: 'Set Screen timeout to 5 min.',
   search: 'Find SSH from Home.',
-  input: 'Add a Chinese word after Hello.',
-  editor: 'Check notes, then find square.',
+  input: 'Rename Hello with a Chinese word.',
+  editor: 'Copy a line, check notes, find square.',
   calc: 'Plot the function square(x).',
   store: 'Find Field Notes by code N42.',
   pins: 'Pin Messages to 7 on both pages.',
-  switch: 'Resume GPS without closing Editor.',
+  switch: 'Close Settings, then resume GPS.',
   connections: 'Explore Network, SSH and Tailscale.',
   messages: 'Talk on Radio while Chat stays open.',
   nfc: 'Share the note from this tag.',
   camera: 'Take and review a zoomed photo.',
   keyboard: 'Switch from typing to mouse control.',
-  gps: 'Check position and trip distance.',
+  gps: 'Keep recording while you use Editor.',
   scope: 'Look for clipping in the waveform.',
   radio: 'Find recent radio bursts.',
   ir: 'Try Sound, then find Back on TV.',
@@ -1556,13 +1700,20 @@ function exercisePrompt(t, stop, goal) {
         z: 'The zoom level stayed the same. Press Z for the full frame.',
       }[goal] || takeaways.camera
     )
+  if (stop.id === 'input' && t.files)
+    return t.moreKeys
+      ? 'The hint bar shows N, M, R and D. Press R to rename the Hello folder.'
+      : 'Files shows your home folder with Hello selected. Tab shows more keys.'
   if (stop.id === 'editor') {
     if (t.notes) return 'Press Ctrl+Tab to return to main.zig.'
     if (!t.pos) return 'Press Enter to edit main.zig.'
+    if (goal === 'Ctrl+M') return 'Press Ctrl+M to set a mark at the cursor.'
+    if (goal === 'ArrowDown') return 'Hold Fn and press X to move down. The text from the mark to the cursor is selected.'
+    if (goal === 'Ctrl+C') return 'Press Ctrl+C to copy the selection. Ctrl+X cuts and Ctrl+V pastes.'
     if (t.pos === 1)
       return t.visitedNotes
         ? 'The draft and cursor are intact. Press Ctrl+F to find square.'
-        : 'Use Ctrl+Tab to check notes.md. The on-screen button works if your browser switches tabs.'
+        : 'Copied. Use Ctrl+Tab to check notes.md. The on-screen button works if your browser switches tabs.'
   }
   if (stop.id === 'messages') {
     if (!t.pos) return 'Press Tab to open Radio. Your chat draft stays here.'
@@ -1573,7 +1724,18 @@ function exercisePrompt(t, stop, goal) {
   if (t.list && goal === 'Escape') return 'Press Esc to choose another app in this exercise.'
 
   if (stop.id === 'switch' && t.selection == null)
-    return 'Hold Fn and tap Tab to open the switcher. You can also use the Fn+Tab button below.'
+    return t.closed
+      ? 'Open the switcher again and resume GPS.'
+      : 'Hold Fn and tap Tab to open the switcher. You can also use the Fn+Tab button below.'
+  if (stop.id === 'gps')
+    return {
+      c: 'GPS is recording. Tap C to see the next page.',
+      'Hold-Esc': 'Hold Esc to go Home. GPS keeps recording in the background.',
+      6: 'Press 6 to open Editor, the sixth tile on this page.',
+      'Fn+Tab': 'Editor is in front and GPS still records. Hold Fn and tap Tab to open the switcher.',
+      z: 'Press Z to select GPS. It shows running next to its memory.',
+      Enter: 'GPS is selected and still recording. Enter resumes it.',
+    }[goal]
   if (stop.id === 'pins')
     return {
       2: t.page
@@ -1588,10 +1750,12 @@ function exercisePrompt(t, stop, goal) {
           ? 'Move left with Z until you return to page one.'
           : 'Move left to the second tile.',
     }[goal]
-  if (stop.id === 'switch')
-    return t.selection === 4
-      ? 'GPS is selected. Enter resumes the recording screen.'
-      : 'Move left with Z until GPS is in the centre.'
+  if (stop.id === 'switch') {
+    const shown = tasks[t.open[t.selection]][1]
+    if (goal === 'Backspace') return shown + ' is selected. Backspace, the Del key, closes it. The next app takes its place.'
+    if (goal === 'Enter') return 'GPS is selected and still recording. Enter resumes it.'
+    return 'Move with ' + goal.toUpperCase() + ' until ' + (t.closed ? 'GPS' : 'Settings') + ' is in the centre.'
+  }
   if (stop.id === 'home')
     return (
       'Move right to page 2. Press C ' +
@@ -1628,7 +1792,7 @@ function tourControls(d, press, info) {
       cancel:
         stop.id === 'keyboard'
           ? 'Esc returns to the previous mode.'
-          : t.selection != null
+          : t.selection != null || t.away === 'switcher'
             ? 'Esc returns to the original app.'
             : t.menu || (t.controls && !t.spell)
               ? 'Esc cancels the selection.'
@@ -1654,9 +1818,10 @@ function tourControls(d, press, info) {
       }[stop.id] || []
     if (live) options.push(...launcherPad(t))
     if (stop.id === 'switch') {
-      if (t.selection != null) options.push('z', 'c', 'Enter')
+      if (t.selection != null) options.push('z', 'c', 'Enter', 'Backspace')
       else options.push('Fn+Tab')
     }
+    if (stop.id === 'input' && t.files) options.splice(0, options.length, 'Tab', 'r')
     if (stop.id === 'pins' && t.focus === 'home') {
       if (t.menu) options.splice(0, options.length, '7', '8', '9', '0')
       else options.push('Tab', '2', '7', '8', '9', '0')
@@ -1672,6 +1837,7 @@ function tourControls(d, press, info) {
       else options.push('Fn+Space')
       if (t.pos === 1) options.push('Fn+Esc')
     }
+    if (stop.id === 'editor' && t.pos === 1) options.push('Ctrl+M', 'ArrowDown', 'Ctrl+C')
     if (stop.id === 'editor' && t.pos < 2) options.push('Ctrl+Tab')
     if (stop.id === 'camera') {
       options.push('z', 'c')
@@ -1679,7 +1845,8 @@ function tourControls(d, press, info) {
     }
     if (stop.id === 'quick' && t.search) options.push('quick')
     if (stop.id === 'quick' && [1, 4].includes(t.pos)) options.push('f', 'x', 'z', 'c')
-    if (['gps', 'scope', 'radio'].includes(stop.id)) options.push('z', 'c')
+    if (['scope', 'radio'].includes(stop.id) || (stop.id === 'gps' && !t.away)) options.push('z', 'c')
+    if (stop.id === 'gps' && t.away === 'switcher') options.push('z', 'c', 'Enter')
     if (t.search && !live) options.push('Ctrl+Space')
     options.push('Hold-Tab')
     if (t.cn) options.push('shijie', 'nihao', '1')

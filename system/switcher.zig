@@ -1,4 +1,5 @@
-//! The app switcher: a strip of the open apps, each with its last frame, to bring one back.
+//! The app switcher: a strip of the open apps, each with its last frame, to bring one back or to
+//! close one with Backspace.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -22,6 +23,8 @@ pub const Entry = struct {
     task: []const u8 = "",
     preview: ?*const [kit.preview_size]u8 = null,
     memory_kib: ?u32 = null,
+    /// It keeps running out of the front, such as GPS while it records.
+    running: bool = false,
 };
 
 /// What a key in the switcher asks for.
@@ -30,6 +33,8 @@ pub const Choice = union(enum) {
     open: kit.Program,
     /// Close the switcher, and stay where the system is.
     close,
+    /// End this open program, by its id. The strip stays, without it.
+    end: u32,
 };
 
 fn colorAt(preview: *const [kit.preview_size]u8, x: usize, y: usize) kit.Color {
@@ -95,6 +100,14 @@ pub const Switcher = struct {
         return switcher;
     }
 
+    /// The strip after a program has ended: the next app takes the place of the closed one, or
+    /// the one before when it was last.
+    pub fn update(self: *Switcher, entries: []const Entry) void {
+        self.count = entries.len;
+        @memcpy(self.entries[0..entries.len], entries);
+        self.selected = @min(self.selected, entries.len -| 1);
+    }
+
     /// Back to the program that was in front, if there was one.
     fn back(self: *const Switcher) Choice {
         for (self.entries[0..self.count]) |entry| if (entry.id == self.origin) return .{ .open = entry.program };
@@ -113,6 +126,8 @@ pub const Switcher = struct {
                 .left => -1,
                 .right => 1,
                 .enter => return if (self.count == 0) null else .{ .open = self.entries[self.selected].program },
+                // The Del key of the device is Backspace.
+                .backspace, .delete => return if (self.count == 0) null else .{ .end = self.entries[self.selected].id },
                 .esc => return self.back(),
                 else => return null,
             },
@@ -142,17 +157,22 @@ pub const Switcher = struct {
             drawPreview(canvas, theme, entry, preview_left, true);
             kit.mono.draw(canvas, 6, info_top, entry.app.name, theme.name);
             kit.mono.draw(canvas, @divTrunc(kit.width - kit.mono.measure(entry.task), 2), info_top, entry.task, theme.text);
+            var right: i32 = kit.width - 6;
             if (entry.memory_kib) |kib| {
                 var memory: [16]u8 = undefined;
-                kit.mono.drawRightAligned(canvas, kit.width - 6, info_top, printMemory(&memory, kib), theme.highlight);
+                const shown = printMemory(&memory, kib);
+                kit.mono.drawRightAligned(canvas, right, info_top, shown, theme.highlight);
+                right -= kit.mono.measure(shown) + kit.mono.advance;
             }
+            if (entry.running) kit.mono.drawRightAligned(canvas, right, info_top, "running", theme.text);
         }
         kit.widgets.drawTitleBar(canvas, theme, title, context.status);
         kit.widgets.drawHintBar(canvas, theme, if (self.count == 0) &.{
             .{ .key = "esc", .action = "back" },
         } else &.{
             .{ .key = "z/c", .action = "move" },
-            .{ .key = "ent", .action = "resume" },
+            .{ .key = "ent", .action = "open" },
+            .{ .key = "del", .action = "close" },
             .{ .key = "esc", .action = "back" },
         }, null);
     }
@@ -203,6 +223,21 @@ test "an empty strip opens nothing" {
     try std.testing.expectEqual(Choice.close, pressNamed(&switcher, .esc).?);
 }
 
+test "backspace closes the selected app, and the next one takes its place" {
+    var switcher: Switcher = .init(&sample, 5);
+    try std.testing.expectEqual(Choice{ .end = 5 }, pressNamed(&switcher, .backspace).?);
+    // The kit ends it, and the system gives the strip without it.
+    switcher.update(&.{ sample[0], sample[2] });
+    try std.testing.expectEqualStrings("gps", switcher.entries[switcher.selected].app.name);
+    try std.testing.expectEqual(Choice{ .end = 9 }, pressNamed(&switcher, .delete).?);
+    switcher.update(sample[0..1]);
+    try std.testing.expectEqualStrings("settings", switcher.entries[switcher.selected].app.name);
+    // Editor was in front and is closed: Esc stays where the system is.
+    try std.testing.expectEqual(Choice.close, pressNamed(&switcher, .esc).?);
+    var empty: Switcher = .init(&.{}, null);
+    try std.testing.expectEqual(null, pressNamed(&empty, .backspace));
+}
+
 test "memory is shown in megabytes" {
     var buffer: [16]u8 = undefined;
     try std.testing.expectEqualStrings("18 MB", printMemory(&buffer, 18 * 1024 + 100));
@@ -216,6 +251,7 @@ test "every strip renders in both themes" {
     var entries = sample;
     entries[1].preview = &test_preview;
     entries[1].memory_kib = 18432;
+    entries[2].running = true;
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
         const theme = name.load();
         for (0..entries.len + 1) |count| {

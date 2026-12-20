@@ -5,7 +5,9 @@
 //!
 //! An app runs in front of the system. Its Esc at the top quits it, and Home comes back with
 //! the app's tile selected. Holding Esc or Tab, or Fn+Tab, pauses it instead: it stays open
-//! behind Home, the lock screen or the switcher, and comes back from there. See kit/child.zig.
+//! behind Home, the lock screen or the switcher, and comes back from there. An app that works in
+//! the background, such as GPS while it records, keeps running there. Backspace in the switcher
+//! closes an app. See kit/child.zig.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -100,11 +102,12 @@ pub const System = struct {
     fn openSetting(self: *System, setting: kit.settings.Setting) kit.Action {
         for (self.home.pages) |page| for (page) |app| {
             if (!std.mem.eql(u8, app.name, "settings")) continue;
-            const program = app.program orelse {
+            var program = app.launch() orelse {
                 self.screen = .{ .app = app };
                 return .none;
             };
-            return .{ .open = .{ .path = program, .argument = setting.name() } };
+            program.argument = setting.name();
+            return .{ .open = program };
         };
         return .none;
     }
@@ -112,14 +115,14 @@ pub const System = struct {
     /// Runs an installed app, or shows the placeholder of a built-in one. An app that is
     /// open already comes back as it was.
     fn openApp(self: *System, app: App) kit.Action {
-        const program = app.program orelse {
+        const program = app.launch() orelse {
             self.screen = .{ .app = app };
             return .none;
         };
         // Home is behind the app, with its tile selected, when the app quits.
         self.screen = .home;
         _ = self.home.select(app.name);
-        return .{ .open = .{ .path = program } };
+        return .{ .open = program };
     }
 
     /// Keeps a change from Quick Controls. A failed save leaves the change on screen.
@@ -140,17 +143,27 @@ pub const System = struct {
         if (values.theme != self.values.theme) environment.apply(.{ .theme = values.theme });
     }
 
-    /// A program has left the front: it quit, or a held key or Fn+Tab paused it.
+    /// A program has left the front: it quit, it was closed in the switcher, or a held key or
+    /// Fn+Tab took it out of the front.
     pub fn left(self: *System, leave: kit.Leave, id: u32, programs: []const kit.OpenProgram) void {
         self.open_count = programs.len;
-        for (programs, self.open[0..programs.len]) |program, *entry| entry.* = .{
-            .id = program.id,
-            .app = appOf(self.home.pages, program.path),
-            .program = .{ .path = program.path, .argument = program.argument },
-            .task = if (program.argument) |argument| std.fs.path.basename(argument) else "",
-            .preview = program.preview,
-            .memory_kib = program.memory_kib,
-        };
+        for (programs, self.open[0..programs.len]) |program, *entry| {
+            const app = appOf(self.home.pages, program.path);
+            entry.* = .{
+                .id = program.id,
+                .app = app,
+                .program = .{ .path = program.path, .argument = program.argument, .background = app.background },
+                .task = if (program.argument) |argument| std.fs.path.basename(argument) else "",
+                .preview = program.preview,
+                .memory_kib = program.memory_kib,
+                .running = program.background,
+            };
+        }
+        // The strip follows a program closed in it. Closing the last one leaves it for Home.
+        if (self.switcher) |*shown| if (programs.len == 0) {
+            self.switcher = null;
+            self.screen = .home;
+        } else shown.update(self.open[0..self.open_count]);
         switch (leave) {
             .quit => {},
             // The key is still down: its repeats and its release must not act again.
@@ -197,11 +210,18 @@ pub const System = struct {
         }
         if (self.switcher) |*shown| {
             const choice = shown.handleKey(event) orelse return .none;
-            self.switcher = null;
-            return switch (choice) {
-                .open => |program| .{ .open = program },
-                .close => .none,
-            };
+            switch (choice) {
+                // The kit ends it, and `left` gives the strip without it.
+                .end => |id| return .{ .end = id },
+                .open => |program| {
+                    self.switcher = null;
+                    return .{ .open = program };
+                },
+                .close => {
+                    self.switcher = null;
+                    return .none;
+                },
+            }
         }
         const is_back = event.down and event.is(.esc);
         if (self.quick) |*quick| {
@@ -486,6 +506,37 @@ test "fn+tab on Home opens the switcher, enter resumes the selection" {
     try std.testing.expect(system.switcher == null and system.screen == .home);
 }
 
+/// The programs of the random test: two paused, one that runs in the background.
+const fuzz_programs = open_programs ++ [_]kit.OpenProgram{
+    .{ .id = 6, .path = "/bin/qubix-gps", .argument = null, .preview = null, .memory_kib = 16 * 1024, .background = true },
+};
+
+test "backspace in the switcher closes an app, and closing the last leaves for Home" {
+    var system: System = .{};
+    system.left(.switcher, 4, &open_programs);
+    const backspace: kit.KeyEvent = .{ .key = .{ .named = .backspace }, .down = true };
+    try std.testing.expectEqual(4, system.handleKey(backspace).end);
+    // The kit ends it, and says which programs are still open.
+    system.left(.quit, 4, open_programs[0..1]);
+    try std.testing.expectEqual(1, system.switcher.?.count);
+    try std.testing.expectEqual(1, system.switcher.?.entries[0].id);
+    try std.testing.expectEqual(1, system.handleKey(backspace).end);
+    system.left(.quit, 1, &.{});
+    try std.testing.expect(system.switcher == null and system.screen == .home);
+}
+
+test "an app that works in the background opens as one, and the switcher marks it running" {
+    const first = [_]App{.{ .icon = .gps, .name = "gps", .program = "/bin/qubix-gps", .background = true }};
+    const pages = [_][]const App{&first};
+    var system: System = .{ .home = .{ .pages = &pages } };
+    const action = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expect(action.open.background);
+    system.left(.home, 6, fuzz_programs[2..]);
+    _ = system.handleKey(.{ .key = .{ .named = .tab }, .down = true, .function = true });
+    try std.testing.expect(system.switcher.?.entries[0].running);
+    try std.testing.expect(system.switcher.?.entries[0].program.background);
+}
+
 var fuzz_canvas: kit.Canvas = .{};
 
 const search_module = @import("search.zig");
@@ -507,7 +558,11 @@ fn expectRules(system: *const System) !void {
         for (values.quick_controls[0..index]) |other| try std.testing.expect(control != other);
     }
     if (system.quick) |quick| try std.testing.expect(quick.selected < kit.settings.panel_rows);
-    if (system.switcher) |shown| try std.testing.expect(shown.count == 0 or shown.selected < shown.count);
+    if (system.switcher) |shown| {
+        try std.testing.expect(shown.count == 0 or shown.selected < shown.count);
+        // The strip shows the programs that are open, also after one was closed in it.
+        try std.testing.expectEqual(system.open_count, shown.count);
+    }
     if (system.screen == .search) {
         var buffer: [@import("search.zig").max_results]@import("search.zig").Result = undefined;
         const count = system.screen.search.matches(system.home.pages, &buffer).len;
@@ -535,6 +590,9 @@ test "random keys, holds, programs and time never break the system" {
     const leaves = std.enums.values(kit.Leave);
     for (0..20) |_| {
         var system: System = .{ .home = .{ .pages = &pages } };
+        // The programs the kit would list, as the system was last told.
+        var programs: [fuzz_programs.len]kit.OpenProgram = undefined;
+        var program_count: usize = 0;
         for (0..2000) |step| {
             const query_before = if (system.screen == .search) system.screen.search.query() else "";
             var query: [search_module.max_query]u8 = undefined;
@@ -545,15 +603,31 @@ test "random keys, holds, programs and time never break the system" {
             var event: ?kit.KeyEvent = null;
             switch (random.uintLessThan(u8, 12)) {
                 0...5 => {
-                    const key: @FieldType(kit.KeyEvent, "key") = if (random.boolean())
+                    // Backspace often, to close apps in the switcher.
+                    const key: @FieldType(kit.KeyEvent, "key") = if (random.uintLessThan(u8, 8) == 0)
+                        .{ .named = .backspace }
+                    else if (random.boolean())
                         .{ .named = named[random.uintLessThan(usize, named.len)] }
                     else
                         .{ .character = random.intRangeAtMost(u8, 32, 126) };
                     event = .{ .key = key, .down = random.uintLessThan(u8, 4) != 0, .ctrl = random.uintLessThan(u8, 8) == 0, .function = random.uintLessThan(u8, 10) == 0 };
-                    _ = system.handleKey(event.?);
+                    const action = system.handleKey(event.?);
+                    // As the kit does: end the program, then say which are open.
+                    if (action == .end) for (programs[0..program_count], 0..) |program, index| {
+                        if (program.id != action.end) continue;
+                        std.mem.copyForwards(kit.OpenProgram, programs[index .. program_count - 1], programs[index + 1 .. program_count]);
+                        program_count -= 1;
+                        system.left(.quit, action.end, programs[0..program_count]);
+                        for (system.open[0..system.open_count]) |entry| try std.testing.expect(entry.id != action.end);
+                        break;
+                    };
                 },
                 6...8 => system.tick(random.uintLessThan(u32, 700)),
-                9 => system.left(leaves[random.uintLessThan(usize, leaves.len)], random.intRangeAtMost(u32, 1, 5), open_programs[0..random.uintAtMost(usize, open_programs.len)]),
+                9 => {
+                    program_count = random.uintAtMost(usize, fuzz_programs.len);
+                    @memcpy(programs[0..program_count], fuzz_programs[0..program_count]);
+                    system.left(leaves[random.uintLessThan(usize, leaves.len)], random.intRangeAtMost(u32, 1, 6), programs[0..program_count]);
+                },
                 else => _ = system.start(),
             }
             try expectRules(&system);

@@ -131,8 +131,8 @@ source or notes. Check it before relying on it.
   [app switcher](design.md#app-switcher) and the lock screen, and that the saved frame comes
   back on the framebuffer.
 - Check how long `whisper-cli` takes on the device and whether `rustc` and `cargo` fit in its
-  memory, for Timed Notes and Rust. In an arm64 container, `evcxr` used about 526 MB at start
-  and 600 MB soon after; the device has 512 MB, so the Rust REPL may not fit.
+  memory, for Timed Notes and Rust. A Rust REPL doesn't fit: in an arm64 container, evcxr used
+  about 526 MB at start and 600 MB soon after, and the device has 512 MB, so Rust has no REPL.
 - Check whether the USB keyboard function becomes `/dev/hidg0`, and whether writes to it
   block when the computer doesn't read.
 - Check the [shortcuts](design.md#shortcuts) with each release order.

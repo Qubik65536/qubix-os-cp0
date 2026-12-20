@@ -130,9 +130,11 @@ numbers type into the query. Apps keep their own number keys.
 **Built.** While an app runs, the system holds back Esc and Tab until it knows whether
 they are tapped or held. A tap reaches the app. Holding Tab locks, with the app paused
 behind the lock screen. Holding Esc goes Home and keeps the app paused, so the
-[app switcher](#app-switcher) can resume it. Up to eight apps stay open; opening a ninth
+[app switcher](#app-switcher) can resume it, and Backspace there closes it. An app that
+works in the background, such as GPS while it records, keeps running instead of pausing
+(see [installed apps](#installed-apps)). Up to eight apps stay open; opening a ninth
 ends the one used longest ago. On the device the system takes the keyboard for itself
-while an app is paused. Tested headless.
+while no app is in front. Tested headless.
 
 They do what the stickers on the device say:
 
@@ -152,7 +154,14 @@ A modified key must not trigger the plain tap or hold action.
 | Where | Keys | Action |
 | --- | --- | --- |
 | [Apps](#app-switcher) | Fn+Tab | Switch apps |
+| [App switcher](#app-switcher) | Backspace (Del) | Close the selected app |
 | [Editor](#text-editor) | Ctrl+Tab | Next file |
+| [Editor](#text-editor) | Ctrl+M, then move | Select from the mark to the cursor |
+| [Editor](#text-editor) | Ctrl+X / Ctrl+C / Ctrl+V | Cut / copy / paste |
+| [Files](#files) | Tab | Show N, M, R and D in the hint bar |
+| [Files](#files) | N / M / R / D | New file / new folder / rename / delete |
+| [Terminal](#terminal) | F4 / F5 · F6 | Pan left / right · 40 or 80 columns |
+| [Terminal](#terminal) | Ctrl+F4 / Ctrl+F5 / Ctrl+F6 | Send F4, F5 or F6 to the program |
 | [Keyboard](#session-modes) | Fn+Space | Choose a mode |
 | Type | Fn+Esc / Esc | Send Esc to the computer / return to Devices |
 | [Media remote](#media-remote) | Q/W/E and A/S/D | Playback and volume |
@@ -167,8 +176,8 @@ A modified key must not trigger the plain tap or hold action.
 Help uses Fn+H because the H key prints **help** in orange, the Fn layer.
 It never types, so it works in text fields too. In a browser, F1 stands in.
 
-Opening Search, moving one result, locking and returning Home work in the launcher.
-The remaining shortcuts are planned.
+Opening Search, moving one result, locking, returning Home and the app switcher work in
+the launcher. Editor, Files and Terminal have their keys. The remaining shortcuts are planned.
 Check [modifier events](device.md#to-check) on hardware.
 
 ## Search
@@ -309,6 +318,13 @@ gets the screen and the keys. Esc on its first screen quits it, and Home comes b
 its tile selected. Holding Esc from anywhere goes Home and keeps it paused for the
 [app switcher](#app-switcher). The app starts with the theme and
 the device state of the system.
+
+An app that works in the background has a line `background = yes` in its `app.conf`.
+It keeps running when it leaves the front, but draws nothing and gets no keys until it
+comes back. Every other app is paused. Of the built-in apps, GPS keeps recording,
+Messages keeps receiving, Terminal keeps its jobs running, the recorder keeps recording
+and the tracker keeps playing. A Zig app can have `focused` to know when it leaves the
+front and comes back ([how it works](how-it-works.md#how-an-app-works)).
 
 `./qubix run` installs the app, starts Qubix OS in the emulator and opens the app at
 once, so trying a change takes one command. The emulator shows `… has quit` over the
@@ -576,7 +592,8 @@ Brightness. Swapping rows leaves every setting's value unchanged.
 pseudoterminal in the home folder, with `TERM=xterm`. F6 switches between 40 columns with
 wrapping and 80 columns, and F4 and F5 pan by five columns; the program is told the new
 size. Ctrl+F4, Ctrl+F5 and Ctrl+F6 send those keys to the program instead. The other keys,
-a tap of Esc and Ctrl+letters go to the program. The screen handles the escape sequences
+a tap of Esc and Ctrl+letters go to the program. Terminal keeps running in the background,
+so jobs go on while another app is in front. The screen handles the escape sequences
 that shells, `less`, `top` and `vi` use, and maps their colours to theme roles. Alt+PgUp
 and Alt+PgDn scroll back through 500 lines. Terminal quits when the shell ends. Tested
 headless on macOS and with the device build in an arm64 Linux container; not yet on the
@@ -695,7 +712,9 @@ Ctrl+H in Find replaces one match or, with Ctrl+A, all of them. Ctrl+M sets a ma
 selection, and Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste. The bracket at the cursor and
 its partner are highlighted. Unsaved documents are kept as drafts in
 `~/.local/state/qubix/editor`, and after a crash Editor offers to recover them; a save that
-fails because the disk is full keeps both the file and the draft. Pinyin input is still
+fails because the disk is full keeps both the file and the draft. Closing Editor in the
+[app switcher](#app-switcher) keeps the drafts too: a draft is written three seconds after
+the last change, and at once when Editor leaves the front. Pinyin input is still
 planned in Editor. Characters outside ASCII show as boxes until the font has them.
 Tested headless, through the system as the emulator runs it; not yet on the device.
 
@@ -725,15 +744,20 @@ the first release.
 
 ### App switcher
 
-| Calculator between Settings and GPS |
-| --- |
-| ![The strip with Calculator in the centre, second of three, and 12 MB](pictures/switcher.png) |
+| Calculator between Settings and GPS | GPS, running in the background |
+| --- | --- |
+| ![The strip with Calculator in the centre, second of three, and 12 MB](pictures/switcher.png) | ![GPS third of three, recording, with running and 16 MB below](pictures/switcher-running.png) |
 
 **Built.** Fn+Tab opens a strip of the open apps with each one's last screen, its name, the
 file or setting it was opened with, and its memory use on Linux. Z/C browse and wrap,
-Enter resumes and Esc returns. Paused apps stop, so GPS doesn't record in the background
-yet, and apps can't report a task such as "recording" yet. Tested headless; memory isn't
-shown on macOS.
+Enter resumes and Esc returns. Backspace, the Del key, closes the selected app: it quits
+as when it reaches the end of its input, so Editor keeps its unsaved work as a draft, and
+it is killed if it takes longer than a second. The next app takes its place in the strip,
+or the one before when it was last, and closing the last app leaves the switcher for Home.
+An app that works in the background, such as GPS while it records, is marked
+**running** next to its memory, and its screen is the last one it showed. Apps can't report
+a task such as "recording" yet. Tested headless, also through the system with GPS behind
+Editor; memory isn't shown on macOS.
 
 Use the switcher to return to an app you already opened.
 For example, start a GPS recording and open Editor while GPS records in
@@ -757,6 +781,8 @@ Enter resumes the selected app. Esc returns to the app you came from.
 From Editor press `Z` once to wrap to Settings, then again to reach GPS.
 Enter resumes GPS. To cancel instead, press Esc before confirming.
 You return to the same cursor and unsaved draft in Editor.
+To close an app you no longer need, select it and press Backspace (Del). From Editor,
+`Z` then Backspace closes Settings, and GPS takes its place.
 
 Use each app's last saved screen as its preview.
 The memory readings in these sketches are examples.
@@ -1098,7 +1124,8 @@ whole before they appear, and a take cut short by a crash is recovered. Timed No
 `whisper-cli` when it and a speech model are installed and never downloads anything;
 without them the recording still plays. On the device the microphone is read with
 `arecord` and played with `aplay`; in the emulator `QUBIX_AUDIO_IN` gives a WAV file or a
-tone. Tested headless with tones; no speech has been transcribed yet.
+tone. It keeps recording in the background while another app is in front. Tested headless
+with tones; no speech has been transcribed yet.
 
 Timed Notes lets you replay a sentence by selecting it in the transcript.
 Press `R` or Space to start a recording. Press either key again to save.
@@ -1154,7 +1181,8 @@ Check the readings with [known signals on the device](device.md#to-check).
 **Built: the first version.** Four parts by 16 steps, saved in `~/tracker/p01.txt` after
 each edit. The sound is made by the app: band-limited square waves, a triangle and a noise
 drum, mixed so it never clips. On the device it plays through `aplay`; on macOS through
-`afplay`. `tracker --export song.wav` writes the loop to a file. Tested by measuring the
+`afplay`. `tracker --export song.wav` writes the loop to a file. It keeps playing in the
+background while another app is in front. Tested by measuring the
 exported sound; nobody has listened to it on the device yet.
 
 Edit a repeating pattern on one screen. Each row is a musical part.
@@ -1179,7 +1207,8 @@ three semitones from E5 to G5, then add a drum hit on step 06.
 texts and talks, and a folder lets two copies of the app chat. `QUBIX_LORA_FAULTS` adds
 loss, late packets and a busy channel. Texts are acknowledged and retried, each appears
 once, and airtime counts against the hourly limit of the region (`QUBIX_LORA_REGION`,
-eu868 by default). The cap's driver only listens, and voice sends silent frames until
+eu868 by default). Messages keeps receiving in the background while another app is in
+front. The cap's driver only listens, and voice sends silent frames until
 there is a codec. Tested headless.
 
 Tab will switch between Chat
@@ -1233,8 +1262,11 @@ why and keep text subject to the same limits.
 **Built: the first version.** The `gps` tile opens it. It reads NMEA sentences from
 `QUBIX_GPS`: the cap's serial port on the device, or a file to play back a second at a time,
 such as the recorded walk in `apps/gps/src/walk.nmea`. The three pages, the trail, the
-statistics and the gap rules below are built and tested with that walk. Leaving the app ends
-the recording; keeping it running needs the app switcher. Not yet tried with the cap.
+statistics and the gap rules below are built and tested with that walk. GPS keeps recording
+in the background: hold Esc, use another app, and come back with the
+[app switcher](#app-switcher). A test runs exactly that through the system, with Editor in
+front. Esc on GPS's own screen still quits it and ends the recording. Not yet tried with the
+cap.
 
 Open on **Motion**. Press Enter to start or stop recording. Use
 `Z` and `C` to cycle through three pages of six readings on the right.
@@ -1409,20 +1441,19 @@ Test editing `A你好B`, wrapping and message byte limits. Do not save or sugges
 
 | Python | Rust |
 | --- | --- |
-| ![convert.py, the interactive prompt and New script](pictures/python.png) | ![A cargo project and hello.rs above the prompt](pictures/rust.png) |
+| ![convert.py, the interactive prompt and New script](pictures/python.png) | ![A cargo project and hello.rs above New program](pictures/rust.png) |
 
 **Built: the first version, for Python, OCaml and Rust.** One app has three tiles,
 `python`, `ocaml` and `rust`, each with its own folder: `~/python`, `~/ocaml` and
 `~/rust`. Enter runs a file in Terminal with `python3`, `ocaml`, or `rustc` and then the
 program (`cargo run` for a Rust project). E opens it in Editor, and New creates a hello
-program. **Interactive prompt** opens a Qubix REPL screen, as in the sketch below, over the
-real interpreter: `python3`, `ocaml` (entries end in `;;`) or `evcxr` for Rust. Up
-recalls, Ctrl+C interrupts, and Esc or Ctrl+D on an empty line leaves. The tools come from
-the system; a missing one is named with how to get it. For Rust, each Qubix release will
-carry `evcxr` built for the device by `scripts/evcxr.sh`, because evcxr publishes no arm64
-Linux build. It needs Rust from rustup on the device, and in a container it used about
-600 MB of memory, more than the CardputerZero has ([to check](device.md#to-check)). Tested
-on macOS and in an arm64 Linux container.
+program. For Python and OCaml, **Interactive prompt** opens a Qubix REPL screen, as in the
+sketch below, over the real interpreter: `python3` or `ocaml` (entries end in `;;`). Up
+recalls, Ctrl+C interrupts, and Esc or Ctrl+D on an empty line leaves. Rust runs files but
+has no REPL: the REPLs available for Rust need more memory than the device has
+([device](device.md#to-check)), so its list shows its files and then New program. The tools
+come from the system; a missing one is named with how to get it. Tested on macOS and in an
+arm64 Linux container.
 
 | Python REPL |
 | --- |
@@ -1690,15 +1721,16 @@ During [keyboard practice](#practise-the-keyboard), holds are simulated.
 | Topic | Examples | Try it |
 | --- | --- | --- |
 | Home | [Navigation](#home), [Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Lock during a search and unlock to resume typing. Press D, then Esc to return Home. Press Space, type `quick` and press Enter. Press 3 for Airplane, then 7 for EXT power. |
-| Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor), [Calculator](#calculator) | Press Space to get the `~$` prompt. Press Fn+M, then Fn+L. Type `ssh`. In Editor, press Enter, Ctrl+Tab twice, then Ctrl+F. Plot a curve in Calculator. |
-| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Try 2 on each page. Tap Tab on Messages, assign 7 and try it from page one. In Editor press Fn+Tab, Z twice and Enter to resume GPS. |
+| Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor), [Calculator](#calculator) | Press Space to get the `~$` prompt. Press Fn+M, then Fn+L. Type `ssh`. In [Files](#files), Tab shows N, M, R and D; R renames. In Editor, press Enter, Ctrl+M, Fn+X and Ctrl+C to copy a selection, then Ctrl+Tab twice and Ctrl+F. Plot a curve in Calculator. |
+| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Try 2 on each page. Tap Tab on Messages, assign 7 and try it from page one. In Editor press Fn+Tab, Z and Backspace to close Settings, then Enter to resume GPS. |
 | Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera), [keyboard and mouse](#keyboard-and-mouse) | Press Tab in Messages. Hold Space and release to see the incoming text. In Camera try C, 6, 4, Esc and Z. In Keyboard, press Enter for USB, Fn+Esc to send Escape, Fn+Space for Modes and 2 for Mouse. |
-| Sensors | [GPS](#gps-track-logging), [Audio scope](#audio-scope), [Sub-GHz listener](#sub-ghz-listener), [infrared remote](#infrared-remote) | Use C to compare readings, waveform and spectrum, or recent radio activity. In Infrared, tap Tab for Sound and again for TV. Press N for page two. |
+| Sensors | [GPS](#gps-track-logging), [Audio scope](#audio-scope), [Sub-GHz listener](#sub-ghz-listener), [infrared remote](#infrared-remote) | Use C to compare readings, waveform and spectrum, or recent radio activity. In GPS, hold Esc, press 6 for Editor, then Fn+Tab, Z and Enter: GPS kept recording. In Infrared, tap Tab for Sound and again for TV. Press N for page two. |
 | Tools | [Terminal](#terminal), [Python](#python), [Recorder](#voice-recorder) and [Tracker](#chiptune-tracker), [games and demos](#games-and-demos) | Compare terminal widths and inspect script output. Press Space to record and R to save. Read Timed Notes, try a step pattern and explore the three standalone apps. |
 
-**Try both inputs.** In the rename example press Ctrl+Space, type
-`shijie`, then choose `1` for 世界. Switch back with Ctrl+Space and add
-`!`. The sketch uses a small sample dictionary and a host font. The
+**Try both inputs.** The rename example starts in [Files](#files). Tab
+shows N, M, R and D, and R renames the selected folder, Hello. Add a space,
+press Ctrl+Space, type `shijie`, then choose `1` for 世界. Switch back
+with Ctrl+Space and add `!`. The sketch uses a small sample dictionary and a host font. The
 same switch works in the Search and Store demos and editable setup
 fields. A Linux username still has to pass validation.
 

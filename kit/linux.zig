@@ -2,7 +2,13 @@
 //!
 //! This is what the kit uses on the device. It also works with the emulator of the stock
 //! system, which provides a file and a pipe in place of the two device files.
+//!
+//! An app that Qubix OS opens reads the keyboard itself, but the system still tells it when it
+//! leaves and comes back to the front: "focus off" and "focus on" on its standard input. The
+//! system sets QUBIX_CONTROL to its own process ID, so that only its own children read their
+//! input that way. A program that a shell in Terminal runs has another parent.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const canvases = @import("canvas.zig");
 const events = @import("event.zig");
@@ -18,6 +24,9 @@ const default_keyboard = "/dev/input/by-path/platform-3f804000.i2c-event";
 
 /// How often the battery and Wi-Fi are read. Linux doesn't report a charger by itself.
 const state_interval_ms = 5000;
+
+/// Whether the system can tell its apps about the focus: Windows has no poll for pipes.
+pub const has_control = builtin.os.tag != .windows;
 
 /// One `struct input_event` on 64-bit Linux: a time of 16 bytes, type, code and value.
 const record_size = 24;
@@ -158,6 +167,41 @@ fn parseUptime(text: []const u8) u32 {
     return seconds / 60;
 }
 
+/// This program's process ID, which its children's QUBIX_CONTROL names.
+fn ownId() std.posix.pid_t {
+    return if (builtin.os.tag == .linux) std.os.linux.getpid() else std.c.getpid();
+}
+
+/// Whether the parent of this program is the system that QUBIX_CONTROL names.
+fn isControlled(environment: *const std.process.Environ.Map) bool {
+    if (!has_control) return false;
+    const named = environment.get("QUBIX_CONTROL") orelse return false;
+    const id = std.fmt.parseInt(std.posix.pid_t, named, 10) catch return false;
+    return id == std.posix.getppid();
+}
+
+/// The environment of a program this one runs, which names this one as its system.
+fn controlEnvironment(gpa: std.mem.Allocator, environment: *const std.process.Environ.Map) !std.process.Environ.Map {
+    var map = try environment.clone(gpa);
+    errdefer map.deinit();
+    var buffer: [24]u8 = undefined;
+    try map.put("QUBIX_CONTROL", std.fmt.bufPrint(&buffer, "{d}", .{ownId()}) catch unreachable);
+    return map;
+}
+
+/// The first of up to two files that has something to read, or its end, or null when the time
+/// is up first. The order says which one wins when both have.
+fn firstReady(files: []const std.Io.File, timeout_ms: i64) !?usize {
+    if (!has_control) return null;
+    var polled: [2]std.posix.pollfd = undefined;
+    for (files, polled[0..files.len]) |file, *entry| entry.* = .{ .fd = file.handle, .events = std.posix.POLL.IN, .revents = 0 };
+    const wait: i32 = @intCast(std.math.clamp(timeout_ms, 0, std.math.maxInt(i32)));
+    if (try std.posix.poll(polled[0..files.len], wait) == 0) return null;
+    const ready = std.posix.POLL.IN | std.posix.POLL.HUP | std.posix.POLL.ERR;
+    for (polled[0..files.len], 0..) |entry, index| if (entry.revents & ready != 0) return index;
+    return null;
+}
+
 fn loadTimeZone(io: std.Io, gpa: std.mem.Allocator) !std.Tz {
     const file = try Dir.cwd().openFile(io, "/etc/localtime", .{});
     defer file.close(io);
@@ -171,6 +215,10 @@ pub const Linux = struct {
     input: Input,
     decoder: keyboard.Decoder,
     zone: ?std.Tz,
+    /// The system's lines on standard input, when the system opened this program.
+    control: ?Input = null,
+    /// The environment of the programs this one opens, which names this one as their system.
+    child_environment: ?std.process.Environ.Map = null,
     reported: State = .{},
     current: State = .{},
     /// When the state is read again, in milliseconds of the real clock.
@@ -187,10 +235,13 @@ pub const Linux = struct {
             .decoder = .{ .layout = if (simulated == null) .device else .us },
             // Without a time zone the clock shows UTC.
             .zone = loadTimeZone(io, gpa) catch null,
+            .control = if (isControlled(environment)) .{ .file = std.Io.File.stdin() } else null,
+            .child_environment = if (has_control) controlEnvironment(gpa, environment) catch null else null,
         };
     }
 
     pub fn close(self: *Linux, io: std.Io) void {
+        if (self.child_environment) |*map| map.deinit();
         if (self.zone) |*zone| zone.deinit();
         self.input.file.close(io);
         self.framebuffer.file.close(io);
@@ -216,7 +267,32 @@ pub const Linux = struct {
     }
 
     pub fn hasPending(self: *const Linux) bool {
-        return self.input.unread().len >= record_size or !std.meta.eql(self.reported, self.current);
+        const has_line = if (self.control) |*control| std.mem.indexOfScalar(u8, control.unread(), '\n') != null else false;
+        return has_line or self.input.unread().len >= record_size or !std.meta.eql(self.reported, self.current);
+    }
+
+    /// Drops the keys that have arrived and not been read: they were meant for another app.
+    fn dropKeys(self: *Linux, io: std.Io) void {
+        self.input.skip(self.input.unread().len);
+        // A few reads at most: the keyboard sends little.
+        for (0..16) |_| {
+            if (firstReady(&.{self.input.file}, 0) catch null == null) break;
+            if (!(self.input.fill(io, .none) catch false)) break;
+            self.input.skip(self.input.unread().len);
+        }
+    }
+
+    /// The next of the system's lines that has arrived whole, as an event.
+    fn controlEvent(self: *Linux, io: std.Io) ?Event {
+        const control = &(self.control orelse return null);
+        while (std.mem.indexOfScalar(u8, control.unread(), '\n')) |length| {
+            const line = control.unread()[0..length];
+            control.skip(length + 1);
+            const event = Event.parse(line) catch continue;
+            if (event == .focus and event.focus) self.dropKeys(io);
+            return event;
+        }
+        return null;
     }
 
     /// The next event, or nothing if there was none until `timeout_ms` or the next look at the
@@ -226,9 +302,19 @@ pub const Linux = struct {
         // Also when the clock was set back.
         if (now_ms >= self.read_at or self.read_at - now_ms > state_interval_ms) self.readState(io, now_ms);
         if (self.reported.nextChange(self.current)) |event| return event;
+        if (self.controlEvent(io)) |event| return event;
 
         if (self.input.unread().len < record_size) {
             const wait = @min(timeout_ms orelse state_interval_ms, self.read_at - now_ms);
+            if (self.control) |*control| {
+                // The system's lines go first: "focus off" must come before the keys it hides.
+                const ready = try firstReady(&.{ control.file, self.input.file }, wait) orelse return null;
+                if (ready == 0) {
+                    // The end of the system's lines ends this app, as in the emulator.
+                    _ = try control.fill(io, .none);
+                    return self.controlEvent(io);
+                }
+            }
             if (!try self.input.fill(io, .{ .duration = .{ .raw = .fromMilliseconds(wait), .clock = .awake } })) return null;
             if (self.input.unread().len < record_size) return null;
         }
@@ -290,6 +376,42 @@ test "the clock follows the time zone and its changes" {
 test "the uptime" {
     try std.testing.expectEqual(192, parseUptime("11520.35 40000.10\n"));
     try std.testing.expectEqual(0, parseUptime(""));
+}
+
+test "the system's lines become events, and only the system's children read them" {
+    if (!has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "control", .data = "focus off\nhello\nfocus on\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = "" });
+    const control = try directory.dir.openFile(io, "control", .{});
+    defer control.close(io);
+    const keys = try directory.dir.openFile(io, "keys", .{});
+    defer keys.close(io);
+    var linux: Linux = .{
+        .framebuffer = undefined,
+        .input = .{ .file = keys },
+        .decoder = .{ .layout = .us },
+        .zone = null,
+        .control = .{ .file = control },
+    };
+    _ = try linux.control.?.fill(io, .none);
+    try std.testing.expect(linux.hasPending());
+    try std.testing.expectEqual(Event{ .focus = false }, linux.controlEvent(io).?);
+    // A line that is no event is skipped.
+    try std.testing.expectEqual(Event{ .focus = true }, linux.controlEvent(io).?);
+    try std.testing.expect(linux.controlEvent(io) == null);
+
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try std.testing.expect(!isControlled(&environment));
+    var buffer: [24]u8 = undefined;
+    try environment.put("QUBIX_CONTROL", try std.fmt.bufPrint(&buffer, "{d}", .{std.posix.getppid()}));
+    try std.testing.expect(isControlled(&environment));
+    var children = try controlEnvironment(std.testing.allocator, &environment);
+    defer children.deinit();
+    try std.testing.expectEqualStrings(try std.fmt.bufPrint(&buffer, "{d}", .{ownId()}), children.get("QUBIX_CONTROL").?);
 }
 
 test "changes are reported one by one" {

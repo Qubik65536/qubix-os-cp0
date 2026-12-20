@@ -3,9 +3,8 @@
 //! its output are errors.
 //!
 //! Python and OCaml are asked to print marks as their prompts, which no program prints by
-//! chance. evcxr's prompt can't be changed, but its --ide-mode prints a mark after each entry
-//! that says whether it failed. Python's error stream is wrapped in marks as well; OCaml
-//! writes errors to its standard output, so they are told apart by how they start.
+//! chance. Python's error stream is wrapped in marks as well; OCaml writes errors to its
+//! standard output, so they are told apart by how they start. Rust has no prompt.
 
 const std = @import("std");
 const language = @import("language.zig");
@@ -20,12 +19,6 @@ pub const Dialect = struct {
     variables: []const [2][]const u8 = &.{},
     /// Typed in once at the start, before the first entry. What it prints is not shown.
     setup: []const u8 = "",
-    reader: transcript.Options = .{},
-    /// Whether the interpreter asks for the next line of an unfinished entry itself. If not,
-    /// the screen decides with needsMore, and sends the entry when it is complete.
-    asks_for_more: bool = true,
-    /// What joins the lines of an entry that the screen sends at once.
-    joiner: []const u8 = "\n",
     /// The prompt, and the prompt of a further line of an entry.
     mark: []const u8,
     continuation_mark: []const u8,
@@ -79,7 +72,8 @@ pub fn ocamlIsFailure(in_failure: *bool, text: []const u8) bool {
     return in_failure.*;
 }
 
-pub fn of(chosen: language.Language) Dialect {
+/// The language's dialect, or null for a language without a prompt.
+pub fn of(chosen: language.Language) ?Dialect {
     return switch (chosen) {
         .python => .{
             .tool = .python3,
@@ -96,67 +90,8 @@ pub fn of(chosen: language.Language) Dialect {
             .continuation_mark = " ",
             .is_failure = ocamlIsFailure,
         },
-        .rust => .{
-            .tool = .evcxr,
-            // Without readline, evcxr reads plain lines, where U+2028 stands for a newline.
-            .arguments = &.{ "--disable-readline", "--ide-mode" },
-            .variables = &plain_terminal,
-            .reader = .{ .prompt = ">> ", .done_marks = true },
-            .asks_for_more = false,
-            .joiner = "\u{2028}",
-            .mark = ">>",
-            .continuation_mark = "..",
-        },
+        .rust => null,
     };
-}
-
-/// Whether the entry has unclosed brackets or an unclosed string, and so goes on in the
-/// next line. Comments and the insides of strings and characters don't count.
-pub fn needsMore(text: []const u8) bool {
-    var depth: isize = 0;
-    var index: usize = 0;
-    while (index < text.len) : (index += 1) {
-        const character = text[index];
-        switch (character) {
-            '(', '[', '{' => depth += 1,
-            ')', ']', '}' => depth -= 1,
-            '/' => if (index + 1 < text.len and text[index + 1] == '/') {
-                index = std.mem.indexOfScalarPos(u8, text, index, '\n') orelse text.len;
-            } else if (index + 1 < text.len and text[index + 1] == '*') {
-                index = (std.mem.indexOfPos(u8, text, index + 2, "*/") orelse return true) + 1;
-            },
-            '"' => {
-                index += 1;
-                while (index < text.len and text[index] != '"') : (index += 1) {
-                    if (text[index] == '\\') index += 1;
-                }
-                if (index >= text.len) return true;
-            },
-            // A character such as 'a' or '\n'; a lifetime such as 'a has no closing quote.
-            '\'' => if (index + 2 < text.len and text[index + 1] == '\\') {
-                index = std.mem.indexOfScalarPos(u8, text, index + 2, '\'') orelse index;
-            } else if (index + 2 < text.len and text[index + 2] == '\'') {
-                index += 2;
-            },
-            else => {},
-        }
-    }
-    return depth > 0;
-}
-
-test "unclosed brackets and strings go on in the next line" {
-    try std.testing.expect(needsMore("fn square(n: i32) -> i32 {"));
-    try std.testing.expect(needsMore("fn square(n: i32) -> i32 {\n    n * n"));
-    try std.testing.expect(!needsMore("fn square(n: i32) -> i32 {\n    n * n\n}"));
-    try std.testing.expect(needsMore("let v = vec![1,"));
-    try std.testing.expect(needsMore("let s = \"open"));
-    try std.testing.expect(!needsMore("let s = \"{ (\";"));
-    try std.testing.expect(!needsMore("let c = '{';"));
-    try std.testing.expect(!needsMore("let c = '\\'';"));
-    try std.testing.expect(!needsMore("fn f<'a>(s: &'a str) -> &'a str { s }"));
-    try std.testing.expect(!needsMore("1 + 2 // a { comment"));
-    try std.testing.expect(needsMore("/* not closed"));
-    try std.testing.expect(!needsMore("}"));
 }
 
 test "OCaml's errors, warnings and exceptions are failures, and values aren't" {
@@ -177,12 +112,16 @@ test "OCaml's errors, warnings and exceptions are failures, and values aren't" {
     for (lines) |pair| try std.testing.expectEqual(pair[1], ocamlIsFailure(&in_failure, pair[0]));
 }
 
-test "each language has its interpreter and prompts" {
+test "each language with a prompt has its interpreter and prompts" {
     for (std.enums.values(language.Language)) |chosen| {
-        const dialect = of(chosen);
+        const prompt = chosen.info().prompt orelse {
+            try std.testing.expectEqual(null, of(chosen));
+            continue;
+        };
+        const dialect = of(chosen).?;
         try std.testing.expect(dialect.mark.len > 0 and dialect.continuation_mark.len > 0);
-        try std.testing.expectEqual(chosen.info().prompt_tool, dialect.tool);
-        try std.testing.expect(dialect.asks_for_more == (dialect.reader.prompt == null));
+        try std.testing.expectEqual(prompt.tool, dialect.tool);
+        try std.testing.expectEqualStrings(prompt.mark, dialect.mark);
     }
     // The marks in the setups are the reader's.
     try std.testing.expect(std.mem.indexOf(u8, python_setup, "'\\x1eready\\x1f'") != null);
