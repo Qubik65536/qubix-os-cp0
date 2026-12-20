@@ -12,14 +12,18 @@ const sources = @import("source.zig");
 
 const Source = sources.Source;
 
-const viewfinder: kit.Rect = .{ .x = 47, .y = 0, .w = 226, .h = kit.height };
+/// The strips on each side and the lines beside them. The viewfinder has the rest, less the
+/// two pixels that keep the picture off each line.
+const strip_width = 43;
+const line_width = 2;
+const viewfinder: image.Size = .{ .w = kit.width - 2 * (strip_width + line_width) - 4, .h = kit.height };
 const gallery_box: image.Size = .{ .w = kit.width, .h = kit.widgets.content.h };
 const thumbnail_box: image.Size = .{ .w = 32, .h = 24 };
-const thumbnail_place: kit.Rect = .{ .x = 282, .y = 111, .w = 32, .h = 24 };
+const thumbnail_top = 111;
 /// How long the shutter shows that a photo was taken.
 const flash_ms = 250;
-/// The middle of the strip on the right, and of the shutter in it.
-const right_middle = 298;
+/// The middle of the strip on the right, from its left edge, and of the shutter in it.
+const right_middle = 21;
 const shutter_y = 51;
 
 /// Sizes of the drawn scene: the viewfinder's frame, and the larger photo.
@@ -62,8 +66,8 @@ fn drawDisc(canvas: *kit.Canvas, x: f32, y: f32, radius: f32, colour: kit.Color)
 }
 
 /// The shutter: a ring around six blades. While it flashes, the blades light up and close.
-fn drawShutter(canvas: *kit.Canvas, theme: *const kit.Theme, flashing: bool) void {
-    const x: f32 = right_middle;
+fn drawShutter(canvas: *kit.Canvas, theme: *const kit.Theme, middle: i32, flashing: bool) void {
+    const x: f32 = @floatFromInt(middle);
     const y: f32 = shutter_y;
     drawDisc(canvas, x, y, 18, theme.main);
     drawDisc(canvas, x, y, 16.5, theme.tile);
@@ -91,8 +95,8 @@ fn drawShutter(canvas: *kit.Canvas, theme: *const kit.Theme, flashing: bool) voi
 }
 
 /// The corners around the latest shot.
-fn drawBrackets(canvas: *kit.Canvas, theme: *const kit.Theme) void {
-    const outer: kit.Rect = .{ .x = thumbnail_place.x - 2, .y = thumbnail_place.y - 2, .w = thumbnail_place.w + 4, .h = thumbnail_place.h + 4 };
+fn drawBrackets(canvas: *kit.Canvas, theme: *const kit.Theme, place: kit.Rect) void {
+    const outer: kit.Rect = .{ .x = place.x - 2, .y = place.y - 2, .w = place.w + 4, .h = place.h + 4 };
     const arm = 6;
     const right = outer.x + outer.w;
     const bottom = outer.y + outer.h;
@@ -119,7 +123,8 @@ pub const Camera = struct {
     source: Source = .none,
     /// The home folder: QUBIX_HOME, or else HOME. Photos go into its folder photos.
     home: []const u8,
-    view: image.View = .{},
+    /// What the viewfinder frames: the zoom and where it is panned to.
+    framing: image.View = .{},
     list: photos.List = .{},
     thumbnail_pixels: [thumbnail_box.w * thumbnail_box.h * 3]u8 = undefined,
     thumbnail: ?image.Image = null,
@@ -157,7 +162,7 @@ pub const Camera = struct {
             std.log.info("no photo: {t}", .{err});
             return;
         };
-        const area = self.view.crop(frame.width, frame.height);
+        const area = self.framing.crop(frame.width, frame.height);
         var name: photos.Name = undefined;
         photos.save(self.io, self.home, self.now(), frame, area, &work, &name) catch |err| {
             std.log.info("photo not saved: {t}", .{err});
@@ -214,15 +219,15 @@ pub const Camera = struct {
             .named => |named| switch (named) {
                 .esc => return .quit,
                 .enter => self.shoot(),
-                .left => self.view.pan(-1, 0),
-                .right => self.view.pan(1, 0),
-                .up => self.view.pan(0, -1),
-                .down => self.view.pan(0, 1),
+                .left => self.framing.pan(-1, 0),
+                .right => self.framing.pan(1, 0),
+                .up => self.framing.pan(0, -1),
+                .down => self.framing.pan(0, 1),
                 else => {},
             },
             .character => |character| switch (character) {
-                'c', 'C' => self.view.zoomBy(1),
-                'z', 'Z' => self.view.zoomBy(-1),
+                'c', 'C' => self.framing.zoomBy(1),
+                'z', 'Z' => self.framing.zoomBy(-1),
                 '6' => self.shoot(),
                 '4' => self.openGallery(),
                 else => {},
@@ -243,99 +248,115 @@ pub const Camera = struct {
         _ = self.source.poll();
     }
 
-    fn renderScale(self: *const Camera, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        drawBadge(canvas, theme, .{ .x = 6, .y = 6, .w = 32, .h = 17 }, "C +");
-        drawBadge(canvas, theme, .{ .x = 6, .y = 147, .w = 32, .h = 17 }, "Z -");
+    /// The zoom scale, its keys and the marker, in the strip on the left.
+    fn drawScale(self: *const Camera, canvas: *kit.Canvas, strip: kit.Rect, theme: *const kit.Theme) void {
+        const x = strip.x;
+        drawBadge(canvas, theme, .{ .x = x + 6, .y = 6, .w = 32, .h = 17 }, "C +");
+        drawBadge(canvas, theme, .{ .x = x + 6, .y = 147, .w = 32, .h = 17 }, "Z -");
         const top = markY(image.max_zoom);
-        canvas.fill(.{ .x = 34, .y = top - 1, .w = 1, .h = markY(image.min_zoom) - top + 2 }, theme.main);
+        canvas.fill(.{ .x = x + 34, .y = top - 1, .w = 1, .h = markY(image.min_zoom) - top + 2 }, theme.main);
         var zoom: u8 = image.min_zoom;
         while (zoom <= image.max_zoom) : (zoom += 1) {
             const y = markY(zoom);
             if (zoom % 10 == 0) {
-                canvas.fill(.{ .x = 21, .y = y - 1, .w = 13, .h = 2 }, theme.name);
+                canvas.fill(.{ .x = x + 21, .y = y - 1, .w = 13, .h = 2 }, theme.name);
                 var buffer: [8]u8 = undefined;
-                kit.mono.draw(canvas, 3, y - 5, zoomLabel(zoom, &buffer), theme.text);
+                kit.mono.draw(canvas, x + 3, y - 5, zoomLabel(zoom, &buffer), theme.text);
             } else {
                 const left: i32 = if (zoom % 5 == 0) 25 else 29;
-                canvas.fill(.{ .x = left, .y = y, .w = 34 - left, .h = 1 }, theme.icon);
+                canvas.fill(.{ .x = x + left, .y = y, .w = 34 - left, .h = 1 }, theme.icon);
             }
         }
         // The marker: an arrow on the scale with the zoom in it, and a dash beside the picture.
-        const middle: f32 = @floatFromInt(markY(self.view.zoom));
-        canvas.fillPolygon(&.{ .{ 3, middle - 9 }, .{ 28, middle - 9 }, .{ 35, middle - 0.5 }, .{ 28, middle + 8 }, .{ 3, middle + 8 } }, theme.highlight);
+        const middle: f32 = @floatFromInt(markY(self.framing.zoom));
+        const left: f32 = @floatFromInt(x);
+        canvas.fillPolygon(&.{ .{ left + 3, middle - 9 }, .{ left + 28, middle - 9 }, .{ left + 35, middle - 0.5 }, .{ left + 28, middle + 8 }, .{ left + 3, middle + 8 } }, theme.highlight);
         var buffer: [8]u8 = undefined;
-        const label = zoomLabel(self.view.zoom, &buffer);
-        const y = markY(self.view.zoom);
-        kit.mono.draw(canvas, 3 + @divTrunc(26 - kit.mono.measure(label), 2), y - 5, label, theme.background);
-        canvas.fill(.{ .x = 38, .y = y - 2, .w = 5, .h = 3 }, theme.highlight);
+        const label = zoomLabel(self.framing.zoom, &buffer);
+        const y = markY(self.framing.zoom);
+        kit.mono.draw(canvas, x + 3 + @divTrunc(26 - kit.mono.measure(label), 2), y - 5, label, theme.background);
+        canvas.fill(.{ .x = x + 38, .y = y - 2, .w = 5, .h = 3 }, theme.highlight);
     }
 
-    fn renderViewfinder(self: *const Camera, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        if (self.source.preview()) |frame| {
-            const area = self.view.crop(frame.width, frame.height);
-            const size = image.fit(.{ .w = area.w, .h = area.h }, .{ .w = viewfinder.w, .h = viewfinder.h });
-            image.scale(frame, area, &viewfinder_pixels, size.w, size.h);
-            drawCentred(canvas, viewfinder, .{ .width = size.w, .height = size.h, .rgb = &viewfinder_pixels });
-            return;
-        }
-        const x = viewfinder.x + 10;
-        const lines: [3][]const u8 = switch (self.source) {
-            .none => .{ "No camera.", "The Lite has none.", "A USB webcam works too." },
-            else => if (self.source.ended()) .{ "The camera stopped.", "Another app may hold it.", "Open Camera again." } else .{ "Starting the camera.", "", "" },
-        };
-        kit.mono.draw(canvas, x, 62, lines[0], theme.name);
-        kit.mono.draw(canvas, x, 84, lines[1], theme.text);
-        kit.mono.draw(canvas, x, 100, lines[2], theme.text);
+    /// The part of the frame that a photo would keep, as large as it fits.
+    fn drawViewfinder(self: *const Camera, canvas: *kit.Canvas, box: kit.Rect, _: *const kit.Theme) void {
+        const frame = self.source.preview() orelse return;
+        const area = self.framing.crop(frame.width, frame.height);
+        const size = image.fit(.{ .w = area.w, .h = area.h }, .{ .w = viewfinder.w, .h = viewfinder.h });
+        image.scale(frame, area, &viewfinder_pixels, size.w, size.h);
+        drawCentred(canvas, box, .{ .width = size.w, .height = size.h, .rgb = &viewfinder_pixels });
     }
 
-    fn renderControls(self: *const Camera, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    /// The count, the shutter and its key, and the latest shot over the key that opens Gallery,
+    /// in the strip on the right.
+    fn drawControls(self: *const Camera, canvas: *kit.Canvas, strip: kit.Rect, theme: *const kit.Theme) void {
+        const middle = strip.x + right_middle;
         var buffer: [16]u8 = undefined;
         const count = std.fmt.bufPrint(&buffer, "{d:0>3}", .{self.list.total}) catch unreachable;
-        kit.mono.draw(canvas, right_middle - @divTrunc(kit.mono.measure(count), 2), 8, count, theme.name);
-        canvas.fill(.{ .x = 283, .y = 25, .w = 30, .h = 1 }, theme.wallpaper);
-        drawShutter(canvas, theme, self.flash_left > 0);
-        drawBadge(canvas, theme, .{ .x = 282, .y = 76, .w = 32, .h = 17 }, "ent");
-        canvas.fill(.{ .x = 283, .y = 102, .w = 30, .h = 1 }, theme.wallpaper);
-        drawBrackets(canvas, theme);
-        if (self.thumbnail) |shot| drawCentred(canvas, thumbnail_place, shot);
-        const key: kit.Rect = .{ .x = 285, .y = 147, .w = 26, .h = 17 };
+        kit.mono.draw(canvas, middle - @divTrunc(kit.mono.measure(count), 2), 8, count, theme.name);
+        canvas.fill(.{ .x = middle - 15, .y = 25, .w = 30, .h = 1 }, theme.wallpaper);
+        drawShutter(canvas, theme, middle, self.flash_left > 0);
+        drawBadge(canvas, theme, .{ .x = middle - 16, .y = 76, .w = 32, .h = 17 }, "ent");
+        canvas.fill(.{ .x = middle - 15, .y = 102, .w = 30, .h = 1 }, theme.wallpaper);
+        const place: kit.Rect = .{ .x = middle - 16, .y = thumbnail_top, .w = thumbnail_box.w, .h = thumbnail_box.h };
+        drawBrackets(canvas, theme, place);
+        if (self.thumbnail) |shot| drawCentred(canvas, place, shot);
+        const key: kit.Rect = .{ .x = middle - 13, .y = 147, .w = 26, .h = 17 };
         canvas.fill(key, theme.wallpaper);
         canvas.fill(.{ .x = key.x + 1, .y = key.y + 1, .w = key.w - 2, .h = key.h - 2 }, theme.tile);
         kit.mono.draw(canvas, key.x + @divTrunc(key.w - kit.mono.advance, 2), key.y + 4, "4", theme.name);
     }
 
-    fn renderGallery(self: *const Camera, canvas: *kit.Canvas, context: kit.Context, index: usize) void {
-        const theme = context.theme;
-        const content = kit.widgets.content;
-        var title_buffer: [40]u8 = undefined;
-        const title = if (self.list.count == 0)
-            "gallery"
-        else
-            std.fmt.bufPrint(&title_buffer, "gallery / {d} of {d}", .{ index + 1, self.list.count }) catch unreachable;
-        if (self.list.count == 0) {
-            kit.mono.draw(canvas, 8, content.y + 40, "No photos yet.", theme.name);
-            kit.mono.draw(canvas, 8, content.y + 60, "Enter or 6 takes one in Camera.", theme.text);
-        } else if (self.shown) |picture| {
-            drawCentred(canvas, content, picture);
-        } else {
-            kit.mono.draw(canvas, 8, content.y + 40, "Can't open this photo.", theme.name);
-            kit.mono.draw(canvas, 8, content.y + 60, self.list.names[index].slice(), theme.text);
-        }
-        kit.widgets.drawTitleBar(canvas, theme, title, context.status);
-        const browse: kit.widgets.Hint = .{ .key = "z/c", .action = "browse" };
-        const back: kit.widgets.Hint = .{ .key = "esc", .action = "camera" };
-        kit.widgets.drawHintBar(canvas, theme, if (self.list.count > 1) &.{ browse, back } else &.{back}, null);
+    /// Why there is no picture: no camera, one that stopped, or one still starting.
+    fn noPicture(self: *const Camera, ui: *kit.Ui) *kit.ui.Element {
+        const message: [2][]const u8 = switch (self.source) {
+            .none => .{ "No camera.", "The Lite has none. A USB webcam works too." },
+            else => if (self.source.ended()) .{ "The camera stopped.", "Another app may hold it. Open Camera again." } else .{ "Starting the camera.", "" },
+        };
+        return ui.emptyState(message[0], .{ .detail = message[1] }).grow().justify(.center).background(.background);
     }
 
+    /// The Aperture layout fills the screen without bars: the scale, the viewfinder and the
+    /// controls side by side, with a line between them.
+    fn cameraScreen(self: *const Camera, ui: *kit.Ui) void {
+        const middle = if (self.source.preview() != null)
+            ui.paint(self, drawViewfinder).grow().fillHeight().background(.background)
+        else
+            self.noPicture(ui);
+        _ = ui.root().padding(.none);
+        ui.add(ui.row().grow().children(.{
+            ui.paint(self, drawScale).width(strip_width).fillHeight().background(.background),
+            ui.box().width(line_width).fillHeight().background(.wallpaper),
+            middle,
+            ui.box().width(line_width).fillHeight().background(.wallpaper),
+            ui.paint(self, drawControls).width(strip_width).fillHeight().background(.background),
+        }));
+    }
+
+    fn drawPhoto(picture: image.Image, canvas: *kit.Canvas, box: kit.Rect, _: *const kit.Theme) void {
+        drawCentred(canvas, box, picture);
+    }
+
+    /// One photo at a time, as large as fits between the bars.
+    fn galleryScreen(self: *const Camera, ui: *kit.Ui, index: usize) void {
+        ui.title(if (self.list.count == 0) "gallery" else ui.print("gallery / {d} of {d}", .{ index + 1, self.list.count }));
+        if (self.list.count > 1) ui.hint("z/c", "browse");
+        ui.hint("esc", "camera");
+        if (self.list.count == 0) return ui.add(ui.emptyState("No photos yet.", .{ .detail = "Enter or 6 takes one in Camera." }));
+        const picture = self.shown orelse
+            return ui.add(ui.emptyState("Can't open this photo.", .{ .detail = self.list.names[index].slice() }));
+        // The photo fills the room between the bars, from edge to edge.
+        _ = ui.root().padding(.none);
+        ui.add(ui.paint(picture, drawPhoto).grow().fillWidth());
+    }
+
+    pub fn view(self: *const Camera, ui: *kit.Ui) void {
+        if (self.gallery) |index| self.galleryScreen(ui, index) else self.cameraScreen(ui);
+    }
+
+    /// The whole frame, for the snapshots and tests, which draw the camera outside the runtime.
     pub fn render(self: *const Camera, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        if (self.gallery) |index| return self.renderGallery(canvas, context, index);
-        canvas.fill(.{ .x = 43, .y = 0, .w = 2, .h = kit.height }, theme.wallpaper);
-        canvas.fill(.{ .x = 275, .y = 0, .w = 2, .h = kit.height }, theme.wallpaper);
-        self.renderScale(canvas, theme);
-        self.renderViewfinder(canvas, theme);
-        self.renderControls(canvas, theme);
+        kit.ui.draw(self, canvas, context);
     }
 
     /// Puts the app in a state for a documentation snapshot, without a camera or files: the
@@ -350,7 +371,7 @@ pub const Camera = struct {
         image.scale(frame, whole, &self.thumbnail_pixels, thumbnail_box.w, thumbnail_box.h);
         self.thumbnail = .{ .width = thumbnail_box.w, .height = thumbnail_box.h, .rgb = &self.thumbnail_pixels };
         switch (example) {
-            .zoomed => self.view.zoomBy(10),
+            .zoomed => self.framing.zoomBy(10),
             .gallery => {
                 self.gallery = self.list.count - 1;
                 const size = image.fit(.{ .w = frame.width, .h = frame.height }, gallery_box);
@@ -411,12 +432,12 @@ test "the marker follows the zoom, and the shutter flashes for a photo" {
     try std.testing.expectEqual(theme.highlight, pixel(10, 136 - 7));
     _ = press(camera, .{ .character = 'c' });
     _ = press(camera, .{ .character = 'c' });
-    try std.testing.expectEqual(12, camera.view.zoom);
+    try std.testing.expectEqual(12, camera.framing.zoom);
     renderTest(camera, &theme);
     try std.testing.expectEqual(theme.highlight, pixel(40, 126 - 1)); // the dash moved up 10 pixels
     try std.testing.expectEqual(theme.background, pixel(40, 136 - 1));
     // The blades are lit while the shutter flashes, then return to the highlight.
-    const blade_x = right_middle + 9;
+    const blade_x = kit.width - strip_width + right_middle + 9;
     renderTest(camera, &theme);
     try std.testing.expectEqual(theme.highlight, pixel(blade_x, shutter_y));
     _ = press(camera, .{ .character = '6' });
@@ -508,7 +529,7 @@ test "each edge of the scene is in the photo, as in the viewfinder" {
     for (0..10) |_| _ = press(camera, .{ .character = 'c' });
     for (0..3) |_| _ = press(camera, .{ .named = .right });
     for (0..3) |_| _ = press(camera, .{ .named = .down });
-    try std.testing.expectEqual(image.Crop{ .x = 160, .y = 120, .w = 160, .h = 120 }, camera.view.crop(320, 240));
+    try std.testing.expectEqual(image.Crop{ .x = 160, .y = 120, .w = 160, .h = 120 }, camera.framing.crop(320, 240));
     renderTest(camera, &theme);
     _ = press(camera, .{ .character = '6' });
     const corner = try readPhoto(camera, 1);
@@ -545,7 +566,7 @@ test "Gallery browses the photos, and Esc returns to the same framing" {
     }
     for (0..5) |_| _ = press(camera, .{ .character = 'c' });
     _ = press(camera, .{ .named = .left });
-    const framing = camera.view;
+    const framing = camera.framing;
     _ = press(camera, .{ .character = '4' });
     try std.testing.expectEqual(2, camera.gallery.?);
     try std.testing.expect(camera.shown != null);
@@ -557,7 +578,7 @@ test "Gallery browses the photos, and Esc returns to the same framing" {
     renderTest(camera, &theme);
     try std.testing.expectEqual(.none, press(camera, .{ .named = .esc }));
     try std.testing.expectEqual(null, camera.gallery);
-    try std.testing.expectEqual(framing, camera.view);
+    try std.testing.expectEqual(framing, camera.framing);
     try std.testing.expectEqual(.quit, press(camera, .{ .named = .esc }));
 }
 
@@ -586,22 +607,22 @@ test "thousands of random keys keep every rule" {
         const key = keys[random.uintLessThan(usize, keys.len)];
         const total = camera.list.total;
         const was_in_gallery = camera.gallery != null;
-        if (!was_in_gallery) framing_before_gallery = camera.view;
+        if (!was_in_gallery) framing_before_gallery = camera.framing;
         const action = press(camera, key);
         if (random.uintLessThan(u8, 4) == 0) camera.tick(random.uintLessThan(u32, 300));
 
-        try std.testing.expect(camera.view.zoom >= image.min_zoom and camera.view.zoom <= image.max_zoom);
+        try std.testing.expect(camera.framing.zoom >= image.min_zoom and camera.framing.zoom <= image.max_zoom);
         if (camera.gallery) |index| try std.testing.expect(camera.list.count == 0 or index < camera.list.count);
         // Esc leads out: Gallery first, then the app.
         const is_esc = key == .named and key.named == .esc;
         if (is_esc) try std.testing.expect(if (was_in_gallery) action == .none else action == .quit);
-        if (was_in_gallery and camera.gallery == null) try std.testing.expectEqual(framing_before_gallery.?, camera.view);
+        if (was_in_gallery and camera.gallery == null) try std.testing.expectEqual(framing_before_gallery.?, camera.framing);
         // The count only grows by one, with a saved photo.
         try std.testing.expect(camera.list.total == total or camera.list.total == total + 1);
         if (camera.list.total > total) saved += 1;
         if (camera.list.total > total) try std.testing.expect(!was_in_gallery and !test_simulated.fails);
         if (step % 3 == 0) renderTest(camera, &theme);
-        if (action == .quit) camera.view = .{}; // as when the app is opened again
+        if (action == .quit) camera.framing = .{}; // as when the app is opened again
     }
     try std.testing.expect(saved > 200);
     var list: photos.List = .{};
