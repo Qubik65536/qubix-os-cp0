@@ -598,9 +598,9 @@ numbers in Quick Controls swaps them. The groups are compact list rows, each wit
 the right. In a group each setting is a list row with its value; under them, a setting with
 up to five choices shows them as a segmented control, and brightness and volume as a slider
 with the value beside it. Quick Controls shows all eight in dense rows, with a line under the
-six that Home shows. The values are only stored so far: the screen, sound,
-radios and power switches follow them once the device step connects them, and Home doesn't
-show Quick Controls yet. Airplane mode leaves the stored Wi-Fi and Bluetooth values alone.
+six that Home shows, in the same order as [Home's panel](#quick-access-to-settings). The values
+are only stored so far: the screen, sound, radios and power switches follow them once the
+device step connects them. Airplane mode leaves the stored Wi-Fi and Bluetooth values alone.
 Tested headless, through the system as the emulator runs it; not yet on the device.
 
 The Settings tile opens a list of categories. Each row summarizes
@@ -1164,16 +1164,25 @@ are still proposals. None has been tested on the device.
 
 ### Infrared remote
 
-| TV, page one |
-| --- |
-| ![Six buttons with Mute selected and empty, ready to learn](pictures/infrared.png) |
+| TV, page one | Renaming Mute |
+| --- | --- |
+| ![Six buttons with Mute selected and empty, ready to learn](pictures/infrared.png) | ![The label Mute in a text field above the remote's name, TV](pictures/infrared-rename.png) |
 
 **Built: the first version.** NEC codes and raw timings are learned with L and sent with
-Enter; a held button sends repeat codes. Remotes are saved in
+Enter; a held button sends repeat codes. R renames the selected button and its remote: two
+text fields with [Pinyin input](#simplified-chinese-input), the button's label first.
+Fn+F/X move between them, Enter saves both and Esc keeps the old names. A label is one word
+of up to 11 bytes, because the file keeps it as one; a space is refused with a reason on the
+screen. A remote's name has up to 12 bytes and can't be empty. Remotes are saved in
 `~/.config/qubix/infrared.conf`. The device uses the Linux LIRC devices of the receiver and
 transmitter; in the emulator `QUBIX_IR_SIM` plays recorded timings and `QUBIX_IR_SENT`
-records what is sent. Renaming buttons and remotes on the device is still planned. Tested
-headless; the LIRC path is untested.
+records what is sent. Tested headless, renaming in English and Pinyin too; the LIRC path is
+untested.
+
+The buttons are tiles, three to a row as on Home, with the label and below it what the button
+holds. The line under them says what happened and shows the page, such as `1 / 2`. An empty
+button sends nothing, so its hint bar shows `r name` in place of `ent send`; R works on every
+button.
 
 Each remote has its own pages of six buttons in the same grid as [Home](#home).
 Rename buttons to suit the appliance. Keep frequent actions on the first page and
@@ -1203,8 +1212,13 @@ whole before they appear, and a take cut short by a crash is recovered. Timed No
 `whisper-cli` when it and a speech model are installed and never downloads anything;
 without them the recording still plays. On the device the microphone is read with
 `arecord` and played with `aplay`; in the emulator `QUBIX_AUDIO_IN` gives a WAV file or a
-tone. It keeps recording in the background while another app is in front. Tested headless
-with tones; no speech has been transcribed yet.
+tone. It keeps recording in the background while another app is in front. B lists the
+recordings, Z/C seek by five seconds and T starts the transcript again. Esc during a take asks
+in a dialog while it goes on recording: Keep has the focus, so Enter keeps recording, and Esc
+again or Discard drops the take. Short messages, such as `Saved.`, show as a notification for
+three seconds. While a transcript is made, a spinner turns beside the time it has taken.
+Tested headless with tones and a stand-in for the speech program; no speech has been
+transcribed yet.
 
 Timed Notes lets you replay a sentence by selecting it in the transcript.
 Press `R` or Space to start a recording. Press either key again to save.
@@ -1232,7 +1246,11 @@ and supported languages remain open pending [device tests](device.md#to-check).
 **Built: the first version.** The tuner finds the pitch with the YIN method, the waveform
 triggers on a rising edge and shows clipping, and the spectrum comes from an FFT with a Hann
 window and a one-second peak hold. Space freezes all three views on the same samples, and
-F/X move the gate. Tested headless with 440 Hz, 446 Hz, silence and a clipped tone.
+F/X move the gate, the noise threshold, in steps of 6 dB. Below it the frequency and the
+note show `--`, and the tuner says `Below the gate`. The line of readings ends with the state,
+`LIVE`, `HOLD` or `CLIP`, as the title bar keeps the device status; the spectrum shows the gate
+as a dashed line and its level under the plot. Tested headless with 440 Hz, 446 Hz, silence
+and a clipped tone.
 
 Three full-screen views share the same microphone input. Press `Z` or `C`
 to change views. Space freezes the current samples so you can inspect the same instant
@@ -1261,7 +1279,9 @@ Check the readings with [known signals on the device](device.md#to-check).
 each edit. The sound is made by the app: band-limited square waves, a triangle and a noise
 drum, mixed so it never clips. On the device it plays through `aplay`; on macOS through
 `afplay`. `tracker --export song.wav` writes the loop to a file. It keeps playing in the
-background while another app is in front. Tested by measuring the
+background while another app is in front. `+` and `-` change a note by a semitone, or a drum
+hit to the next or previous sound: kick, snare, hat and tom. The title names the pattern and
+its tempo, `tracker / p01 120 bpm`, beside the device status. Tested by measuring the
 exported sound; nobody has listened to it on the device yet.
 
 Edit a repeating pattern on one screen. Each row is a musical part.
@@ -1612,8 +1632,11 @@ to the previous list. The apps and codes shown here are examples.
 saves the zoomed part of the full frame as a PNG in `~/photos`, and 4 opens Gallery.
 The count and thumbnail change only after a successful save. On the device the built-in
 camera is read with `rpicam-vid` and `rpicam-still`, and a USB webcam through V4L2
-(YUYV only); in the emulator `QUBIX_CAMERA` gives a drawn test scene or a PNG. Tested
-headless; the camera paths are untested.
+(YUYV only); in the emulator `QUBIX_CAMERA` gives a drawn test scene or a PNG. The camera
+screen fills the display without the bars; Gallery has them, with the photo from edge to
+edge between them. It opens on the newest; Z goes to older photos and C to newer ones,
+wrapping at the ends. Esc returns to the same zoom and framing. Tested headless; the camera
+paths are untested.
 
 At 1×, fit the entire photo on the screen. Keep its proportions
 and use the side margins for controls. Leave the image clear from edge to
