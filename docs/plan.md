@@ -23,13 +23,18 @@ and mouse, GPS, Messages, the Sub-GHz listener, NFC, Calculator, Editor, Tailsca
 OCaml, Rust, Go, Infrared, Store, Recorder, Scope, Tracker, Camera, Trace, Bank Shot and
 Key Lab. Home has Quick Controls, settings in Search, number keys, the app switcher, Tab
 lock over apps and apps that keep running in the background. The kit has Pinyin input, a
-[layout of elements and components](design.md#layout-and-components), Shift and key
-repeats on key events, and helpers for commands, paths, local time, audio, WAV and SPI.
-Every built-in app except the three games, and the catalogue's own screens in all four
-languages, use the layout, and every text input takes Pinyin. Calculator has its whole
-design: tools, complex numbers with a `real` and a `cplx` mode shown in the title,
-graphs, bases with an optional width, and units. First launch greets, teaches the keys
-and offers the tour; OS setup for a fresh image only simulates its apply.
+[layout of elements and components](design.md#layout-and-components) with selectable rows
+and tiles, cut titles and list labels, and charts with gaps and a threshold. Key events
+carry Shift, Sym and repeats. The kit's helpers for commands, paths, local time, audio, WAV
+and SPI replace the apps' own copies. Every built-in app except the three games, and the
+catalogue's own screens in all four languages, use the layout, and every text input takes
+Pinyin. Keyboard sends Shift with other keys, Editor indents blocks, and NFC writes a plain
+note. Calculator has its whole design: tools, complex numbers with a `real` and a `cplx`
+mode shown in the title, graphs, bases with an optional width, and units. First launch
+greets, teaches the keys and offers the tour; all 24 tour examples run, 11 of them marked
+done by the system. OS setup scans Wi-Fi, handles a failed connection or restart and
+lists time zones, but only simulates its apply. The lock screen shows the Wi-Fi name and
+goes dark after the screen timeout.
 
 **Decided (Dec 20, 2026): Go as the third REPL language**, through `yaegi` v2, an
 interpreter of Go that checks types before it runs. Its prompt uses about 69 MB. It is one
@@ -37,31 +42,32 @@ static binary, built off the device by the release workflow and attached to each
 with its licences. Rust's REPLs need more memory than the device has, so Rust only runs
 files. Ctrl+C ends yaegi instead of stopping the entry, so the screen says the session ended.
 
+**Decided (Dec 20, 2026): an app reports a tour example done.** The system starts an app
+for an example with `QUBIX_EXAMPLE` set to the example's name. When the app sees the result,
+such as a zoomed photo in Camera, it tells the kit, which writes `example done` on its
+standard output, where the system already reads `sync`. The C interface gets the same call.
+Without it, the guide still comes back as tried.
+
 **Next.** Work on several of these at once, in parallel where the work splits by folder,
 and keep going: the apps matter most.
-1. Move the apps onto the kit's helpers and delete their copies: commands and jobs
-   (Network, Tailscale, Recorder, Camera), audio and WAV (Recorder, Scope, Tracker), config
-   and state paths (Terminal, Keyboard, SSH, Infrared, Editor, the Christmas tree), local
-   time (Camera, the listener, Recorder), SPI (the listener, NFC, Messages), and Shift and
-   key repeats (Keyboard, Infrared). Keyboard can then send Shift with other keys.
-2. The kit pieces apps asked for: a selectable row or tile, a title cut before the device
-   status, a list label that shortens and keeps its value whole, a chart with gaps and a
-   threshold colour, and Sym for the keyboard lessons.
+1. Use the new kit pieces in the apps: `ui.selectable` in the listener, `ui.selectedRole`
+   in Recorder, `ui.selectableTile` in Infrared, the list row in Calculator's history, the
+   title cut in Files and Terminal, and Shift and Sym in the keyboard lessons.
+2. Report the 13 tried examples as done, as decided above.
 3. Grow every app towards its full design, as each section of [design.md](design.md) says.
    Build what the design already decides, test it with simulated hardware, and update the
    Built paragraph. Where the design is silent, propose it as a design round.
-4. The tour's other 21 [launcher examples](design.md#explore-the-launcher), with their
-   recaps, and the rest of [OS setup](design.md#set-up-a-fresh-image): a failed connection,
-   the restart, a Wi-Fi scan and the time zone database.
-5. Before step 8: the [hardware checks](device.md#to-check), the release workflow (no
+4. Before step 8: the [hardware checks](device.md#to-check), the release workflow (no
    version tag has been pushed yet) and the device's memory with the language tools.
 
 **Checks before each commit.** The list in [AGENTS.md](../AGENTS.md), plus
 `./qubix compare templates/zig templates/cpp templates/rust templates/ocaml` (it must say
 all the same) and its `--fuzz 100`, `zig build catalogue` with the browser checks of
-`catalogue.html?test` and `setup.html?test`, and the root build for x86_64-windows,
-x86_64-linux and aarch64-linux. CI runs the builds and tests on macOS, Linux and Windows,
-but not the compare or the browser checks.
+`catalogue.html?test` and `setup.html?test`, the root build for x86_64-windows,
+x86_64-linux and aarch64-linux, and in `emulator/` `cargo clippy --target
+x86_64-pc-windows-gnu --all-targets -- -D warnings`, which needs the MinGW compiler.
+CI runs the builds and tests on macOS, Linux and Windows, but not the compare or the
+browser checks.
 
 ### 6. Core apps
 
