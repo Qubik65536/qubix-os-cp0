@@ -80,12 +80,14 @@ pub const Editor = struct {
     }
 
     /// The Shortcut field: 1 to 4 turn modifiers on and off, 5 cycles through special keys,
-    /// and any other key becomes the main key.
+    /// and any other key becomes the main key. A main key typed with Shift turns Shift on, so
+    /// Shift+K records Shift+K. The numbers do the same with Shift or without.
     fn editShortcut(self: *Editor, press: Press) void {
         if (!press.down or press.ctrl or press.alt or press.function) return;
         const modifiers = &self.shortcut.modifiers;
         if (press.character()) |character| {
             if (press.repeat) return;
+            if (press.shift and (character < '1' or character > '5')) modifiers.shift = true;
             switch (character) {
                 '1' => modifiers.ctrl = !modifiers.ctrl,
                 '2' => modifiers.shift = !modifiers.shift,
@@ -107,7 +109,10 @@ pub const Editor = struct {
             self.shortcut.key = .none;
             return;
         }
-        if (profiles.Special.fromNamed(press.key.named)) |special| self.shortcut.key = .{ .special = special };
+        if (profiles.Special.fromNamed(press.key.named)) |special| {
+            self.shortcut.key = .{ .special = special };
+            if (press.shift) modifiers.shift = true;
+        }
     }
 
     pub fn handle(self: *Editor, press: Press) Outcome {
@@ -192,6 +197,25 @@ test "1, 2 and K build Ctrl+Shift+K, and a number again turns a modifier off" {
     try std.testing.expectEqualStrings("Ctrl+Shift+Alt+Cmd+K", editor.shortcut.label(.macos, &buffer));
     typeInto(&editor, "1234");
     try std.testing.expectEqualStrings("K", editor.shortcut.label(.linux, &buffer));
+}
+
+test "a key typed with Shift records Shift, and Shift doesn't change the numbers" {
+    var editor: Editor = .initNew(.shortcut);
+    editor.field = .value;
+    var buffer: [32]u8 = undefined;
+    _ = editor.handle(.{ .key = .{ .character = 'K' }, .down = true, .shift = true });
+    try std.testing.expectEqualStrings("Shift+K", editor.shortcut.label(.linux, &buffer));
+    // Shift+1 still turns Ctrl on, and Shift stays on.
+    _ = editor.handle(.{ .key = .{ .character = '1' }, .down = true, .shift = true });
+    try std.testing.expectEqualStrings("Ctrl+Shift+K", editor.shortcut.label(.linux, &buffer));
+    _ = editor.handle(.{ .key = .{ .character = '2' }, .down = true, .shift = true });
+    try std.testing.expectEqualStrings("Ctrl+K", editor.shortcut.label(.linux, &buffer));
+    _ = editor.handle(.{ .key = .{ .named = .f5 }, .down = true, .shift = true });
+    try std.testing.expectEqualStrings("Ctrl+Shift+F5", editor.shortcut.label(.linux, &buffer));
+    try std.testing.expectEqualStrings("ctrl+shift+f5", editor.shortcut.format(&buffer));
+    // A held key repeats nothing.
+    _ = editor.handle(.{ .key = .{ .character = '1' }, .down = true, .repeat = true });
+    try std.testing.expectEqualStrings("Ctrl+Shift+F5", editor.shortcut.label(.linux, &buffer));
 }
 
 test "5 cycles through special keys, and Fn keys choose them at once" {

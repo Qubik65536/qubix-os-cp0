@@ -42,8 +42,8 @@ pub fn rowAt(index: usize) Row {
     };
 }
 
-/// Esc or Tab while down: a tap once it comes up early enough.
-const HeldTap = struct { key: Tap, ms: u32 = 0 };
+/// Esc or Tab while down: a tap once it comes up early enough. Shift+Tab sends Shift with it.
+const HeldTap = struct { key: Tap, shift: bool = false, ms: u32 = 0 };
 
 /// How often time passes while Esc or Tab is down, to tell a tap from a hold.
 const tap_check_ms = 50;
@@ -235,14 +235,15 @@ pub const Keyboard = struct {
         self.changed();
     }
 
-    fn handleTap(self: *Keyboard, which: Tap) kit.Action {
+    fn handleTap(self: *Keyboard, held: HeldTap) kit.Action {
+        const which = held.key;
         switch (self.screen) {
             .devices => if (which == .esc) return .quit,
             .usb, .pairing, .connecting => if (which == .esc) self.backToDevices(null),
             .session => if (self.editor) |*editor| {
                 self.finishEditing(editor.tap(which));
             } else {
-                self.applyEffect(self.session.tap(&self.out, which));
+                self.applyEffect(self.session.tap(&self.out, which, held.shift));
             },
         }
         return .none;
@@ -286,13 +287,13 @@ pub const Keyboard = struct {
                 self.session.stopTyping(&self.out);
                 return .none;
             }
-            self.held_tap = .{ .key = which };
+            self.held_tap = .{ .key = which, .shift = press.shift };
             return .none;
         }
         const held = self.held_tap orelse return .none;
         self.held_tap = null;
         if (held.key != which or held.ms >= kit.hold_ms) return .none;
-        return self.handleTap(which);
+        return self.handleTap(held);
     }
 
     pub fn handleKey(self: *Keyboard, event: kit.KeyEvent) kit.Action {
@@ -300,7 +301,8 @@ pub const Keyboard = struct {
         // The form's text field has the keys first: while a word is spelled, Esc, Tab and Enter
         // are its own. Nothing typed there can reach the computer.
         if (self.screen == .session) if (self.editor) |*editor| {
-            if (editor.typeKey(.{ .key = press.key, .down = press.down, .ctrl = press.ctrl, .alt = press.alt, .function = press.function })) return .none;
+            const typed: kit.KeyEvent = .{ .key = press.key, .down = press.down, .ctrl = press.ctrl, .alt = press.alt, .function = press.function, .shift = press.shift, .repeat = press.repeat };
+            if (editor.typeKey(typed)) return .none;
         };
         const action: kit.Action = if (press.isPlain() and press.is(.esc))
             self.handleEscOrTab(.esc, press)
@@ -492,11 +494,48 @@ test "Type sends fxzc as keys going down and up" {
         try std.testing.expect(keyboardReport(app, 6 - index * 2).isEmpty());
     }
     // A capital letter brings its Shift, and a held key repeats on the computer, not here.
-    _ = send(app, "key down F\nkey down F\nkey down F");
+    _ = send(app, "key down F\nkey repeat F\nkey repeat F");
     try std.testing.expectEqual(9, simulatedOf(app).sent);
     try std.testing.expect(keyboardReport(app, 0).modifiers.shift);
     _ = send(app, "key up F");
     try expectIdle(app);
+}
+
+test "Shift reaches the computer with every key in Type" {
+    const app = startApp(0);
+    connectByUsb(app);
+    const shift: hid.Modifiers = .{ .shift = true };
+    // Shift+A: the letter's usage with the Shift bit, while it is held.
+    _ = send(app, "key down shift+a");
+    try std.testing.expectEqual(hid.KeyboardReport{ .modifiers = shift, .keys = .{ 0x04, 0, 0, 0, 0, 0 } }, keyboardReport(app, 0));
+    try std.testing.expectEqualStrings("Sent A", app.session.status());
+    _ = send(app, "key up shift+a");
+    try expectIdle(app);
+    _ = hit(app, "shift+enter");
+    try std.testing.expectEqual(hid.KeyboardReport{ .modifiers = shift, .keys = .{ hid.usage.enter, 0, 0, 0, 0, 0 } }, keyboardReport(app, 1));
+    try std.testing.expectEqualStrings("Sent Shift+Enter", app.session.status());
+    _ = hit(app, "ctrl+shift+k");
+    try std.testing.expectEqual(hid.KeyboardReport{ .modifiers = .{ .ctrl = true, .shift = true }, .keys = .{ 0x0e, 0, 0, 0, 0, 0 } }, keyboardReport(app, 1));
+    try std.testing.expectEqualStrings("Sent Ctrl+Shift+K", app.session.status());
+    // The device types 1 with Shift: the computer gets Shift+1, which a US layout makes !.
+    _ = app.handleKey(.{ .key = .{ .character = '1' }, .down = true, .shift = true });
+    try std.testing.expectEqual(hid.KeyboardReport{ .modifiers = shift, .keys = .{ 0x1e, 0, 0, 0, 0, 0 } }, keyboardReport(app, 0));
+    try std.testing.expectEqualStrings("Sent Shift+1", app.session.status());
+    _ = app.handleKey(.{ .key = .{ .character = '1' }, .down = false, .shift = true });
+    // A tap of Shift+Tab sends Shift+Tab, and a plain Tab only Tab.
+    _ = hit(app, "shift+tab");
+    try std.testing.expectEqual(hid.KeyboardReport{ .modifiers = shift, .keys = .{ hid.usage.tab, 0, 0, 0, 0, 0 } }, keyboardReport(app, 1));
+    try std.testing.expectEqualStrings("Sent Shift+Tab", app.session.status());
+    _ = hit(app, "tab");
+    try std.testing.expectEqual(hid.KeyboardReport{ .keys = .{ hid.usage.tab, 0, 0, 0, 0, 0 } }, keyboardReport(app, 1));
+    try expectIdle(app);
+}
+
+test "a repeat of a key pressed before the screen opened sends nothing" {
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = send(app, "key repeat a\nkey repeat enter\nkey up a");
+    try std.testing.expectEqual(0, simulatedOf(app).sent);
 }
 
 test "the letters of the media keys type letters in Type" {
@@ -537,7 +576,7 @@ test "Modes opens with Fn+Space, and the computer gets no part of it" {
 test "a number held in Modes doesn't reach the new mode" {
     const app = startApp(0);
     connectByUsb(app);
-    _ = send(app, "key down ctrl+alt+space\nkey up ctrl+alt+space\nkey down enter\nkey down enter\nkey down enter");
+    _ = send(app, "key down ctrl+alt+space\nkey up ctrl+alt+space\nkey down enter\nkey repeat enter\nkey repeat enter");
     try std.testing.expectEqual(sessions.Mode.type, app.session.mode);
     _ = send(app, "key down enter\nkey up enter");
     try std.testing.expectEqual(0, simulatedOf(app).sent);
@@ -546,7 +585,7 @@ test "a number held in Modes doesn't reach the new mode" {
 test "Fn+Esc sends one Escape, and a tap of Esc returns to Devices" {
     const app = startApp(0);
     connectByUsb(app);
-    _ = send(app, "key down ctrl+alt+esc\nkey down ctrl+alt+esc\nkey up ctrl+alt+esc");
+    _ = send(app, "key down ctrl+alt+esc\nkey repeat ctrl+alt+esc\nkey up ctrl+alt+esc");
     try std.testing.expectEqual(2, simulatedOf(app).sent);
     try std.testing.expectEqual(hid.usage.esc, keyboardReport(app, 1).keys[0]);
     try expectIdle(app);
@@ -570,7 +609,7 @@ test "Fn+Space and Fn+Esc work when the kit reports Fn" {
 test "holding Esc or Tab sends no tap" {
     const app = startApp(0);
     connectByUsb(app);
-    _ = send(app, "key down esc\ntick 300\nkey down esc\ntick 350\nkey up esc");
+    _ = send(app, "key down esc\ntick 300\nkey repeat esc\ntick 350\nkey up esc");
     try std.testing.expectEqual(Screen.session, app.screen);
     _ = send(app, "key down tab\ntick 700\nkey up tab");
     try std.testing.expectEqual(0, simulatedOf(app).sent);
@@ -636,12 +675,12 @@ test "media keys go out in order, and only quieter and louder repeat" {
         try std.testing.expectEqual(@backingInt(media), simulatedOf(app).recent(5 - index * 2).?.report.consumer.usage);
     }
     const sent = simulatedOf(app).sent;
-    _ = send(app, "key down q\nkey down q\nkey down q\nkey up q");
+    _ = send(app, "key down q\nkey repeat q\nkey repeat q\nkey up q");
     try std.testing.expectEqual(sent + 2, simulatedOf(app).sent);
-    _ = send(app, "key down s\nkey down s\nkey down s");
+    _ = send(app, "key down s\nkey repeat s\nkey repeat s");
     try std.testing.expectEqual(sent + 8, simulatedOf(app).sent);
     // Modes stops the repeats.
-    _ = send(app, "key down ctrl+alt+space\nkey down s\nkey down s");
+    _ = send(app, "key down ctrl+alt+space\nkey repeat s\nkey repeat s");
     try std.testing.expectEqual(sent + 8, simulatedOf(app).sent);
     try expectIdle(app);
 }
@@ -653,7 +692,7 @@ test "slides move with keys, and views and the timer send nothing" {
     _ = hit(app, "c");
     _ = hit(app, "b");
     try std.testing.expectEqual(4, simulatedOf(app).sent);
-    _ = send(app, "key down v\nkey down v\nkey up v");
+    _ = send(app, "key down v\nkey repeat v\nkey up v");
     try std.testing.expectEqual(@import("slides.zig").View.elapsed, app.session.slides.view);
     _ = hit(app, "t");
     _ = send(app, "tick 480000");
@@ -678,7 +717,7 @@ test "browsing macros sends nothing, and Enter sends once" {
     try std.testing.expectEqual(1, app.session.selection[1]);
     try std.testing.expectEqual(0, simulatedOf(app).sent);
     // Select all, sent once however long Enter is held.
-    _ = send(app, "key down enter\nkey down enter\nkey down enter\nkey up enter");
+    _ = send(app, "key down enter\nkey repeat enter\nkey repeat enter\nkey up enter");
     try std.testing.expectEqual(2, simulatedOf(app).sent);
     try std.testing.expectEqual(hid.Modifiers{ .ctrl = true }, keyboardReport(app, 1).modifiers);
     try expectIdle(app);
@@ -897,6 +936,10 @@ test "Ctrl+Shift+K is built, saved, reopened the same, and sent as Ctrl on a Mac
     try std.testing.expectEqualStrings("Ctrl+Shift+Enter", app.editor.?.shortcut.label(.linux, &buffer));
     _ = hit(app, "f5");
     try std.testing.expectEqualStrings("Ctrl+Shift+F5", app.editor.?.shortcut.label(.linux, &buffer));
+    // A key typed with Shift records Shift: 1 and 2 take Ctrl and Shift off, Shift+L puts Shift back.
+    hitText(app, "12");
+    _ = hit(app, "shift+l");
+    try std.testing.expectEqualStrings("Shift+L", app.editor.?.shortcut.label(.linux, &buffer));
     _ = hit(app, "esc");
     try std.testing.expectEqual(0, simulatedOf(app).sent);
     // On a Mac the label is the same and the keys are Ctrl and Shift, never Cmd.
@@ -1000,6 +1043,7 @@ test "random keys keep every rule" {
             const index = random.uintLessThan(usize, held_count);
             var event = held[index];
             if (random.boolean()) {
+                event.repeat = true;
                 pressed = event;
                 _ = app.handleKey(event);
             } else {
@@ -1030,6 +1074,9 @@ test "random keys keep every rule" {
             } else {
                 event.key = .{ .character = characters[random.uintLessThan(usize, characters.len)] };
             }
+            // Some keys come with Shift, as Shift+Enter or Shift+1 on the device. The step decides,
+            // so that the random keys stay the same; capitals with Shift have tests of their own.
+            if (step % 7 == 0 and !(event.key == .character and std.ascii.isAlphabetic(event.key.character))) event.shift = true;
             const is_held = for (held[0..held_count]) |other| {
                 if (std.meta.eql(other.key, event.key)) break true;
             } else false;

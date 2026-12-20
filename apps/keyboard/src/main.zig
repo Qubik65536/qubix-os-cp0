@@ -1,8 +1,8 @@
 //! Keyboard and mouse: the CardputerZero as a USB or Bluetooth LE keyboard and mouse for
 //! another computer. In the emulator the computer is simulated and records what it gets.
 //!
-//! Macros are kept in .config/qubix/keyboard-macros.txt and the computers' systems in
-//! .config/qubix/keyboard.conf, in QUBIX_HOME or else HOME.
+//! Macros are kept in keyboard-macros.txt and the computers' systems in keyboard.conf, in the
+//! configuration folder of the kit: ~/.config/qubix, or the one in QUBIX_HOME.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -25,11 +25,11 @@ pub fn main(init: std.process.Init) !void {
         .{ .simulated = .{} }
     else
         .{ .device = .{ .usb = .{ .io = io } } } } };
-    if (storage.path(init.environ_map, macros.file_name, &macros_path)) |path| {
+    if (kit.paths.config(init.environ_map, macros.file_name, &macros_path)) |path| {
         keyboard.macros_file = .{ .io = io, .path = path };
         if (storage.load(io, path, &file_buffer)) |text| keyboard.library = .parse(text);
     }
-    if (storage.path(init.environ_map, "keyboard.conf", &computers_path)) |path| {
+    if (kit.paths.config(init.environ_map, "keyboard.conf", &computers_path)) |path| {
         keyboard.computers_file = .{ .io = io, .path = path };
         if (storage.load(io, path, file_buffer[0..computers.max_file_size])) |text| keyboard.computers = .parse(text);
     }

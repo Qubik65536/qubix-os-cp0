@@ -119,9 +119,10 @@ fn mediaKey(press: Press) ?hid.Media {
     };
 }
 
-/// The usage and modifiers that a key of Type sends, or none for keys that stay here.
+/// The usage and modifiers that a key of Type sends, or none for keys that stay here. Shift
+/// goes with every key, as on the device: Shift+1 sends Shift+1, and the computer types !.
 fn typeStroke(press: Press) ?profiles.Stroke {
-    const base: hid.Modifiers = .{ .ctrl = press.ctrl, .alt = press.alt };
+    const base: hid.Modifiers = .{ .ctrl = press.ctrl, .alt = press.alt, .shift = press.shift };
     const found: profiles.Stroke = switch (press.key) {
         .character => |character| profiles.stroke(character) orelse return null,
         .named => |named| .{ .usage = profiles.namedUsage(named) orelse return null },
@@ -207,11 +208,12 @@ pub const Session = struct {
         out.send(.{ .keyboard = self.heldReport() });
     }
 
-    fn describe(self: *Session, press: Press) void {
+    /// Says what the computer got. A character alone shows as itself, even when it needs Shift,
+    /// such as A or !.
+    fn describe(self: *Session, press: Press, modifiers: hid.Modifiers) void {
         var buffer: [40]u8 = undefined;
-        const modifiers: hid.Modifiers = .{ .ctrl = press.ctrl, .alt = press.alt };
         const text = switch (press.key) {
-            .character => |character| if (modifiers.isEmpty())
+            .character => |character| if (modifiers.isEmpty() or std.meta.eql(modifiers, profiles.stroke(character).?.modifiers))
                 std.fmt.bufPrint(&buffer, "{c}", .{character}) catch ""
             else
                 (profiles.Shortcut{ .modifiers = modifiers, .key = .{ .character = character } }).label(self.profile, &buffer),
@@ -226,8 +228,8 @@ pub const Session = struct {
     fn typeKey(self: *Session, out: *Output, press: Press) void {
         if (press.function) {
             if (press.is(.esc) and press.isNew()) {
-                self.tapOver(out, hid.usage.esc, .{});
-                self.setStatus("Sent Esc", .{});
+                self.tapOver(out, hid.usage.esc, .{ .shift = press.shift });
+                self.setStatus("Sent {s}Esc", .{if (press.shift) "Shift+" else ""});
             }
             return;
         }
@@ -252,7 +254,7 @@ pub const Session = struct {
         self.held[self.held_count] = .{ .key = press.key, .usage = found.usage, .modifiers = found.modifiers };
         self.held_count += 1;
         out.send(.{ .keyboard = self.heldReport() });
-        self.describe(press);
+        self.describe(press, found.modifiers);
     }
 
     fn mediaPress(self: *Session, out: *Output, press: Press) void {
@@ -362,7 +364,8 @@ pub const Session = struct {
         return .none;
     }
 
-    pub fn tap(self: *Session, out: *Output, which: Tap) Effect {
+    /// A tap of Esc or Tab; `shift` says whether Shift was down when it went down.
+    pub fn tap(self: *Session, out: *Output, which: Tap, shift: bool) Effect {
         if (self.modes) |list| {
             if (which != .esc) return .none;
             return self.choose(list.previous);
@@ -370,8 +373,8 @@ pub const Session = struct {
         switch (which) {
             .esc => return .leave,
             .tab => if (self.mode == .type) {
-                self.tapOver(out, hid.usage.tab, .{});
-                self.setStatus("Sent Tab", .{});
+                self.tapOver(out, hid.usage.tab, .{ .shift = shift });
+                self.setStatus("Sent {s}Tab", .{if (shift) "Shift+" else ""});
             },
         }
         return .none;

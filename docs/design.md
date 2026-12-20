@@ -1090,8 +1090,9 @@ run each mode over USB and over Bluetooth LE, and check that every report reache
 computer of the session. The macro form uses the kit's text field, so Ctrl+Space spells
 Pinyin in Name and Text, and no key typed in the form reaches the computer. The USB gadget
 is written but untested, and Bluetooth LE only shows its state. Macros are saved in
-`~/.config/qubix/keyboard-macros.txt`. Shift with other keys can't be sent yet, because
-the kit doesn't report Shift. Tested headless.
+`~/.config/qubix/keyboard-macros.txt`. In Type, Shift goes to the computer with every key,
+such as Shift+Enter, Shift+Tab or Ctrl+Shift+K, and a key typed with Shift in the Shortcut
+field turns Shift on. Tested headless.
 
 Small details:
 
@@ -1104,6 +1105,12 @@ Small details:
 - A name or a text is cut between whole characters when it is too long.
 - A key with Fn is never typed into a field of the form.
 - The form's title names the active field's input language, such as `macros / text EN`.
+- Shift with a key of the device goes as Shift with that key: Shift+1 sends Shift+1, which
+  a US layout types as `!`. The status line shows a capital or a symbol alone, such as
+  `Sent A`, and other keys with their Shift, such as `Sent Shift+Enter`.
+- In the Shortcut field, `1` to `5` do the same with Shift or without.
+- A key that the keyboard repeats while held never acts again here: the computer repeats a
+  held key by itself. A repeat of a key pressed before the screen opened sends nothing.
 
 Use the CardputerZero as another computer's keyboard and mouse.
 Choose a USB cable or Bluetooth Low Energy (LE) from one list.
