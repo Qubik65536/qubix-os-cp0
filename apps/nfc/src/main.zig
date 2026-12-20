@@ -2,7 +2,7 @@
 //! the CC1101 cap.
 //!
 //! QUBIX_NFC_SIM names a folder of tag images for a simulated reader, such as sample/tags.
-//! QUBIX_MUSIC names the music library, ~/Music by default.
+//! QUBIX_MUSIC names the music library, ~/Music by default: Music in QUBIX_HOME, else in HOME.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -26,7 +26,7 @@ pub fn main(init: std.process.Init) !void {
         device = opened;
         nfc.reader = .{ .device = &device };
     } else |err| std.log.info("no NFC chip: {t}", .{err});
-    nfc.library = environment.get("QUBIX_MUSIC") orelse if (environment.get("HOME")) |home|
+    nfc.library = environment.get("QUBIX_MUSIC") orelse if (kit.paths.home(environment)) |home|
         std.fmt.bufPrint(&library_buffer, "{s}/Music", .{home}) catch ""
     else
         "";
@@ -42,7 +42,6 @@ test {
     _ = @import("ndef.zig");
     _ = @import("reader.zig");
     _ = @import("screen.zig");
-    _ = @import("spidev.zig");
     _ = @import("st25r3916.zig");
     _ = @import("type2.zig");
     _ = @import("vcard.zig");

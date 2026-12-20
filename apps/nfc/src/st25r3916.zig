@@ -6,7 +6,7 @@
 //! spi0-spidev2-gpio22 is loaded, in SPI mode 1, and its IC identity register reads 0x2X.
 
 const std = @import("std");
-const spidev = @import("spidev.zig");
+const kit = @import("kit");
 
 pub const default_path = "/dev/spidev0.2";
 const speed_hz = 1_000_000;
@@ -29,14 +29,14 @@ pub fn isSt25r3916(identity: u8) bool {
 }
 
 pub const Device = struct {
-    spi: spidev.Device,
+    spi: kit.spi.Device,
     identity: u8,
 
     pub fn open(path: [*:0]const u8) !Device {
-        const spi = try spidev.Device.open(path, spi_mode, speed_hz);
+        const spi = try kit.spi.Device.open(path, spi_mode, speed_hz);
         errdefer spi.close();
         var bytes = [_]u8{ readCommand(identity_register), 0 };
-        try spi.transfer(&bytes);
+        try spi.exchange(&bytes);
         if (!isSt25r3916(bytes[1])) return error.NotFound;
         return .{ .spi = spi, .identity = bytes[1] };
     }
