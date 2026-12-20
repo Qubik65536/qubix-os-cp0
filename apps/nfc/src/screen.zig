@@ -1,7 +1,8 @@
 //! The NFC screens. Read shows what a tapped tag holds, Tab its tag information. S shares what
-//! was read: by writing it to a blank tag, checked by reading it back, or by presenting it as a
-//! temporary card for one read, at most 30 seconds. A music card shows its album and Enter
-//! plays it. The source tag's ID is shown, but never written or shared.
+//! was read, and N writes a plain-text note to share: by writing it to a blank tag, checked by
+//! reading it back, or by presenting it as a temporary card for one read, at most 30 seconds.
+//! A music card shows its album and Enter plays it. The source tag's ID is shown, but never
+//! written or shared.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -27,8 +28,12 @@ const pages_per_tick = 4;
 const line_chars = 37;
 const left = 9;
 const right = 311;
+/// The longest note, in bytes: it fits one short NDEF text record, whose payload of at most
+/// 255 bytes also holds a status byte and the two letters of the language.
+pub const note_limit = 255 - 1 - 2;
+const too_long = std.fmt.comptimePrint("A note holds {d} bytes", .{note_limit});
 
-pub const View = enum { read, info, music, share, write, tap };
+pub const View = enum { read, info, music, share, write, tap, compose };
 pub const Method = enum { write, tap };
 pub const Found = enum { nothing, unreadable, tag };
 
@@ -41,6 +46,13 @@ const months = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "
 
 fn isCharacter(event: kit.KeyEvent, character: u8) bool {
     return event.key == .character and event.key.character == character;
+}
+
+/// The language of a note's text record: "zh" when it has a Chinese character, else "en".
+fn languageOf(text: []const u8) []const u8 {
+    var characters = (std.unicode.Utf8View.init(text) catch return "en").iterator();
+    while (characters.nextCodepoint()) |character| if (character >= 0x4E00 and character <= 0x9FFF) return "zh";
+    return "en";
 }
 
 /// Lines of fields to show, with their text kept in a buffer of their own.
@@ -274,6 +286,10 @@ pub const Nfc = struct {
     /// Pages of the plan written so far.
     written: usize = 0,
     card_left_ms: u32 = 0,
+    /// The note being written, in English or Pinyin.
+    draft: kit.TextField = .{ .limit = note_limit, .wrap = true },
+    /// Why the note didn't change or can't be shared, in place of its label.
+    draft_notice: ?[]const u8 = null,
 
     fn layout(self: *const Nfc) ?type2.Layout {
         if (self.found != .tag) return null;
@@ -339,7 +355,7 @@ pub const Nfc = struct {
                 },
                 else => if (change == .arrived) self.checkTarget(),
             },
-            .share, .tap => {},
+            .share, .tap, .compose => {},
         }
     }
 
@@ -407,6 +423,48 @@ pub const Nfc = struct {
         self.view_kind = .share;
         self.method = .write;
         self.note = .choose;
+    }
+
+    /// Shares the note as a text record. An empty one can't be shared.
+    fn shareNote(self: *Nfc) void {
+        const text = self.draft.text();
+        if (text.len == 0) {
+            self.draft_notice = "Type a note first";
+            return;
+        }
+        self.share_len = (content.textMessage(languageOf(text), text, &self.share) catch {
+            self.draft_notice = too_long;
+            return;
+        }).len;
+        self.back_to = .compose;
+        self.view_kind = .share;
+        self.method = .write;
+        self.note = .choose;
+    }
+
+    /// Gives a key to the note. A character or a chosen word that doesn't fit says why; Enter
+    /// shares the note and Esc drops it.
+    fn composeKey(self: *Nfc, event: kit.KeyEvent) void {
+        const before = self.draft.text().len;
+        const was_composing = self.draft.isComposing();
+        const spelling = self.draft.input.spelling().len;
+        const outcome = self.draft.handleKey(event);
+        if (outcome == .changed) self.draft_notice = null;
+        if (outcome != .ignored) {
+            if (outcome != .used or !event.down or event.ctrl or event.alt or self.draft.text().len != before) return;
+            const inserts = event.key == .character or event.is(.space);
+            const chose = event.is(.space) or (event.key == .character and event.key.character >= '1' and event.key.character <= '6');
+            const refused = if (was_composing) chose and self.draft.input.spelling().len == spelling else inserts and !self.draft.isComposing();
+            if (refused) self.draft_notice = too_long;
+            return;
+        }
+        if (!event.down) return;
+        if (event.is(.enter)) self.shareNote();
+        if (event.is(.esc)) {
+            self.draft.setText("");
+            self.draft_notice = null;
+            self.view_kind = .read;
+        }
     }
 
     fn choose(self: *Nfc) void {
@@ -483,6 +541,11 @@ pub const Nfc = struct {
     }
 
     pub fn handleKey(self: *Nfc, event: kit.KeyEvent) kit.Action {
+        // The note has every key, releases too, so that letters and Pinyin reach it.
+        if (self.view_kind == .compose) {
+            self.composeKey(event);
+            return .none;
+        }
         if (!event.down) return .none;
         const up = event.is(.up) or isCharacter(event, 'f');
         const down = event.is(.down) or isCharacter(event, 'x');
@@ -498,6 +561,10 @@ pub const Nfc = struct {
             .read => {
                 if (event.is(.esc)) return .quit;
                 if (isCharacter(event, 's')) self.startShare();
+                if (isCharacter(event, 'n') and !event.ctrl and !event.alt) {
+                    self.view_kind = .compose;
+                    self.draft_notice = null;
+                }
                 if (event.is(.tab) and self.found == .tag) {
                     self.back_to = .read;
                     self.view_kind = .info;
@@ -530,6 +597,7 @@ pub const Nfc = struct {
             },
             .write => self.handleWriteKey(event),
             .tap => if (event.is(.esc)) self.endCard(.card_cancelled),
+            .compose => {},
         }
         return .none;
     }
@@ -708,17 +776,28 @@ pub const Nfc = struct {
         });
     }
 
+    fn compose(self: *const Nfc, ui: *kit.Ui) void {
+        ui.add(.{
+            ui.row().paddingX(.small).children(.{
+                ui.text(self.draft_notice orelse "Plain text note").ellipsis().grow().color(.highlight),
+                // Bytes, not characters: a Chinese character takes three.
+                ui.textf("{d}/{d} B", .{ self.draft.text().len, note_limit }),
+            }),
+            ui.input(&self.draft, ">").grow(),
+        });
+    }
+
     fn hints(self: *const Nfc) []const kit.widgets.Hint {
         const can_share = self.found == .tag and self.message().len > 0;
         return switch (self.view_kind) {
             .read => if (can_share)
-                &.{ .{ .key = "s", .action = "share" }, .{ .key = "tab", .action = "tag info" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "s", .action = "share" }, .{ .key = "n", .action = "note" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
             else if (self.found == .tag)
-                &.{ .{ .key = "tab", .action = "tag info" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "n", .action = "note" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
             else if (self.reader == .simulated)
-                &.{ .{ .key = "t", .action = "tap" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "t", .action = "tap" }, .{ .key = "n", .action = "note" }, .{ .key = "esc", .action = "back" } }
             else
-                &.{.{ .key = "esc", .action = "back" }},
+                &.{ .{ .key = "n", .action = "note" }, .{ .key = "esc", .action = "back" } },
             .info => &.{.{ .key = "esc", .action = "back" }},
             .music => if (self.card != null and self.card.?.tracks != null)
                 &.{ .{ .key = "ent", .action = "play" }, .{ .key = "s", .action = "share" }, .{ .key = "esc", .action = "back" } }
@@ -733,6 +812,7 @@ pub const Nfc = struct {
                 else => &.{.{ .key = "esc", .action = "back" }},
             },
             .tap => &.{.{ .key = "esc", .action = "cancel" }},
+            .compose => &.{ .{ .key = "ent", .action = "share" }, .{ .key = "esc", .action = "back" } },
         };
     }
 
@@ -744,6 +824,7 @@ pub const Nfc = struct {
             .share => "nfc / share",
             .write => "nfc / write",
             .tap => "nfc / tap",
+            .compose => ui.print("nfc / note {s}", .{self.draft.language().label()}),
         });
         ui.hints(self.hints());
         switch (self.view_kind) {
@@ -753,6 +834,7 @@ pub const Nfc = struct {
             .share => self.shareMethods(ui),
             .write => self.writeTag(ui),
             .tap => self.tapCard(ui),
+            .compose => self.compose(ui),
         }
     }
 
@@ -773,6 +855,10 @@ pub const Nfc = struct {
                 nfc.startShare();
                 if (shown_view == .tap) nfc.method = .tap;
                 if (shown_view != .share) nfc.choose();
+            },
+            .compose => {
+                _ = nfc.handleKey(.{ .key = .{ .character = 'n' }, .down = true });
+                nfc.draft.setText("Doors open at 6");
             },
         }
         return nfc;
@@ -1046,6 +1132,108 @@ test "without a music library every tag is read as what it holds, and a music ca
     }
 }
 
+/// Presses and lets go of each key, so that the input method sees a release between them.
+fn typeKeys(screen: *Nfc, text: []const u8) void {
+    for (text) |character| {
+        const key: @FieldType(kit.KeyEvent, "key") = if (character == ' ') .{ .named = .space } else .{ .character = character };
+        _ = screen.handleKey(.{ .key = key, .down = true });
+        _ = screen.handleKey(.{ .key = key, .down = false });
+    }
+}
+
+/// The text record of a message, and its language.
+fn noteOf(bytes: []const u8, buffer: *content.Buffer) !ndef.Text {
+    return switch (content.classify(try ndef.parse(bytes), buffer)) {
+        .text => |text| text,
+        else => error.NotText,
+    };
+}
+
+test "a note is written, shared on a blank tag, and reads back" {
+    const screen = startSamples();
+    tapSample(screen, "01-note.tag");
+    typeKeys(screen, "n");
+    try std.testing.expectEqual(View.compose, screen.view_kind);
+    // An empty note can't be shared.
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(View.compose, screen.view_kind);
+    try std.testing.expectEqualStrings("Type a note first", screen.draft_notice.?);
+    // t types, rather than tapping a tag.
+    typeKeys(screen, "Doors open at 6");
+    try std.testing.expectEqualStrings("Doors open at 6", screen.draft.text());
+    try std.testing.expectEqual(null, screen.draft_notice);
+    renderBoth(screen);
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(View.share, screen.view_kind);
+    renderBoth(screen);
+    screen.method = .write;
+    _ = pressNamed(screen, .enter);
+    tapSample(screen, "09-blank-ntag216.tag");
+    try std.testing.expectEqual(Step.confirm, screen.step);
+    _ = pressNamed(screen, .enter);
+    while (screen.step == .writing) screen.tick(40);
+    try std.testing.expectEqual(Step.done, screen.step);
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(Note.written, screen.note);
+    // Esc goes back to the note, then drops it.
+    _ = pressNamed(screen, .esc);
+    try std.testing.expectEqual(View.compose, screen.view_kind);
+    try std.testing.expectEqualStrings("Doors open at 6", screen.draft.text());
+    _ = pressNamed(screen, .esc);
+    try std.testing.expectEqual(View.read, screen.view_kind);
+    try std.testing.expectEqualStrings("", screen.draft.text());
+    // The tag, read again, holds the note.
+    test_simulator.remove();
+    screen.poll();
+    tapSample(screen, "09-blank-ntag216.tag");
+    var buffer: content.Buffer = undefined;
+    const read_back = try noteOf(screen.message(), &buffer);
+    try std.testing.expectEqualStrings("Doors open at 6", read_back.text);
+    try std.testing.expectEqualStrings("en", read_back.language);
+}
+
+test "a note in Pinyin is shared by tap" {
+    const screen = startSamples();
+    _ = pressCharacter(screen, 'n');
+    _ = screen.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    _ = screen.handleKey(.{ .key = .{ .named = .space }, .down = false, .ctrl = true });
+    try std.testing.expectEqualStrings("CN", screen.draft.language().label());
+    typeKeys(screen, "nihao");
+    try std.testing.expect(screen.draft.isComposing());
+    renderBoth(screen);
+    typeKeys(screen, "1");
+    try std.testing.expectEqualStrings("\u{4f60}\u{597d}", screen.draft.text());
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(View.share, screen.view_kind);
+    screen.method = .tap;
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(View.tap, screen.view_kind);
+    var buffer: content.Buffer = undefined;
+    const shared = try noteOf(test_simulator.card().?, &buffer);
+    try std.testing.expectEqualStrings("\u{4f60}\u{597d}", shared.text);
+    try std.testing.expectEqualStrings("zh", shared.language);
+    test_simulator.phoneRead(true);
+    screen.tick(100);
+    try std.testing.expectEqual(Note.card_read, screen.note);
+}
+
+test "a note stops at the size of one short text record, and says so" {
+    const screen = startSamples();
+    _ = pressCharacter(screen, 'n');
+    for (0..note_limit) |_| typeKeys(screen, "a");
+    try std.testing.expectEqual(null, screen.draft_notice);
+    typeKeys(screen, "b");
+    try std.testing.expectEqual(note_limit, screen.draft.text().len);
+    try std.testing.expectEqualStrings(too_long, screen.draft_notice.?);
+    renderBoth(screen);
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(View.share, screen.view_kind);
+    // A short record: its header's SR flag, and a payload length that fits in one byte.
+    const message = screen.shareMessage();
+    try std.testing.expect(message[0] & 0x10 != 0);
+    try std.testing.expectEqual(255, message[2]);
+}
+
 test "without a reader or tag, and in every state for the pictures, it renders" {
     var screen: Nfc = .{ .io = std.testing.io };
     renderBoth(&screen);
@@ -1077,6 +1265,7 @@ fn expectRules(screen: *const Nfc) !void {
         .info => try std.testing.expect(screen.found == .tag),
         .share, .write, .tap => _ = try ndef.parse(screen.shareMessage()),
         .read => {},
+        .compose => try std.testing.expect(screen.draft.text().len <= note_limit),
     }
     try std.testing.expectEqual(screen.view_kind == .tap, test_simulator.card() != null);
     try std.testing.expect(screen.written <= screen.plan.count);
@@ -1096,6 +1285,7 @@ test "random keys, taps and reads keep every rule" {
         .{ .character = 's' }, .{ .character = 'f' }, .{ .character = 'x' }, .{ .character = 't' },
         .{ .character = 'z' }, .{ .character = 'c' }, .{ .named = .enter },  .{ .named = .enter },
         .{ .named = .tab },    .{ .named = .up },     .{ .named = .down },   .{ .named = .esc },
+        .{ .character = 'n' },
     };
     for (0..4000) |step| {
         // Fresh tags now and then, or every blank one would soon be written.

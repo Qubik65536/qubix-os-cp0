@@ -84,6 +84,7 @@ const Picture = enum {
     nfc_music,
     nfc_write,
     nfc_tap,
+    nfc_note,
     listener,
     listener_scope,
     listener_bursts,
@@ -239,6 +240,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "nfc-music", .events = device, .picture = .nfc_music, .in_documents = false },
     .{ .name = "nfc-write", .events = device, .picture = .nfc_write, .in_documents = false },
     .{ .name = "nfc-tap", .events = device, .picture = .nfc_tap, .in_documents = false },
+    .{ .name = "nfc-note", .events = device, .picture = .nfc_note },
     .{ .name = "listener", .events = device, .picture = .listener },
     .{ .name = "listener-scope", .events = device, .picture = .listener_scope },
     .{ .name = "listener-bursts", .events = device, .picture = .listener_bursts },
@@ -392,13 +394,14 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             });
             keyboard.render(&canvas, context);
         },
-        .nfc, .nfc_share, .nfc_music, .nfc_write, .nfc_tap => {
+        .nfc, .nfc_share, .nfc_music, .nfc_write, .nfc_tap, .nfc_note => {
             tapSampleTag(io, if (picture == .nfc_music) "06-music-card.tag" else "05-event.tag");
             nfc = .showing(io, .{ .simulated = &nfc_simulator }, "apps/nfc/sample/music", switch (picture) {
                 .nfc => .read,
                 .nfc_music => .music,
                 .nfc_write => .write,
                 .nfc_tap => .tap,
+                .nfc_note => .compose,
                 else => .share,
             });
             if (picture == .nfc_write) nfc.showConfirm("09-blank-ntag216.tag");

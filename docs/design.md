@@ -1592,9 +1592,9 @@ views. Leave gaps in the chart where the receiver took no samples.
 
 ### NFC
 
-| Read | Share |
-| --- | --- |
-| ![A calendar event: Open workshop at 18:00 for 90 minutes](pictures/nfc.png) | ![Write a tag or share by tap](pictures/nfc-share.png) |
+| Read | Share | Note |
+| --- | --- | --- |
+| ![A calendar event: Open workshop at 18:00 for 90 minutes](pictures/nfc.png) | ![Write a tag or share by tap](pictures/nfc-share.png) | ![The note Doors open at 6, 15 of 252 bytes](pictures/nfc-note.png) |
 
 **Built: the first version**, with simulated tags (`QUBIX_NFC_SIM`; `t` taps the next one).
 It reads notes, links, contact cards, map pins and calendar events. Writing checks the
@@ -1602,8 +1602,14 @@ tag, asks to confirm and reads it back; sharing by tap ends after one read, 30 s
 Esc. Music cards map a tag to an album in the library's `cards.txt`; without a library every
 tag reads as what it holds, a test checks it. The NFC chip's driver only checks its ID.
 The screens are built from the kit's elements: the share methods are a list and writing
-shows a progress bar. There is no text input yet, because a message is only shared after
-it is read. Tested headless.
+shows a progress bar. N on Read writes a plain-text note in the kit's text field, with Pinyin
+through Ctrl+Space. Enter takes it to Share and Esc drops it; Esc in Share returns to the note.
+An empty note isn't shared: Enter says "Type a note first" where the label was. A note holds
+252 bytes, so that it fits one short NDEF text record; a key past that changes nothing and
+says "A note holds 252 bytes". The note's language is `zh` when it has a Chinese character,
+else `en`. Links, contacts, map pins and events are still shared only after reading them.
+Tested headless, with "Doors open at 6" written to a blank tag and read back, and 你好 shared
+by tap.
 
 Read ordinary tags, share a message or use a music card.
 Reading and sharing work independently of the music library.
