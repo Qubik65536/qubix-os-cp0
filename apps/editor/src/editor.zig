@@ -8,6 +8,10 @@
 //! Ctrl+C and Ctrl+V cut, copy and paste it, or the whole line without a selection. In Find,
 //! Ctrl+H replaces.
 //!
+//! Ctrl+Space switches Edit, Find and Replace between English and Pinyin. In Edit the word
+//! being spelled shows at the cursor, its candidates beside it, and the chosen characters go
+//! into the document as UTF-8.
+//!
 //! Each unsaved document is kept as a draft a few seconds after its last change. The next
 //! start asks whether to recover a draft that is newer than its file.
 
@@ -26,18 +30,16 @@ const max_indent = 128;
 /// How long after the last change the drafts are written.
 pub const draft_delay_ms = 3000;
 
-// The layout, in logical pixels, follows the sketches in docs/design.md.
-const tabs_top = 22;
-const tab_height = 20;
 const max_tabs_shown = 3;
-const rows_top = 46;
+/// The digits Go to line takes.
+const max_line_digits = 7;
+/// The text is a drawing of Editor's own: rows of this height, under the tabs and above the
+/// fields, in the content box of the standard screen.
 const row_height = 16;
-const right_edge = 316;
-const field_rect: kit.Rect = .{ .x = 4, .y = 129, .w = 312, .h = 21 };
-/// The find field while Replace shows the replacement below it.
-const upper_field_rect: kit.Rect = .{ .x = 4, .y = 108, .w = 312, .h = 21 };
-/// Where text in the hint bar starts, so that a message lines up with the hints.
-const hint_text_top = 157;
+const content_width = kit.widgets.content.w - kit.ui.screen_padding.left - kit.ui.screen_padding.right;
+const content_height = kit.widgets.content.h - kit.ui.screen_padding.top - kit.ui.screen_padding.bottom;
+const text_height = content_height - kit.ui.compact_height - kit.ui.screen_gap;
+const field_room = kit.ui.field_height + kit.ui.screen_gap;
 
 pub const Mode = enum { view, edit, find, replace, line };
 
@@ -167,19 +169,28 @@ fn digitsOf(number: usize) usize {
     return digits;
 }
 
-/// Where the text starts: after the line numbers and the line that separates them.
+/// Where the text starts from the left of its area: after the line numbers and the line that
+/// separates them.
 fn textLeft(line_count: usize) i32 {
-    return @intCast(11 + 8 * digitsOf(line_count) + 6 + 8);
+    return @intCast(7 + kit.mono.advance * digitsOf(line_count) + 6 + 8);
 }
 
 fn columnsFor(line_count: usize) usize {
-    return @intCast(@divTrunc(right_edge - textLeft(line_count), kit.mono.advance));
+    return @intCast(@divTrunc(content_width - textLeft(line_count), kit.mono.advance));
 }
 
-/// A line cut to a number of characters, ending in ~ when it was cut.
-fn fitted(line: []const u8, characters: usize, buffer: []u8) []const u8 {
-    if (line.len <= characters) return line;
-    const kept = @min(characters -| 1, buffer.len - 1);
+/// A name cut to a number of cells, ending in ~ when it was cut. Characters stay whole.
+fn fitted(line: []const u8, cells: usize, buffer: []u8) []const u8 {
+    if (kit.cells(line) <= cells and line.len <= buffer.len) return line;
+    var used: usize = 0;
+    var kept: usize = 0;
+    while (kept < line.len) {
+        const decoded = kit.utf8.decode(line, kept);
+        const width = kit.cellsOf(decoded.code);
+        if (used + width > cells -| 1 or kept + decoded.length >= buffer.len) break;
+        used += width;
+        kept += decoded.length;
+    }
     @memcpy(buffer[0..kept], line[0..kept]);
     buffer[kept] = '~';
     return buffer[0 .. kept + 1];
@@ -261,12 +272,12 @@ pub const Editor = struct {
     message_buffer: [64]u8 = undefined,
     message_len: usize = 0,
     message_is_error: bool = false,
-    query_buffer: [max_query]u8 = undefined,
-    query_len: usize = 0,
-    replacement_buffer: [max_query]u8 = undefined,
-    replacement_len: usize = 0,
-    line_buffer: [7]u8 = undefined,
-    line_len: usize = 0,
+    /// The fields of Find, Replace and Go to line. Each keeps its text and input language.
+    query_field: kit.TextField = .init(max_query),
+    with_field: kit.TextField = .init(max_query),
+    line_field: kit.TextField = .init(max_line_digits),
+    /// English or Pinyin in Edit, with the word being spelled at the cursor.
+    input: kit.InputMethod = .{},
     /// Where Find or Go to line started, to return to.
     origin: Place = .{},
     /// What Ctrl+X and Ctrl+C took, for Ctrl+V in any document.
@@ -295,9 +306,10 @@ pub const Editor = struct {
         self.warned = false;
         self.message_len = 0;
         self.message_is_error = false;
-        self.query_len = 0;
-        self.replacement_len = 0;
-        self.line_len = 0;
+        self.query_field = .init(max_query);
+        self.with_field = .init(max_query);
+        self.line_field = .init(max_line_digits);
+        self.input = .{};
         self.origin = .{};
         self.clipboard_len = 0;
         self.clipboard_lines = false;
@@ -470,11 +482,17 @@ pub const Editor = struct {
 
     /// The rows of text on the screen: fewer while the fields at the bottom show.
     pub fn rows(self: *const Editor) usize {
-        return switch (self.mode) {
-            .find, .line => 5,
-            .replace => 4,
-            .view, .edit => 6,
+        const field_count: i32 = switch (self.mode) {
+            .find, .line => 1,
+            .replace => 2,
+            .view, .edit => 0,
         };
+        return @intCast(@divTrunc(text_height - field_count * field_room, row_height));
+    }
+
+    /// The cells of the word being spelled in Edit, which shows at the cursor.
+    fn spellingCells(self: *const Editor) usize {
+        return if (self.mode == .edit) self.input.spelling().len else 0;
     }
 
     /// Scrolls so that the cursor is on the screen.
@@ -488,7 +506,9 @@ pub const Editor = struct {
         const column = shown.column();
         const columns = columnsFor(text.lineCount(all));
         if (column < shown.left) shown.left = column;
-        if (column >= shown.left + columns) shown.left = column + 1 - columns;
+        // The word being spelled shows after the cursor, and needs room too.
+        const end = column + self.spellingCells();
+        if (end >= shown.left + columns) shown.left = @min(column, end + 1 - columns);
     }
 
     /// Replaces a part of the text, and puts the cursor after the new text. Returns false
@@ -642,11 +662,11 @@ pub const Editor = struct {
     }
 
     fn query(self: *const Editor) Query {
-        return .init(self.query_buffer[0..self.query_len]);
+        return .init(self.query_field.text());
     }
 
     fn replacement(self: *const Editor) []const u8 {
-        return self.replacement_buffer[0..self.replacement_len];
+        return self.with_field.text();
     }
 
     fn returnToOrigin(self: *Editor, target: *Document) void {
@@ -670,9 +690,9 @@ pub const Editor = struct {
         self.back_to = self.mode;
         self.mode = mode;
         self.setOrigin(target);
-        self.line_len = 0;
+        self.line_field.setText("");
         target.buffer.seal();
-        if (mode == .find and self.query_len > 0) self.search(target, target.cursor);
+        if (mode == .find and self.query_field.text().len > 0) self.search(target, target.cursor);
     }
 
     /// Enter in Replace: replaces the match at the cursor, then goes to the next one.
@@ -821,80 +841,73 @@ pub const Editor = struct {
         }
     }
 
-    /// A character typed into a field, or null for another key.
-    fn typedCharacter(event: kit.KeyEvent) ?u8 {
-        return switch (event.key) {
-            .character => |character| if (event.alt) null else character,
-            .named => |named| if (named == .space) ' ' else null,
-        };
-    }
-
+    /// Keys of Find that the field didn't take: Enter goes to the next match, and Esc leaves.
     fn findKey(self: *Editor, event: kit.KeyEvent) void {
         const target = self.editable() orelse return;
-        if (typedCharacter(event)) |character| {
-            if (self.query_len == max_query) return;
-            self.query_buffer[self.query_len] = character;
-            self.query_len += 1;
-            return self.search(target, self.origin.cursor);
-        }
-        const named = switch (event.key) {
-            .character => return,
-            .named => |named| named,
-        };
-        switch (named) {
-            .backspace => {
-                self.query_len -|= 1;
-                self.search(target, self.origin.cursor);
-            },
-            .enter => if (self.query_len > 0) self.search(target, target.cursor + 1),
+        if (event.is(.enter)) {
+            if (self.query_field.text().len > 0) self.search(target, target.cursor + 1);
+        } else if (event.is(.esc)) {
             // On a match the cursor stays there, to edit it; without one it goes back.
-            .esc => {
-                if (!self.query().matchesAt(target.bytes(), target.cursor)) self.returnToOrigin(target);
-                self.mode = self.back_to;
-            },
-            else => {},
+            if (!self.query().matchesAt(target.bytes(), target.cursor)) self.returnToOrigin(target);
+            self.mode = self.back_to;
         }
     }
 
-    /// Replace: letters type the replacement, Enter replaces one match and Down skips it.
+    /// Keys of Replace that the field didn't take: Enter replaces one match and Down skips it.
     fn replaceKey(self: *Editor, event: kit.KeyEvent) void {
         const target = self.editable() orelse return;
-        if (typedCharacter(event)) |character| {
-            if (self.replacement_len == max_query) return;
-            self.replacement_buffer[self.replacement_len] = character;
-            self.replacement_len += 1;
-            return;
-        }
-        const named = switch (event.key) {
-            .character => return,
-            .named => |named| named,
-        };
-        switch (named) {
-            .backspace => self.replacement_len -|= 1,
-            .enter => self.replaceOne(target),
-            .down => if (self.query().next(target.bytes(), target.cursor + 1)) |found| target.moveTo(found),
-            .esc => self.mode = self.back_to,
-            else => {},
-        }
+        if (event.is(.enter)) {
+            self.replaceOne(target);
+        } else if (event.is(.down)) {
+            if (self.query().next(target.bytes(), target.cursor + 1)) |found| target.moveTo(found);
+        } else if (event.is(.esc)) self.mode = self.back_to;
     }
 
     fn lineKey(self: *Editor, event: kit.KeyEvent) void {
         const target = self.editable() orelse return;
-        switch (event.key) {
-            .character => |character| if (std.ascii.isDigit(character) and self.line_len < self.line_buffer.len) {
-                self.line_buffer[self.line_len] = character;
-                self.line_len += 1;
-            },
-            .named => |named| switch (named) {
-                .backspace => self.line_len -|= 1,
-                .esc => self.mode = self.back_to,
-                .enter => {
-                    const number = std.fmt.parseInt(usize, self.line_buffer[0..self.line_len], 10) catch 0;
-                    if (number > 0) target.moveTo(text.startOfLine(target.bytes(), number - 1));
-                    self.mode = self.back_to;
+        if (event.is(.esc)) {
+            self.mode = self.back_to;
+        } else if (event.is(.enter)) {
+            const number = std.fmt.parseInt(usize, self.line_field.text(), 10) catch 0;
+            if (number > 0) target.moveTo(text.startOfLine(target.bytes(), number - 1));
+            self.mode = self.back_to;
+        }
+    }
+
+    /// Go to line takes digits and the keys that edit them, and stays in English.
+    fn isLineKey(event: kit.KeyEvent) bool {
+        if (event.ctrl or event.alt) return false;
+        return switch (event.key) {
+            .character => |character| std.ascii.isDigit(character),
+            .named => |named| named != .space,
+        };
+    }
+
+    /// Gives a key to what types in the current mode: the input method of Edit or a field.
+    /// Returns whether it took the key, so that the mode's own keys don't see it.
+    fn typeKey(self: *Editor, event: kit.KeyEvent) bool {
+        const target = self.editable() orelse return false;
+        switch (self.mode) {
+            .view => return false,
+            .edit => switch (self.input.handleKey(event, text.max_bytes - target.bytes().len)) {
+                .ignored => return false,
+                .used => return true,
+                .commit => |committed| {
+                    self.insert(target, committed, .typing);
+                    return true;
                 },
-                else => {},
             },
+            .find => switch (self.query_field.handleKey(event)) {
+                .ignored => return false,
+                .used => return true,
+                // Each change looks again from where Find started.
+                .changed => {
+                    self.search(target, self.origin.cursor);
+                    return true;
+                },
+            },
+            .replace => return self.with_field.handleKey(event) != .ignored,
+            .line => return isLineKey(event) and self.line_field.handleKey(event) != .ignored,
         }
     }
 
@@ -941,7 +954,12 @@ pub const Editor = struct {
     }
 
     pub fn handleKey(self: *Editor, event: kit.KeyEvent) kit.Action {
-        if (!event.down) return .none;
+        // What types takes releases too: its input method follows held keys.
+        if (!event.down) {
+            const waits = if (self.document()) |shown| shown.offer else false;
+            if (!waits) _ = self.typeKey(event);
+            return .none;
+        }
         self.message_len = 0;
         if (self.document()) |shown| if (shown.offer) {
             self.answerOffer(shown, event);
@@ -963,7 +981,7 @@ pub const Editor = struct {
             }
         }
         var action: kit.Action = .none;
-        if (event.ctrl) {
+        if (self.typeKey(event)) {} else if (event.ctrl) {
             self.shortcut(event);
         } else switch (self.mode) {
             .view => action = self.viewKey(event),
@@ -986,6 +1004,10 @@ pub const Editor = struct {
     /// once instead of after the usual wait.
     pub fn focused(self: *Editor, on: bool) void {
         if (on) return;
+        // An unfinished word can't wait for keys that go elsewhere.
+        self.input.cancel();
+        self.query_field.leave();
+        self.with_field.leave();
         self.draft_wait_ms = null;
         self.writeDrafts();
     }
@@ -1000,33 +1022,34 @@ pub const Editor = struct {
         self.writeDrafts();
     }
 
-    fn renderTabs(self: *const Editor, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    /// The tabs of the documents: up to three, around the current one, each with a star
+    /// while it has unsaved changes.
+    fn tabs(self: *const Editor, ui: *kit.Ui) *kit.ui.Element {
         const shown = @min(self.count, max_tabs_shown);
         const first = @min(self.current -| 1, self.count - shown);
-        const gap = 2;
-        const width = @divTrunc(312 - gap * @as(i32, @intCast(shown - 1)), @as(i32, @intCast(shown)));
-        for (0..shown) |position| {
-            const index = first + position;
-            const tab = &self.documents[index];
-            const rect: kit.Rect = .{ .x = 4 + @as(i32, @intCast(position)) * (width + gap), .y = tabs_top, .w = width, .h = tab_height };
-            const is_current = index == self.current;
-            canvas.fill(rect, if (is_current) theme.selected_tile else theme.tile);
-            if (is_current) canvas.fill(.{ .x = rect.x, .y = rect.y + rect.h, .w = rect.w, .h = 1 }, theme.highlight);
-            var label_buffer: [80]u8 = undefined;
-            const label = std.fmt.bufPrint(&label_buffer, "{s}{s}", .{ tab.name(), if (tab.isModified()) " *" else "" }) catch tab.name();
+        const count: i32 = @intCast(shown);
+        // Each tab gets an equal part of the width, less the gaps and its own padding.
+        const part = @divTrunc(content_width - (count - 1) * kit.ui.Space.small.pixels(), count) - 2 * kit.ui.Space.medium.pixels();
+        const cells: usize = @intCast(@divTrunc(part, kit.mono.advance));
+        var labels: [max_tabs_shown][]const u8 = undefined;
+        for (labels[0..shown], self.documents[first..][0..shown]) |*label, *tab| {
             var fit_buffer: [80]u8 = undefined;
-            const characters: usize = @intCast(@divTrunc(width - 16, kit.mono.advance));
-            const color = if (!is_current) theme.text else if (theme.selected == .fill) theme.text_on_main else theme.name;
-            kit.mono.draw(canvas, rect.x + 8, rect.y + 6, fitted(label, characters, &fit_buffer), color);
+            const star = if (tab.isModified()) " *" else "";
+            const name = fitted(tab.name(), cells - star.len, &fit_buffer);
+            label.* = ui.print("{s}{s}", .{ name, star });
         }
+        return ui.tabs(&.{ .selected = self.current - first }, labels[0..shown], .{});
     }
 
-    fn renderRefusal(canvas: *kit.Canvas, theme: *const kit.Theme, refused: *const Document) void {
+    fn refusalNote(ui: *kit.Ui, refused: *const Document) *kit.ui.Element {
         var reason_buffer: [64]u8 = undefined;
-        var path_buffer: [40]u8 = undefined;
-        kit.mono.draw(canvas, 12, 54, "This file isn't open.", theme.highlight);
-        kit.mono.draw(canvas, 12, 74, refused.refusal.?.describe(&reason_buffer), theme.name);
-        kit.mono.draw(canvas, 12, 94, fitted(refused.path(), 37, &path_buffer), theme.text);
+        var path_buffer: [80]u8 = undefined;
+        const room: usize = @intCast(@divTrunc(content_width, kit.mono.advance) - 2);
+        return ui.column().padding(.medium).gap(.medium).children(.{
+            ui.text("This file isn't open.").color(.highlight),
+            ui.text(ui.keepBytes(refused.refusal.?.describe(&reason_buffer))).color(.name),
+            ui.text(ui.keepBytes(fitted(refused.path(), room, &path_buffer))),
+        });
     }
 
     /// Marks the bytes of a line: the matches of Find and Replace, with the one at the cursor,
@@ -1056,37 +1079,48 @@ pub const Editor = struct {
         }
     }
 
-    /// Draws the visible part of a line, with the classes and marks of its bytes.
-    fn renderLine(canvas: *kit.Canvas, theme: *const kit.Theme, line: []const u8, x: i32, y: i32, left: usize, columns: usize) void {
+    /// The word being spelled in a line: it shows at this offset and takes these cells, and
+    /// the text after it moves right to make room, as in a text field.
+    const Spelling = struct { at: usize, cells: usize };
+
+    /// Draws the visible part of a line, with the classes and marks of its characters.
+    fn renderLine(canvas: *kit.Canvas, theme: *const kit.Theme, line: []const u8, x: i32, y: i32, left: usize, columns: usize, spelling: ?Spelling) void {
         var column: usize = 0;
         var index: usize = 0;
-        while (index < line.len and column < left + columns) : (index = text.next(line, index)) {
-            const byte = line[index];
-            const cells = text.width(byte, column);
+        while (index < line.len) : (index = text.next(line, index)) {
+            const cells = text.width(line, index, column);
             defer column += cells;
-            if (column + cells <= left) continue;
-            const first = @max(column, left);
+            const shift = if (spelling) |word| (if (index >= word.at) word.cells else 0) else 0;
+            const shown_column = column + shift;
+            if (shown_column >= left + columns) break;
+            if (shown_column + cells <= left) continue;
+            const first = @max(shown_column, left);
             const cell_x = x + @as(i32, @intCast(first - left)) * kit.mono.advance;
-            const shown_cells: i32 = @intCast(@min(column + cells, left + columns) - first);
+            const shown_cells: i32 = @intCast(@min(shown_column + cells, left + columns) - first);
             const mark = line_marks[index];
             const is_strong = mark == .current or mark == .selected;
             if (mark != .none) canvas.fill(.{ .x = cell_x, .y = y, .w = shown_cells * kit.mono.advance, .h = row_height }, if (is_strong) theme.main else theme.wallpaper);
             const color = if (is_strong) theme.text_on_main else classColor(theme, line_classes[index]);
-            if (byte >= ' ' and byte < 127) {
-                kit.mono.draw(canvas, cell_x, y + 4, line[index..][0..1], color);
-            } else if (byte != '\t') {
-                // A character the font doesn't have shows as an empty box.
+            // A character cut by an edge of the view draws only its mark.
+            if (shown_column < left or shown_column + cells > left + columns or line[index] == '\t') continue;
+            const length = text.next(line, index) - index;
+            const code = text.codeAt(line, index) orelse 0;
+            if (code >= ' ' and code != 0x7F) {
+                kit.mono.draw(canvas, cell_x, y + 4, line[index..][0..length], color);
+            } else {
+                // A control character or a broken sequence shows as an empty box.
                 canvas.stroke(.{ .x = cell_x + 1, .y = y + 3, .w = 6, .h = 10 }, 1, color);
             }
         }
     }
 
     fn renderCursor(self: *const Editor, canvas: *kit.Canvas, theme: *const kit.Theme, shown: *const Document, x: i32, y: i32) void {
-        const column = shown.column();
+        const column = shown.column() + self.spellingCells();
         if (column < shown.left) return;
         const cell_x = x + @as(i32, @intCast(column - shown.left)) * kit.mono.advance;
         switch (self.mode) {
-            .edit => canvas.fill(.{ .x = cell_x - 1, .y = y + 1, .w = 2, .h = row_height - 2 }, theme.highlight),
+            // After a word being spelled the bar starts in the next cell, clear of the word.
+            .edit => canvas.fill(.{ .x = if (self.input.isComposing()) cell_x else cell_x - 1, .y = y + 1, .w = 2, .h = row_height - 2 }, theme.highlight),
             // A bracket above and below the character, as in the sketch.
             .view, .line => {
                 canvas.fill(.{ .x = cell_x, .y = y + 1, .w = kit.mono.advance, .h = 1 }, theme.highlight);
@@ -1097,13 +1131,29 @@ pub const Editor = struct {
         }
     }
 
-    fn renderText(self: *const Editor, canvas: *kit.Canvas, theme: *const kit.Theme, shown: *const Document) void {
+    /// The word being spelled, underlined at the cursor, and its candidates beside it. They
+    /// cover the text, never move it.
+    fn renderSpelling(self: *const Editor, canvas: *kit.Canvas, theme: *const kit.Theme, shown: *const Document, x: i32, y: i32) void {
+        const column = shown.column();
+        if (column < shown.left) return;
+        const word = self.input.spelling();
+        const word_x = x + @as(i32, @intCast(column - shown.left)) * kit.mono.advance;
+        kit.mono.draw(canvas, word_x, y + 4, word, theme.highlight);
+        canvas.fill(.{ .x = word_x, .y = y + 4 + kit.mono.cap_height + 2, .w = kit.mono.measure(word), .h = 1 }, theme.highlight);
+        self.input.drawCandidates(canvas, theme, word_x, y, y + row_height);
+    }
+
+    /// The text of the current document in its area: the line numbers, the cursor's line,
+    /// the highlighted text and the cursor. The candidates of a word go on top, last.
+    fn drawText(self: *const Editor, canvas: *kit.Canvas, area: kit.Rect, theme: *const kit.Theme) void {
+        const shown = &self.documents[self.current];
         const all = shown.bytes();
         const line_count = text.lineCount(all);
-        const x = textLeft(line_count);
+        const x = area.x + textLeft(line_count);
         const columns = columnsFor(line_count);
         const visible_rows = self.rows();
         const cursor_line = text.lineOf(all, shown.cursor);
+        const composing = self.mode == .edit and self.input.isComposing();
         var state: syntax.State = .{};
         var start: usize = 0;
         // The lines above the screen only carry the state, such as an open comment.
@@ -1112,92 +1162,96 @@ pub const Editor = struct {
             syntax.highlight(shown.language, &state, all[start..end], null);
             start = @min(end + 1, all.len);
         }
+        var cursor_y: i32 = area.y;
         for (0..visible_rows) |row| {
             const number = shown.top + row;
             if (number >= line_count) break;
             const end = text.lineEnd(all, start);
             const line = all[start..end];
-            const y = rows_top + @as(i32, @intCast(row)) * row_height;
-            if (number == cursor_line) canvas.fill(.{ .x = 4, .y = y, .w = 312, .h = row_height }, theme.tile);
+            const y = area.y + @as(i32, @intCast(row)) * row_height;
+            if (number == cursor_line) canvas.fill(.{ .x = area.x, .y = y, .w = area.w, .h = row_height }, theme.tile);
             var number_buffer: [12]u8 = undefined;
             const label = std.fmt.bufPrint(&number_buffer, "{d}", .{number + 1}) catch unreachable;
             kit.mono.drawRightAligned(canvas, x - 14, y + 4, label, theme.icon);
             syntax.highlight(shown.language, &state, line, &line_classes);
             self.markLine(shown, start, line.len);
-            renderLine(canvas, theme, line, x, y, shown.left, columns);
-            if (number == cursor_line) self.renderCursor(canvas, theme, shown, x, y);
+            const spelling: ?Spelling = if (composing and number == cursor_line) .{ .at = shown.cursor - start, .cells = self.spellingCells() } else null;
+            renderLine(canvas, theme, line, x, y, shown.left, columns, spelling);
+            if (number == cursor_line) {
+                self.renderCursor(canvas, theme, shown, x, y);
+                cursor_y = y;
+            }
             start = end + 1;
         }
-        canvas.fill(.{ .x = x - 8, .y = rows_top, .w = 1, .h = @as(i32, @intCast(visible_rows)) * row_height }, theme.wallpaper);
+        canvas.fill(.{ .x = x - 8, .y = area.y, .w = 1, .h = @as(i32, @intCast(visible_rows)) * row_height }, theme.wallpaper);
+        if (composing) self.renderSpelling(canvas, theme, shown, x, cursor_y);
     }
 
-    /// A field without the cursor, as the find field shows while the replacement is typed.
-    fn drawQuietField(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, prompt: []const u8, typed: []const u8) void {
-        canvas.fill(rect, theme.tile);
-        canvas.strokeCorners(rect, 4, theme.main);
-        const top = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
-        kit.mono.draw(canvas, rect.x + 8, top, prompt, theme.highlight);
-        kit.mono.draw(canvas, rect.x + 8 + kit.mono.measure(prompt) + kit.mono.advance, top, typed, theme.name);
+    /// How many matches there are, and which one the cursor is on.
+    fn matchCount(self: *const Editor, ui: *kit.Ui, shown: *const Document) ?[]const u8 {
+        const current_query = self.query();
+        if (current_query.text.len == 0) return null;
+        const total = current_query.count(shown.bytes());
+        if (total == 0) return "none";
+        if (!current_query.matchesAt(shown.bytes(), shown.cursor)) return ui.print("{d}", .{total});
+        return ui.print("{d} / {d}", .{ current_query.ordinal(shown.bytes(), shown.cursor), total });
     }
 
-    fn renderField(self: *const Editor, canvas: *kit.Canvas, theme: *const kit.Theme, shown: *const Document) void {
-        var count_buffer: [32]u8 = undefined;
-        if (self.mode == .find or self.mode == .replace) {
-            const current_query = self.query();
-            // Only the end of a long query fits beside the count.
-            const typed = current_query.text[current_query.text.len -| 20..];
-            const rect = if (self.mode == .find) field_rect else upper_field_rect;
-            if (self.mode == .find) kit.widgets.drawTextField(canvas, theme, rect, "find", typed) else drawQuietField(canvas, theme, rect, "find", typed);
-            const total = current_query.count(shown.bytes());
-            const count = if (current_query.text.len == 0)
-                ""
-            else if (total == 0)
-                "none"
-            else if (!current_query.matchesAt(shown.bytes(), shown.cursor))
-                std.fmt.bufPrint(&count_buffer, "{d}", .{total}) catch ""
-            else
-                std.fmt.bufPrint(&count_buffer, "{d} / {d}", .{ current_query.ordinal(shown.bytes(), shown.cursor), total }) catch "";
-            kit.mono.drawRightAligned(canvas, rect.x + rect.w - 12, rect.y + 6, count, theme.text);
-            if (self.mode == .replace) {
-                const with = self.replacement();
-                kit.widgets.drawTextField(canvas, theme, field_rect, "with", with[with.len -| 30..]);
-            }
-        } else {
-            kit.widgets.drawTextField(canvas, theme, field_rect, "line", self.line_buffer[0..self.line_len]);
-            const count = std.fmt.bufPrint(&count_buffer, "of {d}", .{text.lineCount(shown.bytes())}) catch "";
-            kit.mono.drawRightAligned(canvas, field_rect.x + field_rect.w - 12, field_rect.y + 6, count, theme.text);
-        }
+    /// A field with a note after it, such as the count of matches.
+    fn fieldRow(ui: *kit.Ui, field: *kit.ui.Element, note: ?[]const u8) *kit.ui.Element {
+        return ui.row().gap(.medium).alignment(.center).children(.{
+            field,
+            if (note) |shown| ui.text(shown).paddingRight(.small) else null,
+        });
     }
 
-    fn renderHints(self: *const Editor, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        const shown: ?*const Document = if (self.count == 0) null else &self.documents[self.current];
-        if (shown) |each| if (each.offer) {
-            kit.widgets.drawHintBar(canvas, theme, &.{
-                .{ .key = "ent", .action = "recover" },
-                .{ .key = "esc", .action = "discard" },
-            }, null);
-            kit.mono.drawRightAligned(canvas, right_edge, hint_text_top, "unsaved draft", theme.highlight);
-            return;
+    /// The find field as it shows while the replacement is typed: its query, without a cursor.
+    fn quietField(ui: *kit.Ui, prompt: []const u8, typed: []const u8) *kit.ui.Element {
+        return ui.row().height(kit.ui.field_height).grow().alignment(.center).paddingX(.medium).gap(.medium)
+            .background(.tile).corners(.main).children(.{
+            ui.text(prompt).color(.highlight),
+            ui.text(typed).color(.name).grow().ellipsis(),
+        });
+    }
+
+    /// The fields under the text in Find, Replace and Go to line.
+    fn fields(self: *const Editor, ui: *kit.Ui, shown: *const Document) ?*kit.ui.Element {
+        return switch (self.mode) {
+            .view, .edit => null,
+            .find => fieldRow(ui, ui.input(&self.query_field, "find"), self.matchCount(ui, shown)),
+            .replace => ui.column().gap(.px(kit.ui.screen_gap)).children(.{
+                fieldRow(ui, quietField(ui, "find", self.query_field.text()), self.matchCount(ui, shown)),
+                ui.input(&self.with_field, "with"),
+            }),
+            .line => fieldRow(ui, ui.input(&self.line_field, "line"), ui.print("of {d}", .{text.lineCount(shown.bytes())})),
         };
-        if (self.warned) {
-            kit.widgets.drawHintBar(canvas, theme, &.{
-                .{ .key = "^s", .action = "save" },
-                .{ .key = "esc", .action = "discard" },
-            }, null);
-            kit.mono.drawRightAligned(canvas, right_edge, hint_text_top, "unsaved", theme.highlight);
-            return;
-        }
-        if (self.message_len > 0) {
-            kit.widgets.drawHintBar(canvas, theme, &.{}, null);
-            var buffer: [40]u8 = undefined;
-            const message = fitted(self.message_buffer[0..self.message_len], 38, &buffer);
-            kit.mono.draw(canvas, 6, hint_text_top, message, if (self.message_is_error) theme.highlight else theme.name);
-            return;
-        }
-        const pages: ?kit.widgets.PageIndicator = if (self.count > max_tabs_shown) .{ .count = self.count, .current = self.current } else null;
+    }
+
+    fn title(self: *const Editor, ui: *kit.Ui) []const u8 {
+        const mode = @tagName(self.mode);
+        return switch (self.mode) {
+            .view, .line => ui.print("editor / {s}", .{mode}),
+            .edit => ui.print("editor / {s} {s}", .{ mode, self.input.language.label() }),
+            .find => ui.print("editor / {s} {s}", .{ mode, self.query_field.language().label() }),
+            .replace => ui.print("editor / {s} {s}", .{ mode, self.with_field.language().label() }),
+        };
+    }
+
+    fn hints(self: *const Editor) []const kit.widgets.Hint {
+        const shown: ?*const Document = if (self.count == 0) null else &self.documents[self.current];
+        if (shown) |each| if (each.offer) return &.{
+            .{ .key = "ent", .action = "recover" },
+            .{ .key = "esc", .action = "discard" },
+        };
+        if (self.warned) return &.{
+            .{ .key = "^s", .action = "save" },
+            .{ .key = "esc", .action = "discard" },
+        };
+        // While a word is spelled in Edit, its keys show.
+        if (self.mode == .edit) if (self.input.hints()) |spelling| return spelling;
         const is_open = shown != null and shown.?.refusal == null;
         const is_marked = is_open and shown.?.mark != null;
-        kit.widgets.drawHintBar(canvas, theme, switch (self.mode) {
+        return switch (self.mode) {
             .view => if (is_marked) &.{
                 .{ .key = "fxzc", .action = "select" },
                 .{ .key = "^c", .action = "copy" },
@@ -1237,28 +1291,35 @@ pub const Editor = struct {
                 .{ .key = "ent", .action = "go" },
                 .{ .key = "esc", .action = "back" },
             },
-        }, pages);
+        };
     }
 
+    /// What shows over the top: a question that waits, or how the last key went.
+    fn notice(self: *const Editor, ui: *kit.Ui) ?[]const u8 {
+        if (self.count > 0 and self.documents[self.current].offer) return ui.print("Unsaved draft of {s}", .{self.documents[self.current].name()});
+        if (self.warned) return "Unsaved changes";
+        if (self.message_len > 0) return self.message_buffer[0..self.message_len];
+        return null;
+    }
+
+    pub fn view(self: *const Editor, ui: *kit.Ui) void {
+        ui.title(self.title(ui));
+        ui.hints(self.hints());
+        if (self.notice(ui)) |message| ui.notification(message);
+        if (self.count == 0) return ui.add(ui.emptyState("No file is open.", .{}));
+        if (self.count > max_tabs_shown) ui.pages(self.count, self.current);
+        const shown = &self.documents[self.current];
+        if (shown.refusal != null) return ui.add(.{ self.tabs(ui), refusalNote(ui, shown) });
+        ui.add(.{
+            self.tabs(ui),
+            ui.paint(self, drawText).grow(),
+            self.fields(ui, shown),
+        });
+    }
+
+    /// The whole frame, for the snapshots, which draw Editor outside the runtime.
     pub fn render(self: *const Editor, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        if (self.count == 0) {
-            kit.mono.draw(canvas, 12, 54, "No file is open.", theme.name);
-        } else {
-            self.renderTabs(canvas, theme);
-            const shown = &self.documents[self.current];
-            if (shown.refusal == null) self.renderText(canvas, theme, shown) else renderRefusal(canvas, theme, shown);
-            if (self.mode == .find or self.mode == .replace or self.mode == .line) self.renderField(canvas, theme, shown);
-        }
-        kit.widgets.drawTitleBar(canvas, theme, switch (self.mode) {
-            .view => "editor / view",
-            .edit => "editor / edit",
-            .find => "editor / find",
-            .replace => "editor / replace",
-            .line => "editor / line",
-        }, context.status);
-        self.renderHints(canvas, theme);
+        kit.ui.draw(self, canvas, context);
     }
 
     /// The code of the sketches in docs/design.md.
@@ -1296,16 +1357,12 @@ pub const Editor = struct {
             self.mode = .edit;
         }
         if (mode == .find or mode == .replace) {
-            const typed = "square";
-            @memcpy(self.query_buffer[0..typed.len], typed);
-            self.query_len = typed.len;
+            self.query_field.setText("square");
             self.openField(.find);
             self.search(shown, line_five);
         }
         if (mode == .replace) {
-            const with = "cube";
-            @memcpy(self.replacement_buffer[0..with.len], with);
-            self.replacement_len = with.len;
+            self.with_field.setText("cube");
             self.mode = .replace;
         }
         if (mode == .line) self.openField(.line);
@@ -2112,4 +2169,180 @@ test "leaving the front writes the draft at once" {
     editor.focused(false);
     try std.testing.expectEqualStrings("abone\n", draftOf(draft_folder, file_path).?);
     try std.testing.expectEqual(null, editor.tickInterval());
+}
+
+fn ctrlSpace(editor: *Editor) void {
+    tap(editor, .{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+}
+
+/// Presses a key and lets it go, as a hand does.
+fn tap(editor: *Editor, event: kit.KeyEvent) void {
+    _ = editor.handleKey(event);
+    var up = event;
+    up.down = false;
+    _ = editor.handleKey(up);
+}
+
+fn tapKeys(editor: *Editor, keys: []const u8) void {
+    for (keys) |character| tap(editor, .{ .key = .{ .character = character }, .down = true });
+}
+
+fn renderBoth(editor: *const Editor) void {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        editor.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    }
+}
+
+test "in Edit, A, Ctrl+Space, nihao and 1, Ctrl+Space and B type A你好B into the document" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = try startExample(&directory);
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    _ = press(editor, .end);
+    tapKeys(editor, " A");
+    ctrlSpace(editor);
+    try std.testing.expectEqual(kit.InputLanguage.chinese, editor.input.language);
+    tapKeys(editor, "nihao");
+    // The letters aren't text yet, and the document stays as it was.
+    try std.testing.expectEqualStrings("fn square(x: i32) i32 { A", lineText(editor, 0));
+    try std.testing.expectEqualStrings("nihao", editor.input.spelling());
+    renderBoth(editor);
+    tapKeys(editor, "1");
+    ctrlSpace(editor);
+    tapKeys(editor, "B");
+    try std.testing.expectEqualSlices(u8, "fn square(x: i32) i32 { A\xe4\xbd\xa0\xe5\xa5\xbdB", lineText(editor, 0));
+    const shown = editor.document().?;
+    // The cursor is after B: eight bytes past the start of A, and five columns, since a
+    // Chinese character takes two.
+    try std.testing.expectEqual(text.lineEnd(shown.bytes(), 0), shown.cursor);
+    try expectCursor(editor, 0, 30);
+    // Z/C move over a Chinese character in one step.
+    _ = press(editor, .left);
+    _ = press(editor, .left);
+    try expectCursor(editor, 0, 27);
+    _ = press(editor, .left);
+    try expectCursor(editor, 0, 25);
+    // One undo takes back B, the next the two characters, as typing does.
+    _ = pressCtrl(editor, 'z');
+    _ = pressCtrl(editor, 'z');
+    try std.testing.expectEqualStrings(Editor.example_code, shown.bytes());
+}
+
+test "Esc cancels a word before it leaves Edit, and spelling keeps app keys from acting" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = try startExample(&directory);
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    ctrlSpace(editor);
+    tapKeys(editor, "shi");
+    // Ctrl+S, Ctrl+Tab and Ctrl+F belong to the word: nothing is saved or switched.
+    _ = pressCtrl(editor, 's');
+    tap(editor, .{ .key = .{ .named = .tab }, .down = true, .ctrl = true });
+    _ = pressCtrl(editor, 'f');
+    try std.testing.expectEqual(0, editor.current);
+    try std.testing.expectEqual(Mode.edit, editor.mode);
+    try std.testing.expectEqual(0, editor.message_len);
+    // Ctrl+Space mid-word keeps the word and says how to finish it.
+    ctrlSpace(editor);
+    try std.testing.expectEqual(kit.InputLanguage.chinese, editor.input.language);
+    try std.testing.expectEqualStrings("letters", editor.hints()[1].action);
+    tap(editor, .{ .key = .{ .named = .esc }, .down = true });
+    try std.testing.expectEqual(Mode.edit, editor.mode);
+    try std.testing.expect(!editor.input.isComposing());
+    try std.testing.expectEqualStrings(Editor.example_code, editor.document().?.bytes());
+    tap(editor, .{ .key = .{ .named = .esc }, .down = true });
+    try std.testing.expectEqual(Mode.view, editor.mode);
+    // Enter keeps the letters as they are, and doesn't split the line.
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    tapKeys(editor, "abc");
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqualStrings("abcfn square(x: i32) i32 {", lineText(editor, 0));
+    // Leaving the front drops an unfinished word.
+    tapKeys(editor, "ni");
+    editor.focused(false);
+    try std.testing.expect(!editor.input.isComposing());
+}
+
+test "a new line keeps the indentation, across a blank line, in English and Pinyin" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = try startExample(&directory);
+    typeKeys(editor, "x");
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    _ = press(editor, .end);
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    ctrlSpace(editor);
+    tapKeys(editor, "shijie");
+    tap(editor, .{ .key = .{ .named = .space }, .down = true });
+    try std.testing.expectEqualStrings("    \u{4e16}\u{754c}", lineText(editor, 3));
+    try expectCursor(editor, 3, 8);
+    renderBoth(editor);
+}
+
+test "every candidate and page, and the popup at the bottom and right edges" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = try startExample(&directory);
+    // The cursor on the last row in view, at the end of a long line.
+    _ = pressCtrl(editor, 'g');
+    typeKeys(editor, "6");
+    _ = press(editor, .enter);
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    _ = press(editor, .end);
+    tapKeys(editor, " the end of a line that runs past the right edge");
+    ctrlSpace(editor);
+    tapKeys(editor, "shi");
+    const pages = editor.input.pageCount();
+    try std.testing.expect(pages > 2);
+    for (0..pages) |_| {
+        renderBoth(editor);
+        tap(editor, .{ .key = .{ .named = .right }, .down = true });
+    }
+    // The last page may be incomplete: a number past its end chooses nothing.
+    const last = editor.input.pageCandidates().len;
+    if (last < 6) {
+        tapKeys(editor, "6");
+        try std.testing.expect(editor.input.isComposing());
+    }
+    const chosen = editor.input.pageCandidates()[last - 1].text();
+    var kept: [16]u8 = undefined;
+    @memcpy(kept[0..chosen.len], chosen);
+    tapKeys(editor, &.{@intCast('0' + last)});
+    try std.testing.expect(std.mem.endsWith(u8, lineText(editor, 5), kept[0..chosen.len]));
+    // The word and the cursor stay in view.
+    const shown = editor.document().?;
+    try std.testing.expect(shown.left > 0);
+    try expectRules(editor);
+}
+
+test "Find takes Pinyin, and Go to line takes only digits" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = &test_editor;
+    editor.init(std.testing.io);
+    var path_buffer: [256]u8 = undefined;
+    editor.openText(try testPath(&directory, "notes.md", &path_buffer), "hello\n\u{4f60}\u{597d}, world\n");
+    _ = pressCtrl(editor, 'f');
+    ctrlSpace(editor);
+    tapKeys(editor, "nihao1");
+    try std.testing.expectEqualStrings("\u{4f60}\u{597d}", editor.query_field.text());
+    try expectCursor(editor, 1, 0);
+    renderBoth(editor);
+    // The replacement field has its own language, English at first.
+    _ = pressCtrl(editor, 'h');
+    tapKeys(editor, "hi");
+    try std.testing.expectEqualStrings("hi", editor.with_field.text());
+    renderBoth(editor);
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqualStrings("hi, world", lineText(editor, 1));
+    _ = press(editor, .esc);
+    _ = pressCtrl(editor, 'g');
+    ctrlSpace(editor);
+    tapKeys(editor, "a2b");
+    try std.testing.expectEqualStrings("2", editor.line_field.text());
+    try std.testing.expectEqual(kit.InputLanguage.english, editor.line_field.language());
+    _ = press(editor, .enter);
+    try expectCursor(editor, 1, 0);
 }

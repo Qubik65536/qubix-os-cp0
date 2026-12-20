@@ -764,23 +764,43 @@ the list share one history.
 
 ![The sample home folder: two folders, then two files with their sizes](pictures/files.png)
 
-**Built: the first version.** The `files` tile opens the home folder (`QUBIX_HOME`, else
-`HOME`), shown as `~/`. Folders come first, then files, each in alphabetical order, with
-sizes on the right. F/X move, Z/C move a page and Enter opens a folder or opens a file in
-[Editor](#text-editor). Esc goes up with the folder you came from selected, and quits in the
-home folder. `.` shows hidden entries. Each folder keeps its selection while you browse, and
-the folder is read again when Editor quits, so a saved file shows its new size. Tab shows a second set of keys: n
-makes a file, m a folder, r renames and d deletes after asking. Nothing outside the home
-folder can be deleted. Tested headless with `apps/files/sample`, through
-the system as the emulator runs it; not yet on the device.
+**Built: the first version, on the kit's [layout](#layout-and-components).** The `files`
+tile opens the home folder (`QUBIX_HOME`, else `HOME`), shown as `~/`. Folders come first,
+then files, each in alphabetical order, with sizes on the right. F/X move, Z/C move a page
+and Enter opens a folder or opens a file in [Editor](#text-editor). Esc goes up with the
+folder you came from selected, and quits in the home folder. `.` shows hidden entries. Each
+folder keeps its selection while you browse, and the folder is read again when Editor quits,
+so a saved file shows its new size. Tab shows a second set of keys: n makes a file, m a
+folder, r renames and d deletes after asking. The name field is the kit's text field, so
+Ctrl+Space types names in [Pinyin](#simplified-chinese-input), such as `A你好B`. Nothing
+outside the home folder can be deleted. Tested headless with `apps/files/sample` and
+temporary folders, in both themes, and through the system as the emulator runs it; not yet
+on the device.
+
+| Rename | Delete |
+| --- | --- |
+| ![Renaming notes.md to ideas.md, with EN in the title](pictures/files-rename.png) | ![The question before deleting notes.md, with Delete focused](pictures/files-delete.png) |
+
+The details of the screens:
+
+- The list has compact rows, seven at a time, as many as the content box holds. A name too
+  long for its row ends in `~`, and a folder keeps its `/`. An entry that can't be read says
+  `no access` where a file's size goes.
+- Why a key did nothing, such as `Editor isn't installed`, shows as a notification over the
+  top of the list until the next key. In a form, why a name can't be used shows under the
+  field, and the form stays open.
+- Delete asks with a dialog over the list. Delete has the focus, so d and Enter delete; Z/C
+  move the focus to Keep, and Esc always keeps the entry.
+- The title of a form shows the input language, such as `files / rename EN`. The field keeps
+  its language from one form to the next.
 
 ### Text Editor
 
-| View | Edit | Find |
-| --- | --- | --- |
-| ![main.zig in View with line 5 selected](pictures/editor.png) | ![The same line in Edit with the cursor after the semicolon](pictures/editor-edit.png) | ![Find square with the third of three matches selected](pictures/editor-find.png) |
+| View | Edit | Find | Pinyin |
+| --- | --- | --- | --- |
+| ![main.zig in View with line 5 selected](pictures/editor.png) | ![The same line in Edit with the cursor after the semicolon](pictures/editor-edit.png) | ![Find square with the third of three matches selected](pictures/editor-find.png) | ![nihao spelled after the semicolon, with six candidates above the line](pictures/editor-pinyin.png) |
 
-**Built: the first version.** The `editor` tile at the end of Home's second page opens
+**Built: the first version, on the kit's [layout](#layout-and-components).** The `editor` tile at the end of Home's second page opens
 `notes.md` in the home folder; Files opens any file. Each file on the command line gets a
 tab, and Ctrl+Tab switches between them. View and Edit work as described below. Ctrl+S
 saves atomically and keeps the original if the save fails, Ctrl+Z and Ctrl+Y undo and redo,
@@ -793,9 +813,13 @@ its partner are highlighted. Unsaved documents are kept as drafts in
 `~/.local/state/qubix/editor`, and after a crash Editor offers to recover them; a save that
 fails because the disk is full keeps both the file and the draft. Closing Editor in the
 [app switcher](#app-switcher) keeps the drafts too: a draft is written three seconds after
-the last change, and at once when Editor leaves the front. Pinyin input is still
-planned in Editor. Characters outside ASCII show as boxes until the font has them.
-Tested headless, through the system as the emulator runs it; not yet on the device.
+the last change, and at once when Editor leaves the front. Line numbers show on the left,
+and a new line starts with the indentation of the line before, also after a blank line.
+Ctrl+Space switches Edit, Find and Replace between English and
+[Pinyin](#simplified-chinese-input), so `A你好B` goes into the document as UTF-8. A Chinese
+character takes two columns and moves as one; a character the font doesn't have shows as a
+box. Tested headless in both themes, and through the system as the emulator runs it; not
+yet on the device.
 
 The tile says **editor**. Files open in **View**.
 The title and key hints show the current mode.
@@ -820,6 +844,22 @@ The title and key hints show the current mode.
 
 Folder-wide search, a project browser and a view that compares file versions are outside
 the first release.
+
+The details of the screens:
+
+- The tabs are the kit's tabs for documents: up to three, around the current one, with page
+  dots when more are open. A name too long for its tab ends in `~`, and `*` marks unsaved
+  changes.
+- The text is Editor's own drawing, in rows of 16 pixels: six in View and Edit, five with
+  the field of Find or Go to line, and three in Replace, which shows the query above the
+  replacement. The count of matches, or `of 7` for the lines, stands beside the field.
+- Messages, the warning about unsaved changes and the question about a draft show as a
+  notification over the tabs, and the hint bar shows the keys that answer.
+- In Edit, the word being spelled is underlined at the cursor and the rest of the line moves
+  right to make room; the candidates show beside it, above the line when there is no room
+  below. Esc cancels the word first, and while a word is spelled no shortcut acts.
+- Edit, Find and Replace each keep their own input language, shown in the title, such as
+  `editor / edit CN`. Go to line takes digits only and stays in English.
 
 ### App switcher
 

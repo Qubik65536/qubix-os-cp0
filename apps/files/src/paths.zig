@@ -2,6 +2,7 @@
 //! Paths are absolute and use "/", as on Linux.
 
 const std = @import("std");
+const kit = @import("kit");
 
 pub const max_path = 4096;
 
@@ -43,7 +44,10 @@ pub fn title(path: []const u8, home: []const u8, room: usize, buffer: []u8) []co
         return buffer[0 .. prefix.len + rest.len + slash.len];
     }
     const marker = "...";
-    var tail = rest[rest.len - (room - marker.len - slash.len) ..];
+    var start = rest.len - (room - marker.len - slash.len);
+    // A character of several bytes stays whole.
+    while (!kit.utf8.isBoundary(rest, start)) start += 1;
+    var tail = rest[start..];
     if (std.mem.indexOfScalar(u8, tail, '/')) |index| {
         if (index > 0 and index + 1 < tail.len) tail = tail[index..];
     }
@@ -82,4 +86,6 @@ test "the title writes home as ~ and cuts a long path from the left" {
     try std.testing.expect(cut.len <= 24);
     const one_long_name = title("/home/user/a-folder-with-a-very-long-name", "/home/user", 12, &buffer);
     try std.testing.expectEqualStrings("...ong-name/", one_long_name);
+    const chinese = title("/h/\u{4f60}\u{597d}\u{4e16}\u{754c}", "/h", 12, &buffer);
+    try std.testing.expectEqualStrings("...\u{4e16}\u{754c}/", chinese);
 }

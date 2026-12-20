@@ -2,8 +2,9 @@
 //! place and files open in Editor. Each folder keeps its selection while you browse.
 //!
 //! N creates a file, M a folder, R renames the selected entry and D deletes it after a
-//! question. Tab shows these keys in the hint bar. Changes stay inside the home folder: an
-//! entry whose real place is outside it, through a link, is left alone.
+//! question. Tab shows these keys in the hint bar. The name field takes English or Pinyin,
+//! switched with Ctrl+Space. Changes stay inside the home folder: an entry whose real place is
+//! outside it, through a link, is left alone.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -13,25 +14,24 @@ const paths = @import("paths.zig");
 
 const Listing = listing.Listing;
 
-const visible_rows = 7;
-const row_height = 18;
-const list_top = 22;
-const list_left = 4;
-const list_width = 308;
-const scrollbar_x = 314;
+/// The content box of the standard screen: the rows of the list fill it.
+const content_width = kit.widgets.content.w - kit.ui.screen_padding.left - kit.ui.screen_padding.right;
+const content_height = kit.widgets.content.h - kit.ui.screen_padding.top - kit.ui.screen_padding.bottom;
+/// Compact rows, for more entries at once: seven in the content box.
+const visible_rows: usize = @intCast(@divTrunc(content_height, kit.ui.compact_height));
 /// Characters of the title that fit before the signal strength in the title bar.
 const title_room = 24;
+/// Characters of a name in a dialog, which wraps the rest of its question.
+const dialog_name_room = 24;
 const editor_name = "qubix-editor" ++ (if (builtin.os.tag == .windows) ".exe" else "");
 const max_remembered = 32;
 const max_name = 256;
 /// The longest name Linux allows.
 const max_new_name = 255;
-const hint_text_top = kit.widgets.content.y + kit.widgets.content.h + 4;
-// The form, in logical pixels, follows the sketch of renaming in docs/design.md.
-const form_heading_y = 36;
-const form_row_y = 57;
-const form_field: kit.Rect = .{ .x = 4, .y = 80, .w = 312, .h = 25 };
-const form_right = 306;
+/// The answers of the question before deleting. Delete has the focus first, so that D and
+/// Enter delete, and Esc or Keep leave the entry.
+const delete_answers = [_][]const u8{ "Keep", "Delete" };
+const delete_answer = 1;
 
 /// What a form does: create a file or a folder, rename the selected entry or delete it.
 pub const Form = enum { new_file, new_folder, rename, delete };
@@ -45,15 +45,24 @@ const Remembered = struct {
     stamp: u64 = 0,
 };
 
-/// A name and its suffix in `room` characters. A longer name is cut and ends in ~, as on
-/// Home's tiles.
+/// A name and its suffix in `room` cells. A longer name is cut and ends in ~, as on Home's
+/// tiles. Characters stay whole, and a Chinese one takes two cells.
 fn fitted(name: []const u8, suffix: []const u8, room: usize, buffer: []u8) []const u8 {
-    if (name.len + suffix.len <= room) {
+    if (kit.cells(name) + suffix.len <= room and name.len + suffix.len <= buffer.len) {
         @memcpy(buffer[0..name.len], name);
         @memcpy(buffer[name.len..][0..suffix.len], suffix);
         return buffer[0 .. name.len + suffix.len];
     }
-    const kept = @min(room -| (suffix.len + 1), buffer.len - suffix.len - 1);
+    const cells = room -| (suffix.len + 1);
+    var used: usize = 0;
+    var kept: usize = 0;
+    while (kept < name.len) {
+        const decoded = kit.utf8.decode(name, kept);
+        const width = kit.cellsOf(decoded.code);
+        if (used + width > cells or kept + decoded.length + 1 + suffix.len > buffer.len) break;
+        used += width;
+        kept += decoded.length;
+    }
     @memcpy(buffer[0..kept], name[0..kept]);
     buffer[kept] = '~';
     @memcpy(buffer[kept + 1 ..][0..suffix.len], suffix);
@@ -83,9 +92,10 @@ pub const Files = struct {
     stamp: u64 = 0,
     /// The form in front of the list, if one is open.
     form: ?Form = null,
-    /// The name typed in the form.
-    name: [max_new_name]u8 = undefined,
-    name_len: usize = 0,
+    /// The name typed in the form, in English or Pinyin.
+    name_field: kit.TextField = .init(max_new_name),
+    /// The focused answer of the question before deleting. Z/C move it.
+    answer: kit.TabsState = .{ .selected = delete_answer },
     /// The hint bar shows the keys that change files instead of those that browse.
     more_keys: bool = false,
 
@@ -241,16 +251,18 @@ pub const Files = struct {
             return;
         }
         self.form = form;
-        self.name_len = 0;
-        if (form == .rename) {
-            const current = self.selectedName().?;
-            self.name_len = @min(current.len, self.name.len);
-            @memcpy(self.name[0..self.name_len], current[0..self.name_len]);
-        }
+        self.answer = .{ .selected = delete_answer };
+        // The field keeps its input language from one form to the next.
+        self.name_field.setText(if (form == .rename) self.selectedName().? else "");
+    }
+
+    fn closeForm(self: *Files) void {
+        self.form = null;
+        self.name_field.leave();
     }
 
     fn typedName(self: *const Files) []const u8 {
-        return self.name[0..self.name_len];
+        return self.name_field.text();
     }
 
     /// Why a name can't be used, or null when it can.
@@ -302,21 +314,18 @@ pub const Files = struct {
     /// Enter in a form that takes a name. On success the new entry is selected.
     fn submitName(self: *Files, form: Form) void {
         var kept: [max_new_name]u8 = undefined;
-        const name = kept[0..self.name_len];
+        const name = kept[0..self.typedName().len];
         @memcpy(name, self.typedName());
         if (checkName(name)) |problem| {
             self.message = problem;
             return;
         }
-        if (form == .rename and std.mem.eql(u8, name, self.selectedName().?)) {
-            self.form = null;
-            return;
-        }
+        if (form == .rename and std.mem.eql(u8, name, self.selectedName().?)) return self.closeForm();
         self.applyName(form, name) catch |err| {
             self.message = describeError(err);
             return;
         };
-        self.form = null;
+        self.closeForm();
         // A new hidden entry shows, so that it can be selected.
         if (listing.isHidden(name)) self.show_hidden = true;
         self.read(name);
@@ -361,30 +370,28 @@ pub const Files = struct {
         self.read(null);
     }
 
-    /// Keys in a form: letters type the name, Enter confirms and Esc goes back to the list.
-    fn formKey(self: *Files, form: Form, event: kit.KeyEvent) void {
-        if (event.is(.esc)) {
+    /// Keys of the question before deleting: Enter gives the focused answer, Esc keeps the
+    /// entry, and Z/C move the focus.
+    fn deleteKey(self: *Files, event: kit.KeyEvent) void {
+        if (event.is(.enter) or event.is(.esc)) {
             self.form = null;
+            if (event.is(.enter) and self.answer.selected == delete_answer) self.deleteSelected();
             return;
         }
-        if (event.is(.enter)) {
-            if (form == .delete) {
-                self.form = null;
-                self.deleteSelected();
-            } else self.submitName(form);
+        if (event.ctrl or event.alt) return;
+        _ = self.answer.handleKey(event, delete_answers.len);
+    }
+
+    /// Keys in a form. The field has them first: letters type the name, in English or Pinyin,
+    /// and a word being spelled keeps Enter and Esc. Then Enter confirms and Esc goes back.
+    fn formKey(self: *Files, form: Form, event: kit.KeyEvent) void {
+        if (form == .delete) {
+            if (event.down) self.deleteKey(event);
             return;
         }
-        if (form == .delete or event.ctrl or event.alt) return;
-        const typed: ?u8 = switch (event.key) {
-            .character => |character| character,
-            .named => |key| if (key == .space) ' ' else null,
-        };
-        if (typed) |character| {
-            if (self.name_len < self.name.len) {
-                self.name[self.name_len] = character;
-                self.name_len += 1;
-            }
-        } else if (event.is(.backspace)) self.name_len -|= 1;
+        if (self.name_field.handleKey(event) != .ignored or !event.down) return;
+        if (event.is(.esc)) return self.closeForm();
+        if (event.is(.enter)) self.submitName(form);
     }
 
     fn move(self: *Files, down: bool) void {
@@ -444,17 +451,17 @@ pub const Files = struct {
     pub fn showForm(self: *Files, form: Form, typed: []const u8) void {
         self.openForm(form);
         if (self.form == null) return;
-        self.name_len = @min(typed.len, self.name.len);
-        @memcpy(self.name[0..self.name_len], typed[0..self.name_len]);
+        self.name_field.setText(typed);
     }
 
     pub fn handleKey(self: *Files, event: kit.KeyEvent) kit.Action {
-        if (!event.down) return .none;
-        self.message = null;
+        if (event.down) self.message = null;
+        // A form takes releases too: the field's input method follows held keys.
         if (self.form) |form| {
             self.formKey(form, event);
             return .none;
         }
+        if (!event.down) return .none;
         if (event.ctrl or event.alt) return .none;
         switch (event.key) {
             .character => |character| switch (character) {
@@ -488,119 +495,98 @@ pub const Files = struct {
         return .none;
     }
 
-    fn renderRow(self: *const Files, canvas: *kit.Canvas, theme: *const kit.Theme, index: usize, row: usize) void {
-        const entry = self.entries.entries[index];
-        const rect: kit.Rect = .{ .x = list_left, .y = list_top + @as(i32, @intCast(row)) * row_height, .w = list_width, .h = row_height - 2 };
-        const is_selected = index == self.selected;
-        const is_filled = is_selected and theme.selected == .fill;
-        canvas.fill(rect, if (is_selected) theme.selected_tile else theme.tile);
-        if (is_selected and !is_filled) canvas.stroke(rect, 1, theme.main);
-        const text_y = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
-
-        var size: [16]u8 = undefined;
-        const detail = if (!entry.readable) "no access" else if (entry.kind == .file) listing.formatSize(entry.size, &size) else "";
-        const right = rect.x + rect.w - 8;
-        kit.mono.drawRightAligned(canvas, right, text_y, detail, if (is_filled) theme.text_on_main else theme.text);
-
-        const gap: i32 = if (detail.len > 0) kit.mono.advance else 0;
-        const room: usize = @intCast(@divTrunc(right - gap - kit.mono.measure(detail) - (rect.x + 9), kit.mono.advance));
-        var name: [64]u8 = undefined;
-        const shown = fitted(self.entries.name(index), if (entry.kind == .folder) "/" else "", room, &name);
-        const color = if (is_filled) theme.text_on_main else if (entry.readable) theme.name else theme.text;
-        kit.mono.draw(canvas, rect.x + 9, text_y, shown, color);
+    fn isSelectedFolder(self: *const Files) bool {
+        return self.selectedName() != null and self.entries.entries[self.selected].kind == .folder;
     }
 
-    fn renderScrollbar(self: *const Files, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        const count = self.entries.count;
-        if (count <= visible_rows) return;
-        const track: kit.Rect = .{ .x = scrollbar_x, .y = list_top, .w = 2, .h = visible_rows * row_height - 2 };
-        canvas.fill(track, theme.tile);
-        const length: i32 = @max(6, @divTrunc(track.h * visible_rows, @as(i32, @intCast(count))));
-        const last_top: i32 = @intCast(count - visible_rows);
-        const offset = @divTrunc((track.h - length) * @as(i32, @intCast(self.top)), last_top);
-        canvas.fill(.{ .x = track.x, .y = track.y + offset, .w = track.w, .h = length }, theme.main);
+    /// The rows in view: each name, a folder's ending in a slash, and a file's size or why an
+    /// entry can't be opened.
+    fn rows(self: *const Files, ui: *kit.Ui) *kit.ui.Element {
+        const state: kit.ListState = .{ .selected = self.selected, .rows = visible_rows, .scroll = .as_needed, .top = self.top };
+        const first = state.first(self.entries.count);
+        const last = @min(first + visible_rows, self.entries.count);
+        var items: [visible_rows]kit.ui.ListItem = undefined;
+        for (items[0 .. last - first], first..) |*item, index| {
+            const entry = self.entries.entries[index];
+            var size: [16]u8 = undefined;
+            const detail = if (!entry.readable) "no access" else if (entry.kind == .file) ui.keepBytes(listing.formatSize(entry.size, &size)) else "";
+            // The row's padding and the gaps around the value, on the spacing scale.
+            const spare = 2 * kit.ui.Space.medium.pixels() + 2 * kit.ui.Space.large.pixels();
+            const room: usize = @intCast(@divTrunc(content_width - spare - kit.mono.measure(detail), kit.mono.advance));
+            var name: [4 * title_room + 64]u8 = undefined;
+            const shown = fitted(self.entries.name(index), if (entry.kind == .folder) "/" else "", room, &name);
+            item.* = .{ .label = ui.keepBytes(shown), .value = if (detail.len > 0) detail else null };
+        }
+        return ui.listWindow(&state, items[0 .. last - first], self.entries.count, .{ .compact = true, .scroll_bar = true });
     }
 
-    fn renderNote(canvas: *kit.Canvas, theme: *const kit.Theme, first: []const u8, second: []const u8) void {
-        kit.mono.draw(canvas, 8, 40, first, theme.name);
-        kit.mono.draw(canvas, 8, 60, second, theme.text);
+    /// What the folder shows: its entries, or why there are none.
+    fn folderContent(self: *const Files, ui: *kit.Ui) *kit.ui.Element {
+        if (self.entries.failed) return ui.emptyState("Can't read this folder.", .{ .detail = "It may be gone, or not yours." });
+        if (self.entries.count == 0 and self.entries.hidden > 0 and !self.show_hidden) {
+            return ui.emptyState("Only hidden entries here.", .{ .detail = "Press . to show them." });
+        }
+        if (self.entries.count == 0) return ui.emptyState("This folder is empty.", .{});
+        return self.rows(ui);
     }
 
-    fn renderMessage(self: *const Files, canvas: *kit.Canvas, theme: *const kit.Theme) bool {
-        const message = self.message orelse return false;
-        kit.widgets.drawHintBar(canvas, theme, &.{}, null);
-        kit.mono.draw(canvas, 8, hint_text_top, message, theme.highlight);
-        return true;
+    /// The question before deleting, over the list.
+    fn deleteQuestion(self: *const Files, ui: *kit.Ui) []const u8 {
+        var name: [4 * dialog_name_room]u8 = undefined;
+        const is_folder = self.isSelectedFolder();
+        const shown = fitted(self.selectedName().?, if (is_folder) "/" else "", dialog_name_room, &name);
+        return ui.print("Delete {s}{s}? It can't be undone.", .{ shown, if (is_folder) " and all it holds" else "" });
     }
 
-    /// A form in front of the list: what it does, the entry or folder, and the name field or
-    /// the question.
-    fn renderForm(self: *const Files, canvas: *kit.Canvas, context: kit.Context, form: Form) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        const is_folder = form == .new_folder or (self.selectedName() != null and self.entries.entries[self.selected].kind == .folder);
+    /// A form in front of the list: what it does, the entry or folder, and the name field,
+    /// with why a name can't be used below it.
+    fn formScreen(self: *const Files, ui: *kit.Ui, form: Form) void {
+        const is_folder = form == .new_folder or (form == .rename and self.isSelectedFolder());
         const heading = switch (form) {
             .new_file => "New file",
             .new_folder => "New folder",
             .rename => if (is_folder) "Rename folder" else "Rename file",
-            .delete => if (is_folder) "Delete folder" else "Delete file",
+            .delete => unreachable,
         };
-        kit.mono.draw(canvas, 12, form_heading_y, heading, theme.name);
-        var value_buffer: [title_room]u8 = undefined;
+        var value_buffer: [4 * title_room]u8 = undefined;
         const value = switch (form) {
             .new_file, .new_folder => paths.title(self.folder(), self.home(), title_room, &value_buffer),
-            .rename, .delete => fitted(self.selectedName().?, "", 22, &value_buffer),
+            else => fitted(self.selectedName().?, "", title_room, &value_buffer),
         };
-        kit.mono.draw(canvas, 12, form_row_y, if (form == .rename) "Current name" else if (form == .delete) "Name" else "In", theme.text);
-        kit.mono.drawRightAligned(canvas, form_right, form_row_y, value, theme.name);
-        if (form == .delete) {
-            kit.mono.draw(canvas, 12, form_field.y + 6, if (is_folder) "It goes with all it holds." else "It goes for good.", theme.highlight);
-            kit.mono.draw(canvas, 12, form_field.y + 26, "Deleting can't be undone.", theme.text);
-        } else {
-            // Only the end of a long name fits.
-            const typed = self.typedName();
-            kit.widgets.drawTextField(canvas, theme, form_field, "name", typed[typed.len -| 32..]);
-        }
-        kit.widgets.drawTitleBar(canvas, theme, switch (form) {
+        var title_buffer: [32]u8 = undefined;
+        ui.title(ui.keepBytes(self.name_field.title(switch (form) {
             .new_file => "files / new file",
             .new_folder => "files / new folder",
-            .rename => "files / rename",
-            .delete => "files / delete",
-        }, context.status);
-        if (self.renderMessage(canvas, theme)) return;
-        kit.widgets.drawHintBar(canvas, theme, &.{
-            .{ .key = "ent", .action = switch (form) {
-                .new_file, .new_folder => "create",
-                .rename => "rename",
-                .delete => "delete",
-            } },
-            .{ .key = "esc", .action = if (form == .delete) "keep" else "back" },
-        }, null);
+            else => "files / rename",
+        }, &title_buffer)));
+        ui.hint("ent", if (form == .rename) "rename" else "create");
+        ui.hint("esc", "back");
+        ui.add(.{
+            ui.column().paddingX(.small).paddingY(.medium).gap(.medium).children(.{
+                ui.text(heading).color(.name),
+                ui.pair(if (form == .rename) "Current name" else "In", ui.keepBytes(value), .{}),
+            }),
+            ui.input(&self.name_field, "name"),
+            if (self.message) |problem| ui.text(problem).color(.highlight).paddingX(.small).paddingY(.small) else null,
+        });
     }
 
-    pub fn render(self: *const Files, canvas: *kit.Canvas, context: kit.Context) void {
-        if (self.form) |form| return self.renderForm(canvas, context, form);
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        kit.wallpaper.drawDots(canvas, theme);
-        if (self.entries.failed) {
-            renderNote(canvas, theme, "Can't read this folder.", "It may be gone, or not yours.");
-        } else if (self.entries.count == 0 and self.entries.hidden > 0 and !self.show_hidden) {
-            renderNote(canvas, theme, "Only hidden entries here.", "Press . to show them.");
-        } else if (self.entries.count == 0) {
-            renderNote(canvas, theme, "This folder is empty.", "");
-        } else {
-            const last = @min(self.top + visible_rows, self.entries.count);
-            for (self.top..last, 0..) |index, row| self.renderRow(canvas, theme, index, row);
-            self.renderScrollbar(canvas, theme);
-        }
-
+    pub fn view(self: *const Files, ui: *kit.Ui) void {
+        if (self.form) |form| if (form != .delete) return self.formScreen(ui, form);
         var title: [title_room]u8 = undefined;
-        kit.widgets.drawTitleBar(canvas, theme, paths.title(self.folder(), self.home(), title_room, &title), context.status);
-        if (self.renderMessage(canvas, theme)) return;
+        ui.title(ui.keepBytes(paths.title(self.folder(), self.home(), title_room, &title)));
+        ui.add(self.folderContent(ui));
+        if (self.form == .delete) {
+            ui.dialog(self.deleteQuestion(ui), &delete_answers, &self.answer);
+            ui.hint("z/c", "move");
+            ui.hint("ent", if (self.answer.selected == delete_answer) "delete" else "keep");
+            ui.hint("esc", "keep");
+            return;
+        }
+        if (self.message) |message| ui.notification(message);
         const at_start = self.path_len <= self.home_len;
         // Seven keys don't fit in one bar, so Tab swaps them.
-        kit.widgets.drawHintBar(canvas, theme, if (self.more_keys) &.{
+        ui.hints(if (self.more_keys) &.{
             .{ .key = "n", .action = "file" },
             .{ .key = "m", .action = "folder" },
             .{ .key = "r", .action = "rename" },
@@ -610,7 +596,12 @@ pub const Files = struct {
             .{ .key = "esc", .action = if (at_start) "quit" else "back" },
             .{ .key = ".", .action = if (self.show_hidden) "hide" else "hidden" },
             .{ .key = "tab", .action = "more" },
-        }, null);
+        });
+    }
+
+    /// The whole frame, for the snapshots, which draw Files outside the runtime.
+    pub fn render(self: *const Files, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 };
 
@@ -1006,6 +997,94 @@ test "Tab swaps the key hints, and every form renders in both themes" {
         files.render(&test_canvas, context);
         _ = files.handleKey(namedKey(.esc));
     }
+}
+
+fn ctrlSpace() kit.KeyEvent {
+    return .{ .key = .{ .named = .space }, .down = true, .ctrl = true };
+}
+
+/// Presses a key and lets it go, as a hand does.
+fn tap(files: *Files, event: kit.KeyEvent) void {
+    _ = files.handleKey(event);
+    var up = event;
+    up.down = false;
+    _ = files.handleKey(up);
+}
+
+test "a name typed with Ctrl+Space and Pinyin renames to exact UTF-8" {
+    // Files builds paths with "/" and checks real paths against home, as on Linux, where it
+    // runs. Windows writes paths with a backslash, so these checks refuse every change there.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    try files.goTo("", "todo.txt");
+    tap(files, letterKey('r'));
+    for (0.."todo.txt".len) |_| tap(files, namedKey(.backspace));
+    tap(files, letterKey('A'));
+    tap(files, ctrlSpace());
+    try std.testing.expectEqual(kit.InputLanguage.chinese, files.name_field.language());
+    for ("nihao") |letter| tap(files, letterKey(letter));
+    // While a word is spelled, Enter keeps the letters for the field and submits nothing.
+    try std.testing.expect(files.name_field.isComposing());
+    const theme = kit.BuiltInTheme.orange.load();
+    files.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    tap(files, letterKey('1'));
+    tap(files, ctrlSpace());
+    tap(files, letterKey('B'));
+    try std.testing.expectEqualSlices(u8, "A\xe4\xbd\xa0\xe5\xa5\xbdB", files.typedName());
+    try std.testing.expectEqual(8, files.name_field.cursor);
+    tap(files, namedKey(.enter));
+    try std.testing.expectEqual(null, files.form);
+    try std.testing.expectEqualStrings("A\u{4f60}\u{597d}B", files.selectedName().?);
+    var read_buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("- milk\n", try directory.dir.readFile(io, "home/A\u{4f60}\u{597d}B", &read_buffer));
+    // The title shows the name whole, and a long one is cut on a character.
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("A\u{4f60}\u{597d}B", fitted(files.selectedName().?, "", 6, &buffer));
+    try std.testing.expectEqualStrings("A\u{4f60}~", fitted(files.selectedName().?, "", 5, &buffer));
+}
+
+test "Esc cancels a word before it leaves the form, and the next form starts clean" {
+    const files = startInSample(null);
+    try files.goTo("", "notes.md");
+    tap(files, letterKey('n'));
+    tap(files, ctrlSpace());
+    for ("shi") |letter| tap(files, letterKey(letter));
+    tap(files, namedKey(.esc));
+    try std.testing.expectEqual(Form.new_file, files.form.?);
+    try std.testing.expect(!files.name_field.isComposing());
+    try std.testing.expectEqualStrings("", files.typedName());
+    tap(files, namedKey(.esc));
+    try std.testing.expectEqual(null, files.form);
+    // Ctrl+Space in the list does nothing, and letters browse again.
+    tap(files, ctrlSpace());
+    tap(files, letterKey('x'));
+    try std.testing.expectEqualStrings("todo.txt", files.selectedName().?);
+}
+
+test "Z moves the question's focus to Keep, and Enter then keeps the entry" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    try files.goTo("", "notes.md");
+    tap(files, letterKey('d'));
+    try std.testing.expectEqual(delete_answer, files.answer.selected);
+    tap(files, letterKey('z'));
+    try std.testing.expectEqual(0, files.answer.selected);
+    tap(files, namedKey(.enter));
+    try std.testing.expectEqual(null, files.form);
+    _ = try directory.dir.statFile(io, "home/notes.md", .{});
+    // The question opens with Delete focused again.
+    tap(files, letterKey('d'));
+    try std.testing.expectEqual(delete_answer, files.answer.selected);
 }
 
 fn expectRules(files: *const Files, home: []const u8) !void {

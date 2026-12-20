@@ -2,6 +2,7 @@
 //! that find lines, characters and columns in it.
 
 const std = @import("std");
+const kit = @import("kit");
 
 /// The largest file the editor opens. A document never grows past it, so that it can always
 /// be opened again.
@@ -302,16 +303,26 @@ pub fn previous(bytes: []const u8, offset: usize) usize {
     return offset - 1;
 }
 
-/// How many columns a character takes when it starts at a column.
-pub fn width(byte: u8, at: usize) usize {
-    return if (byte == '\t') tab_width - at % tab_width else 1;
+/// The code point of the character at an offset, or null for a byte that isn't part of a
+/// valid sequence.
+pub fn codeAt(bytes: []const u8, offset: usize) ?u21 {
+    const length = sequenceLength(bytes, offset);
+    if (length == 1) return if (bytes[offset] < 0x80) bytes[offset] else null;
+    return std.unicode.utf8Decode(bytes[offset..][0..length]) catch null;
+}
+
+/// How many columns the character at an offset takes when it starts at a column: a tab
+/// reaches the next tab stop, and a Chinese character takes two, as the font draws it.
+pub fn width(line: []const u8, index: usize, at: usize) usize {
+    if (line[index] == '\t') return tab_width - at % tab_width;
+    return kit.cellsOf(codeAt(line, index) orelse return 1);
 }
 
 /// The column on screen of an offset in a line.
 pub fn column(line: []const u8, offset: usize) usize {
     var result: usize = 0;
     var index: usize = 0;
-    while (index < offset) : (index = next(line, index)) result += width(line[index], result);
+    while (index < offset) : (index = next(line, index)) result += width(line, index, result);
     return result;
 }
 
@@ -320,7 +331,7 @@ pub fn offsetAt(line: []const u8, wanted: usize) usize {
     var at: usize = 0;
     var index: usize = 0;
     while (index < line.len) : (index = next(line, index)) {
-        at += width(line[index], at);
+        at += width(line, index, at);
         if (at > wanted) break;
     }
     return index;
@@ -452,6 +463,18 @@ test "characters of several bytes move as one" {
     try std.testing.expectEqual(5, column(bytes, 8));
     // A lone continuation byte is a character of its own, even after a line break.
     try std.testing.expectEqual(1, previous("\n\x80", 2));
+}
+
+test "a Chinese character takes two columns, and moving by columns keeps it whole" {
+    const line = "A\u{4f60}\u{597d}B";
+    try std.testing.expectEqual(1, column(line, 1));
+    try std.testing.expectEqual(3, column(line, 4));
+    try std.testing.expectEqual(5, column(line, 7));
+    try std.testing.expectEqual(1, offsetAt(line, 1));
+    try std.testing.expectEqual(1, offsetAt(line, 2)); // the middle of a character is its start
+    try std.testing.expectEqual(7, offsetAt(line, 5));
+    try std.testing.expectEqual(null, codeAt("\xFF", 0));
+    try std.testing.expectEqual(1, width("\xFF", 0, 0));
 }
 
 test "joined steps are undone and redone together" {
