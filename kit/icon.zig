@@ -81,6 +81,7 @@ pub const Icon = enum {
     scope,
     tracker,
     camera,
+    go,
 
     fn rows(self: Icon) []const u8 {
         return switch (self) {

@@ -140,6 +140,9 @@ source or notes. Check it before relying on it.
 - Check how long `whisper-cli` takes on the device and whether `rustc` and `cargo` fit in its
   memory, for Timed Notes and Rust. A Rust REPL doesn't fit: in an arm64 container, evcxr used
   about 526 MB at start and 600 MB soon after, and the device has 512 MB, so Rust has no REPL.
+- Check the memory of Go's prompt, `yaegi -i` from the release downloads, on the device. On
+  x86-64 it used about 69 MB after `import "fmt"`; the arm64 binary is 43 MB, static and
+  stripped.
 - Check whether the USB keyboard function becomes `/dev/hidg0`, and whether writes to it
   block when the computer doesn't read.
 - Check the [shortcuts](design.md#shortcuts) with each release order.

@@ -158,6 +158,7 @@ enum {
     QUBIX_ICON_SCOPE = 38,
     QUBIX_ICON_TRACKER = 39,
     QUBIX_ICON_CAMERA = 40,
+    QUBIX_ICON_GO = 41,
     QUBIX_ICON_NONE = -1,
 };
 

@@ -20,11 +20,15 @@ Read this first when picking up the work.
 **Built.** Every Home tile opens a first version of its app, all tested headless with
 simulated hardware: Settings, Files, Terminal, Network with Wi-Fi channels, SSH, Keyboard
 and mouse, GPS, Messages, the Sub-GHz listener, NFC, Calculator, Editor, Tailscale, Python,
-OCaml, Rust, Infrared, Store, Recorder, Scope, Tracker, Camera, Trace, Bank Shot and Key
-Lab. Home has Quick Controls, settings in Search, number keys, the app switcher, Tab lock
-over apps and apps that keep running in the background. The kit has Pinyin input and a
-[layout of elements and components](design.md#layout-and-components). All 72 catalogue
-demos use that layout in Zig, C++, Rust and OCaml and draw the same pixels.
+OCaml, Rust, Go, Infrared, Store, Recorder, Scope, Tracker, Camera, Trace, Bank Shot and
+Key Lab. Home has Quick Controls, settings in Search, number keys, the app switcher, Tab
+lock over apps and apps that keep running in the background. The kit has Pinyin input, a
+[layout of elements and components](design.md#layout-and-components), Shift and key
+repeats on key events, and helpers for commands, paths, local time, audio, WAV and SPI.
+Every built-in app except the three games, and the catalogue's own screens in all four
+languages, use the layout, and every text input takes Pinyin. Calculator has its whole
+design: tools, complex numbers, graphs, bases and units. First launch greets, teaches the
+keys and offers the tour; OS setup for a fresh image only simulates its apply.
 
 **Decided (Dec 20, 2026): Go as the third REPL language**, through `yaegi` v2, an
 interpreter of Go that checks types before it runs. Its prompt uses about 69 MB. It is one
@@ -34,22 +38,21 @@ files. Ctrl+C ends yaegi instead of stopping the entry, so the screen says the s
 
 **Next.** Work on several of these at once, in parallel where the work splits by folder,
 and keep going: the apps matter most.
-1. The catalogue's own screens (category grid, list and search) in all four languages,
-   and the [browser catalogue](how-it-works.md#browser-catalogue), on the kit's layout.
-   Then remove the catalogue helpers that only those screens still use.
-2. The other built-in apps on the kit's layout, and the kit's text field with Pinyin in
-   every text input (Editor, Files' forms, Messages, NFC, Terminal and SSH).
-3. Helpers that several apps copy today, into the kit: running a command in the
-   background, the path of an app's own settings file, local time, audio input and output,
-   SPI access, Shift as a modifier, and a key-repeat flag.
-4. Grow every app towards its full design. Each app's section in [design.md](design.md)
-   says what is built and what is still planned, such as Calculator's tools, graphs,
-   complex numbers, programming and units. Build what the design already decides, test it
-   with simulated hardware, and update the Built paragraph. Where the design is silent on
-   something an app needs, propose it as a design round instead of building it.
-5. Native [first-time setup](design.md#first-boot-and-keyboard-guide) and the tour on the
-   device's screen.
-6. Before step 8: the [hardware checks](device.md#to-check), the release workflow (no
+1. Move the apps onto the kit's helpers and delete their copies: commands and jobs
+   (Network, Tailscale, Recorder, Camera), audio and WAV (Recorder, Scope, Tracker), config
+   and state paths (Terminal, Keyboard, SSH, Infrared, Editor, the Christmas tree), local
+   time (Camera, the listener, Recorder), SPI (the listener, NFC, Messages), and Shift and
+   key repeats (Keyboard, Infrared). Keyboard can then send Shift with other keys.
+2. The kit pieces apps asked for: a selectable row or tile, a title cut before the device
+   status, a list label that shortens and keeps its value whole, a chart with gaps and a
+   threshold colour, and Sym for the keyboard lessons.
+3. Grow every app towards its full design, as each section of [design.md](design.md) says.
+   Build what the design already decides, test it with simulated hardware, and update the
+   Built paragraph. Where the design is silent, propose it as a design round.
+4. The tour's other 21 [launcher examples](design.md#explore-the-launcher), with their
+   recaps, and the rest of [OS setup](design.md#set-up-a-fresh-image): a failed connection,
+   the restart, a Wi-Fi scan and the time zone database.
+5. Before step 8: the [hardware checks](device.md#to-check), the release workflow (no
    version tag has been pushed yet) and the device's memory with the language tools.
 
 **Checks before each commit.** The list in [AGENTS.md](../AGENTS.md), plus

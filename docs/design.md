@@ -482,8 +482,9 @@ A checkbox marks an item for inclusion. A switch changes a setting immediately.
 **Built.** The kit's [Ui](../kit/ui/ui.zig) builds a screen from elements: rows,
 columns, text, icons and components. An app says what is on the screen in `view`,
 and the kit lays it out and paints it. All 72 demos of the catalogue use it, in Zig,
-C++, Rust and OCaml, and `./qubix compare` finds the same pixels in all four. Settings
-and the Store use it too.
+C++, Rust and OCaml, and `./qubix compare` finds the same pixels in all four. So do the
+catalogue's own screens and every built-in app except the three games, which draw every
+pixel themselves.
 
 Its components are lists (whole, as a window of a long list, or dense), list rows with
 a coloured value or an icon read at run time, tabs with counts, buttons, checkboxes,
@@ -1634,13 +1635,14 @@ the title as text. The audio and the card-to-album link stay on the device.
 | --- |
 | ![find EN with the query s](pictures/search.png) |
 
-**Built in the kit and Home search.** Ctrl+Space switches between `EN` and `CN`. Letters
+**Built in the kit, Home search and every app that takes text.** Ctrl+Space switches between `EN` and `CN`. Letters
 spell a word, six candidates appear beside the cursor, 1 to 6 or Space choose, Fn+Z/C turn
 pages, Enter keeps the letters and Esc cancels first. A word can cover the start of a
 longer spelling. Chinese text draws with a 12-pixel font. The dictionary and the font are
 listed in the [README](../README.md#licence). [Terminal](#terminal), and so SSH, and the
-[language apps'](#python) prompts use it too. Other apps adopt the field next; Editor still
-uses English only. Tested headless.
+[language apps'](#python) prompts use it too, and so do Editor, Files' forms, Calculator,
+Messages, Keyboard's macro form, Infrared's names, the Store, the catalogue's search and
+first-time setup. Tested headless.
 
 Press **Ctrl+Space** in any Qubix text input to switch directly
 between English (`EN`) and offline Simplified Chinese Pinyin (`CN`). Show
@@ -1826,7 +1828,7 @@ Esc returns to the same framing.
 | --- | --- | --- |
 | ![The trace two moves from the first contact](pictures/trace.png) | ![The first beam bounced into a receiver, one of two](pictures/bank-shot.png) | ![QUBIX typed, X lit with ASCII 88](pictures/key-lab.png) |
 
-**Built.** Trace, Bank Shot and Key Lab each open as a standalone app, on Home's fourth
+**Built.** Trace, Bank Shot and Key Lab each open as a standalone app, on Home's fifth
 page. Tested headless.
 The [developer catalogue](#app-templates) opens separately.
 

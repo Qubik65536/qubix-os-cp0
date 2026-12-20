@@ -58,7 +58,7 @@ pub const built_in = [_][]const App{
         .{ .icon = .python, .name = "python" },
         .{ .icon = .ocaml, .name = "ocaml" },
         .{ .icon = .rust, .name = "rust" },
-        .{ .icon = .infrared, .name = "infrared" },
+        .{ .icon = .go, .name = "go" },
         .{ .icon = .store, .name = "store" },
     },
     &.{
@@ -67,6 +67,7 @@ pub const built_in = [_][]const App{
         .{ .icon = .scope, .name = "scope" },
         .{ .icon = .tracker, .name = "tracker", .background = true },
         .{ .icon = .camera, .name = "camera" },
+        .{ .icon = .infrared, .name = "infrared" },
     },
     &.{
         .{ .icon = .trace, .name = "trace" },
