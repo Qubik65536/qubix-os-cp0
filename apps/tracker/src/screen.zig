@@ -16,23 +16,24 @@ const Pattern = patterns.Pattern;
 pub const folder_name = "tracker";
 pub const file_name = "p01.txt";
 
-const grid_left = 52;
-const grid_top = 42;
+// The grid's own measures, from the top left of its box.
+const label_left = 2;
+const grid_left = 48;
+const grid_top = 20;
 const cell_width = 14;
 const cell_height = 18;
 const column_pitch = 16;
 const row_pitch = 22;
 /// Extra room between groups of four steps, so that beats are easy to count.
 const group_gap = 2;
-const numbers_top = 26;
-const status_top = 135;
+const numbers_top = 4;
 
-fn cellLeft(step: usize) i32 {
-    return @intCast(grid_left + step * column_pitch + step / 4 * group_gap);
+fn cellLeft(box: kit.Rect, step: usize) i32 {
+    return box.x + @as(i32, @intCast(grid_left + step * column_pitch + step / 4 * group_gap));
 }
 
-fn rowTop(part: Part) i32 {
-    return grid_top + @as(i32, @backingInt(part)) * row_pitch;
+fn rowTop(box: kit.Rect, part: Part) i32 {
+    return box.y + grid_top + @as(i32, @backingInt(part)) * row_pitch;
 }
 
 /// What the cell holds, as the line below the grid writes it.
@@ -213,20 +214,21 @@ pub const Tracker = struct {
         }
     }
 
-    fn renderGrid(self: *const Tracker, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    /// The step numbers, the part names and the cells, with the cursor and the step that plays.
+    fn drawGrid(self: *const Tracker, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
         var number: [2]u8 = undefined;
         for (0..patterns.steps / 4) |group| {
             const text = std.fmt.bufPrint(&number, "{d:0>2}", .{group * 4 + 1}) catch unreachable;
-            kit.mono.draw(canvas, cellLeft(group * 4), numbers_top, text, theme.text);
+            kit.mono.draw(canvas, cellLeft(box, group * 4), box.y + numbers_top, text, theme.text);
         }
         const heard = self.player.heardStep(self.pattern.tempo);
-        if (heard) |step| canvas.fill(.{ .x = cellLeft(step), .y = grid_top - 5, .w = cell_width, .h = 2 }, theme.highlight);
+        if (heard) |step| canvas.fill(.{ .x = cellLeft(box, step), .y = box.y + grid_top - 5, .w = cell_width, .h = 2 }, theme.highlight);
         for (std.enums.values(Part)) |part| {
-            const top = rowTop(part);
+            const top = rowTop(box, part);
             const label_color = if (part == self.part) theme.highlight else theme.text;
-            kit.mono.draw(canvas, 6, top + @divTrunc(cell_height - kit.mono.cap_height, 2), part.label(), label_color);
+            kit.mono.draw(canvas, box.x + label_left, top + @divTrunc(cell_height - kit.mono.cap_height, 2), part.label(), label_color);
             for (0..patterns.steps) |step| {
-                const rect: kit.Rect = .{ .x = cellLeft(step), .y = top, .w = cell_width, .h = cell_height };
+                const rect: kit.Rect = .{ .x = cellLeft(box, step), .y = top, .w = cell_width, .h = cell_height };
                 const filled = self.pattern.at(part, step) != .rest;
                 const selected = part == self.part and step == self.step;
                 // The step being heard lights up, so the loop can be followed by eye.
@@ -240,36 +242,31 @@ pub const Tracker = struct {
         }
     }
 
-    fn renderStatus(self: *const Tracker, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        var line: [40]u8 = undefined;
+    /// The selected step, its part and what it holds; at the right, the part's sound, or why
+    /// the pattern isn't saved or heard.
+    fn status(self: *const Tracker, ui: *kit.Ui) *kit.ui.Element {
         var name: [4]u8 = undefined;
         const cell = self.pattern.at(self.part, self.step);
-        const text = std.fmt.bufPrint(&line, "Step {d:0>2} / {s} / {s}", .{ self.step + 1, self.part.label(), cellText(cell, &name) }) catch unreachable;
-        kit.mono.draw(canvas, 6, status_top, text, theme.name);
         const problem = self.file_problem orelse if (self.player.playing) self.player.output.problem else null;
-        if (problem) |shown| {
-            kit.mono.drawRightAligned(canvas, 314, status_top, shown, theme.highlight);
-        } else {
-            kit.mono.drawRightAligned(canvas, 314, status_top, self.part.sound(), theme.main);
-        }
+        return ui.row().paddingX(.tiny).children(.{
+            ui.textf("Step {d:0>2} / {s} / {s}", .{ self.step + 1, self.part.label(), ui.keepBytes(cellText(cell, &name)) }).color(.name).grow(),
+            if (problem) |shown| ui.text(shown).color(.highlight) else ui.text(self.part.sound()).color(.main),
+        });
     }
 
+    pub fn view(self: *const Tracker, ui: *kit.Ui) void {
+        // The pattern and its tempo, in the title, as the device status keeps its place.
+        ui.title(ui.print("tracker / p01 {d} bpm", .{self.pattern.tempo}));
+        ui.hint("spc", if (self.player.playing) "stop" else "play");
+        ui.hint("f/x", "part");
+        ui.hint("z/c", "step");
+        ui.hint("ent", "note");
+        ui.add(.{ ui.paint(self, drawGrid).grow().fillWidth(), self.status(ui) });
+    }
+
+    /// The whole frame, for the snapshots, which draw the tracker outside the runtime.
     pub fn render(self: *const Tracker, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        self.renderGrid(canvas, theme);
-        self.renderStatus(canvas, theme);
-        // The pattern and its tempo take the place of the device status.
-        kit.widgets.drawTitleBar(canvas, theme, "tracker", context.status);
-        canvas.fill(.{ .x = 120, .y = 0, .w = kit.width - 120, .h = 18 }, theme.background);
-        var tempo: [16]u8 = undefined;
-        const right = std.fmt.bufPrint(&tempo, "P01  {d} bpm", .{self.pattern.tempo}) catch unreachable;
-        kit.mono.drawRightAligned(canvas, kit.width - 4, @divTrunc(18 - kit.mono.cap_height, 2), right, theme.text);
-        kit.widgets.drawHintBar(canvas, theme, &.{
-            .{ .key = "spc", .action = if (self.player.playing) "stop" else "play" },
-            .{ .key = "f/x", .action = "part" },
-            .{ .key = "z/c", .action = "step" },
-        }, null);
+        kit.ui.draw(self, canvas, context);
     }
 };
 
