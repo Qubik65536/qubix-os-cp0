@@ -1,25 +1,17 @@
 //! Playback of a recording from a given time. The rest of the recording from that time is
-//! copied to a hidden clip, .playing.wav, which a player program plays: aplay (alsa-utils) on
-//! Linux, afplay on macOS. QUBIX_AUDIO_OUT names another program, or "none" for silence. Without
-//! a player the position still moves, silently, and the screen says why. The device path is
-//! not tested yet.
+//! copied to a hidden clip, .playing.wav, which the kit's audio output plays: aplay
+//! (alsa-utils) on Linux, play (sox) or afplay on macOS. QUBIX_AUDIO_OUT names one of them, or
+//! "none" for silence. Without a player the position still moves, silently, and the screen
+//! says why. The device path is not tested yet.
 
 const builtin = @import("builtin");
 const std = @import("std");
+const kit = @import("kit");
 const recordings = @import("recordings.zig");
-const wav = @import("wav.zig");
 
 const Dir = std.Io.Dir;
+const wav = kit.wav;
 const clip_name = ".playing.wav";
-
-/// The player that this system has, unless the environment names one.
-fn defaultProgram() ?[]const u8 {
-    return switch (builtin.os.tag) {
-        .linux => "aplay",
-        .macos => "afplay",
-        else => null,
-    };
-}
 
 /// Copies the samples of a recording from a time on into the clip file.
 fn writeClip(io: std.Io, folder: Dir, name: []const u8, from_ms: u64) !void {
@@ -46,42 +38,41 @@ fn writeClip(io: std.Io, folder: Dir, name: []const u8, from_ms: u64) !void {
 }
 
 pub const Player = struct {
-    io: std.Io,
-    /// Null plays silently.
-    program: ?[]const u8,
-    child: ?std.process.Child = null,
+    output: kit.audio.Output,
     /// The folder of the clip being played.
     folder_buffer: [Dir.max_path_bytes]u8 = undefined,
     folder_len: usize = 0,
     /// Why there is no sound, for the screen.
     problem: ?[]const u8 = null,
 
-    /// QUBIX_AUDIO_OUT, if set, chooses the program.
-    pub fn init(io: std.Io, choice: ?[]const u8) Player {
-        const chosen = choice orelse defaultProgram();
-        if (chosen) |program| if (std.mem.eql(u8, program, "none")) return .{ .io = io, .program = null };
-        return .{ .io = io, .program = chosen, .problem = if (chosen == null) "No player on this system." else null };
+    pub fn init(output: kit.audio.Output) Player {
+        return .{ .output = output };
+    }
+
+    /// A player that never makes a sound, for tests and pictures.
+    pub fn silent(io: std.Io) Player {
+        return .init(.{ .io = io, .rate = recordings.rate, .choice = .off });
     }
 
     /// Ends the program and removes the clip.
     pub fn stop(self: *Player) void {
-        if (self.child) |*child| child.kill(self.io);
-        self.child = null;
+        self.output.stop();
         if (self.folder_len == 0) return;
-        var folder = Dir.cwd().openDir(self.io, self.folder_buffer[0..self.folder_len], .{}) catch return;
-        defer folder.close(self.io);
-        folder.deleteFile(self.io, clip_name) catch {};
+        var folder = Dir.cwd().openDir(self.output.io, self.folder_buffer[0..self.folder_len], .{}) catch return;
+        defer folder.close(self.output.io);
+        folder.deleteFile(self.output.io, clip_name) catch {};
         self.folder_len = 0;
     }
 
-    /// Starts playing a recording from a time. Without a program it does nothing, and the
+    /// Starts playing a recording from a time. With sound off it does nothing, and the
     /// caller moves the position anyway.
     pub fn play(self: *Player, folder_path: []const u8, name: []const u8, from_ms: u64) void {
         self.stop();
-        const program = self.program orelse return;
-        var folder = Dir.cwd().openDir(self.io, folder_path, .{}) catch return;
-        defer folder.close(self.io);
-        writeClip(self.io, folder, name, from_ms) catch {
+        if (self.output.choice == .off) return;
+        const io = self.output.io;
+        var folder = Dir.cwd().openDir(io, folder_path, .{}) catch return;
+        defer folder.close(io);
+        writeClip(io, folder, name, from_ms) catch {
             self.problem = "Can't prepare the recording to play.";
             return;
         };
@@ -89,23 +80,7 @@ pub const Player = struct {
         self.folder_len = folder_path.len;
         var clip_path: [Dir.max_path_bytes]u8 = undefined;
         const path = std.fmt.bufPrint(&clip_path, "{s}/{s}", .{ folder_path, clip_name }) catch return;
-        const is_aplay = std.mem.eql(u8, std.fs.path.basename(program), "aplay");
-        const with_quiet = [_][]const u8{ program, "-q", path };
-        const plain = [_][]const u8{ program, path };
-        self.child = std.process.spawn(self.io, .{
-            .argv = if (is_aplay) &with_quiet else &plain,
-            .stdin = .ignore,
-            .stdout = .ignore,
-            .stderr = .ignore,
-        }) catch |err| {
-            self.problem = if (err == error.FileNotFound)
-                (if (is_aplay) "No aplay: install alsa-utils." else "The player program is missing.")
-            else
-                "Can't start the player.";
-            self.program = null;
-            return;
-        };
-        self.problem = null;
+        self.problem = if (self.output.playFile(path)) null else self.output.problem;
     }
 };
 
@@ -132,11 +107,9 @@ test "the clip starts at the time asked for" {
     try std.testing.expectEqual(0, recordings.readInfo(io, directory.dir, clip_name).?.frames());
 }
 
-test "none plays silently, and a missing program says so" {
+test "none plays silently, and a missing player says so" {
     const io = std.testing.io;
-    const silent: Player = .init(io, "none");
-    try std.testing.expectEqual(null, silent.program);
-    try std.testing.expectEqual(null, silent.problem);
+    var silent: Player = .silent(io);
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
     var path_buffer: [256]u8 = undefined;
@@ -145,10 +118,14 @@ test "none plays silently, and a missing program says so" {
     try take.append(&.{ 1, 2, 3 });
     var name: [recordings.max_name]u8 = undefined;
     _ = try take.save(&name);
-    var missing: Player = .init(io, "qubix-no-such-player");
+    silent.play(folder, "short", 0);
+    try std.testing.expectEqual(null, silent.problem);
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, clip_name, .{}));
+    // afplay is only on macOS.
+    if (builtin.os.tag == .macos) return;
+    var missing: Player = .init(.{ .io = io, .rate = recordings.rate, .choice = .{ .player = .afplay } });
     missing.play(folder, "short", 0);
     try std.testing.expect(missing.problem != null);
-    try std.testing.expectEqual(null, missing.program);
     missing.stop();
     try std.testing.expectError(error.FileNotFound, directory.dir.access(io, clip_name, .{}));
 }

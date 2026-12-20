@@ -7,6 +7,7 @@
 //! and /usr/local/share/whisper/ggml-tiny.en-q5_1.bin. The language is the program's default.
 
 const std = @import("std");
+const kit = @import("kit");
 
 const Dir = std.Io.Dir;
 
@@ -40,7 +41,7 @@ pub const Speech = struct {
     program: []const u8 = "whisper-cli",
     model_buffer: [Dir.max_path_bytes]u8 = undefined,
     model_len: usize = 0,
-    child: ?std.process.Child = null,
+    command: ?kit.Command = null,
     output: [max_output]u8 = undefined,
     output_len: usize = 0,
     /// How long the program has run, for the screen.
@@ -51,7 +52,7 @@ pub const Speech = struct {
     }
 
     pub fn isRunning(self: *const Speech) bool {
-        return self.child != null;
+        return self.command != null;
     }
 
     fn setModel(self: *Speech, path: []const u8) bool {
@@ -78,19 +79,15 @@ pub const Speech = struct {
     }
 
     pub fn cancel(self: *Speech) void {
-        if (self.child) |*child| child.kill(self.io);
-        self.child = null;
+        if (self.command) |*command| command.stop();
+        self.command = null;
     }
 
     /// Waits for the program, which has closed its output, and says how it ended.
     fn end(self: *Speech) Outcome {
-        var child = self.child.?;
-        self.child = null;
-        const term = child.wait(self.io) catch return .failed;
-        return switch (term) {
-            .exited => |code| if (code == 0) .done else .failed,
-            else => .failed,
-        };
+        var command = self.command.?;
+        self.command = null;
+        return if (command.wait() == 0) .done else .failed;
     }
 
     /// Starts transcribing. Returns an outcome at once when it can't start.
@@ -100,7 +97,7 @@ pub const Speech = struct {
         self.output_len = 0;
         self.elapsed_ms = 0;
         const argv = [_][]const u8{ self.program, "-m", model_path, "-f", wav_path, "-np" };
-        self.child = std.process.spawn(self.io, .{ .argv = &argv, .stdin = .ignore, .stdout = .pipe, .stderr = .ignore }) catch |err| {
+        self.command = kit.Command.start(self.io, &argv, .{}) catch |err| {
             return if (err == error.FileNotFound) .missing_program else .failed;
         };
         return null;
@@ -108,17 +105,14 @@ pub const Speech = struct {
 
     /// Reads what the program has written. Returns an outcome once it has ended.
     pub fn poll(self: *Speech, elapsed_ms: u32) ?Outcome {
-        const child = if (self.child) |*running| running else return null;
+        const command = if (self.command) |*running| running else return null;
         self.elapsed_ms += elapsed_ms;
-        const file = child.stdout orelse return self.end();
         while (true) {
-            const timeout: std.Io.Timeout = .{ .duration = .{ .raw = .fromMilliseconds(1), .clock = .awake } };
             // Output past the buffer is read and dropped, so that the program never waits.
             var spill: [4096]u8 = undefined;
             const room = if (self.output_len < self.output.len) self.output[self.output_len..] else &spill;
-            const result = self.io.operateTimeout(.{ .file_read_streaming = .{ .file = file, .data = &.{room} } }, timeout) catch return null;
-            const got = result.file_read_streaming catch 0;
-            if (got == 0) return self.end();
+            const got = command.read(room) catch return self.end();
+            if (got == 0) return null;
             if (room.ptr != &spill) self.output_len += got;
         }
     }

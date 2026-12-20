@@ -1,7 +1,7 @@
 //! Recordings on disk: the folder, the names, the list, and a take being written.
 //!
 //! Recordings are mono 16-bit WAV files in ~/recordings (QUBIX_HOME, else HOME), named by the
-//! time the take started, in UTC: 2026-12-20-140712.wav. A transcript has the same name with
+//! local time the take started: 2026-12-20-140712.wav. A transcript has the same name with
 //! .txt. A take is written to a hidden file, .2026-12-20-140712.wav.part, and renamed when it
 //! is saved, so a recording is never seen half-written. A part file left by a crash or a power
 //! cut becomes a recording the next time the app starts.
@@ -9,7 +9,7 @@
 const std = @import("std");
 const kit = @import("kit");
 const transcripts = @import("transcript.zig");
-const wav = @import("wav.zig");
+const wav = kit.wav;
 
 const Dir = std.Io.Dir;
 
@@ -29,15 +29,10 @@ pub fn level(peak: u16) u8 {
     return @intFromFloat(std.math.clamp((db + floor_db) / floor_db, 0, 1) * 255);
 }
 
-/// The name for a take that starts at this time, as seconds since 1970 in UTC.
-pub fn nameAt(seconds: u64, buffer: *[max_name]u8) []const u8 {
-    const day = std.time.epoch.EpochSeconds{ .secs = seconds };
-    const year_day = day.getEpochDay().calculateYearDay();
-    const month_day = year_day.calculateMonthDay();
-    const time = day.getDaySeconds();
+/// The name for a take that starts at this local time.
+pub fn nameAt(time: kit.time.DateTime, buffer: *[max_name]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}-{d:0>2}-{d:0>2}-{d:0>2}{d:0>2}{d:0>2}", .{
-        year_day.year,          month_day.month.numeric(), @as(u8, month_day.day_index) + 1,
-        time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(),
+        time.year, time.month, time.day, time.hour, time.minute, time.second,
     }) catch unreachable;
 }
 
@@ -323,8 +318,10 @@ var test_list: List = .{};
 
 test "names follow the time, and titles read well" {
     var buffer: [max_name]u8 = undefined;
-    // 2026-12-20 14:07:12 UTC.
-    try std.testing.expectEqualStrings("2026-12-20-140712", nameAt(1797775632, &buffer));
+    // 2026-12-20 14:07:12 UTC, and 15:07:12 an hour east of it.
+    try std.testing.expectEqualStrings("2026-12-20-140712", nameAt(kit.time.Zone.utc.local(1797775632), &buffer));
+    const paris: kit.time.Zone = .{ .rule = try .parse("CET-1CEST,M3.5.0,M10.5.0/3") };
+    try std.testing.expectEqualStrings("2026-12-20-150712", nameAt(paris.local(1797775632), &buffer));
     var shown: [max_name]u8 = undefined;
     try std.testing.expectEqualStrings("Dec 20, 14:07", title("2026-12-20-140712", &shown));
     try std.testing.expectEqualStrings("Dec 20, 14:07", title("2026-12-20-140712-2", &shown));

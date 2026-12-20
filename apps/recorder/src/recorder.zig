@@ -4,10 +4,9 @@
 
 const std = @import("std");
 const kit = @import("kit");
-const inputs = @import("input.zig");
 const recordings = @import("recordings.zig");
 const transcripts = @import("transcript.zig");
-const wav = @import("wav.zig");
+const wav = kit.wav;
 const Player = @import("player.zig").Player;
 const speeches = @import("speech.zig");
 
@@ -94,7 +93,9 @@ pub const Recorder = struct {
     input_spec: ?[]const u8 = null,
     device_name: ?[]const u8 = null,
     file_buffer: []u8 = &.{},
-    input: ?inputs.Input = null,
+    input: ?kit.audio.Input = null,
+    /// The time zone that names the takes.
+    zone: kit.time.Zone = .utc,
     player: Player,
     speech: speeches.Speech,
     list: recordings.List = .{},
@@ -196,9 +197,10 @@ pub const Recorder = struct {
         var folder_copy: [Dir.max_path_bytes]u8 = undefined;
         const folder_path = folder_copy[0..self.folder_len];
         @memcpy(folder_path, self.folder());
-        const kept = .{ self.input_spec, self.device_name, self.file_buffer, self.speech.program, self.speech.model_buffer, self.speech.model_len };
-        self.init(self.io, folder_path, .init(self.io, if (self.player.program == null) "none" else self.player.program));
-        self.input_spec, self.device_name, self.file_buffer, self.speech.program, self.speech.model_buffer, self.speech.model_len = kept;
+        const kept = .{ self.input_spec, self.device_name, self.file_buffer, self.zone, self.speech.program, self.speech.model_buffer, self.speech.model_len };
+        const output = self.player.output;
+        self.init(self.io, folder_path, .init(.{ .io = self.io, .rate = output.rate, .choice = output.choice }));
+        self.input_spec, self.device_name, self.file_buffer, self.zone, self.speech.program, self.speech.model_buffer, self.speech.model_len = kept;
     }
 
     fn startTranscription(self: *Recorder) void {
@@ -240,14 +242,14 @@ pub const Recorder = struct {
 
     fn startRecording(self: *Recorder) void {
         self.stopPlaying();
-        var input = inputs.open(self.io, self.input_spec, self.device_name, recordings.rate, self.file_buffer);
+        var input = kit.audio.openSpec(self.io, self.input_spec, self.device_name, recordings.rate, self.file_buffer);
         if (input.problem) |problem| {
             input.close();
             return self.say(problem);
         }
         var wanted: [recordings.max_name]u8 = undefined;
-        const now: u64 = @intCast(@max(0, @divTrunc(std.Io.Clock.real.now(self.io).toMilliseconds(), 1000)));
-        self.take = recordings.Take.begin(self.io, self.folder(), recordings.nameAt(now, &wanted)) catch {
+        const now = @divTrunc(std.Io.Clock.real.now(self.io).toMilliseconds(), 1000);
+        self.take = recordings.Take.begin(self.io, self.folder(), recordings.nameAt(self.zone.local(now), &wanted)) catch {
             input.close();
             return self.say("Can't write to the recordings folder.");
         };
@@ -484,7 +486,7 @@ pub const Recorder = struct {
     /// Puts the app in the state of a sketch of the design, without files: the packing list
     /// with its second sentence selected at 0:03, or seven seconds into a new recording.
     pub fn showSample(self: *Recorder, io: std.Io, sample: SampleView) void {
-        self.* = .{ .io = io, .player = .init(io, "none"), .speech = .{ .io = io } };
+        self.* = .{ .io = io, .player = .silent(io), .speech = .{ .io = io } };
         const sample_name = "packing-list";
         @memcpy(self.name_buffer[0..sample_name.len], sample_name);
         self.name_len = sample_name.len;
@@ -665,7 +667,7 @@ fn ticks(recorder: *Recorder, count: usize, ms: u32) void {
 /// speech model.
 fn startEmpty(directory: *const std.testing.TmpDir, buffer: []u8) !*Recorder {
     const folder = try std.fmt.bufPrint(buffer, ".zig-cache/tmp/{s}/recordings", .{directory.sub_path});
-    test_recorder.init(std.testing.io, folder, .init(std.testing.io, "none"));
+    test_recorder.init(std.testing.io, folder, .silent(std.testing.io));
     test_recorder.input_spec = "tone:220:bursts";
     test_recorder.speech.configure("qubix-no-whisper", "/no/such/model.bin", null, null);
     return &test_recorder;
