@@ -48,12 +48,26 @@ such as a zoomed photo in Camera, it tells the kit, which writes `example done` 
 standard output, where the system already reads `sync`. The C interface gets the same call.
 Without it, the guide still comes back as tried.
 
+**Decided (Dec 20, 2026), not built yet:** an edit menu on M in Infrared (new remote or
+page, clear a button, delete a page or remote after a dialog); GPS saves each track as GPX
+in `~/tracks`; NFC opens a link after a dialog that shows it whole, through `xdg-open`;
+`QUBIX_LORA_SETTINGS` (such as `sf9-125`) sets Messages' radio; Alt+PgUp and Alt+PgDn send
+wheel events to a terminal program that asks for mouse reports; a clipboard shared by
+Editor and Terminal, where Ctrl+V pastes (bracketed when the program asks) and Fn+Ctrl+V
+sends Ctrl+V; Fn+H opens a help layer drawn by the kit; the language apps show a run on
+their own output screen (`e` edits, F5 runs again, a key opens it in Terminal), and New
+opens Editor without writing a file. The kit's chart gets a bar gap, labelled guide lines
+and a colour for unlit bars, and its title cut can keep a suffix or the end, so Files shows
+a deep folder's last name again. Still open: more settings (time zone, device name, SSH
+server, key sounds) and the folder for themes.
+
 **Next.** Work on several of these at once, in parallel where the work splits by folder,
 and keep going: the apps matter most.
 1. Use the new kit pieces in the apps: `ui.selectable` in the listener, `ui.selectedRole`
    in Recorder, `ui.selectableTile` in Infrared, the list row in Calculator's history, the
    title cut in Files and Terminal, and Shift and Sym in the keyboard lessons.
-2. Report the 13 tried examples as done, as decided above.
+2. Report the 13 tried examples as done, as decided above, then build the other
+   decisions above.
 3. Grow every app towards its full design, as each section of [design.md](design.md) says.
    Build what the design already decides, test it with simulated hardware, and update the
    Built paragraph. Where the design is silent, propose it as a design round.
