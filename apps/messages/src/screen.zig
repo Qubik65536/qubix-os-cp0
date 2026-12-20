@@ -53,57 +53,30 @@ const Talk = struct { session: u8, elapsed_ms: u32 = 0, next_frame_ms: u32 = 0 }
 const Banner = struct { message: usize, left_ms: u32 };
 const Notice = struct { bytes: [48]u8, len: usize, left_ms: u32 };
 
-/// Chat's layout: four lines of messages above the label and the input line.
-const message_lines = 4;
-const line_top = 26;
-const line_pitch = 18;
-const text_left = 56;
+/// Chat shows five lines of messages above the label and the field.
+const message_lines = 5;
+/// Cells of a message line: the width left by the sender and the delivery mark.
 const text_columns = 28;
-const label_top = 99;
-const field: kit.Rect = .{ .x = 5, .y = 112, .w = 310, .h = 28 };
-const field_columns = 34;
-/// Radio's layout.
-const status_box: kit.Rect = .{ .x = 5, .y = 24, .w = 310, .h = 54 };
-const banner_box: kit.Rect = .{ .x = 5, .y = 101, .w = 310, .h = 47 };
 
-/// The text as the font can draw it: each character beyond ASCII becomes one '?'.
-fn visible(text: []const u8, buffer: []u8) []const u8 {
-    var length: usize = 0;
-    var at: usize = 0;
-    while (at < text.len and length < buffer.len) {
-        const size = std.unicode.utf8ByteSequenceLength(text[at]) catch 1;
-        buffer[length] = if (size == 1 and text[at] < 0x80) text[at] else '?';
-        length += 1;
-        at += @min(size, text.len - at);
-    }
-    return buffer[0..length];
-}
-
-/// Characters, not bytes: what the screen shows of the text.
-fn columns(text: []const u8) usize {
-    var count: usize = 0;
-    for (text) |byte| count += @intFromBool(byte & 0xC0 != 0x80);
-    return count;
-}
-
-/// Where the line that starts at `start` ends: after at most `width` characters, at the last
-/// space if the text goes on.
+/// Where the line that starts at `start` ends: after at most `width` cells, at the last space
+/// if the text goes on. A Chinese character takes two cells.
 pub fn lineEnd(text: []const u8, start: usize, width: usize) usize {
     var at = start;
-    var count: usize = 0;
+    var used: usize = 0;
     var last_space: ?usize = null;
     while (at < text.len) {
-        if (text[at] & 0xC0 != 0x80) {
-            if (count == width) break;
-            count += 1;
-        }
+        const decoded = kit.utf8.decode(text, at);
+        const cells = kit.cellsOf(decoded.code);
+        if (used + cells > width) break;
+        used += cells;
         if (text[at] == ' ') last_space = at;
-        at += 1;
+        at += decoded.length;
     }
     if (at >= text.len) return text.len;
     if (text[at] == ' ') return at;
     if (last_space) |space| if (space > start) return space;
-    return at;
+    // A line always takes a character, so a narrow width can't stop the text.
+    return if (at == start) kit.utf8.next(text, start) else at;
 }
 
 /// The start of the next line: past the space a line broke at.
@@ -122,35 +95,31 @@ fn lineCount(text: []const u8) usize {
     }
 }
 
-/// The end of the text that fits `width` characters, starting at a character.
-fn tail(text: []const u8, width: usize) []const u8 {
-    var start = text.len;
-    var count: usize = 0;
-    while (start > 0) {
-        var previous = start - 1;
-        while (previous > 0 and text[previous] & 0xC0 == 0x80) previous -= 1;
-        if (count == width) break;
-        count += 1;
-        start = previous;
-    }
-    return text[start..];
-}
-
-/// The last character of a text, whatever its length in bytes.
-fn withoutLastCharacter(text: []const u8) usize {
-    if (text.len == 0) return 0;
-    var end = text.len - 1;
-    while (end > 0 and text[end] & 0xC0 == 0x80) end -= 1;
-    return end;
-}
-
-fn drawText(canvas: *kit.Canvas, font: anytype, x: i32, y: i32, text: []const u8, color: kit.Color) void {
-    var buffer: [frame.max_text]u8 = undefined;
-    font.draw(canvas, x, y, visible(text, &buffer), color);
-}
-
 fn formatTenths(buffer: []u8, value: u64, unit: []const u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}.{d} {s}", .{ value / 10, value % 10, unit }) catch "";
+}
+
+/// The bar of the talk time left, in thirtieths: lit segments tall, the rest low.
+const TalkBar = struct { lit: usize };
+
+fn drawTalkBar(bar: TalkBar, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
+    // Segments 3 pixels apart, the row of them in the middle of the rect.
+    const pitch = @divTrunc(rect.w + 3, 30);
+    const left = rect.x + @divTrunc(rect.w + 3 - 30 * pitch, 2);
+    for (0..30) |segment| {
+        const x = left + @as(i32, @intCast(segment)) * pitch;
+        const bottom = rect.y + rect.h;
+        if (segment < bar.lit) {
+            canvas.fill(.{ .x = x, .y = rect.y, .w = pitch - 3, .h = rect.h }, theme.highlight);
+        } else canvas.fill(.{ .x = x, .y = bottom - 3, .w = pitch - 3, .h = 3 }, theme.main);
+    }
+}
+
+/// How long the banner of an incoming text still shows.
+const TimeLeft = struct { left_ms: u32 };
+
+fn drawTimeLeft(time: TimeLeft, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
+    canvas.fill(.{ .x = rect.x, .y = rect.y, .w = @divTrunc(@as(i32, @intCast(time.left_ms)) * rect.w, banner_ms), .h = rect.h }, theme.highlight);
 }
 
 /// The states of the design sketches, for showExample.
@@ -163,14 +132,14 @@ pub const Messages = struct {
     link: ?links.Link = null,
     /// The simulated peer, which needs the time as much as the app.
     peer: ?*Peer = null,
-    view: View = .chat,
+    current: View = .chat,
     history: [max_messages]Message = undefined,
     /// Messages ever added. The last max_messages are kept.
     total: usize = 0,
     /// Texts received, for the tests: each must appear once.
     received_total: usize = 0,
-    draft: [frame.max_text]u8 = undefined,
-    draft_len: usize = 0,
+    /// The draft, in English or Pinyin. Its limit is the bytes a text frame holds.
+    draft: kit.TextField = .init(frame.max_text),
     /// Lines scrolled up from the newest.
     scroll: usize = 0,
     now_ms: u64 = 0,
@@ -189,7 +158,7 @@ pub const Messages = struct {
     }
 
     pub fn draftText(self: *const Messages) []const u8 {
-        return self.draft[0..self.draft_len];
+        return self.draft.text();
     }
 
     fn add(self: *Messages, added: Message) usize {
@@ -219,24 +188,33 @@ pub const Messages = struct {
         return null;
     }
 
-    fn insert(self: *Messages, character: u8) void {
-        if (self.draft_len == frame.max_text) return self.say("A text holds {d} bytes", .{frame.max_text});
-        self.draft[self.draft_len] = character;
-        self.draft_len += 1;
+    /// Gives a key to the draft. A character or a chosen word that doesn't fit says why.
+    fn edit(self: *Messages, event: kit.KeyEvent) kit.TextField.Outcome {
+        const before = self.draft.text().len;
+        const was_composing = self.draft.isComposing();
+        const spelling = self.draft.input.spelling().len;
+        const outcome = self.draft.handleKey(event);
+        if (outcome != .used or !event.down or event.ctrl or event.alt or self.draft.text().len != before) return outcome;
+        const inserts = event.key == .character or event.is(.space);
+        const chose = event.is(.space) or (event.key == .character and event.key.character >= '1' and event.key.character <= '6');
+        const refused = if (was_composing) chose and self.draft.input.spelling().len == spelling else inserts and !self.draft.isComposing();
+        if (refused) self.say("A text holds {d} bytes", .{frame.max_text});
+        return outcome;
     }
 
     fn sendDraft(self: *Messages) void {
-        if (self.draft_len == 0) return;
+        const draft = self.draftText();
+        if (draft.len == 0) return;
         const link = if (self.link) |*link| link else return self.say("No radio: plug in the LoRa cap", .{});
-        const sequence = link.sendText(self.draftText(), self.now_ms) catch |err| return switch (err) {
-            error.AirtimeSpent => self.sayAirtimeSpent(link, link.textAirtimeUs(self.draft_len)),
+        const sequence = link.sendText(draft, self.now_ms) catch |err| return switch (err) {
+            error.AirtimeSpent => self.sayAirtimeSpent(link, link.textAirtimeUs(draft.len)),
             error.Full => self.say("Wait: earlier texts are on their way", .{}),
             error.Empty, error.TooLong, error.NotUtf8 => self.say("This text can't be sent", .{}),
         };
-        var sent: Message = .{ .mine = true, .sender = link.id, .sequence = sequence, .status = .waiting, .bytes = undefined, .len = self.draft_len };
-        @memcpy(sent.bytes[0..self.draft_len], self.draftText());
+        var sent: Message = .{ .mine = true, .sender = link.id, .sequence = sequence, .status = .waiting, .bytes = undefined, .len = draft.len };
+        @memcpy(sent.bytes[0..draft.len], draft);
         _ = self.add(sent);
-        self.draft_len = 0;
+        self.draft.setText("");
         self.scroll = 0;
     }
 
@@ -287,7 +265,7 @@ pub const Messages = struct {
                 const index = self.add(.{ .mine = false, .sender = received.sender, .sequence = received.sequence, .status = .received, .bytes = received.bytes, .len = received.len });
                 self.received_total += 1;
                 // A newer text replaces the banner and restarts its timer.
-                if (self.view == .radio) self.banner = .{ .message = index, .left_ms = banner_ms };
+                if (self.current == .radio) self.banner = .{ .message = index, .left_ms = banner_ms };
             },
             .sent => |sequence| if (self.mine(sequence)) |found| {
                 if (found.status == .waiting) found.status = .sent;
@@ -307,9 +285,9 @@ pub const Messages = struct {
         }
     }
 
-    fn switchView(self: *Messages, view: View) void {
+    fn switchView(self: *Messages, next: View) void {
         self.stopTalking();
-        self.view = view;
+        self.current = next;
         self.banner = null;
         self.notice = null;
     }
@@ -321,24 +299,24 @@ pub const Messages = struct {
     }
 
     pub fn handleKey(self: *Messages, event: kit.KeyEvent) kit.Action {
+        // In Chat the draft has the keys first: while a word is spelled, every key is its own.
+        if (self.current == .chat and self.edit(event) != .ignored) return .none;
         if (!event.down) {
             if (event.is(.space)) self.stopTalking();
             return .none;
         }
         if (event.is(.tab)) {
-            self.switchView(if (self.view == .chat) .radio else .chat);
+            self.switchView(if (self.current == .chat) .radio else .chat);
             return .none;
         }
         // Ctrl and Alt are for shortcuts, such as Ctrl+Space for the input language.
         if (event.ctrl or event.alt) return .none;
-        switch (self.view) {
+        switch (self.current) {
             .chat => switch (event.key) {
-                .character => |character| self.insert(character),
+                .character => {},
                 .named => |named| switch (named) {
                     .esc => return .quit,
                     .enter => self.sendDraft(),
-                    .space => self.insert(' '),
-                    .backspace => self.draft_len = withoutLastCharacter(self.draftText()),
                     .up => self.scroll = @min(self.scroll + 1, self.totalLines() -| message_lines),
                     .down => self.scroll -|= 1,
                     else => {},
@@ -374,34 +352,36 @@ pub const Messages = struct {
         }
     }
 
-    fn renderLine(self: *const Messages, canvas: *kit.Canvas, theme: *const kit.Theme, index: usize, start: usize, end: usize, row: usize) void {
+    /// A line of a message: the sender on its first line, and the delivery mark of a text of
+    /// mine on its last.
+    fn messageLine(self: *const Messages, ui: *kit.Ui, index: usize, start: usize, end: usize) *kit.ui.Element {
         const shown = self.message(index);
-        const y = line_top + @as(i32, @intCast(row)) * line_pitch;
-        if (start == 0) kit.mono.draw(canvas, 8, y, if (shown.mine) "You" else "Peer", theme.text);
-        drawText(canvas, kit.mono, text_left, y, shown.text()[start..end], theme.name);
-        if (!shown.mine or end < shown.len) return;
-        const mark: []const u8 = switch (shown.status) {
+        const mark: []const u8 = if (!shown.mine or end < shown.len) "" else switch (shown.status) {
             .waiting => "wait",
             .sent => "..",
             .delivered => "ok",
             .failed => "fail",
             .received => "",
         };
-        kit.small.drawRightAligned(canvas, 314, y + 1, mark, if (shown.status == .failed) theme.highlight else theme.text);
+        return ui.row().gap(.large).alignment(.center).children(.{
+            ui.text(if (start > 0) "" else if (shown.mine) "You" else "Peer").width(kit.mono.measure("Peer")),
+            ui.text(shown.text()[start..end]).grow().color(.name),
+            ui.text(mark).font(.small).color(if (shown.status == .failed) .highlight else .text),
+        });
     }
 
-    fn renderChat(self: *const Messages, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    /// The lines of the conversation in view: the newest at the bottom, less those scrolled
+    /// past. A short conversation starts at the top.
+    fn conversation(self: *const Messages, ui: *kit.Ui) *kit.ui.Element {
+        const column = ui.column().grow().gap(.small).paddingX(.small);
         if (self.total == 0) {
-            if (self.link == null) {
-                kit.mono.draw(canvas, 8, line_top, "No radio.", theme.name);
-                kit.mono.draw(canvas, 8, line_top + line_pitch, "Plug in the LoRa cap, or set", theme.text);
-                kit.mono.draw(canvas, 8, line_top + 2 * line_pitch, "QUBIX_LORA_SIM=peer to try it.", theme.text);
-            } else kit.mono.draw(canvas, 8, line_top, "No texts yet.", theme.text);
+            if (self.link == null) return ui.emptyState("No radio.", .{ .detail = "Plug in the LoRa cap, or set QUBIX_LORA_SIM=peer to try it." }).grow();
+            return column.child(ui.text("No texts yet."));
         }
-        // Lines from the newest up, skipping those scrolled past. A short conversation starts
-        // at the top.
-        var skip = self.scroll;
+        var lines: [message_lines]*kit.ui.Element = undefined;
         var row: usize = @min(message_lines, self.totalLines() -| self.scroll);
+        const shown = row;
+        var skip = self.scroll;
         var index = self.total;
         while (index > self.oldest() and row > 0) {
             index -= 1;
@@ -425,107 +405,110 @@ pub const Messages = struct {
                 }
                 row -= 1;
                 const line_start = if (line == 0) 0 else nextLine(text, ends[line - 1]);
-                self.renderLine(canvas, theme, index, line_start, ends[line], row);
+                lines[row] = self.messageLine(ui, index, line_start, ends[line]);
             }
         }
-
-        if (self.notice) |notice| {
-            kit.mono.draw(canvas, 8, label_top, notice.bytes[0..notice.len], theme.highlight);
-        } else kit.mono.draw(canvas, 8, label_top, if (self.scroll > 0) "Older texts" else "Text entry", theme.highlight);
-        var size: [16]u8 = undefined;
-        kit.mono.drawRightAligned(canvas, 312, label_top, std.fmt.bufPrint(&size, "{d} B", .{self.draft_len}) catch "", theme.text);
-        var shown: [frame.max_text]u8 = undefined;
-        kit.widgets.drawTextField(canvas, theme, field, ">", visible(tail(self.draftText(), field_columns), &shown));
+        for (lines[0..shown]) |line| _ = column.child(line);
+        return column;
     }
 
-    fn renderStatus(self: *const Messages, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        canvas.fill(status_box, theme.tile);
-        canvas.strokeCorners(status_box, 4, theme.main);
-        var buffer: [48]u8 = undefined;
-        const top = status_box.y + 8;
+    fn chat(self: *const Messages, ui: *kit.Ui) void {
+        const label = if (self.notice) |notice| notice.bytes[0..notice.len] else if (self.scroll > 0) "Older texts" else "Text entry";
+        ui.add(.{
+            self.conversation(ui),
+            ui.row().paddingX(.small).children(.{
+                ui.text(label).ellipsis().grow().color(.highlight),
+                // Bytes, not characters: a Chinese character takes three of the 120.
+                ui.textf("{d}/{d} B", .{ self.draftText().len, frame.max_text }),
+            }),
+            ui.input(&self.draft, ">"),
+        });
+    }
+
+    /// Who has the channel, the time left to talk and a bar of it, in a box.
+    fn statusBox(self: *const Messages, ui: *kit.Ui) *kit.ui.Element {
         const link = if (self.link) |*link| link else null;
         // The share of the bar that is lit, in thirtieths.
         var lit: usize = 0;
+        var line: *kit.ui.Element = undefined;
         if (self.talk) |talk| {
             const left = talk_limit_ms -| talk.elapsed_ms;
-            const text = std.fmt.bufPrint(&buffer, "Talking / {d}.{d} s left", .{ left / 1000, left / 100 % 10 }) catch "";
-            kit.mono.draw(canvas, 12, top, text, theme.highlight);
+            line = ui.textf("Talking / {d}.{d} s left", .{ left / 1000, left / 100 % 10 }).color(.highlight);
             lit = (left * 30 + talk_limit_ms - 1) / talk_limit_ms;
         } else if (self.notice) |notice| {
-            kit.mono.draw(canvas, 12, top, notice.bytes[0..notice.len], theme.highlight);
+            line = ui.text(notice.bytes[0..notice.len]).color(.highlight);
         } else if (link == null) {
-            kit.mono.draw(canvas, 12, top, "No radio", theme.name);
+            line = ui.text("No radio").color(.name);
         } else if (self.now_ms < self.peer_talking_until_ms) {
-            kit.mono.draw(canvas, 12, top, "Listening / Peer", theme.highlight);
+            line = ui.text("Listening / Peer").color(.highlight);
         } else if (link.?.radio.channelBusy(self.now_ms)) {
-            kit.mono.draw(canvas, 12, top, "Channel busy", theme.name);
-        } else kit.mono.draw(canvas, 12, top, "Ready", theme.name);
-        if (self.talk != null) kit.small.drawRightAligned(canvas, status_box.x + status_box.w - 8, top + 1, "audio planned", theme.text);
-        for (0..30) |segment| {
-            const x = status_box.x + 6 + @as(i32, @intCast(segment)) * 10;
-            const bottom = status_box.y + status_box.h - 8;
-            if (segment < lit) {
-                canvas.fill(.{ .x = x, .y = bottom - 12, .w = 7, .h = 12 }, theme.highlight);
-            } else canvas.fill(.{ .x = x, .y = bottom - 3, .w = 7, .h = 3 }, theme.main);
-        }
+            line = ui.text("Channel busy").color(.name);
+        } else line = ui.text("Ready").color(.name);
+        return ui.column().padding(.medium).gap(.medium).background(.tile).corners(.main).children(.{
+            ui.row().alignment(.center).children(.{
+                line.ellipsis().grow(),
+                if (self.talk != null) ui.text("audio planned").font(.small) else null,
+            }),
+            ui.paint(TalkBar{ .lit = lit }, drawTalkBar).height(12).fillWidth(),
+        });
     }
 
-    fn renderBanner(self: *const Messages, canvas: *kit.Canvas, theme: *const kit.Theme, banner: Banner) void {
-        if (banner.message < self.oldest()) return;
+    /// The incoming text over the readings: who sent it, the start of it and the time left.
+    fn bannerBox(self: *const Messages, ui: *kit.Ui, banner: Banner) ?*kit.ui.Element {
+        if (banner.message < self.oldest()) return null;
         const shown = self.message(banner.message);
-        canvas.fill(banner_box, theme.tile);
-        canvas.strokeCorners(banner_box, 4, theme.main);
-        kit.mono.draw(canvas, 12, banner_box.y + 7, "New text / Peer", theme.highlight);
-        kit.mono.drawRightAligned(canvas, banner_box.x + banner_box.w - 8, banner_box.y + 7, "Tab: Chat", theme.text);
-        const text = shown.text();
-        const end = lineEnd(text, 0, 35);
-        drawText(canvas, kit.mono, 12, banner_box.y + 25, text[0..end], theme.name);
-        if (end < text.len) kit.mono.draw(canvas, 12 + @as(i32, @intCast(columns(text[0..end]))) * kit.mono.advance, banner_box.y + 25, "~", theme.name);
-        const width = @divTrunc(@as(i32, @intCast(banner.left_ms)) * (banner_box.w - 2), banner_ms);
-        canvas.fill(.{ .x = banner_box.x + 1, .y = banner_box.y + banner_box.h - 3, .w = width, .h = 2 }, theme.highlight);
+        return ui.column().grow().gap(.medium).padding(.medium).background(.tile).borderTop(.highlight).children(.{
+            ui.row().children(.{ ui.text("New text / Peer").color(.highlight), ui.spacer(), ui.text("Tab: Chat") }),
+            ui.text(shown.text()).ellipsis().color(.name),
+            ui.spacer(),
+            ui.paint(TimeLeft{ .left_ms = banner.left_ms }, drawTimeLeft).height(2).fillWidth(),
+        });
     }
 
-    fn renderRadio(self: *const Messages, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        self.renderStatus(canvas, theme);
-        var buffers: [4][32]u8 = undefined;
+    fn radio(self: *const Messages, ui: *kit.Ui) void {
+        var buffers: [2][32]u8 = undefined;
         const settings: airtime.Settings = if (self.link) |link| link.settings else .{};
         const voice_us = settings.timeOnAirUs(frame.voice_size);
-        const voice = std.fmt.bufPrint(&buffers[0], "{d}.{d} ms / {d} ms", .{ voice_us / 1000, voice_us / 100 % 10, voice_frame_ms }) catch "";
         const budget: []const u8 = if (self.link) |*link| text: {
             const left = link.budget.remaining(self.now_ms);
             if (left < voice_us) break :text "spent";
             break :text formatTenths(&buffers[1], left / 100_000, "s left");
         } else "--";
-        const talk_limit = std.fmt.bufPrint(&buffers[2], "{d} s per turn", .{talk_limit_ms / 1000}) catch "";
+        const has_draft = self.draftText().len > 0;
         const rows = [_][2][]const u8{
-            .{ "Voice", voice },
-            .{ "Airtime", budget },
-            .{ "Talk limit", talk_limit },
-            .{ "Messages", if (self.draft_len > 0) "draft saved" else "no draft" },
+            .{ "Voice", ui.print("{d}.{d} ms / {d} ms", .{ voice_us / 1000, voice_us / 100 % 10, voice_frame_ms }) },
+            .{ "Airtime", ui.keepBytes(budget) },
+            .{ "Talk limit", ui.print("{d} s per turn", .{talk_limit_ms / 1000}) },
+            .{ "Messages", if (has_draft) "draft saved" else "no draft" },
         };
+        const readings = ui.column().grow().gap(.tiny).paddingX(.small).justify(.between);
         for (rows, 0..) |row, index| {
-            const y = 85 + @as(i32, @intCast(index)) * 17;
-            kit.mono.draw(canvas, 10, y, row[0], theme.text);
-            const color = if (index == 3 and self.draft_len > 0) theme.highlight else theme.name;
-            kit.mono.drawRightAligned(canvas, 312, y, row[1], color);
+            const value = ui.text(row[1]).color(if (index == 3 and has_draft) .highlight else .name);
+            _ = readings.child(ui.row().children(.{ ui.text(row[0]), ui.spacer(), value }));
         }
-        if (self.banner) |banner| self.renderBanner(canvas, theme, banner);
+        // The banner takes the place of the readings, below the status, which stays in view.
+        const banner = if (self.banner) |shown| self.bannerBox(ui, shown) else null;
+        ui.add(.{ self.statusBox(ui), banner orelse readings });
     }
 
-    pub fn render(self: *const Messages, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        kit.wallpaper.drawDots(canvas, theme);
-        switch (self.view) {
-            .chat => self.renderChat(canvas, theme),
-            .radio => self.renderRadio(canvas, theme),
+    pub fn view(self: *const Messages, ui: *kit.Ui) void {
+        switch (self.current) {
+            .chat => {
+                ui.title(ui.print("messages / chat {s}", .{self.draft.language().label()}));
+                ui.hints(&.{ .{ .key = "ent", .action = "send" }, .{ .key = "tab", .action = "radio" }, .{ .key = "esc", .action = "back" } });
+                self.chat(ui);
+            },
+            .radio => {
+                ui.title("messages / radio");
+                ui.hints(&.{ .{ .key = "tab", .action = "chat" }, .{ .key = "spc", .action = if (self.talk != null) "release" else "hold to talk" } });
+                self.radio(ui);
+            },
         }
-        kit.widgets.drawTitleBar(canvas, theme, if (self.view == .chat) "messages / chat" else "messages / radio", context.status);
-        const hints: []const kit.widgets.Hint = switch (self.view) {
-            .chat => &.{ .{ .key = "ent", .action = "send" }, .{ .key = "tab", .action = "radio" }, .{ .key = "esc", .action = "back" } },
-            .radio => &.{ .{ .key = "tab", .action = "chat" }, .{ .key = "spc", .action = if (self.talk != null) "release" else "hold to talk" } },
-        };
-        kit.widgets.drawHintBar(canvas, theme, hints, null);
+    }
+
+    /// The whole frame, for the snapshots, which draw Messages outside the runtime.
+    pub fn render(self: *const Messages, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 
     /// Puts the app in the state of a design sketch, for the pictures of the documents. The
@@ -539,16 +522,15 @@ pub const Messages = struct {
             @memcpy(received.bytes[0..text.len], text);
             _ = self.add(received);
         }
-        @memcpy(self.draft[0..6], "Got it");
-        self.draft_len = 6;
+        self.draft.setText("Got it");
         switch (example) {
             .chat => {},
             .talking => {
-                self.view = .radio;
+                self.current = .radio;
                 self.talk = .{ .session = 1, .elapsed_ms = 2000, .next_frame_ms = 2080 };
             },
             .incoming => {
-                self.view = .radio;
+                self.current = .radio;
                 self.banner = .{ .message = self.total - 1, .left_ms = 3500 };
             },
         }
@@ -615,7 +597,7 @@ test "every example renders in both themes" {
     }
     test_apps[0] = .{};
     renderBoth(&test_apps[0]);
-    test_apps[0].view = .radio;
+    test_apps[0].current = .radio;
     renderBoth(&test_apps[0]);
 }
 
@@ -624,7 +606,7 @@ test "Tab keeps the draft, and Esc leads out" {
     const app = &test_apps[0];
     typeText(app, "Got it");
     try std.testing.expectEqual(kit.Action.none, press(app, .{ .named = .tab }));
-    try std.testing.expectEqual(View.radio, app.view);
+    try std.testing.expectEqual(View.radio, app.current);
     // Letters and Enter don't touch the draft in Radio.
     typeText(app, "xyz");
     _ = press(app, .{ .named = .enter });
@@ -634,7 +616,7 @@ test "Tab keeps the draft, and Esc leads out" {
     try std.testing.expectEqualStrings("Got i", app.draftText());
     _ = press(app, .{ .named = .tab });
     try std.testing.expectEqual(kit.Action.none, press(app, .{ .named = .esc }));
-    try std.testing.expectEqual(View.chat, app.view);
+    try std.testing.expectEqual(View.chat, app.current);
     try std.testing.expectEqual(kit.Action.quit, press(app, .{ .named = .esc }));
     // Without a radio the draft stays and a notice says why.
     _ = press(app, .{ .named = .enter });
@@ -646,8 +628,84 @@ test "a draft holds 120 bytes" {
     test_apps[0] = .{};
     const app = &test_apps[0];
     for (0..130) |_| _ = press(app, .{ .character = 'x' });
-    try std.testing.expectEqual(frame.max_text, app.draft_len);
+    try std.testing.expectEqual(frame.max_text, app.draftText().len);
     try std.testing.expect(app.notice != null);
+}
+
+fn tap(app: *Messages, key: @FieldType(kit.KeyEvent, "key"), ctrl: bool) void {
+    _ = app.handleKey(.{ .key = key, .down = true, .ctrl = ctrl });
+    _ = app.handleKey(.{ .key = key, .down = false, .ctrl = ctrl });
+}
+
+/// Taps each letter, so that the input method sees a release between them.
+fn tapText(app: *Messages, text: []const u8) void {
+    for (text) |character| tap(app, if (character == ' ') .{ .named = .space } else .{ .character = character }, false);
+}
+
+test "Pinyin types A你好B, which reaches the peer byte for byte" {
+    setUpPair(.{}, 0x9e11);
+    const app = &test_apps[0];
+    tapText(app, "A");
+    tap(app, .{ .named = .space }, true);
+    tapText(app, "nihao");
+    try std.testing.expect(app.draft.isComposing());
+    renderBoth(app);
+    tapText(app, "1");
+    tap(app, .{ .named = .space }, true);
+    tapText(app, "B");
+    try std.testing.expectEqualStrings("A\u{4f60}\u{597d}B", app.draftText());
+    // Switching languages leaves the draft as it is.
+    tap(app, .{ .named = .space }, true);
+    tap(app, .{ .named = .space }, true);
+    try std.testing.expectEqualStrings("A\u{4f60}\u{597d}B", app.draftText());
+    tap(app, .{ .named = .enter }, false);
+    runPair(2000);
+    const other = &test_apps[1];
+    try std.testing.expectEqual(1, other.received_total);
+    try std.testing.expectEqualStrings("A\u{4f60}\u{597d}B", other.message(other.total - 1).text());
+    try std.testing.expectEqual(Status.delivered, app.message(app.total - 1).status);
+}
+
+test "a spelled word owns Enter, Esc and Tab, which neither send, quit nor switch" {
+    test_apps[0] = .{};
+    const app = &test_apps[0];
+    tapText(app, "Hi ");
+    tap(app, .{ .named = .space }, true);
+    tapText(app, "ni");
+    tap(app, .{ .named = .tab }, false);
+    try std.testing.expectEqual(View.chat, app.current);
+    try std.testing.expect(app.draft.isComposing());
+    // Esc drops the letters, and only then leads out.
+    try std.testing.expectEqual(kit.Action.none, app.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+    _ = app.handleKey(.{ .key = .{ .named = .esc }, .down = false });
+    try std.testing.expectEqualStrings("Hi ", app.draftText());
+    // Enter keeps the letters as they are, and doesn't send.
+    tapText(app, "ni");
+    tap(app, .{ .named = .enter }, false);
+    try std.testing.expectEqualStrings("Hi ni", app.draftText());
+    try std.testing.expectEqual(0, app.total);
+    try std.testing.expectEqual(null, app.notice);
+    try std.testing.expectEqual(kit.Action.quit, app.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+}
+
+test "the byte limit is that of a text: a character that doesn't fit says so" {
+    test_apps[0] = .{};
+    const app = &test_apps[0];
+    for (0..frame.max_text - 2) |_| tap(app, .{ .character = 'x' }, false);
+    // Two bytes are left: a Chinese character takes three, so it stays out.
+    tap(app, .{ .named = .space }, true);
+    tapText(app, "ni");
+    tapText(app, "1");
+    try std.testing.expectEqual(frame.max_text - 2, app.draftText().len);
+    try std.testing.expectEqualStrings("A text holds 120 bytes", app.notice.?.bytes[0..app.notice.?.len]);
+    tap(app, .{ .named = .esc }, false);
+    tap(app, .{ .named = .space }, true);
+    tapText(app, "ab");
+    try std.testing.expectEqual(frame.max_text, app.draftText().len);
+    app.notice = null;
+    tapText(app, "c");
+    try std.testing.expect(app.notice != null);
+    renderBoth(app);
 }
 
 test "two copies exchange texts through a lossy, late link, each text once" {
@@ -761,7 +819,7 @@ test "random keys keep every rule while the peer texts and talks" {
         const before = app.draftText().len;
         var saved: [frame.max_text]u8 = undefined;
         @memcpy(saved[0..before], app.draftText());
-        const view = app.view;
+        const view = app.current;
         const choice = random.uintLessThan(u8, 10);
         var key: @FieldType(kit.KeyEvent, "key") = undefined;
         if (choice < 6) {
@@ -774,10 +832,10 @@ test "random keys keep every rule while the peer texts and talks" {
         // Tab keeps the draft. Esc quits from Chat, and goes from Radio to Chat.
         if (down and key == .named and key.named == .tab) try rule(std.mem.eql(u8, saved[0..before], app.draftText()), "Tab keeps the draft", step);
         if (action == .quit) try rule(view == .chat and key == .named and key.named == .esc, "only Esc in Chat quits", step);
-        if (down and view == .radio and key == .named and key.named == .esc) try rule(app.view == .chat, "Esc in Radio opens Chat", step);
+        if (down and view == .radio and key == .named and key.named == .esc) try rule(app.current == .chat, "Esc in Radio opens Chat", step);
         // Radio never changes the draft.
         if (view == .radio) try rule(std.mem.eql(u8, saved[0..before], app.draftText()), "Radio leaves the draft alone", step);
-        try rule(app.draft_len <= frame.max_text, "the draft fits a text", step);
+        try rule(app.draftText().len <= frame.max_text, "the draft fits a text", step);
         // The budget never goes below zero.
         const link = &app.link.?;
         try rule(link.budget.used(app.now_ms) <= link.budget.limit_us, "the budget stays above zero", step);
@@ -789,8 +847,12 @@ test "random keys keep every rule while the peer texts and talks" {
     }
     try std.testing.expect(test_peer.sent > 10);
     try std.testing.expect(app.received_total > 5);
-    // Esc leads out from anywhere in at most two presses.
-    if (press(app, .{ .named = .esc }) != .quit) try std.testing.expectEqual(kit.Action.quit, press(app, .{ .named = .esc }));
+    // Esc leads out from anywhere in at most two taps: a word being spelled goes first, or
+    // Radio leads to Chat.
+    if (press(app, .{ .named = .esc }) != .quit) {
+        release(app, .{ .named = .esc });
+        try std.testing.expectEqual(kit.Action.quit, press(app, .{ .named = .esc }));
+    }
 }
 
 test "lines break at spaces, and long words where they must" {
@@ -806,12 +868,4 @@ test "lines break at spaces, and long words where they must" {
     // Characters, not bytes: each of these is three bytes.
     try std.testing.expectEqual(6, lineEnd("\u{4f60}\u{597d}", 0, 28));
     try std.testing.expectEqual(3, lineEnd("\u{4f60}\u{597d}", 0, 1));
-}
-
-test "the screen shows ASCII, and a question mark for what the font lacks" {
-    var buffer: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("A??B", visible("A\u{4f60}\u{597d}B", &buffer));
-    try std.testing.expectEqualStrings("\u{597d}B", tail("A\u{4f60}\u{597d}B", 2));
-    try std.testing.expectEqual(4, withoutLastCharacter("A\u{4f60}B"));
-    try std.testing.expectEqual(1, withoutLastCharacter("A\u{4f60}"));
 }
