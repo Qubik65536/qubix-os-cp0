@@ -1,9 +1,10 @@
-//! The photos folder: ~/photos, or photos in QUBIX_HOME. Each photo is a PNG named by the time
-//! it was taken, in UTC, such as photo-20261220-141502.png. A second photo in the same second
+//! The photos folder: ~/photos, or photos in QUBIX_HOME. Each photo is a PNG named by the local
+//! time it was taken, such as photo-20261220-141502.png. A second photo in the same second
 //! gets a number: photo-20261220-141502-2.png. A photo is written under its name and .part,
 //! then renamed, so that a photo cut short never shows.
 
 const std = @import("std");
+const kit = @import("kit");
 const image = @import("image.zig");
 const png = @import("png.zig");
 
@@ -24,33 +25,8 @@ pub const Work = struct {
     file: [file_room]u8 = undefined,
 };
 
-pub const Time = struct {
-    year: u16,
-    month: u8,
-    day: u8,
-    hour: u8,
-    minute: u8,
-    second: u8,
-
-    pub fn fromMs(ms: i64) Time {
-        const seconds: u64 = @intCast(@max(@divFloor(ms, 1000), 0));
-        const epoch: std.time.epoch.EpochSeconds = .{ .secs = seconds };
-        const year_day = epoch.getEpochDay().calculateYearDay();
-        const month_day = year_day.calculateMonthDay();
-        const day_seconds = epoch.getDaySeconds();
-        return .{
-            .year = year_day.year,
-            .month = month_day.month.numeric(),
-            .day = @as(u8, month_day.day_index) + 1,
-            .hour = day_seconds.getHoursIntoDay(),
-            .minute = day_seconds.getMinutesIntoHour(),
-            .second = day_seconds.getSecondsIntoMinute(),
-        };
-    }
-};
-
 /// The name of the `number`th photo taken in the same second, counting from 1.
-pub fn makeName(buffer: *[max_name]u8, time: Time, number: usize) []const u8 {
+pub fn makeName(buffer: *[max_name]u8, time: kit.time.DateTime, number: usize) []const u8 {
     const stamp = .{ time.year, time.month, time.day, time.hour, time.minute, time.second };
     if (number <= 1) return std.fmt.bufPrint(buffer, prefix ++ "{d:0>4}{d:0>2}{d:0>2}-{d:0>2}{d:0>2}{d:0>2}" ++ suffix, stamp) catch unreachable;
     return std.fmt.bufPrint(buffer, prefix ++ "{d:0>4}{d:0>2}{d:0>2}-{d:0>2}{d:0>2}{d:0>2}-{d}" ++ suffix, stamp ++ .{number}) catch unreachable;
@@ -139,15 +115,15 @@ pub const List = struct {
     }
 };
 
-/// Saves part of a picture as a new photo in `home`, and returns its name in `name`.
-pub fn save(io: std.Io, home: []const u8, now_ms: i64, picture: image.Image, area: image.Crop, work: *Work, name: *Name) !void {
+/// Saves part of a picture as a new photo in `home`, named by the local time it was taken, and
+/// returns its name in `name`.
+pub fn save(io: std.Io, home: []const u8, time: kit.time.DateTime, picture: image.Image, area: image.Crop, work: *Work, name: *Name) !void {
     var home_folder = try std.Io.Dir.cwd().openDir(io, home, .{});
     defer home_folder.close(io);
     try home_folder.createDirPath(io, folder_name);
     var folder = try home_folder.openDir(io, folder_name, .{});
     defer folder.close(io);
     const bytes = try work.encoder.encode(picture, area, &work.file);
-    const time: Time = .fromMs(now_ms);
     var buffer: [max_name]u8 = undefined;
     var part_buffer: [max_name + 5]u8 = undefined;
     for (1..100) |number| {
@@ -185,8 +161,8 @@ pub fn load(io: std.Io, home: []const u8, name: []const u8, work: *Work, sink: a
 
 test "names follow the time, and order by it and by their number" {
     var buffer: [max_name]u8 = undefined;
-    const time: Time = .fromMs(1_797_776_102_000);
-    try std.testing.expectEqual(Time{ .year = 2026, .month = 12, .day = 20, .hour = 14, .minute = 15, .second = 2 }, time);
+    // 2026-12-20 14:15:02 UTC.
+    const time = kit.time.Zone.utc.local(1_797_776_102);
     try std.testing.expectEqualStrings("photo-20261220-141502.png", makeName(&buffer, time, 1));
     try std.testing.expectEqualStrings("photo-20261220-141502-12.png", makeName(&buffer, time, 12));
     try std.testing.expect(isOlder("photo-20261220-141502.png", "photo-20261220-141502-2.png"));
@@ -221,8 +197,8 @@ test "a photo is saved, listed and read back; two in one second get numbers" {
     for (&test_pixels, 0..) |*byte, index| byte.* = @intCast(index % 251);
     const picture: image.Image = .{ .width = 40, .height = 30, .rgb = &test_pixels };
     var names: [2]Name = undefined;
-    try save(io, path, 1_797_776_102_000, picture, .{ .x = 0, .y = 0, .w = 40, .h = 30 }, &test_work, &names[0]);
-    try save(io, path, 1_797_776_102_500, picture, .{ .x = 4, .y = 3, .w = 20, .h = 15 }, &test_work, &names[1]);
+    try save(io, path, .fromSeconds(1_797_776_102), picture, .{ .x = 0, .y = 0, .w = 40, .h = 30 }, &test_work, &names[0]);
+    try save(io, path, .fromSeconds(1_797_776_102), picture, .{ .x = 4, .y = 3, .w = 20, .h = 15 }, &test_work, &names[1]);
     try std.testing.expectEqualStrings("photo-20261220-141502.png", names[0].slice());
     try std.testing.expectEqualStrings("photo-20261220-141502-2.png", names[1].slice());
     var list: List = .{};
@@ -237,5 +213,5 @@ test "a photo is saved, listed and read back; two in one second get numbers" {
     try std.testing.expectEqual(picture.at(4, 3), read.at(0, 0));
     // Nothing is left under a temporary name.
     try std.testing.expectError(error.FileNotFound, home.dir.access(io, "photos/photo-20261220-141502.png.part", .{}));
-    try std.testing.expectError(error.FileNotFound, save(io, "/no/such/home", 0, picture, .{ .x = 0, .y = 0, .w = 40, .h = 30 }, &test_work, &names[0]));
+    try std.testing.expectError(error.FileNotFound, save(io, "/no/such/home", .{}, picture, .{ .x = 0, .y = 0, .w = 40, .h = 30 }, &test_work, &names[0]));
 }

@@ -7,6 +7,7 @@
 //! the image, the frame layout and colour range, and the time a photo takes.
 
 const std = @import("std");
+const kit = @import("kit");
 const image = @import("image.zig");
 
 pub const preview_width = 640;
@@ -14,7 +15,7 @@ pub const preview_height = 480;
 pub const photo_width = 1640;
 pub const photo_height = 1232;
 const frame_size = image.i420Size(preview_width, preview_height);
-const photo_size = image.i420Size(photo_width, photo_height);
+pub const photo_size = image.i420Size(photo_width, photo_height);
 
 // A width that is a multiple of 64 has no padding at the end of each row.
 comptime {
@@ -34,28 +35,33 @@ const photo_command = [_][]const u8{
     "--height",     std.fmt.comptimePrint("{d}", .{photo_height}), "--output",  "-",
 };
 
+/// Runs a command to its end and says whether it succeeded. This waits: the camera is looked
+/// for once at the start, and the screen waits for a photo anyway.
+fn runToEnd(job: *kit.Job, argv: []const []const u8, timeout_ms: u32) bool {
+    if (!job.start(argv, timeout_ms)) return false;
+    while (!job.finished()) job.io.sleep(.fromMilliseconds(5), .awake) catch {};
+    return job.outcome == .exited and job.code == 0;
+}
+
 /// Whether rpicam-vid is there and lists a camera. A CardputerZero Lite has none.
 pub fn available(io: std.Io) bool {
-    const result = std.process.run(std.heap.page_allocator, io, .{
-        .argv = &.{ "rpicam-vid", "--list-cameras" },
-        .stdout_limit = .limited(64 * 1024),
-        .stderr_limit = .limited(64 * 1024),
-        .timeout = .{ .duration = .{ .raw = .fromSeconds(5), .clock = .awake } },
-    }) catch return false;
-    defer std.heap.page_allocator.free(result.stdout);
-    defer std.heap.page_allocator.free(result.stderr);
-    return std.mem.indexOf(u8, result.stdout, "0 : ") != null;
+    var output: [64 * 1024]u8 = undefined;
+    var job: kit.Job = .init(io, &output);
+    _ = runToEnd(&job, &.{ "rpicam-vid", "--list-cameras" }, 5000);
+    return job.outcome == .exited and std.mem.indexOf(u8, job.output(), "0 : ") != null;
 }
 
 pub const Rpicam = struct {
     io: std.Io,
-    child: ?std.process.Child = null,
+    command: ?kit.Command = null,
     /// The frame that is arriving.
     pending: [frame_size]u8 = undefined,
     filled: usize = 0,
     /// Where the viewfinder's frames and the photo are converted to RGB.
     preview_out: []u8,
     photo_out: []u8,
+    /// Where rpicam-still writes the photo: `photo_size` bytes.
+    still: []u8,
     latest: ?image.Image = null,
     /// rpicam-vid ended by itself, as it does when the camera is busy or missing.
     ended: bool = false,
@@ -63,29 +69,26 @@ pub const Rpicam = struct {
     pub fn start(self: *Rpicam) !void {
         self.filled = 0;
         self.ended = false;
-        self.child = try std.process.spawn(self.io, .{ .argv = &preview_command, .stdin = .ignore, .stdout = .pipe, .stderr = .ignore });
+        self.command = try .start(self.io, &preview_command, .{});
     }
 
     pub fn stop(self: *Rpicam) void {
-        if (self.child) |*child| child.kill(self.io);
-        self.child = null;
+        if (self.command) |*command| command.stop();
+        self.command = null;
     }
 
     /// Reads what has arrived without waiting. Returns true when a new frame is complete.
     pub fn poll(self: *Rpicam) bool {
-        const output = (self.child orelse return false).stdout orelse return false;
+        const command = if (self.command) |*running| running else return false;
         var complete = false;
-        const timeout: std.Io.Timeout = .{ .duration = .{ .raw = .fromMilliseconds(1), .clock = .awake } };
         // Up to two frames at a time, so that a slow tick catches up without stalling.
         for (0..2 * frame_size / 4096 + 2) |_| {
-            const result = self.io.operateTimeout(.{ .file_read_streaming = .{ .file = output, .data = &.{self.pending[self.filled..]} } }, timeout) catch break;
-            const count = result.file_read_streaming catch |err| {
-                if (err == error.EndOfStream) {
-                    self.ended = true;
-                    self.stop();
-                }
+            const count = command.read(self.pending[self.filled..]) catch {
+                self.ended = true;
+                self.stop();
                 break;
             };
+            if (count == 0) break;
             self.filled += count;
             if (self.filled == frame_size) {
                 // The video path gives video levels.
@@ -103,16 +106,19 @@ pub const Rpicam = struct {
         defer self.start() catch {
             self.ended = true;
         };
-        const result = try std.process.run(std.heap.page_allocator, self.io, .{
-            .argv = &photo_command,
-            .stdout_limit = .limited(photo_size),
-            .stderr_limit = .limited(64 * 1024),
-            .timeout = .{ .duration = .{ .raw = .fromSeconds(10), .clock = .awake } },
-        });
-        defer std.heap.page_allocator.free(result.stdout);
-        defer std.heap.page_allocator.free(result.stderr);
-        if (result.term != .exited or result.term.exited != 0) return error.CameraFailed;
+        var job: kit.Job = .init(self.io, self.still[0..photo_size]);
+        if (!runToEnd(&job, &photo_command, 10_000)) return error.CameraFailed;
         // Stills use the full range, as JPEG does.
-        return image.fromI420(result.stdout, photo_width, photo_height, .full, self.photo_out);
+        return image.fromI420(job.output(), photo_width, photo_height, .full, self.photo_out);
     }
 };
+
+test "a command is run to its end, and a failure or a missing program is no success" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var output: [64]u8 = undefined;
+    var job: kit.Job = .init(std.testing.io, &output);
+    try std.testing.expect(runToEnd(&job, &.{ "sh", "-c", "echo '0 : imx219'" }, 5000));
+    try std.testing.expectEqualStrings("0 : imx219\n", job.output());
+    try std.testing.expect(!runToEnd(&job, &.{ "sh", "-c", "exit 3" }, 5000));
+    try std.testing.expect(!runToEnd(&job, &.{"qubix-no-such-program"}, 5000));
+}

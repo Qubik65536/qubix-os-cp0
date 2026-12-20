@@ -3,7 +3,7 @@
 //! QUBIX_CAMERA chooses the camera: "scene" for a drawn test scene, the path of a PNG picture,
 //! "rpicam" for the built-in camera, or a V4L2 device such as /dev/video1 for a webcam. Without
 //! it, the app looks for a camera on the device and shows the scene in the emulator. Photos go
-//! to photos in QUBIX_HOME, or else in HOME.
+//! to photos in QUBIX_HOME, or else in HOME, named by the local time: TZ, else /etc/localtime.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -18,6 +18,7 @@ const v4l2 = @import("v4l2.zig");
 var camera: screen.Camera = undefined;
 var preview_frame: [screen.scene_preview.w * screen.scene_preview.h * 3]u8 = undefined;
 var photo_frame: [image.max_pixels * 3]u8 = undefined;
+var still_frame: [rpicam.photo_size]u8 = undefined;
 var simulated: sources.Simulated = undefined;
 var built_in: rpicam.Rpicam = undefined;
 var webcam: v4l2.Webcam = undefined;
@@ -32,7 +33,7 @@ fn openPicture(io: std.Io, path: []const u8) !sources.Source {
 
 fn openRpicam(io: std.Io) !sources.Source {
     if (!rpicam.available(io)) return error.NoCamera;
-    built_in = .{ .io = io, .preview_out = &preview_frame, .photo_out = &photo_frame };
+    built_in = .{ .io = io, .preview_out = &preview_frame, .photo_out = &photo_frame, .still = &still_frame };
     try built_in.start();
     return .{ .rpicam = &built_in };
 }
@@ -79,8 +80,8 @@ fn sceneSource() sources.Source {
 
 pub fn main(init: std.process.Init) !void {
     const environment = init.environ_map;
-    const home = environment.get("QUBIX_HOME") orelse environment.get("HOME") orelse ".";
-    camera = .{ .io = init.io, .home = home, .source = openSource(init.io, environment) };
+    const home = kit.paths.home(environment) orelse ".";
+    camera = .{ .io = init.io, .home = home, .source = openSource(init.io, environment), .zone = .load(init.io, environment) };
     defer camera.source.close();
     camera.readFolder();
     try kit.run(init, &camera);

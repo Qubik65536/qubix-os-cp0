@@ -136,6 +136,8 @@ pub const Camera = struct {
     shown: ?image.Image = null,
     /// For tests and pictures: the time of the next photo, instead of the clock.
     now_ms: ?i64 = null,
+    /// The time zone that names the photos.
+    zone: kit.time.Zone = .utc,
 
     /// Reads the photos folder and shows the latest shot beside the shutter.
     pub fn readFolder(self: *Camera) void {
@@ -164,7 +166,7 @@ pub const Camera = struct {
         };
         const area = self.framing.crop(frame.width, frame.height);
         var name: photos.Name = undefined;
-        photos.save(self.io, self.home, self.now(), frame, area, &work, &name) catch |err| {
+        photos.save(self.io, self.home, self.zone.local(@divFloor(self.now(), 1000)), frame, area, &work, &name) catch |err| {
             std.log.info("photo not saved: {t}", .{err});
             return;
         };
