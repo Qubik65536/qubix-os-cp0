@@ -14,9 +14,8 @@ use crate::random::Random;
 
 const WIDTH: f32 = 320.0;
 const MAX_FLAKES: usize = 260;
-/// How much snow falls: a name and how many flakes are in the air.
-const LEVELS: [(&str, usize); 3] = [("Off", 0), ("Light", 110), ("Heavy", MAX_FLAKES)];
-const DEFAULT_LEVEL: usize = 1;
+/// How many flakes are in the air at each of settings::SNOW_LEVELS.
+const FLAKES: [usize; 3] = [0, 110, MAX_FLAKES];
 const MAX_SETTLED: usize = 400;
 
 struct Flake {
@@ -71,7 +70,6 @@ fn draw_near_flake(display: &mut Light, x: f32, y: f32, color: Rgb, strength: f3
 pub struct Snow {
     flakes: Vec<Flake>,
     settled: Vec<Settled>,
-    level: usize,
     wind: f32,
 }
 
@@ -83,22 +81,13 @@ impl Snow {
                 Flake::new(random, y)
             })
             .collect();
-        Snow { flakes, settled: Vec::new(), level: DEFAULT_LEVEL, wind: 0.0 }
+        Snow { flakes, settled: Vec::new(), wind: 0.0 }
     }
 
-    /// Switch to the next amount of snow; returns its name.
-    pub fn next_level(&mut self) -> &'static str {
-        self.level = (self.level + 1) % LEVELS.len();
-        LEVELS[self.level].0
-    }
-
-    fn active(&self) -> usize {
-        LEVELS[self.level].1
-    }
-
-    pub fn update(&mut self, dt: f32, time: f32, random: &mut Random) {
+    /// `level` is an index of settings::SNOW_LEVELS.
+    pub fn update(&mut self, dt: f32, time: f32, level: usize, random: &mut Random) {
         self.wind = 6.0 * (time * 0.13).sin();
-        for index in 0..self.active() {
+        for index in 0..FLAKES[level] {
             let wind = self.wind;
             let flake = &mut self.flakes[index];
             flake.y += flake.speed * dt;
@@ -117,10 +106,10 @@ impl Snow {
         self.settled.retain(|settled| settled.life > 0.0);
     }
 
-    /// `flake` is the theme's name colour and `tint` the tree's; the snow takes a little of it.
-    pub fn draw(&self, display: &mut Light, time: f32, flake: Rgb, tint: Rgb) {
+    /// `flake` is the palette's snow colour and `tint` the tree's; the snow takes a little of it.
+    pub fn draw(&self, display: &mut Light, time: f32, level: usize, flake: Rgb, tint: Rgb) {
         let color = (flake.0 * 0.9 + tint.0 * 0.1, flake.1 * 0.9 + tint.1 * 0.1, flake.2 * 0.9 + tint.2 * 0.1);
-        for flake in &self.flakes[..self.active()] {
+        for flake in &self.flakes[..FLAKES[level]] {
             if flake.near {
                 draw_near_flake(display, flake.x, flake.y, color, 0.9);
             } else {
@@ -137,23 +126,22 @@ impl Snow {
 
 #[cfg(test)]
 mod tests {
-    use super::{Snow, LEVELS, MAX_SETTLED};
+    use super::{Snow, FLAKES, MAX_SETTLED};
     use crate::random::Random;
+    use crate::settings::SNOW_LEVELS;
 
     #[test]
-    fn levels_cycle() {
-        let mut snow = Snow::new(&mut Random::new(3));
-        let names: Vec<_> = (0..LEVELS.len()).map(|_| snow.next_level()).collect();
-        assert_eq!(names, ["Heavy", "Off", "Light"]);
+    fn every_level_has_a_number_of_flakes() {
+        assert_eq!(FLAKES.len(), SNOW_LEVELS.len());
+        assert_eq!(FLAKES[0], 0); // Off
     }
 
     #[test]
     fn flakes_land_and_melt() {
         let mut random = Random::new(3);
         let mut snow = Snow::new(&mut random);
-        snow.next_level(); // heavy
         for step in 0..600 {
-            snow.update(0.05, step as f32 * 0.05, &mut random); // 30 seconds
+            snow.update(0.05, step as f32 * 0.05, 2, &mut random); // 30 seconds of heavy snow
         }
         assert!(!snow.settled.is_empty() && snow.settled.len() <= MAX_SETTLED);
         assert!(snow.flakes.iter().all(|flake| flake.y < flake.ground));

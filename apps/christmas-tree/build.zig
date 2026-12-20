@@ -41,13 +41,15 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
     return app;
 }
 
-/// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
+/// Runs the app with a framebuffer file instead of a screen, and keys on its standard input. Its
+/// settings file goes into the same temporary folder, not into the home folder of whoever tests.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
     const run = b.addRunArtifact(app);
     run.setCwd(b.tmpPath());
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
-    run.setStdIn(.{ .bytes = "key down enter\nkey down x\nkey down enter\nkey down help\nkey down esc\nkey down esc\n" ++
-        "key down space\nkey down m\nkey down enter\nkey down c\nkey down esc\nkey down esc\nkey down esc\n" });
+    run.setEnvironmentVariable("QUBIX_HOME", ".");
+    run.setStdIn(.{ .bytes = "key down enter\nkey down 3\nkey down s\nkey down l\nkey down c\nkey down x\n" ++
+        "key down space\nkey down m\nkey down help\nkey down f\nkey down esc\nkey down esc\n" });
     run.expectExitCode(0);
     return run;
 }

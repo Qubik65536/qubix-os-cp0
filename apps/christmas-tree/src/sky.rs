@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Qian Qian "Qubik"
 // SPDX-License-Identifier: MIT
 
-//! The night behind the tree: the theme's background, with faint star particles and a few brighter
-//! ones that twinkle, tinted a little towards the tree's color, and now and then a
+//! The night behind the tree: the palette's sky, with faint star particles and a few brighter
+//! ones that twinkle, tinted a little towards the tree's colour, and now and then a
 //! shooting star streaking across with a fading trail.
 
 use crate::light::{Light, Rgb};
@@ -102,7 +102,7 @@ impl Sky {
         }
     }
 
-    /// `night` is the theme's background, `star` its name colour and `tint` the tree's colour;
+    /// `night` is the palette's sky, `star` its star colour and `tint` the tree's colour;
     /// `time` in seconds since the start.
     pub fn draw(&self, display: &mut Light, time: f32, night: Rgb, star: Rgb, tint: Rgb) {
         display.fill(night);

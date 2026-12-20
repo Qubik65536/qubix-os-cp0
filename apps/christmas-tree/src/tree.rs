@@ -5,7 +5,7 @@
 //! spiral ribbon that climbs a cone, a faint haze fills the cone, more spill out
 //! across the ground in rings, a pulsing crown glows at the top, and sparkles drift
 //! up off the ribbon. Fairy lights sit along the ribbon, with a wave of brightness
-//! chasing up the tree. All colours come from the Qubix theme: see `palettes`.
+//! chasing up the tree. The colours come from a palette: see palette.rs.
 //!
 //! Particles add their light to the screen instead of covering it, so where many
 //! overlap (the ribbon, the crown) they glow towards white, like light does. That
@@ -18,8 +18,8 @@
 
 use std::f32::consts::TAU;
 
-use crate::light::{Light, Rgb};
-use crate::qubix::{Color, Theme};
+use crate::light::Light;
+use crate::palette::{color_at, Palette};
 use crate::random::Random;
 
 const CENTER_X: f32 = 160.0;
@@ -35,54 +35,9 @@ const GROUND_COUNT: usize = 2600;
 const CROWN_COUNT: usize = 240;
 const GROUND_REACH: f32 = 165.0; // farthest a ground particle lies from the trunk
 const SPARKLES_PER_SECOND: f32 = 30.0;
-const DEFAULT_SPIN: f32 = 0.5; // radians per second
-const MAX_SPIN: f32 = 3.0;
-const MIN_SPREAD: f32 = 0.25;
-const MAX_SPREAD: f32 = 2.5;
 const LIGHT_COUNT: usize = 44;
 const CHASE_SPEED: f32 = 2.5; // radians per second of the brightness wave
 const CHASE_WAVES: f32 = 18.0; // waves along the whole ribbon
-
-/// How a palette colours the particles (they whiten where they overlap).
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Paint {
-    Solid(Rgb),
-    /// From the first colour at the ground to the second at the top.
-    Gradient(Rgb, Rgb),
-}
-
-fn rgb(color: Color) -> Rgb {
-    (color.r as f32, color.g as f32, color.b as f32)
-}
-
-/// The palettes that ENTER cycles through, made from the colour roles of the theme. Dusk runs
-/// from main at the ground to highlight at the top.
-pub fn palettes(theme: &Theme) -> [(&'static str, Paint); 5] {
-    [
-        ("Dusk", Paint::Gradient(rgb(theme.main), rgb(theme.highlight))),
-        ("Highlight", Paint::Solid(rgb(theme.highlight))),
-        ("Icon", Paint::Solid(rgb(theme.icon))),
-        ("Name", Paint::Solid(rgb(theme.name))),
-        ("Main", Paint::Solid(rgb(theme.main))),
-    ]
-}
-
-/// The fairy lights take turns through these roles.
-fn light_colors(theme: &Theme) -> [Rgb; 4] {
-    [rgb(theme.highlight), rgb(theme.icon), rgb(theme.name), rgb(theme.main)]
-}
-
-/// A palette's colour at height `t` (0 ground .. 1 top; a gradient changes along it).
-pub fn color_at(paint: Paint, t: f32) -> Rgb {
-    match paint {
-        Paint::Solid(color) => color,
-        Paint::Gradient(bottom, top) => mix(bottom, top, t.clamp(0.0, 1.0)),
-    }
-}
-
-fn mix(from: Rgb, to: Rgb, amount: f32) -> Rgb {
-    (from.0 + (to.0 - from.0) * amount, from.1 + (to.1 - from.1) * amount, from.2 + (to.2 - from.2) * amount)
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -102,18 +57,17 @@ struct Particle {
     cos: f32,     // of its angle around the trunk
     sin: f32,
     brightness: f32,
-    white: f32, // 0..1: how much whiter than the theme color
+    white: f32, // 0..1: how much whiter than the palette colour
+    phase: f32,
+}
+
+/// A fairy light on the ribbon.
+struct FairyLight {
+    along: f32, // 0 at the bottom .. 1 at the top of the ribbon
     phase: f32,
 }
 
 /// A sparkle drifting up from the ribbon, already in screen coordinates.
-/// A fairy light on the ribbon.
-struct FairyLight {
-    along: f32,   // 0 at the bottom .. 1 at the top of the ribbon
-    color: usize, // which of the light colours
-    phase: f32,
-}
-
 struct Sparkle {
     x: f32,
     y: f32,
@@ -216,13 +170,8 @@ pub struct Tree {
     particles: Vec<Particle>,
     sparkles: Vec<Sparkle>,
     angle: f32,
-    spin: f32,
-    paused: bool,
-    spread: f32,
-    palette: usize,
     sparkle_budget: f32,
     lights: Vec<FairyLight>,
-    lights_on: bool,
 }
 
 impl Tree {
@@ -236,77 +185,36 @@ impl Tree {
             particles,
             sparkles: Vec::new(),
             angle: 0.0,
-            spin: DEFAULT_SPIN,
-            paused: false,
-            spread: 1.0,
-            palette: 0,
             sparkle_budget: 0.0,
             lights: (0..LIGHT_COUNT)
                 .map(|index| FairyLight {
                     // Evenly along the ribbon, a little jittered, stopping below the crown.
                     along: ((index as f32 + random.range(0.2, 0.8)) / LIGHT_COUNT as f32) * 0.92,
-                    color: index % 4,
                     phase: random.range(0.0, 0.8),
                 })
                 .collect(),
-            lights_on: true,
         }
     }
 
-    /// Which palette is in use: an index into `palettes`.
-    pub fn palette(&self) -> usize {
-        self.palette
-    }
-
-    /// Spin faster (positive `step`) or the other way; returns the new speed.
-    pub fn change_spin(&mut self, step: f32) -> f32 {
-        self.spin = (self.spin + step).clamp(-MAX_SPIN, MAX_SPIN);
-        self.paused = false;
-        self.spin
-    }
-
-    /// Stop or restart the spin; returns true if it is now spinning.
-    pub fn toggle_spin(&mut self) -> bool {
-        self.paused = !self.paused;
-        !self.paused
-    }
-
-    /// A looser (positive `step`) or tighter cloud around the ribbon; returns the spread.
-    pub fn change_spread(&mut self, step: f32) -> f32 {
-        self.spread = (self.spread + step).clamp(MIN_SPREAD, MAX_SPREAD);
-        self.spread
-    }
-
-    /// Turn the fairy lights on or off; returns true if they are now on.
-    pub fn toggle_lights(&mut self) -> bool {
-        self.lights_on = !self.lights_on;
-        self.lights_on
-    }
-
-    /// Switch to the next palette; returns its index.
-    pub fn next_palette(&mut self) -> usize {
-        self.palette = (self.palette + 1) % 5;
-        self.palette
-    }
-
-    /// Screen position of a particle and how much it faces us (-1 behind .. 1 front).
-    fn project(&self, particle: &Particle, spin_cos: f32, spin_sin: f32) -> (f32, f32, f32) {
+    /// Screen position of a particle and how much it faces us (-1 behind .. 1 front). `spread`
+    /// widens or tightens the cloud around the ribbon.
+    fn project(particle: &Particle, spin_cos: f32, spin_sin: f32, spread: f32) -> (f32, f32, f32) {
         // Rotate by the spin angle: cos(a + b) and sin(a + b) without calling cos/sin again.
         let cos = particle.cos * spin_cos - particle.sin * spin_sin;
         let sin = particle.sin * spin_cos + particle.cos * spin_sin;
-        let radius = particle.radius + particle.scatter * particle.sigma * self.spread;
-        let lift = if particle.kind == Kind::Crown { particle.lift } else { particle.lift * self.spread };
+        let radius = particle.radius + particle.scatter * particle.sigma * spread;
+        let lift = if particle.kind == Kind::Crown { particle.lift } else { particle.lift * spread };
         let z = radius * sin;
         (CENTER_X + radius * cos, BASE_Y - particle.t * HEIGHT - lift + z * TILT, sin)
     }
 
-    fn emit_sparkles(&mut self, dt: f32, random: &mut Random) {
+    fn emit_sparkles(&mut self, dt: f32, spread: f32, random: &mut Random) {
         self.sparkle_budget += SPARKLES_PER_SECOND * dt;
         let (spin_sin, spin_cos) = self.angle.sin_cos();
         while self.sparkle_budget >= 1.0 {
             self.sparkle_budget -= 1.0;
             let source = &self.particles[random.index(RIBBON_COUNT)];
-            let (x, y, depth) = self.project(source, spin_cos, spin_sin);
+            let (x, y, depth) = Tree::project(source, spin_cos, spin_sin, spread);
             if depth < 0.0 {
                 continue; // only from the side facing us
             }
@@ -328,24 +236,22 @@ impl Tree {
         self.sparkles.retain(|sparkle| sparkle.life > 0.0);
     }
 
-    /// Advance the animation by `dt` seconds.
-    pub fn update(&mut self, dt: f32, random: &mut Random) {
-        if !self.paused {
-            self.angle = (self.angle + self.spin * dt) % TAU;
-        }
-        self.emit_sparkles(dt, random);
+    /// Advance the animation by `dt` seconds, turning at `spin` radians per second.
+    pub fn update(&mut self, dt: f32, spin: f32, spread: f32, random: &mut Random) {
+        self.angle = (self.angle + spin * dt) % TAU;
+        self.emit_sparkles(dt, spread, random);
     }
 
     /// The fairy lights: each a particle of its own color (painted over the ribbon,
     /// so the color stays true) with a soft halo of added light, brightened by a
     /// wave that chases up the ribbon, and dimmed when behind the trunk.
-    fn draw_lights(&self, display: &mut Light, time: f32, spin_cos: f32, spin_sin: f32, colors: [Rgb; 4]) {
-        for light in &self.lights {
-            let color = colors[light.color];
+    fn draw_lights(&self, display: &mut Light, time: f32, spin: (f32, f32), spread: f32, palette: &Palette) {
+        for (index, light) in self.lights.iter().enumerate() {
+            let color = palette.lights[index % palette.lights.len()];
             let (t, radius, angle) = ribbon_point(light.along);
             let mut point = particle(Kind::Ribbon, t, radius + 2.0, angle); // just outside the ribbon
             point.lift = 1.0;
-            let (x, y, depth) = self.project(&point, spin_cos, spin_sin);
+            let (x, y, depth) = Tree::project(&point, spin.0, spin.1, spread);
             let wave = 0.5 + 0.5 * (time * CHASE_SPEED - light.along * CHASE_WAVES + light.phase).sin();
             let strength = (0.45 + 0.75 * wave * wave) * if depth >= 0.0 { 1.0 } else { 0.3 };
             let halo = strength * 0.3;
@@ -362,54 +268,37 @@ impl Tree {
         }
     }
 
-    pub fn draw(&self, display: &mut Light, time: f32, theme: &Theme) {
-        let paint = palettes(theme)[self.palette].1;
+    pub fn draw(&self, display: &mut Light, time: f32, palette: &Palette, spread: f32, lights_on: bool) {
         let (spin_sin, spin_cos) = self.angle.sin_cos();
         let pulse = 0.8 + 0.2 * (time * 2.2).sin();
         for particle in &self.particles {
-            let (x, y, depth) = self.project(particle, spin_cos, spin_sin);
+            let (x, y, depth) = Tree::project(particle, spin_cos, spin_sin, spread);
             let facing = 0.4 + 0.6 * (depth + 1.0) / 2.0;
             let twinkle = 0.8 + 0.2 * (time * 3.0 + particle.phase).sin();
             let crown = if particle.kind == Kind::Crown { pulse } else { 1.0 };
-            let base = color_at(paint, particle.t);
+            let base = color_at(palette.tree, particle.t);
             let whiten = |channel: f32| channel + (255.0 - channel) * particle.white;
             let color = (whiten(base.0), whiten(base.1), whiten(base.2));
-            display.glow(x, y, color, particle.brightness * facing * twinkle * crown);
+            display.glow(x, y, color, particle.brightness * facing * twinkle * crown * palette.glow);
         }
-        if self.lights_on {
-            self.draw_lights(display, time, spin_cos, spin_sin, light_colors(theme));
+        if lights_on && !palette.lights.is_empty() {
+            self.draw_lights(display, time, (spin_cos, spin_sin), spread, palette);
         }
         for sparkle in &self.sparkles {
             let fade = sparkle.life / sparkle.max_life;
             let height = (BASE_Y - sparkle.y) / HEIGHT;
-            display.glow(sparkle.x, sparkle.y, color_at(paint, height), 0.8 * fade);
+            display.glow(sparkle.x, sparkle.y, color_at(palette.tree, height), 0.8 * fade * palette.glow);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{color_at, palettes, ribbon_point, Tree, MAX_SPREAD, MIN_SPREAD, RADIUS, TURNS};
-    use crate::qubix::{Color, Theme};
+    use super::{ribbon_point, Tree, RADIUS, TURNS};
+    use crate::light::{Light, HEIGHT, WIDTH};
+    use crate::palette::{palette, tests::themes, COUNT};
     use crate::random::Random;
     use std::f32::consts::TAU;
-
-    fn theme() -> Theme {
-        let color = |r, g, b| Color { r, g, b };
-        Theme {
-            main: color(0x56, 0x72, 0x8B),
-            text_on_main: color(255, 255, 255),
-            highlight: color(0xFF, 0x7E, 0x30),
-            background: color(8, 16, 24),
-            tile: color(24, 32, 41),
-            selected_tile: color(0x56, 0x72, 0x8B),
-            icon: color(0x74, 0x90, 0xA9),
-            name: color(0xCF, 0xDA, 0xE2),
-            text: color(0x94, 0xA9, 0xBA),
-            wallpaper: color(0x2F, 0x42, 0x52),
-            selected_fill: true,
-        }
-    }
 
     #[test]
     fn the_ribbon_spirals_up_a_cone() {
@@ -420,20 +309,22 @@ mod tests {
     }
 
     #[test]
-    fn dusk_runs_from_main_at_the_ground_to_highlight_at_the_top() {
-        let dusk = palettes(&theme())[0].1;
-        assert_eq!(color_at(dusk, 0.0), (86.0, 114.0, 139.0)); // #56728B
-        assert_eq!(color_at(dusk, 1.0), (255.0, 126.0, 48.0)); // #FF7E30
-        assert_eq!(color_at(dusk, 2.0), color_at(dusk, 1.0)); // above the top: still the top colour
-    }
-
-    #[test]
-    fn palettes_cycle_and_spread_stays_in_range() {
-        let mut tree = Tree::new(&mut Random::new(5));
-        assert_eq!(tree.palette(), 0);
-        let indexes: Vec<_> = (0..5).map(|_| tree.next_palette()).collect();
-        assert_eq!(indexes, [1, 2, 3, 4, 0]);
-        assert_eq!(tree.change_spread(100.0), MAX_SPREAD);
-        assert_eq!(tree.change_spread(-100.0), MIN_SPREAD);
+    fn every_palette_lights_up_the_tree() {
+        let mut random = Random::new(5);
+        let mut tree = Tree::new(&mut random);
+        tree.update(1.0, 0.5, 1.0, &mut random);
+        for theme in &themes() {
+            for index in 0..COUNT {
+                let palette = palette(index, theme);
+                let mut light = Light::new();
+                light.fill(palette.sky);
+                tree.draw(&mut light, 1.0, &palette, 1.0, true);
+                let lit = (0..HEIGHT)
+                    .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))
+                    .filter(|&(x, y)| light.at(x, y) != palette.sky)
+                    .count();
+                assert!(lit > 3000, "{}: only {lit} pixels lit", palette.name);
+            }
+        }
     }
 }

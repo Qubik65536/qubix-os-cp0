@@ -4,6 +4,8 @@
 //! The picture the scene draws into: one colour for each pixel, where particles add their
 //! light instead of covering what is there. The kit draws it as an image.
 
+use crate::qubix::Rect;
+
 pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 170;
 
@@ -54,6 +56,31 @@ impl Light {
         }
     }
 
+    /// Mixes the pixels of a rectangle towards `color` by `amount` (0..1), so that text on it
+    /// reads well. The mix fades out over `feather` pixels at the edges, so it has no hard border.
+    pub fn shade(&mut self, area: Rect, color: Rgb, amount: f32, feather: i32) {
+        let Rect { x, y, w: width, h: height } = area;
+        let edge = |position: i32, low: i32, size: i32| {
+            let inside = (position - low).min(low + size - 1 - position) + 1;
+            if feather <= 0 {
+                1.0
+            } else {
+                (inside as f32 / feather as f32).min(1.0)
+            }
+        };
+        for row in y.max(0)..(y + height).min(HEIGHT as i32) {
+            for column in x.max(0)..(x + width).min(WIDTH as i32) {
+                let mix = amount * edge(row, y, height).min(edge(column, x, width));
+                let pixel = &mut self.pixels[row as usize * WIDTH + column as usize];
+                *pixel = (
+                    pixel.0 + (color.0 - pixel.0) * mix,
+                    pixel.1 + (color.1 - pixel.1) * mix,
+                    pixel.2 + (color.2 - pixel.2) * mix,
+                );
+            }
+        }
+    }
+
     /// The picture as RGB triples, row by row, for the kit's image.
     pub fn bytes(&mut self) -> &[u8] {
         for (pixel, out) in self.pixels.iter().zip(self.bytes.as_chunks_mut::<3>().0) {
@@ -71,6 +98,17 @@ impl Light {
 #[cfg(test)]
 mod tests {
     use super::Light;
+    use crate::qubix::Rect;
+
+    #[test]
+    fn shade_mixes_towards_a_colour_and_softens_its_edges() {
+        let mut light = Light::new();
+        light.fill((200.0, 100.0, 0.0));
+        light.shade(Rect::new(10, 10, 20, 10), (0.0, 0.0, 100.0), 0.5, 4);
+        assert_eq!(light.at(20, 14), (100.0, 50.0, 50.0)); // inside: half way
+        assert_eq!(light.at(10, 14), (175.0, 87.5, 12.5)); // the edge: a quarter of that
+        assert_eq!(light.at(9, 14), (200.0, 100.0, 0.0)); // outside: as it was
+    }
 
     #[test]
     fn light_adds_up_and_stops_at_white() {

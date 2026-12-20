@@ -64,6 +64,25 @@ pub struct Context {
 }
 
 impl Context {
+    #[cfg(test)]
+    pub fn new(theme: &Theme) -> Context {
+        Context {
+            theme,
+            status: Status {
+                battery: 100,
+                charging: false,
+                wifi: 0,
+                hour: 0,
+                minute: 0,
+                year: 2026,
+                month: 12,
+                day: 24,
+                uptime: 0,
+                cap: 0,
+            },
+        }
+    }
+
     pub fn theme(&self) -> &Theme {
         // The kit keeps the theme alive while the frame is drawn.
         unsafe { &*self.theme }
@@ -213,6 +232,7 @@ extern "C" {
     fn qubix_image(canvas: *mut RawCanvas, rect: Rect, rgb: *const u8);
     fn qubix_text(canvas: *mut RawCanvas, font: u32, x: i32, y: i32, text: *const u8, length: usize, color: Color);
     fn qubix_text_width(font: u32, length: usize) -> i32;
+    fn qubix_text_height(font: u32) -> i32;
     fn qubix_icon(canvas: *mut RawCanvas, icon: i32, x: i32, y: i32, color: Color);
     fn qubix_background(canvas: *mut RawCanvas);
     fn qubix_wallpaper(canvas: *mut RawCanvas, area: Rect);
@@ -234,6 +254,11 @@ extern "C" {
 /// The width of text in a font. Every character has the same advance.
 pub fn text_width(text: &str) -> i32 {
     unsafe { qubix_text_width(Font::Mono as u32, text.len()) }
+}
+
+/// The height of a capital letter in the mono font: text drawn at y covers y to y + this.
+pub fn text_height() -> i32 {
+    unsafe { qubix_text_height(Font::Mono as u32) }
 }
 
 /// Draws into the frame that the kit is rendering. It lives only during qubix_app_render.
@@ -358,6 +383,10 @@ mod stand_ins {
     #[no_mangle]
     extern "C" fn qubix_text_width(_: u32, length: usize) -> i32 {
         length as i32 * 8
+    }
+    #[no_mangle]
+    extern "C" fn qubix_text_height(_: u32) -> i32 {
+        10
     }
     #[no_mangle]
     extern "C" fn qubix_icon(_: *mut RawCanvas, _: i32, _: i32, _: i32, _: Color) {}
