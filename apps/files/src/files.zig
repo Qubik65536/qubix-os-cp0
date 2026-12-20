@@ -1099,7 +1099,11 @@ fn expectRules(files: *const Files, home: []const u8) !void {
 /// Esc, pressed often enough, leads out of any state to quit. Tried on a copy.
 fn expectEscapeQuits(files: *const Files) !void {
     escape_files = files.*;
-    for (0..64) |_| if (escape_files.handleKey(namedKey(.esc)) == .quit) return;
+    // Each Esc is let go before the next: a held one belongs to a word it cancelled.
+    for (0..64) |_| {
+        if (escape_files.handleKey(namedKey(.esc)) == .quit) return;
+        _ = escape_files.handleKey(.{ .key = .{ .named = .esc }, .down = false });
+    }
     return error.EscapeNeverQuits;
 }
 
@@ -1126,7 +1130,7 @@ test "thousands of random keys keep every rule, and change nothing outside home"
         namedKey(.enter),                                              namedKey(.esc),                                  namedKey(.backspace), namedKey(.tab),
         .{ .key = .{ .character = 'x' }, .down = true, .ctrl = true }, .{ .key = .{ .named = .enter }, .down = false }, letterKey('n'),       letterKey('m'),
         letterKey('r'),                                                letterKey('d'),                                  letterKey('d'),       namedKey(.space),
-        letterKey('/'),
+        letterKey('/'),                                                ctrlSpace(),                                     letterKey('1'),
     };
     var prng: std.Random.DefaultPrng = .init(0xf11e5);
     const random = prng.random();

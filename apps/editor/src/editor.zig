@@ -1727,7 +1727,11 @@ fn expectEscLeadsOut(editor: *const Editor) !void {
     probe = editor.*;
     // The copy leaves the drafts on the disk alone.
     probe.draft_folder_len = 0;
-    for (0..8) |_| if (press(&probe, .esc) == .quit) return;
+    // Each Esc is let go before the next: a held one belongs to a word it cancelled.
+    for (0..8) |_| {
+        if (press(&probe, .esc) == .quit) return;
+        _ = probe.handleKey(.{ .key = .{ .named = .esc }, .down = false });
+    }
     return error.EscDoesNotLeadOut;
 }
 
@@ -1758,6 +1762,9 @@ test "random keys keep the cursor in the text and on the screen, drafts recover,
             .{ .key = .{ .named = named[random.uintLessThan(usize, named.len)] }, .down = true }
         else if (choice == 18)
             .{ .key = .{ .named = .tab }, .down = true, .ctrl = true }
+        else if (choice == 19)
+            // Switches between English and Pinyin, so that words are spelled and chosen too.
+            .{ .key = .{ .named = .space }, .down = true, .ctrl = true }
         else
             .{ .key = .{ .character = shortcuts[random.uintLessThan(usize, shortcuts.len)] }, .down = true, .ctrl = true };
         // Quitting leaves the state as it is, so the keys go on.
@@ -2345,4 +2352,27 @@ test "Find takes Pinyin, and Go to line takes only digits" {
     try std.testing.expectEqual(kit.InputLanguage.english, editor.line_field.language());
     _ = press(editor, .enter);
     try expectCursor(editor, 1, 0);
+}
+
+test "a held Ctrl+Space switches once, and types no space" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = try startExample(&directory);
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    const switch_key: kit.KeyEvent = .{ .key = .{ .named = .space }, .down = true, .ctrl = true };
+    for (0..4) |_| _ = editor.handleKey(switch_key);
+    // Ctrl comes up before Space: the repeats are plain Space now.
+    for (0..3) |_| _ = press(editor, .space);
+    _ = editor.handleKey(.{ .key = .{ .named = .space }, .down = false });
+    try std.testing.expectEqual(kit.InputLanguage.chinese, editor.input.language);
+    try std.testing.expectEqualStrings(Editor.example_code, editor.document().?.bytes());
+    // In Find, switching submits nothing and doesn't move to the next match.
+    _ = press(editor, .esc);
+    _ = pressCtrl(editor, 'f');
+    typeKeys(editor, "square");
+    const cursor = editor.document().?.cursor;
+    ctrlSpace(editor);
+    try std.testing.expectEqual(cursor, editor.document().?.cursor);
+    try std.testing.expectEqual(kit.InputLanguage.chinese, editor.query_field.language());
+    try std.testing.expectEqualStrings("square", editor.query_field.text());
 }
