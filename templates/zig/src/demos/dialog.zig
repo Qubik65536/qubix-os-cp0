@@ -4,86 +4,69 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Three keys", "Disabled" };
 const two = [_][]const u8{ "Cancel", "Discard" };
 const three = [_][]const u8{ "Cancel", "Save", "Discard" };
 
-var state: usize = 0;
-var focus: usize = 0;
-var answered = false;
-var result: []const u8 = "";
-var buffer: [24]u8 = undefined;
+const Dialog = struct {
+    control: control.Control(enum { normal, three_keys, disabled }) = .{},
+    focus: kit.TabsState = .{},
+    answered: bool = false,
+    chosen: [24]u8 = undefined,
 
-fn choices() []const []const u8 {
-    return if (state == 1) &three else &two;
-}
+    fn answers(self: *const Dialog) []const []const u8 {
+        return if (self.control.state() == .three_keys) &three else &two;
+    }
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) {
-        // Esc first answers Cancel. Only a closed dialog lets Esc leave.
-        if (answered) return .leave;
-        answered = true;
-        result = "Cancelled: edits kept. Focus back on Editor.";
-        return .stay;
-    }
-    if (control.changeState(&state, states.len, event)) {
-        focus = 0;
-        answered = false;
-        result = "";
-        return .stay;
-    }
-    if (answered) {
+    pub fn handleKey(self: *Dialog, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) {
+            // Esc first answers Cancel. Only a closed dialog lets Esc leave.
+            if (self.answered) return .leave;
+            self.answered = true;
+            self.control.result = "Cancelled: edits kept. Focus back on Editor.";
+            return .stay;
+        }
+        if (self.control.handleKey(event)) |reply| {
+            self.focus = .{ .disabled = self.control.disabled() };
+            self.answered = false;
+            return reply;
+        }
+        if (self.answered) {
+            if (event.is(.enter)) {
+                self.answered = false;
+                self.control.result = "";
+            }
+            return .stay;
+        }
+        if (!control.acts(event) or self.control.refused()) return .stay;
+        // Z/C stays inside the dialog: it wraps instead of leaving.
+        _ = self.focus.handleKey(event, self.answers().len);
         if (event.is(.enter)) {
-            answered = false;
-            result = "";
+            self.answered = true;
+            self.control.result = std.fmt.bufPrint(&self.chosen, "Chose {s}", .{self.answers()[self.focus.selected]}) catch unreachable;
         }
         return .stay;
     }
-    if (!control.acts(event)) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    // Z/C stays inside the dialog: it wraps instead of leaving.
-    focus = control.cycle(focus, choices().len, event);
-    if (event.is(.enter)) {
-        answered = true;
-        result = std.fmt.bufPrint(&buffer, "Chose {s}", .{choices()[focus]}) catch unreachable;
-    }
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    kit.mono.draw(canvas, ui.left, 50, "Editor: notes.txt (changed)", theme.text);
-    if (!answered) {
-        const rect: kit.Rect = .{ .x = 30, .y = 62, .w = 260, .h = 60 };
-        canvas.fill(rect, theme.tile);
-        canvas.stroke(rect, 1, theme.main);
-        kit.mono.draw(canvas, 42, 70, "Discard your edits?", theme.name);
-        const width: i32 = @divTrunc(236, @as(i32, @intCast(choices().len)));
-        for (choices(), 0..) |choice, index| {
-            const button: kit.Rect = .{ .x = 42 + @as(i32, @intCast(index)) * width, .y = 92, .w = width - 6, .h = 20 };
-            const chosen = index == focus and state != 2;
-            canvas.fill(button, if (chosen) theme.main else theme.background);
-            kit.mono.draw(canvas, button.x + @divTrunc(button.w - kit.mono.measure(choice), 2), 98, choice, if (chosen) theme.text_on_main else theme.text);
-        }
+    pub fn view(self: *const Dialog, ui: *kit.Ui) void {
+        const hints: []const kit.widgets.Hint = if (self.answered) &.{
+            .{ .key = "ent", .action = "ask again" },
+            .{ .key = "esc", .action = "back" },
+        } else &.{
+            .{ .key = "z/c", .action = "move" },
+            .{ .key = "ent", .action = "choose" },
+            .{ .key = "esc", .action = "cancel" },
+        };
+        // The question covers the editor until it is answered.
+        if (!self.answered) ui.dialog("Discard your edits?", self.answers(), &self.focus);
+        const editor = if (self.answered) ui.text("Editor: notes.txt (changed)") else null;
+        self.control.view(ui, hints, ui.column().fillWidth().fillHeight().child(editor));
     }
-    control.frame(canvas, context, .{ .title = "Dialog", .states = &states, .state = state, .result = result, .hints = if (answered) &.{
-        .{ .key = "ent", .action = "ask again" },
-        .{ .key = "esc", .action = "back" },
-    } else &.{
-        .{ .key = "z/c", .action = "move" },
-        .{ .key = "ent", .action = "choose" },
-        .{ .key = "esc", .action = "cancel" },
-    } });
-}
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(Dialog, .{
     .info = .{
         .name = "Dialog",
         .category = .views,
@@ -93,6 +76,4 @@ pub const demo: Demo = .{
         .result = "Focus cannot leave the dialog. Cancel keeps the edits.",
     },
     .file = "dialog",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

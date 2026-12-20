@@ -4,33 +4,40 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (event.down and event.is(.esc)) return .leave;
-    return .stay;
-}
+const Cap = struct { tag: []const u8, name: []const u8, unlocks: []const u8 };
+const caps = [_]Cap{
+    .{ .tag = "none", .name = "no cap", .unlocks = "Network, SSH and the other tools" },
+    .{ .tag = "lora", .name = "LoRa cap", .unlocks = "Messages, Radio and GPS" },
+    .{ .tag = "cc1101", .name = "CC1101 cap", .unlocks = "Sub-GHz listener and NFC" },
+};
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    const caps = [_]struct { tag: []const u8, name: []const u8, unlocks: []const u8 }{
-        .{ .tag = "none", .name = "no cap", .unlocks = "Network, SSH and the other tools" },
-        .{ .tag = "lora", .name = "LoRa cap", .unlocks = "Messages, Radio and GPS" },
-        .{ .tag = "cc1101", .name = "CC1101 cap", .unlocks = "Sub-GHz listener and NFC" },
-    };
-    const current = @tagName(context.status.cap);
-    for (caps, 0..) |cap, index| {
-        const on = std.mem.eql(u8, cap.tag, current);
-        const y = 28 + @as(i32, @intCast(index)) * 34;
-        kit.mono.draw(canvas, ui.left, y, cap.name, if (on) theme.highlight else theme.name);
-        kit.small.draw(canvas, ui.left, y + 14, cap.unlocks, theme.text);
+const Caps = struct {
+    pub fn handleKey(_: *Caps, event: kit.KeyEvent) Reply {
+        if (event.down and event.is(.esc)) return .leave;
+        return .stay;
     }
-    _ = ui.paragraph(canvas, 132, "Switch the cap in the emulator panel.", theme.text);
-    kit.widgets.drawTitleBar(canvas, theme, "caps", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{.{ .key = "esc", .action = "back" }}, null);
-}
 
-pub const demo: Demo = .{
+    pub fn view(_: *const Caps, ui: *kit.Ui) void {
+        ui.hint("esc", "back");
+        const current = @tagName(ui.status.cap);
+        const list = ui.column().gap(.medium);
+        for (caps) |cap| {
+            const on = std.mem.eql(u8, cap.tag, current);
+            _ = list.child(ui.column().children(.{
+                ui.text(cap.name).color(if (on) .highlight else .name),
+                ui.text(cap.unlocks).font(.small),
+            }));
+        }
+        ui.add(ui.column().grow().padding(.small).children(.{
+            list,
+            ui.spacer(),
+            ui.text("Switch the cap in the emulator panel.").wrap(),
+        }));
+    }
+};
+
+pub const demo = Demo.of(Caps, .{
     .info = .{
         .name = "Caps",
         .category = .runtime,
@@ -40,6 +47,4 @@ pub const demo: Demo = .{
         .result = "The highlighted line follows the cap event on the next frame.",
     },
     .file = "caps",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

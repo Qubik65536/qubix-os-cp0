@@ -4,52 +4,49 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Toggle", "Busy", "Disabled" };
+const Button = struct {
+    control: control.Control(enum { normal, toggle, busy, disabled }) = .{},
+    saves: u32 = 0,
+    pinned: bool = false,
+    /// The result line, such as "Saved 12 times".
+    printed: [24]u8 = undefined,
 
-var state: usize = 0;
-var saves: u32 = 0;
-var pinned = false;
-var result: []const u8 = "";
-var buffer: [24]u8 = undefined;
-
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
+    pub fn handleKey(self: *Button, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (!event.is(.enter) or self.control.refused()) return .stay;
+        switch (self.control.state()) {
+            .normal => {
+                self.saves += 1;
+                self.control.result = std.fmt.bufPrint(&self.printed, "Saved {d} time{s}", .{ self.saves, if (self.saves == 1) "" else "s" }) catch unreachable;
+            },
+            .toggle => {
+                self.pinned = !self.pinned;
+                self.control.result = if (self.pinned) "Pinned" else "Unpinned";
+            },
+            .busy => self.control.result = "Busy: Enter ignored, one save runs",
+            .disabled => {},
+        }
         return .stay;
     }
-    if (!event.is(.enter)) return .stay;
-    result = switch (state) {
-        0 => saved: {
-            saves += 1;
-            break :saved std.fmt.bufPrint(&buffer, "Saved {d} time{s}", .{ saves, if (saves == 1) "" else "s" }) catch unreachable;
-        },
-        1 => pin: {
-            pinned = !pinned;
-            break :pin if (pinned) "Pinned" else "Unpinned";
-        },
-        2 => "Busy: Enter ignored, one save runs",
-        else => control.disabled_result,
-    };
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    const label = switch (state) {
-        1 => "Pin track",
-        2 => "Saving...",
-        else => "Save draft",
-    };
-    control.box(canvas, theme, 70, 168, label, state != 1 or pinned, state >= 2);
-    control.frame(canvas, context, .{ .title = "Button", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "ent", .action = "act" }} });
-}
+    pub fn view(self: *const Button, ui: *kit.Ui) void {
+        const state = self.control.state();
+        const label = switch (state) {
+            .toggle => "Pin track",
+            .busy => "Saving...",
+            else => "Save draft",
+        };
+        self.control.view(ui, &.{.{ .key = "ent", .action = "act" }}, ui.button(label, .{
+            // A toggle is filled while it is pressed.
+            .primary = state != .toggle or self.pinned,
+            .disabled = state == .busy or state == .disabled,
+        }));
+    }
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(Button, .{
     .info = .{
         .name = "Button",
         .category = .actions,
@@ -59,6 +56,4 @@ pub const demo: Demo = .{
         .result = "Busy ignores a second Enter, so only one save runs.",
     },
     .file = "button",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

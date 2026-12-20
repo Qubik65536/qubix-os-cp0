@@ -4,45 +4,56 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
-var angle: f32 = 0;
-var size: f32 = 30;
+const Triangle = struct { angle: f32, size: f32 };
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (ui.direction(event)) |to| switch (to) {
-        .left => angle -= 0.2,
-        .right => angle += 0.2,
-        .up => size = @min(size + 4, 50),
-        .down => size = @max(size - 4, 10),
-    };
-    return .stay;
-}
-
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    canvas.fill(.{ .x = 12, .y = 30, .w = 60, .h = 40 }, theme.main);
-    canvas.stroke(.{ .x = 12, .y = 80, .w = 60, .h = 40 }, 2, theme.main);
-    canvas.strokeCorners(.{ .x = 84, .y = 30, .w = 60, .h = 90 }, 6, theme.highlight);
-    // A triangle turned by the angle, around the centre of the right half.
+/// A filled and an outlined rectangle, corners, and a triangle turned by the angle around
+/// the centre of the right half.
+fn drawShapes(triangle: Triangle, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
+    canvas.fill(.{ .x = rect.x + 8, .y = rect.y + 8, .w = 60, .h = 40 }, theme.main);
+    canvas.stroke(.{ .x = rect.x + 8, .y = rect.y + 58, .w = 60, .h = 40 }, 2, theme.main);
+    canvas.strokeCorners(.{ .x = rect.x + 80, .y = rect.y + 8, .w = 60, .h = 90 }, 6, theme.highlight);
+    const centre_x: f32 = @floatFromInt(rect.x + 226);
+    const centre_y: f32 = @floatFromInt(rect.y + 54);
     var corners: [3][2]f32 = undefined;
     for (&corners, 0..) |*corner, index| {
-        const turn = angle + @as(f32, @floatFromInt(index)) * std.math.tau / 3;
-        corner.* = .{ 230 + size * @cos(turn), 76 + size * @sin(turn) };
+        const turn = triangle.angle + @as(f32, @floatFromInt(index)) * std.math.tau / 3;
+        corner.* = .{ centre_x + triangle.size * @cos(turn), centre_y + triangle.size * @sin(turn) };
     }
     canvas.fillPolygon(&corners, theme.highlight);
-    kit.mono.draw(canvas, 12, 132, "fill  stroke  corners  polygon", theme.text);
-    kit.widgets.drawTitleBar(canvas, theme, "shapes", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "z/c", .action = "turn" },
-        .{ .key = "f/x", .action = "size" },
-        .{ .key = "esc", .action = "back" },
-    }, null);
 }
 
-pub const demo: Demo = .{
+const Shapes = struct {
+    triangle: Triangle = .{ .angle = 0, .size = 30 },
+
+    pub fn handleKey(self: *Shapes, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        const triangle = &self.triangle;
+        if (kit.nav(event)) |to| switch (to) {
+            .left => triangle.angle -= 0.2,
+            .right => triangle.angle += 0.2,
+            .up => triangle.size = @min(triangle.size + 4, 50),
+            .down => triangle.size = @max(triangle.size - 4, 10),
+            else => {},
+        };
+        return .stay;
+    }
+
+    pub fn view(self: *const Shapes, ui: *kit.Ui) void {
+        ui.hints(&.{
+            .{ .key = "z/c", .action = "turn" },
+            .{ .key = "f/x", .action = "size" },
+            .{ .key = "esc", .action = "back" },
+        });
+        ui.add(.{
+            ui.paint(self.triangle, drawShapes).grow(),
+            ui.text("fill  stroke  corners  polygon").padding(.small),
+        });
+    }
+};
+
+pub const demo = Demo.of(Shapes, .{
     .info = .{
         .name = "Shapes",
         .category = .drawing,
@@ -52,6 +63,4 @@ pub const demo: Demo = .{
         .result = "Polygon edges are anti-aliased at every turn. Rectangles stay sharp.",
     },
     .file = "shapes",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

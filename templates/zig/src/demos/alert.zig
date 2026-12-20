@@ -1,50 +1,38 @@
 //! Alert: a notice that stays until dismissed, and says what to do next.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Error", "Disabled" };
+const Alert = struct {
+    control: control.Control(enum { normal, @"error", disabled }) = .{},
+    shown: bool = true,
 
-var state: usize = 0;
-var shown = true;
-var result: []const u8 = "";
-
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        shown = true;
-        result = "";
+    pub fn handleKey(self: *Alert, event: kit.KeyEvent) Reply {
+        const before = self.control.state();
+        if (self.control.handleKey(event)) |reply| {
+            if (self.control.state() != before) self.shown = true;
+            return reply;
+        }
+        if (!event.is(.enter) or self.control.refused()) return .stay;
+        self.shown = !self.shown;
+        self.control.result = if (self.shown) "" else "Dismissed. Enter shows it again.";
         return .stay;
     }
-    if (!event.is(.enter)) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    shown = !shown;
-    result = if (shown) "" else "Dismissed. Enter shows it again.";
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    if (shown) {
-        const rect: kit.Rect = .{ .x = 20, .y = 50, .w = 280, .h = 60 };
-        canvas.fill(rect, theme.tile);
-        canvas.fill(.{ .x = rect.x, .y = rect.y, .w = 4, .h = rect.h }, if (state == 1) theme.highlight else theme.main);
-        kit.mono.draw(canvas, 32, 58, if (state == 1) "Could not save" else "Storage almost full", theme.name);
-        kit.small.draw(canvas, 32, 78, if (state == 1) "Free 2 MB, then press Enter to retry." else "12 MB left. Old recordings use most.", theme.text);
-        kit.small.draw(canvas, 32, 94, "Enter dismisses", theme.text);
+    pub fn view(self: *const Alert, ui: *kit.Ui) void {
+        const failed = self.control.state() == .@"error";
+        const notice = if (!self.shown) ui.box() else ui.alert(
+            if (failed) "Could not save" else "Storage almost full",
+            if (failed) "Free 2 MB, then press Enter to retry." else "12 MB left. Old recordings use most.",
+            .{ .failed = failed },
+        ).fillWidth().disabled(self.control.disabled()).child(ui.text("Enter dismisses"));
+        self.control.view(ui, &.{.{ .key = "ent", .action = "dismiss" }}, notice);
     }
-    control.frame(canvas, context, .{ .title = "Alert", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "ent", .action = "dismiss" }} });
-}
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(Alert, .{
     .info = .{
         .name = "Alert",
         .category = .feedback,
@@ -54,6 +42,4 @@ pub const demo: Demo = .{
         .result = "The error says what to do to retry, not only what failed.",
     },
     .file = "alert",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

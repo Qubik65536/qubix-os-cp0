@@ -1,42 +1,50 @@
 //! Frame size: the bytes of one frame at each render scale.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
-var chosen: usize = 1;
+/// Bytes of a pixel in RGB565.
+const pixel_bytes = 2;
+/// The scales the emulator may ask for. The device stays at 1.
+const largest_scale = 4;
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (ui.direction(event)) |to| switch (to) {
-        .left, .up => chosen = @max(chosen - 1, 1),
-        .right, .down => chosen = @min(chosen + 1, 4),
-    };
-    return .stay;
-}
+const FrameSize = struct {
+    chosen: usize = 1,
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    for (1..5) |scale| {
-        var buffer: [48]u8 = undefined;
-        const bytes = kit.width * kit.height * scale * scale * 2;
-        const line = std.fmt.bufPrint(&buffer, "{d}x  {d:>4} by {d:>3}  {d:>7} bytes", .{ scale, kit.width * scale, kit.height * scale, bytes }) catch unreachable;
-        kit.mono.draw(canvas, ui.left, 28 + @as(i32, @intCast(scale - 1)) * 18, line, if (scale == chosen) theme.highlight else theme.name);
+    pub fn handleKey(self: *FrameSize, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        if (kit.nav(event)) |to| switch (to) {
+            .left, .up => self.chosen = @max(self.chosen - 1, 1),
+            .right, .down => self.chosen = @min(self.chosen + 1, largest_scale),
+            else => {},
+        };
+        return .stay;
     }
-    var buffer: [40]u8 = undefined;
-    kit.mono.draw(canvas, ui.left, 110, std.fmt.bufPrint(&buffer, "this frame: {d}x, {d} bytes", .{ canvas.scale, canvas.frameSize() }) catch unreachable, theme.text);
-    _ = ui.paragraph(canvas, 126, "The emulator's zoom changes the scale.", theme.text);
-    kit.widgets.drawTitleBar(canvas, theme, "frame size", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "z/c", .action = "scale" },
-        .{ .key = "esc", .action = "back" },
-    }, null);
-}
 
-pub const demo: Demo = .{
+    pub fn view(self: *const FrameSize, ui: *kit.Ui) void {
+        ui.hints(&.{
+            .{ .key = "z/c", .action = "scale" },
+            .{ .key = "esc", .action = "back" },
+        });
+        const scales = ui.column().gap(.small);
+        for (1..largest_scale + 1) |scale| {
+            const bytes = kit.width * kit.height * scale * scale * pixel_bytes;
+            _ = scales.child(ui.textf("{d}x  {d:>4} by {d:>3}  {d:>7} bytes", .{ scale, kit.width * scale, kit.height * scale, bytes })
+                .color(if (scale == self.chosen) .highlight else .name));
+        }
+        ui.add(ui.column().padding(.small).gap(.large).children(.{
+            scales,
+            ui.column().gap(.small).children(.{
+                ui.textf("this frame: {d}x, {d} bytes", .{ ui.canvas.scale, ui.canvas.frameSize() }),
+                ui.text("The emulator's zoom changes the scale.").wrap(),
+            }),
+        }));
+    }
+};
+
+pub const demo = Demo.of(FrameSize, .{
     .info = .{
         .name = "Frame size",
         .category = .drawing,
@@ -46,6 +54,4 @@ pub const demo: Demo = .{
         .result = "Twice the scale means four times the bytes.",
     },
     .file = "frame_size",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

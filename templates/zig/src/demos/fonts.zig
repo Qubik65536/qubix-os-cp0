@@ -1,46 +1,49 @@
 //! Fonts: the three sizes of the kit's monospaced font.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
-const Choice = struct { name: []const u8, font: @TypeOf(kit.mono) };
+const Choice = struct { name: []const u8, font: kit.ui.Font };
 const fonts = [_]Choice{
-    .{ .name = "kit.small", .font = kit.small },
-    .{ .name = "kit.mono", .font = kit.mono },
-    .{ .name = "kit.clock", .font = kit.clock },
+    .{ .name = "kit.small", .font = .small },
+    .{ .name = "kit.mono", .font = .mono },
+    .{ .name = "kit.clock", .font = .clock },
 };
 
-var chosen: usize = 1;
+const Fonts = struct {
+    chosen: usize = 1,
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (ui.direction(event)) |to| switch (to) {
-        .left, .up => chosen = (chosen + fonts.len - 1) % fonts.len,
-        .right, .down => chosen = (chosen + 1) % fonts.len,
-    };
-    return .stay;
-}
+    pub fn handleKey(self: *Fonts, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        if (kit.nav(event)) |to| switch (to) {
+            .left, .up => self.chosen = (self.chosen + fonts.len - 1) % fonts.len,
+            .right, .down => self.chosen = (self.chosen + 1) % fonts.len,
+            else => {},
+        };
+        return .stay;
+    }
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    const choice = fonts[chosen];
-    choice.font.draw(canvas, ui.left, 36, "14:07 Qubix", theme.name);
-    var buffer: [40]u8 = undefined;
-    kit.mono.draw(canvas, ui.left, 84, choice.name, theme.highlight);
-    kit.mono.draw(canvas, ui.left, 102, std.fmt.bufPrint(&buffer, "advance {d}  cap height {d}", .{ choice.font.advance, choice.font.cap_height }) catch unreachable, theme.text);
-    kit.mono.draw(canvas, ui.left, 120, std.fmt.bufPrint(&buffer, "{d} characters a line", .{@divTrunc(kit.width, choice.font.advance)}) catch unreachable, theme.text);
-    kit.widgets.drawTitleBar(canvas, theme, "fonts", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "z/c", .action = "font" },
-        .{ .key = "esc", .action = "back" },
-    }, null);
-}
+    pub fn view(self: *const Fonts, ui: *kit.Ui) void {
+        ui.hints(&.{
+            .{ .key = "z/c", .action = "font" },
+            .{ .key = "esc", .action = "back" },
+        });
+        const choice = fonts[self.chosen];
+        const face = choice.font.face();
+        ui.add(ui.column().padding(.small).gap(.large).children(.{
+            ui.text("14:07 Qubix").font(choice.font).color(.name),
+            ui.column().gap(.small).children(.{
+                ui.text(choice.name).color(.highlight),
+                ui.textf("advance {d}  cap height {d}", .{ face.advance, face.cap_height }),
+                ui.textf("{d} characters a line", .{@divTrunc(kit.width, face.advance)}),
+            }),
+        }));
+    }
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(Fonts, .{
     .info = .{
         .name = "Fonts",
         .category = .style,
@@ -50,6 +53,4 @@ pub const demo: Demo = .{
         .result = "Mono fits 40 characters on a line. Measures stay the same at every scale.",
     },
     .file = "fonts",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

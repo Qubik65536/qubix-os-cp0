@@ -1,52 +1,66 @@
 // Key hints: the keys of a screen and what they do, at the bottom.
 #include "../demo.hpp"
-#include "../ui.hpp"
 
-#include <cstdio>
+#include <optional>
+#include <span>
 #include <string_view>
 
 namespace key_hints {
 namespace {
+using qubix::Role;
+using qubix::Space;
+
+struct Pages {
+    uint32_t count, current;
+};
 struct Screen {
     std::string_view name;
     std::span<const qubix::Hint> hints;
-    uint32_t pages;
+    std::optional<Pages> pages = std::nullopt;
 };
 
-constexpr qubix::Hint home[] = {{"ent", "open"}, {"fxzc", "move"}, {"spc", "find"}};
-constexpr qubix::Hint find[] = {{"ent", "open"}, {"esc", "back"}};
-constexpr qubix::Hint app[] = {{"ent", "act"}, {"f/x", "state"}, {"fn+h", "help"}};
-constexpr Screen screens[] = {{"Home", home, 2}, {"Search", find, 0}, {"An app", app, 0}};
-constexpr int count = 3;
+constexpr qubix::Hint home[] = {
+    {"ent", "open"},
+    {"fxzc", "move"},
+    {"spc", "find"},
+};
+constexpr qubix::Hint search[] = {
+    {"ent", "open"},
+    {"esc", "back"},
+};
+constexpr qubix::Hint app[] = {
+    {"ent", "act"},
+    {"f/x", "state"},
+    {"fn+h", "help"},
+};
+/// The hint bars of three screens, to compare.
+constexpr Screen screens[] = {{"Home", home, Pages{2, 0}}, {"Search", search}, {"An app", app}};
 
-int shown = 0;
+struct KeyHints {
+    qubix::TabsState shown;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (auto to = ui::direction(key)) {
-        if (*to == ui::Direction::left) shown = (shown + count - 1) % count;
-        if (*to == ui::Direction::right) shown = (shown + 1) % count;
+    Reply handle_key(const qubix::Key &key) {
+        if (key.down && qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        shown.handle_key(key, std::size(screens));
+        return Reply::stay;
     }
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    const Screen &screen = screens[shown];
-    canvas.title_bar("key hints");
-    char line[32];
-    int length = std::snprintf(line, sizeof line, "%.*s  %d of %d", static_cast<int>(screen.name.size()), screen.name.data(), shown + 1, count);
-    canvas.text(ui::left, 30, std::string_view(line, static_cast<size_t>(length)), theme.highlight);
-    ui::paragraph(canvas, 52, "Z/C compares screens. Each bar is a hint bar with its own keys. Esc goes back.", theme.name);
-    canvas.text(ui::left, 138, "live demo: hint bar  v", theme.highlight);
-    canvas.hint_bar(screen.hints, screen.pages, 0);
-}
+    void view(qubix::Ui &ui) const {
+        const Screen &screen = screens[shown.selected];
+        ui.hints(screen.hints);
+        if (screen.pages) ui.pages(screen.pages->count, screen.pages->current);
+        ui.add(ui.column().padding(Space::small).gap(Space::medium).children(
+                   ui.textf("{}  {} of {}", screen.name, shown.selected + 1, std::size(screens)).color(Role::highlight),
+                   ui.text("Z/C compares screens. Each bar is a hint bar with its own keys. Esc goes back.").wrap().color(Role::name)),
+               ui.spacer(),
+               ui.text("live demo: hint bar  v").color(Role::highlight).padding(Space::small));
+    }
+};
 
 constexpr std::string_view terms[] = {"drawHintBar", "hint bar", "Hint"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<KeyHints>({
     .info = {
         .name = "Key hints",
         .category = Category::widgets,
@@ -56,8 +70,6 @@ extern constexpr Demo demo{
         .result = "Short key names in badges, actions beside them, page dots at the right end.",
     },
     .file = "key_hints",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace key_hints

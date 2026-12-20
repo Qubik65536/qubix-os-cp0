@@ -14,7 +14,7 @@ const manifest = @import("build.zig.zon");
 const sources = [_][]const u8{ "main.cpp", "catalogue.cpp", "ui.cpp", "demos.cpp" };
 /// The unit tests use the same files without main.cpp, and stand-ins instead of the kit.
 const tested = [_][]const u8{ "catalogue.cpp", "ui.cpp", "demos.cpp" };
-const test_sources = [_][]const u8{ "catalogue.cpp", "stand_ins.cpp" };
+const test_sources = [_][]const u8{ "catalogue.cpp", "wrapper.cpp", "stand_ins.cpp" };
 // Zig never fuses a multiply and an add into one rounding step, so shapes drawn from floats
 // land on the same pixels only if C++ doesn't either.
 const flags = [_][]const u8{ "-std=c++20", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off" };

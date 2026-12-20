@@ -1,8 +1,7 @@
 //! Key hints: the keys of a screen and what they do, at the bottom.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key};
-use crate::ui::{self, Direction};
+use crate::qubix::{key, Hint, Key, Role, Space, TabsState, Ui};
 
 static INFO: Info = Info {
     name: "Key hints",
@@ -17,9 +16,11 @@ static INFO: Info = Info {
 struct Screen {
     name: &'static str,
     hints: &'static [Hint<'static>],
-    pages: u32,
+    /// The page dots: how many, and which is lit.
+    pages: Option<(u32, u32)>,
 }
 
+/// The hint bars of three screens, to compare.
 const SCREENS: [Screen; 3] = [
     Screen {
         name: "Home",
@@ -28,12 +29,12 @@ const SCREENS: [Screen; 3] = [
             Hint { key: "fxzc", action: "move" },
             Hint { key: "spc", action: "find" },
         ],
-        pages: 2,
+        pages: Some((2, 0)),
     },
     Screen {
         name: "Search",
         hints: &[Hint { key: "ent", action: "open" }, Hint { key: "esc", action: "back" }],
-        pages: 0,
+        pages: None,
     },
     Screen {
         name: "An app",
@@ -42,13 +43,13 @@ const SCREENS: [Screen; 3] = [
             Hint { key: "f/x", action: "state" },
             Hint { key: "fn+h", action: "help" },
         ],
-        pages: 0,
+        pages: None,
     },
 ];
 
 #[derive(Default)]
 pub struct KeyHints {
-    shown: usize,
+    shown: TabsState,
 }
 
 impl Demo for KeyHints {
@@ -57,37 +58,29 @@ impl Demo for KeyHints {
     }
 
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
-            return Reply::Stay;
-        }
-        if key.is(key::ESC) {
+        if key.down && key.is(key::ESC) {
             return Reply::Leave;
         }
-        match ui::direction(key) {
-            Some(Direction::Left) => self.shown = (self.shown + SCREENS.len() - 1) % SCREENS.len(),
-            Some(Direction::Right) => self.shown = (self.shown + 1) % SCREENS.len(),
-            _ => {}
-        }
+        self.shown.handle_key(key, SCREENS.len());
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let screen = &SCREENS[self.shown];
-        canvas.title_bar("key hints");
-        canvas.text(
-            ui::LEFT,
-            30,
-            &format!("{}  {} of {}", screen.name, self.shown + 1, SCREENS.len()),
-            theme.highlight,
-        );
-        ui::paragraph(
-            canvas,
-            52,
-            "Z/C compares screens. Each bar is a hint bar with its own keys. Esc goes back.",
-            theme.name,
-        );
-        canvas.text(ui::LEFT, 138, "live demo: hint bar  v", theme.highlight);
-        canvas.hint_bar(screen.hints, screen.pages, 0);
+    fn view(&self, ui: &mut Ui) {
+        let screen = &SCREENS[self.shown.selected as usize];
+        ui.hints(screen.hints);
+        if let Some((count, current)) = screen.pages {
+            ui.pages(count, current);
+        }
+        ui.add([
+            ui.column().padding(Space::Small).gap(Space::Medium).children([
+                ui.textf(format_args!("{}  {} of {}", screen.name, self.shown.selected + 1, SCREENS.len()))
+                    .color(Role::Highlight),
+                ui.text("Z/C compares screens. Each bar is a hint bar with its own keys. Esc goes back.")
+                    .wrap()
+                    .color(Role::Name),
+            ]),
+            ui.spacer(),
+            ui.text("live demo: hint bar  v").color(Role::Highlight).padding(Space::Small),
+        ]);
     }
 }

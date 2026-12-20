@@ -1,52 +1,44 @@
 // Badge: a small count on something, such as unread messages.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
-#include <string>
+#include <algorithm>
 #include <string_view>
 
 namespace badge {
 namespace {
+using control::Control;
+using qubix::Corner;
+using qubix::Space;
+
+enum class State { normal, compact, disabled };
 constexpr std::string_view states[] = {"Normal", "Compact", "Disabled"};
 
-int state = 0, count = 98;
-std::string_view result;
+struct Badge {
+    Control<State> control{states};
+    int count = 98;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        int step = control::step(key);
+        if (step == 0 || control.refused()) return Reply::stay;
+        count = std::clamp(count + step, 0, 120);
+        control.result = count > 99 ? "Shown as 99+" : "";
         return Reply::stay;
     }
-    if (control::step(key) == 0) return Reply::stay;
-    if (state == 2) {
-        result = control::disabled_result;
-        return Reply::stay;
-    }
-    count = control::adjust(count, 1, 0, 120, key);
-    result = count > 99 ? "Shown as 99+" : "";
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.tile({109, 50, 102, 62}, QUBIX_ICON_MESSAGES, "messages", false);
-    if (count > 0) {
-        std::string text = state == 1 ? "" : count > 99 ? "99+" : ui::format("%d", count);
-        int width = state == 1 ? 8 : qubix::text_width(text) + 8;
-        canvas.fill({205 - width, 46, width, state == 1 ? 8 : 15}, state == 2 ? theme.wallpaper : theme.highlight);
-        canvas.text(209 - width, 49, text, theme.background);
+    void view(qubix::Ui &ui) const {
+        control.view(ui, {{"z/c", "-/+"}}, ui.tile(QUBIX_ICON_MESSAGES, "messages", false).child(ui.badge(static_cast<uint32_t>(count), {
+            .dot = control.state() == State::compact,
+            .disabled = control.disabled(),
+        }).at(Corner::top_right, Space::small, Space::small)));
     }
-    static constexpr qubix::Hint hints[] = {{"z/c", "-/+"}};
-    control::frame(canvas, context, {"Badge", states, state, result, hints});
-}
+};
 
 constexpr std::string_view terms[] = {"count", "unread", "dot"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Badge>({
     .info = {
         .name = "Badge",
         .category = Category::feedback,
@@ -56,8 +48,6 @@ extern constexpr Demo demo{
         .result = "Above 99 it shows 99+. At zero it disappears.",
     },
     .file = "badge",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace badge

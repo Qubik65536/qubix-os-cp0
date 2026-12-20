@@ -1,20 +1,25 @@
 (* List: the full Search screen. Type to filter, move with Fn and the arrows, open with Enter. *)
 
-let names = [ "settings"; "files"; "terminal"; "network"; "ssh"; "keyboard"; "gps"; "messages"; "listener"; "nfc" ]
-let rows = 4
-let query = ref ""
-let selected = ref 0
+let names = [| "settings"; "files"; "terminal"; "network"; "ssh"; "keyboard"; "gps"; "messages"; "listener"; "nfc" |]
+let query = Qubix.field_open 24 false
+
+(* Four rows show. Letters type, so only the arrows move. *)
+let rows = Qubix.List_state.make ~rows:4 ~typing:true ()
+
 let opened = ref None
 
-let contains text part =
+(* Where part first occurs in text, in any case. *)
+let find text part =
+  let text = String.lowercase_ascii text and part = String.lowercase_ascii part in
   let n = String.length text and m = String.length part in
-  let rec at i = i + m <= n && (String.sub text i m = part || at (i + 1)) in
-  at 0
+  let rec from i = if i + m > n then None else if String.sub text i m = part then Some i else from (i + 1) in
+  from 0
 
 (* The names that contain the query. Names that start with it come first. *)
 let matches () =
-  let starts name = String.starts_with ~prefix:!query name in
-  List.filter starts names @ List.filter (fun name -> (not (starts name)) && contains name !query) names
+  let query = Qubix.field_text query in
+  let at_start, inside = List.partition (fun name -> find name query = Some 0) (Array.to_list names) in
+  Array.of_list (at_start @ List.filter (fun name -> find name query <> None) inside)
 
 let handle_key (key : Qubix.key) : Demo.reply =
   if not key.down then Stay
@@ -22,62 +27,43 @@ let handle_key (key : Qubix.key) : Demo.reply =
     if Qubix.is key Qubix.Key.esc then opened := None;
     Stay
   end
+  else if Qubix.character key <> None || Qubix.is key Qubix.Key.backspace then begin
+    (* As in the other templates, the field takes letters and Backspace, and nothing else. *)
+    if Qubix.field_key query key <> Ignored then rows.selected <- 0;
+    Stay
+  end
   else
     let found = matches () in
-    match Qubix.character key with
-    | Some character ->
-        if String.length !query < 24 && not (key.ctrl || key.alt) then begin
-          query := !query ^ String.make 1 character;
-          selected := 0
-        end;
+    match Qubix.List_state.handle_key rows key (Array.length found) with
+    | Some (Confirm index) ->
+        opened := Some found.(index);
         Stay
-    | None ->
-        if Qubix.is key Qubix.Key.esc then Leave
-        else begin
-          if Qubix.is key Qubix.Key.backspace && !query <> "" then begin
-            query := String.sub !query 0 (String.length !query - 1);
-            selected := 0
-          end
-          else if Qubix.is key Qubix.Key.up then selected := max 0 (!selected - 1)
-          else if Qubix.is key Qubix.Key.down && !selected + 1 < List.length found then incr selected
-          else if Qubix.is key Qubix.Key.enter && found <> [] then opened := Some (List.nth found !selected);
-          Stay
-        end
+    | Some Cancel -> Leave
+    | Some (Select _) | None -> Stay
 
-let render (context : Qubix.context) =
-  let theme = context.theme in
+let view () =
+  let open Qubix.Ui in
   match !opened with
   | Some name ->
-      Qubix.title_bar name;
-      ignore (Ui.paragraph 40 "A placeholder. Esc returns with the query and the selection kept." theme.name);
-      Qubix.hint_bar [ ("esc", "back") ] 0 0
+      title name;
+      hint "esc" "back";
+      text "A placeholder. Esc returns with the query and the selection kept." |> wrap |> color Name |> padding Medium |> add
   | None ->
-      Qubix.text_field (Qubix.rect 4 22 312 23) "~$" !query;
       let found = matches () in
-      let first = max 0 (!selected + 1 - rows) in
-      List.iteri
-        (fun position name ->
-          if position >= first && position < first + rows then
-            Qubix.list_item (Qubix.rect 4 (48 + ((position - first) * 26)) 312 26) Qubix.Icon.none name (position = !selected))
-        found;
-      if found = [] then Qubix.text 12 58 "no app has this in its name" theme.text;
-      Qubix.title_bar "find";
-      Qubix.hint_bar [ ("ent", "open"); ("fn+f/x", "move"); ("esc", "back") ] 0 0
+      title "find";
+      hints [ ("ent", "open"); ("fn+f/x", "move"); ("esc", "back") ];
+      add (input query "~$");
+      add (if found <> [||] then list rows found else empty_state "no app has this in its name")
 
-let demo : Demo.t =
-  {
-    info =
-      {
-        name = "List";
-        category = Demo.Widgets;
-        file = "list_screen";
-        terms = [ "drawListItem"; "drawTextField"; "search"; "filter" ];
-        use_case = "A long list that you narrow down by typing, like Search.";
-        keys = "Type to filter. Fn+F and Fn+X move, because plain letters type. Enter opens.";
-        result = "Names that start with the text come first. The fifth match scrolls into view.";
-      };
-    handle_key;
-    render;
-    tick_interval = Demo.resting;
-    tick = Demo.no_tick;
-  }
+let demo =
+  Demo.of_view
+    {
+      name = "List";
+      category = Widgets;
+      file = "list_screen";
+      terms = [ "drawListItem"; "drawTextField"; "search"; "filter" ];
+      use_case = "A long list that you narrow down by typing, like Search.";
+      keys = "Type to filter. Fn+F and Fn+X move, because plain letters type. Enter opens.";
+      result = "Names that start with the text come first. The fifth match scrolls into view.";
+    }
+    ~handle_key view

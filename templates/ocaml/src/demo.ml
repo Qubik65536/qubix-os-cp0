@@ -64,3 +64,14 @@ type t = {
 (* For demos that never animate. *)
 let resting () = None
 let no_tick (_ : int) = ()
+
+(* A demo that builds its screen with the kit's Ui instead of drawing it: view adds elements, and
+   the kit lays them out and paints them over the background. The title bar shows the demo's name
+   in lowercase, as titles are, unless view sets another. *)
+let of_view ?(tick_interval = resting) ?(tick = no_tick) info ~handle_key view =
+  let title = String.lowercase_ascii info.name in
+  let build () =
+    Qubix.Ui.title title;
+    view ()
+  in
+  { info; handle_key; render = (fun (_ : Qubix.context) -> Qubix.Ui.frame build); tick_interval; tick }

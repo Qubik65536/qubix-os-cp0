@@ -1,8 +1,7 @@
 //! Title bar: the title on the left; signal, clock and battery on the right.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key};
-use crate::ui::{self, Direction};
+use crate::qubix::{nav, DescriptionListOptions, Hint, Key, Nav, Role, Space, Ui};
 
 static INFO: Info = Info {
     name: "Title bar",
@@ -13,6 +12,8 @@ static INFO: Info = Info {
     keys: "Z/C: Wi-Fi bars. F: full battery. X: charging. Enter: a later clock.",
     result: "The clock stays put whatever the battery shows. No bars: Wi-Fi off.",
 };
+
+const LABELS: [&str; 4] = ["Wi-Fi  z/c", "Battery  f", "Charging  x", "Clock  ent"];
 
 /// A simulated device, so that the demo works without hardware.
 pub struct TitleBar {
@@ -37,41 +38,40 @@ impl Demo for TitleBar {
         if !key.down {
             return Reply::Stay;
         }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
-        if key.is(key::ENTER) {
-            self.late = !self.late;
-        }
-        match ui::direction(key) {
-            Some(Direction::Left) => self.wifi = self.wifi.saturating_sub(1),
-            Some(Direction::Right) => self.wifi = (self.wifi + 1).min(4),
-            Some(Direction::Up) => self.full = !self.full,
-            Some(Direction::Down) => self.charging = !self.charging,
+        match nav(key) {
+            Some(Nav::Left) => self.wifi = self.wifi.saturating_sub(1),
+            Some(Nav::Right) => self.wifi = (self.wifi + 1).min(4),
+            Some(Nav::Up) => self.full = !self.full,
+            Some(Nav::Down) => self.charging = !self.charging,
+            Some(Nav::Enter) => self.late = !self.late,
+            Some(Nav::Back) => return Reply::Leave,
             None => {}
         }
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let mut status = context.status;
-        status.wifi = self.wifi;
-        status.charging = self.charging;
-        status.battery = if self.full { 100 } else { 82 };
-        (status.hour, status.minute) = if self.late { (23, 59) } else { (14, 7) };
-        canvas.title_bar_status("qubix@cp0:~$", &status);
-        canvas.text(ui::LEFT, 26, "^ live demo: title bar", theme.highlight);
-        ui::readout(canvas, theme, 0, "Wi-Fi  z/c", &format!("{} of 4 bars", self.wifi));
-        ui::readout(canvas, theme, 1, "Battery  f", if self.full { "100%" } else { "82%" });
-        ui::readout(canvas, theme, 2, "Charging  x", if self.charging { "on" } else { "off" });
-        ui::readout(canvas, theme, 3, "Clock  ent", if self.late { "23:59" } else { "14:07" });
-        let hints = [
+    fn view(&self, ui: &mut Ui) {
+        ui.title("qubix@cp0:~$");
+        ui.status.wifi = self.wifi;
+        ui.status.charging = self.charging;
+        ui.status.battery = if self.full { 100 } else { 82 };
+        (ui.status.hour, ui.status.minute) = if self.late { (23, 59) } else { (14, 7) };
+        ui.hints(&[
             Hint { key: "z/c", action: "wifi" },
             Hint { key: "x", action: "charge" },
             Hint { key: "f", action: "full" },
             Hint { key: "ent", action: "clock" },
+        ]);
+        let bars = ui.print(format_args!("{} of 4 bars", self.wifi));
+        let values = [
+            &*bars,
+            if self.full { "100%" } else { "82%" },
+            if self.charging { "on" } else { "off" },
+            if self.late { "23:59" } else { "14:07" },
         ];
-        canvas.hint_bar(&hints, 0, 0);
+        ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([
+            ui.text("^ live demo: title bar").color(Role::Highlight),
+            ui.description_list(&LABELS, &values, DescriptionListOptions::default()),
+        ]));
     }
 }

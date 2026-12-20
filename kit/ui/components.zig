@@ -38,7 +38,7 @@ pub const ListItem = struct {
 
 /// How a box shows that it is the selected one of several: filled in a theme that fills,
 /// framed in one that frames. The text and icons follow.
-fn selectable(ui: *Ui, box: *Element, selected: bool) *Element {
+pub fn selectable(ui: *Ui, box: *Element, selected: bool) *Element {
     const filled = selected and ui.theme.selected == .fill;
     _ = box.background(if (selected) .selected_tile else .tile).color(if (filled) .text_on_main else .name);
     if (selected and !filled) _ = box.border(.main);
@@ -67,15 +67,21 @@ pub const ListOptions = struct {
     /// A thin bar in the margin right of the rows that shows which part of a longer list is
     /// in view.
     scroll_bar: bool = false,
+    /// Rows as high as a compact control, for more rows in less room. Rows with icons need
+    /// the full height.
+    compact: bool = false,
+    /// Muted, with no row marked, as a disabled table.
+    disabled: bool = false,
 };
 
 /// The rows in view of a list: names, or ListItems with values and icons. The state says
 /// which is selected and how many rows show.
 pub fn list(ui: *Ui, state: *const keys.ListState, items: anytype, options: ListOptions) *Element {
-    const column = ui.column();
+    const column = ui.column().disabled(options.disabled);
     const first = state.first(items.len);
     const shown = if (state.rows == 0) items.len else @min(first + state.rows, items.len) - first;
-    for (first..first + shown) |index| _ = column.child(listRow(ui, itemAt(items, index), index == state.selected));
+    const height: i32 = if (options.compact) compact_height else row_height;
+    for (first..first + shown) |index| _ = column.child(listRow(ui, itemAt(items, index), index == state.selected and !options.disabled).height(height));
     if (options.scroll_bar and shown < items.len) {
         _ = column.child(scrollBar(ui, first, shown, items.len).at(.top_right, .px(-3), .none).fillHeight());
     }

@@ -1,13 +1,10 @@
 //! Table: rows and aligned columns, sortable without losing alignment.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "By peak", "Disabled" };
 const Row = struct { track: []const u8, peak: i32, average: i32 };
 const by_name = [_]Row{
     .{ .track = "Bass", .peak = -8, .average = -18 },
@@ -16,46 +13,41 @@ const by_name = [_]Row{
 };
 const by_peak = [_]Row{ by_name[1], by_name[2], by_name[0] };
 
-var state: usize = 0;
-var selected: usize = 0;
-var result: []const u8 = "";
+/// Numbers line up on the right.
+const columns = [_]kit.ui.TableColumn{
+    .{ .title = "Track" },
+    .{ .title = "Peak", .alignment = .end },
+    .{ .title = "Average", .alignment = .end },
+};
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
+const Table = struct {
+    control: control.Control(enum { normal, by_peak, disabled }) = .{},
+    selected: usize = 0,
+
+    pub fn handleKey(self: *Table, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (control.step(event) == 0 or self.control.refused()) return .stay;
+        self.selected = control.cycle(self.selected, by_name.len, event);
         return .stay;
     }
-    if (control.step(event) == 0) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    selected = control.cycle(selected, by_name.len, event);
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    kit.mono.draw(canvas, 12, 48, "Track", theme.text);
-    kit.mono.drawRightAligned(canvas, 210, 48, "Peak", theme.text);
-    kit.mono.drawRightAligned(canvas, 300, 48, "Average", theme.text);
-    const rows = if (state == 1) &by_peak else &by_name;
-    for (rows, 0..) |row, index| {
-        const rect: kit.Rect = .{ .x = 4, .y = 62 + @as(i32, @intCast(index)) * 20, .w = 312, .h = 20 };
-        const chosen = index == selected and state != 2;
-        kit.widgets.drawListItem(canvas, theme, rect, null, row.track, chosen);
-        const color = if (chosen and theme.selected == .fill) theme.text_on_main else theme.name;
-        var peak: [8]u8 = undefined;
-        var average: [8]u8 = undefined;
-        kit.mono.drawRightAligned(canvas, 210, rect.y + 6, std.fmt.bufPrint(&peak, "{d}", .{row.peak}) catch unreachable, color);
-        kit.mono.drawRightAligned(canvas, 300, rect.y + 6, std.fmt.bufPrint(&average, "{d}", .{row.average}) catch unreachable, color);
+    pub fn view(self: *const Table, ui: *kit.Ui) void {
+        const sorted = if (self.control.state() == .by_peak) &by_peak else &by_name;
+        var cells: [by_name.len][columns.len][]const u8 = undefined;
+        var rows: [by_name.len][]const []const u8 = undefined;
+        for (sorted, &cells, &rows) |row, *line, *shown| {
+            line.* = .{ row.track, ui.print("{d}", .{row.peak}), ui.print("{d}", .{row.average}) };
+            shown.* = line;
+        }
+        self.control.view(ui, &.{.{ .key = "z/c", .action = "row" }}, ui.table(&columns, &rows, .{
+            .selected = if (self.control.disabled()) null else self.selected,
+            .compact = true,
+            .disabled = self.control.disabled(),
+        }).fillWidth());
     }
-    control.frame(canvas, context, .{ .title = "Table", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "z/c", .action = "row" }} });
-}
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(Table, .{
     .info = .{
         .name = "Table",
         .category = .data,
@@ -65,6 +57,4 @@ pub const demo: Demo = .{
         .result = "Numbers align on the right in both orders.",
     },
     .file = "table",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

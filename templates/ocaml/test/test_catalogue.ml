@@ -1,7 +1,11 @@
 (* Tests for the catalogue: page turning, search, guides that fit, every screen in both themes,
-   and the demos that compute something. *)
+   and the demos that compute something; and for the Ui's wrapper, through stand-ins that note
+   each call to the kit. *)
 
 open Catalogue_app
+
+(* What the stand-ins noted since the last read, one call to a line. *)
+external notes : unit -> string = "stand_in_notes"
 
 let check label condition = if not condition then failwith ("failed: " ^ label)
 let key ?(character = '\000') named = { Qubix.named; character; down = true; ctrl = false; alt = false }
@@ -123,10 +127,82 @@ let test_rendering () =
         catalogue.demos)
     [ 0; 0x404040 ]
 
+(* Whether the lines come in this order, with others between them. *)
+let noted_in_order lines =
+  let rec follow wanted noted =
+    match (wanted, noted) with
+    | [], _ -> true
+    | _, [] -> false
+    | line :: rest, other :: more -> if line = other then follow rest more else follow wanted more
+  in
+  follow lines (String.split_on_char '\n' (notes ()))
+
+let test_builders () =
+  ignore (notes ());
+  Qubix.Ui.frame (fun () ->
+      let open Qubix.Ui in
+      let row = row () in
+      let hello = text "Hello" in
+      row |> gap Small |> padding_sides ~left:Large ~right:(Px 5) |> child hello |> at Top_right Tiny (Px (-3)) |> add;
+      hello |> padding Medium |> color Muted |> ignore);
+  check "builders take the element last and pass the scale in pixels"
+    (noted_in_order
+       [ "begin"; "row 0"; "text 1 Hello"; "gap 0 4"; "padding 0 0 5 0 12"; "child 0 1"; "at 0 1 2 -3"; "add 0"; "padding 1 8 8 8 8";
+         "color 1 10"; "end" ]);
+  Qubix.Ui.frame (fun () ->
+      let open Qubix.Ui in
+      let first = box () in
+      let second = box () in
+      column () |> children [ first; second ] |> add);
+  check "children keep the order of the list" (noted_in_order [ "column 2"; "child 2 0"; "child 2 1"; "add 2"; "end" ]);
+  let painted = ref None in
+  Qubix.Ui.frame (fun () -> Qubix.Ui.paint (fun area _ -> painted := Some area) |> Qubix.Ui.grow |> Qubix.Ui.add);
+  check "a drawing is called back with its place" (!painted = Some (Qubix.rect 1 2 3 4));
+  Qubix.Ui.frame (fun () ->
+      Qubix.Ui.add (Qubix.Ui.checkbox "Include" ~checked:true);
+      Qubix.Ui.add (Qubix.Ui.progress 60);
+      Qubix.Ui.add (Qubix.Ui.description_list [| "a" |] [| "b" |]));
+  check "options default to off and none"
+    (noted_in_order [ "checkbox Include 1 0 0"; "progress 60 '' 0"; "description list 1 1 -1" ])
+
+let test_states () =
+  let x = typed 'x' and enter = key Qubix.Key.enter and esc = key Qubix.Key.esc in
+  let list = Qubix.List_state.make ~rows:4 () in
+  check "a move says where to" (Qubix.List_state.handle_key list x 3 = Some (Select 1) && list.selected = 1);
+  check "Enter says which row" (Qubix.List_state.handle_key list enter 3 = Some (Confirm 2));
+  check "Esc cancels" (Qubix.List_state.handle_key list esc 3 = Some Cancel);
+  check "other keys do nothing" (Qubix.List_state.handle_key list (typed 'q') 3 = None);
+  let tabs = Qubix.Tabs_state.make () in
+  check "tabs move and wrap" (Qubix.Tabs_state.handle_key tabs (typed 'z') 3 = Some (Select 2) && Qubix.Tabs_state.next tabs 3 = Some (Select 0));
+  tabs.disabled <- true;
+  check "disabled tabs say so" (Qubix.Tabs_state.handle_key tabs x 3 = Some Disabled && tabs.selected = 0);
+  check "movement keys" (Qubix.nav (typed 'f') = Some Up && Qubix.nav enter = Some Enter && Qubix.nav (typed 'q') = None)
+
+type state = Normal | Disabled
+
+let test_control () =
+  let control = Control.make [| (Normal, "Normal"); (Disabled, "Disabled") |] in
+  control.result <- "done";
+  check "a release stays" (Control.handle_key control { (typed 'x') with down = false } = Some Stay);
+  check "Enter is the control's own" (Control.handle_key control (key Qubix.Key.enter) = None && control.result = "done");
+  check "X moves to the next state and clears the result"
+    (Control.handle_key control (typed 'x') = Some Stay && Control.state control = Disabled && control.result = "");
+  check "the state called Disabled refuses" (Control.refused control && control.result = Control.disabled_result);
+  check "Esc leaves" (Control.handle_key control (key Qubix.Key.esc) = Some Leave);
+  ignore (notes ());
+  (Demo.of_view (List.hd Demos.all).info ~handle_key:(fun _ -> Stay) (fun () -> Control.view control ~hints:[ ("ent", "act") ] (Qubix.Ui.box ())))
+    .render
+    { Qubix.theme = theme 0; status };
+  check "a view has the demo's title, the control's hints and then the frame's"
+    (noted_in_order [ "begin"; "title title bar"; "box 0"; "hint ent act"; "hint f/x state"; "hint fn+h help"; "tabs 1 of 2 style 1"; "end" ])
+
 let () =
   test_pages ();
   test_search ();
   test_selection ();
   test_demos ();
   test_rendering ();
+  test_builders ();
+  test_states ();
+  test_control ();
   print_endline "catalogue: all tests passed"

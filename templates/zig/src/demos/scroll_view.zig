@@ -4,54 +4,42 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Page", "Disabled" };
 const lines = [_][]const u8{
     "Qubix keeps every key in reach.", "Home shows six tiles a page.",     "F X Z C move the selection.",    "Enter opens, Space searches.",
     "Hold Tab to lock the device.",    "Hold Esc to go Home.",             "Fn+H shows help anywhere.",      "Themes give colours to roles.",
     "Apps draw into a framebuffer.",   "Events arrive on standard input.", "The kit does the rest for you.", "That is all for now.",
 };
 const visible = 5;
+/// The first line of the last complete view, where scrolling stops.
+const last = lines.len - visible;
 
-var state: usize = 0;
-var first: usize = 0;
-var result: []const u8 = "";
+const ScrollView = struct {
+    control: control.Control(enum { normal, page, disabled }) = .{},
+    first: usize = 0,
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
+    pub fn handleKey(self: *ScrollView, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        const step = control.step(event);
+        if (step == 0 or self.control.refused()) return .stay;
+        const amount: i32 = if (self.control.state() == .page) visible else 1;
+        self.first = @intCast(std.math.clamp(@as(i32, @intCast(self.first)) + step * amount, 0, last));
+        self.control.result = if (self.first == last) "The end" else "";
         return .stay;
     }
-    const step = control.step(event);
-    if (step == 0) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
+
+    pub fn view(self: *const ScrollView, ui: *kit.Ui) void {
+        const text = ui.column().grow().gap(.tiny);
+        for (lines[self.first..][0..visible]) |line| _ = text.child(ui.text(line).color(.name));
+        self.control.view(ui, &.{.{ .key = "z/c", .action = "scroll" }}, ui.row().fillWidth().gap(.medium).disabled(self.control.disabled()).children(.{
+            text,
+            ui.scrollBar(self.first, visible, lines.len).background(.tile),
+        }));
     }
-    const amount: i32 = if (state == 1) visible else 1;
-    // Stop at the last complete view.
-    first = @intCast(std.math.clamp(@as(i32, @intCast(first)) + step * amount, 0, lines.len - visible));
-    result = if (first == lines.len - visible) "The end" else "";
-    return .stay;
-}
+};
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    for (lines[first .. first + visible], 0..) |line, index| kit.mono.draw(canvas, ui.left, 48 + @as(i32, @intCast(index)) * 16, line, if (state == 2) theme.wallpaper else theme.name);
-    const track: kit.Rect = .{ .x = 310, .y = 46, .w = 4, .h = 80 };
-    canvas.fill(track, theme.tile);
-    const total: i32 = lines.len;
-    const thumb_height = @divTrunc(track.h * visible, total);
-    const thumb_top = track.y + @divTrunc((track.h - thumb_height) * @as(i32, @intCast(first)), total - visible);
-    canvas.fill(.{ .x = track.x, .y = thumb_top, .w = 4, .h = thumb_height }, theme.main);
-    control.frame(canvas, context, .{ .title = "Scroll view", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "z/c", .action = "scroll" }} });
-}
-
-pub const demo: Demo = .{
+pub const demo = Demo.of(ScrollView, .{
     .info = .{
         .name = "Scroll view",
         .category = .navigation,
@@ -61,6 +49,4 @@ pub const demo: Demo = .{
         .result = "It stops at the last full view. The bar shows the position.",
     },
     .file = "scroll_view",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

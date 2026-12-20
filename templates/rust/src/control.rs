@@ -1,11 +1,85 @@
 //! What the proposed controls share: states along the top that F/X steps through, a line for
-//! the result of the last action, and the hint bar.
+//! the result of the last action, and the hint bar. Control is the frame for demos with a
+//! view; the functions after it are for those that draw by hand.
 
-use crate::qubix::{key, text_width, Canvas, Context, Hint, Key, Rect, Theme, WIDTH};
+use std::marker::PhantomData;
+
+use crate::demo::Reply;
+use crate::qubix::{
+    key, text_width, Canvas, Context, Element, Hint, Key, Rect, Role, Sides, Space, TabStyle, TabsOptions, TabsState,
+    Theme, Ui, WIDTH,
+};
 use crate::ui::{self, Direction};
 
 /// What a key does in the Disabled state, which every control has.
 pub const DISABLED_RESULT: &str = "Disabled: no change";
+
+/// The states of a control demo, such as Normal, Mixed and Disabled. The one named Disabled
+/// refuses every key.
+pub trait States: Copy + PartialEq + 'static {
+    const ALL: &'static [Self];
+    /// Their names on the strip, in the same order.
+    const NAMES: &'static [&'static str];
+}
+
+/// The frame of a control demo: its states along the top, the control in the middle, the
+/// result of the last key under it, and the hints.
+pub struct Control<S: States> {
+    pub states: TabsState,
+    /// What the last key did, or why it did nothing.
+    pub result: &'static str,
+    kind: PhantomData<S>,
+}
+
+impl<S: States> Default for Control<S> {
+    fn default() -> Self {
+        Control { states: TabsState { vertical: true, ..TabsState::new() }, result: "", kind: PhantomData }
+    }
+}
+
+impl<S: States> Control<S> {
+    pub fn state(&self) -> S {
+        S::ALL[self.states.selected as usize]
+    }
+
+    pub fn disabled(&self) -> bool {
+        S::NAMES[self.states.selected as usize] == "Disabled"
+    }
+
+    /// The keys every control shares: Esc leaves, and F/X moves to another state and clears
+    /// the result. None when the key is the control's own.
+    pub fn handle_key(&mut self, key: &Key) -> Option<Reply> {
+        if !key.down {
+            return Some(Reply::Stay);
+        }
+        if key.is(key::ESC) {
+            return Some(Reply::Leave);
+        }
+        self.states.handle_key(key, S::NAMES.len())?;
+        self.result = "";
+        Some(Reply::Stay)
+    }
+
+    /// In the Disabled state, says that the key changes nothing. Returns whether it did.
+    pub fn refused(&mut self) -> bool {
+        if self.disabled() {
+            self.result = DISABLED_RESULT;
+        }
+        self.disabled()
+    }
+
+    /// The screen: the control's own hints, then F/X and Fn+H while they fit.
+    pub fn view<'frame>(&self, ui: &Ui<'frame>, hints: &[Hint], control: Element<'frame>) {
+        ui.hints(hints);
+        ui.hint("f/x", "state");
+        ui.hint("fn+h", "help");
+        ui.add([
+            ui.tabs(&self.states, S::NAMES, TabsOptions { style: TabStyle::Segmented }),
+            ui.column().grow().center().padding_sides(Sides::x(Space::Large)).child(control),
+            ui.text(self.result).color(Role::Highlight).padding(Space::Small),
+        ]);
+    }
+}
 
 /// F/X, or Fn with them, moves to the previous or next state. Returns whether it did.
 pub fn change_state(state: &mut usize, count: usize, key: &Key) -> bool {
@@ -97,4 +171,31 @@ pub fn label_box(canvas: &mut Canvas, theme: &Theme, y: i32, width: i32, label: 
         theme.name
     };
     canvas.text(rect.x + (width - text_width(label)) / 2, y + 8, label, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    enum State {
+        Normal,
+        Disabled,
+    }
+
+    impl States for State {
+        const ALL: &'static [Self] = &[State::Normal, State::Disabled];
+        const NAMES: &'static [&'static str] = &["Normal", "Disabled"];
+    }
+
+    #[test]
+    fn f_and_x_change_the_state_and_disabled_refuses() {
+        let mut control = Control::<State> { result: "Saved", ..Control::default() };
+        assert_eq!(control.handle_key(&Key::named(key::ENTER)), None);
+        assert_eq!(control.handle_key(&Key::typed('x')), Some(Reply::Stay));
+        assert_eq!((control.state(), control.result), (State::Disabled, ""));
+        assert!(control.refused());
+        assert_eq!(control.result, DISABLED_RESULT);
+        assert_eq!(control.handle_key(&Key::named(key::ESC)), Some(Reply::Leave));
+    }
 }

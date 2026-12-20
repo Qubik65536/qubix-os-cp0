@@ -1,7 +1,9 @@
 //! List: the full Search screen. Type to filter, move with Fn and the arrows, open with Enter.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect};
+use crate::qubix::{
+    key, EmptyStateOptions, Field, FieldOutcome, Hint, Key, ListEvent, ListOptions, ListState, Role, Space, Ui,
+};
 use crate::ui;
 
 static INFO: Info = Info {
@@ -16,21 +18,37 @@ static INFO: Info = Info {
 
 const NAMES: [&str; 10] =
     ["settings", "files", "terminal", "network", "ssh", "keyboard", "gps", "messages", "listener", "nfc"];
-const ROWS: usize = 4;
 
-#[derive(Default)]
+/// The names that contain the query. Names that start with it come first.
+fn matches<'a>(query: &str, buffer: &'a mut [&'static str; NAMES.len()]) -> &'a [&'static str] {
+    let mut count = 0;
+    for at_start in [true, false] {
+        for name in NAMES {
+            let Some(at) = ui::find_ignore_case(name, query) else { continue };
+            if (at == 0) != at_start {
+                continue;
+            }
+            buffer[count] = name;
+            count += 1;
+        }
+    }
+    &buffer[..count]
+}
+
 pub struct List {
-    query: String,
-    selected: usize,
+    query: Field,
+    /// Four rows show. Letters type, so only the arrows move.
+    list: ListState,
     opened: Option<&'static str>,
 }
 
-impl List {
-    /// The names that contain the query. Names that start with it come first.
-    fn matches(&self) -> Vec<&'static str> {
-        let starts = NAMES.iter().filter(|name| name.starts_with(&self.query));
-        let rest = NAMES.iter().filter(|name| !name.starts_with(&self.query) && name.contains(&self.query));
-        starts.chain(rest).copied().collect()
+impl Default for List {
+    fn default() -> Self {
+        List {
+            query: Field::new(24, false).expect("a free text field"),
+            list: ListState { rows: 4, typing: true, ..ListState::new() },
+            opened: None,
+        }
     }
 }
 
@@ -49,56 +67,50 @@ impl Demo for List {
             }
             return Reply::Stay;
         }
-        let found = self.matches();
-        if let Some(character) = key.character() {
-            if self.query.len() < 24 && !key.ctrl && !key.alt {
-                self.query.push(character);
-                self.selected = 0;
+        // As in the other templates, the field takes letters and Backspace, and nothing else.
+        if key.is(key::CHARACTER) || key.is(key::BACKSPACE) {
+            if self.query.key(*key) != FieldOutcome::Ignored {
+                self.list.selected = 0;
             }
             return Reply::Stay;
         }
-        match key.named {
-            key::ESC => return Reply::Leave,
-            key::BACKSPACE => {
-                self.query.pop();
-                self.selected = 0;
-            }
-            key::UP => self.selected = self.selected.saturating_sub(1),
-            key::DOWN if self.selected + 1 < found.len() => self.selected += 1,
-            key::ENTER if !found.is_empty() => self.opened = Some(found[self.selected]),
-            _ => {}
+        let mut buffer = [""; NAMES.len()];
+        let found = matches(self.query.text(), &mut buffer);
+        match self.list.handle_key(key, found.len()) {
+            Some(ListEvent::Confirm(index)) => self.opened = Some(found[index]),
+            Some(ListEvent::Cancel) => return Reply::Leave,
+            Some(ListEvent::Select(_)) | None => {}
         }
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
+    fn view(&self, ui: &mut Ui) {
         if let Some(name) = self.opened {
-            canvas.title_bar(name);
-            ui::paragraph(canvas, 40, "A placeholder. Esc returns with the query and the selection kept.", theme.name);
-            canvas.hint_bar(&[Hint { key: "esc", action: "back" }], 0, 0);
+            ui.title(name);
+            ui.hint("esc", "back");
+            ui.add(
+                ui.text("A placeholder. Esc returns with the query and the selection kept.")
+                    .wrap()
+                    .color(Role::Name)
+                    .padding(Space::Medium),
+            );
             return;
         }
-        canvas.text_field(Rect::new(4, 22, 312, 23), "~$", &self.query);
-        let found = self.matches();
-        let first = (self.selected + 1).saturating_sub(ROWS);
-        for (position, name) in found.iter().enumerate().skip(first).take(ROWS) {
-            canvas.list_item(
-                Rect::new(4, 48 + (position - first) as i32 * 26, 312, 26),
-                None,
-                name,
-                position == self.selected,
-            );
-        }
-        if found.is_empty() {
-            canvas.text(12, 58, "no app has this in its name", theme.text);
-        }
-        canvas.title_bar("find");
-        let hints = [
+        let mut buffer = [""; NAMES.len()];
+        let found = matches(self.query.text(), &mut buffer);
+        ui.title("find");
+        ui.hints(&[
             Hint { key: "ent", action: "open" },
             Hint { key: "fn+f/x", action: "move" },
             Hint { key: "esc", action: "back" },
-        ];
-        canvas.hint_bar(&hints, 0, 0);
+        ]);
+        ui.add([
+            ui.input(&self.query, "~$"),
+            if !found.is_empty() {
+                ui.list(&self.list, found, ListOptions::default())
+            } else {
+                ui.empty_state("no app has this in its name", EmptyStateOptions::default())
+            },
+        ]);
     }
 }

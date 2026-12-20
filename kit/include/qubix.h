@@ -376,6 +376,49 @@ qubix_element qubix_ui_tile(int32_t icon, const char *name, size_t length, bool 
 qubix_element qubix_ui_description_list(const qubix_string *labels, const qubix_string *values, size_t count, int32_t selected);
 /* A question over the screen with a button for each answer; focus says which is focused. */
 void qubix_ui_dialog(const char *message, size_t length, const qubix_string *answers, size_t count, const qubix_tabs_state *focus);
+/* The components of the catalogue's controls. */
+/* A header row, marked v when expanded and > when not, and the body indented under it. */
+qubix_element qubix_ui_accordion(const char *title, size_t length, bool expanded, qubix_element body, bool selected, bool disabled);
+/* A notice with a bar down its left side, in the highlight when something failed. */
+qubix_element qubix_ui_alert(const char *title, size_t title_length, const char *message, size_t message_length, bool failed);
+/* Actions one under the other; the state's selected one has the focus. */
+qubix_element qubix_ui_menu(const qubix_tabs_state *state, const qubix_string *labels, size_t count);
+qubix_element qubix_ui_rating(uint32_t value, uint32_t most, bool disabled);
+/* A field with the saved choice. open is NULL while closed, else the menu's state. */
+qubix_element qubix_ui_select(const qubix_string *labels, size_t count, uint32_t saved, const qubix_tabs_state *open, bool disabled);
+/* A bar in place of text that is still loading, as wide as this many characters. */
+qubix_element qubix_ui_skeleton(uint32_t characters);
+/* failed: the step that failed, or -1. */
+qubix_element qubix_ui_steps(const qubix_string *names, size_t count, uint32_t current, int32_t failed, bool disabled);
+
+/* The views and data of the catalogue: table, chart, split view, sheet and popover, and lists
+ * with more options. */
+typedef struct {
+    bool scroll_bar; /* a thin bar beside the rows that shows the part in view */
+    bool compact;    /* rows as high as a compact control, for rows without icons */
+    bool disabled;   /* muted, with no row marked */
+} qubix_list_options;
+qubix_element qubix_ui_list_with(const qubix_list_state *state, const qubix_list_entry *items, size_t count, qubix_list_options options);
+typedef struct {
+    qubix_string title; /* the header shows when any column has a title */
+    uint32_t alignment; /* QUBIX_JUSTIFY_START, or QUBIX_JUSTIFY_END for numbers */
+    int32_t color;      /* a QUBIX_ROLE_ for the cells, or -1 for the row's */
+} qubix_table_column;
+/* The first column takes the room the others leave; they are as wide as their widest cell.
+ * cells has row_count rows of column_count cells; up to 16 columns, 64 rows and 512 cells.
+ * selected: the marked row, or -1. */
+qubix_element qubix_ui_table(const qubix_table_column *columns, size_t column_count, const qubix_string *cells, size_t row_count, int32_t selected, bool compact, bool disabled);
+enum { QUBIX_CHART_STYLE_BARS = 0, QUBIX_CHART_STYLE_POINTS = 1 };
+/* Up to 128 values between low and high, copied. cursor: the value in the highlight colour,
+ * or -1. It grows to the room it is given. */
+qubix_element qubix_ui_chart(const int32_t *values, size_t count, int32_t low, int32_t high, int32_t cursor, uint32_t style, bool disabled);
+/* Layers that the kit places once the screen is laid out: a sheet over the bottom of an
+ * element, leaving its first row in view, and a popover beside an element. */
+void qubix_ui_sheet(qubix_element over, qubix_element content);
+void qubix_ui_popover(qubix_element beside, qubix_element content);
+/* Two framed panes that share the room: share is the first one's part, from 0 to 100. Beside
+ * each other a handle marks the divider. It fills its parent. */
+qubix_element qubix_ui_split_view(qubix_element first, qubix_element second, uint8_t share, bool stacked, bool disabled);
 
 #ifdef __cplusplus
 }

@@ -5,6 +5,7 @@
 #include "ui.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 
@@ -55,6 +56,18 @@ std::vector<int> search(std::string_view query) {
         }
     }
     return found;
+}
+
+/// Draws a demo: by hand, or from its view under its name in lowercase, as titles are.
+void draw_demo(qubix::Canvas &canvas, const qubix::Context &context, const Demo &demo) {
+    if (!demo.view) return demo.render(canvas, context);
+    qubix::Ui frame(canvas, context);
+    std::array<char, 32> title;
+    size_t length = std::min(demo.info.name.size(), title.size());
+    std::transform(demo.info.name.begin(), demo.info.name.begin() + static_cast<std::ptrdiff_t>(length), title.begin(),
+                   [](char letter) { return static_cast<char>(std::tolower(static_cast<unsigned char>(letter))); });
+    frame.title({title.data(), length});
+    demo.view(frame);
 }
 
 void draw_rows(qubix::Canvas &canvas, int top, int rows, const std::vector<int> &indexes, int selected) {
@@ -215,7 +228,7 @@ void Catalogue::render(qubix::Canvas &canvas, const qubix::Context &context) con
     case View::search: render_search(canvas, context); break;
     case View::demo:
         if (guide_) render_guide(canvas, context);
-        else all_demos()[open_]->render(canvas, context);
+        else draw_demo(canvas, context, *all_demos()[open_]);
         break;
     }
 }

@@ -1,55 +1,50 @@
 //! Message: a conversation of bubbles, one selected at a time.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Attachment", "Disabled" };
 const Line = struct { mine: bool, text: []const u8 };
+
 const lines = [_]Line{
     .{ .mine = false, .text = "Are you at the park?" },
     .{ .mine = true, .text = "Yes, by the lake" },
     .{ .mine = false, .text = "Coming now" },
 };
 
-var state: usize = 0;
-var selected: usize = 1;
-var result: []const u8 = "";
-
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
-        return .stay;
-    }
-    if (control.step(event) == 0) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    selected = control.cycle(selected, lines.len, event);
-    return .stay;
+/// A message: yours on the right in the main colour, the others on the left.
+fn bubble(ui: *kit.Ui, text: []const u8, mine: bool, selected: bool) *kit.ui.Element {
+    const box = ui.row().height(kit.ui.compact_height).alignment(.center).paddingX(.medium)
+        .background(if (mine) .main else .tile)
+        .color(if (mine) .text_on_main else .name)
+        .child(ui.text(text));
+    if (selected) _ = box.border(.highlight);
+    return ui.row().justify(if (mine) .end else .start).child(box);
 }
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    for (lines, 0..) |line, index| {
-        const attachment = state == 1 and index == 1;
-        const text = if (attachment) "[photo.jpg 12 KB]" else line.text;
-        const width = kit.mono.measure(text) + 12;
-        const rect: kit.Rect = .{ .x = if (line.mine) 316 - width - 4 else 8, .y = 46 + @as(i32, @intCast(index)) * 26, .w = width, .h = 22 };
-        canvas.fill(rect, if (line.mine) theme.main else theme.tile);
-        if (index == selected and state != 2) canvas.stroke(rect, 1, theme.highlight);
-        kit.mono.draw(canvas, rect.x + 6, rect.y + 6, text, if (line.mine) theme.text_on_main else theme.name);
-    }
-    control.frame(canvas, context, .{ .title = "Message", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "z/c", .action = "select" }} });
-}
+const Message = struct {
+    control: control.Control(enum { normal, attachment, disabled }) = .{},
+    selected: kit.TabsState = .{ .selected = 1 },
 
-pub const demo: Demo = .{
+    pub fn handleKey(self: *Message, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (control.step(event) == 0 or self.control.refused()) return .stay;
+        _ = self.selected.handleKey(event, lines.len);
+        return .stay;
+    }
+
+    pub fn view(self: *const Message, ui: *kit.Ui) void {
+        const conversation = ui.column().fillWidth().gap(.small).disabled(self.control.disabled());
+        for (lines, 0..) |line, index| {
+            const attachment = self.control.state() == .attachment and index == 1;
+            _ = conversation.child(bubble(ui, if (attachment) "[photo.jpg 12 KB]" else line.text, line.mine, index == self.selected.selected));
+        }
+        self.control.view(ui, &.{.{ .key = "z/c", .action = "select" }}, conversation);
+    }
+};
+
+pub const demo = Demo.of(Message, .{
     .info = .{
         .name = "Message",
         .category = .feedback,
@@ -59,6 +54,4 @@ pub const demo: Demo = .{
         .result = "Yours sit on the right. The selection shows in context.",
     },
     .file = "message",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

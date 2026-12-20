@@ -1,58 +1,44 @@
 //! Colour picker: chooses a colour role, never a literal colour.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Contrast", "Disabled" };
-const roles = [_][]const u8{ "main", "highlight", "icon", "name" };
+const roles = [_]kit.Role{ .main, .highlight, .icon, .name };
+const sample = "Aa";
 
-var state: usize = 0;
-var chosen: usize = 0;
-var result: []const u8 = "";
-
-fn colorOf(theme: *const kit.Theme, index: usize) kit.Color {
-    return switch (index) {
-        0 => theme.main,
-        1 => theme.highlight,
-        2 => theme.icon,
-        else => theme.name,
-    };
+/// A role's colour, framed when it is the chosen one. Contrast shows text in the background
+/// colour on it; otherwise an empty box of the same size keeps every swatch one size.
+fn swatch(ui: *kit.Ui, role: kit.Role, contrast: bool, chosen: bool) *kit.ui.Element {
+    const inside = if (contrast) ui.text(sample).color(.background) else ui.box().size(kit.mono.measure(sample), kit.mono.lineHeight());
+    const frame = ui.row().padding(.tiny).child(ui.row().paddingX(.large).paddingY(.medium).background(role).child(inside));
+    return if (chosen) frame.border(.name) else frame;
 }
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
+const ColourPicker = struct {
+    control: control.Control(enum { normal, contrast, disabled }) = .{},
+    chosen: kit.TabsState = .{},
+
+    pub fn handleKey(self: *ColourPicker, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (control.step(event) == 0 or self.control.refused()) return .stay;
+        _ = self.chosen.handleKey(event, roles.len);
+        self.control.result = @tagName(roles[self.chosen.selected]);
         return .stay;
     }
-    if (control.step(event) == 0) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    chosen = control.cycle(chosen, roles.len, event);
-    result = roles[chosen];
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    for (roles, 0..) |_, index| {
-        const rect: kit.Rect = .{ .x = 60 + @as(i32, @intCast(index)) * 52, .y = 56, .w = 44, .h = 30 };
-        canvas.fill(rect, colorOf(theme, index));
-        if (index == chosen and state != 2) canvas.stroke(.{ .x = rect.x - 3, .y = rect.y - 3, .w = rect.w + 6, .h = rect.h + 6 }, 1, theme.name);
-        if (state == 1) kit.mono.draw(canvas, rect.x + 10, rect.y + 11, "Aa", theme.background);
+    pub fn view(self: *const ColourPicker, ui: *kit.Ui) void {
+        const swatches = ui.row().gap(.small);
+        for (roles, 0..) |role, index| _ = swatches.child(swatch(ui, role, self.control.state() == .contrast, index == self.chosen.selected));
+        self.control.view(ui, &.{.{ .key = "z/c", .action = "choose" }}, ui.column().gap(.medium).disabled(self.control.disabled()).children(.{
+            swatches,
+            ui.text(@tagName(roles[self.chosen.selected])).color(.name),
+        }));
     }
-    kit.mono.draw(canvas, 60, 100, roles[chosen], theme.name);
-    control.frame(canvas, context, .{ .title = "Colour picker", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "z/c", .action = "choose" }} });
-}
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(ColourPicker, .{
     .info = .{
         .name = "Colour picker",
         .category = .fields,
@@ -62,6 +48,4 @@ pub const demo: Demo = .{
         .result = "The role name names the choice, so it survives a theme change.",
     },
     .file = "colour_picker",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

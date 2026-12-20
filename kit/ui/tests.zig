@@ -364,3 +364,24 @@ test "random trees: what fits lies inside its parent, and nothing panics" {
     }
     try std.testing.expect(checked > 1000);
 }
+
+test "a list can have compact rows, and a disabled one is muted with no row marked" {
+    loadThemes();
+    for ([_]*const themes.Theme{ &default_theme, &orange_theme }) |theme| {
+        var ui: Ui = .begin(&canvas, context(theme));
+        canvas.clear(theme.background);
+        const state: ui_module.ListState = .{ .selected = 1 };
+        const compact = ui.list(&state, &[_][]const u8{ "a", "b" }, .{ .compact = true });
+        const muted = ui.list(&state, &[_][]const u8{ "a", "b" }, .{ .disabled = true });
+        ui.add(.{ compact, muted });
+        ui.end();
+        const first = ui.element(compact.first);
+        try std.testing.expectEqual(ui_module.compact_height, first.rect.h);
+        try std.testing.expectEqual(first.rect.y + ui_module.compact_height, ui.element(first.next).rect.y);
+        // Disabled, the selected row looks like the others, and its text is muted.
+        const row = ui.element(ui.element(muted.first).next);
+        try std.testing.expectEqual(ui_module.row_height, row.rect.h);
+        try std.testing.expectEqual(theme.tile, canvas.pixels[@intCast(row.rect.y * canvases.width + row.rect.x)]);
+        try std.testing.expect(ui.element(row.first).resolved.muted);
+    }
+}

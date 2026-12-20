@@ -1,59 +1,49 @@
 //! Diff: what changed, with old and new values together.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Inline", "Disabled" };
-const Change = struct { name: []const u8, old: []const u8, new: []const u8 };
-const changes = [_]Change{
-    .{ .name = "timeout", .old = "2 min", .new = "5 min" },
-    .{ .name = "theme", .old = "default", .new = "orange" },
-    .{ .name = "sounds", .old = "on", .new = "off" },
+/// Each change: the setting, its old value and its new one.
+const changes = [_][3][]const u8{
+    .{ "timeout", "2 min", "5 min" },
+    .{ "theme", "default", "orange" },
+    .{ "sounds", "on", "off" },
 };
 
-var state: usize = 0;
-var selected: usize = 0;
-var result: []const u8 = "";
+const Diff = struct {
+    control: control.Control(enum { normal, @"inline", disabled }) = .{},
+    selected: usize = 0,
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
+    pub fn handleKey(self: *Diff, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (control.step(event) == 0 or self.control.refused()) return .stay;
+        self.selected = control.cycle(self.selected, changes.len, event);
         return .stay;
     }
-    if (control.step(event) == 0) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    selected = control.cycle(selected, changes.len, event);
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    for (changes, 0..) |change, index| {
-        const y = 48 + @as(i32, @intCast(index)) * 24;
-        const chosen = index == selected and state != 2;
-        if (chosen) canvas.fill(.{ .x = 4, .y = y - 4, .w = 312, .h = 22 }, theme.tile);
-        kit.mono.draw(canvas, 12, y, change.name, theme.text);
-        if (state == 1) {
-            var buffer: [32]u8 = undefined;
-            kit.mono.draw(canvas, 100, y, std.fmt.bufPrint(&buffer, "{s} -> {s}", .{ change.old, change.new }) catch unreachable, theme.name);
-        } else {
-            kit.mono.draw(canvas, 100, y, change.old, theme.wallpaper);
-            kit.mono.draw(canvas, 210, y, change.new, theme.highlight);
+    pub fn view(self: *const Diff, ui: *kit.Ui) void {
+        // Inline puts both values in one column, the old one first.
+        const together = self.control.state() == .@"inline";
+        var joined: [changes.len][2][]const u8 = undefined;
+        var rows: [changes.len][]const []const u8 = undefined;
+        for (&changes, &joined, &rows) |*change, *pair, *row| {
+            pair.* = .{ change[0], ui.print("{s} -> {s}", .{ change[1], change[2] }) };
+            row.* = if (together) pair else change;
         }
+        const columns: []const kit.ui.TableColumn = if (together)
+            &.{ .{}, .{ .color = .name } }
+        else
+            &.{ .{}, .{ .color = .muted }, .{ .color = .highlight } };
+        self.control.view(ui, &.{.{ .key = "z/c", .action = "line" }}, ui.table(columns, &rows, .{
+            .selected = if (self.control.disabled()) null else self.selected,
+            .disabled = self.control.disabled(),
+        }).fillWidth());
     }
-    control.frame(canvas, context, .{ .title = "Diff", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "z/c", .action = "line" }} });
-}
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(Diff, .{
     .info = .{
         .name = "Diff",
         .category = .data,
@@ -63,6 +53,4 @@ pub const demo: Demo = .{
         .result = "Old and new values stay on the same line in both layouts.",
     },
     .file = "diff",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

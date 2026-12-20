@@ -1,8 +1,8 @@
 //! Switch: turns a setting on or off at once, with the value in words too.
 
-use crate::control::{self, Screen};
+use crate::control::{Control, States};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect};
+use crate::qubix::{key, Hint, Key, SwitchOptions, Ui};
 
 static INFO: Info = Info {
     name: "Switch",
@@ -14,13 +14,22 @@ static INFO: Info = Info {
     result: "The word on or off repeats the position, even in Compact.",
 };
 
-const STATES: [&str; 3] = ["Normal", "Compact", "Disabled"];
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    Normal,
+    Compact,
+    Disabled,
+}
+
+impl States for State {
+    const ALL: &'static [Self] = &[State::Normal, State::Compact, State::Disabled];
+    const NAMES: &'static [&'static str] = &["Normal", "Compact", "Disabled"];
+}
 
 #[derive(Default)]
 pub struct Switch {
-    state: usize,
+    control: Control<State>,
     on: bool,
-    result: &'static str,
 }
 
 impl Demo for Switch {
@@ -29,45 +38,28 @@ impl Demo for Switch {
     }
 
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
-            return Reply::Stay;
+        if let Some(reply) = self.control.handle_key(key) {
+            return reply;
         }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
-        if control::change_state(&mut self.state, STATES.len(), key) {
-            self.result = "";
-            return Reply::Stay;
-        }
-        if !key.is(key::ENTER) {
-            return Reply::Stay;
-        }
-        if self.state == 2 {
-            self.result = control::DISABLED_RESULT;
+        if !key.is(key::ENTER) || self.control.refused() {
             return Reply::Stay;
         }
         self.on = !self.on;
-        self.result = if self.on { "Sound muted" } else { "Sound on" };
+        self.control.result = if self.on { "Sound muted" } else { "Sound on" };
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let muted = self.state == 2;
-        let track = Rect::new(200, 72, 36, 16);
-        canvas.fill(track, if self.on && !muted { theme.main } else { theme.tile });
-        canvas.stroke(track, 1, if muted { theme.wallpaper } else { theme.main });
-        let knob = Rect::new(if self.on { 222 } else { 202 }, 74, 12, 12);
-        canvas.fill(knob, if muted { theme.wallpaper } else { theme.highlight });
-        if self.state != 1 {
-            canvas.text(70, 76, "Mute sound", if muted { theme.wallpaper } else { theme.name });
-        }
-        canvas.text(246, 76, if self.on { "on" } else { "off" }, theme.text);
-        let hints = [Hint { key: "ent", action: "switch" }];
-        control::frame(
-            canvas,
-            context,
-            Screen { title: "Switch", states: &STATES, state: self.state, result: self.result, hints: &hints },
+    fn view(&self, ui: &mut Ui) {
+        self.control.view(
+            ui,
+            &[Hint { key: "ent", action: "switch" }],
+            ui.toggle_switch(
+                self.on,
+                SwitchOptions {
+                    label: if self.control.state() == State::Compact { "" } else { "Mute sound" },
+                    disabled: self.control.disabled(),
+                },
+            ),
         );
     }
 }

@@ -4,51 +4,38 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "No text", "Disabled" };
 const sample = "Hello Qubix";
 
-var state: usize = 0;
-var copied: usize = 0;
-var result: []const u8 = "";
-var buffer: [32]u8 = undefined;
+const Clipboard = struct {
+    control: control.Control(enum { normal, no_text, disabled }) = .{},
+    copied: bool = false,
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
+    pub fn handleKey(self: *Clipboard, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (!event.is(.enter) or self.control.refused()) return .stay;
+        if (self.control.state() == .no_text) {
+            self.control.result = "Nothing selected: nothing copied";
+            return .stay;
+        }
+        self.copied = true;
+        self.control.result = std.fmt.comptimePrint("Copied {d} characters", .{sample.len});
         return .stay;
     }
-    if (!event.is(.enter)) return .stay;
-    result = switch (state) {
-        0 => copy: {
-            copied = sample.len;
-            break :copy std.fmt.bufPrint(&buffer, "Copied {d} characters", .{copied}) catch unreachable;
-        },
-        1 => "Nothing selected: nothing copied",
-        else => control.disabled_result,
-    };
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    const text = "Say " ++ sample ++ " to your friends";
-    kit.mono.draw(canvas, 30, 70, text, theme.text);
-    // The selection: the sample, highlighted, unless the state has none.
-    if (state != 1) {
-        canvas.fill(.{ .x = 30 + 4 * kit.mono.advance - 1, .y = 66, .w = kit.mono.measure(sample) + 2, .h = 17 }, theme.main);
-        kit.mono.draw(canvas, 30 + 4 * kit.mono.advance, 70, sample, theme.text_on_main);
+    pub fn view(self: *const Clipboard, ui: *kit.Ui) void {
+        // The sample is the selection, unless the state has none. It keeps its height either way.
+        const selection = ui.text(sample).paddingY(.tiny);
+        if (self.control.state() != .no_text) _ = selection.background(.main).color(.text_on_main);
+        self.control.view(ui, &.{.{ .key = "ent", .action = "copy" }}, ui.column().gap(.medium).disabled(self.control.disabled()).children(.{
+            ui.row().alignment(.center).children(.{ ui.text("Say "), selection, ui.text(" to your friends") }),
+            ui.textf("clipboard: {s}", .{if (self.copied) sample else "empty"}).color(.name),
+        }));
     }
-    var clip: [32]u8 = undefined;
-    kit.mono.draw(canvas, 30, 96, std.fmt.bufPrint(&clip, "clipboard: {s}", .{if (copied > 0) sample else "empty"}) catch unreachable, theme.name);
-    control.frame(canvas, context, .{ .title = "Clipboard", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "ent", .action = "copy" }} });
-}
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(Clipboard, .{
     .info = .{
         .name = "Clipboard",
         .category = .actions,
@@ -58,6 +45,4 @@ pub const demo: Demo = .{
         .result = "With nothing selected, the clipboard keeps what it had.",
     },
     .file = "clipboard",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

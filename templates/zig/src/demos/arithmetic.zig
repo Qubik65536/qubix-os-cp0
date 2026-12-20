@@ -4,7 +4,6 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
 const Parser = struct {
     text: []const u8,
@@ -66,50 +65,46 @@ fn evaluate(text: []const u8) ?f64 {
     return if (parser.peek() == null) value else null;
 }
 
-var line: [28]u8 = undefined;
-var length: usize = 0;
-var answer: [40]u8 = undefined;
-var answer_length: usize = 0;
+const Arithmetic = struct {
+    line: kit.TextField = .init(28),
+    answer: [40]u8 = undefined,
+    answer_length: usize = 0,
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    switch (event.key) {
-        .character => |character| if (length < line.len and !event.ctrl) {
-            line[length] = character;
-            length += 1;
-        },
-        .named => |named| switch (named) {
-            .esc => return .leave,
-            .space => if (length < line.len) {
-                line[length] = ' ';
-                length += 1;
-            },
-            .backspace => length -|= 1,
-            .enter => {
-                const result = if (evaluate(line[0..length])) |value|
-                    std.fmt.bufPrint(&answer, "= {d}", .{value})
-                else
-                    std.fmt.bufPrint(&answer, "? not an expression", .{});
-                answer_length = (result catch unreachable).len;
-            },
-            else => {},
-        },
+    pub fn handleKey(self: *Arithmetic, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        if (event.is(.enter)) {
+            const result = if (evaluate(self.line.text())) |value|
+                std.fmt.bufPrint(&self.answer, "= {d}", .{value})
+            else
+                std.fmt.bufPrint(&self.answer, "? not an expression", .{});
+            self.answer_length = (result catch unreachable).len;
+            return .stay;
+        }
+        // The line takes characters, even with Alt, Space and Backspace, and nothing else.
+        if ((event.key == .character and !event.ctrl) or event.is(.space) or event.is(.backspace)) {
+            var plain = event;
+            plain.alt = false;
+            _ = self.line.handleKey(plain);
+        }
+        return .stay;
     }
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    kit.widgets.drawTextField(canvas, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, ">", line[0..length]);
-    kit.mono.draw(canvas, ui.left, 56, answer[0..answer_length], theme.highlight);
-    _ = ui.paragraph(canvas, 80, "Try (1 + 2) * 3 / 4, then 1 / 0.", theme.text);
-    kit.widgets.drawTitleBar(canvas, theme, "arithmetic", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "ent", .action = "evaluate" },
-        .{ .key = "bksp", .action = "delete" },
-        .{ .key = "esc", .action = "back" },
-    }, null);
-}
+    pub fn view(self: *const Arithmetic, ui: *kit.Ui) void {
+        ui.hints(&.{
+            .{ .key = "ent", .action = "evaluate" },
+            .{ .key = "bksp", .action = "delete" },
+            .{ .key = "esc", .action = "back" },
+        });
+        ui.add(.{
+            ui.input(&self.line, ">"),
+            ui.column().padding(.small).gap(.large).children(.{
+                ui.text(self.answer[0..self.answer_length]).color(.highlight),
+                ui.text("Try (1 + 2) * 3 / 4, then 1 / 0.").wrap(),
+            }),
+        });
+    }
+};
 
 test "the calculator follows precedence and refuses nonsense" {
     try std.testing.expectEqual(@as(?f64, 2.25), evaluate("(1 + 2) * 3 / 4"));
@@ -117,7 +112,7 @@ test "the calculator follows precedence and refuses nonsense" {
     for ([_][]const u8{ "", "1 +", "1 / 0", "(2", "2)", "abc" }) |text| try std.testing.expectEqual(@as(?f64, null), evaluate(text));
 }
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(Arithmetic, .{
     .info = .{
         .name = "Arithmetic",
         .category = .recipes,
@@ -127,6 +122,4 @@ pub const demo: Demo = .{
         .result = "Precedence and brackets work. Invalid input is refused, not guessed.",
     },
     .file = "arithmetic",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

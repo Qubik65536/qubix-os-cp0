@@ -471,10 +471,12 @@ A checkbox marks an item for inclusion. A switch changes a setting immediately.
 
 **Built.** The kit's [Ui](../kit/ui/ui.zig) builds a screen from elements: rows,
 columns, text, icons and components. An app says what is on the screen in `view`,
-and the kit lays it out and paints it. Ten Zig demos use it: List, Empty state, Title
-bar, Key hints, Checkbox, Switch, Tabs, Progress, Badge and Description list. The C
-interface has it too. *Next:* the C++, Rust and OCaml catalogues. Until then
-`./qubix compare` reports nine of these demos; List kept its pixels.
+and the kit lays it out and paints it. All 72 Zig demos use it, and its components
+include lists, tabs, buttons, checkboxes, switches, sliders, progress bars, badges,
+menus, selects, steps, ratings, alerts, accordions, tables, charts, split views,
+dialogs, sheets, popovers and notifications. The C interface has all of it, and the
+C++, Rust and OCaml templates wrap it in their own style; ten of their demos use it so
+far. *Next:* their other demos. Until then `./qubix compare` reports those demos.
 
 | Placed by hand | Built from the rules |
 | --- | --- |

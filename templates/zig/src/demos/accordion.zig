@@ -1,48 +1,41 @@
 //! Accordion: a section that opens for details and closes to a summary.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Details", "Disabled" };
+const Accordion = struct {
+    control: control.Control(enum { normal, details, disabled }) = .{},
+    open: bool = false,
 
-var state: usize = 0;
-var open = false;
-var result: []const u8 = "";
-
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        open = state == 1;
-        result = "";
+    pub fn handleKey(self: *Accordion, event: kit.KeyEvent) Reply {
+        const before = self.control.state();
+        if (self.control.handleKey(event)) |reply| {
+            if (self.control.state() != before) self.open = self.control.state() == .details;
+            return reply;
+        }
+        if (!event.is(.enter) or self.control.refused()) return .stay;
+        self.open = !self.open;
+        self.control.result = if (self.open) "Expanded" else "Collapsed";
         return .stay;
     }
-    if (!event.is(.enter)) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
+
+    pub fn view(self: *const Accordion, ui: *kit.Ui) void {
+        const disabled = self.control.disabled();
+        // Closed, a summary line still shows the values.
+        const body = if (self.open)
+            ui.descriptionList(&.{ "Volume", "Key sounds" }, &.{ "70%", "on" }, .{})
+        else
+            ui.text("Volume 70%, key sounds on");
+        self.control.view(ui, &.{.{ .key = "ent", .action = "expand" }}, ui.accordion("Audio", self.open, body, .{
+            .selected = !disabled,
+            .disabled = disabled,
+        }).fillWidth());
     }
-    open = !open;
-    result = if (open) "Expanded" else "Collapsed";
-    return .stay;
-}
+};
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    kit.widgets.drawListItem(canvas, theme, .{ .x = 4, .y = 46, .w = 312, .h = 24 }, null, if (open) "v Audio" else "> Audio", state != 2);
-    if (open) {
-        // Below the header, which ends at row 1.
-        ui.readout(canvas, theme, 2, "  Volume", "70%");
-        ui.readout(canvas, theme, 3, "  Key sounds", "on");
-    } else kit.mono.draw(canvas, 20, 78, "Volume 70%, key sounds on", theme.text);
-    control.frame(canvas, context, .{ .title = "Accordion", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "ent", .action = "expand" }} });
-}
-
-pub const demo: Demo = .{
+pub const demo = Demo.of(Accordion, .{
     .info = .{
         .name = "Accordion",
         .category = .navigation,
@@ -52,6 +45,4 @@ pub const demo: Demo = .{
         .result = "Closed, a summary line still shows the values.",
     },
     .file = "accordion",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

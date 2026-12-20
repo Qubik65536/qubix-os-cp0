@@ -669,7 +669,7 @@ export fn qubix_nav(key: Key) u32 {
     return @as(u32, @backingInt(direction)) + 1;
 }
 
-export fn qubix_ui_list(state: *const ListState, list: [*]const ListItem, count: usize, scroll_bar: bool) i32 {
+fn listWith(state: *const ListState, list: [*]const ListItem, count: usize, options: kit.ui.ListOptions) i32 {
     const open = openUi() orelse return no_element;
     const used = @min(count, max_items);
     const zig_state = listStateOf(state);
@@ -684,7 +684,11 @@ export fn qubix_ui_list(state: *const ListState, list: [*]const ListItem, count:
             .icon = iconOf(from.icon),
         };
     }
-    return handle(open.list(&zig_state, items[0..used], .{ .scroll_bar = scroll_bar }));
+    return handle(open.list(&zig_state, items[0..used], options));
+}
+
+export fn qubix_ui_list(state: *const ListState, list: [*]const ListItem, count: usize, scroll_bar: bool) i32 {
+    return listWith(state, list, count, .{ .scroll_bar = scroll_bar });
 }
 
 export fn qubix_ui_list_row(item: ListItem, selected: bool) i32 {
@@ -775,6 +779,110 @@ export fn qubix_ui_description_list(label_strings: [*]const String, value_string
     var values: [max_labels][]const u8 = undefined;
     const chosen: ?usize = if (selected < 0) null else @intCast(selected);
     return handle(open.descriptionList(labelsOf(label_strings, count, &labels), labelsOf(value_strings, count, &values), .{ .selected = chosen }));
+}
+
+// The components of the catalogue's controls: accordion, alert, menu, rating, select, skeleton
+// and steps.
+
+export fn qubix_ui_accordion(title: [*]const u8, length: usize, expanded: bool, body: i32, selected: bool, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    const content = elementAt(body) orelse open.column();
+    return handle(open.accordion(kept(title, length), expanded, content, .{ .selected = selected, .disabled = disabled }));
+}
+
+export fn qubix_ui_alert(title: [*]const u8, title_length: usize, message: [*]const u8, message_length: usize, failed: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.alert(kept(title, title_length), kept(message, message_length), .{ .failed = failed }));
+}
+
+export fn qubix_ui_menu(state: *const TabsState, strings: [*]const String, count: usize) i32 {
+    const open = openUi() orelse return no_element;
+    var labels: [max_labels][]const u8 = undefined;
+    const focus = tabsStateOf(state);
+    return handle(open.menu(&focus, labelsOf(strings, count, &labels)));
+}
+
+export fn qubix_ui_rating(value: u32, most: u32, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.rating(value, most, .{ .disabled = disabled }));
+}
+
+export fn qubix_ui_select(strings: [*]const String, count: usize, saved: u32, focus: ?*const TabsState, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    var labels: [max_labels][]const u8 = undefined;
+    const state: ?kit.TabsState = if (focus) |given| tabsStateOf(given) else null;
+    return handle(open.select(labelsOf(strings, count, &labels), saved, .{ .open = if (state) |*shown| shown else null, .disabled = disabled }));
+}
+
+export fn qubix_ui_skeleton(characters: u32) i32 {
+    const open = openUi() orelse return no_element;
+    return handle(open.skeleton(characters));
+}
+
+export fn qubix_ui_steps(strings: [*]const String, count: usize, current: u32, failed: i32, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    var names: [max_labels][]const u8 = undefined;
+    const failed_step: ?usize = if (failed < 0) null else @intCast(failed);
+    return handle(open.steps(labelsOf(strings, count, &names), current, .{ .failed = failed_step, .disabled = disabled }));
+}
+
+// The views and data of the catalogue: table, chart, split view, sheet and popover, and lists
+// with more options.
+
+const ListOptions = extern struct { scroll_bar: bool, compact: bool, disabled: bool };
+const TableColumn = extern struct { title: String, alignment: u32, color: i32 };
+/// As many as a table has.
+const max_columns = 16;
+const max_rows = 64;
+const max_cells = 512;
+var table_columns: [max_columns]kit.ui.TableColumn = undefined;
+var table_cells: [max_cells][]const u8 = undefined;
+var table_rows: [max_rows][]const []const u8 = undefined;
+
+export fn qubix_ui_list_with(state: *const ListState, list: [*]const ListItem, count: usize, options: ListOptions) i32 {
+    return listWith(state, list, count, .{ .scroll_bar = options.scroll_bar, .compact = options.compact, .disabled = options.disabled });
+}
+
+export fn qubix_ui_table(columns: [*]const TableColumn, column_count: usize, cells: [*]const String, row_count: usize, selected: i32, compact: bool, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    const width: usize = @min(column_count, max_columns);
+    for (table_columns[0..width], columns[0..width]) |*into, column| into.* = .{
+        .title = kept(column.title.text, column.title.length),
+        .alignment = enumOf(kit.ui.Justify, column.alignment) orelse .start,
+        .color = if (column.color < 0) null else enumOf(kit.Role, @intCast(column.color)),
+    };
+    // Each row is a slice of the cells, so only as many rows as the cells hold are shown.
+    const height = if (width == 0) 0 else @min(row_count, max_rows, max_cells / width);
+    for (table_rows[0..height], 0..) |*row, index| {
+        const shown = table_cells[index * width ..][0..width];
+        for (shown, cells[index * column_count ..][0..width]) |*into, cell| into.* = kept(cell.text, cell.length);
+        row.* = shown;
+    }
+    const chosen: ?usize = if (selected < 0) null else @intCast(selected);
+    return handle(open.table(table_columns[0..width], table_rows[0..height], .{ .selected = chosen, .compact = compact, .disabled = disabled }));
+}
+
+export fn qubix_ui_chart(values: [*]const i32, count: usize, low: i32, high: i32, cursor: i32, style: u32, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    const marked: ?usize = if (cursor < 0) null else @intCast(cursor);
+    return handle(open.chart(values[0..count], .{ .low = low, .high = high, .cursor = marked, .style = enumOf(kit.ui.ChartStyle, style) orelse .bars, .disabled = disabled }));
+}
+
+export fn qubix_ui_sheet(over: i32, content: i32) void {
+    const open = openUi() orelse return;
+    open.sheet(elementAt(over) orelse return, elementAt(content) orelse return);
+}
+
+export fn qubix_ui_popover(beside: i32, content: i32) void {
+    const open = openUi() orelse return;
+    open.popover(elementAt(beside) orelse return, elementAt(content) orelse return);
+}
+
+export fn qubix_ui_split_view(first: i32, second: i32, share: u8, stacked: bool, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    const leading = elementAt(first) orelse open.column();
+    const trailing = elementAt(second) orelse open.column();
+    return handle(open.splitView(leading, trailing, .{ .share = share, .stacked = stacked, .disabled = disabled }));
 }
 
 const App = struct {
@@ -890,4 +998,84 @@ test "keys through the C interface move lists and tabs, and elements outside the
     // No frame is open, so nothing is made.
     try std.testing.expectEqual(-1, qubix_ui_text("a", 1));
     try std.testing.expectEqual(7, qubix_element_gap(7, 4));
+}
+
+test "the components of controls through the C interface draw what the Ui draws" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        frame = .{ .theme = &theme, .status = .{} };
+        var focus = qubix_tabs_init();
+        focus.selected = 1;
+        const labels = [_]String{ stringOf("Default"), stringOf("Orange") };
+        const names = [_]String{ stringOf("Account"), stringOf("Network"), stringOf("Done") };
+
+        by_c.clear(theme.background);
+        qubix_ui_begin(&by_c);
+        qubix_ui_add(qubix_ui_accordion("Audio", 5, true, qubix_ui_text("Volume 70%", 10), true, false));
+        qubix_ui_add(qubix_ui_alert("Could not save", 14, "Free 2 MB.", 10, true));
+        const row = qubix_element_gap(qubix_ui_row(), 4);
+        _ = qubix_element_child(row, qubix_ui_select(&labels, labels.len, 0, &focus, false));
+        _ = qubix_element_child(row, qubix_ui_select(&labels, labels.len, 1, null, true));
+        _ = qubix_element_child(row, qubix_ui_rating(2, 3, false));
+        _ = qubix_element_child(row, qubix_ui_skeleton(6));
+        qubix_ui_add(row);
+        qubix_ui_add(qubix_ui_steps(&names, names.len, 1, 1, false));
+        qubix_ui_add(qubix_ui_menu(&focus, &labels, labels.len));
+        qubix_ui_end();
+
+        by_zig.clear(theme.background);
+        var ui: kit.Ui = .begin(&by_zig, frame);
+        const zig_focus: kit.TabsState = .{ .selected = 1 };
+        const choices = [_][]const u8{ "Default", "Orange" };
+        ui.add(.{
+            ui.accordion("Audio", true, ui.text("Volume 70%"), .{ .selected = true }),
+            ui.alert("Could not save", "Free 2 MB.", .{ .failed = true }),
+            ui.row().gap(.small).children(.{
+                ui.select(&choices, 0, .{ .open = &zig_focus }),
+                ui.select(&choices, 1, .{ .disabled = true }),
+                ui.rating(2, 3, .{}),
+                ui.skeleton(6),
+            }),
+            ui.steps(&.{ "Account", "Network", "Done" }, 1, .{ .failed = 1 }),
+            ui.menu(&zig_focus, &choices),
+        });
+        ui.end();
+        try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+    }
+}
+
+test "a table, a chart, a sheet and a popover through the C interface draw what the Ui draws" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        frame = .{ .theme = &theme, .status = .{} };
+        const columns = [_]TableColumn{ .{ .title = stringOf("Track"), .alignment = 0, .color = -1 }, .{ .title = stringOf("Peak"), .alignment = 2, .color = 2 } };
+        const cells = [_]String{ stringOf("Bass"), stringOf("-8"), stringOf("Drum"), stringOf("-4") };
+        const values = [_]i32{ -62, -58, -71 };
+        var list = qubix_list_init();
+        list.rows = 2;
+
+        by_c.clear(theme.background);
+        qubix_ui_begin(&by_c);
+        qubix_ui_add(qubix_ui_table(&columns, columns.len, &cells, 2, 1, true, false));
+        const rows = qubix_ui_list_with(&list, &[_]ListItem{ .{ .label = stringOf("a"), .value = stringOf(""), .icon = -1 }, .{ .label = stringOf("b"), .value = stringOf(""), .icon = -1 } }, 2, .{ .scroll_bar = false, .compact = true, .disabled = false });
+        qubix_ui_add(rows);
+        qubix_ui_add(qubix_element_height(qubix_ui_chart(&values, values.len, -80, -40, 1, 1, false), 30));
+        qubix_ui_sheet(rows, qubix_ui_text("Night train", 11));
+        qubix_ui_popover(rows, qubix_ui_text("Dims", 4));
+        qubix_ui_end();
+
+        by_zig.clear(theme.background);
+        var ui: kit.Ui = .begin(&by_zig, frame);
+        const zig_list: kit.ListState = .{ .rows = 2 };
+        const zig_rows = ui.list(&zig_list, &[_][]const u8{ "a", "b" }, .{ .compact = true });
+        ui.add(.{
+            ui.table(&.{ .{ .title = "Track" }, .{ .title = "Peak", .alignment = .end, .color = .highlight } }, &.{ &.{ "Bass", "-8" }, &.{ "Drum", "-4" } }, .{ .selected = 1, .compact = true }),
+            zig_rows,
+            ui.chart(&values, .{ .low = -80, .high = -40, .cursor = 1, .style = .points }).height(30),
+        });
+        ui.sheet(zig_rows, ui.text("Night train"));
+        ui.popover(zig_rows, ui.text("Dims"));
+        ui.end();
+        try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+    }
 }

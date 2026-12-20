@@ -27,14 +27,52 @@ struct Info {
 /// After a key: keep the demo open, or go back to the list.
 enum class Reply { stay, leave };
 
+/// What a demo written as a struct says about itself: see Demo::of.
+struct About {
+    Info info;
+    std::string_view file;
+};
+
+/// The one state of a demo written as a struct, made when it is first used, and its
+/// functions as the catalogue calls them.
+template <class T> struct Instance {
+    static T &state() {
+        static T value;
+        return value;
+    }
+    static Reply handle_key(const qubix::Key &key) { return state().handle_key(key); }
+    static void view(qubix::Ui &ui) { state().view(ui); }
+    static int32_t tick_interval() { return state().tick_interval(); }
+    static void tick(uint32_t elapsed_ms) { state().tick(elapsed_ms); }
+};
+
 struct Demo {
     Info info;
     /// The source, without folder and extension: "title_bar" is src/demos/title_bar.cpp.
     std::string_view file;
     /// Gets every key event, including releases.
     Reply (*handle_key)(const qubix::Key &key);
-    void (*render)(qubix::Canvas &canvas, const qubix::Context &context);
+    /// Draws every pixel itself. A demo has this or view.
+    void (*render)(qubix::Canvas &canvas, const qubix::Context &context) = nullptr;
+    /// Builds the screen with the Ui. The title is the demo's name unless it sets another.
+    void (*view)(qubix::Ui &ui) = nullptr;
     /// For animations: milliseconds until the next tick, or -1 while the demo rests.
     int32_t (*tick_interval)() = nullptr;
     void (*tick)(uint32_t elapsed_ms) = nullptr;
+
+    /// A demo written as a struct whose members are its state, with
+    ///
+    ///     Reply handle_key(const qubix::Key &key);
+    ///     void view(qubix::Ui &ui) const;
+    ///
+    /// and tick_interval and tick if it animates. The catalogue keeps one of each, so a demo
+    /// keeps its state while you look elsewhere.
+    template <class T> static constexpr Demo of(About about) {
+        Demo demo{.info = about.info, .file = about.file, .handle_key = Instance<T>::handle_key, .view = Instance<T>::view};
+        if constexpr (requires(T &state) { state.tick(0u); }) {
+            demo.tick_interval = Instance<T>::tick_interval;
+            demo.tick = Instance<T>::tick;
+        }
+        return demo;
+    }
 };

@@ -90,6 +90,12 @@ std::string format(const char *pattern, ...) {
     return std::string(buffer, static_cast<size_t>(std::clamp(length, 0, static_cast<int>(sizeof buffer) - 1)));
 }
 
+size_t find_ignore_case(std::string_view text, std::string_view part) {
+    auto equal = [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); };
+    auto at = std::search(text.begin(), text.end(), part.begin(), part.end(), equal);
+    return at == text.end() && !part.empty() ? std::string_view::npos : static_cast<size_t>(at - text.begin());
+}
+
 std::string lower(std::string_view text) {
     std::string result(text);
     for (char &character : result) character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));

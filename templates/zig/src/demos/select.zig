@@ -1,74 +1,65 @@
 //! Select: a closed field that opens a list. Esc cancels a change not yet saved.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Short names", "Disabled" };
 const long = [_][]const u8{ "Default", "Orange" };
 const short = [_][]const u8{ "Def", "Org" };
 
-var state: usize = 0;
-var saved: usize = 0;
-var choice: usize = 0;
-var open = false;
-var result: []const u8 = "";
+const Select = struct {
+    control: control.Control(enum { normal, short_names, disabled }) = .{},
+    saved: usize = 0,
+    open: bool = false,
+    /// The choice in the open list, not yet saved.
+    choice: kit.TabsState = .{},
 
-fn names() []const []const u8 {
-    return if (state == 1) &short else &long;
-}
+    fn names(self: *const Select) []const []const u8 {
+        return if (self.control.state() == .short_names) &short else &long;
+    }
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (open) {
+    /// While open, Z/C move, Enter saves and Esc cancels; Esc doesn't leave.
+    fn handleOpen(self: *Select, event: kit.KeyEvent) void {
         if (event.is(.esc)) {
-            open = false;
-            result = "Cancelled";
+            self.open = false;
+            self.control.result = "Cancelled";
         } else if (event.is(.enter)) {
-            saved = choice;
-            open = false;
-            result = "Saved";
-        } else choice = control.cycle(choice, long.len, event);
-        return .stay;
+            self.saved = self.choice.selected;
+            self.open = false;
+            self.control.result = "Saved";
+        } else _ = self.choice.handleKey(event, long.len);
     }
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
-        return .stay;
-    }
-    if (!event.is(.enter)) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    choice = saved;
-    open = true;
-    result = "";
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    var buffer: [24]u8 = undefined;
-    kit.mono.draw(canvas, 40, 56, "Theme", theme.name);
-    control.box(canvas, theme, 50, 140, std.fmt.bufPrint(&buffer, "{s} v", .{names()[saved]}) catch unreachable, false, state == 2);
-    if (open) {
-        for (names(), 0..) |name, index| {
-            const y = 78 + @as(i32, @intCast(index)) * 22;
-            kit.widgets.drawListItem(canvas, theme, .{ .x = 90, .y = y, .w = 140, .h = 22 }, null, name, index == choice);
+    pub fn handleKey(self: *Select, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (self.open) {
+            self.handleOpen(event);
+            return .stay;
         }
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (!event.is(.enter) or self.control.refused()) return .stay;
+        self.choice.selected = self.saved;
+        self.open = true;
+        self.control.result = "";
+        return .stay;
     }
-    control.frame(canvas, context, .{ .title = "Select", .states = &states, .state = state, .result = result, .hints = if (open) &.{
-        .{ .key = "z/c", .action = "move" },
-        .{ .key = "ent", .action = "save" },
-        .{ .key = "esc", .action = "cancel" },
-    } else &.{.{ .key = "ent", .action = "open" }} });
-}
 
-pub const demo: Demo = .{
+    pub fn view(self: *const Select, ui: *kit.Ui) void {
+        const disabled = self.control.disabled();
+        const hints: []const kit.widgets.Hint = if (self.open) &.{
+            .{ .key = "z/c", .action = "move" },
+            .{ .key = "ent", .action = "save" },
+            .{ .key = "esc", .action = "cancel" },
+        } else &.{.{ .key = "ent", .action = "open" }};
+        self.control.view(ui, hints, ui.row().gap(.large).alignment(.center).disabled(disabled).children(.{
+            ui.text("Theme").color(.name),
+            ui.select(self.names(), self.saved, .{ .open = if (self.open) &self.choice else null, .disabled = disabled }),
+        }));
+    }
+};
+
+pub const demo = Demo.of(Select, .{
     .info = .{
         .name = "Select",
         .category = .fields,
@@ -78,6 +69,4 @@ pub const demo: Demo = .{
         .result = "Cancelling keeps the saved choice. Esc leaves only when closed.",
     },
     .file = "select",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

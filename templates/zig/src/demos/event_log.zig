@@ -4,71 +4,76 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
 const kinds = [_][]const u8{ "door opened", "door closed", "motion" };
 const max = 20;
 const rows = 6;
 
-var log: [max]struct { second: u32, kind: usize } = undefined;
-var count: usize = 0;
-var scroll: usize = 0;
-var seconds_ms: u32 = 0;
+const Entry = struct { second: u32, kind: usize };
 
-fn add(kind: usize) void {
-    if (count == max) {
-        std.mem.copyForwards(@TypeOf(log[0]), log[0 .. max - 1], log[1..]);
-        count -= 1;
+const EventLog = struct {
+    log: [max]Entry = undefined,
+    count: usize = 0,
+    scroll: usize = 0,
+    clock_ms: u32 = 0,
+
+    /// Logs an event, dropping the oldest when the log is full, and scrolls to it.
+    fn add(self: *EventLog, kind: usize) void {
+        if (self.count == max) {
+            std.mem.copyForwards(Entry, self.log[0 .. max - 1], self.log[1..]);
+            self.count -= 1;
+        }
+        self.log[self.count] = .{ .second = self.clock_ms / 1000, .kind = kind };
+        self.count += 1;
+        self.scroll = self.count -| rows;
     }
-    log[count] = .{ .second = seconds_ms / 1000, .kind = kind };
-    count += 1;
-    scroll = count -| rows;
-}
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (event.is(.backspace)) {
-        count = 0;
-        scroll = 0;
+    pub fn handleKey(self: *EventLog, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        if (event.is(.backspace)) {
+            self.count = 0;
+            self.scroll = 0;
+        }
+        switch (event.key) {
+            .character => |character| if (character >= '1' and character <= '3') self.add(character - '1'),
+            .named => {},
+        }
+        if (kit.nav(event)) |to| switch (to) {
+            .up => self.scroll -|= 1,
+            .down => self.scroll = @min(self.scroll + 1, self.count -| rows),
+            else => {},
+        };
+        return .stay;
     }
-    switch (event.key) {
-        .character => |character| if (character >= '1' and character <= '3') add(character - '1'),
-        .named => {},
+
+    /// A clock for the timestamps, while the log is open.
+    pub fn tickInterval(_: *const EventLog) ?u32 {
+        return 1000;
     }
-    if (ui.direction(event)) |to| switch (to) {
-        .up => scroll -|= 1,
-        .down => scroll = @min(scroll + 1, count -| rows),
-        else => {},
-    };
-    return .stay;
-}
 
-/// A clock for the timestamps, while the log is open.
-fn tickInterval() ?u32 {
-    return 1000;
-}
-
-fn tick(ms: u32) void {
-    seconds_ms +|= ms;
-}
-
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    if (count == 0) _ = ui.paragraph(canvas, 30, "Press 1, 2 or 3 to log an event.", theme.text);
-    for (log[scroll..@min(scroll + rows, count)], 0..) |entry, row| {
-        var buffer: [32]u8 = undefined;
-        kit.mono.draw(canvas, ui.left, 26 + @as(i32, @intCast(row)) * 20, std.fmt.bufPrint(&buffer, "{d:>4} s  {s}", .{ entry.second, kinds[entry.kind] }) catch unreachable, if (scroll + row + 1 == count) theme.highlight else theme.name);
+    pub fn tick(self: *EventLog, elapsed_ms: u32) void {
+        self.clock_ms +|= elapsed_ms;
     }
-    kit.widgets.drawTitleBar(canvas, theme, "event log", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "1-3", .action = "log" },
-        .{ .key = "f/x", .action = "scroll" },
-        .{ .key = "bksp", .action = "clear" },
-    }, null);
-}
 
-pub const demo: Demo = .{
+    pub fn view(self: *const EventLog, ui: *kit.Ui) void {
+        ui.hints(&.{
+            .{ .key = "1-3", .action = "log" },
+            .{ .key = "f/x", .action = "scroll" },
+            .{ .key = "bksp", .action = "clear" },
+        });
+        const lines = ui.column().padding(.small).gap(.medium);
+        if (self.count == 0) _ = lines.child(ui.text("Press 1, 2 or 3 to log an event.").wrap());
+        const end = @min(self.scroll + rows, self.count);
+        for (self.log[self.scroll..end], self.scroll..) |entry, index| {
+            const newest = index + 1 == self.count;
+            _ = lines.child(ui.textf("{d:>4} s  {s}", .{ entry.second, kinds[entry.kind] }).color(if (newest) .highlight else .name));
+        }
+        ui.add(lines);
+    }
+};
+
+pub const demo = Demo.of(EventLog, .{
     .info = .{
         .name = "Event log",
         .category = .recipes,
@@ -78,8 +83,4 @@ pub const demo: Demo = .{
         .result = "The newest line is highlighted. After twenty, the oldest goes.",
     },
     .file = "event_log",
-    .handleKey = handleKey,
-    .render = render,
-    .tickInterval = tickInterval,
-    .tick = tick,
-};
+});

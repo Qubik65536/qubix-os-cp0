@@ -4,53 +4,53 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "No matches", "Disabled" };
 const commands = [_][]const u8{ "Open Editor", "Open Files", "Open Terminal" };
 
-var state: usize = 0;
-var focus: usize = 0;
-var result: []const u8 = "";
-var buffer: [24]u8 = undefined;
-
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
-        return .stay;
-    }
-    if (!control.acts(event)) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    if (state == 1) {
-        result = "Nothing to run";
-        return .stay;
-    }
-    focus = control.cycle(focus, commands.len, event);
-    result = if (event.is(.enter)) std.fmt.bufPrint(&buffer, "Ran {s}", .{commands[focus]}) catch unreachable else "";
-    return .stay;
+fn search(text: []const u8) kit.TextField {
+    var field: kit.TextField = .init(24);
+    field.setText(text);
+    return field;
 }
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    kit.widgets.drawTextField(canvas, theme, .{ .x = 4, .y = 44, .w = 312, .h = 20 }, ">", if (state == 1) "xyz" else "open");
-    if (state == 1) {
-        _ = ui.paragraph(canvas, 74, "No command matches xyz. Backspace widens the search.", theme.text);
-    } else for (commands, 0..) |command, index| {
-        kit.widgets.drawListItem(canvas, theme, .{ .x = 4, .y = 66 + @as(i32, @intCast(index)) * 20, .w = 312, .h = 20 }, null, command, index == focus and state != 2);
-    }
-    control.frame(canvas, context, .{ .title = "Command", .states = &states, .state = state, .result = result, .hints = &.{
-        .{ .key = "z/c", .action = "move" },
-        .{ .key = "ent", .action = "run" },
-    } });
-}
+const Command = struct {
+    control: control.Control(enum { normal, no_matches, disabled }) = .{},
+    /// What was typed, in each state. The demo shows a search; the letters stay free.
+    query: kit.TextField = search("open"),
+    nothing: kit.TextField = search("xyz"),
+    focus: kit.TabsState = .{},
+    /// The result line, such as "Ran Open Terminal".
+    printed: [24]u8 = undefined,
 
-pub const demo: Demo = .{
+    pub fn handleKey(self: *Command, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (!control.acts(event) or self.control.refused()) return .stay;
+        if (self.control.state() == .no_matches) {
+            self.control.result = "Nothing to run";
+            return .stay;
+        }
+        _ = self.focus.handleKey(event, commands.len);
+        self.control.result = if (event.is(.enter)) std.fmt.bufPrint(&self.printed, "Ran {s}", .{commands[self.focus.selected]}) catch unreachable else "";
+        return .stay;
+    }
+
+    pub fn view(self: *const Command, ui: *kit.Ui) void {
+        const empty = self.control.state() == .no_matches;
+        self.control.view(ui, &.{
+            .{ .key = "z/c", .action = "move" },
+            .{ .key = "ent", .action = "run" },
+        }, ui.column().fillWidth().gap(.px(kit.ui.screen_gap)).disabled(self.control.disabled()).children(.{
+            ui.input(if (empty) &self.nothing else &self.query, ">"),
+            if (empty)
+                ui.emptyState("No command matches xyz.", .{ .detail = "Backspace widens the search." })
+            else
+                ui.menu(&self.focus, &commands),
+        }));
+    }
+};
+
+pub const demo = Demo.of(Command, .{
     .info = .{
         .name = "Command",
         .category = .navigation,
@@ -60,6 +60,4 @@ pub const demo: Demo = .{
         .result = "With no match, a hint says how to widen the search.",
     },
     .file = "command",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

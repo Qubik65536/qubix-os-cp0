@@ -1,8 +1,51 @@
 (* What the proposed controls share: states along the top that F/X steps through, a line for
-   the result of the last action, and the hint bar. *)
+   the result of the last action, and the hint bar. The type t is the frame for demos that have a
+   view; the functions after it are for those that draw by hand. *)
 
 (* What a key does in the Disabled state, which every control has. *)
 let disabled_result = "Disabled: no change"
+
+(* The frame of a control demo: its states along the top, the control in the middle, the result
+   of the last key under it, and the hints. Each state comes with its name; the one named
+   Disabled refuses every key. *)
+type 'state t = {
+  states : 'state array;
+  names : string array;
+  strip : Qubix.Tabs_state.t;
+  (* What the last key did, or why it did nothing. *)
+  mutable result : string;
+}
+
+let make states =
+  { states = Array.map fst states; names = Array.map snd states; strip = Qubix.Tabs_state.make ~vertical:true (); result = "" }
+
+let state control = control.states.(control.strip.selected)
+let disabled control = control.names.(control.strip.selected) = "Disabled"
+
+(* The keys every control shares: Esc leaves, and F/X moves to another state and clears the
+   result. None when the key is the control's own. *)
+let handle_key control (key : Qubix.key) : Demo.reply option =
+  if not key.down then Some Stay
+  else if Qubix.is key Qubix.Key.esc then Some Leave
+  else
+    match Qubix.Tabs_state.handle_key control.strip key (Array.length control.names) with
+    | None -> None
+    | Some _ ->
+        control.result <- "";
+        Some Stay
+
+(* In the Disabled state, says that the key changes nothing. Returns whether it did. *)
+let refused control =
+  if disabled control then control.result <- disabled_result;
+  disabled control
+
+(* The screen around the control: its own hints, then F/X and Fn+H while they fit. *)
+let view control ~hints element =
+  Qubix.Ui.hints (hints @ [ ("f/x", "state"); ("fn+h", "help") ]);
+  let open Qubix.Ui in
+  add (tabs ~style:Segmented control.strip control.names);
+  add (column () |> grow |> center |> padding_sides ~left:Large ~right:Large |> child element);
+  add (text control.result |> color Highlight |> padding Small)
 
 (* F/X, or Fn with them, moves to the previous or next state. Returns the new state, if any. *)
 let change_state state count key =

@@ -101,6 +101,7 @@ test "the C header lists every key, icon and value of the Ui with its number" {
     try expectEnumListed(header, "QUBIX_JUSTIFY_", ui.Justify, 0);
     try expectEnumListed(header, "QUBIX_CORNER_", ui.Corner, 0);
     try expectEnumListed(header, "QUBIX_TAB_STYLE_", ui.TabStyle, 0);
+    try expectEnumListed(header, "QUBIX_CHART_STYLE_", ui.ChartStyle, 0);
     try expectEnumListed(header, "QUBIX_SCROLL_", ListState.Scroll, 0);
     try expectEnumListed(header, "QUBIX_NAV_", Nav, 1);
     try expectEnumListed(header, "QUBIX_LIST_", @typeInfo(ListState.Event).@"union".tag_type.?, 1);

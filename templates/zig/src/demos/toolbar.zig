@@ -1,57 +1,53 @@
 //! Toolbar: a row of actions. Z/C moves, Enter applies, and active styles stay marked.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Compact", "Disabled" };
 const tools = [_][]const u8{ "Bold", "Italic", "Code" };
 
-var state: usize = 0;
-var focus: usize = 0;
-var active: [tools.len]bool = @splat(false);
-var result: []const u8 = "";
-
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
-        return .stay;
-    }
-    if (!control.acts(event)) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    focus = control.cycle(focus, tools.len, event);
-    if (event.is(.enter)) {
-        active[focus] = !active[focus];
-        result = if (active[focus]) "Style applied" else "Style removed";
-    }
-    return .stay;
+/// A tool: filled while its style applies, framed while it has the focus, so both show at once.
+/// Disabled, it is filled as none applies, as a disabled switch is.
+fn tool(ui: *kit.Ui, label: []const u8, active: bool, focused: bool, disabled: bool) *kit.ui.Element {
+    const box = ui.row().height(kit.ui.row_height).alignment(.center).paddingX(.large).disabled(disabled)
+        .background(if (active and !disabled) .main else .tile)
+        .color(if (active) .text_on_main else .name)
+        .child(ui.text(label));
+    return if (focused) box.border(.highlight) else box;
 }
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    for (tools, 0..) |tool, index| {
-        const label = if (state == 1) tool[0..1] else tool;
-        const width: i32 = if (state == 1) 30 else 80;
-        const rect: kit.Rect = .{ .x = 160 - @divTrunc(width * 3 + 8, 2) + @as(i32, @intCast(index)) * (width + 4), .y = 66, .w = width, .h = 24 };
-        canvas.fill(rect, if (active[index] and state != 2) theme.main else theme.tile);
-        if (index == focus and state != 2) canvas.stroke(rect, 1, theme.highlight);
-        kit.mono.draw(canvas, rect.x + @divTrunc(width - kit.mono.measure(label), 2), 74, label, if (state == 2) theme.wallpaper else if (active[index]) theme.text_on_main else theme.name);
-    }
-    control.frame(canvas, context, .{ .title = "Toolbar", .states = &states, .state = state, .result = result, .hints = &.{
-        .{ .key = "z/c", .action = "move" },
-        .{ .key = "ent", .action = "apply" },
-    } });
-}
+const Toolbar = struct {
+    control: control.Control(enum { normal, compact, disabled }) = .{},
+    focus: kit.TabsState = .{},
+    active: [tools.len]bool = @splat(false),
 
-pub const demo: Demo = .{
+    pub fn handleKey(self: *Toolbar, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (!control.acts(event) or self.control.refused()) return .stay;
+        _ = self.focus.handleKey(event, tools.len);
+        if (event.is(.enter)) {
+            const active = &self.active[self.focus.selected];
+            active.* = !active.*;
+            self.control.result = if (active.*) "Style applied" else "Style removed";
+        }
+        return .stay;
+    }
+
+    pub fn view(self: *const Toolbar, ui: *kit.Ui) void {
+        const row = ui.row().gap(.small);
+        for (tools, self.active, 0..) |name, active, index| {
+            const label = if (self.control.state() == .compact) name[0..1] else name;
+            _ = row.child(tool(ui, label, active, index == self.focus.selected, self.control.disabled()));
+        }
+        self.control.view(ui, &.{
+            .{ .key = "z/c", .action = "move" },
+            .{ .key = "ent", .action = "apply" },
+        }, row);
+    }
+};
+
+pub const demo = Demo.of(Toolbar, .{
     .info = .{
         .name = "Toolbar",
         .category = .actions,
@@ -61,6 +57,4 @@ pub const demo: Demo = .{
         .result = "Applied styles stay filled while the focus moves on.",
     },
     .file = "toolbar",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

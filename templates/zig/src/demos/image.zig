@@ -1,34 +1,13 @@
 //! Image: a picture with a name, and the name alone when the picture is missing.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Missing", "Disabled" };
 const covers = [_][]const u8{ "Platforms", "Harbour", "River" };
-
-var state: usize = 0;
-var chosen: usize = 0;
-var result: []const u8 = "";
-
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
-        return .stay;
-    }
-    if (control.step(event) == 0) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    chosen = control.cycle(chosen, covers.len, event);
-    return .stay;
-}
+/// A cover is this many pixels square.
+const side = 70;
 
 /// Mixes two colours, `at` of `last` of the way from `from` to `to`. Whole numbers only, so
 /// that every language gets the same pixels.
@@ -41,22 +20,22 @@ fn mix(from: kit.Color, to: kit.Color, at: u32, last: u32) [3]u8 {
     return .{ channel(from.r, to.r, at, last), channel(from.g, to.g, at, last), channel(from.b, to.b, at, last) };
 }
 
-/// Picture pixels, one RGB triple each, for a cover of 70 by 70.
-var pixels: [70 * 70 * 3]u8 = undefined;
+/// Picture pixels, one RGB triple each, for one cover.
+var pixels: [side * side * 3]u8 = undefined;
 
 /// A cover, different for each album: a gradient as a picture, with a shape on it.
-fn drawCover(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, index: usize) void {
+fn drawCover(index: usize, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
     const ends = [_][2]kit.Color{ .{ theme.main, theme.highlight }, .{ theme.icon, theme.main }, .{ theme.tile, theme.highlight } };
     const from = ends[index][0];
     const to = ends[index][1];
-    for (0..70) |row| for (0..70) |column| {
+    for (0..side) |row| for (0..side) |column| {
         // Down, across, or along the diagonal.
         const at: u32 = @intCast(switch (index) {
             0 => row,
             1 => column,
             else => (row + column) / 2,
         });
-        pixels[(row * 70 + column) * 3 ..][0..3].* = mix(from, to, at, 69);
+        pixels[(row * side + column) * 3 ..][0..3].* = mix(from, to, at, side - 1);
     };
     canvas.image(rect, &pixels);
     const x: f32 = @floatFromInt(rect.x);
@@ -68,18 +47,34 @@ fn drawCover(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, index
     }
 }
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    const rect: kit.Rect = .{ .x = 125, .y = 46, .w = 70, .h = 70 };
-    if (state == 1) {
-        canvas.stroke(rect, 1, theme.main);
-        kit.mono.draw(canvas, rect.x + @divTrunc(rect.w - kit.mono.measure(covers[chosen]), 2), 77, covers[chosen], theme.name);
-    } else drawCover(canvas, theme, rect, chosen);
-    kit.mono.draw(canvas, 210, 77, covers[chosen], theme.text);
-    control.frame(canvas, context, .{ .title = "Image", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "z/c", .action = "cover" }} });
-}
+const Image = struct {
+    control: control.Control(enum { normal, missing, disabled }) = .{},
+    chosen: usize = 0,
 
-pub const demo: Demo = .{
+    pub fn handleKey(self: *Image, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (control.step(event) == 0 or self.control.refused()) return .stay;
+        self.chosen = control.cycle(self.chosen, covers.len, event);
+        return .stay;
+    }
+
+    pub fn view(self: *const Image, ui: *kit.Ui) void {
+        const name = covers[self.chosen];
+        // Missing art keeps its place, with the name in it.
+        const cover = if (self.control.state() == .missing)
+            ui.box().size(side, side).border(.main).center().child(ui.text(name).color(.name))
+        else
+            ui.paint(self.chosen, drawCover).size(side, side);
+        // The cover stays in the middle; the name follows it.
+        self.control.view(ui, &.{.{ .key = "z/c", .action = "cover" }}, ui.row().fillWidth().alignment(.center).disabled(self.control.disabled()).children(.{
+            ui.spacer(),
+            cover,
+            ui.row().grow().paddingLeft(.large).child(ui.text(name)),
+        }));
+    }
+};
+
+pub const demo = Demo.of(Image, .{
     .info = .{
         .name = "Image",
         .category = .views,
@@ -89,6 +84,4 @@ pub const demo: Demo = .{
         .result = "Missing art shows the name in its place. The layout stays.",
     },
     .file = "image",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

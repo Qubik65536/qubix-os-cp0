@@ -1,8 +1,8 @@
 //! Tabs: several documents in one place. Ctrl+Tab moves to the next.
 
-use crate::control::{self, Screen};
+use crate::control::{Control, States};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect};
+use crate::qubix::{key, Hint, Key, Role, Space, TabsEvent, TabsOptions, TabsState, Ui};
 
 static INFO: Info = Info {
     name: "Tabs",
@@ -14,14 +14,24 @@ static INFO: Info = Info {
     result: "An asterisk marks a modified document.",
 };
 
-const STATES: [&str; 3] = ["Normal", "Modified", "Disabled"];
 const DOCUMENTS: [&str; 3] = ["main", "notes", "log"];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    Normal,
+    Modified,
+    Disabled,
+}
+
+impl States for State {
+    const ALL: &'static [Self] = &[State::Normal, State::Modified, State::Disabled];
+    const NAMES: &'static [&'static str] = &["Normal", "Modified", "Disabled"];
+}
 
 #[derive(Default)]
 pub struct Tabs {
-    state: usize,
-    current: usize,
-    result: &'static str,
+    control: Control<State>,
+    documents: TabsState,
 }
 
 impl Demo for Tabs {
@@ -30,56 +40,32 @@ impl Demo for Tabs {
     }
 
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
-            return Reply::Stay;
-        }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
-        if control::change_state(&mut self.state, STATES.len(), key) {
-            self.result = "";
-            return Reply::Stay;
+        if let Some(reply) = self.control.handle_key(key) {
+            self.documents.disabled = self.control.disabled();
+            return reply;
         }
         let next = key.is(key::TAB) && key.ctrl;
-        if !next && control::step(key) == 0 {
-            return Reply::Stay;
+        let moved =
+            if next { self.documents.next(DOCUMENTS.len()) } else { self.documents.handle_key(key, DOCUMENTS.len()) };
+        if moved == Some(TabsEvent::Disabled) {
+            self.control.refused();
         }
-        if self.state == 2 {
-            self.result = control::DISABLED_RESULT;
-            return Reply::Stay;
-        }
-        self.current = if next {
-            (self.current + 1) % DOCUMENTS.len()
-        } else {
-            control::cycle(self.current, DOCUMENTS.len(), key)
-        };
-        self.result = "";
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        for (index, name) in DOCUMENTS.iter().enumerate() {
-            let rect = Rect::new(20 + index as i32 * 94, 52, 90, 20);
-            let chosen = index == self.current;
-            canvas.fill(rect, if chosen { theme.selected_tile } else { theme.tile });
-            let modified = if self.state == 1 && index == 1 { "*" } else { "" };
-            let color = if self.state == 2 {
-                theme.wallpaper
-            } else if chosen && theme.selected_fill {
-                theme.text_on_main
-            } else {
-                theme.name
-            };
-            canvas.text(rect.x + 8, rect.y + 6, &format!("{name}{modified}"), color);
-        }
-        canvas.stroke(Rect::new(20, 72, 280, 50), 1, theme.main);
-        canvas.text(30, 90, DOCUMENTS[self.current], theme.text);
-        let hints = [Hint { key: "ctrl+tab", action: "next" }, Hint { key: "z/c", action: "move" }];
-        control::frame(
-            canvas,
-            context,
-            Screen { title: "Tabs", states: &STATES, state: self.state, result: self.result, hints: &hints },
+    fn view(&self, ui: &mut Ui) {
+        // An asterisk marks the modified document.
+        let labels = ["main", if self.control.state() == State::Modified { "notes*" } else { "notes" }, "log"];
+        self.control.view(
+            ui,
+            &[Hint { key: "ctrl+tab", action: "next" }, Hint { key: "z/c", action: "move" }],
+            ui.column().fill_width().children([
+                ui.tabs(&self.documents, &labels, TabsOptions::default()),
+                ui.column()
+                    .border(Role::Main)
+                    .padding(Space::Large)
+                    .child(ui.text(DOCUMENTS[self.documents.selected as usize])),
+            ]),
         );
     }
 }

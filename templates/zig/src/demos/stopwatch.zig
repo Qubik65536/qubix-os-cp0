@@ -1,63 +1,62 @@
 //! Stopwatch: start, stop, laps and reset, driven by ticks.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
-var running = false;
-var elapsed_ms: u32 = 0;
-var laps: [3]u32 = undefined;
-var lap_count: usize = 0;
+/// A time as minutes, seconds and tenths, printed into the frame.
+fn time(ui: *kit.Ui, ms: u32) []const u8 {
+    return ui.print("{d:0>2}:{d:0>2}.{d}", .{ ms / 60000, ms / 1000 % 60, ms / 100 % 10 });
+}
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (event.is(.space)) running = !running;
-    if (event.is(.enter) and running) {
-        var index: usize = @min(lap_count, laps.len - 1);
-        while (index > 0) : (index -= 1) laps[index] = laps[index - 1];
-        laps[0] = elapsed_ms;
-        lap_count = @min(lap_count + 1, laps.len);
+const Stopwatch = struct {
+    running: bool = false,
+    elapsed_ms: u32 = 0,
+    /// The newest lap first.
+    laps: [3]u32 = undefined,
+    lap_count: usize = 0,
+
+    pub fn handleKey(self: *Stopwatch, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        if (event.is(.space)) self.running = !self.running;
+        if (event.is(.enter) and self.running) {
+            var index: usize = @min(self.lap_count, self.laps.len - 1);
+            while (index > 0) : (index -= 1) self.laps[index] = self.laps[index - 1];
+            self.laps[0] = self.elapsed_ms;
+            self.lap_count = @min(self.lap_count + 1, self.laps.len);
+        }
+        if (event.is(.backspace) and !self.running) {
+            self.elapsed_ms = 0;
+            self.lap_count = 0;
+        }
+        return .stay;
     }
-    if (event.is(.backspace) and !running) {
-        elapsed_ms = 0;
-        lap_count = 0;
+
+    pub fn tickInterval(self: *const Stopwatch) ?u32 {
+        return if (self.running) 100 else null;
     }
-    return .stay;
-}
 
-fn tickInterval() ?u32 {
-    return if (running) 100 else null;
-}
-
-fn tick(ms: u32) void {
-    elapsed_ms +|= ms;
-}
-
-fn format(buffer: []u8, ms: u32) []const u8 {
-    return std.fmt.bufPrint(buffer, "{d:0>2}:{d:0>2}.{d}", .{ ms / 60000, ms / 1000 % 60, ms / 100 % 10 }) catch unreachable;
-}
-
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    var buffer: [16]u8 = undefined;
-    kit.clock.draw(canvas, ui.left, 32, format(&buffer, elapsed_ms), if (running) theme.highlight else theme.name);
-    for (laps[0..lap_count], 0..) |lap, index| {
-        var line: [24]u8 = undefined;
-        var time: [16]u8 = undefined;
-        kit.mono.draw(canvas, ui.left, 76 + @as(i32, @intCast(index)) * 18, std.fmt.bufPrint(&line, "lap {d}  {s}", .{ lap_count - index, format(&time, lap) }) catch unreachable, theme.text);
+    pub fn tick(self: *Stopwatch, elapsed_ms: u32) void {
+        self.elapsed_ms +|= elapsed_ms;
     }
-    kit.widgets.drawTitleBar(canvas, theme, "stopwatch", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "spc", .action = if (running) "stop" else "start" },
-        .{ .key = "ent", .action = "lap" },
-        .{ .key = "bksp", .action = "reset" },
-    }, null);
-}
 
-pub const demo: Demo = .{
+    pub fn view(self: *const Stopwatch, ui: *kit.Ui) void {
+        ui.hints(&.{
+            .{ .key = "spc", .action = if (self.running) "stop" else "start" },
+            .{ .key = "ent", .action = "lap" },
+            .{ .key = "bksp", .action = "reset" },
+        });
+        const laps = ui.column().gap(.small);
+        for (self.laps[0..self.lap_count], 0..) |lap, index| _ = laps.child(ui.textf("lap {d}  {s}", .{ self.lap_count - index, time(ui, lap) }));
+        ui.add(ui.column().padding(.small).gap(.large).children(.{
+            ui.text(time(ui, self.elapsed_ms)).font(.clock).color(if (self.running) .highlight else .name),
+            laps,
+        }));
+    }
+};
+
+pub const demo = Demo.of(Stopwatch, .{
     .info = .{
         .name = "Stopwatch",
         .category = .recipes,
@@ -67,8 +66,4 @@ pub const demo: Demo = .{
         .result = "Stopped, the time holds still. Reset only works when stopped.",
     },
     .file = "stopwatch",
-    .handleKey = handleKey,
-    .render = render,
-    .tickInterval = tickInterval,
-    .tick = tick,
-};
+});

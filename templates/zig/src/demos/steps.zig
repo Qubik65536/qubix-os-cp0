@@ -4,53 +4,42 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Error", "Disabled" };
 const names = [_][]const u8{ "Account", "Network", "Done" };
+/// The step that fails in the Error state.
+const network = 1;
 
-var state: usize = 0;
-var current: usize = 0;
-var result: []const u8 = "";
+const Steps = struct {
+    control: control.Control(enum { normal, @"error", disabled }) = .{},
+    current: usize = 0,
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        current = @min(current, 1);
-        result = "";
+    pub fn handleKey(self: *Steps, event: kit.KeyEvent) Reply {
+        const before = self.control.state();
+        if (self.control.handleKey(event)) |reply| {
+            if (self.control.state() != before) self.current = @min(self.current, network);
+            return reply;
+        }
+        const step = control.step(event);
+        if (step == 0 or self.control.refused()) return .stay;
+        if (step > 0 and self.control.state() == .@"error" and self.current == network) {
+            self.control.result = "Fix Network first";
+            return .stay;
+        }
+        self.current = @intCast(std.math.clamp(@as(i32, @intCast(self.current)) + step, 0, names.len - 1));
+        self.control.result = "";
         return .stay;
     }
-    const step = control.step(event);
-    if (step == 0) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    if (step > 0 and state == 1 and current == 1) {
-        result = "Fix Network first";
-        return .stay;
-    }
-    current = @intCast(std.math.clamp(@as(i32, @intCast(current)) + step, 0, names.len - 1));
-    result = "";
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    for (names, 0..) |name, index| {
-        const x = 30 + @as(i32, @intCast(index)) * 96;
-        const failed = state == 1 and index == 1;
-        const reached = index <= current;
-        canvas.fill(.{ .x = x, .y = 60, .w = 16, .h = 16 }, if (failed) theme.highlight else if (reached and state != 2) theme.main else theme.tile);
-        if (index + 1 < names.len) canvas.fill(.{ .x = x + 20, .y = 67, .w = 72, .h = 2 }, if (index < current) theme.main else theme.tile);
-        kit.mono.draw(canvas, x - 4, 86, name, if (index == current) theme.name else theme.text);
+    pub fn view(self: *const Steps, ui: *kit.Ui) void {
+        self.control.view(ui, &.{.{ .key = "z/c", .action = "step" }}, ui.steps(&names, self.current, .{
+            .failed = if (self.control.state() == .@"error") network else null,
+            .disabled = self.control.disabled(),
+        }));
     }
-    control.frame(canvas, context, .{ .title = "Steps", .states = &states, .state = state, .result = result, .hints = &.{.{ .key = "z/c", .action = "step" }} });
-}
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(Steps, .{
     .info = .{
         .name = "Steps",
         .category = .navigation,
@@ -60,6 +49,4 @@ pub const demo: Demo = .{
         .result = "An error stops you moving past it until it is fixed.",
     },
     .file = "steps",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

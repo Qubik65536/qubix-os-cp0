@@ -4,25 +4,19 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Empty folder", "Disabled" };
+const State = enum { normal, empty_folder, disabled };
+const folders = [_][]const u8{ "src", "docs" };
 
-var state: usize = 0;
-var open: [2]bool = .{ true, false };
-var selected: usize = 0;
-var result: []const u8 = "";
-
-/// The visible rows: folders, and the files of open ones.
-fn rows(buffer: *[8][]const u8) []const []const u8 {
+/// The visible rows: folders, and the files of open ones, indented.
+fn rows(state: State, open: [folders.len]bool, buffer: *[8][]const u8) []const []const u8 {
+    const files = [_][]const []const u8{ &.{ "  main.zig", "  ui.zig" }, if (state == .empty_folder) &.{"  (empty)"} else &.{"  guide.md"} };
     var count: usize = 0;
-    const folders = [_][]const u8{ "src", "docs" };
-    const files = [_][]const []const u8{ &.{ "  main.zig", "  ui.zig" }, if (state == 1) &.{"  (empty)"} else &.{"  guide.md"} };
-    for (folders, files, 0..) |folder, inside, index| {
+    for (folders, files, open) |folder, inside, is_open| {
         buffer[count] = folder;
         count += 1;
-        if (!open[index]) continue;
+        if (!is_open) continue;
         for (inside) |name| {
             buffer[count] = name;
             count += 1;
@@ -31,42 +25,39 @@ fn rows(buffer: *[8][]const u8) []const []const u8 {
     return buffer[0..count];
 }
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
+const Tree = struct {
+    control: control.Control(State) = .{},
+    open: [folders.len]bool = .{ true, false },
+    /// Four rows show; the list scrolls to the others.
+    list: kit.ListState = .{ .rows = 4 },
+
+    pub fn handleKey(self: *Tree, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (!control.acts(event) or self.control.refused()) return .stay;
+        var buffer: [8][]const u8 = undefined;
+        const shown = rows(self.control.state(), self.open, &buffer);
+        self.list.selected = control.cycle(self.list.selected, shown.len, event);
+        if (event.is(.enter) and shown[self.list.selected][0] != ' ') {
+            const folder: usize = if (std.mem.eql(u8, shown[self.list.selected], folders[0])) 0 else 1;
+            self.open[folder] = !self.open[folder];
+            self.list.clamp(rows(self.control.state(), self.open, &buffer).len);
+        }
         return .stay;
     }
-    if (!control.acts(event)) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    var buffer: [8][]const u8 = undefined;
-    const shown = rows(&buffer);
-    selected = control.cycle(selected, shown.len, event);
-    if (event.is(.enter) and shown[selected][0] != ' ') {
-        const folder: usize = if (std.mem.eql(u8, shown[selected], "src")) 0 else 1;
-        open[folder] = !open[folder];
-        selected = @min(selected, rows(&buffer).len - 1);
-    }
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    var buffer: [8][]const u8 = undefined;
-    for (rows(&buffer), 0..) |row, index| {
-        kit.widgets.drawListItem(canvas, theme, .{ .x = 4, .y = 44 + @as(i32, @intCast(index)) * 17, .w = 312, .h = 17 }, null, row, index == selected and state != 2);
+    pub fn view(self: *const Tree, ui: *kit.Ui) void {
+        var buffer: [8][]const u8 = undefined;
+        self.control.view(ui, &.{
+            .{ .key = "z/c", .action = "move" },
+            .{ .key = "ent", .action = "open" },
+        }, ui.list(&self.list, rows(self.control.state(), self.open, &buffer), .{
+            .compact = true,
+            .disabled = self.control.disabled(),
+        }).fillWidth());
     }
-    control.frame(canvas, context, .{ .title = "Tree", .states = &states, .state = state, .result = result, .hints = &.{
-        .{ .key = "z/c", .action = "move" },
-        .{ .key = "ent", .action = "open" },
-    } });
-}
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(Tree, .{
     .info = .{
         .name = "Tree",
         .category = .data,
@@ -76,6 +67,4 @@ pub const demo: Demo = .{
         .result = "An empty folder says so instead of showing nothing.",
     },
     .file = "tree",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

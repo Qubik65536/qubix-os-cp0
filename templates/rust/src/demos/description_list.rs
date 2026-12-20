@@ -1,8 +1,8 @@
 //! Description list: labels and values aligned, with long values shortened.
 
-use crate::control::{self, Screen};
+use crate::control::{self, Control, States};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Canvas, Context, Hint, Key};
+use crate::qubix::{DescriptionListOptions, Hint, Key, TabsState, Ui};
 
 static INFO: Info = Info {
     name: "Description list",
@@ -14,26 +14,30 @@ static INFO: Info = Info {
     result: "Long values end in ... and the labels stay aligned.",
 };
 
-const STATES: [&str; 3] = ["Normal", "Long value", "Disabled"];
 const LABELS: [&str; 3] = ["Title", "Album", "Length"];
-/// The most characters a value shows.
-const FITS: usize = 24;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    Normal,
+    LongValue,
+    Disabled,
+}
+
+impl States for State {
+    const ALL: &'static [Self] = &[State::Normal, State::LongValue, State::Disabled];
+    const NAMES: &'static [&'static str] = &["Normal", "Long value", "Disabled"];
+}
 
 #[derive(Default)]
 pub struct DescriptionList {
-    state: usize,
-    selected: usize,
-    result: &'static str,
+    control: Control<State>,
+    property: TabsState,
 }
 
 impl DescriptionList {
-    fn value(&self, index: usize) -> &'static str {
-        match index {
-            0 if self.state == 1 => "A very long title that does not fit on this line",
-            0 => "Night train",
-            1 => "Platforms",
-            _ => "3:18",
-        }
+    fn values(&self) -> [&'static str; LABELS.len()] {
+        let long = self.control.state() == State::LongValue;
+        [if long { "A very long title that does not fit on this line" } else { "Night train" }, "Platforms", "3:18"]
     }
 }
 
@@ -43,51 +47,32 @@ impl Demo for DescriptionList {
     }
 
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
+        if let Some(reply) = self.control.handle_key(key) {
+            return reply;
+        }
+        if control::step(key) == 0 || self.control.refused() {
             return Reply::Stay;
         }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
-        if control::change_state(&mut self.state, STATES.len(), key) {
-            self.result = "";
-            return Reply::Stay;
-        }
-        if control::step(key) == 0 {
-            return Reply::Stay;
-        }
-        if self.state == 2 {
-            self.result = control::DISABLED_RESULT;
-            return Reply::Stay;
-        }
-        self.selected = control::cycle(self.selected, LABELS.len(), key);
-        let value = self.value(self.selected);
-        self.result = if value.len() > FITS { &value[..FITS] } else { "" };
+        self.property.handle_key(key, LABELS.len());
+        // The result line shows the start of a value that the list shortens.
+        let value = self.values()[self.property.selected as usize];
+        self.control.result = if value.len() > 24 { &value[..24] } else { "" };
         Reply::Stay
     }
 
-    fn render(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        for (index, label) in LABELS.iter().enumerate() {
-            let y = 50 + index as i32 * 22;
-            let chosen = index == self.selected && self.state != 2;
-            canvas.text(12, y, label, if chosen { theme.highlight } else { theme.text });
-            let text = self.value(index);
-            // Labels keep their column. A value that does not fit ends in an ellipsis.
-            let shown = if text.len() > FITS { format!("{}...", &text[..FITS - 3]) } else { text.to_string() };
-            canvas.text(100, y, &shown, theme.name);
-        }
-        let hints = [Hint { key: "z/c", action: "select" }];
-        control::frame(
-            canvas,
-            context,
-            Screen {
-                title: "Description list",
-                states: &STATES,
-                state: self.state,
-                result: self.result,
-                hints: &hints,
-            },
+    fn view(&self, ui: &mut Ui) {
+        let shown = self.values();
+        self.control.view(
+            ui,
+            &[Hint { key: "z/c", action: "select" }],
+            ui.description_list(
+                &LABELS,
+                &shown,
+                DescriptionListOptions {
+                    selected: if self.control.disabled() { None } else { Some(self.property.selected as usize) },
+                },
+            )
+            .fill_width(),
         );
     }
 }

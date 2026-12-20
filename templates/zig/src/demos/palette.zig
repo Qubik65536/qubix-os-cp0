@@ -4,9 +4,10 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
 const themes = [_]kit.BuiltInTheme{ .default, .orange };
+/// The roles in two columns.
+const per_column = 5;
 
 /// The roles: every colour field of a theme.
 const roles = list: {
@@ -17,48 +18,65 @@ const roles = list: {
     break :list names;
 };
 
-var theme_index: usize = 0;
-var role: usize = 0;
-
 fn colorOf(theme: *const kit.Theme, index: usize) kit.Color {
     inline for (roles, 0..) |field, at| if (at == index) return @field(theme, field);
     unreachable;
 }
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (ui.direction(event)) |to| switch (to) {
-        .left, .right => theme_index = (theme_index + 1) % themes.len,
-        .up => role = (role + roles.len - 1) % roles.len,
-        .down => role = (role + 1) % roles.len,
-    };
-    return .stay;
+/// A colour of the theme on show, which need not be the theme of the screen.
+fn drawSwatch(color: kit.Color, canvas: *kit.Canvas, rect: kit.Rect, _: *const kit.Theme) void {
+    canvas.fill(rect, color);
 }
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    const shown = themes[theme_index].load();
-    for (roles, 0..) |name, index| {
-        const x: i32 = 6 + @as(i32, @intCast(index / 5)) * 158;
-        const y: i32 = 24 + @as(i32, @intCast(index % 5)) * 22;
-        const swatch: kit.Rect = .{ .x = x, .y = y, .w = 18, .h = 18 };
-        canvas.fill(swatch, colorOf(&shown, index));
-        canvas.stroke(swatch, 1, if (index == role) theme.highlight else theme.main);
-        kit.mono.draw(canvas, x + 24, y + 5, name, if (index == role) theme.highlight else theme.name);
+const Palette = struct {
+    theme: usize = 0,
+    role: usize = 0,
+
+    pub fn handleKey(self: *Palette, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        if (kit.nav(event)) |to| switch (to) {
+            .left, .right => self.theme = (self.theme + 1) % themes.len,
+            .up => self.role = (self.role + roles.len - 1) % roles.len,
+            .down => self.role = (self.role + 1) % roles.len,
+            else => {},
+        };
+        return .stay;
     }
-    const color = colorOf(&shown, role);
-    var buffer: [48]u8 = undefined;
-    kit.mono.draw(canvas, ui.left, 138, std.fmt.bufPrint(&buffer, "{t}  {s} = #{X:0>2}{X:0>2}{X:0>2}", .{ themes[theme_index], roles[role], color.r, color.g, color.b }) catch unreachable, theme.text);
-    kit.widgets.drawTitleBar(canvas, theme, "palette", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "f/x", .action = "role" },
-        .{ .key = "z/c", .action = "theme" },
-        .{ .key = "esc", .action = "back" },
-    }, null);
-}
 
-pub const demo: Demo = .{
+    pub fn view(self: *const Palette, ui: *kit.Ui) void {
+        ui.hints(&.{
+            .{ .key = "f/x", .action = "role" },
+            .{ .key = "z/c", .action = "theme" },
+            .{ .key = "esc", .action = "back" },
+        });
+        const shown = themes[self.theme].load();
+        const columns = ui.row().gap(.large);
+        var column = ui.column();
+        for (roles, 0..) |name, index| {
+            if (index % per_column == 0) {
+                column = ui.column().grow().gap(.small);
+                _ = columns.child(column);
+            }
+            const chosen = index == self.role;
+            // A swatch as high as a compact control, framed in the colour of the screen.
+            const swatch = ui.box().size(kit.ui.compact_height, kit.ui.compact_height).border(if (chosen) .highlight else .main).padding(.px(1))
+                .child(ui.paint(colorOf(&shown, index), drawSwatch).grow());
+            _ = column.child(ui.row().alignment(.center).gap(.small).children(.{
+                swatch,
+                ui.text(name).color(if (chosen) .highlight else .name),
+            }));
+        }
+        const color = colorOf(&shown, self.role);
+        ui.add(ui.column().grow().paddingX(.tiny).children(.{
+            columns,
+            ui.spacer(),
+            ui.textf("{t}  {s} = #{X:0>2}{X:0>2}{X:0>2}", .{ themes[self.theme], roles[self.role], color.r, color.g, color.b }).paddingX(.small),
+        }));
+    }
+};
+
+pub const demo = Demo.of(Palette, .{
     .info = .{
         .name = "Palette",
         .category = .style,
@@ -68,6 +86,4 @@ pub const demo: Demo = .{
         .result = "The same role has another colour in each theme. The code stays.",
     },
     .file = "palette",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

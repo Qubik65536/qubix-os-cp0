@@ -4,7 +4,6 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
 const complete =
     \\main = #56728B
@@ -28,40 +27,54 @@ const samples = [_]Sample{
     .{ .name = "not a colour", .source = "main = blue\n" ++ complete[15..] },
 };
 
-var chosen: usize = 0;
+/// The file shows in two columns of six lines.
+const per_column = 6;
+const shown_lines = 2 * per_column;
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (ui.direction(event)) |to| switch (to) {
-        .left, .up => chosen = (chosen + samples.len - 1) % samples.len,
-        .right, .down => chosen = (chosen + 1) % samples.len,
-    };
-    return .stay;
-}
+const ThemeFiles = struct {
+    chosen: usize = 0,
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    const sample = samples[chosen];
-    kit.mono.draw(canvas, ui.left, 28, sample.name, theme.highlight);
-    var lines = std.mem.tokenizeScalar(u8, sample.source, '\n');
-    // Two columns of the file's lines, then the result of parsing it.
-    var index: i32 = 0;
-    while (lines.next()) |line| : (index += 1) {
-        if (index == 12) break;
-        kit.small.draw(canvas, ui.left + @divTrunc(index, 6) * 164, 44 + @mod(index, 6) * 13, line, theme.text);
+    pub fn handleKey(self: *ThemeFiles, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        if (kit.nav(event)) |to| switch (to) {
+            .left, .up => self.chosen = (self.chosen + samples.len - 1) % samples.len,
+            .right, .down => self.chosen = (self.chosen + 1) % samples.len,
+            else => {},
+        };
+        return .stay;
     }
-    var buffer: [40]u8 = undefined;
-    const result = if (kit.Theme.parse(sample.source)) |_| "parse: ok" else |err| std.fmt.bufPrint(&buffer, "parse: {t}", .{err}) catch unreachable;
-    kit.mono.draw(canvas, ui.left, 130, result, theme.name);
-    kit.widgets.drawTitleBar(canvas, theme, "theme files", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "z/c", .action = "sample" },
-        .{ .key = "esc", .action = "back" },
-    }, null);
-}
 
-pub const demo: Demo = .{
+    pub fn view(self: *const ThemeFiles, ui: *kit.Ui) void {
+        ui.hints(&.{
+            .{ .key = "z/c", .action = "sample" },
+            .{ .key = "esc", .action = "back" },
+        });
+        const sample = samples[self.chosen];
+        // The file's lines in two columns, then the result of parsing it.
+        const columns = ui.row().gap(.large);
+        var column = ui.column();
+        var lines = std.mem.tokenizeScalar(u8, sample.source, '\n');
+        var index: usize = 0;
+        while (lines.next()) |line| : (index += 1) {
+            if (index == shown_lines) break;
+            if (index % per_column == 0) {
+                column = ui.column().grow().font(.small);
+                _ = columns.child(column);
+            }
+            _ = column.child(ui.text(line));
+        }
+        const result = if (kit.Theme.parse(sample.source)) |_| "parse: ok" else |err| ui.print("parse: {t}", .{err});
+        ui.add(ui.column().grow().padding(.small).gap(.medium).children(.{
+            ui.text(sample.name).color(.highlight),
+            columns,
+            ui.spacer(),
+            ui.text(result).color(.name),
+        }));
+    }
+};
+
+pub const demo = Demo.of(ThemeFiles, .{
     .info = .{
         .name = "Theme files",
         .category = .style,
@@ -71,6 +84,4 @@ pub const demo: Demo = .{
         .result = "Only the complete file parses. The others name what is wrong.",
     },
     .file = "theme_files",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

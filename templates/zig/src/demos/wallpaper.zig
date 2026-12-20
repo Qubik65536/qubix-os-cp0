@@ -1,35 +1,37 @@
 //! Wallpaper: the Qubix cube, or the plain grid of dots, behind the content.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
-var cube = true;
-
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (ui.direction(event) != null or event.is(.enter)) cube = !cube;
-    return .stay;
+/// Behind the content: the wallpaper over the whole space between the bars, or the dots alone.
+fn drawBehind(cube: bool, canvas: *kit.Canvas, _: kit.Rect, theme: *const kit.Theme) void {
+    if (cube) return kit.wallpaper.draw(canvas, theme, kit.widgets.content);
+    canvas.clear(theme.background);
+    kit.wallpaper.drawDots(canvas, theme);
 }
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    if (cube) kit.wallpaper.draw(canvas, theme, kit.widgets.content) else {
-        canvas.clear(theme.background);
-        kit.wallpaper.drawDots(canvas, theme);
+const Wallpaper = struct {
+    cube: bool = true,
+
+    pub fn handleKey(self: *Wallpaper, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        if (kit.nav(event) != null) self.cube = !self.cube;
+        return .stay;
     }
-    kit.mono.draw(canvas, ui.left, 30, if (cube) "the wallpaper" else "the dots alone", theme.highlight);
-    kit.widgets.drawTitleBar(canvas, theme, "wallpaper", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "z/c", .action = "switch" },
-        .{ .key = "esc", .action = "back" },
-    }, null);
-}
 
-pub const demo: Demo = .{
+    pub fn view(self: *const Wallpaper, ui: *kit.Ui) void {
+        ui.hints(&.{
+            .{ .key = "z/c", .action = "switch" },
+            .{ .key = "esc", .action = "back" },
+        });
+        ui.add(ui.paint(self.cube, drawBehind).grow().padding(.small)
+            .child(ui.text(if (self.cube) "the wallpaper" else "the dots alone").color(.highlight)));
+    }
+};
+
+pub const demo = Demo.of(Wallpaper, .{
     .info = .{
         .name = "Wallpaper",
         .category = .style,
@@ -39,6 +41,4 @@ pub const demo: Demo = .{
         .result = "Both use the wallpaper role, so they change with the theme.",
     },
     .file = "wallpaper",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

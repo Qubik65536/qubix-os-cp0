@@ -1,48 +1,51 @@
 // Progress: how much of a known amount of work is done.
 #include "../demo.hpp"
-#include "../ui.hpp"
 #include "../control.hpp"
 
+#include <algorithm>
 #include <string_view>
 
 namespace progress {
 namespace {
+using control::Control;
+using qubix::Role;
+using qubix::Space;
+
+enum class State { normal, paused, disabled };
 constexpr std::string_view states[] = {"Normal", "Paused", "Disabled"};
 
-int state = 0, done = 60;
-std::string_view result;
+struct Progress {
+    Control<State> control{states};
+    int done = 60;
 
-Reply handle_key(const qubix::Key &key) {
-    if (!key.down) return Reply::stay;
-    if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-    if (control::change_state(state, 3, key)) {
-        result = {};
+    Reply handle_key(const qubix::Key &key) {
+        if (auto reply = control.handle_key(key)) return *reply;
+        int step = control::step(key);
+        if (step == 0 || control.refused()) return Reply::stay;
+        if (control.state() == State::paused) {
+            control.result = "Paused: the value stays";
+            return Reply::stay;
+        }
+        done = std::clamp(done + step * 10, 0, 100);
+        control.result = done == 100 ? "Copied" : "";
         return Reply::stay;
     }
-    if (control::step(key) == 0) return Reply::stay;
-    if (state != 0) {
-        result = state == 1 ? "Paused: the value stays" : control::disabled_result;
-        return Reply::stay;
-    }
-    done = control::adjust(done, 10, 0, 100, key);
-    result = done == 100 ? "Copied" : "";
-    return Reply::stay;
-}
 
-void render(qubix::Canvas &canvas, const qubix::Context &context) {
-    const qubix::Theme &theme = *context.theme;
-    canvas.text(20, 56, "Copying holiday.mp4", theme.name);
-    canvas.stroke({20, 74, 280, 12}, 1, theme.main);
-    canvas.fill({22, 76, 276 * done / 100, 8}, state == 0 ? theme.highlight : theme.wallpaper);
-    canvas.text(20, 96, ui::format("%d%%%s", done, state == 1 ? "  paused" : ""), theme.text);
-    static constexpr qubix::Hint hints[] = {{"z/c", "-/+"}};
-    control::frame(canvas, context, {"Progress", states, state, result, hints});
-}
+    void view(qubix::Ui &ui) const {
+        bool paused = control.state() == State::paused;
+        control.view(ui, {{"z/c", "-/+"}}, ui.column().fill_width().gap(Space::medium).children(
+            ui.text("Copying holiday.mp4").color(Role::name),
+            ui.progress(static_cast<uint8_t>(done), {
+                .caption = ui.print("{}%{}", done, paused ? "  paused" : ""),
+                .muted = control.state() != State::normal,
+            })));
+    }
+};
 
 constexpr std::string_view terms[] = {"progress bar", "percent", "copy"};
 } // namespace
 
-extern constexpr Demo demo{
+extern constexpr Demo demo = Demo::of<Progress>({
     .info = {
         .name = "Progress",
         .category = Category::feedback,
@@ -52,8 +55,6 @@ extern constexpr Demo demo{
         .result = "Paused keeps the known value instead of resetting it.",
     },
     .file = "progress",
-    .handle_key = handle_key,
-    .render = render,
-};
+});
 
 } // namespace progress

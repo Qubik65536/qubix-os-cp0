@@ -1,7 +1,7 @@
 //! The Ui: what an app builds a screen with. It keeps the elements of one frame in a fixed
 //! buffer, lays them out and paints them when the frame ends, and draws on top what every
-//! screen shares: the title bar, the hint bar, dialogs and notifications. So an app says what
-//! is on the screen, and never where a layer goes.
+//! screen shares: the title bar, the hint bar, dialogs, sheets, popovers and notifications. So
+//! an app says what is on the screen, and never where a layer goes.
 //!
 //!     pub fn view(self: *const App, ui: *kit.Ui) void {
 //!         ui.title("find");
@@ -25,6 +25,18 @@ const elements = @import("element.zig");
 const keys = @import("keys.zig");
 const layout = @import("layout.zig");
 const painting = @import("paint.zig");
+const charts = @import("chart.zig");
+const popovers = @import("popover.zig");
+const sheets = @import("sheet.zig");
+const tables = @import("table.zig");
+const splits = @import("split_view.zig");
+const accordions = @import("accordion.zig");
+const alerts = @import("alert.zig");
+const menus = @import("menu.zig");
+const ratings = @import("rating.zig");
+const selects = @import("select.zig");
+const sequences = @import("steps.zig");
+const skeletons = @import("skeleton.zig");
 
 const Canvas = canvases.Canvas;
 const Rect = canvases.Rect;
@@ -32,6 +44,8 @@ const Theme = themes.Theme;
 const none = elements.none;
 
 pub const Align = elements.Align;
+pub const ChartStyle = charts.ChartStyle;
+pub const TableColumn = tables.Column;
 pub const Corner = elements.Corner;
 pub const Element = elements.Element;
 pub const Font = elements.Font;
@@ -62,8 +76,12 @@ pub const max_bytes = 8192;
 pub const max_hints = 8;
 const max_overlays = 4;
 
-/// Something drawn over the screen: centred, as a dialog, or at the top, as a notification.
-const Overlay = struct { index: u16, centered: bool };
+/// Where a layer goes: in the middle, as a dialog; along the top, as a notification; over the
+/// bottom of an element, as a sheet; or beside an element, as a popover.
+const Place = enum { center, top, bottom_of, beside };
+
+/// Something drawn over the screen. Sheets and popovers go where an element of the frame is.
+const Overlay = struct { index: u16, place: Place, anchor: u16 = none };
 
 // Too large for the stack. The last element is a spare that takes the calls made after the
 // buffer is full, so a screen with too many elements still draws, with a marker.
@@ -276,21 +294,32 @@ pub const Ui = struct {
         self.page_indicator = .{ .count = count, .current = current };
     }
 
-    fn overlay(self: *Ui, top: *Element, centered: bool) void {
+    fn overlay(self: *Ui, top: *Element, place: Place, anchor: ?*const Element) void {
         if (self.overlay_count == max_overlays or top.index == max_elements) return;
-        self.overlays[self.overlay_count] = .{ .index = top.index, .centered = centered };
+        self.overlays[self.overlay_count] = .{ .index = top.index, .place = place, .anchor = if (anchor) |found| found.index else none };
         self.overlay_count += 1;
     }
 
     /// A question over the screen, with a button for each answer. The focused button is the
     /// one that the state has selected; Z/C move it, as on any tabs.
     pub fn dialog(self: *Ui, message: []const u8, answers: []const []const u8, focus: *const keys.TabsState) void {
-        self.overlay(components.dialogBox(self, message, answers, focus), true);
+        self.overlay(components.dialogBox(self, message, answers, focus), .center, null);
     }
 
     /// A short message over the top of the screen, such as one that just arrived.
     pub fn notification(self: *Ui, message: []const u8) void {
-        self.overlay(components.banner(self, message), false);
+        self.overlay(components.banner(self, message), .top, null);
+    }
+
+    /// Details over the bottom of an element, such as a list. A strip of the element stays in
+    /// view above it.
+    pub fn sheet(self: *Ui, over: *const Element, content: *Element) void {
+        self.overlay(sheets.sheetBox(self, content), .bottom_of, over);
+    }
+
+    /// A short explanation beside an element, such as the setting that has the focus.
+    pub fn popover(self: *Ui, beside: *const Element, content: *Element) void {
+        self.overlay(popovers.popoverBox(self, content), .beside, beside);
     }
 
     /// The area between the bars that are shown.
@@ -334,21 +363,32 @@ pub const Ui = struct {
         const shown_hints = self.fittingHints();
         if (shown_hints.len > 0 or self.page_indicator != null) widgets.drawHintBar(self.canvas, self.theme, shown_hints, self.page_indicator);
         const inner_width = content.w - screen_padding.left - screen_padding.right;
+        const inner: Rect = .{ .x = screen_padding.left, .y = content.y + screen_padding.top, .w = inner_width, .h = content.h - screen_padding.top - screen_padding.bottom };
         for (self.overlays[0..self.overlay_count]) |shown| {
             const top = self.element(shown.index);
             layout.inherit(top, .mono, .text, false);
-            const size = layout.measure(top, inner_width);
-            const rect: Rect = if (shown.centered)
-                .{ .x = @divTrunc(canvases.width - size[0], 2), .y = content.y + @divTrunc(content.h - size[1], 2), .w = size[0], .h = size[1] }
-            else
-                .{ .x = screen_padding.left, .y = content.y + screen_padding.top, .w = inner_width, .h = size[1] };
+            const anchor = if (shown.anchor == none) inner else self.element(shown.anchor).rect;
+            const size = layout.measure(top, switch (shown.place) {
+                .bottom_of => anchor.w,
+                .beside => popovers.room(anchor, inner),
+                .center, .top => inner_width,
+            });
+            const rect: Rect = switch (shown.place) {
+                .center => .{ .x = @divTrunc(canvases.width - size[0], 2), .y = content.y + @divTrunc(content.h - size[1], 2), .w = size[0], .h = size[1] },
+                .top => .{ .x = inner.x, .y = inner.y, .w = inner_width, .h = size[1] },
+                .bottom_of => sheets.place(anchor, size[1]),
+                .beside => popovers.place(anchor, size, inner),
+            };
             self.layOutAndPaint(top, rect);
         }
         if (self.overflowed) self.canvas.fill(.{ .x = canvases.width - 6, .y = 0, .w = 6, .h = 6 }, self.theme.highlight);
     }
 
+    pub const accordion = accordions.accordion;
+    pub const alert = alerts.alert;
     pub const badge = components.badge;
     pub const button = components.button;
+    pub const chart = charts.chart;
     pub const checkbox = components.checkbox;
     pub const descriptionList = components.descriptionList;
     pub const emptyState = components.emptyState;
@@ -356,12 +396,19 @@ pub const Ui = struct {
     pub const keyBadge = components.keyBadge;
     pub const list = components.list;
     pub const listRow = components.listRow;
+    pub const menu = menus.menu;
     pub const pair = components.pair;
     pub const progress = components.progress;
     pub const radio = components.radio;
+    pub const rating = ratings.rating;
     pub const scrollBar = components.scrollBar;
+    pub const select = selects.select;
+    pub const skeleton = skeletons.skeleton;
     pub const slider = components.slider;
     pub const spinner = components.spinner;
+    pub const splitView = splits.splitView;
+    pub const steps = sequences.steps;
+    pub const table = tables.table;
     pub const tabs = components.tabs;
     pub const tile = components.tile;
     pub const toggleSwitch = components.toggleSwitch;
@@ -370,4 +417,6 @@ pub const Ui = struct {
 test {
     _ = @import("example.zig");
     _ = @import("tests.zig");
+    _ = @import("control_tests.zig");
+    _ = .{ charts, popovers, sheets, splits, tables };
 }

@@ -4,54 +4,72 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
-const targets = [_]struct { name: []const u8, rect: kit.Rect }{
+const Target = struct { name: []const u8, rect: kit.Rect };
+/// Areas on the screen, in screen pixels, as a pointer would see them.
+const targets = [_]Target{
     .{ .name = "save", .rect = .{ .x = 20, .y = 40, .w = 80, .h = 30 } },
     .{ .name = "cancel", .rect = .{ .x = 120, .y = 40, .w = 80, .h = 30 } },
     .{ .name = "list", .rect = .{ .x = 20, .y = 84, .w = 180, .h = 40 } },
 };
+const step = 6;
+/// The arms of the cross reach this far from the point.
+const arm = 5;
 
-var x: i32 = 60;
-var y: i32 = 55;
+const Point = struct { x: i32, y: i32 };
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (ui.direction(event)) |to| switch (to) {
-        .left => x -= 6,
-        .right => x += 6,
-        .up => y -= 6,
-        .down => y += 6,
-    };
-    x = std.math.clamp(x, 0, kit.width - 1);
-    y = std.math.clamp(y, 20, 150);
-    return .stay;
+fn hitAt(point: Point) ?usize {
+    for (targets, 0..) |target, index| if (target.rect.contains(point.x, point.y)) return index;
+    return null;
 }
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    var hit: []const u8 = "nothing";
+/// The areas, the one under the point filled, and the cross on the point.
+fn drawTargets(point: Point, canvas: *kit.Canvas, _: kit.Rect, theme: *const kit.Theme) void {
     for (targets) |target| {
-        const inside = target.rect.contains(x, y);
-        if (inside) hit = target.name;
-        canvas.fill(target.rect, if (inside) theme.selected_tile else theme.tile);
+        canvas.fill(target.rect, if (target.rect.contains(point.x, point.y)) theme.selected_tile else theme.tile);
         canvas.stroke(target.rect, 1, theme.main);
         kit.mono.draw(canvas, target.rect.x + 6, target.rect.y + 6, target.name, theme.name);
     }
-    canvas.fill(.{ .x = x - 5, .y = y, .w = 11, .h = 1 }, theme.highlight);
-    canvas.fill(.{ .x = x, .y = y - 5, .w = 1, .h = 11 }, theme.highlight);
-    var buffer: [40]u8 = undefined;
-    kit.mono.draw(canvas, 216, 50, std.fmt.bufPrint(&buffer, "{d},{d}", .{ x, y }) catch unreachable, theme.text);
-    kit.mono.draw(canvas, 216, 70, hit, theme.highlight);
-    kit.widgets.drawTitleBar(canvas, theme, "hit test", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "fxzc", .action = "move" },
-        .{ .key = "esc", .action = "back" },
-    }, null);
+    canvas.fill(.{ .x = point.x - arm, .y = point.y, .w = 2 * arm + 1, .h = 1 }, theme.highlight);
+    canvas.fill(.{ .x = point.x, .y = point.y - arm, .w = 1, .h = 2 * arm + 1 }, theme.highlight);
 }
 
-pub const demo: Demo = .{
+const HitTest = struct {
+    point: Point = .{ .x = 60, .y = 55 },
+
+    pub fn handleKey(self: *HitTest, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        if (kit.nav(event)) |to| switch (to) {
+            .left => self.point.x -= step,
+            .right => self.point.x += step,
+            .up => self.point.y -= step,
+            .down => self.point.y += step,
+            else => {},
+        };
+        self.point.x = std.math.clamp(self.point.x, 0, kit.width - 1);
+        self.point.y = std.math.clamp(self.point.y, 20, 150);
+        return .stay;
+    }
+
+    pub fn view(self: *const HitTest, ui: *kit.Ui) void {
+        ui.hints(&.{
+            .{ .key = "fxzc", .action = "move" },
+            .{ .key = "esc", .action = "back" },
+        });
+        const hit = if (hitAt(self.point)) |index| targets[index].name else "nothing";
+        // The readout sits right of the areas, which keep their screen places.
+        ui.add(ui.row().grow().children(.{
+            ui.paint(self.point, drawTargets).grow(),
+            ui.column().padding(.large).gap(.medium).children(.{
+                ui.textf("{d},{d}", .{ self.point.x, self.point.y }),
+                ui.text(hit).color(.highlight),
+            }),
+        }));
+    }
+};
+
+pub const demo = Demo.of(HitTest, .{
     .info = .{
         .name = "Hit test",
         .category = .drawing,
@@ -61,6 +79,4 @@ pub const demo: Demo = .{
         .result = "An edge pixel counts as inside on the left and top, outside on the right and bottom.",
     },
     .file = "hit_test",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

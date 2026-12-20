@@ -185,6 +185,9 @@ struct CatalogueTest {
     }
 };
 
+/// The tests of the C++ wrapper of the Ui, in test/wrapper.cpp. Returns how many checks failed.
+int run_wrapper_tests();
+
 int main() {
     CatalogueTest::pages_turn_at_the_side_edges();
     CatalogueTest::a_partial_page_ends_at_its_last_tile();
@@ -197,6 +200,7 @@ int main() {
     CatalogueTest::every_guide_fits_above_its_source_path();
     CatalogueTest::each_file_is_named_after_its_demo();
     CatalogueTest::every_screen_renders_in_both_themes();
+    failures += run_wrapper_tests();
     if (failures > 0) std::fprintf(stderr, "%d checks failed\n", failures);
     return failures > 0 ? 1 : 0;
 }

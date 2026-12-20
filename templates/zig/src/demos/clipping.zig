@@ -4,39 +4,51 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
-var x: i32 = 130;
-var y: i32 = 60;
+const step = 10;
+const shape: struct { w: i32, h: i32 } = .{ .w = 60, .h = 40 };
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (ui.direction(event)) |to| switch (to) {
-        .left => x -= 10,
-        .right => x += 10,
-        .up => y -= 10,
-        .down => y += 10,
-    };
-    x = std.math.clamp(x, -80, kit.width);
-    y = std.math.clamp(y, -60, kit.height);
-    return .stay;
+const Position = struct { x: i32, y: i32 };
+
+/// The rectangle at its place on the screen, wherever that is: the canvas cuts it at the edge.
+fn drawShape(at: Position, canvas: *kit.Canvas, _: kit.Rect, theme: *const kit.Theme) void {
+    const rect: kit.Rect = .{ .x = at.x, .y = at.y, .w = shape.w, .h = shape.h };
+    canvas.fill(rect, theme.highlight);
+    canvas.stroke(rect, 2, theme.main);
 }
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    canvas.fill(.{ .x = x, .y = y, .w = 60, .h = 40 }, theme.highlight);
-    canvas.stroke(.{ .x = x, .y = y, .w = 60, .h = 40 }, 2, theme.main);
-    var buffer: [32]u8 = undefined;
-    kit.mono.draw(canvas, ui.left, 136, std.fmt.bufPrint(&buffer, "x {d}  y {d}  60 by 40", .{ x, y }) catch unreachable, theme.text);
-    kit.widgets.drawTitleBar(canvas, theme, "clipping", context.status);
-    kit.widgets.drawHintBar(canvas, theme, &.{
-        .{ .key = "fxzc", .action = "move" },
-        .{ .key = "esc", .action = "back" },
-    }, null);
-}
+const Clipping = struct {
+    x: i32 = 130,
+    y: i32 = 60,
 
-pub const demo: Demo = .{
+    pub fn handleKey(self: *Clipping, event: kit.KeyEvent) Reply {
+        if (!event.down) return .stay;
+        if (event.is(.esc)) return .leave;
+        if (kit.nav(event)) |to| switch (to) {
+            .left => self.x -= step,
+            .right => self.x += step,
+            .up => self.y -= step,
+            .down => self.y += step,
+            else => {},
+        };
+        self.x = std.math.clamp(self.x, -80, kit.width);
+        self.y = std.math.clamp(self.y, -60, kit.height);
+        return .stay;
+    }
+
+    pub fn view(self: *const Clipping, ui: *kit.Ui) void {
+        ui.hints(&.{
+            .{ .key = "fxzc", .action = "move" },
+            .{ .key = "esc", .action = "back" },
+        });
+        ui.add(.{
+            ui.paint(Position{ .x = self.x, .y = self.y }, drawShape).grow(),
+            ui.textf("x {d}  y {d}  {d} by {d}", .{ self.x, self.y, shape.w, shape.h }).paddingX(.small),
+        });
+    }
+};
+
+pub const demo = Demo.of(Clipping, .{
     .info = .{
         .name = "Clipping",
         .category = .drawing,
@@ -46,6 +58,4 @@ pub const demo: Demo = .{
         .result = "Only the part on screen shows. Negative coordinates are fine.",
     },
     .file = "clipping",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

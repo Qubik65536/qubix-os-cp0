@@ -4,52 +4,42 @@ const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 const control = @import("../control.zig");
 
-const states = [_][]const u8{ "Normal", "Compact", "Disabled" };
 const long = [_][]const u8{ "Open file", "Edit label", "Move file" };
 const short = [_][]const u8{ "View", "Edit", "Move" };
 
-var state: usize = 0;
-var focus: usize = 0;
-var result: []const u8 = "";
-var buffer: [24]u8 = undefined;
+const Menu = struct {
+    control: control.Control(enum { normal, compact, disabled }) = .{},
+    focus: kit.TabsState = .{},
+    /// The result line, such as "Picked Edit label".
+    printed: [24]u8 = undefined,
 
-fn actions() []const []const u8 {
-    return if (state == 1) &short else &long;
-}
+    fn actions(self: *const Menu) []const []const u8 {
+        return if (self.control.state() == .compact) &short else &long;
+    }
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (!event.down) return .stay;
-    if (event.is(.esc)) return .leave;
-    if (control.changeState(&state, states.len, event)) {
-        result = "";
+    pub fn handleKey(self: *Menu, event: kit.KeyEvent) Reply {
+        if (self.control.handleKey(event)) |reply| return reply;
+        if (!control.acts(event) or self.control.refused()) return .stay;
+        _ = self.focus.handleKey(event, long.len);
+        self.control.result = if (event.is(.enter)) std.fmt.bufPrint(&self.printed, "Picked {s}", .{self.actions()[self.focus.selected]}) catch unreachable else "";
         return .stay;
     }
-    if (!control.acts(event)) return .stay;
-    if (state == 2) {
-        result = control.disabled_result;
-        return .stay;
-    }
-    focus = control.cycle(focus, long.len, event);
-    result = if (event.is(.enter)) std.fmt.bufPrint(&buffer, "Picked {s}", .{actions()[focus]}) catch unreachable else "";
-    return .stay;
-}
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    kit.mono.draw(canvas, 20, 52, "notes.txt", theme.name);
-    for (actions(), 0..) |action, index| {
-        kit.widgets.drawListItem(canvas, theme, .{ .x = 120, .y = 48 + @as(i32, @intCast(index)) * 24, .w = 180, .h = 24 }, null, action, index == focus and state != 2);
+    pub fn view(self: *const Menu, ui: *kit.Ui) void {
+        self.control.view(ui, &.{
+            .{ .key = "z/c", .action = "move" },
+            .{ .key = "ent", .action = "pick" },
+        }, ui.row().fillWidth().gap(.large).alignment(.start).children(.{
+            // The item the actions apply to, level with the first of them.
+            ui.row().height(kit.ui.compact_height).alignment(.center).child(ui.text("notes.txt").color(.name)),
+            ui.menu(&self.focus, self.actions()).grow().disabled(self.control.disabled()),
+        }));
     }
-    control.frame(canvas, context, .{ .title = "Menu", .states = &states, .state = state, .result = result, .hints = &.{
-        .{ .key = "z/c", .action = "move" },
-        .{ .key = "ent", .action = "pick" },
-    } });
-}
+};
 
-pub const demo: Demo = .{
+pub const demo = Demo.of(Menu, .{
     .info = .{
         .name = "Menu",
         .category = .navigation,
@@ -59,6 +49,4 @@ pub const demo: Demo = .{
         .result = "The action applies to the item named beside the menu.",
     },
     .file = "menu",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

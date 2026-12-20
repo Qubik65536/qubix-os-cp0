@@ -1,35 +1,36 @@
 //! Device status: everything the host reports, in one readout.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const ui = @import("../ui.zig");
 
-fn handleKey(event: kit.KeyEvent) Reply {
-    if (event.down and event.is(.esc)) return .leave;
-    return .stay;
-}
+const labels = [_][]const u8{ "Clock", "Date", "Battery", "Wi-Fi", "Up" };
 
-fn render(canvas: *kit.Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    const status = context.status;
-    var buffer: [32]u8 = undefined;
-    var date: [12]u8 = undefined;
-    ui.readout(canvas, theme, 0, "Clock", std.fmt.bufPrint(&buffer, "{d:0>2}:{d:0>2}", .{ status.clock[0], status.clock[1] }) catch unreachable);
-    ui.readout(canvas, theme, 1, "Date", status.date.print(&date));
-    var battery: [16]u8 = undefined;
-    ui.readout(canvas, theme, 2, "Battery", std.fmt.bufPrint(&battery, "{d}%{s}", .{ status.battery, if (status.charging) " +" else "" }) catch unreachable);
-    var wifi: [16]u8 = undefined;
-    ui.readout(canvas, theme, 3, "Wi-Fi", std.fmt.bufPrint(&wifi, "{d} of 4", .{status.wifi}) catch unreachable);
-    var uptime: [16]u8 = undefined;
-    ui.readout(canvas, theme, 4, "Up", std.fmt.bufPrint(&uptime, "{d} h {d} min", .{ status.uptime / 60, status.uptime % 60 }) catch unreachable);
-    kit.mono.draw(canvas, ui.left, 28, "the device status", theme.highlight);
-    kit.widgets.drawTitleBar(canvas, theme, "device status", status);
-    kit.widgets.drawHintBar(canvas, theme, &.{.{ .key = "esc", .action = "back" }}, null);
-}
+const DeviceStatus = struct {
+    pub fn handleKey(_: *DeviceStatus, event: kit.KeyEvent) Reply {
+        if (event.down and event.is(.esc)) return .leave;
+        return .stay;
+    }
 
-pub const demo: Demo = .{
+    pub fn view(_: *const DeviceStatus, ui: *kit.Ui) void {
+        ui.hint("esc", "back");
+        const status = ui.status;
+        var date: [12]u8 = undefined;
+        const values = [_][]const u8{
+            ui.print("{d:0>2}:{d:0>2}", .{ status.clock[0], status.clock[1] }),
+            ui.keepBytes(status.date.print(&date)),
+            ui.print("{d}%{s}", .{ status.battery, if (status.charging) " +" else "" }),
+            ui.print("{d} of 4", .{status.wifi}),
+            ui.print("{d} h {d} min", .{ status.uptime / 60, status.uptime % 60 }),
+        };
+        ui.add(ui.column().padding(.small).gap(.large).children(.{
+            ui.text("the device status").color(.highlight),
+            ui.descriptionList(&labels, &values, .{}),
+        }));
+    }
+};
+
+pub const demo = Demo.of(DeviceStatus, .{
     .info = .{
         .name = "Device status",
         .category = .runtime,
@@ -39,6 +40,4 @@ pub const demo: Demo = .{
         .result = "Each change arrives as an event and shows in the next frame.",
     },
     .file = "device_status",
-    .handleKey = handleKey,
-    .render = render,
-};
+});

@@ -36,5 +36,7 @@ void readout(qubix::Canvas &canvas, const qubix::Theme &theme, int index, std::s
 std::string format(const char *pattern, ...) __attribute__((format(printf, 1, 2)));
 /// Text for the title bar, which shows names in lowercase.
 std::string lower(std::string_view text);
+/// Where part first occurs in text, letters compared without case, or npos.
+size_t find_ignore_case(std::string_view text, std::string_view part);
 
 } // namespace ui

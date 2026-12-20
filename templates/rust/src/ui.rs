@@ -33,6 +33,12 @@ pub fn direction(key: &Key) -> Option<Direction> {
     }
 }
 
+/// Where part first occurs in text, with A to Z matching a to z, as a search box finds names.
+pub fn find_ignore_case(text: &str, part: &str) -> Option<usize> {
+    let (text, part) = (text.as_bytes(), part.as_bytes());
+    (0..=text.len().checked_sub(part.len())?).find(|&at| text[at..at + part.len()].eq_ignore_ascii_case(part))
+}
+
 pub const COLUMNS: usize = 3;
 pub const PER_PAGE: usize = 6;
 
@@ -124,6 +130,13 @@ mod tests {
         assert_eq!(turn_page(6, Direction::Left, 12), 2);
         assert_eq!(turn_page(11, Direction::Right, 12), 11);
         assert_eq!(turn_page(5, Direction::Right, 8), 7);
+    }
+
+    #[test]
+    fn a_search_ignores_case() {
+        assert_eq!(find_ignore_case("network", "WORK"), Some(3));
+        assert_eq!(find_ignore_case("gps", ""), Some(0));
+        assert_eq!(find_ignore_case("gps", "gpsd"), None);
     }
 
     #[test]
