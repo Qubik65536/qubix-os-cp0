@@ -865,6 +865,8 @@ test "a command killed by a signal says which, and a missing one exits with 127"
 }
 
 /// Starts a command as Terminal does, without waiting for it.
+/// Starts a command. A test waits for it to print before typing: some systems drop input
+/// that reaches the terminal before the program has it.
 fn startCommand(arena: std.mem.Allocator, line: [:0]const u8) !*Terminal {
     var environment = std.process.Environ.Map.init(arena);
     try environment.put("PATH", "/usr/bin:/bin");
@@ -893,7 +895,8 @@ test "A, then Ctrl+Space, nihao and 1, then Ctrl+Space and B reach the program a
     if (!ptys.supported) return error.SkipZigTest;
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const terminal = try startCommand(arena.allocator(), "read line; printf '[%s]' \"$line\"");
+    const terminal = try startCommand(arena.allocator(), "printf ready; read line; printf '[%s]' \"$line\"");
+    try waitFor(terminal, "ready");
     typeEvents(terminal, &.{ letterKey('A'), switch_language, letterKey('n'), letterKey('i'), letterKey('h'), letterKey('a'), letterKey('o') });
     // The letters stay with the input method until a word is chosen.
     try std.testing.expectEqualStrings("nihao", terminal.input.spelling());
@@ -906,7 +909,8 @@ test "Fn+Ctrl+Space sends Ctrl+Space to the program and keeps the language" {
     if (!ptys.supported) return error.SkipZigTest;
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const terminal = try startCommand(arena.allocator(), "head -c 1 | od -An -tx1");
+    const terminal = try startCommand(arena.allocator(), "printf ready; head -c 1 | od -An -tx1");
+    try waitFor(terminal, "ready");
     typeEvents(terminal, &.{ .{ .key = .{ .named = .space }, .down = true, .ctrl = true, .function = true }, .{ .key = .{ .named = .enter }, .down = true } });
     try std.testing.expectEqual(kit.InputLanguage.english, terminal.input.language);
     try waitFor(terminal, " 00");
