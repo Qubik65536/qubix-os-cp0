@@ -35,6 +35,7 @@ const Status = extern struct {
 const Context = extern struct { theme: *const Theme, status: Status };
 const Key = extern struct { named: u32, character: u8, down: bool, ctrl: bool, alt: bool };
 const Hint = extern struct { key: [*]const u8, key_length: usize, action: [*]const u8, action_length: usize };
+const Date = extern struct { year: u16, month: u8, day: u8 };
 
 extern fn qubix_app_start() void;
 extern fn qubix_app_handle_key(key: Key) bool;
@@ -162,6 +163,67 @@ export fn qubix_canvas_scale(canvas: *const kit.Canvas) u32 {
     return @intCast(canvas.scale);
 }
 
+export fn qubix_frame_size(canvas: *const kit.Canvas) usize {
+    return canvas.frameSize();
+}
+
+export fn qubix_clear(canvas: *kit.Canvas, value: Color) void {
+    canvas.clear(color(value));
+}
+
+export fn qubix_blend_pixel(canvas: *kit.Canvas, x: i32, y: i32, value: Color, alpha: u8) void {
+    canvas.blendPixel(x, y, color(value), alpha);
+}
+
+export fn qubix_theme_count() u32 {
+    return std.enums.values(kit.BuiltInTheme).len;
+}
+
+export fn qubix_theme_name(index: u32, length: *usize) [*]const u8 {
+    const all = comptime std.enums.values(kit.BuiltInTheme);
+    const name = if (index < all.len) @tagName(all[index]) else "";
+    length.* = name.len;
+    return name.ptr;
+}
+
+export fn qubix_theme_builtin(index: u32, theme: *Theme) bool {
+    const all = comptime std.enums.values(kit.BuiltInTheme);
+    if (index >= all.len) return false;
+    const loaded = all[index].load();
+    theme.* = themeOf(&loaded);
+    return true;
+}
+
+export fn qubix_theme_parse(source: [*]const u8, length: usize, theme: *Theme, @"error": *[*]const u8, error_length: *usize) bool {
+    const parsed = kit.Theme.parse(source[0..length]) catch |err| {
+        const name = @errorName(err);
+        @"error".* = name.ptr;
+        error_length.* = name.len;
+        return false;
+    };
+    theme.* = themeOf(&parsed);
+    return true;
+}
+
+export fn qubix_date_from_days(days: u32) Date {
+    const date = kit.Date.fromDays(days);
+    return .{ .year = date.year, .month = date.month, .day = date.day };
+}
+
+fn dateOf(date: Date) kit.Date {
+    return .{ .year = date.year, .month = std.math.clamp(date.month, 1, 12), .day = date.day };
+}
+
+export fn qubix_date_weekday(date: Date, length: *usize) [*]const u8 {
+    const name = dateOf(date).weekday();
+    length.* = name.len;
+    return name.ptr;
+}
+
+export fn qubix_date_print(date: Date, buffer: *[12]u8) usize {
+    return dateOf(date).print(buffer).len;
+}
+
 export fn qubix_text(canvas: *kit.Canvas, which: u32, x: i32, y: i32, text: [*]const u8, length: usize, value: Color) void {
     font(which).draw(canvas, x, y, text[0..length], color(value));
 }
@@ -190,6 +252,10 @@ export fn qubix_icon_name(index: i32, length: *usize) [*]const u8 {
 
 export fn qubix_background(canvas: *kit.Canvas) void {
     canvas.clear(frame.theme.background);
+    kit.wallpaper.drawDots(canvas, frame.theme);
+}
+
+export fn qubix_dots(canvas: *kit.Canvas) void {
     kit.wallpaper.drawDots(canvas, frame.theme);
 }
 

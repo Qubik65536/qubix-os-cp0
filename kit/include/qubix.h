@@ -143,6 +143,11 @@ void qubix_stroke_corners(qubix_canvas *canvas, qubix_rect rect, int32_t length,
 /* A convex polygon of up to 16 corners, as x and y pairs. */
 void qubix_fill_polygon(qubix_canvas *canvas, const float *xy, size_t corners, qubix_color color);
 uint32_t qubix_canvas_scale(const qubix_canvas *canvas);
+/* The size of one frame in RGB565 at the current scale, in bytes. */
+size_t qubix_frame_size(const qubix_canvas *canvas);
+void qubix_clear(qubix_canvas *canvas, qubix_color color);
+/* Mixes color into one real pixel: alpha 0 leaves it, 255 replaces it. */
+void qubix_blend_pixel(qubix_canvas *canvas, int32_t x, int32_t y, qubix_color color, uint8_t alpha);
 /* An image of RGB triples, one for each logical pixel of rect, row by row. */
 void qubix_image(qubix_canvas *canvas, qubix_rect rect, const uint8_t *rgb);
 
@@ -156,8 +161,26 @@ void qubix_icon(qubix_canvas *canvas, int32_t icon, int32_t x, int32_t y, qubix_
 uint32_t qubix_icon_count(void);
 const char *qubix_icon_name(int32_t icon, size_t *length);
 
+/* Themes that come with the system, and theme files. */
+uint32_t qubix_theme_count(void);
+const char *qubix_theme_name(uint32_t index, size_t *length);
+bool qubix_theme_builtin(uint32_t index, qubix_theme *theme);
+/* Reads a theme file. On a mistake it returns false and names it, such as "MissingRole". */
+bool qubix_theme_parse(const char *source, size_t length, qubix_theme *theme, const char **error, size_t *error_length);
+
+/* Dates. */
+typedef struct {
+    uint16_t year;
+    uint8_t month, day;
+} qubix_date;
+qubix_date qubix_date_from_days(uint32_t days); /* days after Jan 1, 1970 */
+const char *qubix_date_weekday(qubix_date date, size_t *length);
+/* Writes "Dec 18, 2026" and returns its length. */
+size_t qubix_date_print(qubix_date date, char buffer[12]);
+
 /* Widgets, as the launcher draws them. */
-void qubix_background(qubix_canvas *canvas);
+void qubix_background(qubix_canvas *canvas); /* the background colour and its dots */
+void qubix_dots(qubix_canvas *canvas);       /* the dots alone */
 void qubix_wallpaper(qubix_canvas *canvas, qubix_rect area);
 void qubix_title_bar(qubix_canvas *canvas, const char *title, size_t length);
 void qubix_title_bar_status(qubix_canvas *canvas, const char *title, size_t length, const qubix_status *status);

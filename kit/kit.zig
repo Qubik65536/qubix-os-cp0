@@ -2,6 +2,7 @@
 
 const app = @import("app.zig");
 const canvas = @import("canvas.zig");
+const child = @import("child.zig");
 const date = @import("date.zig");
 const event = @import("event.zig");
 const font = @import("font.zig");
@@ -24,11 +25,14 @@ pub const Date = date.Date;
 pub const Environment = app.Environment;
 pub const Event = event.Event;
 pub const Icon = icon.Icon;
+pub const IconBitmap = icon.Bitmap;
 pub const KeyEvent = event.KeyEvent;
 pub const NamedKey = event.NamedKey;
 pub const Theme = theme.Theme;
 pub const Rect = canvas.Rect;
 
+/// How long Esc or Tab must be down to count as held.
+pub const hold_ms = child.hold_ms;
 pub const height = canvas.height;
 pub const max_frame_size = canvas.max_frame_size;
 pub const max_scale = canvas.max_scale;
@@ -56,5 +60,5 @@ test "the C header lists every key and icon with its number" {
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, canvas, date, event, font, host, icon, input, keyboard, linux, theme, wallpaper, widgets };
+    _ = .{ app, canvas, child, date, event, font, host, icon, input, keyboard, linux, theme, wallpaper, widgets };
 }

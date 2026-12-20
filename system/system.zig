@@ -2,6 +2,9 @@
 //!
 //! Esc and Tab do what the stickers on the device say. A tap on Esc goes back, holding it goes
 //! home. Holding Tab locks.
+//!
+//! An installed app runs in front of the system until it quits: its Esc at the top, or holding
+//! Esc, brings Home back with the app's tile selected.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -11,7 +14,7 @@ const Lock = @import("lock.zig").Lock;
 const Search = @import("search.zig").Search;
 
 /// How long a key must be down to count as held.
-const hold_ms = 600;
+const hold_ms = kit.hold_ms;
 
 /// Shown instead of an app that isn't built yet.
 fn drawPlaceholder(canvas: *kit.Canvas, context: kit.Context, app: App) void {
@@ -25,6 +28,8 @@ fn drawPlaceholder(canvas: *kit.Canvas, context: kit.Context, app: App) void {
 
 pub const System = struct {
     home: Home = .{},
+    /// An app to open at once, by name, such as the one `./qubix run` installed.
+    open_at_start: ?[]const u8 = null,
     /// What is in front of the home screen.
     screen: union(enum) { home, search: Search, app: App } = .home,
     /// The lock screen covers everything, and what is behind it stays as it was.
@@ -45,7 +50,28 @@ pub const System = struct {
 
     fn goHome(self: *System) void {
         self.screen = .home;
-        self.home = .{};
+        self.home = .{ .pages = self.home.pages };
+    }
+
+    /// Runs an installed app, or shows the placeholder of a built-in one.
+    fn openApp(self: *System, app: App) kit.Action {
+        const program = app.program orelse {
+            self.screen = .{ .app = app };
+            return .none;
+        };
+        // Home is behind the app, with its tile selected, when the app quits.
+        self.screen = .home;
+        _ = self.home.select(app.name);
+        return .{ .open = program };
+    }
+
+    pub fn start(self: *System) kit.Action {
+        const name = self.open_at_start orelse return .none;
+        if (!self.home.select(name)) {
+            std.log.info("no installed app is called {s}", .{name});
+            return .none;
+        }
+        return self.openApp(self.home.pages[self.home.group][self.home.selected]);
     }
 
     pub fn handleKey(self: *System, event: kit.KeyEvent) kit.Action {
@@ -63,12 +89,12 @@ pub const System = struct {
             .home => if (event.down and event.is(.space)) {
                 self.screen = .{ .search = .{} };
             } else if (self.home.handleKey(event)) |app| {
-                self.screen = .{ .app = app };
+                return self.openApp(app);
             },
             .search => |*search| if (is_back) {
                 self.screen = .home;
-            } else if (search.handleKey(event)) |app| {
-                self.screen = .{ .app = app };
+            } else if (search.handleKey(event, self.home.pages)) |app| {
+                return self.openApp(app);
             },
             .app => if (is_back) {
                 self.screen = .home;
@@ -101,7 +127,7 @@ pub const System = struct {
         if (self.lock) |*lock| return lock.render(canvas, context);
         switch (self.screen) {
             .home => self.home.render(canvas, context),
-            .search => |*search| search.render(canvas, context),
+            .search => |*search| search.render(canvas, context, self.home.pages),
             .app => |app| drawPlaceholder(canvas, context, app),
         }
     }
@@ -167,6 +193,27 @@ test "what was open is still there after unlocking" {
     try std.testing.expectEqualStrings("settings", system.screen.app.name);
 }
 
+test "an installed app runs, and Home has its tile selected" {
+    const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
+    const pages = @import("apps.zig").built_in ++ [_][]const App{&installed};
+    var system: System = .{ .home = .{ .pages = &pages } };
+    tap(&system, .space);
+    _ = system.handleKey(.{ .key = .{ .character = 'p' }, .down = true });
+    const action = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqualStrings("/apps/pet/app", action.open);
+    try std.testing.expect(system.screen == .home);
+    try std.testing.expectEqual(2, system.home.group);
+}
+
+test "an app can be opened at start" {
+    const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
+    const pages = @import("apps.zig").built_in ++ [_][]const App{&installed};
+    var system: System = .{ .home = .{ .pages = &pages }, .open_at_start = "pet" };
+    try std.testing.expectEqualStrings("/apps/pet/app", system.start().open);
+    system.open_at_start = "missing";
+    try std.testing.expect(system.start() == .none);
+}
+
 test "holding esc goes to the first page" {
     var system: System = .{};
     for (0..3) |_| tap(&system, .right);
@@ -174,4 +221,36 @@ test "holding esc goes to the first page" {
     send(&system, .esc, true);
     system.tick(hold_ms);
     try std.testing.expectEqual(0, system.home.group);
+}
+
+var fuzz_canvas: kit.Canvas = .{};
+
+test "random keys, holds and time never break the system" {
+    const theme = kit.BuiltInTheme.default.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
+    const pages = @import("apps.zig").built_in ++ [_][]const App{&installed};
+    var prng: std.Random.DefaultPrng = .init(0x51ab);
+    const random = prng.random();
+    const named = std.enums.values(kit.NamedKey);
+    for (0..20) |_| {
+        var system: System = .{ .home = .{ .pages = &pages } };
+        for (0..2000) |step| {
+            switch (random.uintLessThan(u8, 10)) {
+                0...5 => {
+                    const key: @FieldType(kit.KeyEvent, "key") = if (random.boolean())
+                        .{ .named = named[random.uintLessThan(usize, named.len)] }
+                    else
+                        .{ .character = random.intRangeAtMost(u8, 32, 126) };
+                    _ = system.handleKey(.{ .key = key, .down = random.uintLessThan(u8, 4) != 0, .ctrl = random.uintLessThan(u8, 8) == 0 });
+                },
+                6...8 => system.tick(random.uintLessThan(u32, 700)),
+                else => _ = system.start(),
+            }
+            // What must hold after anything: the selection is on a tile of a page that exists.
+            try std.testing.expect(system.home.group < system.home.pages.len);
+            try std.testing.expect(system.home.selected < system.home.pages[system.home.group].len);
+            if (step % 50 == 0) system.render(&fuzz_canvas, context);
+        }
+    }
 }

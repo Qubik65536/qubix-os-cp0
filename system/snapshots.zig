@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const kit = @import("kit");
+const apps = @import("apps.zig");
 const System = @import("system.zig").System;
 
 const differing = "zig-out/snapshots";
@@ -25,6 +26,8 @@ const Snapshot = struct {
     /// The events that lead to this screen, in the text protocol. "wait 600" lets time pass.
     events: []const u8,
     subject: enum { system, colors } = .system,
+    /// With two installed apps after the built-in pages.
+    installed: bool = false,
     in_documents: bool = true,
 };
 
@@ -32,6 +35,13 @@ const device = "clock 14:07\ndate 2026-12-18\nuptime 192\nbattery 82\nwifi 3\n";
 const lock = "key down tab\nwait 600\nkey up tab\n";
 const scrambled = "wait 6240\n";
 const second_page = "key down right\nkey down right\nkey down right\n";
+const installed_page = second_page ++ second_page;
+
+const sample_installed = [_]apps.App{
+    .{ .icon = .apps, .name = "christmas-tree", .program = "app" },
+    .{ .icon = .tools, .name = "pixel-pet", .program = "app" },
+};
+const with_installed = apps.built_in ++ [_][]const apps.App{&sample_installed};
 
 const snapshots = [_]Snapshot{
     .{ .name = "home", .events = device },
@@ -49,6 +59,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "colours", .events = "", .subject = .colors },
     .{ .name = "colours-orange", .events = "theme orange\n", .subject = .colors },
     .{ .name = "full-battery", .events = "clock 00:00\nbattery 100\ncharging on\nwifi 0\n", .in_documents = false },
+    .{ .name = "home-installed", .events = device ++ installed_page, .installed = true },
 };
 
 var canvas: kit.Canvas = .{};
@@ -83,6 +94,7 @@ fn renderColors(context: kit.Context) void {
 /// Renders a snapshot and returns its frame in RGB565.
 fn render(snapshot: Snapshot, scale: usize) ![]const u8 {
     var system: System = .{};
+    if (snapshot.installed) system.home.pages = &with_installed;
     var environment: kit.Environment = .init();
     var lines = std.mem.tokenizeScalar(u8, snapshot.events, '\n');
     while (lines.next()) |line| {

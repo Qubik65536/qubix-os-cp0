@@ -9,7 +9,7 @@
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -73,11 +73,12 @@ pub struct AppProcess {
 }
 
 impl AppProcess {
-    pub fn spawn(path: &Path) -> Result<Self> {
+    #[cfg(test)]
+    pub fn spawn(path: &std::path::Path) -> Result<Self> {
         Self::spawn_command(Command::new(path)).with_context(|| format!("can't start {}", path.display()))
     }
 
-    fn spawn_command(mut command: Command) -> Result<Self> {
+    pub fn spawn_command(mut command: Command) -> Result<Self> {
         // Several emulators can run at once, and each can restart its app.
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let number = COUNT.fetch_add(1, Ordering::Relaxed);
@@ -300,7 +301,7 @@ mod tests {
 
     #[test]
     fn a_missing_executable_is_a_clear_error() {
-        let error = AppProcess::spawn(Path::new("/no/such/app")).err().expect("it can't start");
+        let error = AppProcess::spawn(std::path::Path::new("/no/such/app")).err().expect("it can't start");
         assert!(error.to_string().contains("/no/such/app"));
     }
 

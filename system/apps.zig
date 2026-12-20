@@ -1,11 +1,31 @@
-//! The apps that the home screen and search show.
+//! The apps that Home and Search show: the built-in groups, then the installed apps.
 
 const kit = @import("kit");
 
-pub const App = struct { icon: kit.Icon, name: []const u8 };
+pub const App = struct {
+    icon: kit.Icon = .apps,
+    /// An installed app brings its own icon.
+    bitmap: ?kit.IconBitmap = null,
+    name: []const u8,
+    /// The program of an installed app. The built-in apps aren't programs yet.
+    program: ?[]const u8 = null,
 
-/// Each group is a page of the home screen. These are placeholders until the real apps exist.
-pub const groups = [_][]const App{
+    pub fn drawTile(self: *const App, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, is_selected: bool) void {
+        if (self.bitmap) |*bitmap| return kit.widgets.drawTileWith(canvas, theme, rect, bitmap, self.name, is_selected);
+        kit.widgets.drawTile(canvas, theme, rect, self.icon, self.name, is_selected);
+    }
+
+    pub fn drawListItem(self: *const App, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, is_selected: bool) void {
+        const bitmap = self.bitmap orelse self.icon.bitmap();
+        kit.widgets.drawListItemWith(canvas, theme, rect, &bitmap, self.name, is_selected);
+    }
+};
+
+/// Home's pages, one for each group of apps.
+pub const Pages = []const []const App;
+
+/// The built-in groups. These are placeholders until the real apps exist.
+pub const built_in = [_][]const App{
     &.{
         .{ .icon = .settings, .name = "settings" },
         .{ .icon = .files, .name = "files" },
@@ -22,8 +42,12 @@ pub const groups = [_][]const App{
     },
 };
 
-pub const all = list: {
-    var apps: []const App = &.{};
-    for (groups) |group| apps = apps ++ group;
-    break :list apps;
+pub const per_page = 6;
+/// Home shows this many installed apps, on five pages of their own.
+pub const max_installed = 30;
+pub const max_pages = built_in.len + max_installed / per_page;
+pub const max_apps = count: {
+    var total: usize = max_installed;
+    for (built_in) |group| total += group.len;
+    break :count total;
 };

@@ -19,23 +19,23 @@ pub const Search = struct {
     }
 
     /// Finds the apps whose names contain the query. Names that start with it come first.
-    fn matches(self: *const Search, buffer: *[apps.all.len]App) []const App {
+    fn matches(self: *const Search, pages: apps.Pages, buffer: *[apps.max_apps]App) []const App {
         var count: usize = 0;
         for ([_]bool{ true, false }) |at_start| {
-            for (apps.all) |app| {
+            for (pages) |page| for (page) |app| {
                 const position = std.ascii.findIgnoreCase(app.name, self.query()) orelse continue;
-                if ((position == 0) != at_start) continue;
+                if ((position == 0) != at_start or count == buffer.len) continue;
                 buffer[count] = app;
                 count += 1;
-            }
+            };
         }
         return buffer[0..count];
     }
 
     /// Returns the app to open, if the key opens one.
-    pub fn handleKey(self: *Search, event: kit.KeyEvent) ?App {
+    pub fn handleKey(self: *Search, event: kit.KeyEvent, pages: apps.Pages) ?App {
         if (!event.down) return null;
-        var buffer: [apps.all.len]App = undefined;
+        var buffer: [apps.max_apps]App = undefined;
         switch (event.key) {
             .character => |character| if (self.length < self.buffer.len and !event.ctrl and !event.alt) {
                 self.buffer[self.length] = character;
@@ -48,11 +48,11 @@ pub const Search = struct {
                     self.selected = 0;
                 },
                 .up => self.selected -|= 1,
-                .down => if (self.selected + 1 < self.matches(&buffer).len) {
+                .down => if (self.selected + 1 < self.matches(pages, &buffer).len) {
                     self.selected += 1;
                 },
                 .enter => {
-                    const found = self.matches(&buffer);
+                    const found = self.matches(pages, &buffer);
                     if (found.len > 0) return found[self.selected];
                 },
                 else => {},
@@ -61,16 +61,16 @@ pub const Search = struct {
         return null;
     }
 
-    pub fn render(self: *const Search, canvas: *kit.Canvas, context: kit.Context) void {
+    pub fn render(self: *const Search, canvas: *kit.Canvas, context: kit.Context, pages: apps.Pages) void {
         const theme = context.theme;
         kit.widgets.drawTextField(canvas, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$", self.query());
 
-        var buffer: [apps.all.len]App = undefined;
-        const found = self.matches(&buffer);
+        var buffer: [apps.max_apps]App = undefined;
+        const found = self.matches(pages, &buffer);
         const first = (self.selected + 1) -| visible_rows;
-        for (found[first..@min(first + visible_rows, found.len)], 0..) |app, row| {
+        for (found[first..@min(first + visible_rows, found.len)], 0..) |*app, row| {
             const rect: kit.Rect = .{ .x = 4, .y = 48 + @as(i32, @intCast(row)) * row_height, .w = 312, .h = row_height };
-            kit.widgets.drawListItem(canvas, theme, rect, app.icon, app.name, first + row == self.selected);
+            app.drawListItem(canvas, theme, rect, first + row == self.selected);
         }
         if (found.len == 0) kit.mono.draw(canvas, 12, 58, "no app has this in its name", theme.text);
 
@@ -82,19 +82,21 @@ pub const Search = struct {
     }
 };
 
+const all_apps = apps.built_in[0].len + apps.built_in[1].len;
+
 fn typeText(search: *Search, text: []const u8) void {
-    for (text) |character| _ = search.handleKey(.{ .key = .{ .character = character }, .down = true });
+    for (text) |character| _ = search.handleKey(.{ .key = .{ .character = character }, .down = true }, &apps.built_in);
 }
 
 fn press(search: *Search, named: kit.NamedKey) ?App {
-    return search.handleKey(.{ .key = .{ .named = named }, .down = true });
+    return search.handleKey(.{ .key = .{ .named = named }, .down = true }, &apps.built_in);
 }
 
 test "names that start with the query come first" {
     var search: Search = .{};
     typeText(&search, "S");
-    var buffer: [apps.all.len]App = undefined;
-    const found = search.matches(&buffer);
+    var buffer: [apps.max_apps]App = undefined;
+    const found = search.matches(&apps.built_in, &buffer);
     try std.testing.expectEqualStrings("settings", found[0].name);
     try std.testing.expectEqualStrings("ssh", found[1].name);
     try std.testing.expectEqualStrings("files", found[2].name); // has an s at its end
@@ -110,7 +112,7 @@ test "enter opens the selected match" {
 test "the selection stays on the list" {
     var search: Search = .{};
     for (0..20) |_| _ = press(&search, .down);
-    try std.testing.expectEqual(apps.all.len - 1, search.selected);
+    try std.testing.expectEqual(all_apps - 1, search.selected);
     typeText(&search, "nfc");
     try std.testing.expectEqual(0, search.selected);
     typeText(&search, "q"); // nothing matches

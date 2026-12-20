@@ -7,6 +7,12 @@
 //!     battery 82            charging on         wifi 3
 //!     cap lora              clock 14:07         theme orange
 //!     date 2026-12-18       uptime 192          scale 2
+//!     tick 100              sync
+//!
+//! "tick" says that time has passed, in milliseconds. Tests use it with QUBIX_CLOCK=manual, so
+//! that animations move only when they say so. After "sync" the app writes a line to standard
+//! output once its frame shows every event before it: "sync" and the tick interval it asks
+//! for, such as "sync 16", or "sync none".
 
 const std = @import("std");
 const BuiltIn = @import("theme.zig").BuiltIn;
@@ -85,11 +91,16 @@ pub const Event = union(enum) {
     theme: BuiltIn,
     /// The render scale: real pixels per logical pixel. See canvas.zig.
     scale: u8,
+    /// Milliseconds that have passed.
+    tick: u32,
+    /// Asks for "sync" on standard output after the next frame.
+    sync,
 
     /// Parses one line of the protocol.
     pub fn parse(line: []const u8) !Event {
         var words = std.mem.tokenizeAny(u8, line, " \t\r\n");
         const kind = words.next() orelse return error.UnknownEvent;
+        if (std.mem.eql(u8, kind, "sync")) return .sync;
         const value = words.next() orelse return error.UnknownEvent;
         if (std.mem.eql(u8, kind, "key")) {
             const name = words.next() orelse return error.UnknownKey;
@@ -110,7 +121,25 @@ pub const Event = union(enum) {
         if (std.mem.eql(u8, kind, "date")) return .{ .date = Date.parse(value) catch return error.UnknownEvent };
         if (std.mem.eql(u8, kind, "uptime")) return .{ .uptime = std.fmt.parseInt(u32, value, 10) catch return error.UnknownEvent };
         if (std.mem.eql(u8, kind, "scale")) return .{ .scale = std.fmt.parseInt(u8, value, 10) catch return error.UnknownEvent };
+        if (std.mem.eql(u8, kind, "tick")) return .{ .tick = std.fmt.parseInt(u32, value, 10) catch return error.UnknownEvent };
         return error.UnknownEvent;
+    }
+
+    /// Writes a change of the device state as a line of the protocol. Key events and ticks
+    /// aren't state, and write nothing.
+    pub fn print(self: Event, buffer: []u8) []const u8 {
+        return switch (self) {
+            .key, .tick, .sync => "",
+            .battery => |percent| std.fmt.bufPrint(buffer, "battery {d}\n", .{percent}),
+            .charging => |on| std.fmt.bufPrint(buffer, "charging {s}\n", .{if (on) "on" else "off"}),
+            .wifi => |bars| std.fmt.bufPrint(buffer, "wifi {d}\n", .{bars}),
+            .cap => |cap| std.fmt.bufPrint(buffer, "cap {t}\n", .{cap}),
+            .clock => |time| std.fmt.bufPrint(buffer, "clock {d:0>2}:{d:0>2}\n", .{ time[0], time[1] }),
+            .date => |date| std.fmt.bufPrint(buffer, "date {d:0>4}-{d:0>2}-{d:0>2}\n", .{ date.year, date.month, date.day }),
+            .uptime => |minutes| std.fmt.bufPrint(buffer, "uptime {d}\n", .{minutes}),
+            .theme => |name| std.fmt.bufPrint(buffer, "theme {t}\n", .{name}),
+            .scale => |scale| std.fmt.bufPrint(buffer, "scale {d}\n", .{scale}),
+        } catch "";
     }
 };
 
@@ -165,10 +194,39 @@ test "device state is parsed" {
     try std.testing.expectEqual(Event{ .theme = .orange }, try Event.parse("theme orange"));
     try std.testing.expectEqual(Event{ .cap = .lora }, try Event.parse("cap lora"));
     try std.testing.expectEqual(Event{ .scale = 3 }, try Event.parse("scale 3"));
+    try std.testing.expectEqual(Event{ .tick = 100 }, try Event.parse("tick 100"));
+    try std.testing.expectEqual(Event.sync, try Event.parse("sync"));
+}
+
+test "device state is written as it is read" {
+    var buffer: [32]u8 = undefined;
+    for ([_][]const u8{ "battery 82", "charging on", "wifi 3", "cap lora", "clock 09:05", "date 2026-12-08", "uptime 192", "theme orange", "scale 4" }) |line| {
+        const printed = (try Event.parse(line)).print(&buffer);
+        try std.testing.expectEqualStrings(line, printed[0 .. printed.len - 1]);
+    }
 }
 
 test "unknown events are refused" {
     for ([_][]const u8{ "", "key", "key down", "key sideways a", "key down warp", "battery full", "clock 25:00", "date tomorrow", "uptime -1", "hello there" }) |line| {
         if (Event.parse(line)) |_| return error.ShouldHaveFailed else |_| {}
+    }
+}
+
+test "random lines are parsed or refused, never a crash" {
+    var prng: std.Random.DefaultPrng = .init(0xe7e7);
+    const random = prng.random();
+    const words = [_][]const u8{ "key", "down", "up", "ctrl+", "alt+", "battery", "wifi", "clock", "date", "theme", "scale", "tick", "sync", "cap", "uptime", "charging", "enter", "99", "-1", "25:61", "2026-02-30", "orange", " ", "\t", "\r" };
+    var buffer: [64]u8 = undefined;
+    for (0..20000) |_| {
+        var length: usize = 0;
+        for (0..random.uintLessThan(usize, 5)) |_| {
+            const word = if (random.boolean()) words[random.uintLessThan(usize, words.len)] else &[_]u8{random.int(u8)};
+            if (length + word.len + 1 > buffer.len) break;
+            @memcpy(buffer[length..][0..word.len], word);
+            length += word.len;
+            buffer[length] = ' ';
+            length += 1;
+        }
+        _ = Event.parse(buffer[0..length]) catch continue;
     }
 }

@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -62,6 +63,9 @@ pub fn window_size(zoom: f32, panel_open: bool) -> Size<Pixels> {
 
 pub struct Emulator {
     pub path: PathBuf,
+    /// An installed app that Qubix OS opens at its first start, from QUBIX_OPEN. A restart
+    /// shows Home instead.
+    open_at_start: Option<String>,
     /// What the panel offers to run: Qubix OS and the built apps.
     pub choices: Vec<Choice>,
     pub app: Option<AppProcess>,
@@ -117,6 +121,7 @@ impl Emulator {
         let svg = |bytes: &'static [u8]| Arc::new(Image::from_bytes(ImageFormat::Svg, bytes.to_vec()));
         let mut emulator = Self {
             path,
+            open_at_start: std::env::var("QUBIX_OPEN").ok(),
             choices: Vec::new(),
             app: None,
             entries: Vec::new(),
@@ -207,12 +212,17 @@ impl Emulator {
     pub fn restart(&mut self, cx: &mut Context<Self>) {
         self.choices = apps::find(app_process::find_system());
         self.app = None;
-        match AppProcess::spawn(&self.path) {
+        let mut command = Command::new(&self.path);
+        command.env_remove("QUBIX_OPEN");
+        if let Some(name) = self.open_at_start.take() {
+            command.env("QUBIX_OPEN", name);
+        }
+        match AppProcess::spawn_command(command) {
             Ok(app) => {
                 self.app = Some(app);
                 self.log(Source::Emulator, "started the app");
             }
-            Err(error) => self.log(Source::Emulator, format!("{error:#}")),
+            Err(error) => self.log(Source::Emulator, format!("can't start {}: {error:#}", self.path.display())),
         }
         self.clock.clear();
         for event in [
@@ -345,6 +355,11 @@ impl Emulator {
         }
     }
 
+    /// Whether the program has ended, such as an app after Esc on its first screen.
+    pub fn has_quit(&self) -> bool {
+        self.app.as_ref().is_some_and(|app| app.running_pid().is_none())
+    }
+
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let modifiers = stroke.modifiers;
@@ -353,6 +368,12 @@ impl Emulator {
             return;
         }
         if modifiers.platform {
+            return;
+        }
+        if self.has_quit() {
+            // The display says that a key starts the program again.
+            self.restart(cx);
+            cx.stop_propagation();
             return;
         }
         let typed = stroke.key_char.as_deref();
@@ -411,6 +432,30 @@ impl Emulator {
             )
     }
 
+    /// Covers the last frame, so that a program that has quit doesn't look frozen.
+    fn render_quit(&self, left: f32, top: f32) -> impl IntoElement + use<> {
+        let palette = Palette::of_theme(self.theme);
+        let name = self.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        div()
+            .id("quit")
+            .debug_selector(|| "quit".into())
+            .absolute()
+            .left(px(left.round()))
+            .top(px(top.round()))
+            .w(px(WIDTH as f32 * self.zoom))
+            .h(px(HEIGHT as f32 * self.zoom))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .bg(palette.background.opacity(0.85))
+            .font_family(panel::FONT)
+            .text_size(px(8.0 * self.zoom))
+            .child(div().text_color(palette.name).child(format!("{name} has quit")))
+            .child(div().text_color(palette.text).child("press a key to start it again"))
+    }
+
     fn render_skin(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let scale = self.skin_scale();
         let (left, top, ..) = keyboard::DISPLAY;
@@ -434,6 +479,7 @@ impl Emulator {
                     .w(px(WIDTH as f32 * self.zoom))
                     .h(px(HEIGHT as f32 * self.zoom))
             }))
+            .when(self.has_quit(), |this| this.child(self.render_quit(left * scale, top * scale)))
             .children(keys)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
             .on_mouse_down(MouseButton::Right, cx.listener(|emulator, _, window, cx| emulator.toggle_panel(window, cx)))
@@ -552,6 +598,33 @@ mod tests {
             assert_eq!((super::THEMES[emulator.theme], super::CAPS[emulator.cap]), ("orange", "lora"));
             assert_eq!(emulator.battery, 25);
         });
+    }
+
+    #[cfg(unix)]
+    #[gpui_kit::test]
+    fn a_program_that_quits_is_covered_until_a_key(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (emulator, cx) = cx.add_window_view(|window, cx| Emulator::new("/usr/bin/true".into(), false, window, cx));
+        let mut has_quit = false;
+        for _ in 0..200 {
+            has_quit = emulator.update(cx, |emulator, cx| {
+                emulator.app.as_mut().map(|app| app.read_log());
+                cx.notify();
+                emulator.has_quit()
+            });
+            if has_quit {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(has_quit, "the program ends");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("quit").is_some(), "the display says that the program has quit");
+        cx.simulate_keystrokes("a");
+        let starts = emulator.read_with(cx, |emulator, _| {
+            emulator.entries.iter().filter(|entry| entry.text.as_ref() == "started the app").count()
+        });
+        assert_eq!(starts, 2, "a key starts it again");
     }
 
     #[gpui_kit::test]

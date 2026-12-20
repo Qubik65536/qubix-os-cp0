@@ -2,13 +2,18 @@
 
 const std = @import("std");
 const kit = @import("kit");
+const Installed = @import("installed.zig").Installed;
 const System = @import("system.zig").System;
 
+// The apps live as long as the system; too large for the stack.
+var installed: Installed = .{};
+
 pub fn main(init: std.process.Init) !void {
-    var system: System = .{};
+    installed.load(init.arena.allocator(), init.io, init.environ_map);
+    var system: System = .{ .home = .{ .pages = installed.pages() }, .open_at_start = init.environ_map.get("QUBIX_OPEN") };
     try kit.run(init, &system);
 }
 
 test {
-    _ = .{ @import("cube.zig"), @import("home.zig"), @import("lock.zig"), @import("search.zig"), System };
+    _ = .{ @import("cube.zig"), @import("home.zig"), @import("installed.zig"), @import("lock.zig"), @import("search.zig"), System };
 }

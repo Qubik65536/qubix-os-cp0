@@ -10,7 +10,7 @@ const Linux = @import("linux.zig").Linux;
 const Event = events.Event;
 
 /// Our emulator. Events are lines of text on standard input, frames go into a regular file.
-const Emulator = struct {
+pub const Emulator = struct {
     framebuffer: std.Io.File,
     input: Input,
 
@@ -32,15 +32,20 @@ const Emulator = struct {
         return std.mem.indexOfScalar(u8, self.input.unread(), '\n') != null;
     }
 
-    fn next(self: *Emulator, io: std.Io, timeout_ms: ?i64) !?Event {
+    /// The next line, without its end. It stays valid until the next call.
+    pub fn nextLine(self: *Emulator, io: std.Io, timeout_ms: ?i64) !?[]const u8 {
         const timeout: std.Io.Timeout = if (timeout_ms) |wait|
             .{ .duration = .{ .raw = .fromMilliseconds(wait), .clock = .awake } }
         else
             .none;
         while (!self.hasPending()) if (!try self.input.fill(io, timeout)) return null;
         const length = std.mem.indexOfScalar(u8, self.input.unread(), '\n').?;
-        const line = self.input.unread()[0..length];
         defer self.input.skip(length + 1);
+        return std.mem.trimEnd(u8, self.input.unread()[0..length], "\r");
+    }
+
+    fn next(self: *Emulator, io: std.Io, timeout_ms: ?i64) !?Event {
+        const line = try self.nextLine(io, timeout_ms) orelse return null;
         return Event.parse(line) catch |err| {
             std.log.warn("ignored event \"{s}\": {t}", .{ std.mem.trim(u8, line, "\r"), err });
             return null;

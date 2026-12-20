@@ -10,16 +10,28 @@
 //!
 //!     pub fn tickInterval(self: *const App) ?u32      milliseconds until the next tick, or none
 //!     pub fn tick(self: *App, elapsed_ms: u32) void   the time since the last tick
+//!
+//! An app that wants to act before the first event, such as Qubix OS opening an app at once,
+//! has `pub fn start(self: *App) kit.Action`.
+//!
+//! With QUBIX_CLOCK=manual, time passes only with "tick" events, so a test sees the same
+//! frames every time.
 
 const std = @import("std");
 const canvases = @import("canvas.zig");
+const child = @import("child.zig");
 const events = @import("event.zig");
 const Host = @import("host.zig").Host;
 const themes = @import("theme.zig");
 const widgets = @import("widgets.zig");
 
 /// What the runtime does after a key event.
-pub const Action = enum { none, quit };
+pub const Action = union(enum) {
+    none,
+    quit,
+    /// Runs another program in front of this app until it quits, such as an installed app.
+    open: []const u8,
+};
 
 /// What an app needs to render, besides its own state.
 pub const Context = struct {
@@ -30,6 +42,7 @@ pub const Context = struct {
 /// The state that the host controls: theme, device status and render scale.
 pub const Environment = struct {
     theme: themes.Theme,
+    theme_name: themes.BuiltIn = .default,
     status: widgets.DeviceStatus = .{},
     scale: u8 = 1,
 
@@ -52,15 +65,47 @@ pub const Environment = struct {
             .date => |date| self.status.date = date,
             .uptime => |minutes| self.status.uptime = minutes,
             .cap => |cap| self.status.cap = cap,
-            .theme => |name| self.theme = name.load(),
+            .theme => |name| {
+                self.theme = name.load();
+                self.theme_name = name;
+            },
             .scale => |scale| self.scale = scale,
+            .tick, .sync => {},
         }
+    }
+
+    /// The whole state as lines of the protocol, for a program that starts in front of this app.
+    pub fn stateLines(self: *const Environment, buffer: *[256]u8) []const u8 {
+        const status = self.status;
+        const state = [_]events.Event{
+            .{ .theme = self.theme_name }, .{ .battery = status.battery }, .{ .charging = status.charging },
+            .{ .wifi = status.wifi },      .{ .cap = status.cap },         .{ .clock = status.clock },
+            .{ .date = status.date },      .{ .uptime = status.uptime },   .{ .scale = self.scale },
+        };
+        var length: usize = 0;
+        for (state) |event| length += event.print(buffer[length..]).len;
+        return buffer[0..length];
     }
 };
 
 // Too large for the stack.
 var canvas: canvases.Canvas = .{};
 var frame: [canvases.max_frame_size]u8 = undefined;
+
+/// Does what the app asked for. Returns true when the app quits.
+fn perform(io: std.Io, host: *Host, environment: *Environment, action: Action) !bool {
+    switch (action) {
+        .none => return false,
+        .quit => return true,
+        .open => |program| {
+            child.run(io, host, environment, program) catch |err| switch (err) {
+                error.EndOfStream => return true,
+                else => std.log.err("can't run {s}: {t}", .{ program, err }),
+            };
+            return false;
+        },
+    }
+}
 
 /// Runs the app until it quits or the host has gone.
 pub fn run(init: std.process.Init, app: anytype) !void {
@@ -69,10 +114,15 @@ pub fn run(init: std.process.Init, app: anytype) !void {
     defer host.close(io);
 
     var environment: Environment = .init();
-    const has_ticks = comptime @hasDecl(std.meta.Child(@TypeOf(app)), "tick");
+    const App = std.meta.Child(@TypeOf(app));
+    const has_ticks = comptime @hasDecl(App, "tick");
+    const manual_clock = if (init.environ_map.get("QUBIX_CLOCK")) |clock| std.mem.eql(u8, clock, "manual") else false;
+    if (@hasDecl(App, "start") and try perform(io, &host, &environment, app.start())) return;
     var needs_frame = true;
     // When the app got its last tick, while it wants any.
     var ticked_at: ?i64 = null;
+    // "sync" events still to answer.
+    var syncs: usize = 0;
     while (true) {
         // Events that arrived together need only one frame.
         if (needs_frame and !host.hasPending()) {
@@ -83,8 +133,15 @@ pub fn run(init: std.process.Init, app: anytype) !void {
             try host.present(io, frame[0..size]);
             needs_frame = false;
         }
+        while (syncs > 0 and !host.hasPending()) : (syncs -= 1) {
+            // With the tick interval, so that a test sees whether a resting app asks for time.
+            var answer: [32]u8 = undefined;
+            const interval: ?u32 = if (has_ticks) app.tickInterval() else null;
+            const line = if (interval) |ms| std.fmt.bufPrint(&answer, "sync {d}\n", .{ms}) catch unreachable else "sync none\n";
+            std.Io.File.stdout().writeStreamingAll(io, line) catch {};
+        }
         var timeout_ms: ?i64 = null;
-        if (has_ticks) {
+        if (has_ticks and !manual_clock) {
             const now = std.Io.Clock.awake.now(io).toMilliseconds();
             if (app.tickInterval()) |interval| {
                 const elapsed = now - (ticked_at orelse now);
@@ -103,7 +160,9 @@ pub fn run(init: std.process.Init, app: anytype) !void {
             else => return err,
         } orelse continue;
         environment.apply(event);
-        if (event == .key and app.handleKey(event.key) == .quit) return;
+        if (event == .sync) syncs += 1;
+        if (has_ticks and event == .tick and app.tickInterval() != null) app.tick(event.tick);
+        if (event == .key and try perform(io, &host, &environment, app.handleKey(event.key))) return;
         needs_frame = true;
     }
 }
@@ -116,4 +175,14 @@ test "the environment follows the events" {
     try std.testing.expectEqual(12, environment.context().status.battery);
     try std.testing.expectEqual(themes.BuiltIn.orange.load().main, environment.context().theme.main);
     try std.testing.expectEqual(2, environment.scale);
+}
+
+test "the state is written for a program that starts in front" {
+    var environment: Environment = .init();
+    environment.apply(.{ .theme = .orange });
+    environment.apply(.{ .battery = 12 });
+    var buffer: [256]u8 = undefined;
+    const lines = environment.stateLines(&buffer);
+    try std.testing.expect(std.mem.startsWith(u8, lines, "theme orange\nbattery 12\ncharging off\n"));
+    try std.testing.expect(std.mem.endsWith(u8, lines, "scale 1\n"));
 }

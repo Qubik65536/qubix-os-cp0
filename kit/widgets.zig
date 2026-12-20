@@ -95,6 +95,57 @@ pub fn drawHintBar(canvas: *Canvas, theme: *const Theme, hints: []const Hint, pa
     }
 }
 
+/// A name that fits a tile. A longer one is cut and ends in ~, as short file names once did.
+fn fitted(name: []const u8, width: i32, buffer: []u8) []const u8 {
+    const room: usize = @intCast(@max(1, @divTrunc(width - 13, mono.advance)));
+    if (name.len <= room) return name;
+    const kept = @min(room - 1, buffer.len - 1);
+    @memcpy(buffer[0..kept], name[0..kept]);
+    buffer[kept] = '~';
+    return buffer[0 .. kept + 1];
+}
+
+/// A tile with an icon read at run time, such as that of an installed app.
+pub fn drawTileWith(
+    canvas: *Canvas,
+    theme: *const Theme,
+    rect: Rect,
+    icon: *const icons.Bitmap,
+    name: []const u8,
+    is_selected: bool,
+) void {
+    const icon_x = rect.x + 8;
+    const icon_y = rect.y + 8;
+    const name_x = rect.x + 9;
+    const name_y = rect.y + 44;
+    var buffer: [32]u8 = undefined;
+    const shown = fitted(name, rect.w, &buffer);
+
+    if (!is_selected) {
+        canvas.fill(rect, theme.tile);
+        canvas.strokeCorners(rect, 4, theme.main);
+        icon.draw(canvas, icon_x, icon_y, theme.icon);
+        mono.draw(canvas, name_x, name_y, shown, theme.name);
+        return;
+    }
+    canvas.fill(rect, theme.selected_tile);
+    switch (theme.selected) {
+        .fill => {
+            canvas.strokeCorners(rect, 4, theme.highlight);
+            icon.draw(canvas, icon_x, icon_y, theme.text_on_main);
+            mono.draw(canvas, name_x, name_y, shown, theme.text_on_main);
+        },
+        .frame => {
+            const padding = 2;
+            const side = icons.size + 2 * padding;
+            canvas.stroke(rect, 2, theme.main);
+            canvas.fill(.{ .x = icon_x - padding, .y = icon_y - padding, .w = side, .h = side }, theme.main);
+            icon.draw(canvas, icon_x, icon_y, theme.text_on_main);
+            mono.draw(canvas, name_x, name_y, shown, theme.name);
+        },
+    }
+}
+
 /// A tile with an icon and a name.
 pub fn drawTile(
     canvas: *Canvas,
@@ -104,42 +155,15 @@ pub fn drawTile(
     name: []const u8,
     is_selected: bool,
 ) void {
-    const icon_x = rect.x + 8;
-    const icon_y = rect.y + 8;
-    const name_x = rect.x + 9;
-    const name_y = rect.y + 44;
-
-    if (!is_selected) {
-        canvas.fill(rect, theme.tile);
-        canvas.strokeCorners(rect, 4, theme.main);
-        icon.draw(canvas, icon_x, icon_y, theme.icon);
-        mono.draw(canvas, name_x, name_y, name, theme.name);
-        return;
-    }
-    canvas.fill(rect, theme.selected_tile);
-    switch (theme.selected) {
-        .fill => {
-            canvas.strokeCorners(rect, 4, theme.highlight);
-            icon.draw(canvas, icon_x, icon_y, theme.text_on_main);
-            mono.draw(canvas, name_x, name_y, name, theme.text_on_main);
-        },
-        .frame => {
-            const padding = 2;
-            const side = icons.size + 2 * padding;
-            canvas.stroke(rect, 2, theme.main);
-            canvas.fill(.{ .x = icon_x - padding, .y = icon_y - padding, .w = side, .h = side }, theme.main);
-            icon.draw(canvas, icon_x, icon_y, theme.text_on_main);
-            mono.draw(canvas, name_x, name_y, name, theme.name);
-        },
-    }
+    drawTileWith(canvas, theme, rect, &icon.bitmap(), name, is_selected);
 }
 
 /// One line of a list: an optional icon and a name. Without an icon the name moves left.
-pub fn drawListItem(
+pub fn drawListItemWith(
     canvas: *Canvas,
     theme: *const Theme,
     rect: Rect,
-    icon: ?icons.Icon,
+    icon: ?*const icons.Bitmap,
     name: []const u8,
     is_selected: bool,
 ) void {
@@ -153,6 +177,19 @@ pub fn drawListItem(
     mono.draw(canvas, rect.x + name_x, name_y, name, if (is_filled) theme.text_on_main else theme.name);
 }
 
+/// A list line with one of the kit's icons, or none.
+pub fn drawListItem(
+    canvas: *Canvas,
+    theme: *const Theme,
+    rect: Rect,
+    icon: ?icons.Icon,
+    name: []const u8,
+    is_selected: bool,
+) void {
+    const bitmap = if (icon) |shown| shown.bitmap() else null;
+    drawListItemWith(canvas, theme, rect, if (bitmap) |*shown| shown else null, name, is_selected);
+}
+
 /// A text field: a prompt, the text and the cursor.
 pub fn drawTextField(canvas: *Canvas, theme: *const Theme, rect: Rect, prompt: []const u8, text: []const u8) void {
     canvas.fill(rect, theme.tile);
@@ -164,4 +201,10 @@ pub fn drawTextField(canvas: *Canvas, theme: *const Theme, rect: Rect, prompt: [
     mono.draw(canvas, x, top, text, theme.name);
     x += mono.measure(text) + 1;
     canvas.fill(.{ .x = x, .y = top - 2, .w = mono.advance - 1, .h = mono.cap_height + 4 }, theme.highlight);
+}
+
+test "a long name is cut to fit its tile" {
+    var buffer: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("settings", fitted("settings", 102, &buffer));
+    try std.testing.expectEqualStrings("christmas-~", fitted("christmas-tree", 102, &buffer));
 }
