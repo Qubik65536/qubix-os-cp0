@@ -100,6 +100,7 @@ pub struct Key {
     pub shift: bool,
     pub function: bool,
     pub repeat: bool,
+    pub sym: bool,
 }
 
 impl Key {
@@ -114,12 +115,12 @@ impl Key {
 
     #[cfg(test)]
     pub fn named(named: u32) -> Key {
-        Key { named, character: 0, down: true, ctrl: false, alt: false, shift: false, function: false, repeat: false }
+        Key { named, character: 0, down: true, ctrl: false, alt: false, shift: false, function: false, repeat: false, sym: false }
     }
 
     #[cfg(test)]
     pub fn typed(character: char) -> Key {
-        Key { named: key::CHARACTER, character: character as u8, down: true, ctrl: false, alt: false, shift: false, function: false, repeat: false }
+        Key { named: key::CHARACTER, character: character as u8, down: true, ctrl: false, alt: false, shift: false, function: false, repeat: false, sym: false }
     }
 }
 
