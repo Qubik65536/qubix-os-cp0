@@ -13,6 +13,7 @@ const kit = @import("kit");
 const apps = @import("apps.zig");
 const Calculator = @import("calculator").Calculator;
 const Network = @import("network").Network;
+const gps_screen = @import("gps");
 const System = @import("system.zig").System;
 
 const differing = "zig-out/snapshots";
@@ -27,7 +28,7 @@ const Snapshot = struct {
     name: []const u8,
     /// The events that lead to this screen, in the text protocol. "wait 600" lets time pass.
     events: []const u8,
-    subject: enum { system, colors, calculator, network } = .system,
+    subject: enum { system, colors, calculator, network, gps } = .system,
     /// With two installed apps after the built-in pages.
     installed: bool = false,
     in_documents: bool = true,
@@ -38,6 +39,13 @@ const lock = "key down tab\nwait 600\nkey up tab\n";
 const scrambled = "wait 6240\n";
 const second_page = "key down right\nkey down right\nkey down right\n";
 const installed_page = second_page ++ second_page;
+
+/// Lets that many seconds pass, one at a time.
+fn seconds(comptime count: usize) []const u8 {
+    comptime var events: []const u8 = "";
+    inline for (0..count) |_| events = events ++ "wait 1000\n";
+    return events;
+}
 
 /// Typed into Calculator, a line at a time.
 const calculator_lines = typed("square(x) = x^2") ++ typed("square(12)") ++ typed("r = 2") ++ typed("pi * r^2") ++ typed("1 / 0");
@@ -74,11 +82,14 @@ const snapshots = [_]Snapshot{
     .{ .name = "home-installed", .events = device ++ installed_page, .installed = true },
     .{ .name = "calculator", .events = device ++ calculator_lines, .subject = .calculator },
     .{ .name = "network", .events = device, .subject = .network },
+    .{ .name = "gps", .events = device ++ "key down enter\n" ++ seconds(75), .subject = .gps },
+    .{ .name = "gps-trip", .events = device ++ "key down enter\n" ++ seconds(75) ++ "key down c\nkey down c\n", .subject = .gps, .in_documents = false },
 };
 
 var canvas: kit.Canvas = .{};
 var calculator: Calculator = .{};
 var network: Network = undefined;
+var gps: gps_screen.Gps = undefined;
 var frame_buffer: [kit.max_frame_size]u8 = undefined;
 
 /// The name of a role as theme files write it.
@@ -115,17 +126,24 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     // The simulated files of the app, read from the root of the repository.
     network = .{ .io = io, .root = "apps/network/sample" };
     network.refresh();
+    gps = .{ .io = io, .source = .{ .replay = .{ .text = gps_screen.sample } } };
+    gps.tick(1000); // the first second of the walk
     var environment: kit.Environment = .init();
     var lines = std.mem.tokenizeScalar(u8, snapshot.events, '\n');
     while (lines.next()) |line| {
         if (std.mem.cutPrefix(u8, line, "wait ")) |time| {
-            system.tick(try std.fmt.parseInt(u32, time, 10));
+            const ms = try std.fmt.parseInt(u32, time, 10);
+            if (snapshot.subject == .gps) gps.tick(ms) else system.tick(ms);
             continue;
         }
         const event = try kit.Event.parse(line);
         environment.apply(event);
         if (event == .key) {
-            if (snapshot.subject == .calculator) _ = calculator.handleKey(event.key) else _ = system.handleKey(event.key);
+            switch (snapshot.subject) {
+                .calculator => _ = calculator.handleKey(event.key),
+                .gps => _ = gps.handleKey(event.key),
+                else => _ = system.handleKey(event.key),
+            }
         }
     }
     canvas.setScale(scale);
@@ -134,6 +152,7 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         .colors => renderColors(environment.context()),
         .calculator => calculator.render(&canvas, environment.context()),
         .network => network.render(&canvas, environment.context()),
+        .gps => gps.render(&canvas, environment.context()),
     }
     const frame = frame_buffer[0..canvas.frameSize()];
     canvas.encodeRgb565(frame);

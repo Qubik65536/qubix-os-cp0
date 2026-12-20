@@ -206,7 +206,9 @@ The apps that come with the system live in `apps/<name>`, such as
 each one as `qubix-<name>` beside `qubix-system`, which runs it from its Home tile in the
 same way. A built-in tile without its program still shows a placeholder. Apps that read Linux
 files, such as [Network](../apps/network), take `QUBIX_LINUX_ROOT`: a folder that stands in for
-`/`, so the emulator can show simulated files such as `apps/network/sample`.
+`/`, so the emulator can show simulated files such as `apps/network/sample`. [GPS](../apps/gps)
+reads `QUBIX_GPS`: a serial port, or a file of NMEA sentences that it plays back a second at
+a time.
 
 Installed apps live in `QUBIX_APPS`, or else `~/.local/share/qubix/apps`, the same place on
 the device and on a computer. Each has its own folder with `app.conf`, `icon.txt` and the

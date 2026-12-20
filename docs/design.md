@@ -1027,7 +1027,15 @@ why and keep text subject to the same limits.
 
 ### GPS track logging
 
-*Planned.* Open on **Motion**. Press Enter to start or stop recording. Use
+![GPS recording a walk: the trail on the left, motion readings on the right](pictures/gps.png)
+
+**Built: the first version.** The `gps` tile opens it. It reads NMEA sentences from
+`QUBIX_GPS`: the cap's serial port on the device, or a file to play back a second at a time,
+such as the recorded walk in `apps/gps/src/walk.nmea`. The three pages, the trail, the
+statistics and the gap rules below are built and tested with that walk. Leaving the app ends
+the recording; keeping it running needs the app switcher. Not yet tried with the cap.
+
+Open on **Motion**. Press Enter to start or stop recording. Use
 `Z` and `C` to cycle through three pages of six readings on the right.
 Only the readings and page title change. Keep the trail and distance on
 the left. Above them, show the recording state, elapsed time, GPS fix and

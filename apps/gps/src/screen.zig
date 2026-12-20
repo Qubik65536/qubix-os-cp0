@@ -1,0 +1,361 @@
+//! The GPS screen: the recording state above, the trail and its distance on the left, and one of
+//! three pages of readings on the right. Enter starts and stops recording, Z/C turn the page.
+
+const std = @import("std");
+const kit = @import("kit");
+const nmea = @import("nmea.zig");
+const Track = @import("track.zig").Track;
+
+const Page = enum {
+    motion,
+    position,
+    trip,
+
+    fn title(self: Page) []const u8 {
+        return switch (self) {
+            .motion => "gps / motion",
+            .position => "gps / position",
+            .trip => "gps / trip",
+        };
+    }
+};
+
+/// Where the sentences come from.
+pub const Source = union(enum) {
+    none,
+    /// A file of sentences, played back a second at a time, as a receiver sends them.
+    replay: struct { text: []const u8, at: usize = 0 },
+    /// A device, such as the cap's serial port, read as sentences arrive.
+    device: std.Io.File,
+};
+
+const box: kit.Rect = .{ .x = 6, .y = 42, .w = 152, .h = 108 };
+const readings_left = 168;
+
+/// Draws a line two pixels wide, from one point to another.
+fn drawLine(canvas: *kit.Canvas, from: [2]i32, to: [2]i32, color: kit.Color) void {
+    const dx: i32 = @intCast(@abs(to[0] - from[0]));
+    const dy: i32 = -@as(i32, @intCast(@abs(to[1] - from[1])));
+    const step_x: i32 = if (from[0] < to[0]) 1 else -1;
+    const step_y: i32 = if (from[1] < to[1]) 1 else -1;
+    var x = from[0];
+    var y = from[1];
+    var err = dx + dy;
+    while (true) {
+        canvas.fill(.{ .x = x, .y = y, .w = 2, .h = 2 }, color);
+        if (x == to[0] and y == to[1]) return;
+        const twice = 2 * err;
+        if (twice >= dy) {
+            err += dy;
+            x += step_x;
+        }
+        if (twice <= dx) {
+            err += dx;
+            y += step_y;
+        }
+    }
+}
+
+fn writeDistance(metres: f64, buffer: []u8) []const u8 {
+    if (metres < 1000) return std.fmt.bufPrint(buffer, "{d:.0} m", .{metres}) catch unreachable;
+    return std.fmt.bufPrint(buffer, "{d:.2} km", .{metres / 1000}) catch unreachable;
+}
+
+fn writeSpeed(kmh: ?f64, buffer: []u8) []const u8 {
+    return std.fmt.bufPrint(buffer, "{d:.1} km/h", .{kmh orelse return "--"}) catch unreachable;
+}
+
+fn writeMetres(metres: ?f64, buffer: []u8) []const u8 {
+    return std.fmt.bufPrint(buffer, "{d:.0} m", .{metres orelse return "--"}) catch unreachable;
+}
+
+fn writeAngle(value: f64, positive: u8, negative: u8, buffer: []u8) []const u8 {
+    return std.fmt.bufPrint(buffer, "{d:.5}{c}", .{ @abs(value), if (value < 0) negative else positive }) catch unreachable;
+}
+
+/// A round length for the scale bar that is at most `most` metres.
+fn scaleLength(most: f64) f64 {
+    const lengths = [_]f64{ 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000 };
+    var chosen = lengths[0];
+    for (lengths) |length| if (length <= most) {
+        chosen = length;
+    };
+    return chosen;
+}
+
+pub const Gps = struct {
+    io: std.Io,
+    source: Source = .none,
+    reading: nmea.Reading = .{},
+    track: Track = .{},
+    recording: bool = false,
+    elapsed_ms: u64 = 0,
+    page: Page = .motion,
+    /// Sentences from a device that have arrived only in part.
+    pending: [1024]u8 = undefined,
+    pending_len: usize = 0,
+
+    /// One sentence. GGA ends a second, so the point goes into the track then.
+    fn take(self: *Gps, line: []const u8) void {
+        if (nmea.apply(line, &self.reading) != .gga or !self.recording) return;
+        const reading = self.reading;
+        if (!reading.has_fix or reading.latitude == null or reading.longitude == null) return self.track.lose();
+        const time = reading.time orelse .{ 0, 0, 0 };
+        const seconds = @as(f64, @floatFromInt(time[0])) * 3600 + @as(f64, @floatFromInt(time[1])) * 60 + @as(f64, @floatFromInt(time[2]));
+        self.track.add(reading.latitude.?, reading.longitude.?, reading.altitude, reading.speed_kmh, seconds);
+    }
+
+    /// Plays the next second of a file: the lines up to the next RMC. At the end it starts over,
+    /// after a gap.
+    fn replaySecond(self: *Gps) void {
+        const replay = &self.source.replay;
+        var seen_rmc = false;
+        while (true) {
+            if (replay.at >= replay.text.len) {
+                replay.at = 0;
+                if (self.recording) self.track.lose();
+                return;
+            }
+            const end = std.mem.indexOfScalarPos(u8, replay.text, replay.at, '\n') orelse replay.text.len;
+            const line = replay.text[replay.at..end];
+            const is_rmc = line.len > 6 and std.mem.eql(u8, line[3..6], "RMC");
+            if (is_rmc and seen_rmc) return;
+            seen_rmc = seen_rmc or is_rmc;
+            self.take(line);
+            replay.at = @min(end + 1, replay.text.len);
+        }
+    }
+
+    /// Reads what a device has sent so far, without waiting for more.
+    fn readDevice(self: *Gps, file: std.Io.File) void {
+        const free = self.pending[self.pending_len..];
+        if (free.len == 0) self.pending_len = 0; // a line this long is no sentence
+        const timeout: std.Io.Timeout = .{ .duration = .{ .raw = .fromMilliseconds(1), .clock = .awake } };
+        const result = self.io.operateTimeout(.{ .file_read_streaming = .{ .file = file, .data = &.{self.pending[self.pending_len..]} } }, timeout) catch return;
+        self.pending_len += result.file_read_streaming catch return;
+        while (std.mem.indexOfScalar(u8, self.pending[0..self.pending_len], '\n')) |end| {
+            self.take(self.pending[0..end]);
+            std.mem.copyForwards(u8, &self.pending, self.pending[end + 1 .. self.pending_len]);
+            self.pending_len -= end + 1;
+        }
+    }
+
+    pub fn handleKey(self: *Gps, event: kit.KeyEvent) kit.Action {
+        if (!event.down) return .none;
+        if (event.is(.esc)) return .quit;
+        if (event.is(.enter)) {
+            if (!self.recording) {
+                self.track = .{};
+                self.elapsed_ms = 0;
+            }
+            self.recording = !self.recording;
+        }
+        const left = event.is(.left) or (event.key == .character and event.key.character == 'z');
+        const right = event.is(.right) or (event.key == .character and event.key.character == 'c');
+        const pages = std.enums.values(Page).len;
+        if (left) self.page = @fromBackingInt(@intCast((@backingInt(self.page) + pages - 1) % pages));
+        if (right) self.page = @fromBackingInt(@intCast((@backingInt(self.page) + 1) % pages));
+        return .none;
+    }
+
+    pub fn tickInterval(self: *const Gps) ?u32 {
+        return switch (self.source) {
+            .none => null,
+            .replay => 1000,
+            .device => 250,
+        };
+    }
+
+    pub fn tick(self: *Gps, elapsed_ms: u32) void {
+        if (self.recording) self.elapsed_ms += elapsed_ms;
+        switch (self.source) {
+            .none => {},
+            .replay => self.replaySecond(),
+            .device => |file| self.readDevice(file),
+        }
+    }
+
+    fn renderStatus(self: *const Gps, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+        const y = 26;
+        kit.mono.draw(canvas, 8, y, if (self.recording) "REC" else "READY", if (self.recording) theme.highlight else theme.text);
+        const seconds = self.elapsed_ms / 1000;
+        var time: [16]u8 = undefined;
+        const elapsed = if (seconds >= 3600)
+            std.fmt.bufPrint(&time, "{d}:{d:0>2}:{d:0>2}", .{ seconds / 3600, seconds / 60 % 60, seconds % 60 }) catch unreachable
+        else
+            std.fmt.bufPrint(&time, "{d:0>2}:{d:0>2}", .{ seconds / 60, seconds % 60 }) catch unreachable;
+        kit.mono.draw(canvas, 62, y, elapsed, theme.name);
+        kit.mono.draw(canvas, 126, y, if (self.reading.has_fix) "FIX" else "NO FIX", if (self.reading.has_fix) theme.name else theme.highlight);
+        var satellites: [16]u8 = undefined;
+        const used = self.reading.used orelse 0;
+        const text = if (self.reading.in_view) |in_view|
+            std.fmt.bufPrint(&satellites, "Sat {d}/{d}", .{ used, in_view }) catch unreachable
+        else
+            "Sat --";
+        kit.mono.drawRightAligned(canvas, 312, y, text, theme.text);
+    }
+
+    fn renderTrail(self: *const Gps, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+        canvas.fill(box, theme.tile);
+        var x = box.x + 8;
+        while (x < box.x + box.w) : (x += 18) {
+            var y = box.y + 22;
+            while (y < box.y + box.h - 18) : (y += 18) canvas.fill(.{ .x = x, .y = y, .w = 1, .h = 1 }, theme.wallpaper);
+        }
+        var distance: [16]u8 = undefined;
+        kit.mono.draw(canvas, box.x + 6, box.y + 6, writeDistance(self.track.distance, &distance), theme.name);
+        kit.mono.drawRightAligned(canvas, box.x + box.w - 6, box.y + 6, "N ^", theme.text);
+        const points = self.track.points[0..self.track.count];
+        if (points.len == 0) {
+            kit.small.draw(canvas, box.x + 6, box.y + 56, if (self.recording) "Waiting for a fix" else "Enter records a track", theme.text);
+            return;
+        }
+        // North up, the whole track in view, at least 40 m across.
+        var low: [2]f32 = .{ points[0].east, points[0].north };
+        var high = low;
+        for (points) |point| {
+            low = .{ @min(low[0], point.east), @min(low[1], point.north) };
+            high = .{ @max(high[0], point.east), @max(high[1], point.north) };
+        }
+        const area: kit.Rect = .{ .x = box.x + 10, .y = box.y + 22, .w = box.w - 20, .h = box.h - 44 };
+        const span = @max(40, @max(high[0] - low[0], high[1] - low[1]));
+        const scale = @min(@as(f32, @floatFromInt(area.w)), @as(f32, @floatFromInt(area.h))) / span;
+        const centre: [2]f32 = .{ (low[0] + high[0]) / 2, (low[1] + high[1]) / 2 };
+        const at = struct {
+            fn place(point: anytype, middle: [2]f32, factor: f32, inside: kit.Rect) [2]i32 {
+                return .{
+                    inside.x + @divTrunc(inside.w, 2) + @as(i32, @intFromFloat((point.east - middle[0]) * factor)),
+                    inside.y + @divTrunc(inside.h, 2) - @as(i32, @intFromFloat((point.north - middle[1]) * factor)),
+                };
+            }
+        }.place;
+        for (points[1..], 1..) |point, index| {
+            if (point.starts_segment) continue;
+            drawLine(canvas, at(points[index - 1], centre, scale, area), at(point, centre, scale, area), theme.name);
+        }
+        const start = at(points[0], centre, scale, area);
+        canvas.fill(.{ .x = start[0] - 2, .y = start[1] - 2, .w = 5, .h = 5 }, theme.icon);
+        const end = at(points[points.len - 1], centre, scale, area);
+        canvas.fill(.{ .x = end[0] - 3, .y = end[1] - 3, .w = 7, .h = 7 }, theme.highlight);
+        // A bar of a round length, at most a quarter of the box.
+        const length = scaleLength(@as(f64, @floatFromInt(box.w)) / 4 / scale);
+        const bar: i32 = @intFromFloat(length * scale);
+        const bar_y = box.y + box.h - 10;
+        canvas.fill(.{ .x = box.x + 6, .y = bar_y, .w = bar, .h = 1 }, theme.text);
+        canvas.fill(.{ .x = box.x + 6, .y = bar_y - 3, .w = 1, .h = 3 }, theme.text);
+        canvas.fill(.{ .x = box.x + 6 + bar - 1, .y = bar_y - 3, .w = 1, .h = 3 }, theme.text);
+        var label: [16]u8 = undefined;
+        kit.small.draw(canvas, box.x + 12 + bar, bar_y - 6, writeDistance(length, &label), theme.text);
+    }
+
+    fn renderReadings(self: *const Gps, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+        const reading = self.reading;
+        const track = &self.track;
+        var buffers: [6][24]u8 = undefined;
+        const rows: [6][2][]const u8 = switch (self.page) {
+            .motion => .{
+                .{ "Speed", writeSpeed(reading.speed_kmh, &buffers[0]) },
+                .{ "Alt", writeMetres(reading.altitude, &buffers[1]) },
+                .{ "Course", if (reading.course) |course| std.fmt.bufPrint(&buffers[2], "{d:.0} deg", .{course}) catch unreachable else "--" },
+                .{ "Avg", writeSpeed(track.averageKmh(), &buffers[3]) },
+                .{ "Peak", writeSpeed(if (track.count > 0) track.peak_kmh else null, &buffers[4]) },
+                .{ "Gain", writeMetres(if (track.count > 0) track.gain else null, &buffers[5]) },
+            },
+            .position => .{
+                .{ "Lat", if (reading.latitude) |value| writeAngle(value, 'N', 'S', &buffers[0]) else "--" },
+                .{ "Lon", if (reading.longitude) |value| writeAngle(value, 'E', 'W', &buffers[1]) else "--" },
+                .{ "Alt", writeMetres(reading.altitude, &buffers[2]) },
+                .{ "Course", if (reading.course) |course| std.fmt.bufPrint(&buffers[3], "{d:.0} deg", .{course}) catch unreachable else "--" },
+                .{ "HDOP", if (reading.hdop) |hdop| std.fmt.bufPrint(&buffers[4], "{d:.1}", .{hdop}) catch unreachable else "--" },
+                .{ "UTC", if (reading.time) |time| std.fmt.bufPrint(&buffers[5], "{d:0>2}:{d:0>2}:{d:0>2}", .{ time[0], time[1], time[2] }) catch unreachable else "--" },
+            },
+            .trip => .{
+                .{ "Avg", writeSpeed(track.averageKmh(), &buffers[0]) },
+                .{ "Peak", writeSpeed(if (track.count > 0) track.peak_kmh else null, &buffers[1]) },
+                .{ "Gain", writeMetres(if (track.count > 0) track.gain else null, &buffers[2]) },
+                .{ "Loss", writeMetres(if (track.count > 0) track.loss else null, &buffers[3]) },
+                .{ "Points", std.fmt.bufPrint(&buffers[4], "{d}", .{track.count}) catch unreachable },
+                .{ "Gaps", std.fmt.bufPrint(&buffers[5], "{d}", .{track.gaps}) catch unreachable },
+            },
+        };
+        for (rows, 0..) |row, index| {
+            const y = 46 + @as(i32, @intCast(index)) * 18;
+            kit.mono.draw(canvas, readings_left, y, row[0], theme.text);
+            kit.mono.drawRightAligned(canvas, 312, y, row[1], theme.name);
+        }
+    }
+
+    pub fn render(self: *const Gps, canvas: *kit.Canvas, context: kit.Context) void {
+        const theme = context.theme;
+        canvas.clear(theme.background);
+        kit.wallpaper.drawDots(canvas, theme);
+        if (self.source == .none) {
+            kit.mono.draw(canvas, 8, 40, "No GPS.", theme.name);
+            kit.mono.draw(canvas, 8, 60, "Plug in the LoRa cap, which has one.", theme.text);
+            kit.mono.draw(canvas, 8, 78, "QUBIX_GPS names its serial port,", theme.text);
+            kit.mono.draw(canvas, 8, 96, "or a file of NMEA sentences.", theme.text);
+        } else {
+            self.renderStatus(canvas, theme);
+            self.renderTrail(canvas, theme);
+            self.renderReadings(canvas, theme);
+        }
+        kit.widgets.drawTitleBar(canvas, theme, self.page.title(), context.status);
+        kit.widgets.drawHintBar(canvas, theme, &.{
+            .{ .key = "ent", .action = if (self.recording) "stop" else "record" },
+            .{ .key = "z/c", .action = "page" },
+            .{ .key = "esc", .action = "back" },
+        }, .{ .count = 3, .current = @backingInt(self.page) });
+    }
+};
+
+/// A recorded walk around 0° N 0° E, with five seconds without a fix in the middle. The tests and
+/// the pictures of the documents play it back.
+pub const sample = @embedFile("walk.nmea");
+var test_canvas: kit.Canvas = .{};
+var test_gps: Gps = undefined;
+
+fn press(gps: *Gps, key: @FieldType(kit.KeyEvent, "key")) void {
+    _ = gps.handleKey(.{ .key = key, .down = true });
+}
+
+test "a recorded walk has its distance, gap and statistics" {
+    test_gps = .{ .io = std.testing.io, .source = .{ .replay = .{ .text = sample } } };
+    const gps = &test_gps;
+    gps.tick(1000);
+    try std.testing.expect(gps.reading.has_fix);
+    press(gps, .{ .named = .enter });
+    for (0..118) |_| gps.tick(1000);
+    try std.testing.expectEqual(1, gps.track.gaps);
+    // Fix for 114 of the 119 seconds recorded, at about 1.35 m/s.
+    try std.testing.expect(gps.track.count > 100 and gps.track.count < 119);
+    try std.testing.expectApproxEqAbs(4.9, gps.track.averageKmh().?, 0.3);
+    try std.testing.expectApproxEqAbs(118, @as(f64, @floatFromInt(gps.elapsed_ms / 1000)), 0.5);
+    press(gps, .{ .named = .enter });
+    try std.testing.expect(!gps.recording);
+    gps.tick(1000);
+    try std.testing.expectEqual(118, gps.elapsed_ms / 1000); // stopped: the time holds
+}
+
+test "pages turn both ways, and every screen renders in both themes" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        const context: kit.Context = .{ .theme = &theme, .status = .{} };
+        test_gps = .{ .io = std.testing.io, .source = .{ .replay = .{ .text = sample } } };
+        const gps = &test_gps;
+        gps.render(&test_canvas, context);
+        press(gps, .{ .named = .enter });
+        for (0..70) |step| {
+            gps.tick(1000);
+            if (step % 7 == 0) press(gps, .{ .character = 'c' });
+            gps.render(&test_canvas, context);
+        }
+        gps.source = .none;
+        gps.render(&test_canvas, context);
+    }
+    var pages: Gps = .{ .io = std.testing.io };
+    press(&pages, .{ .character = 'z' });
+    try std.testing.expectEqual(Page.trip, pages.page);
+    press(&pages, .{ .character = 'c' });
+    try std.testing.expectEqual(Page.motion, pages.page);
+    try std.testing.expectEqual(null, pages.tickInterval());
+}

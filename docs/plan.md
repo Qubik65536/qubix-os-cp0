@@ -21,9 +21,11 @@ simplest app of each kind and grow it.
 
 **Progress (Dec 19, 2026).** First versions, each opened from its Home tile:
 [Calculator](design.md#calculator) with expressions, functions, variables, your own
-functions, angles and an editable history, and [Network](design.md#network) with each
-connection, its netmask, gateway and signal, and the default route, tested with simulated
-files. Next: GPS in its first version, then Settings.
+functions, angles and an editable history, [Network](design.md#network) with each
+connection, its netmask, gateway and signal, and the default route, and
+[GPS](design.md#gps-track-logging) with the trail, three pages of readings and the trip
+statistics. Both are tested with simulated files: Linux's network files and a recorded walk.
+Next: Settings, then Files, Terminal and Text Editor.
 
 Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](design.md#app-switcher).
 
