@@ -1,4 +1,4 @@
-//! Pieces that the catalogue and the demos share: movement keys, page turning and text layout.
+//! Pieces that the catalogue and the demos share: movement keys and page turning.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -49,55 +49,6 @@ pub fn turnPage(index: usize, to: Direction, count: usize) usize {
     // A row or page that is shorter than the others ends at its last tile.
     if (target < count) return target;
     return if (target / per_page == index / per_page) index else count - 1;
-}
-
-/// Where tile `slot` (0 to 5) of a page sits.
-pub fn tileRect(slot: usize) kit.Rect {
-    const column: i32 = @intCast(slot % columns);
-    const row: i32 = @intCast(slot / columns);
-    return .{ .x = 4 + column * 105, .y = 22 + row * 66, .w = 102, .h = 62 };
-}
-
-pub const left = 10;
-pub const line_height = kit.mono.lineHeight();
-const line_length = 37;
-
-/// The screen behind the bars: the background colour and its grid of dots.
-pub fn background(canvas: *kit.Canvas, theme: *const kit.Theme) void {
-    canvas.clear(theme.background);
-    kit.wallpaper.drawDots(canvas, theme);
-}
-
-/// Where the first line of `text` ends: at the last space that fits, or at the edge.
-fn lineEnd(text: []const u8) usize {
-    if (text.len <= line_length) return text.len;
-    const space = std.mem.lastIndexOfScalar(u8, text[0 .. line_length + 1], ' ') orelse return line_length;
-    return if (space > 0) space else line_length;
-}
-
-/// How many lines `paragraph` needs for `text`.
-pub fn lineCount(text: []const u8) usize {
-    var count: usize = 0;
-    var rest = text;
-    while (rest.len > 0) : (count += 1) rest = std.mem.trimStart(u8, rest[lineEnd(rest)..], " ");
-    return count;
-}
-
-/// Draws text in lines of whole words. Returns the y below the last line.
-pub fn paragraph(canvas: *kit.Canvas, y: i32, text: []const u8, color: kit.Color) i32 {
-    var top = y;
-    var rest = text;
-    while (rest.len > 0) : (top += line_height) {
-        const end = lineEnd(rest);
-        kit.mono.draw(canvas, left, top, rest[0..end], color);
-        rest = std.mem.trimStart(u8, rest[end..], " ");
-    }
-    return top;
-}
-
-/// Text for the title bar, which shows names in lowercase.
-pub fn lower(buffer: []u8, text: []const u8) []const u8 {
-    return std.ascii.lowerString(buffer, text[0..@min(text.len, buffer.len)]);
 }
 
 test "pages turn at the side edges and stop at the outer ones" {

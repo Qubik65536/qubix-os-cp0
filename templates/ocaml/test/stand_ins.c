@@ -1,7 +1,9 @@
 /* Stand-ins for the kit, so that the tests run without it. Text is 8 pixels a character, and
- * every date is Jan 1, 1970. */
+ * every date is Jan 1, 1970. A text field types characters and Space, and Backspace removes
+ * the last; it has no Pinyin. */
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <caml/alloc.h>
 #include <caml/callback.h>
@@ -55,11 +57,53 @@ value qubix_ml_date_from_days() { value date = caml_alloc_tuple(3); Store_field(
 value qubix_ml_date_weekday() { return caml_copy_string("Thursday"); }
 value qubix_ml_date_print() { return caml_copy_string("Jan 1, 1970"); }
 value qubix_ml_status() { value status = caml_alloc_tuple(10); for (int i = 0; i < 10; i++) Store_field(status, i, Val_int(0)); return status; }
-value qubix_ml_field_open() { return Val_int(-1); }
-value qubix_ml_field_close() { return Val_unit; }
-value qubix_ml_field_key() { return Val_int(0); }
-value qubix_ml_field_text() { return caml_copy_string(""); }
-value qubix_ml_field_set_text() { return Val_unit; }
+/* The text of each open field, as the kit keeps up to 16. */
+static char field_texts[16][257];
+static size_t field_lengths[16], field_limits[16];
+static int field_open[16];
+
+value qubix_ml_field_open(value limit, value wrap) {
+    (void)wrap;
+    for (int field = 0; field < 16; field++) {
+        if (field_open[field]) continue;
+        field_open[field] = 1;
+        field_lengths[field] = 0;
+        field_limits[field] = Long_val(limit) < 256 ? (size_t)Long_val(limit) : 256;
+        return Val_int(field);
+    }
+    return Val_int(-1);
+}
+value qubix_ml_field_close(value field) {
+    if (Int_val(field) >= 0) field_open[Int_val(field)] = 0;
+    return Val_unit;
+}
+/* Ignored 0, used 1, changed 2, as Qubix.field_outcome. */
+value qubix_ml_field_key(value field, value key) {
+    int at = Int_val(field), named = Int_val(Field(key, 0));
+    if (at < 0 || !Bool_val(Field(key, 2)) || Bool_val(Field(key, 3)) || Bool_val(Field(key, 4))) return Val_int(0);
+    if (named == 5) {
+        if (field_lengths[at] == 0) return Val_int(1);
+        field_lengths[at]--;
+        return Val_int(2);
+    }
+    if (named != 0 && named != 4) return Val_int(0);
+    if (field_lengths[at] == field_limits[at]) return Val_int(1);
+    field_texts[at][field_lengths[at]++] = named == 4 ? ' ' : (char)Int_val(Field(key, 1));
+    return Val_int(2);
+}
+value qubix_ml_field_text(value field) {
+    int at = Int_val(field);
+    return caml_alloc_initialized_string(at < 0 ? 0 : field_lengths[at], at < 0 ? "" : field_texts[at]);
+}
+value qubix_ml_field_set_text(value field, value text) {
+    int at = Int_val(field);
+    if (at < 0) return Val_unit;
+    size_t length = caml_string_length(text);
+    if (length > field_limits[at]) length = field_limits[at];
+    memcpy(field_texts[at], String_val(text), length);
+    field_lengths[at] = length;
+    return Val_unit;
+}
 value qubix_ml_field_composing() { return Val_false; }
 value qubix_ml_field_leave() { return Val_unit; }
 value qubix_ml_field_label() { return caml_copy_string("EN"); }
@@ -113,16 +157,16 @@ value qubix_ml_nav(value key) {
     return Val_int(Int_val(Field(key, 0)) == 1 ? 5 : Int_val(Field(key, 0)) == 2 ? 6 : 0);
 }
 
-/* Enter confirms the last row and Esc cancels; other keys move as above. */
+/* Enter confirms the selected row and Esc cancels; other keys move as above, the letters only
+ * while no field types. */
 value qubix_ml_list_key(value state, value key, value count) {
     long selected = Long_val(Field(state, 0));
-    if (Int_val(Field(key, 0)) == 1) {
-        Store_field(state, 0, Val_long(Long_val(count) - 1));
-        return Val_int(2);
-    }
-    if (Int_val(Field(key, 0)) == 2) return Val_int(3);
-    if (forward(key) && selected + 1 < Long_val(count)) selected++;
-    else if (back(key) && selected > 0) selected--;
+    int named = Int_val(Field(key, 0)), typing = Bool_val(Field(state, 5));
+    if (!Bool_val(Field(key, 2))) return Val_int(0);
+    if (named == 1) return Long_val(count) > 0 ? Val_int(2) : Val_int(0);
+    if (named == 2) return Val_int(3);
+    if ((named == 9 || (!typing && forward(key))) && selected + 1 < Long_val(count)) selected++;
+    else if ((named == 8 || (!typing && back(key))) && selected > 0) selected--;
     else return Val_int(0);
     Store_field(state, 0, Val_long(selected));
     return Val_int(1);

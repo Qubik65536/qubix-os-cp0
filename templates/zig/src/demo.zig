@@ -72,11 +72,14 @@ pub const About = struct { info: Info, file: []const u8 };
 
 pub const Demo = struct {
     info: Info,
+    /// The name in lowercase, as the title bar shows names.
+    title: []const u8,
     /// The source, without folder and extension: "title_bar" is src/demos/title_bar.zig.
     file: []const u8,
     /// Gets every key event, including releases.
     handleKey: *const fn (event: kit.KeyEvent) Reply,
-    render: *const fn (canvas: *kit.Canvas, context: kit.Context) void,
+    /// Says what is on the screen, under the demo's title.
+    view: *const fn (ui: *kit.Ui) void,
     /// For animations: milliseconds until the next tick, or none while the demo rests.
     tickInterval: ?*const fn () ?u32 = null,
     tick: ?*const fn (elapsed_ms: u32) void = null,
@@ -98,11 +101,9 @@ pub const Demo = struct {
                 return state.handleKey(event);
             }
 
-            fn render(canvas: *kit.Canvas, context: kit.Context) void {
-                var ui: kit.Ui = .begin(canvas, context);
-                defer ui.end();
+            fn view(ui: *kit.Ui) void {
                 ui.title(title);
-                state.view(&ui);
+                state.view(ui);
             }
 
             fn tickInterval() ?u32 {
@@ -118,7 +119,8 @@ pub const Demo = struct {
             .info = about.info,
             .file = about.file,
             .handleKey = Instance.handleKey,
-            .render = Instance.render,
+            .title = Instance.title,
+            .view = Instance.view,
             .tickInterval = if (animates) Instance.tickInterval else null,
             .tick = if (animates) Instance.tick else null,
         };

@@ -1,11 +1,13 @@
 // Stand-ins for the kit's drawing functions, so that the unit tests run without the kit.
 //
 // They draw nothing. The few that answer give simple values: every character is 8 pixels
-// wide, there are two themes, every date is Jan 1, 1970, and no text field opens. The Ui's
+// wide, there are two themes, and every date is Jan 1, 1970. A text field types characters
+// and Space, and Backspace removes the last; it has no Pinyin. The Ui's
 // functions number elements from 0 in each frame and note each call, for test/wrapper.cpp.
 #include "stand_ins.hpp"
 
 #include <cstring>
+#include <optional>
 #include <string>
 
 namespace stand_ins {
@@ -117,14 +119,49 @@ void qubix_tile(qubix_canvas *, qubix_rect, int32_t, const char *, size_t, bool)
 void qubix_list_item(qubix_canvas *, qubix_rect, int32_t, const char *, size_t, bool) {}
 void qubix_text_field(qubix_canvas *, qubix_rect, const char *, size_t, const char *, size_t) {}
 
-int32_t qubix_field_open(size_t, bool) { return -1; }
-void qubix_field_close(int32_t) {}
-uint32_t qubix_field_key(int32_t, qubix_key) { return QUBIX_FIELD_IGNORED; }
-const char *qubix_field_text(int32_t, size_t *length) {
-    *length = 0;
-    return "";
+namespace {
+/// The text of each open field, as the kit keeps up to QUBIX_MAX_FIELDS.
+std::array<std::optional<std::string>, QUBIX_MAX_FIELDS> fields;
+std::array<size_t, QUBIX_MAX_FIELDS> limits;
+} // namespace
+
+int32_t qubix_field_open(size_t limit, bool) {
+    for (size_t index = 0; index < fields.size(); index++) {
+        if (fields[index]) continue;
+        fields[index] = std::string();
+        limits[index] = limit;
+        return static_cast<int32_t>(index);
+    }
+    return -1;
 }
-void qubix_field_set_text(int32_t, const char *, size_t) {}
+void qubix_field_close(int32_t field) {
+    if (field >= 0) fields[static_cast<size_t>(field)].reset();
+}
+uint32_t qubix_field_key(int32_t field, qubix_key key) {
+    if (field < 0 || !key.down || key.ctrl || key.alt) return QUBIX_FIELD_IGNORED;
+    std::string &text = *fields[static_cast<size_t>(field)];
+    if (key.named == QUBIX_KEY_BACKSPACE) {
+        if (text.empty()) return QUBIX_FIELD_USED;
+        text.pop_back();
+        return QUBIX_FIELD_CHANGED;
+    }
+    if (key.named != QUBIX_KEY_CHARACTER && key.named != QUBIX_KEY_SPACE) return QUBIX_FIELD_IGNORED;
+    if (text.size() == limits[static_cast<size_t>(field)]) return QUBIX_FIELD_USED;
+    text.push_back(key.named == QUBIX_KEY_SPACE ? ' ' : static_cast<char>(key.character));
+    return QUBIX_FIELD_CHANGED;
+}
+const char *qubix_field_text(int32_t field, size_t *length) {
+    if (field < 0) {
+        *length = 0;
+        return "";
+    }
+    const std::string &text = *fields[static_cast<size_t>(field)];
+    *length = text.size();
+    return text.data();
+}
+void qubix_field_set_text(int32_t field, const char *text, size_t length) {
+    if (field >= 0) fields[static_cast<size_t>(field)] = std::string(text, length);
+}
 bool qubix_field_composing(int32_t) { return false; }
 void qubix_field_leave(int32_t) {}
 const char *qubix_field_label(int32_t, size_t *length) {
@@ -234,13 +271,16 @@ uint32_t qubix_nav(qubix_key key) {
 }
 
 qubix_list_state qubix_list_init(void) { return {0, 0, 0, QUBIX_SCROLL_LAST_ROW, false, false}; }
-// Down moves, Enter confirms and Esc cancels; nothing scrolls.
+// F and X or the arrows move, only the arrows while a field types; Enter confirms and Esc
+// cancels. Nothing scrolls.
 uint32_t qubix_list_key(qubix_list_state *state, qubix_key key, size_t count) {
     if (!key.down) return QUBIX_LIST_NONE;
-    if (key.named == QUBIX_KEY_ESC) return QUBIX_LIST_CANCEL;
-    if (key.named == QUBIX_KEY_ENTER) return count > 0 ? QUBIX_LIST_CONFIRM : QUBIX_LIST_NONE;
-    if (key.named != QUBIX_KEY_DOWN || state->selected + 1 >= count) return QUBIX_LIST_NONE;
-    state->selected++;
+    uint32_t to = state->typing && key.named == QUBIX_KEY_CHARACTER ? QUBIX_NAV_NONE : qubix_nav(key);
+    if (to == QUBIX_NAV_BACK) return QUBIX_LIST_CANCEL;
+    if (to == QUBIX_NAV_ENTER) return count > 0 ? QUBIX_LIST_CONFIRM : QUBIX_LIST_NONE;
+    if (to == QUBIX_NAV_UP && state->selected > 0) state->selected--;
+    else if (to == QUBIX_NAV_DOWN && state->selected + 1 < count) state->selected++;
+    else return QUBIX_LIST_NONE;
     return QUBIX_LIST_SELECT;
 }
 uint32_t qubix_list_first(const qubix_list_state *, size_t) { return 0; }

@@ -1,4 +1,4 @@
-// Movement keys, page turning and text layout, shared by the catalogue and the demos.
+// Movement keys, page turning and finding text, shared by the catalogue and the demos.
 #include "ui.hpp"
 
 #include <algorithm>
@@ -41,48 +41,10 @@ int turn_page(int index, Direction to, int count) {
     return target / per_page == index / per_page ? index : count - 1;
 }
 
-qubix::Rect tile_rect(int slot) { return {4 + slot % columns * 105, 22 + slot / columns * 66, 102, 62}; }
-
-constexpr size_t line_length = 37;
-
-/// Where the first line of a text ends: at the last space that fits, or at the edge.
-static size_t line_end(std::string_view text) {
-    if (text.size() <= line_length) return text.size();
-    size_t space = text.substr(0, line_length + 1).rfind(' ');
-    return space == std::string_view::npos || space == 0 ? line_length : space;
-}
-
-static std::string_view rest_after(std::string_view text, size_t end) {
-    text.remove_prefix(end);
-    while (!text.empty() && text.front() == ' ') text.remove_prefix(1);
-    return text;
-}
-
-int line_count(std::string_view text) {
-    int count = 0;
-    for (; !text.empty(); count++) text = rest_after(text, line_end(text));
-    return count;
-}
-
-int paragraph(qubix::Canvas &canvas, int y, std::string_view text, qubix::Color color) {
-    for (; !text.empty(); y += qubix::line_height()) {
-        size_t end = line_end(text);
-        canvas.text(left, y, text.substr(0, end), color);
-        text = rest_after(text, end);
-    }
-    return y;
-}
-
 size_t find_ignore_case(std::string_view text, std::string_view part) {
     auto equal = [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); };
     auto at = std::search(text.begin(), text.end(), part.begin(), part.end(), equal);
     return at == text.end() && !part.empty() ? std::string_view::npos : static_cast<size_t>(at - text.begin());
-}
-
-std::string lower(std::string_view text) {
-    std::string result(text);
-    for (char &character : result) character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
-    return result;
 }
 
 } // namespace ui

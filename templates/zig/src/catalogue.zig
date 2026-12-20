@@ -1,23 +1,97 @@
 //! The catalogue: twelve categories on two pages, the demos of each, search across all of
-//! them, and a guide for every demo. Fn+H opens the guide, Esc goes back.
+//! them, and a guide for every demo. Fn+H opens the guide, Esc goes back. Its screens are built
+//! with the kit's Ui by the screen functions below, which the browser catalogue draws with too.
 
 const std = @import("std");
 const kit = @import("kit");
 const demo = @import("demo.zig");
 const demos = @import("demos.zig");
-const ui = @import("ui.zig");
+const paging = @import("ui.zig");
 
-const Category = demo.Category;
+pub const Category = demo.Category;
 const Demo = demo.Demo;
+const Element = kit.ui.Element;
 
 const category_count = std.enums.values(Category).len;
-const list_rows = 5;
-const search_rows = 4;
-const row_height = kit.ui.row_height;
-/// Lines of text that fit between the title bar and the source path of a guide.
-const guide_lines = 8;
+/// Rows that fill the screen: a list alone, and a list under the search field.
+pub const list_rows = 5;
+pub const search_rows = 4;
+/// The longest search in bytes: 24 letters, or 8 Chinese characters.
+pub const max_query = 24;
 
-const View = enum { grid, list, search, demo };
+/// The six categories of the page that has `selected`, as tiles in two rows of three, spaced
+/// as on Home, with page dots for the two pages.
+pub fn gridScreen(ui: *kit.Ui, selected: usize) void {
+    const page = selected / paging.per_page;
+    ui.title(if (page == 0) "catalogue" else "components");
+    ui.hints(&.{
+        .{ .key = "ent", .action = "open" },
+        .{ .key = "fxzc", .action = "move" },
+        .{ .key = "spc", .action = "find" },
+    });
+    ui.pages(category_count / paging.per_page, page);
+    const rows = ui.column().gap(.small);
+    for (0..paging.per_page / paging.columns) |line| {
+        const row = ui.row().gap(.px(kit.ui.screen_gap));
+        for (0..paging.columns) |column| {
+            const index = page * paging.per_page + line * paging.columns + column;
+            const category: Category = @fromBackingInt(@intCast(index));
+            _ = row.child(ui.tile(category.icon(), category.title(), index == selected));
+        }
+        _ = rows.child(row);
+    }
+    ui.add(rows);
+}
+
+/// The demos of a category by name. Their icons are left out, because an icon in Qubix stands
+/// for an app.
+pub fn listScreen(ui: *kit.Ui, category: Category, state: *const kit.ListState, names: []const []const u8) void {
+    // Category names are lowercase, as titles are.
+    ui.title(@tagName(category));
+    ui.hints(&.{
+        .{ .key = "f/x", .action = "move" },
+        .{ .key = "ent", .action = "open" },
+        .{ .key = "spc", .action = "find" },
+        .{ .key = "esc", .action = "back" },
+    });
+    if (names.len == 0) return ui.add(ui.emptyState("No examples here yet.", .{ .detail = "Add one in src/demos and list it in src/demos.zig." }));
+    ui.add(ui.list(state, names, .{}));
+}
+
+/// Search across all categories: the field, and the demos found. The title shows the input
+/// language, as on Home.
+pub fn searchScreen(ui: *kit.Ui, field: *const kit.TextField, state: *const kit.ListState, names: []const []const u8) void {
+    ui.title(ui.print("find {s}", .{field.language().label()}));
+    ui.hints(&.{
+        .{ .key = "ent", .action = "open" },
+        .{ .key = "fn+f/x", .action = "move" },
+        .{ .key = "esc", .action = "back" },
+    });
+    const input = ui.input(field, "~$");
+    if (names.len == 0) return ui.add(.{ input, ui.emptyState("no example has this in its name", .{}) });
+    ui.add(.{ input, ui.list(state, names, .{}) });
+}
+
+/// The guide of a demo: when to use it, which keys to try and what to check, with its source
+/// at the bottom. It returns the line of the source, so a test can check that it fits.
+pub fn guideScreen(ui: *kit.Ui, title: []const u8, use: []const u8, keys: []const u8, result: []const u8, source: []const u8) *Element {
+    ui.title(title);
+    ui.hints(&.{
+        .{ .key = "fn+h", .action = "demo" },
+        .{ .key = "esc", .action = "back" },
+    });
+    const path = ui.text(source).color(.highlight);
+    ui.add(ui.column().grow().paddingX(.medium).paddingY(.tiny).children(.{
+        ui.column().gap(.small).children(.{
+            ui.text(use).wrap().color(.name),
+            ui.text(keys).wrap(),
+            if (result.len > 0) ui.text(result).wrap() else null,
+        }),
+        ui.spacer(),
+        path,
+    }));
+    return path;
+}
 
 /// The demos of a category, as indexes into demos.all.
 fn inCategory(category: Category, buffer: *[demos.all.len]usize) []const usize {
@@ -52,43 +126,49 @@ fn search(query: []const u8, buffer: *[demos.all.len]usize) []const usize {
     return buffer[0..count];
 }
 
-fn drawRows(canvas: *kit.Canvas, theme: *const kit.Theme, top: i32, rows: usize, indexes: []const usize, selected: usize) void {
-    const first = (selected + 1) -| rows;
-    for (indexes[first..@min(first + rows, indexes.len)], first..) |index, position| {
-        const rect: kit.Rect = .{ .x = 4, .y = top + @as(i32, @intCast(position - first)) * row_height, .w = 312, .h = row_height };
-        kit.widgets.drawListItem(canvas, theme, rect, null, demos.all[index].info.name, position == selected);
-    }
+/// The names of demos, for a list.
+fn nameList(indexes: []const usize, buffer: *[demos.all.len][]const u8) []const []const u8 {
+    for (indexes, buffer[0..indexes.len]) |index, *name| name.* = demos.all[index].info.name;
+    return buffer[0..indexes.len];
 }
 
+const Screen = enum { grid, list, search, demo };
+
 pub const Catalogue = struct {
-    view: View = .grid,
+    screen: Screen = .grid,
     category: usize = 0,
-    /// The selected demo in each category's list, kept while you look elsewhere.
-    rows: [category_count]usize = @splat(0),
-    query: [24]u8 = undefined,
-    query_length: usize = 0,
-    found: usize = 0,
-    search_from: View = .grid,
+    /// The selection in each category's list, kept while you look elsewhere.
+    lists: [category_count]kit.ListState = @splat(.{ .rows = list_rows }),
+    query: kit.TextField = .init(max_query),
+    /// Letters type, so only the arrows move.
+    found: kit.ListState = .{ .rows = search_rows, .typing = true },
+    /// The Space that opened search types nothing until it is released, as on Home.
+    space_held: bool = false,
+    search_from: Screen = .grid,
     open: usize = 0,
-    open_from: View = .list,
+    open_from: Screen = .list,
     guide: bool = false,
 
-    fn text(self: *const Catalogue) []const u8 {
-        return self.query[0..self.query_length];
-    }
-
-    fn openDemo(self: *Catalogue, index: usize, from: View) void {
+    fn openDemo(self: *Catalogue, index: usize, from: Screen) void {
         self.open = index;
         self.open_from = from;
         self.guide = false;
-        self.view = .demo;
+        self.screen = .demo;
+    }
+
+    fn startSearch(self: *Catalogue) void {
+        self.search_from = self.screen;
+        self.query.setText("");
+        self.found.selected = 0;
+        self.space_held = true;
+        self.screen = .search;
     }
 
     fn gridKey(self: *Catalogue, event: kit.KeyEvent) kit.Action {
-        if (ui.direction(event)) |to| {
-            self.category = ui.turnPage(self.category, to, category_count);
+        if (paging.direction(event)) |to| {
+            self.category = paging.turnPage(self.category, to, category_count);
         } else if (event.is(.enter)) {
-            self.view = .list;
+            self.screen = .list;
         } else if (event.is(.space)) {
             self.startSearch();
         } else if (event.is(.esc)) return .quit;
@@ -96,56 +176,41 @@ pub const Catalogue = struct {
     }
 
     fn listKey(self: *Catalogue, event: kit.KeyEvent) void {
+        if (event.is(.space)) return self.startSearch();
         var buffer: [demos.all.len]usize = undefined;
         const listed = inCategory(@fromBackingInt(@intCast(self.category)), &buffer);
-        const selected = &self.rows[self.category];
-        if (ui.direction(event)) |to| switch (to) {
-            .up => selected.* -|= 1,
-            .down => if (selected.* + 1 < listed.len) {
-                selected.* += 1;
-            },
-            else => {},
-        } else if (event.is(.enter)) {
-            if (listed.len > 0) self.openDemo(listed[selected.*], .list);
-        } else if (event.is(.space)) {
-            self.startSearch();
-        } else if (event.is(.esc)) self.view = .grid;
-    }
-
-    fn startSearch(self: *Catalogue) void {
-        self.search_from = self.view;
-        self.query_length = 0;
-        self.found = 0;
-        self.view = .search;
-    }
-
-    fn searchKey(self: *Catalogue, event: kit.KeyEvent) void {
-        var buffer: [demos.all.len]usize = undefined;
-        const found = search(self.text(), &buffer);
-        switch (event.key) {
-            .character => |character| if (!event.ctrl and !event.alt) self.type(character),
-            .named => |named| switch (named) {
-                .space => self.type(' '),
-                .backspace => {
-                    self.query_length -|= 1;
-                    self.found = 0;
-                },
-                .up => self.found -|= 1,
-                .down => if (self.found + 1 < found.len) {
-                    self.found += 1;
-                },
-                .enter => if (found.len > 0) self.openDemo(found[self.found], .search),
-                .esc => self.view = self.search_from,
-                else => {},
-            },
+        switch (self.lists[self.category].handleKey(event, listed.len) orelse return) {
+            .select => {},
+            .confirm => |index| self.openDemo(listed[index], .list),
+            .cancel => self.screen = .grid,
         }
     }
 
-    fn @"type"(self: *Catalogue, character: u8) void {
-        if (self.query_length == self.query.len) return;
-        self.query[self.query_length] = character;
-        self.query_length += 1;
-        self.found = 0;
+    /// The field gets every key first, releases too, so that a word being spelled in Pinyin
+    /// keeps them. The keys it ignores move through what it found.
+    fn searchKey(self: *Catalogue, event: kit.KeyEvent) void {
+        if (self.space_held) {
+            if (event.is(.space)) {
+                if (!event.down) self.space_held = false;
+                return;
+            }
+            if (event.down) self.space_held = false;
+        }
+        switch (self.query.handleKey(event)) {
+            .changed => {
+                self.found.selected = 0;
+                return;
+            },
+            .used => return,
+            .ignored => {},
+        }
+        var buffer: [demos.all.len]usize = undefined;
+        const found = search(self.query.text(), &buffer);
+        switch (self.found.handleKey(event, found.len) orelse return) {
+            .select => {},
+            .confirm => |index| self.openDemo(found[index], .search),
+            .cancel => self.screen = self.search_from,
+        }
     }
 
     fn demoKey(self: *Catalogue, event: kit.KeyEvent) kit.Action {
@@ -154,26 +219,24 @@ pub const Catalogue = struct {
             self.guide = !self.guide;
         } else if (self.guide) {
             if (event.down and event.is(.esc)) self.guide = false;
-        } else if (entry.handleKey(event) == .leave) self.view = self.open_from;
+        } else if (entry.handleKey(event) == .leave) self.screen = self.open_from;
         return .none;
     }
 
     pub fn handleKey(self: *Catalogue, event: kit.KeyEvent) kit.Action {
-        // A demo sees releases too, for keys that are held.
-        if (self.view == .demo) return self.demoKey(event);
-        if (!event.down) return .none;
-        switch (self.view) {
-            .grid => return self.gridKey(event),
-            .list => self.listKey(event),
+        // A demo and the search field see releases too, for keys that are held.
+        switch (self.screen) {
+            .demo => return self.demoKey(event),
             .search => self.searchKey(event),
-            .demo => unreachable,
+            .grid => if (event.down) return self.gridKey(event),
+            .list => if (event.down) self.listKey(event),
         }
         return .none;
     }
 
     /// Only an open demo that is animating asks for time. A closed or paused one never does.
     pub fn tickInterval(self: *const Catalogue) ?u32 {
-        if (self.view != .demo or self.guide) return null;
+        if (self.screen != .demo or self.guide) return null;
         const interval = demos.all[self.open].tickInterval orelse return null;
         return interval();
     }
@@ -182,79 +245,30 @@ pub const Catalogue = struct {
         if (demos.all[self.open].tick) |advance| advance(elapsed_ms);
     }
 
-    fn renderGrid(self: *const Catalogue, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        const page = self.category / ui.per_page;
-        for (0..ui.per_page) |slot| {
-            const category: Category = @fromBackingInt(@intCast(page * ui.per_page + slot));
-            kit.widgets.drawTile(canvas, theme, ui.tileRect(slot), category.icon(), category.title(), page * ui.per_page + slot == self.category);
-        }
-        kit.widgets.drawTitleBar(canvas, theme, if (page == 0) "catalogue" else "components", context.status);
-        kit.widgets.drawHintBar(canvas, theme, &.{
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "fxzc", .action = "move" },
-            .{ .key = "spc", .action = "find" },
-        }, .{ .count = category_count / ui.per_page, .current = page });
+    fn guideOf(self: *const Catalogue, ui: *kit.Ui) *Element {
+        const entry = demos.all[self.open];
+        const source = ui.print("src/demos/{s}.zig", .{entry.file});
+        return guideScreen(ui, entry.title, entry.info.use, entry.info.keys, entry.info.result, source);
     }
 
-    fn renderList(self: *const Catalogue, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        const category: Category = @fromBackingInt(@intCast(self.category));
-        var buffer: [demos.all.len]usize = undefined;
-        const listed = inCategory(category, &buffer);
-        drawRows(canvas, theme, 22, list_rows, listed, self.rows[self.category]);
-        if (listed.len == 0) _ = ui.paragraph(canvas, 30, "No examples here yet. Add one in src/demos and list it in src/demos.zig.", theme.text);
-        var title: [16]u8 = undefined;
-        kit.widgets.drawTitleBar(canvas, theme, ui.lower(&title, category.title()), context.status);
-        kit.widgets.drawHintBar(canvas, theme, &.{
-            .{ .key = "f/x", .action = "move" },
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "spc", .action = "find" },
-            .{ .key = "esc", .action = "back" },
-        }, null);
-    }
-
-    fn renderSearch(self: *const Catalogue, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        kit.widgets.drawTextField(canvas, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$", self.text());
-        var buffer: [demos.all.len]usize = undefined;
-        const found = search(self.text(), &buffer);
-        drawRows(canvas, theme, 48, search_rows, found, self.found);
-        if (found.len == 0) kit.mono.draw(canvas, 12, 58, "no example has this in its name", theme.text);
-        kit.widgets.drawTitleBar(canvas, theme, "find", context.status);
-        kit.widgets.drawHintBar(canvas, theme, &.{
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "esc", .action = "back" },
-        }, null);
-    }
-
-    fn renderGuide(self: *const Catalogue, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        const info = demos.all[self.open].info;
-        var y = ui.paragraph(canvas, 26, info.use, theme.name);
-        y = ui.paragraph(canvas, y + 4, info.keys, theme.text);
-        _ = ui.paragraph(canvas, y + 4, info.result, theme.text);
-        var path: [64]u8 = undefined;
-        const source = std.fmt.bufPrint(&path, "src/demos/{s}.zig", .{demos.all[self.open].file}) catch unreachable;
-        kit.mono.draw(canvas, ui.left, 138, source, theme.highlight);
-        var title: [24]u8 = undefined;
-        kit.widgets.drawTitleBar(canvas, theme, ui.lower(&title, info.name), context.status);
-        kit.widgets.drawHintBar(canvas, theme, &.{
-            .{ .key = "fn+h", .action = "demo" },
-            .{ .key = "esc", .action = "back" },
-        }, null);
-    }
-
-    pub fn render(self: *const Catalogue, canvas: *kit.Canvas, context: kit.Context) void {
-        ui.background(canvas, context.theme);
-        switch (self.view) {
-            .grid => self.renderGrid(canvas, context),
-            .list => self.renderList(canvas, context),
-            .search => self.renderSearch(canvas, context),
-            .demo => if (self.guide) self.renderGuide(canvas, context) else demos.all[self.open].render(canvas, context),
+    pub fn view(self: *const Catalogue, ui: *kit.Ui) void {
+        var indexes: [demos.all.len]usize = undefined;
+        var buffer: [demos.all.len][]const u8 = undefined;
+        switch (self.screen) {
+            .grid => gridScreen(ui, self.category),
+            .list => {
+                const category: Category = @fromBackingInt(@intCast(self.category));
+                listScreen(ui, category, &self.lists[self.category], nameList(inCategory(category, &indexes), &buffer));
+            },
+            .search => searchScreen(ui, &self.query, &self.found, nameList(search(self.query.text(), &indexes), &buffer)),
+            .demo => if (self.guide) {
+                _ = self.guideOf(ui);
+            } else demos.all[self.open].view(ui),
         }
     }
 };
+
+var test_canvas: kit.Canvas = .{};
 
 fn press(catalogue: *Catalogue, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
     return catalogue.handleKey(.{ .key = key, .down = true });
@@ -286,14 +300,14 @@ test "search finds kit functions and keeps the query after a demo" {
     _ = pressNamed(&catalogue, .space);
     typeText(&catalogue, "drawTile");
     _ = pressNamed(&catalogue, .enter);
-    try std.testing.expectEqual(View.demo, catalogue.view);
+    try std.testing.expectEqual(Screen.demo, catalogue.screen);
     try std.testing.expectEqual(indexOf("Tiles"), catalogue.open);
     // Tiles keeps Esc for its own placeholder until the grid shows, then leaves.
-    while (catalogue.view == .demo) _ = pressNamed(&catalogue, .esc);
-    try std.testing.expectEqual(View.search, catalogue.view);
-    try std.testing.expectEqualStrings("drawTile", catalogue.text());
+    while (catalogue.screen == .demo) _ = pressNamed(&catalogue, .esc);
+    try std.testing.expectEqual(Screen.search, catalogue.screen);
+    try std.testing.expectEqualStrings("drawTile", catalogue.query.text());
     _ = pressNamed(&catalogue, .esc);
-    try std.testing.expectEqual(View.grid, catalogue.view);
+    try std.testing.expectEqual(Screen.grid, catalogue.screen);
 }
 
 test "other names find a control" {
@@ -305,12 +319,38 @@ test "other names find a control" {
     }
 }
 
+test "the Space that opens search types nothing while it is held" {
+    var catalogue: Catalogue = .{};
+    _ = pressNamed(&catalogue, .space);
+    _ = pressNamed(&catalogue, .space); // a repeat
+    try std.testing.expectEqualStrings("", catalogue.query.text());
+    _ = catalogue.handleKey(.{ .key = .{ .named = .space }, .down = false });
+    _ = pressNamed(&catalogue, .space);
+    try std.testing.expectEqualStrings(" ", catalogue.query.text());
+}
+
+test "Ctrl+Space spells in Pinyin, and Esc drops the word before it leaves" {
+    var catalogue: Catalogue = .{};
+    _ = pressNamed(&catalogue, .space);
+    _ = catalogue.handleKey(.{ .key = .{ .named = .space }, .down = false });
+    _ = catalogue.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    try std.testing.expectEqual(kit.InputLanguage.chinese, catalogue.query.language());
+    typeText(&catalogue, "ni");
+    try std.testing.expect(catalogue.query.isComposing());
+    _ = pressNamed(&catalogue, .esc);
+    try std.testing.expectEqual(Screen.search, catalogue.screen);
+    try std.testing.expect(!catalogue.query.isComposing());
+    _ = catalogue.handleKey(.{ .key = .{ .named = .esc }, .down = false });
+    _ = pressNamed(&catalogue, .esc);
+    try std.testing.expectEqual(Screen.grid, catalogue.screen);
+}
+
 test "an empty search opens nothing" {
     var catalogue: Catalogue = .{};
     _ = pressNamed(&catalogue, .space);
     typeText(&catalogue, "qqq");
     _ = pressNamed(&catalogue, .enter);
-    try std.testing.expectEqual(View.search, catalogue.view);
+    try std.testing.expectEqual(Screen.search, catalogue.screen);
 }
 
 test "a list keeps its selection across a demo" {
@@ -324,18 +364,26 @@ test "a list keeps its selection across a demo" {
     try std.testing.expectEqual(null, catalogue.tickInterval());
     _ = pressNamed(&catalogue, .esc);
     try std.testing.expect(!catalogue.guide);
-    while (catalogue.view == .demo) _ = pressNamed(&catalogue, .esc);
-    try std.testing.expectEqual(View.list, catalogue.view);
-    try std.testing.expectEqual(1, catalogue.rows[0]);
+    while (catalogue.screen == .demo) _ = pressNamed(&catalogue, .esc);
+    try std.testing.expectEqual(Screen.list, catalogue.screen);
+    try std.testing.expectEqual(1, catalogue.lists[0].selected);
     _ = pressNamed(&catalogue, .enter);
     try std.testing.expectEqual(opened, catalogue.open);
 }
 
 test "every guide fits above its source path" {
-    for (demos.all) |entry| {
-        const lines = ui.lineCount(entry.info.use) + ui.lineCount(entry.info.keys) + ui.lineCount(entry.info.result);
-        std.testing.expect(lines <= guide_lines) catch |err| {
-            std.debug.print("the guide of {s} needs {d} lines\n", .{ entry.info.name, lines });
+    const theme = kit.BuiltInTheme.default.load();
+    var catalogue: Catalogue = .{};
+    for (demos.all, 0..) |entry, index| {
+        catalogue.openDemo(index, .list);
+        test_canvas.clear(theme.background);
+        var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+        const path = catalogue.guideOf(&ui);
+        ui.end();
+        // Text that needs more lines than there is room for pushes the path past the content.
+        const content = kit.widgets.content;
+        std.testing.expect(path.rect.y + path.rect.h <= content.y + content.h) catch |err| {
+            std.debug.print("the guide of {s} is too long\n", .{entry.info.name});
             return err;
         };
     }
@@ -346,8 +394,6 @@ test "Esc on the grid quits" {
     try std.testing.expectEqual(kit.Action.quit, pressNamed(&catalogue, .esc));
 }
 
-var test_canvas: kit.Canvas = .{};
-
 test "every screen renders in both themes" {
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
         const theme = name.load();
@@ -355,16 +401,16 @@ test "every screen renders in both themes" {
         var catalogue: Catalogue = .{};
         for (0..category_count) |category| {
             catalogue.category = category;
-            catalogue.view = .grid;
-            catalogue.render(&test_canvas, context);
-            catalogue.view = .list;
-            catalogue.render(&test_canvas, context);
+            catalogue.screen = .grid;
+            kit.ui.draw(&catalogue, &test_canvas, context);
+            catalogue.screen = .list;
+            kit.ui.draw(&catalogue, &test_canvas, context);
         }
         for (0..demos.all.len) |index| {
             catalogue.openDemo(index, .list);
-            catalogue.render(&test_canvas, context);
+            kit.ui.draw(&catalogue, &test_canvas, context);
             catalogue.guide = true;
-            catalogue.render(&test_canvas, context);
+            kit.ui.draw(&catalogue, &test_canvas, context);
         }
     }
 }
@@ -373,18 +419,18 @@ test "every screen renders in both themes" {
 /// its guide closed may ask for time.
 fn checkRules(catalogue: *const Catalogue) !void {
     try std.testing.expect(catalogue.category < category_count);
-    for (catalogue.rows, 0..) |row, category| {
+    for (catalogue.lists, 0..) |list, category| {
         var buffer: [demos.all.len]usize = undefined;
         const listed = inCategory(@fromBackingInt(@intCast(category)), &buffer);
-        try std.testing.expect(listed.len == 0 or row < listed.len);
+        try std.testing.expect(listed.len == 0 or list.selected < listed.len);
     }
-    if (catalogue.view == .search) {
+    if (catalogue.screen == .search) {
         var buffer: [demos.all.len]usize = undefined;
-        const found = search(catalogue.text(), &buffer);
-        try std.testing.expect(found.len == 0 or catalogue.found < found.len);
+        const found = search(catalogue.query.text(), &buffer);
+        try std.testing.expect(found.len == 0 or catalogue.found.selected < found.len);
     }
-    if (catalogue.view != .demo or catalogue.guide) try std.testing.expectEqual(null, catalogue.tickInterval());
-    try std.testing.expect(catalogue.query_length <= catalogue.query.len);
+    if (catalogue.screen != .demo or catalogue.guide) try std.testing.expectEqual(null, catalogue.tickInterval());
+    try std.testing.expect(catalogue.query.text().len <= max_query);
 }
 
 test "random keys keep every rule, and Esc always leads out" {
@@ -406,14 +452,14 @@ test "random keys keep every rule, and Esc always leads out" {
                     continue;
                 },
             };
-            if (catalogue.view == .grid and event.down and event.is(.esc)) continue; // that would quit
+            if (catalogue.screen == .grid and event.down and event.is(.esc)) continue; // that would quit
             _ = catalogue.handleKey(event);
             try checkRules(&catalogue);
-            if (step % 25 == 0) catalogue.render(&test_canvas, context);
+            if (step % 25 == 0) kit.ui.draw(&catalogue, &test_canvas, context);
         }
         // From wherever the walk ended, Esc gets back to the grid, and then quits.
         var presses: usize = 0;
-        while (catalogue.view != .grid) : (presses += 1) {
+        while (catalogue.screen != .grid) : (presses += 1) {
             try std.testing.expect(presses < 20);
             _ = catalogue.handleKey(.{ .key = .{ .named = .esc }, .down = true });
             _ = catalogue.handleKey(.{ .key = .{ .named = .esc }, .down = false });

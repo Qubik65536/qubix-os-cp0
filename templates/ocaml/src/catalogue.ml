@@ -1,39 +1,93 @@
 (* The catalogue: twelve categories on two pages, the demos of each, search across all of
-   them, and a guide for every demo. Fn+H opens the guide, Esc goes back. *)
+   them, and a guide for every demo. Fn+H opens the guide, Esc goes back. Its screens are built
+   with the kit's Ui. *)
 
-type view = Grid | List_view | Search | Demo_view
+type screen = Grid | List_view | Search | Demo_view
+
+(* Rows that fill the screen: a list alone, and a list under the search field. *)
+let list_rows = 5
+let search_rows = 4
+
+(* The longest search in bytes: 24 letters, or 8 Chinese characters. *)
+let max_query = 24
 
 type t = {
   demos : Demo.t array;
-  mutable view : view;
+  mutable screen : screen;
   mutable category : int;
-  (* The selected demo in each category's list, kept while you look elsewhere. *)
-  rows : int array;
-  mutable query : string;
-  mutable found : int;
-  mutable search_from : view;
+  (* The selection in each category's list, kept while you look elsewhere. *)
+  lists : Qubix.List_state.t array;
+  query : Qubix.field;
+  (* Letters type, so only the arrows move. *)
+  found : Qubix.List_state.t;
+  (* The Space that opened search types nothing until it is released, as on Home. *)
+  mutable space_held : bool;
+  mutable search_from : screen;
   mutable opened : int;
-  mutable opened_from : view;
+  mutable opened_from : screen;
   mutable guide : bool;
 }
-
-let list_rows = 5
-let search_rows = 4
-let max_query = 24
 
 let create () =
   {
     demos = Array.of_list Demos.all;
-    view = Grid;
+    screen = Grid;
     category = 0;
-    rows = Array.make (Array.length Demo.categories) 0;
-    query = "";
-    found = 0;
+    lists = Array.init (Array.length Demo.categories) (fun _ -> Qubix.List_state.make ~rows:list_rows ());
+    query = Qubix.field_open max_query false;
+    found = Qubix.List_state.make ~rows:search_rows ~typing:true ();
+    space_held = false;
     search_from = Grid;
     opened = 0;
     opened_from = List_view;
     guide = false;
   }
+
+(* The six categories of the page that has selected, as tiles in two rows of three, spaced as on
+   Home, with page dots for the two pages. *)
+let grid_screen selected =
+  let open Qubix.Ui in
+  let page = selected / Ui.per_page in
+  title (if page = 0 then "catalogue" else "components");
+  hints [ ("ent", "open"); ("fxzc", "move"); ("spc", "find") ];
+  pages (Array.length Demo.categories / Ui.per_page) page;
+  let tile_at index =
+    let category = Demo.categories.(index) in
+    tile (Demo.icon category) (Demo.title category) ~selected:(index = selected)
+  in
+  let row_at line =
+    row () |> gap (Px screen_gap) |> children (List.init Ui.columns (fun column -> tile_at ((page * Ui.per_page) + (line * Ui.columns) + column)))
+  in
+  column () |> gap Small |> children (List.init (Ui.per_page / Ui.columns) row_at) |> add
+
+(* The demos of a category by name. Their icons are left out, because an icon in Qubix stands for
+   an app. *)
+let list_screen category state names =
+  let open Qubix.Ui in
+  title (String.lowercase_ascii (Demo.title category));
+  hints [ ("f/x", "move"); ("ent", "open"); ("spc", "find"); ("esc", "back") ];
+  if names = [||] then add (empty_state "No examples here yet." ~detail:"Add one in src/demos and list it in src/demos.ml.")
+  else add (list state names)
+
+(* Search across all categories: the field, and the demos found. The title shows the input
+   language, as on Home. *)
+let search_screen field state names =
+  let open Qubix.Ui in
+  title ("find " ^ Qubix.field_label field);
+  hints [ ("ent", "open"); ("fn+f/x", "move"); ("esc", "back") ];
+  add (input field "~$");
+  add (if names = [||] then empty_state "no example has this in its name" else list state names)
+
+(* The guide of a demo: when to use it, which keys to try and what to check, with its source at
+   the bottom. *)
+let guide_screen (info : Demo.info) =
+  let open Qubix.Ui in
+  title (String.lowercase_ascii info.name);
+  hints [ ("fn+h", "demo"); ("esc", "back") ];
+  let paragraphs = column () |> gap Small |> children [ text info.use_case |> wrap |> color Name; text info.keys |> wrap; text info.result |> wrap ] in
+  column () |> grow |> padding_x Medium |> padding_y Tiny
+  |> children [ paragraphs; spacer (); text ("src/demos/" ^ info.file ^ ".ml") |> color Highlight ]
+  |> add
 
 (* The demos of a category, as indexes into the index. *)
 let in_category catalogue category =
@@ -55,17 +109,21 @@ let search catalogue query =
   let other index = contains (info index).name query || List.exists (fun term -> contains term query) (info index).terms in
   List.filter starts all @ List.filter (fun index -> (not (starts index)) && other index) all
 
+(* The names of demos, for a list. *)
+let names catalogue indexes = Array.of_list (List.map (fun index -> catalogue.demos.(index).Demo.info.name) indexes)
+
 let open_demo catalogue index from =
   catalogue.opened <- index;
   catalogue.opened_from <- from;
   catalogue.guide <- false;
-  catalogue.view <- Demo_view
+  catalogue.screen <- Demo_view
 
 let start_search catalogue =
-  catalogue.search_from <- catalogue.view;
-  catalogue.query <- "";
-  catalogue.found <- 0;
-  catalogue.view <- Search
+  catalogue.search_from <- catalogue.screen;
+  Qubix.field_set_text catalogue.query "";
+  catalogue.found.selected <- 0;
+  catalogue.space_held <- true;
+  catalogue.screen <- Search
 
 let grid_key catalogue key =
   match Ui.direction key with
@@ -73,116 +131,83 @@ let grid_key catalogue key =
       catalogue.category <- Ui.turn_page catalogue.category towards (Array.length Demo.categories);
       false
   | None ->
-      if Qubix.is key Qubix.Key.enter then catalogue.view <- List_view
+      if Qubix.is key Qubix.Key.enter then catalogue.screen <- List_view
       else if Qubix.is key Qubix.Key.space then start_search catalogue;
       Qubix.is key Qubix.Key.esc
 
 let list_key catalogue key =
-  let listed = in_category catalogue catalogue.category in
-  let selected = catalogue.rows.(catalogue.category) in
-  match Ui.direction key with
-  | Some Ui.Up -> catalogue.rows.(catalogue.category) <- max 0 (selected - 1)
-  | Some Ui.Down -> if selected + 1 < List.length listed then catalogue.rows.(catalogue.category) <- selected + 1
-  | Some _ -> ()
-  | None ->
-      if Qubix.is key Qubix.Key.enter && listed <> [] then open_demo catalogue (List.nth listed selected) List_view
-      else if Qubix.is key Qubix.Key.space then start_search catalogue
-      else if Qubix.is key Qubix.Key.esc then catalogue.view <- Grid
+  if Qubix.is key Qubix.Key.space then start_search catalogue
+  else
+    let listed = Array.of_list (in_category catalogue catalogue.category) in
+    match Qubix.List_state.handle_key catalogue.lists.(catalogue.category) key (Array.length listed) with
+    | Some (Confirm index) -> open_demo catalogue listed.(index) List_view
+    | Some Cancel -> catalogue.screen <- Grid
+    | Some (Select _) | None -> ()
 
+(* The field gets every key first, releases too, so that a word being spelled in Pinyin keeps
+   them. The keys it ignores move through what it found. *)
 let search_key catalogue (key : Qubix.key) =
-  let found = search catalogue catalogue.query in
-  let add character =
-    if String.length catalogue.query < max_query then begin
-      catalogue.query <- catalogue.query ^ String.make 1 character;
-      catalogue.found <- 0
+  let held =
+    catalogue.space_held
+    &&
+    if Qubix.is key Qubix.Key.space then begin
+      if not key.down then catalogue.space_held <- false;
+      true
+    end
+    else begin
+      if key.down then catalogue.space_held <- false;
+      false
     end
   in
-  match Qubix.character key with
-  | Some character -> if not (key.ctrl || key.alt) then add character
-  | None ->
-      if Qubix.is key Qubix.Key.space then add ' '
-      else if Qubix.is key Qubix.Key.backspace then begin
-        if catalogue.query <> "" then catalogue.query <- String.sub catalogue.query 0 (String.length catalogue.query - 1);
-        catalogue.found <- 0
-      end
-      else if Qubix.is key Qubix.Key.up then catalogue.found <- max 0 (catalogue.found - 1)
-      else if Qubix.is key Qubix.Key.down then (if catalogue.found + 1 < List.length found then catalogue.found <- catalogue.found + 1)
-      else if Qubix.is key Qubix.Key.enter && found <> [] then open_demo catalogue (List.nth found catalogue.found) Search
-      else if Qubix.is key Qubix.Key.esc then catalogue.view <- catalogue.search_from
+  if not held then
+    match Qubix.field_key catalogue.query key with
+    | Changed -> catalogue.found.selected <- 0
+    | Used -> ()
+    | Ignored -> (
+        let found = Array.of_list (search catalogue (Qubix.field_text catalogue.query)) in
+        match Qubix.List_state.handle_key catalogue.found key (Array.length found) with
+        | Some (Confirm index) -> open_demo catalogue found.(index) Search
+        | Some Cancel -> catalogue.screen <- catalogue.search_from
+        | Some (Select _) | None -> ())
 
 let demo_key catalogue (key : Qubix.key) =
   if key.down && Qubix.is key Qubix.Key.help then catalogue.guide <- not catalogue.guide
   else if catalogue.guide then (if key.down && Qubix.is key Qubix.Key.esc then catalogue.guide <- false)
-  else if catalogue.demos.(catalogue.opened).handle_key key = Demo.Leave then catalogue.view <- catalogue.opened_from
+  else if catalogue.demos.(catalogue.opened).handle_key key = Demo.Leave then catalogue.screen <- catalogue.opened_from
 
-(* Returns true when the app should quit. A demo sees releases too, for keys that are held. *)
+(* Returns true when the app should quit. A demo and the search field see releases too, for keys
+   that are held. *)
 let handle_key catalogue (key : Qubix.key) =
-  match catalogue.view with
+  match catalogue.screen with
   | Demo_view ->
       demo_key catalogue key;
+      false
+  | Search ->
+      search_key catalogue key;
       false
   | _ when not key.down -> false
   | Grid -> grid_key catalogue key
   | List_view ->
       list_key catalogue key;
       false
-  | Search ->
-      search_key catalogue key;
-      false
 
 (* Only an open demo that is animating asks for time. A closed or paused one never does. *)
 let tick_interval catalogue =
-  if catalogue.view <> Demo_view || catalogue.guide then None else catalogue.demos.(catalogue.opened).tick_interval ()
+  if catalogue.screen <> Demo_view || catalogue.guide then None else catalogue.demos.(catalogue.opened).tick_interval ()
 
 let tick catalogue elapsed_ms = catalogue.demos.(catalogue.opened).tick elapsed_ms
 
-let draw_rows catalogue top rows indexes selected =
-  let first = max 0 (selected + 1 - rows) in
-  List.iteri
-    (fun position index ->
-      if position >= first && position < first + rows then
-        Qubix.list_item (Qubix.rect 4 (top + ((position - first) * Qubix.Ui.row_height)) 312 Qubix.Ui.row_height) Qubix.Icon.none
-          catalogue.demos.(index).Demo.info.name (position = selected))
-    indexes
+let view catalogue () =
+  match catalogue.screen with
+  | Grid -> grid_screen catalogue.category
+  | List_view ->
+      list_screen Demo.categories.(catalogue.category) catalogue.lists.(catalogue.category)
+        (names catalogue (in_category catalogue catalogue.category))
+  | Search -> search_screen catalogue.query catalogue.found (names catalogue (search catalogue (Qubix.field_text catalogue.query)))
+  | Demo_view ->
+      let demo = catalogue.demos.(catalogue.opened) in
+      if catalogue.guide then guide_screen demo.info else demo.view ()
 
-let render_grid catalogue =
-  let page = catalogue.category / Ui.per_page in
-  for slot = 0 to Ui.per_page - 1 do
-    let category = Demo.categories.((page * Ui.per_page) + slot) in
-    Qubix.tile (Ui.tile_rect slot) (Demo.icon category) (Demo.title category) ((page * Ui.per_page) + slot = catalogue.category)
-  done;
-  Qubix.title_bar (if page = 0 then "catalogue" else "components");
-  Qubix.hint_bar [ ("ent", "open"); ("fxzc", "move"); ("spc", "find") ] (Array.length Demo.categories / Ui.per_page) page
-
-let render_list catalogue (context : Qubix.context) =
-  let listed = in_category catalogue catalogue.category in
-  draw_rows catalogue 22 list_rows listed catalogue.rows.(catalogue.category);
-  if listed = [] then
-    ignore (Ui.paragraph 30 "No examples here yet. Add one in src/demos and list it in src/demos.ml." context.theme.text);
-  Qubix.title_bar (String.lowercase_ascii (Demo.title Demo.categories.(catalogue.category)));
-  Qubix.hint_bar [ ("f/x", "move"); ("ent", "open"); ("spc", "find"); ("esc", "back") ] 0 0
-
-let render_search catalogue (context : Qubix.context) =
-  Qubix.text_field (Qubix.rect 4 22 312 23) "~$" catalogue.query;
-  let found = search catalogue catalogue.query in
-  draw_rows catalogue 48 search_rows found catalogue.found;
-  if found = [] then Qubix.text 12 58 "no example has this in its name" context.theme.text;
-  Qubix.title_bar "find";
-  Qubix.hint_bar [ ("ent", "open"); ("esc", "back") ] 0 0
-
-let render_guide catalogue (context : Qubix.context) =
-  let theme = context.theme and info = catalogue.demos.(catalogue.opened).Demo.info in
-  let y = Ui.paragraph 26 info.use_case theme.name in
-  let y = Ui.paragraph (y + 4) info.keys theme.text in
-  ignore (Ui.paragraph (y + 4) info.result theme.text);
-  Qubix.text Ui.left 138 ("src/demos/" ^ info.file ^ ".ml") theme.highlight;
-  Qubix.title_bar (String.lowercase_ascii info.name);
-  Qubix.hint_bar [ ("fn+h", "demo"); ("esc", "back") ] 0 0
-
-let render catalogue context =
+let render catalogue (_ : Qubix.context) =
   Qubix.background ();
-  match catalogue.view with
-  | Grid -> render_grid catalogue
-  | List_view -> render_list catalogue context
-  | Search -> render_search catalogue context
-  | Demo_view -> if catalogue.guide then render_guide catalogue context else catalogue.demos.(catalogue.opened).render context
+  Qubix.Ui.frame (view catalogue)

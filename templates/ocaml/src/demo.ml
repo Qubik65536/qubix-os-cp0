@@ -55,7 +55,8 @@ type t = {
   info : info;
   (* Gets every key event, including releases. *)
   handle_key : Qubix.key -> reply;
-  render : Qubix.context -> unit;
+  (* Says what is on the screen with the Ui, under the demo's title. *)
+  view : unit -> unit;
   (* For animations: milliseconds until the next tick, or none while the demo rests. *)
   tick_interval : unit -> int option;
   tick : int -> unit;
@@ -70,8 +71,8 @@ let no_tick (_ : int) = ()
    in lowercase, as titles are, unless view sets another. *)
 let of_view ?(tick_interval = resting) ?(tick = no_tick) info ~handle_key view =
   let title = String.lowercase_ascii info.name in
-  let build () =
+  let with_title () =
     Qubix.Ui.title title;
     view ()
   in
-  { info; handle_key; render = (fun (_ : Qubix.context) -> Qubix.Ui.frame build); tick_interval; tick }
+  { info; handle_key; view = with_title; tick_interval; tick }

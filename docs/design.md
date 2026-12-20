@@ -409,6 +409,16 @@ categories. Type a name such as `motion` or a kit function such as `drawTile`.
 Use Fn with the arrows while typing. Esc returns to the same selection and
 keeps the search text. Esc again closes search.
 
+**Built.** These screens are built with the [Ui](#layout-and-components) in all four
+languages, and the browser catalogue draws them with the same Zig functions. Search is
+the kit's text field, so `Ctrl+Space` types Pinyin there as in [Search](#search), and the
+title shows the input language, such as `find EN`. As on Home, a held Space opens search
+once and types nothing until it is released. A category's list fills the screen with five
+rows, and search shows four under its field, with the hints `ent open`, `fn+f/x move` and
+`esc back`. The guide shows when to use the demo, its keys and what to check, a small gap
+apart, with the source path at the bottom in the highlight colour. Tested headless in each
+language and compared pixel by pixel with `./qubix compare`; not yet on the device.
+
 | Sketch · Parts counter | Sketch · Palette |
 | --- | --- |
 | ![Parts counter with Washers selected and seven parts in total](pictures/sketch-catalogue-counter.png) | ![Four colour roles in the active theme](pictures/sketch-catalogue-palette.png) |

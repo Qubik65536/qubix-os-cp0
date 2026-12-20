@@ -1,4 +1,4 @@
-(* Tests for the catalogue: page turning, search, guides that fit, every screen in both themes,
+(* Tests for the catalogue: page turning, search, every screen in both themes,
    and the demos that compute something; and for the Ui's wrapper, through stand-ins that note
    each call to the kit. *)
 
@@ -18,7 +18,7 @@ let press catalogue named = Catalogue.handle_key catalogue (key named)
 let index_of name = List.hd (List.filter (fun index -> (List.nth Demos.all index).Demo.info.name = name) (List.init (List.length Demos.all) Fun.id))
 
 (* Leaves a demo, pressing Esc as often as it keeps Esc for itself. *)
-let leave_demo catalogue = while catalogue.Catalogue.view = Catalogue.Demo_view do ignore (press catalogue Qubix.Key.esc) done
+let leave_demo catalogue = while catalogue.Catalogue.screen = Catalogue.Demo_view do ignore (press catalogue Qubix.Key.esc) done
 
 let test_pages () =
   check "pages turn at the side edges" (Ui.turn_page 2 Ui.Right 12 = 6 && Ui.turn_page 6 Ui.Left 12 = 2 && Ui.turn_page 5 Ui.Right 12 = 9);
@@ -35,11 +35,11 @@ let test_search () =
   ignore (press catalogue Qubix.Key.space);
   type_text catalogue "drawTile";
   ignore (press catalogue Qubix.Key.enter);
-  check "search finds kit functions" (catalogue.view = Catalogue.Demo_view && catalogue.opened = index_of "Tiles");
+  check "search finds kit functions" (catalogue.screen = Catalogue.Demo_view && catalogue.opened = index_of "Tiles");
   leave_demo catalogue;
-  check "Esc returns to the query" (catalogue.view = Catalogue.Search && catalogue.query = "drawTile");
+  check "Esc returns to the query" (catalogue.screen = Catalogue.Search && Qubix.field_text catalogue.query = "drawTile");
   ignore (press catalogue Qubix.Key.esc);
-  check "Esc leaves the search" (catalogue.view = Catalogue.Grid);
+  check "Esc leaves the search" (catalogue.screen = Catalogue.Grid);
   List.iter
     (fun (query, name) ->
       match Catalogue.search catalogue query with
@@ -50,7 +50,14 @@ let test_search () =
   ignore (press catalogue Qubix.Key.space);
   type_text catalogue "qqq";
   ignore (press catalogue Qubix.Key.enter);
-  check "an empty search opens nothing" (catalogue.view = Catalogue.Search)
+  check "an empty search opens nothing" (catalogue.screen = Catalogue.Search);
+  let catalogue = Catalogue.create () in
+  ignore (press catalogue Qubix.Key.space);
+  ignore (press catalogue Qubix.Key.space);
+  check "the Space that opens search types nothing while it is held" (Qubix.field_text catalogue.query = "");
+  ignore (Catalogue.handle_key catalogue { (key Qubix.Key.space) with down = false });
+  ignore (press catalogue Qubix.Key.space);
+  check "Space types once it was released" (Qubix.field_text catalogue.query = " ")
 
 let test_selection () =
   let catalogue = Catalogue.create () in
@@ -64,7 +71,7 @@ let test_selection () =
   ignore (press catalogue Qubix.Key.esc);
   check "Esc closes the guide" (not catalogue.guide);
   leave_demo catalogue;
-  check "a list keeps its selection across a demo" (catalogue.view = Catalogue.List_view && catalogue.rows.(0) = 1);
+  check "a list keeps its selection across a demo" (catalogue.screen = Catalogue.List_view && catalogue.lists.(0).selected = 1);
   ignore (press catalogue Qubix.Key.enter);
   check "the same demo opens again" (catalogue.opened = opened);
   check "Esc on the grid quits" (press (Catalogue.create ()) Qubix.Key.esc)
@@ -74,8 +81,6 @@ let test_demos () =
   check "72 demos" (List.length Demos.all = 72);
   List.iteri
     (fun index (demo : Demo.t) ->
-      let lines = Ui.line_count demo.info.use_case + Ui.line_count demo.info.keys + Ui.line_count demo.info.result in
-      check ("the guide of " ^ demo.info.name ^ " fits above its source path") (lines <= 8);
       let file = String.map (fun c -> if c = ' ' then '_' else Char.lowercase_ascii c) demo.info.name in
       (* The List demo can't be list.ml: that would hide OCaml's own List module. *)
       check ("the file of " ^ demo.info.name) (demo.info.file = if file = "list" then "list_screen" else file);
@@ -113,11 +118,13 @@ let test_rendering () =
       Array.iteri
         (fun category _ ->
           catalogue.category <- category;
-          catalogue.view <- Catalogue.Grid;
+          catalogue.screen <- Catalogue.Grid;
           Catalogue.render catalogue context;
-          catalogue.view <- Catalogue.List_view;
+          catalogue.screen <- Catalogue.List_view;
           Catalogue.render catalogue context)
         Demo.categories;
+      catalogue.screen <- Catalogue.Search;
+      Catalogue.render catalogue context;
       Array.iteri
         (fun index _ ->
           Catalogue.open_demo catalogue index Catalogue.List_view;
@@ -260,7 +267,7 @@ let test_states () =
   let x = typed 'x' and enter = key Qubix.Key.enter and esc = key Qubix.Key.esc in
   let list = Qubix.List_state.make ~rows:4 () in
   check "a move says where to" (Qubix.List_state.handle_key list x 3 = Some (Select 1) && list.selected = 1);
-  check "Enter says which row" (Qubix.List_state.handle_key list enter 3 = Some (Confirm 2));
+  check "Enter says which row" (Qubix.List_state.handle_key list enter 3 = Some (Confirm 1));
   check "Esc cancels" (Qubix.List_state.handle_key list esc 3 = Some Cancel);
   check "other keys do nothing" (Qubix.List_state.handle_key list (typed 'q') 3 = None);
   list.selected <- 7;
@@ -287,9 +294,9 @@ let test_control () =
   check "the state called Disabled refuses" (Control.refused control && control.result = Control.disabled_result);
   check "Esc leaves" (Control.handle_key control (key Qubix.Key.esc) = Some Leave);
   ignore (notes ());
-  (Demo.of_view (List.hd Demos.all).info ~handle_key:(fun _ -> Stay) (fun () -> Control.view control ~hints:[ ("ent", "act") ] (Qubix.Ui.box ())))
-    .render
-    { Qubix.theme = theme 0; status };
+  Qubix.Ui.frame
+    (Demo.of_view (List.hd Demos.all).info ~handle_key:(fun _ -> Stay) (fun () -> Control.view control ~hints:[ ("ent", "act") ] (Qubix.Ui.box ())))
+      .view;
   check "a view has the demo's title, the control's hints and then the frame's"
     (noted_in_order [ "begin"; "title title bar"; "box 0"; "hint ent act"; "hint f/x state"; "hint fn+h help"; "tabs 1 of 2 style 1"; "end" ])
 

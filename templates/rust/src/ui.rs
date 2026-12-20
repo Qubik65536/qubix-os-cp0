@@ -1,6 +1,6 @@
-//! Pieces that the catalogue and the demos share: movement keys, page turning and text layout.
+//! Pieces that the catalogue and the demos share: movement keys, page turning and finding text.
 
-use crate::qubix::{key, line_height, Canvas, Color, Font, Key, Rect};
+use crate::qubix::{key, Key};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Direction {
@@ -66,51 +66,6 @@ pub fn turn_page(index: usize, to: Direction, count: usize) -> usize {
     }
 }
 
-pub fn tile_rect(slot: usize) -> Rect {
-    Rect::new(4 + (slot % COLUMNS) as i32 * 105, 22 + (slot / COLUMNS) as i32 * 66, 102, 62)
-}
-
-pub const LEFT: i32 = 10;
-const LINE_LENGTH: usize = 37;
-
-/// Where the first line of a text ends: at the last space that fits, or at the edge.
-fn line_end(text: &str) -> usize {
-    if text.len() <= LINE_LENGTH {
-        return text.len();
-    }
-    match text[..=LINE_LENGTH].rfind(' ') {
-        Some(space) if space > 0 => space,
-        _ => LINE_LENGTH,
-    }
-}
-
-/// The lines that paragraph draws, in order.
-fn lines(mut text: &str) -> impl Iterator<Item = &str> {
-    std::iter::from_fn(move || {
-        if text.is_empty() {
-            return None;
-        }
-        let end = line_end(text);
-        let line = &text[..end];
-        text = text[end..].trim_start_matches(' ');
-        Some(line)
-    })
-}
-
-#[cfg(test)]
-pub fn line_count(text: &str) -> usize {
-    lines(text).count()
-}
-
-/// Draws text in lines of whole words. Returns the y below the last line.
-pub fn paragraph(canvas: &mut Canvas, mut y: i32, text: &str, color: Color) -> i32 {
-    for line in lines(text) {
-        canvas.text(LEFT, y, line, color);
-        y += line_height(Font::Mono);
-    }
-    y
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,11 +84,5 @@ mod tests {
         assert_eq!(find_ignore_case("network", "WORK"), Some(3));
         assert_eq!(find_ignore_case("gps", ""), Some(0));
         assert_eq!(find_ignore_case("gps", "gpsd"), None);
-    }
-
-    #[test]
-    fn paragraphs_break_between_words() {
-        assert_eq!(line_count("short"), 1);
-        assert_eq!(line_count("a line that is long enough to need a second one, at least"), 2);
     }
 }

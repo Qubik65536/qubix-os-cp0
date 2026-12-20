@@ -895,37 +895,20 @@ function osExample(s) {
   for (const k of s.data[s.id].draft) keyToZig(k)
   showNative(0)
 }
+// The grid, the lists, search and the guides are the screens of the Zig template's catalogue.
 function renderCatalogue(s) {
   startFrame()
-  // Categories have their own icons. Example lists show names only, so no icon suggests an app.
-  z.setIconSet(s.view === 'groups' ? 1 + Number(s.group >= 6) : 1)
-  if (s.view === 'groups') {
-    const i = s.group >= 6 ? 6 : 0
-    z.setPages(2, i / 6)
-    showNative(1, s.group % 6, [
-      i ? 'components' : 'catalogue',
-      'ent|open|fxzc|move|spc|find',
-      ...groups.slice(i, i + 6),
-    ])
-    z.setPages(0, 0)
-  } else if (s.view === 'list') {
-    const items = members(s.group),
-      first = Math.max(0, s.pos - 4)
-    showNative(2, s.pos - first, [
-      groups[s.group].toLowerCase(),
-      'f/x|move|ent|open|spc|find|esc|back',
-      ...items.slice(first, first + 5).map((j) => names[j]),
-    ])
-  } else {
-    const items = matches(s),
-      first = Math.max(0, s.cursor - 3)
-    showNative(3, s.cursor - first, [
-      'find',
-      'ent|open|esc|back',
-      s.q,
-      ...items.slice(first, first + 4).map((j) => names[j]),
-    ])
-    if (!items.length) text(12, 58, 'No matching demo', txt)
+  if (s.view === 'groups') showNative(11, s.group)
+  else if (s.view === 'list') showNative(12, s.pos, [String(s.group), ...members(s.group).map((j) => names[j])])
+  else showNative(13, s.cursor, [s.q, ...matches(s).map((j) => names[j])])
+}
+function renderGuide(s) {
+  const path = (slug) => 'src/demos/' + slug + '.' + $('language').value
+  startFrame()
+  if (s.id < 36) showNative(14, 0, [names[s.id].toLowerCase(), topics[s.id], guide[s.id], '', path(slug(s.id))])
+  else {
+    const ex = examples[s.id - 36]
+    showNative(14, 0, [names[s.id].toLowerCase(), ex[5], ex[2], ex[4], path(shortName(s.id - 36))])
   }
 }
 function cardsWithKit(s) {
@@ -957,25 +940,8 @@ function renderFrame(s) {
     renderCatalogue(s)
     return
   }
-  if (s.id < 36 && s.data[s.id].help) {
-    startFrame()
-    showNative(8, 0, [names[s.id].toLowerCase(), 'fn+h|live|esc|back'])
-    const wrap = (v, y, n) => {
-      let line = ''
-      for (const word of v.split(' ')) {
-        if ((line + word).length > 36) {
-          text(9, y, line, name)
-          y += 17
-          line = ''
-          if (!--n) return
-        }
-        line += word + ' '
-      }
-      text(9, y, line, name)
-    }
-    text(9, 28, topics[s.id], accent)
-    wrap(guide[s.id], 54, 4)
-    text(9, 130, 'src/demos/' + slug(s.id) + '.' + $('language').value, accent)
+  if (s.data[s.id].help) {
+    renderGuide(s)
     return
   }
   if (fullPage(s.id)) {

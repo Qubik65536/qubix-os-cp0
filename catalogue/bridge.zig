@@ -1,9 +1,11 @@
-//! Render launcher screens and shared kit widgets for the browser catalogue.
+//! Render launcher screens and shared kit widgets for the browser catalogue. Its own screens
+//! come from the screen functions of the Zig template's catalogue, so they match the app.
 const kit = @import("kit");
 const System = @import("launcher").System;
+const screens = @import("catalogue");
 const std = @import("std");
 
-const Mode = enum(u32) { launcher = 0, grid = 1, list = 2, search = 3, fonts = 5, wallpaper = 6, bars = 8, arithmetic = 9, form = 10 };
+const Mode = enum(u32) { launcher = 0, grid = 1, search = 3, fonts = 5, wallpaper = 6, bars = 8, arithmetic = 9, form = 10, categories = 11, demos = 12, find = 13, guide = 14 };
 var system: System = .{};
 var canvas: kit.Canvas = .{};
 var frame: [kit.max_frame_size]u8 = undefined;
@@ -50,18 +52,51 @@ export fn previewTile(page: usize, index: usize) void {
     system.home = .{ .group = page, .selected = index };
     _ = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
 }
-var grid_pages: ?kit.widgets.PageIndicator = null;
 var icon_set: u32 = 0;
 
-/// 0 borrows app icons. 1 and 2 are the catalogue's kit and component pages, whose
-/// lists show names only. 3 is the tour's topic grid.
+/// 0 borrows app icons. 3 is the tour's topic grid.
 export fn setIconSet(set: u32) void {
     icon_set = set;
 }
 
-/// Shows page dots under the next grid, as on Home. A count below two hides them.
-export fn setPages(count: usize, current: usize) void {
-    grid_pages = if (count > 1) .{ .count = count, .current = current } else null;
+var query: kit.TextField = .init(screens.max_query);
+
+/// The catalogue's screens, built with the Ui. The lines are: for the demos of a category, its
+/// number and then the names; for search, the query and then the names; for a guide, the
+/// title, when to use it, the keys, the result and the source.
+fn catalogueScreen(c: *kit.Canvas, mode: Mode, selected: u32, lines: *std.mem.SplitIterator(u8, .scalar)) void {
+    var ui: kit.Ui = .begin(c, env.context());
+    defer ui.end();
+    var names: [128][]const u8 = undefined;
+    switch (mode) {
+        .categories => screens.gridScreen(&ui, selected),
+        .demos => {
+            const category = std.fmt.parseInt(u8, lines.next() orelse "", 10) catch 0;
+            const state: kit.ListState = .{ .rows = screens.list_rows, .selected = selected };
+            screens.listScreen(&ui, @fromBackingInt(@intCast(category % 12)), &state, collect(lines, &names));
+        },
+        .find => {
+            query.setText(lines.next() orelse "");
+            const state: kit.ListState = .{ .rows = screens.search_rows, .typing = true, .selected = selected };
+            screens.searchScreen(&ui, &query, &state, collect(lines, &names));
+        },
+        .guide => {
+            var parts: [5][]const u8 = @splat("");
+            for (&parts) |*part| part.* = lines.next() orelse "";
+            _ = screens.guideScreen(&ui, parts[0], parts[1], parts[2], parts[3], parts[4]);
+        },
+        else => unreachable,
+    }
+}
+
+fn collect(lines: *std.mem.SplitIterator(u8, .scalar), names: *[128][]const u8) []const []const u8 {
+    var count: usize = 0;
+    while (lines.next()) |line| {
+        if (line.len == 0 or count == names.len) break;
+        names[count] = line;
+        count += 1;
+    }
+    return names[0..count];
 }
 
 export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
@@ -69,7 +104,11 @@ export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
     const t = &env.theme;
     const c = &canvas;
     var lines = std.mem.splitScalar(u8, data[0..len], '\n');
-    if (mode == .launcher) system.render(c, env.context()) else {
+    if (mode == .launcher) system.render(c, env.context()) else if (@backingInt(mode) >= @backingInt(Mode.categories)) {
+        c.clear(t.background);
+        kit.wallpaper.drawDots(c, t);
+        catalogueScreen(c, mode, selected, &lines);
+    } else {
         c.clear(t.background);
         kit.wallpaper.drawDots(c, t);
         const title = lines.next() orelse "";
@@ -82,10 +121,8 @@ export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
             h[n] = .{ .key = key, .action = fields.next() orelse break };
             n += 1;
         }
-        kit.widgets.drawHintBar(c, t, h[0..n], if (mode == .grid) grid_pages else null);
+        kit.widgets.drawHintBar(c, t, h[0..n], null);
         const icons = switch (icon_set) {
-            1 => [_]kit.Icon{ .widgets, .keyboard, .drawing, .style, .runtime, .recipes },
-            2 => [_]kit.Icon{ .actions, .fields, .navigation, .feedback, .views, .data },
             3 => [_]kit.Icon{ .home, .keyboard, .apps, .share, .sensors, .tools },
             else => [_]kit.Icon{ .settings, .keyboard, .files, .messages, .gps, .terminal },
         };
@@ -94,12 +131,12 @@ export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
                 kit.widgets.drawTile(c, t, .{ .x = 4 + 105 * @as(i32, @intCast(i % 3)), .y = 22 + 66 * @as(i32, @intCast(i / 3)), .w = 102, .h = 62 }, ic, lines.next() orelse "", selected == i);
             }
         }
-        if (mode == .list or mode == .search) {
-            if (mode == .search) kit.widgets.drawTextField(c, t, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$", lines.next() orelse "");
-            for (0..if (mode == .search) @as(usize, 4) else 5) |i| {
+        if (mode == .search) {
+            kit.widgets.drawTextField(c, t, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$", lines.next() orelse "");
+            for (0..4) |i| {
                 const label = lines.next() orelse break;
                 if (label.len == 0) break;
-                kit.widgets.drawListItem(c, t, .{ .x = 4, .y = (if (mode == .search) @as(i32, 48) else 22) + 26 * @as(i32, @intCast(i)), .w = 312, .h = 26 }, if (icon_set == 0) icons[i] else null, label, i == selected);
+                kit.widgets.drawListItem(c, t, .{ .x = 4, .y = 48 + 26 * @as(i32, @intCast(i)), .w = 312, .h = 26 }, if (icon_set == 0) icons[i] else null, label, i == selected);
             }
         }
         if (mode == .arithmetic or mode == .form) kit.widgets.drawTextField(c, t, .{ .x = 4, .y = if (mode == .arithmetic) 29 else 54, .w = 312, .h = 23 }, "~$", lines.next() orelse "");

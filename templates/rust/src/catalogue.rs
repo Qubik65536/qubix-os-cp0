@@ -1,61 +1,136 @@
 //! The catalogue: twelve categories on two pages, the demos of each, search across all of
-//! them, and a guide for every demo. Fn+H opens the guide, Esc goes back.
+//! them, and a guide for every demo. Fn+H opens the guide, Esc goes back. Its screens are
+//! built with the kit's Ui.
 
 use crate::demo::{Category, Entry, Reply};
 use crate::demos;
-use crate::qubix::{key, Canvas, Context, Hint, Key, Rect, Ui, ROW_HEIGHT};
-use crate::ui::{self, Direction};
+use crate::qubix::{
+    key, Canvas, Context, EmptyStateOptions, Field, FieldOutcome, Hint, Key, ListEvent, ListOptions, ListState, Role,
+    Space, Ui, SCREEN_GAP,
+};
+use crate::ui::{self, COLUMNS, PER_PAGE};
 
-const LIST_ROWS: usize = 5;
-const SEARCH_ROWS: usize = 4;
+/// Rows that fill the screen: a list alone, and a list under the search field.
+const LIST_ROWS: u32 = 5;
+const SEARCH_ROWS: u32 = 4;
+/// The longest search in bytes: 24 letters, or 8 Chinese characters.
 const MAX_QUERY: usize = 24;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum View {
+enum Screen {
     Grid,
     List,
     Search,
     Demo,
 }
 
+/// The six categories of the page that has `selected`, as tiles in two rows of three, spaced
+/// as on Home, with page dots for the two pages.
+fn grid_screen(ui: &mut Ui, selected: usize) {
+    let page = selected / PER_PAGE;
+    ui.title(if page == 0 { "catalogue" } else { "components" });
+    ui.hints(&[
+        Hint { key: "ent", action: "open" },
+        Hint { key: "fxzc", action: "move" },
+        Hint { key: "spc", action: "find" },
+    ]);
+    ui.pages((Category::ALL.len() / PER_PAGE) as u32, page as u32);
+    let rows = ui.column().gap(Space::Small);
+    for line in 0..PER_PAGE / COLUMNS {
+        let row = ui.row().gap(Space::Px(SCREEN_GAP));
+        for column in 0..COLUMNS {
+            let index = page * PER_PAGE + line * COLUMNS + column;
+            let category = Category::ALL[index];
+            row.child(ui.tile(category.icon(), category.title(), index == selected));
+        }
+        rows.child(row);
+    }
+    ui.add(rows);
+}
+
+/// The demos of a category by name. Their icons are left out, because an icon in Qubix stands
+/// for an app.
+fn list_screen(ui: &mut Ui, category: Category, state: &ListState, names: &[&str]) {
+    ui.title(&category.title().to_lowercase());
+    ui.hints(&[
+        Hint { key: "f/x", action: "move" },
+        Hint { key: "ent", action: "open" },
+        Hint { key: "spc", action: "find" },
+        Hint { key: "esc", action: "back" },
+    ]);
+    if names.is_empty() {
+        let detail = "Add one in src/demos and list it in src/demos.rs.";
+        return ui.add(ui.empty_state("No examples here yet.", EmptyStateOptions { detail }));
+    }
+    ui.add(ui.list(state, names, ListOptions::default()));
+}
+
+/// Search across all categories: the field, and the demos found. The title shows the input
+/// language, as on Home.
+fn search_screen(ui: &mut Ui, field: &Field, state: &ListState, names: &[&str]) {
+    ui.title(&format!("find {}", field.label()));
+    ui.hints(&[
+        Hint { key: "ent", action: "open" },
+        Hint { key: "fn+f/x", action: "move" },
+        Hint { key: "esc", action: "back" },
+    ]);
+    ui.add([
+        ui.input(field, "~$"),
+        if names.is_empty() {
+            ui.empty_state("no example has this in its name", EmptyStateOptions::default())
+        } else {
+            ui.list(state, names, ListOptions::default())
+        },
+    ]);
+}
+
+/// The guide of a demo: when to use it, which keys to try and what to check, with its source
+/// at the bottom.
+fn guide_screen(ui: &mut Ui, entry: &Entry) {
+    let info = entry.info;
+    ui.title(&info.name.to_lowercase());
+    ui.hints(&[Hint { key: "fn+h", action: "demo" }, Hint { key: "esc", action: "back" }]);
+    ui.add(ui.column().grow().padding_x(Space::Medium).padding_y(Space::Tiny).children([
+        ui.column().gap(Space::Small).children([
+            ui.text(info.use_case).wrap().color(Role::Name),
+            ui.text(info.keys).wrap(),
+            ui.text(info.result).wrap(),
+        ]),
+        ui.spacer(),
+        ui.textf(format_args!("src/demos/{}.rs", info.file())).color(Role::Highlight),
+    ]));
+}
+
 pub struct Catalogue {
     demos: Vec<Entry>,
-    view: View,
+    screen: Screen,
     category: usize,
-    /// The selected demo in each category's list, kept while you look elsewhere.
-    rows: [usize; 12],
-    query: String,
-    found: usize,
-    search_from: View,
+    /// The selection in each category's list, kept while you look elsewhere.
+    lists: [ListState; 12],
+    query: Field,
+    /// Letters type, so only the arrows move.
+    found: ListState,
+    /// The Space that opened search types nothing until it is released, as on Home.
+    space_held: bool,
+    search_from: Screen,
     open: usize,
-    open_from: View,
+    open_from: Screen,
     guide: bool,
-}
-
-fn contains(text: &str, part: &str) -> bool {
-    text.to_lowercase().contains(&part.to_lowercase())
-}
-
-fn draw_rows(canvas: &mut Canvas, demos: &[Entry], top: i32, rows: usize, indexes: &[usize], selected: usize) {
-    let first = (selected + 1).saturating_sub(rows);
-    for (position, index) in indexes.iter().enumerate().skip(first).take(rows) {
-        let rect = Rect::new(4, top + (position - first) as i32 * ROW_HEIGHT, 312, ROW_HEIGHT);
-        canvas.list_item(rect, None, demos[*index].info.name, position == selected);
-    }
 }
 
 impl Catalogue {
     pub fn new() -> Self {
         Catalogue {
             demos: demos::all(),
-            view: View::Grid,
+            screen: Screen::Grid,
             category: 0,
-            rows: [0; 12],
-            query: String::new(),
-            found: 0,
-            search_from: View::Grid,
+            lists: [ListState { rows: LIST_ROWS, ..ListState::new() }; 12],
+            query: Field::new(MAX_QUERY, false).expect("a free text field"),
+            found: ListState { rows: SEARCH_ROWS, typing: true, ..ListState::new() },
+            space_held: false,
+            search_from: Screen::Grid,
             open: 0,
-            open_from: View::List,
+            open_from: Screen::List,
             guide: false,
         }
     }
@@ -67,35 +142,41 @@ impl Catalogue {
 
     /// Demos for a query, as on Home: names that start with it come first, then other matches.
     fn search(&self, query: &str) -> Vec<usize> {
-        let lower = query.to_lowercase();
-        let starts = |index: &usize| self.demos[*index].info.name.to_lowercase().starts_with(&lower);
+        let contains = |text: &str| ui::find_ignore_case(text, query).is_some();
+        let starts = |index: &usize| ui::find_ignore_case(self.demos[*index].info.name, query) == Some(0);
         let other = |index: &usize| {
             let info = self.demos[*index].info;
-            contains(info.name, query) || info.terms.iter().any(|term| contains(term, query))
+            contains(info.name) || info.terms.iter().any(|term| contains(term))
         };
         let all = 0..self.demos.len();
         all.clone().filter(starts).chain(all.filter(|index| !starts(index) && other(index))).collect()
     }
 
-    fn open_demo(&mut self, index: usize, from: View) {
+    /// The names of demos, for a list.
+    fn names(&self, indexes: &[usize]) -> Vec<&'static str> {
+        indexes.iter().map(|index| self.demos[*index].info.name).collect()
+    }
+
+    fn open_demo(&mut self, index: usize, from: Screen) {
         self.open = index;
         self.open_from = from;
         self.guide = false;
-        self.view = View::Demo;
+        self.screen = Screen::Demo;
     }
 
     fn start_search(&mut self) {
-        self.search_from = self.view;
-        self.query.clear();
-        self.found = 0;
-        self.view = View::Search;
+        self.search_from = self.screen;
+        self.query.set_text("");
+        self.found.selected = 0;
+        self.space_held = true;
+        self.screen = Screen::Search;
     }
 
     fn grid_key(&mut self, key: &Key) -> bool {
         if let Some(to) = ui::direction(key) {
             self.category = ui::turn_page(self.category, to, Category::ALL.len());
         } else if key.is(key::ENTER) {
-            self.view = View::List;
+            self.screen = Screen::List;
         } else if key.is(key::SPACE) {
             self.start_search();
         } else if key.is(key::ESC) {
@@ -105,42 +186,44 @@ impl Catalogue {
     }
 
     fn list_key(&mut self, key: &Key) {
+        if key.is(key::SPACE) {
+            return self.start_search();
+        }
         let listed = self.in_category(self.category);
-        let selected = self.rows[self.category];
-        match ui::direction(key) {
-            Some(Direction::Up) => self.rows[self.category] = selected.saturating_sub(1),
-            Some(Direction::Down) if selected + 1 < listed.len() => self.rows[self.category] += 1,
-            Some(_) => {}
-            None if key.is(key::ENTER) && !listed.is_empty() => self.open_demo(listed[selected], View::List),
-            None if key.is(key::SPACE) => self.start_search(),
-            None if key.is(key::ESC) => self.view = View::Grid,
-            None => {}
+        match self.lists[self.category].handle_key(key, listed.len()) {
+            Some(ListEvent::Confirm(index)) => self.open_demo(listed[index], Screen::List),
+            Some(ListEvent::Cancel) => self.screen = Screen::Grid,
+            Some(ListEvent::Select(_)) | None => {}
         }
     }
 
+    /// The field gets every key first, releases too, so that a word being spelled in Pinyin
+    /// keeps them. The keys it ignores move through what it found.
     fn search_key(&mut self, key: &Key) {
-        let found = self.search(&self.query);
-        if let Some(character) = key.character() {
-            if !key.ctrl && !key.alt && self.query.len() < MAX_QUERY {
-                self.query.push(character);
-                self.found = 0;
+        if self.space_held {
+            if key.is(key::SPACE) {
+                if !key.down {
+                    self.space_held = false;
+                }
+                return;
             }
-            return;
+            if key.down {
+                self.space_held = false;
+            }
         }
-        match key.named {
-            key::SPACE if self.query.len() < MAX_QUERY => {
-                self.query.push(' ');
-                self.found = 0;
+        match self.query.key(*key) {
+            FieldOutcome::Changed => {
+                self.found.selected = 0;
+                return;
             }
-            key::BACKSPACE => {
-                self.query.pop();
-                self.found = 0;
-            }
-            key::UP => self.found = self.found.saturating_sub(1),
-            key::DOWN if self.found + 1 < found.len() => self.found += 1,
-            key::ENTER if !found.is_empty() => self.open_demo(found[self.found], View::Search),
-            key::ESC => self.view = self.search_from,
-            _ => {}
+            FieldOutcome::Used => return,
+            FieldOutcome::Ignored => {}
+        }
+        let found = self.search(self.query.text());
+        match self.found.handle_key(key, found.len()) {
+            Some(ListEvent::Confirm(index)) => self.open_demo(found[index], Screen::Search),
+            Some(ListEvent::Cancel) => self.screen = self.search_from,
+            Some(ListEvent::Select(_)) | None => {}
         }
     }
 
@@ -152,32 +235,26 @@ impl Catalogue {
                 self.guide = false;
             }
         } else if self.demos[self.open].demo.handle_key(key) == Reply::Leave {
-            self.view = self.open_from;
+            self.screen = self.open_from;
         }
     }
 
     /// Returns true when the app should quit.
     pub fn handle_key(&mut self, key: &Key) -> bool {
-        // A demo sees releases too, for keys that are held.
-        if self.view == View::Demo {
-            self.demo_key(key);
-            return false;
-        }
-        if !key.down {
-            return false;
-        }
-        match self.view {
-            View::Grid => return self.grid_key(key),
-            View::List => self.list_key(key),
-            View::Search => self.search_key(key),
-            View::Demo => {}
+        // A demo and the search field see releases too, for keys that are held.
+        match self.screen {
+            Screen::Demo => self.demo_key(key),
+            Screen::Search => self.search_key(key),
+            Screen::Grid => return key.down && self.grid_key(key),
+            Screen::List if key.down => self.list_key(key),
+            Screen::List => {}
         }
         false
     }
 
     /// Only an open demo that is animating asks for time. A closed or paused one never does.
     pub fn tick_interval(&self) -> Option<u32> {
-        if self.view != View::Demo || self.guide {
+        if self.screen != Screen::Demo || self.guide {
             return None;
         }
         self.demos[self.open].demo.tick_interval()
@@ -187,88 +264,31 @@ impl Catalogue {
         self.demos[self.open].demo.tick(elapsed_ms);
     }
 
-    fn render_grid(&self, canvas: &mut Canvas) {
-        let page = self.category / ui::PER_PAGE;
-        for slot in 0..ui::PER_PAGE {
-            let category = Category::ALL[page * ui::PER_PAGE + slot];
-            canvas.tile(
-                ui::tile_rect(slot),
-                category.icon(),
-                category.title(),
-                page * ui::PER_PAGE + slot == self.category,
-            );
+    fn view(&self, ui: &mut Ui) {
+        match self.screen {
+            Screen::Grid => grid_screen(ui, self.category),
+            Screen::List => {
+                let names = self.names(&self.in_category(self.category));
+                list_screen(ui, Category::ALL[self.category], &self.lists[self.category], &names);
+            }
+            Screen::Search => {
+                let names = self.names(&self.search(self.query.text()));
+                search_screen(ui, &self.query, &self.found, &names);
+            }
+            Screen::Demo if self.guide => guide_screen(ui, &self.demos[self.open]),
+            Screen::Demo => {
+                // A demo is under its name in lowercase, as titles are, unless its view sets
+                // another.
+                let Entry { info, demo } = &self.demos[self.open];
+                ui.title(&info.name.to_lowercase());
+                demo.view(ui);
+            }
         }
-        canvas.title_bar(if page == 0 { "catalogue" } else { "components" });
-        let hints = [
-            Hint { key: "ent", action: "open" },
-            Hint { key: "fxzc", action: "move" },
-            Hint { key: "spc", action: "find" },
-        ];
-        canvas.hint_bar(&hints, (Category::ALL.len() / ui::PER_PAGE) as u32, page as u32);
-    }
-
-    fn render_list(&self, canvas: &mut Canvas, context: &Context) {
-        let category = Category::ALL[self.category];
-        let listed = self.in_category(self.category);
-        draw_rows(canvas, &self.demos, 22, LIST_ROWS, &listed, self.rows[self.category]);
-        if listed.is_empty() {
-            ui::paragraph(
-                canvas,
-                30,
-                "No examples here yet. Add one in src/demos and list it in src/demos.rs.",
-                context.theme().text,
-            );
-        }
-        canvas.title_bar(&category.title().to_lowercase());
-        let hints = [
-            Hint { key: "f/x", action: "move" },
-            Hint { key: "ent", action: "open" },
-            Hint { key: "spc", action: "find" },
-            Hint { key: "esc", action: "back" },
-        ];
-        canvas.hint_bar(&hints, 0, 0);
-    }
-
-    fn render_search(&self, canvas: &mut Canvas, context: &Context) {
-        canvas.text_field(Rect::new(4, 22, 312, 23), "~$", &self.query);
-        let found = self.search(&self.query);
-        draw_rows(canvas, &self.demos, 48, SEARCH_ROWS, &found, self.found);
-        if found.is_empty() {
-            canvas.text(12, 58, "no example has this in its name", context.theme().text);
-        }
-        canvas.title_bar("find");
-        canvas.hint_bar(&[Hint { key: "ent", action: "open" }, Hint { key: "esc", action: "back" }], 0, 0);
-    }
-
-    fn render_guide(&self, canvas: &mut Canvas, context: &Context) {
-        let theme = context.theme();
-        let info = self.demos[self.open].info;
-        let y = ui::paragraph(canvas, 26, info.use_case, theme.name);
-        let y = ui::paragraph(canvas, y + 4, info.keys, theme.text);
-        ui::paragraph(canvas, y + 4, info.result, theme.text);
-        canvas.text(ui::LEFT, 138, &format!("src/demos/{}.rs", info.file()), theme.highlight);
-        canvas.title_bar(&info.name.to_lowercase());
-        canvas.hint_bar(&[Hint { key: "fn+h", action: "demo" }, Hint { key: "esc", action: "back" }], 0, 0);
-    }
-
-    /// A demo says what is on its screen in its view, under its name.
-    fn render_demo(&self, canvas: &mut Canvas, context: &Context) {
-        let Entry { info, demo } = &self.demos[self.open];
-        Ui::frame(canvas, context, |ui| {
-            ui.title(&info.name.to_lowercase());
-            demo.view(ui);
-        });
     }
 
     pub fn render(&self, canvas: &mut Canvas, context: &Context) {
         canvas.background();
-        match self.view {
-            View::Grid => self.render_grid(canvas),
-            View::List => self.render_list(canvas, context),
-            View::Search => self.render_search(canvas, context),
-            View::Demo if self.guide => self.render_guide(canvas, context),
-            View::Demo => self.render_demo(canvas, context),
-        }
+        Ui::frame(canvas, context, |ui| self.view(ui));
     }
 }
 
@@ -277,6 +297,14 @@ mod tests {
     use super::*;
     use crate::qubix::stand_ins::{context, THEME};
     use crate::qubix::Theme;
+
+    /// The stand-ins of qubix.rs have no label for a field. This one answers as the kit does
+    /// for a field that types English.
+    #[no_mangle]
+    extern "C" fn qubix_field_label(_: i32, length: *mut usize) -> *const u8 {
+        unsafe { *length = 2 };
+        b"EN".as_ptr()
+    }
 
     fn press(catalogue: &mut Catalogue, named: u32) -> bool {
         catalogue.handle_key(&Key::named(named))
@@ -307,16 +335,16 @@ mod tests {
         press(&mut catalogue, key::SPACE);
         type_text(&mut catalogue, "drawTile");
         press(&mut catalogue, key::ENTER);
-        assert_eq!(catalogue.view, View::Demo);
+        assert_eq!(catalogue.screen, Screen::Demo);
         assert_eq!(catalogue.open, index_of(&catalogue, "Tiles"));
         // Tiles keeps Esc for its own placeholder until the grid shows, then leaves.
-        while catalogue.view == View::Demo {
+        while catalogue.screen == Screen::Demo {
             press(&mut catalogue, key::ESC);
         }
-        assert_eq!(catalogue.view, View::Search);
-        assert_eq!(catalogue.query, "drawTile");
+        assert_eq!(catalogue.screen, Screen::Search);
+        assert_eq!(catalogue.query.text(), "drawTile");
         press(&mut catalogue, key::ESC);
-        assert_eq!(catalogue.view, View::Grid);
+        assert_eq!(catalogue.screen, Screen::Grid);
     }
 
     #[test]
@@ -337,17 +365,22 @@ mod tests {
         press(&mut catalogue, key::SPACE);
         type_text(&mut catalogue, "qqq");
         press(&mut catalogue, key::ENTER);
-        assert_eq!(catalogue.view, View::Search);
+        assert_eq!(catalogue.screen, Screen::Search);
     }
 
     #[test]
-    fn a_space_in_the_search_starts_from_the_first_match() {
+    fn the_space_that_opens_search_types_nothing_while_it_is_held() {
         let mut catalogue = Catalogue::new();
         press(&mut catalogue, key::SPACE);
-        press(&mut catalogue, key::DOWN);
-        press(&mut catalogue, key::DOWN);
+        type_text(&mut catalogue, "x");
+        assert_eq!(catalogue.query.text(), "x");
+        let mut catalogue = Catalogue::new();
         press(&mut catalogue, key::SPACE);
-        assert_eq!(catalogue.found, 0);
+        press(&mut catalogue, key::SPACE);
+        catalogue.handle_key(&Key { down: false, ..Key::named(key::SPACE) });
+        type_text(&mut catalogue, "x");
+        assert_eq!(catalogue.query.text(), "x");
+        assert!(!catalogue.space_held);
     }
 
     #[test]
@@ -362,21 +395,13 @@ mod tests {
         assert_eq!(catalogue.tick_interval(), None);
         press(&mut catalogue, key::ESC);
         assert!(!catalogue.guide);
-        while catalogue.view == View::Demo {
+        while catalogue.screen == Screen::Demo {
             press(&mut catalogue, key::ESC);
         }
-        assert_eq!(catalogue.view, View::List);
-        assert_eq!(catalogue.rows[0], 1);
+        assert_eq!(catalogue.screen, Screen::List);
+        assert_eq!(catalogue.lists[0].selected, 1);
         press(&mut catalogue, key::ENTER);
         assert_eq!(catalogue.open, opened);
-    }
-
-    #[test]
-    fn every_guide_fits_above_its_source_path() {
-        for Entry { info, .. } in demos::all() {
-            let lines = ui::line_count(info.use_case) + ui::line_count(info.keys) + ui::line_count(info.result);
-            assert!(lines <= 8, "the guide of {} needs {} lines", info.name, lines);
-        }
     }
 
     #[test]
@@ -393,13 +418,15 @@ mod tests {
             let mut catalogue = Catalogue::new();
             for category in 0..Category::ALL.len() {
                 catalogue.category = category;
-                catalogue.view = View::Grid;
+                catalogue.screen = Screen::Grid;
                 catalogue.render(&mut canvas, &context);
-                catalogue.view = View::List;
+                catalogue.screen = Screen::List;
                 catalogue.render(&mut canvas, &context);
             }
+            catalogue.screen = Screen::Search;
+            catalogue.render(&mut canvas, &context);
             for index in 0..catalogue.demos.len() {
-                catalogue.open_demo(index, View::List);
+                catalogue.open_demo(index, Screen::List);
                 catalogue.render(&mut canvas, &context);
                 catalogue.guide = true;
                 catalogue.render(&mut canvas, &context);

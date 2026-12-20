@@ -1,10 +1,9 @@
-// Pieces that the catalogue and the demos share: movement keys, page turning and text layout.
+// Pieces that the catalogue and the demos share: movement keys, page turning and finding text.
 #pragma once
 
 #include "qubix.hpp"
 
 #include <optional>
-#include <string>
 #include <string_view>
 
 namespace ui {
@@ -21,16 +20,7 @@ constexpr int per_page = 6;
 
 /// Moves on pages of six tiles as Home does: stop at the top and bottom, turn at the sides.
 int turn_page(int index, Direction to, int count);
-qubix::Rect tile_rect(int slot);
 
-constexpr int left = 10;
-
-/// How many lines paragraph needs for a text.
-int line_count(std::string_view text);
-/// Draws text in lines of whole words. Returns the y below the last line.
-int paragraph(qubix::Canvas &canvas, int y, std::string_view text, qubix::Color color);
-/// Text for the title bar, which shows names in lowercase.
-std::string lower(std::string_view text);
 /// Where part first occurs in text, letters compared without case, or npos.
 size_t find_ignore_case(std::string_view text, std::string_view part);
 

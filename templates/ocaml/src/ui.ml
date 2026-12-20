@@ -1,4 +1,4 @@
-(* Pieces that the catalogue and the demos share: movement keys, page turning and text layout. *)
+(* Pieces that the catalogue and the demos share: movement keys, page turning and rounding. *)
 
 type direction = Up | Down | Left | Right
 
@@ -42,34 +42,3 @@ let turn_page index towards count =
 (* Rounds to single precision. The kit's angles and corners are 32-bit floats, and rounding each
    step as they do lands shapes on the same pixels. *)
 let single x = Int32.float_of_bits (Int32.bits_of_float x)
-
-let tile_rect slot = Qubix.rect (4 + (slot mod columns * 105)) (22 + (slot / columns * 66)) 102 62
-let left = 10
-let line_length = 37
-
-(* Where the first line of a text ends: at the last space that fits, or at the edge. *)
-let line_end text =
-  if String.length text <= line_length then String.length text
-  else
-    match String.rindex_from_opt text line_length ' ' with
-    | Some space when space > 0 -> space
-    | _ -> line_length
-
-(* The lines that paragraph draws, in order. *)
-let rec lines text =
-  if text = "" then []
-  else
-    let stop = line_end text in
-    let rest = String.sub text stop (String.length text - stop) in
-    let rec skip_spaces s = if String.length s > 0 && s.[0] = ' ' then skip_spaces (String.sub s 1 (String.length s - 1)) else s in
-    String.sub text 0 stop :: lines (skip_spaces rest)
-
-let line_count text = List.length (lines text)
-
-(* Draws text in lines of whole words. Returns the y below the last line. *)
-let paragraph y text color =
-  List.fold_left
-    (fun top line ->
-      Qubix.text left top line color;
-      top + Qubix.line_height Mono)
-    y (lines text)

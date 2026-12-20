@@ -426,11 +426,11 @@ templates/zig/            what ./qubix new zig copies
   app.conf, icon.txt      the name, language and icon of the app
   build.zig, .zon         zig build, zig build test, zig build device
   src/main.zig            starts the catalogue
-  src/catalogue.zig       categories, lists, search and the guide
+  src/catalogue.zig       categories, lists, search and the guide, built with the Ui
   src/demo.zig            what a demo gives the catalogue
   src/demos.zig           the index: one line per demo
   src/demos/<name>.zig    one demo each
-  src/ui.zig              movement keys, page turning and text layout
+  src/ui.zig              movement keys and page turning
   src/control.zig         what the proposed controls share: states, result, hints
 templates/cpp/, rust/, ocaml/   the same catalogue in each language
 apps/                     apps made with ./qubix new
@@ -502,7 +502,7 @@ each logical pixel, scaled up by the kit like everything else.
 device's glibc. OCaml has no device build yet: it needs an OCaml cross compiler.
 
 A demo is a module with its own state and three things: a description for the list and its
-guide, `handleKey` and `render`. A demo written as a struct with `view` becomes one with
+guide, `handleKey` and `view`. A demo written as a struct with `view` becomes one with
 `Demo.of`, which keeps its state and titles the screen with its name. The proposed controls
 also use `control.zig`: F/X steps through their states, such as Normal, Fine and Disabled,
 and extra hints give way when the bar is full. Its `Control` is the frame of a control
@@ -510,8 +510,16 @@ written with `view`: the states along the top, the result line and the hints, so
 describes only its control. An animated demo adds `tickInterval` and `tick`. The
 catalogue asks for ticks only while a demo is open and its guide is closed, so a closed or
 paused demo costs nothing. Delete a demo's file and its line in `src/demos.zig`, and the app
-still builds. Tests check that every guide fits on the screen and that each file is named
-after its demo.
+still builds. Tests check that every guide fits on the screen, by laying it out, and that
+each file is named after its demo.
+
+The catalogue's own screens are built with the Ui too, in one frame with the open demo: the
+grid of categories with its page dots, a category's list, search and the guide. Lists keep
+their selection in a `ListState`. Search is the kit's text field, as in Home search: it gets
+every key first, releases too, so Ctrl+Space switches to Pinyin there, and the keys it
+ignores, such as Fn with F and X, move through what it found. In C++, Rust and OCaml the
+unit tests' stand-ins type plain letters into a field and have no Pinyin, so the Zig tests
+cover Pinyin in search.
 
 Every language shows the same catalogue, pixel for pixel. Text on the screen names no
 function of one language; the names are in the source and in the search terms.
@@ -562,7 +570,10 @@ To refresh the saved demos after a change, copy the two build outputs to
 The build compiles the [launcher](../system/system.zig) and
 [kit](../kit/kit.zig) to WebAssembly so the browser runs their drawing
 code. The [adapter](../catalogue/bridge.zig) supplies simulated events
-and frames. The [bundler](../catalogue/bundle.py) includes the code,
+and frames. It draws the catalogue's grid, lists, search and guides with
+the screen functions of the Zig template's
+[catalogue](../templates/zig/src/catalogue.zig), so the browser shows the
+app's screens. The [bundler](../catalogue/bundle.py) includes the code,
 font, licence and themes in the HTML file. The
 [proposed controls](../catalogue/components.js) are interactive sketches.
 The language selector previews example paths for the

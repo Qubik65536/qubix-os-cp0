@@ -5,9 +5,9 @@
 #include "ui.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
-#include <cstdio>
+#include <string>
+#include <vector>
 
 std::string_view title(Category category) {
     static constexpr std::string_view titles[] = {"Widgets", "Input", "Drawing", "Style", "Runtime", "Recipes",
@@ -23,9 +23,21 @@ int icon(Category category) {
 }
 
 namespace {
+using qubix::Role;
+using qubix::Space;
 
-constexpr int list_rows = 5;
-constexpr int search_rows = 4;
+/// Rows that fill the screen: a list alone, and a list under the search field.
+constexpr size_t list_rows = 5;
+constexpr size_t search_rows = 4;
+/// The longest search in bytes: 24 letters, or 8 Chinese characters.
+constexpr size_t max_query = 24;
+
+/// Text for the title bar, which shows names in lowercase.
+std::string lower(std::string_view text) {
+    std::string result(text);
+    for (char &character : result) character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+    return result;
+}
 
 std::vector<int> in_category(int category) {
     std::vector<int> found;
@@ -35,12 +47,6 @@ std::vector<int> in_category(int category) {
     return found;
 }
 
-bool contains(std::string_view text, std::string_view part, bool at_start) {
-    auto equal = [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); };
-    auto at = std::search(text.begin(), text.end(), part.begin(), part.end(), equal);
-    return at_start ? at == text.begin() : at != text.end();
-}
-
 /// Demos for a query, as on Home: names that start with it come first, then other matches.
 std::vector<int> search(std::string_view query) {
     std::vector<int> found;
@@ -48,90 +54,136 @@ std::vector<int> search(std::string_view query) {
     for (bool first : {true, false}) {
         for (int index = 0; index < static_cast<int>(demos.size()); index++) {
             const Info &info = demos[index]->info;
-            bool starts = contains(info.name, query, true);
-            bool other = contains(info.name, query, false) ||
-                         std::any_of(info.terms.begin(), info.terms.end(), [&](std::string_view term) { return contains(term, query, false); });
+            bool starts = ui::find_ignore_case(info.name, query) == 0;
+            bool other = ui::find_ignore_case(info.name, query) != std::string_view::npos ||
+                         std::any_of(info.terms.begin(), info.terms.end(), [&](std::string_view term) { return ui::find_ignore_case(term, query) != std::string_view::npos; });
             if (first ? starts : (!starts && other)) found.push_back(index);
         }
     }
     return found;
 }
 
-/// Draws a demo from its view, under its name in lowercase, as titles are.
-void draw_demo(qubix::Canvas &canvas, const qubix::Context &context, const Demo &demo) {
-    qubix::Ui frame(canvas, context);
-    std::array<char, 32> title;
-    size_t length = std::min(demo.info.name.size(), title.size());
-    std::transform(demo.info.name.begin(), demo.info.name.begin() + static_cast<std::ptrdiff_t>(length), title.begin(),
-                   [](char letter) { return static_cast<char>(std::tolower(static_cast<unsigned char>(letter))); });
-    frame.title({title.data(), length});
-    demo.view(frame);
+/// The names of demos, for a list.
+std::vector<std::string_view> names(const std::vector<int> &indexes) {
+    std::vector<std::string_view> found;
+    for (int index : indexes) found.push_back(all_demos()[index]->info.name);
+    return found;
 }
 
-void draw_rows(qubix::Canvas &canvas, int top, int rows, const std::vector<int> &indexes, int selected) {
-    int first = std::max(0, selected + 1 - rows);
-    for (int position = first; position < std::min(first + rows, static_cast<int>(indexes.size())); position++) {
-        qubix::Rect rect{4, top + (position - first) * qubix::row_height, 312, qubix::row_height};
-        canvas.list_item(rect, qubix::none, all_demos()[indexes[position]]->info.name, position == selected);
+/// The six categories of the page that has selected, as tiles in two rows of three, spaced
+/// as on Home, with page dots for the two pages.
+void grid_screen(qubix::Ui &ui, int selected) {
+    int page = selected / ui::per_page;
+    ui.title(page == 0 ? "catalogue" : "components");
+    ui.hints({{"ent", "open"}, {"fxzc", "move"}, {"spc", "find"}});
+    ui.pages(category_count / ui::per_page, page);
+    auto rows = ui.column().gap(Space::small);
+    for (int line = 0; line < ui::per_page / ui::columns; line++) {
+        auto row = ui.row().gap(qubix::px(qubix::screen_gap));
+        for (int column = 0; column < ui::columns; column++) {
+            int index = page * ui::per_page + line * ui::columns + column;
+            auto category = static_cast<Category>(index);
+            row.child(ui.tile(icon(category), title(category), index == selected));
+        }
+        rows.child(row);
     }
+    ui.add(rows);
+}
+
+/// The demos of a category by name. Their icons are left out, because an icon in Qubix stands
+/// for an app.
+void list_screen(qubix::Ui &ui, Category category, const qubix::ListState &state, const std::vector<std::string_view> &names) {
+    ui.title(lower(title(category)));
+    ui.hints({{"f/x", "move"}, {"ent", "open"}, {"spc", "find"}, {"esc", "back"}});
+    if (names.empty()) return ui.add(ui.empty_state("No examples here yet.", {.detail = "Add one in src/demos and list it in src/demos.cpp."}));
+    ui.add(ui.list(state, names));
+}
+
+/// Search across all categories: the field, and the demos found. The title shows the input
+/// language, as on Home.
+void search_screen(qubix::Ui &ui, const qubix::Field &field, const qubix::ListState &state, const std::vector<std::string_view> &names) {
+    ui.title(ui.print("find {}", field.label()));
+    ui.hints({{"ent", "open"}, {"fn+f/x", "move"}, {"esc", "back"}});
+    ui.add(ui.input(field, "~$"), names.empty() ? ui.empty_state("no example has this in its name") : ui.list(state, names));
+}
+
+/// The guide of a demo: when to use it, which keys to try and what to check, with its source
+/// at the bottom.
+void guide_screen(qubix::Ui &ui, const Demo &demo) {
+    ui.title(lower(demo.info.name));
+    ui.hints({{"fn+h", "demo"}, {"esc", "back"}});
+    ui.add(ui.column().grow().padding_x(Space::medium).padding_y(Space::tiny).children(
+        ui.column().gap(Space::small).children(ui.text(demo.info.use).wrap().color(Role::name), ui.text(demo.info.keys).wrap(), ui.text(demo.info.result).wrap()),
+        ui.spacer(), ui.textf("src/demos/{}.cpp", demo.file).color(Role::highlight)));
+}
+
+std::array<qubix::ListState, category_count> category_lists() {
+    std::array<qubix::ListState, category_count> lists;
+    for (auto &list : lists) list.rows = list_rows;
+    return lists;
 }
 
 } // namespace
 
-void Catalogue::open_demo(int index, View from) {
+Catalogue::Catalogue() : lists_(category_lists()), query_(max_query), found_{.rows = search_rows, .typing = true} {}
+
+void Catalogue::open_demo(int index, Screen from) {
     open_ = index;
     open_from_ = from;
     guide_ = false;
-    view_ = View::demo;
+    screen_ = Screen::demo;
 }
 
 void Catalogue::start_search() {
-    search_from_ = view_;
-    query_.clear();
-    found_ = 0;
-    view_ = View::search;
+    search_from_ = screen_;
+    query_.set_text("");
+    found_.selected = 0;
+    space_held_ = true;
+    screen_ = Screen::search;
 }
 
 bool Catalogue::grid_key(const qubix::Key &key) {
     if (auto to = ui::direction(key)) category_ = ui::turn_page(category_, *to, category_count);
-    else if (qubix::is(key, QUBIX_KEY_ENTER)) view_ = View::list;
+    else if (qubix::is(key, QUBIX_KEY_ENTER)) screen_ = Screen::list;
     else if (qubix::is(key, QUBIX_KEY_SPACE)) start_search();
     else if (qubix::is(key, QUBIX_KEY_ESC)) return true;
     return false;
 }
 
 void Catalogue::list_key(const qubix::Key &key) {
+    if (qubix::is(key, QUBIX_KEY_SPACE)) return start_search();
     auto listed = in_category(category_);
-    int &selected = rows_[category_];
-    if (auto to = ui::direction(key)) {
-        if (*to == ui::Direction::up) selected = std::max(0, selected - 1);
-        if (*to == ui::Direction::down && selected + 1 < static_cast<int>(listed.size())) selected++;
-    } else if (qubix::is(key, QUBIX_KEY_ENTER)) {
-        if (!listed.empty()) open_demo(listed[selected], View::list);
-    } else if (qubix::is(key, QUBIX_KEY_SPACE)) {
-        start_search();
-    } else if (qubix::is(key, QUBIX_KEY_ESC)) {
-        view_ = View::grid;
+    auto happened = lists_[category_].handle_key(key, listed.size());
+    if (!happened) return;
+    switch (happened->kind) {
+    case qubix::ListEvent::select: break;
+    case qubix::ListEvent::confirm: open_demo(listed[happened->index], Screen::list); break;
+    case qubix::ListEvent::cancel: screen_ = Screen::grid; break;
     }
 }
 
 void Catalogue::search_key(const qubix::Key &key) {
-    auto found = search(query_);
-    if (qubix::is_character(key)) {
-        if (!key.ctrl && !key.alt && query_.size() < 24) query_.push_back(static_cast<char>(key.character)), found_ = 0;
-    } else if (qubix::is(key, QUBIX_KEY_SPACE)) {
-        if (query_.size() < 24) query_.push_back(' ');
-    } else if (qubix::is(key, QUBIX_KEY_BACKSPACE)) {
-        if (!query_.empty()) query_.pop_back();
-        found_ = 0;
-    } else if (qubix::is(key, QUBIX_KEY_UP)) {
-        found_ = std::max(0, found_ - 1);
-    } else if (qubix::is(key, QUBIX_KEY_DOWN)) {
-        if (found_ + 1 < static_cast<int>(found.size())) found_++;
-    } else if (qubix::is(key, QUBIX_KEY_ENTER)) {
-        if (!found.empty()) open_demo(found[found_], View::search);
-    } else if (qubix::is(key, QUBIX_KEY_ESC)) {
-        view_ = search_from_;
+    // The field gets every key first, releases too, so that a word being spelled in Pinyin
+    // keeps them. The keys it ignores move through what it found.
+    if (space_held_) {
+        if (qubix::is(key, QUBIX_KEY_SPACE)) {
+            if (!key.down) space_held_ = false;
+            return;
+        }
+        if (key.down) space_held_ = false;
+    }
+    switch (query_.key(key)) {
+    case qubix::FieldOutcome::changed: found_.selected = 0; return;
+    case qubix::FieldOutcome::used: return;
+    case qubix::FieldOutcome::ignored: break;
+    }
+    auto found = search(query_.text());
+    auto happened = found_.handle_key(key, found.size());
+    if (!happened) return;
+    switch (happened->kind) {
+    case qubix::ListEvent::select: break;
+    case qubix::ListEvent::confirm: open_demo(found[happened->index], Screen::search); break;
+    case qubix::ListEvent::cancel: screen_ = search_from_; break;
     }
 }
 
@@ -141,29 +193,26 @@ void Catalogue::demo_key(const qubix::Key &key) {
     else if (guide_) {
         if (key.down && qubix::is(key, QUBIX_KEY_ESC)) guide_ = false;
     } else if (demo.handle_key(key) == Reply::leave) {
-        view_ = open_from_;
+        screen_ = open_from_;
     }
 }
 
 bool Catalogue::handle_key(const qubix::Key &key) {
-    // A demo sees releases too, for keys that are held.
-    if (view_ == View::demo) {
-        demo_key(key);
-        return false;
-    }
-    if (!key.down) return false;
-    switch (view_) {
-    case View::grid: return grid_key(key);
-    case View::list: list_key(key); break;
-    case View::search: search_key(key); break;
-    case View::demo: break;
+    // A demo and the search field see releases too, for keys that are held.
+    switch (screen_) {
+    case Screen::demo: demo_key(key); break;
+    case Screen::search: search_key(key); break;
+    case Screen::grid: return key.down && grid_key(key);
+    case Screen::list:
+        if (key.down) list_key(key);
+        break;
     }
     return false;
 }
 
 int32_t Catalogue::tick_interval() const {
     // Only an open demo that is animating asks for time. A closed or paused one never does.
-    if (view_ != View::demo || guide_) return -1;
+    if (screen_ != Screen::demo || guide_) return -1;
     const Demo &demo = *all_demos()[open_];
     return demo.tick_interval ? demo.tick_interval() : -1;
 }
@@ -173,60 +222,24 @@ void Catalogue::tick(uint32_t elapsed_ms) {
     if (demo.tick) demo.tick(elapsed_ms);
 }
 
-void Catalogue::render_grid(qubix::Canvas &canvas, const qubix::Context &context) const {
-    (void)context;
-    int page = category_ / ui::per_page;
-    for (int slot = 0; slot < ui::per_page; slot++) {
-        auto category = static_cast<Category>(page * ui::per_page + slot);
-        canvas.tile(ui::tile_rect(slot), icon(category), title(category), page * ui::per_page + slot == category_);
+void Catalogue::view(qubix::Ui &ui) const {
+    switch (screen_) {
+    case Screen::grid: grid_screen(ui, category_); break;
+    case Screen::list: list_screen(ui, static_cast<Category>(category_), lists_[category_], names(in_category(category_))); break;
+    case Screen::search: search_screen(ui, query_, found_, names(search(query_.text()))); break;
+    case Screen::demo: {
+        const Demo &demo = *all_demos()[open_];
+        if (guide_) return guide_screen(ui, demo);
+        // A demo is under its name in lowercase, as titles are, unless its view sets another.
+        ui.title(lower(demo.info.name));
+        demo.view(ui);
+        break;
     }
-    canvas.title_bar(page == 0 ? "catalogue" : "components");
-    static constexpr qubix::Hint hints[] = {{"ent", "open"}, {"fxzc", "move"}, {"spc", "find"}};
-    canvas.hint_bar(hints, category_count / ui::per_page, page);
-}
-
-void Catalogue::render_list(qubix::Canvas &canvas, const qubix::Context &context) const {
-    auto listed = in_category(category_);
-    draw_rows(canvas, 22, list_rows, listed, rows_[category_]);
-    if (listed.empty()) ui::paragraph(canvas, 30, "No examples here yet. Add one in src/demos and list it in src/demos.cpp.", context.theme->text);
-    canvas.title_bar(ui::lower(title(static_cast<Category>(category_))));
-    static constexpr qubix::Hint hints[] = {{"f/x", "move"}, {"ent", "open"}, {"spc", "find"}, {"esc", "back"}};
-    canvas.hint_bar(hints);
-}
-
-void Catalogue::render_search(qubix::Canvas &canvas, const qubix::Context &context) const {
-    canvas.text_field({4, 22, 312, 23}, "~$", query_);
-    auto found = search(query_);
-    draw_rows(canvas, 48, search_rows, found, found_);
-    if (found.empty()) canvas.text(12, 58, "no example has this in its name", context.theme->text);
-    canvas.title_bar("find");
-    static constexpr qubix::Hint hints[] = {{"ent", "open"}, {"esc", "back"}};
-    canvas.hint_bar(hints);
-}
-
-void Catalogue::render_guide(qubix::Canvas &canvas, const qubix::Context &context) const {
-    const Demo &demo = *all_demos()[open_];
-    const qubix::Theme &theme = *context.theme;
-    int y = ui::paragraph(canvas, 26, demo.info.use, theme.name);
-    y = ui::paragraph(canvas, y + 4, demo.info.keys, theme.text);
-    ui::paragraph(canvas, y + 4, demo.info.result, theme.text);
-    char source[64];
-    int length = std::snprintf(source, sizeof source, "src/demos/%.*s.cpp", static_cast<int>(demo.file.size()), demo.file.data());
-    canvas.text(ui::left, 138, std::string_view(source, static_cast<size_t>(length)), theme.highlight);
-    canvas.title_bar(ui::lower(demo.info.name));
-    static constexpr qubix::Hint hints[] = {{"fn+h", "demo"}, {"esc", "back"}};
-    canvas.hint_bar(hints);
+    }
 }
 
 void Catalogue::render(qubix::Canvas &canvas, const qubix::Context &context) const {
     canvas.background();
-    switch (view_) {
-    case View::grid: render_grid(canvas, context); break;
-    case View::list: render_list(canvas, context); break;
-    case View::search: render_search(canvas, context); break;
-    case View::demo:
-        if (guide_) render_guide(canvas, context);
-        else draw_demo(canvas, context, *all_demos()[open_]);
-        break;
-    }
+    qubix::Ui ui(canvas, context);
+    view(ui);
 }

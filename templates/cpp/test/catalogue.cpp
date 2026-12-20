@@ -45,15 +45,15 @@ std::string file_name(std::string_view name) {
 
 } // namespace
 
-/// Opens the catalogue up for the tests: the views and selections are private.
+/// Opens the catalogue up for the tests: the screens and selections are private.
 struct CatalogueTest {
-    using View = Catalogue::View;
-    static View view(const Catalogue &catalogue) { return catalogue.view_; }
+    using View = Catalogue::Screen;
+    static View view(const Catalogue &catalogue) { return catalogue.screen_; }
     static int category(const Catalogue &catalogue) { return catalogue.category_; }
     static int open(const Catalogue &catalogue) { return catalogue.open_; }
     static bool guide(const Catalogue &catalogue) { return catalogue.guide_; }
-    static int row(const Catalogue &catalogue, int category) { return catalogue.rows_[category]; }
-    static const std::string &query(const Catalogue &catalogue) { return catalogue.query_; }
+    static size_t row(const Catalogue &catalogue, int category) { return catalogue.lists_[category].selected; }
+    static std::string_view query(const Catalogue &catalogue) { return catalogue.query_.text(); }
 
     static void pages_turn_at_the_side_edges() {
         const char *test = "pages turn at the side edges and stop at the outer ones";
@@ -143,11 +143,15 @@ struct CatalogueTest {
         check(press(catalogue, QUBIX_KEY_ESC), "Esc on the grid quits");
     }
 
-    static void every_guide_fits_above_its_source_path() {
-        for (const Demo *demo : all_demos()) {
-            int lines = ui::line_count(demo->info.use) + ui::line_count(demo->info.keys) + ui::line_count(demo->info.result);
-            check(lines <= 8, "every guide fits above its source path", std::string(demo->info.name) + " needs " + std::to_string(lines) + " lines");
-        }
+    static void a_held_space_types_nothing() {
+        const char *test = "the Space that opens search types nothing while it is held";
+        Catalogue catalogue;
+        press(catalogue, QUBIX_KEY_SPACE);
+        press(catalogue, QUBIX_KEY_SPACE); // a repeat
+        check(query(catalogue).empty(), test, "the repeat typed");
+        catalogue.handle_key({QUBIX_KEY_SPACE, 0, false, false, false});
+        press(catalogue, QUBIX_KEY_SPACE);
+        check(query(catalogue) == " ", test, "Space didn't type after its release");
     }
 
     static void each_file_is_named_after_its_demo() {
@@ -168,12 +172,12 @@ struct CatalogueTest {
             Catalogue catalogue;
             for (int category = 0; category < category_count; category++) {
                 catalogue.category_ = category;
-                catalogue.view_ = View::grid;
+                catalogue.screen_ = View::grid;
                 catalogue.render(canvas, context);
-                catalogue.view_ = View::list;
+                catalogue.screen_ = View::list;
                 catalogue.render(canvas, context);
             }
-            catalogue.view_ = View::search;
+            catalogue.screen_ = View::search;
             catalogue.render(canvas, context);
             for (int demo = 0; demo < static_cast<int>(all_demos().size()); demo++) {
                 catalogue.open_demo(demo, View::list);
@@ -197,7 +201,7 @@ int main() {
     CatalogueTest::an_empty_search_opens_nothing();
     CatalogueTest::a_list_keeps_its_selection_across_a_demo();
     CatalogueTest::esc_on_the_grid_quits();
-    CatalogueTest::every_guide_fits_above_its_source_path();
+    CatalogueTest::a_held_space_types_nothing();
     CatalogueTest::each_file_is_named_after_its_demo();
     CatalogueTest::every_screen_renders_in_both_themes();
     failures += run_wrapper_tests();

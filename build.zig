@@ -17,6 +17,13 @@ fn catalogue(b: *std.Build) void {
         .optimize = .small,
     });
     launcher.addImport("kit", kit);
+    // The catalogue's own screens, from the Zig template, so that the browser shows the app's.
+    const screens = b.createModule(.{
+        .root_source_file = b.path("templates/zig/src/catalogue.zig"),
+        .target = target,
+        .optimize = .small,
+    });
+    screens.addImport("kit", kit);
     const wasm = b.addExecutable(.{
         .name = "catalogue",
         .root_module = b.createModule(.{
@@ -27,6 +34,7 @@ fn catalogue(b: *std.Build) void {
     });
     wasm.root_module.addImport("kit", kit);
     wasm.root_module.addImport("launcher", launcher);
+    wasm.root_module.addImport("catalogue", screens);
     wasm.entry = .disabled;
     wasm.rdynamic = true;
 
