@@ -47,16 +47,6 @@ fn writeMhz(khz: u32, buffer: *[16]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}.{d:0>2}", .{ khz / 1000, khz % 1000 / 10 }) catch "";
 }
 
-/// Local time from UTC, by the offset between the status bar's clock and the real one, in
-/// steps of 15 minutes as time zones have.
-pub fn localOffsetMinutes(clock: [2]u8, now_ms: i64) i64 {
-    const utc = @mod(@divFloor(now_ms, 60_000), 1440);
-    var difference = @as(i64, clock[0]) * 60 + clock[1] - utc;
-    if (difference < -720) difference += 1440;
-    if (difference >= 840) difference -= 1440;
-    return @divFloor(difference + 7, 15) * 15;
-}
-
 fn writeAgo(ms: i64, buffer: *[16]u8) []const u8 {
     const seconds = @divFloor(@max(ms, 0), 1000);
     if (seconds < 60) return std.fmt.bufPrint(buffer, "{d}s", .{seconds}) catch "";
@@ -126,6 +116,8 @@ pub const Listener = struct {
     home: []const u8 = "",
     real_clock: bool = false,
     now_ms: i64 = manual_start_ms,
+    /// The time zone of the bursts' times and the readings' names.
+    zone: kit.time.Zone = .utc,
     current: View = .levels,
     channel: usize = 0,
     level: [max_channels]?i16 = @splat(null),
@@ -258,7 +250,7 @@ pub const Listener = struct {
             self.save_error = error.NoHomeFolder;
             return;
         }
-        self.saved_len = (readings.save(self.io, self.home, self.now_ms, writer.buffered(), &self.saved_name) catch |err| {
+        self.saved_len = (readings.save(self.io, self.home, self.zone.local(@divFloor(self.now_ms, 1000)), writer.buffered(), &self.saved_name) catch |err| {
             self.save_error = err;
             return;
         }).len;
@@ -334,17 +326,16 @@ pub const Listener = struct {
         });
     }
 
-    fn burstsView(self: *const Listener, ui: *kit.Ui, clock: [2]u8) void {
+    fn burstsView(self: *const Listener, ui: *kit.Ui) void {
         const columns = [_]kit.ui.TableColumn{ .{ .title = "Time" }, .{ .title = "MHz" }, .{ .title = "dBm", .alignment = .end }, .{ .title = "Ago", .alignment = .end } };
         const selected = self.selectedBurstIndex();
         const first = @min(selected -| (shown_bursts - 1), self.log.count -| shown_bursts);
         const shown = @min(self.log.count, first + shown_bursts) - first;
-        const offset = localOffsetMinutes(clock, self.now_ms) * 60_000;
         var cells: [shown_bursts][4][]const u8 = undefined;
         var rows: [shown_bursts][]const []const u8 = undefined;
         for (cells[0..shown], rows[0..shown], first..) |*line, *row, index| {
             const burst = self.log.newest(index);
-            const time: readings.Time = .fromMs(burst.start_ms + offset);
+            const time = self.zone.local(@divFloor(burst.start_ms, 1000));
             var mhz: [16]u8 = undefined;
             var ago: [16]u8 = undefined;
             line.* = .{
@@ -400,7 +391,7 @@ pub const Listener = struct {
         switch (self.current) {
             .levels => self.levels(ui),
             .scope => self.scope(ui),
-            .bursts => self.burstsView(ui, ui.status.clock),
+            .bursts => self.burstsView(ui),
         }
     }
 
@@ -554,9 +545,6 @@ test "without a radio, and in every view for the pictures, it renders" {
         const shown = Listener.showing(std.testing.io, .{ .recorded = &test_playback }, view, 31, 2);
         renderBoth(&shown);
     }
-    try std.testing.expectEqual(60, localOffsetMinutes(.{ 15, 7 }, manual_start_ms));
-    try std.testing.expectEqual(-330, localOffsetMinutes(.{ 8, 37 }, manual_start_ms));
-    try std.testing.expectEqual(0, localOffsetMinutes(.{ 14, 8 }, manual_start_ms));
 }
 
 test "random keys and signals keep every rule" {

@@ -1,9 +1,9 @@
-//! Saved readings: Enter writes one text file to ~/sub-ghz, named by its time in UTC, such as
+//! Saved readings: Enter writes one text file to ~/sub-ghz, named by its local time, such as
 //! reading-20261219-140730.txt. Lines are a word and its values:
 //!
 //!     # Qubix OS Sub-GHz listener reading
 //!     kind burst                    levels, scope or burst
-//!     time 2026-12-19T14:07:30Z     when it was taken, or when the burst started
+//!     time 2026-12-19T14:07:30Z     when it was taken, or when the burst started, in UTC
 //!     frequency 433.920 MHz         the selected channel
 //!     trigger -75 dBm
 //!
@@ -12,37 +12,13 @@
 //! one line per second of the last 30, oldest first, with the strongest sample or "-".
 
 const std = @import("std");
+const kit = @import("kit");
 const bursts = @import("bursts.zig");
 
 pub const folder_name = "sub-ghz";
 
-pub const Time = struct {
-    year: u16,
-    month: u8,
-    day: u8,
-    hour: u8,
-    minute: u8,
-    second: u8,
-
-    pub fn fromMs(ms: i64) Time {
-        const seconds: u64 = @intCast(@max(@divFloor(ms, 1000), 0));
-        const epoch: std.time.epoch.EpochSeconds = .{ .secs = seconds };
-        const year_day = epoch.getEpochDay().calculateYearDay();
-        const month_day = year_day.calculateMonthDay();
-        const day_seconds = epoch.getDaySeconds();
-        return .{
-            .year = year_day.year,
-            .month = month_day.month.numeric(),
-            .day = @as(u8, month_day.day_index) + 1,
-            .hour = day_seconds.getHoursIntoDay(),
-            .minute = day_seconds.getMinutesIntoHour(),
-            .second = day_seconds.getSecondsIntoMinute(),
-        };
-    }
-};
-
 fn writeTime(writer: *std.Io.Writer, ms: i64) !void {
-    const time: Time = .fromMs(ms);
+    const time: kit.time.DateTime = .fromSeconds(@divFloor(ms, 1000));
     try writer.print("time {d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z\n", .{ time.year, time.month, time.day, time.hour, time.minute, time.second });
 }
 
@@ -92,14 +68,13 @@ pub fn scope(writer: *std.Io.Writer, now_ms: i64, khz: u32, seconds: []const ?i1
     }
 }
 
-/// Writes a reading into ~/sub-ghz under a new name. Returns the name.
-pub fn save(io: std.Io, home: []const u8, now_ms: i64, text: []const u8, name_buffer: *[40]u8) ![]const u8 {
+/// Writes a reading into ~/sub-ghz under a new name, from the local time. Returns the name.
+pub fn save(io: std.Io, home: []const u8, time: kit.time.DateTime, text: []const u8, name_buffer: *[40]u8) ![]const u8 {
     var home_folder = try std.Io.Dir.cwd().openDir(io, home, .{});
     defer home_folder.close(io);
     try home_folder.createDirPath(io, folder_name);
     var folder = try home_folder.openDir(io, folder_name, .{});
     defer folder.close(io);
-    const time: Time = .fromMs(now_ms);
     // Two in the same second get a number.
     for (1..100) |number| {
         const name = if (number == 1)
@@ -118,11 +93,6 @@ pub fn save(io: std.Io, home: []const u8, now_ms: i64, text: []const u8, name_bu
         return name;
     }
     return error.PathAlreadyExists;
-}
-
-test "times are written in UTC" {
-    const time: Time = .fromMs(1_797_689_250_000);
-    try std.testing.expectEqual(Time{ .year = 2026, .month = 12, .day = 19, .hour = 14, .minute = 7, .second = 30 }, time);
 }
 
 test "a burst, levels and the scope are written as documented, and saved under new names" {
@@ -149,11 +119,11 @@ test "a burst, levels and the scope are written as documented, and saved under n
     var path_buffer: [1024]u8 = undefined;
     const path = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
     var names: [2][40]u8 = undefined;
-    const first = try save(io, path, found.start_ms, "one", &names[0]);
-    const second = try save(io, path, found.start_ms, "two", &names[1]);
+    const first = try save(io, path, .fromSeconds(1_797_689_250), "one", &names[0]);
+    const second = try save(io, path, .fromSeconds(1_797_689_250), "two", &names[1]);
     try std.testing.expectEqualStrings("reading-20261219-140730.txt", first);
     try std.testing.expectEqualStrings("reading-20261219-140730-2.txt", second);
     var read_buffer: [16]u8 = undefined;
     try std.testing.expectEqualStrings("two", try home.dir.readFile(io, "sub-ghz/reading-20261219-140730-2.txt", &read_buffer));
-    try std.testing.expectError(error.FileNotFound, save(io, "/no/such/home", 0, "x", &names[0]));
+    try std.testing.expectError(error.FileNotFound, save(io, "/no/such/home", .{}, "x", &names[0]));
 }

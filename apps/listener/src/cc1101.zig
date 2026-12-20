@@ -9,7 +9,7 @@
 //! writes the power table.
 
 const std = @import("std");
-const spidev = @import("spidev.zig");
+const kit = @import("kit");
 
 pub const default_path = "/dev/spidev0.1";
 const speed_hz = 4_000_000;
@@ -19,7 +19,7 @@ const rssi_offset = 74;
 /// Time for the RSSI to settle after entering receive mode.
 const settle_us = 1000;
 
-const linux = if (spidev.supported) std.os.linux else struct {};
+const linux = if (kit.spi.supported) std.os.linux else struct {};
 
 /// Command strobes, from the datasheet's table of them. Only those a receiver needs.
 pub const Strobe = enum(u8) {
@@ -66,35 +66,35 @@ pub fn rssiDbm(raw: u8) i16 {
 }
 
 fn sleepMicroseconds(us: u32) void {
-    if (!spidev.supported) return;
+    if (!kit.spi.supported) return;
     const time: linux.timespec = .{ .sec = 0, .nsec = @as(isize, us) * 1000 };
     _ = linux.nanosleep(&time, null);
 }
 
 pub const Radio = struct {
-    spi: spidev.Device,
+    spi: kit.spi.Device,
 
     fn strobe(self: Radio, command: Strobe) !void {
         var bytes = [_]u8{@backingInt(command)};
-        try self.spi.transfer(&bytes);
+        try self.spi.exchange(&bytes);
     }
 
     fn writeRegisters(self: Radio, address: u8, values: []const u8) !void {
         var bytes: [8]u8 = undefined;
         bytes[0] = address | @as(u8, if (values.len > 1) burst_flag else 0);
         @memcpy(bytes[1..][0..values.len], values);
-        try self.spi.transfer(bytes[0 .. values.len + 1]);
+        try self.spi.exchange(bytes[0 .. values.len + 1]);
     }
 
     fn readStatus(self: Radio, address: u8) !u8 {
         var bytes = [_]u8{ address | read_flag | burst_flag, 0 };
-        try self.spi.transfer(&bytes);
+        try self.spi.exchange(&bytes);
         return bytes[1];
     }
 
     /// Opens the radio, checks that it is a CC1101 and sets it up to receive.
     pub fn open(path: [*:0]const u8) !Radio {
-        const radio: Radio = .{ .spi = try spidev.Device.open(path, 0, speed_hz) };
+        const radio: Radio = .{ .spi = try kit.spi.Device.open(path, 0, speed_hz) };
         errdefer radio.spi.close();
         try radio.strobe(.reset);
         sleepMicroseconds(1000);
