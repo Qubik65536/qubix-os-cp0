@@ -82,33 +82,14 @@ fn isLetter(event: kit.KeyEvent, wanted: u8) bool {
     return event.key == .character and std.ascii.toLower(event.key.character) == wanted;
 }
 
-/// A button as a tile: its label, and below it what it holds.
-fn drawButton(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, label: []const u8, detail: []const u8, is_selected: bool) void {
-    const label_x = rect.x + @divTrunc(rect.w - kit.mono.measure(label), 2);
-    const detail_x = rect.x + @divTrunc(rect.w - kit.mono.measure(detail), 2);
-    // The two lines, 18 pixels apart, in the middle of the tile.
-    const label_y = rect.y + @divTrunc(rect.h - 18 - kit.mono.cap_height, 2);
-    const detail_y = label_y + 18;
-    if (!is_selected) {
-        canvas.fill(rect, theme.tile);
-        canvas.strokeCorners(rect, 4, theme.main);
-        kit.mono.draw(canvas, label_x, label_y, label, theme.name);
-        kit.mono.draw(canvas, detail_x, detail_y, detail, theme.text);
-        return;
-    }
-    canvas.fill(rect, theme.selected_tile);
-    const ink = switch (theme.selected) {
-        .fill => ink: {
-            canvas.strokeCorners(rect, 4, theme.highlight);
-            break :ink theme.text_on_main;
-        },
-        .frame => ink: {
-            canvas.stroke(rect, 2, theme.main);
-            break :ink theme.name;
-        },
-    };
-    kit.mono.draw(canvas, label_x, label_y, label, ink);
-    kit.mono.draw(canvas, detail_x, detail_y, detail, ink);
+/// A button as a tile: its label, and below it what it holds, in the middle. The kit marks
+/// the selected one as it marks a tile of Home.
+fn buttonTile(ui: *kit.Ui, label: []const u8, detail: []const u8, is_selected: bool) *kit.ui.Element {
+    // The two lines 18 pixels apart, so that a label and its detail read as one.
+    const line_gap = 18 - kit.mono.lineHeight();
+    const tile = ui.column().grow().fillHeight().alignment(.center).justify(.center).gap(.px(line_gap))
+        .children(.{ ui.text(label), ui.text(detail).color(ui.selectedRole(is_selected, .text)) });
+    return ui.selectableTile(tile, is_selected);
 }
 
 // Too large to read or write on the stack: the remotes' file.
@@ -462,31 +443,31 @@ pub const Infrared = struct {
         };
     }
 
+    /// What the button in a slot of the page shows below its label.
+    fn detail(self: *const Infrared, button: *const remotes.Button, is_selected: bool) []const u8 {
+        if (is_selected and self.mode == .listening) return "...";
+        if (is_selected and self.mode == .captured) return self.captured.?.tag();
+        if (button.command) |*command| return command.tag();
+        return if (is_selected) "new" else "---";
+    }
+
     /// The buttons of the page as tiles, three to a row as on Home: each with its label, and
     /// below it what it holds.
-    fn drawButtons(self: *const Infrared, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
+    fn buttons(self: *const Infrared, ui: *kit.Ui) *kit.ui.Element {
         const shown = &self.remotes.list[self.remote];
         const first = self.page() * per_page;
-        const gap = kit.ui.screen_gap;
-        const width = @divTrunc(box.w - (columns - 1) * gap, columns);
-        const height = @divTrunc(box.h - gap, rows);
-        for (shown.buttons[first..][0..per_page], 0..) |*button, slot| {
-            const is_selected = slot == self.slot;
-            const detail = if (is_selected and self.mode == .listening)
-                "..."
-            else if (is_selected and self.mode == .captured)
-                self.captured.?.tag()
-            else if (button.command) |*command|
-                command.tag()
-            else if (is_selected)
-                "new"
-            else
-                "---";
-            const column: i32 = @intCast(slot % columns);
-            const row: i32 = @intCast(slot / columns);
-            const rect: kit.Rect = .{ .x = box.x + column * (width + gap), .y = box.y + row * (height + gap), .w = width, .h = height };
-            drawButton(canvas, theme, rect, button.label.slice(), detail, is_selected);
+        const grid = ui.column().grow().fillWidth().gap(.px(kit.ui.screen_gap));
+        for (0..rows) |row| {
+            const line = ui.row().grow().fillWidth().gap(.px(kit.ui.screen_gap));
+            for (0..columns) |column| {
+                const slot = row * columns + column;
+                const button = &shown.buttons[first + slot];
+                const is_selected = slot == self.slot;
+                _ = line.child(buttonTile(ui, button.label.slice(), self.detail(button, is_selected), is_selected));
+            }
+            _ = grid.child(line);
         }
+        return grid;
     }
 
     /// One of the two names while renaming: the focused one is a text field, the other looks
@@ -528,7 +509,7 @@ pub const Infrared = struct {
         });
         var status_buffer: [48]u8 = undefined;
         ui.add(.{
-            ui.paint(self, drawButtons).grow().fillWidth(),
+            self.buttons(ui),
             ui.row().paddingX(.tiny).children(.{
                 ui.text(ui.keepBytes(self.status(&status_buffer))).color(.highlight).grow(),
                 ui.textf("{d} / {d}", .{ self.page() + 1, shown.pages() }).color(.name),
