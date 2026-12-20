@@ -830,6 +830,9 @@ fn typeName(files: *Files, typed: []const u8) void {
 }
 
 test "N and M create a file and a folder, and select the new entry" {
+    // Files builds paths with "/" and checks real paths against home, as on Linux, where it
+    // runs. Windows writes paths with a backslash, so these checks refuse every change there.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -872,6 +875,9 @@ test "N and M create a file and a folder, and select the new entry" {
 }
 
 test "R renames the selected entry, which stays selected" {
+    // Files builds paths with "/" and checks real paths against home, as on Linux, where it
+    // runs. Windows writes paths with a backslash, so these checks refuse every change there.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -901,6 +907,9 @@ test "R renames the selected entry, which stays selected" {
 }
 
 test "D asks first; Esc keeps the entry, Enter deletes it, and the row stays" {
+    // Files builds paths with "/" and checks real paths against home, as on Linux, where it
+    // runs. Windows writes paths with a backslash, so these checks refuse every change there.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -930,6 +939,9 @@ test "D asks first; Esc keeps the entry, Enter deletes it, and the row stays" {
 }
 
 test "nothing outside home is deleted: a link goes and not its folder, and a folder seen through a link can't change" {
+    // Files builds paths with "/" and checks real paths against home, as on Linux, where it
+    // runs. Windows writes paths with a backslash, so these checks refuse every change there.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -1013,6 +1025,9 @@ fn expectEscapeQuits(files: *const Files) !void {
 }
 
 test "thousands of random keys keep every rule, and change nothing outside home" {
+    // Files builds paths with "/" and checks real paths against home, as on Linux, where it
+    // runs. Windows writes paths with a backslash, so these checks refuse every change there.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();

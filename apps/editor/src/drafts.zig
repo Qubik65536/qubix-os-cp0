@@ -1,11 +1,12 @@
 //! Drafts: a copy of each unsaved document, written a few seconds after its last change, so
-//! that a crash or a power cut loses little. The next start offers to recover a draft that is
-//! newer than its file.
+//! that a crash or a power cut loses little. The next start offers to recover a draft while
+//! its file is as it was when the draft was written.
 //!
 //! Drafts lie in $XDG_STATE_HOME/qubix/editor, or else in .local/state/qubix/editor in the
 //! home folder (QUBIX_HOME, else HOME). Each is named after a hash of its file's absolute
 //! path, and starts with a header that names the file, so that a draft is never applied to
-//! another file.
+//! another file, and records the file's time and size. Comparing those, not the times of the
+//! draft and the file, works on file systems whose clock is coarse.
 
 const std = @import("std");
 const files = @import("files.zig");
@@ -13,8 +14,12 @@ const text = @import("text.zig");
 
 const header_start = "qubix editor draft\n";
 pub const max_path = 1024;
+/// The longest record of a file's state: its time in nanoseconds and its size.
+const max_state = 48;
+/// The longest header: the start, the file's path and its state, each on a line.
+const max_header = header_start.len + max_path + 1 + max_state + 1;
 /// The largest draft: the longest text and its header.
-pub const max_draft = text.max_bytes + header_start.len + max_path + 1;
+pub const max_draft = text.max_bytes + max_header;
 
 /// The folder of the drafts, from the environment, or null when there is no home folder.
 pub fn folder(environment: *const std.process.Environ.Map, buffer: []u8) ?[]const u8 {
@@ -50,14 +55,24 @@ fn header(io: std.Io, file_path: []const u8, buffer: []u8) ?[]const u8 {
     return std.fmt.bufPrint(buffer, header_start ++ "{s}\n", .{full}) catch null;
 }
 
+/// The file as it is now: its time and size, or "none" when it doesn't exist yet.
+fn fileState(io: std.Io, file_path: []const u8, buffer: *[max_state]u8) []const u8 {
+    const stat = std.Io.Dir.cwd().statFile(io, file_path, .{}) catch return "none";
+    return std.fmt.bufPrint(buffer, "{d} {d}", .{ stat.mtime.nanoseconds, stat.size }) catch unreachable;
+}
+
 /// Writes the draft of a file, replacing the last one only once the new one is whole.
 pub fn write(io: std.Io, drafts: []const u8, file_path: []const u8, bytes: []const u8) !void {
     var path_buffer: [max_path + 32]u8 = undefined;
     const path = draftPath(io, drafts, file_path, &path_buffer) orelse return error.NameTooLong;
-    var header_buffer: [header_start.len + max_path + 1]u8 = undefined;
-    const lines = header(io, file_path, &header_buffer) orelse return error.NameTooLong;
+    var header_buffer: [max_header]u8 = undefined;
+    const name = header(io, file_path, &header_buffer) orelse return error.NameTooLong;
+    var state_buffer: [max_state]u8 = undefined;
+    const state = fileState(io, file_path, &state_buffer);
+    @memcpy(header_buffer[name.len..][0..state.len], state);
+    header_buffer[name.len + state.len] = '\n';
     try std.Io.Dir.cwd().createDirPath(io, drafts);
-    try files.saveWithHeader(io, path, lines, bytes, false);
+    try files.saveWithHeader(io, path, header_buffer[0 .. name.len + state.len + 1], bytes, false);
 }
 
 /// Deletes the draft of a file, if there is one.
@@ -68,20 +83,19 @@ pub fn remove(io: std.Io, drafts: []const u8, file_path: []const u8) void {
 }
 
 /// The text of the draft of a file, read into the buffer, or null when there is none or when
-/// it isn't newer than the file.
+/// the file changed after the draft was written, such as by a save.
 pub fn readNewer(io: std.Io, drafts: []const u8, file_path: []const u8, buffer: *[max_draft]u8) ?[]const u8 {
-    const cwd = std.Io.Dir.cwd();
     var path_buffer: [max_path + 32]u8 = undefined;
     const path = draftPath(io, drafts, file_path, &path_buffer) orelse return null;
-    const draft = cwd.statFile(io, path, .{}) catch return null;
-    if (cwd.statFile(io, file_path, .{})) |original| {
-        if (draft.mtime.nanoseconds <= original.mtime.nanoseconds) return null;
-    } else |_| {}
-    const content = cwd.readFile(io, path, buffer) catch return null;
-    var header_buffer: [header_start.len + max_path + 1]u8 = undefined;
-    const lines = header(io, file_path, &header_buffer) orelse return null;
-    if (!std.mem.startsWith(u8, content, lines)) return null;
-    return content[lines.len..];
+    const content = std.Io.Dir.cwd().readFile(io, path, buffer) catch return null;
+    var header_buffer: [max_header]u8 = undefined;
+    const name = header(io, file_path, &header_buffer) orelse return null;
+    if (!std.mem.startsWith(u8, content, name)) return null;
+    const rest = content[name.len..];
+    const end = std.mem.findScalar(u8, rest, '\n') orelse return null;
+    var state_buffer: [max_state]u8 = undefined;
+    if (!std.mem.eql(u8, rest[0..end], fileState(io, file_path, &state_buffer))) return null;
+    return rest[end + 1 ..];
 }
 
 var test_draft: [max_draft]u8 = undefined;

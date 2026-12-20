@@ -1757,7 +1757,9 @@ fn draftOf(draft_folder: []const u8, file_path: []const u8) ?[]const u8 {
     const entry = (entries.next(io) catch return null) orelse return null;
     const path = std.fmt.bufPrint(&draft_path, "{s}/{s}", .{ draft_folder, entry.name }) catch return null;
     const content = std.Io.Dir.cwd().readFile(io, path, &found.bytes) catch return null;
-    const after_header = std.mem.findScalarPos(u8, content, std.mem.findScalar(u8, content, '\n').? + 1, '\n').? + 1;
+    // The header has three lines: what it is, the file, and the file's time and size.
+    var after_header: usize = 0;
+    for (0..3) |_| after_header = std.mem.findScalarPos(u8, content, after_header, '\n').? + 1;
     return content[after_header..];
 }
 
