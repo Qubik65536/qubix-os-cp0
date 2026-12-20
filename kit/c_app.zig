@@ -34,7 +34,17 @@ const Status = extern struct {
     cap: u8,
 };
 const Context = extern struct { theme: *const Theme, status: Status, scale: u32, frame_size: usize };
-const Key = extern struct { named: u32, character: u8, down: bool, ctrl: bool, alt: bool };
+/// New fields go at the end, so an app built against an older qubix.h still reads the first ones.
+const Key = extern struct {
+    named: u32,
+    character: u8,
+    down: bool,
+    ctrl: bool,
+    alt: bool,
+    shift: bool = false,
+    function: bool = false,
+    repeat: bool = false,
+};
 const Hint = extern struct { key: [*]const u8, key_length: usize, action: [*]const u8, action_length: usize };
 const Date = extern struct { year: u16, month: u8, day: u8 };
 
@@ -112,7 +122,15 @@ fn fromStatus(status: Status) kit.widgets.DeviceStatus {
 /// A key from an app, as the kit has it. An unknown name is no key.
 fn eventOf(key: Key) ?kit.KeyEvent {
     const all = comptime std.enums.values(kit.NamedKey);
-    var event: kit.KeyEvent = .{ .key = .{ .character = key.character }, .down = key.down, .ctrl = key.ctrl, .alt = key.alt };
+    var event: kit.KeyEvent = .{
+        .key = .{ .character = key.character },
+        .down = key.down,
+        .ctrl = key.ctrl,
+        .alt = key.alt,
+        .shift = key.shift,
+        .function = key.function,
+        .repeat = key.repeat,
+    };
     if (key.named > 0) {
         if (key.named > all.len) return null;
         event.key = .{ .named = all[key.named - 1] };
@@ -121,10 +139,21 @@ fn eventOf(key: Key) ?kit.KeyEvent {
 }
 
 fn keyOf(event: kit.KeyEvent) Key {
-    return switch (event.key) {
-        .character => |character| .{ .named = 0, .character = character, .down = event.down, .ctrl = event.ctrl, .alt = event.alt },
-        .named => |named| .{ .named = @as(u32, @backingInt(named)) + 1, .character = 0, .down = event.down, .ctrl = event.ctrl, .alt = event.alt },
+    var key: Key = .{
+        .named = 0,
+        .character = 0,
+        .down = event.down,
+        .ctrl = event.ctrl,
+        .alt = event.alt,
+        .shift = event.shift,
+        .function = event.function,
+        .repeat = event.repeat,
     };
+    switch (event.key) {
+        .character => |character| key.character = character,
+        .named => |named| key.named = @as(u32, @backingInt(named)) + 1,
+    }
+    return key;
 }
 
 fn font(index: u32) @TypeOf(kit.mono) {
@@ -226,6 +255,75 @@ export fn qubix_date_weekday(date: Date, length: *usize) [*]const u8 {
 
 export fn qubix_date_print(date: Date, buffer: *[12]u8) usize {
     return dateOf(date).print(buffer).len;
+}
+
+const DateTime = extern struct { year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8 };
+
+/// The process's environment and time zone, which main reads before the app starts. Tests
+/// have neither: no home folder, and UTC.
+var environment: ?*const std.process.Environ.Map = null;
+var zone: kit.time.Zone = .utc;
+
+export fn qubix_local_time(seconds: i64) DateTime {
+    const local = zone.local(seconds);
+    return .{ .year = local.year, .month = local.month, .day = local.day, .hour = local.hour, .minute = local.minute, .second = local.second };
+}
+
+/// Writes a path and a NUL, for C's fopen; returns its length without the NUL, 0 for none.
+fn writePath(found: ?[]const u8, buffer: [*]u8, size: usize) usize {
+    const path = found orelse return 0;
+    if (path.len >= size) return 0;
+    @memcpy(buffer[0..path.len], path);
+    buffer[path.len] = 0;
+    return path.len;
+}
+
+fn pathIn(base: *const fn (*const std.process.Environ.Map, []const u8, []u8) ?[]const u8, name: [*]const u8, length: usize, buffer: [*]u8, size: usize) usize {
+    const map = environment orelse return 0;
+    var found: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    return writePath(base(map, name[0..length], &found), buffer, size);
+}
+
+export fn qubix_config_path(name: [*]const u8, length: usize, buffer: [*]u8, size: usize) usize {
+    return pathIn(kit.paths.config, name, length, buffer, size);
+}
+
+export fn qubix_state_path(name: [*]const u8, length: usize, buffer: [*]u8, size: usize) usize {
+    return pathIn(kit.paths.state, name, length, buffer, size);
+}
+
+/// SPI devices open at once: the caps have one or two.
+const max_spi = 4;
+var spi_devices: [max_spi]?kit.spi.Device = @splat(null);
+
+export fn qubix_spi_open(path: [*]const u8, length: usize, mode: u8, speed_hz: u32) i32 {
+    var terminated: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    if (length >= terminated.len) return -1;
+    @memcpy(terminated[0..length], path[0..length]);
+    terminated[length] = 0;
+    for (&spi_devices, 0..) |*slot, number| {
+        if (slot.* != null) continue;
+        slot.* = kit.spi.Device.open(terminated[0..length :0], mode, speed_hz) catch return -1;
+        return @intCast(number);
+    }
+    return -1;
+}
+
+fn spiDevice(number: i32) ?kit.spi.Device {
+    if (number < 0 or number >= max_spi) return null;
+    return spi_devices[@intCast(number)];
+}
+
+export fn qubix_spi_transfer(number: i32, out: [*]const u8, in: [*]u8, length: usize) bool {
+    const device = spiDevice(number) orelse return false;
+    device.transfer(out[0..length], in[0..length]) catch return false;
+    return true;
+}
+
+export fn qubix_spi_close(number: i32) void {
+    const device = spiDevice(number) orelse return;
+    device.close();
+    spi_devices[@intCast(number)] = null;
 }
 
 export fn qubix_text(canvas: *kit.Canvas, which: u32, x: i32, y: i32, text: [*]const u8, length: usize, value: Color) void {
@@ -1054,6 +1152,9 @@ const App = struct {
 };
 
 pub fn main(init: std.process.Init) !void {
+    // Before the app starts, so that it can read its settings at once.
+    environment = init.environ_map;
+    zone = .load(init.io, init.environ_map);
     qubix_app_start();
     var app: App = .{};
     try kit.run(init, &app);
@@ -1115,6 +1216,15 @@ test "a screen built through the C interface draws what the Ui draws" {
         ui.end();
         try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
     }
+}
+
+test "a key keeps its modifiers and its repeat through the C interface" {
+    for ([_][]const u8{ "key down shift+a", "key repeat ctrl+shift+tab", "key up fn+tab", "key down alt+f12" }) |line| {
+        const event = (try kit.Event.parse(line)).key;
+        try std.testing.expectEqual(event, eventOf(keyOf(event)).?);
+    }
+    // An app that gives no Shift, as one built before it existed, gives a plain key.
+    try std.testing.expect(!eventOf(press('a')).?.shift);
 }
 
 test "keys through the C interface move lists and tabs, and elements outside the frame do nothing" {
@@ -1230,6 +1340,29 @@ test "the limits in the header are those of the C interface" {
     try std.testing.expect(try headerSays("TABLE_ROWS", max_rows));
     try std.testing.expect(try headerSays("TABLE_CELLS", max_cells));
     try std.testing.expect(try headerSays("POLYGON_CORNERS", max_corners));
+    try std.testing.expect(try headerSays("SPI", max_spi));
+}
+
+test "local time, the paths of files and SPI through the C interface" {
+    try std.testing.expectEqual(DateTime{ .year = 2026, .month = 12, .day = 20, .hour = 12, .minute = 7, .second = 0 }, qubix_local_time(1_797_768_420));
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqual(0, qubix_config_path("tree.conf", 9, &buffer, buffer.len));
+    var map: std.process.Environ.Map = .init(std.testing.allocator);
+    defer map.deinit();
+    try map.put("QUBIX_HOME", "/home/pi");
+    environment = &map;
+    defer environment = null;
+    const length = qubix_config_path("tree.conf", 9, &buffer, buffer.len);
+    try std.testing.expectEqualStrings("/home/pi/.config/qubix/tree.conf", buffer[0..length]);
+    try std.testing.expectEqual(0, buffer[length]);
+    try std.testing.expectEqualStrings("/home/pi/.local/state/qubix/scores", buffer[0..qubix_state_path("scores", 6, &buffer, buffer.len)]);
+    // The path and its NUL must fit.
+    try std.testing.expectEqual(0, qubix_config_path("tree.conf", 9, &buffer, 32));
+    try std.testing.expectEqual(-1, qubix_spi_open("/dev/qubix-no-such-spi", 22, 0, 1_000_000));
+    var bytes: [2]u8 = .{ 1, 2 };
+    try std.testing.expect(!qubix_spi_transfer(0, &bytes, &bytes, 2));
+    try std.testing.expect(!qubix_spi_transfer(-1, &bytes, &bytes, 2));
+    qubix_spi_close(9);
 }
 
 test "the status given to the Ui is kept whole" {

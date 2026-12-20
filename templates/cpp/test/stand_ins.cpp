@@ -1,8 +1,9 @@
 // Stand-ins for the kit's drawing functions, so that the unit tests run without the kit.
 //
 // They draw nothing. The few that answer give simple values: every character is 8 pixels
-// wide, there are two themes, and every date is Jan 1, 1970. A text field types characters
-// and Space, and Backspace removes the last; it has no Pinyin. The Ui's
+// wide, there are two themes, every date is Jan 1, 1970, the home folder is /home/pi, and no
+// SPI device opens. A text field types characters and Space, and Backspace removes the last;
+// it has no Pinyin. The Ui's
 // functions number elements from 0 in each frame and note each call, for test/wrapper.cpp.
 #include "stand_ins.hpp"
 
@@ -108,6 +109,25 @@ size_t qubix_date_print(qubix_date, char buffer[12]) {
     std::memcpy(buffer, "Jan 1, 1970", 11);
     return 11;
 }
+qubix_date_time qubix_local_time(int64_t) { return {1970, 1, 1, 0, 0, 0}; }
+namespace {
+size_t sample_path(std::string_view folder, const char *name, size_t length, char *buffer, size_t size) {
+    const std::string path = std::string(folder) + std::string(name, length);
+    if (path.size() >= size) return 0;
+    std::memcpy(buffer, path.c_str(), path.size() + 1);
+    return path.size();
+}
+} // namespace
+size_t qubix_config_path(const char *name, size_t length, char *buffer, size_t size) {
+    return sample_path("/home/pi/.config/qubix/", name, length, buffer, size);
+}
+size_t qubix_state_path(const char *name, size_t length, char *buffer, size_t size) {
+    return sample_path("/home/pi/.local/state/qubix/", name, length, buffer, size);
+}
+// No SPI device opens here.
+int32_t qubix_spi_open(const char *, size_t, uint8_t, uint32_t) { return -1; }
+bool qubix_spi_transfer(int32_t, const uint8_t *, uint8_t *, size_t) { return false; }
+void qubix_spi_close(int32_t) {}
 
 void qubix_background(qubix_canvas *) {}
 void qubix_dots(qubix_canvas *) {}

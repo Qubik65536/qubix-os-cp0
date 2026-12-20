@@ -56,6 +56,28 @@ value qubix_ml_icon_name() { return caml_copy_string("icon"); }
 value qubix_ml_date_from_days() { value date = caml_alloc_tuple(3); Store_field(date, 0, Val_int(1970)); Store_field(date, 1, Val_int(1)); Store_field(date, 2, Val_int(1)); return date; }
 value qubix_ml_date_weekday() { return caml_copy_string("Thursday"); }
 value qubix_ml_date_print() { return caml_copy_string("Jan 1, 1970"); }
+value qubix_ml_local_time() {
+    value moment = caml_alloc_tuple(6);
+    Store_field(moment, 0, Val_int(1970));
+    Store_field(moment, 1, Val_int(1));
+    Store_field(moment, 2, Val_int(1));
+    for (int field = 3; field < 6; field++) Store_field(moment, field, Val_int(0));
+    return moment;
+}
+/* The home folder is /home/pi, and no SPI device opens. */
+static value sample_path(const char *folder, value name) {
+    CAMLparam1(name);
+    CAMLlocal1(path);
+    char buffer[256];
+    snprintf(buffer, sizeof buffer, "%s%s", folder, String_val(name));
+    path = caml_copy_string(buffer);
+    CAMLreturn(caml_alloc_some(path));
+}
+value qubix_ml_config_path(value name) { return sample_path("/home/pi/.config/qubix/", name); }
+value qubix_ml_state_path(value name) { return sample_path("/home/pi/.local/state/qubix/", name); }
+value qubix_ml_spi_open() { return Val_none; }
+value qubix_ml_spi_transfer() { return Val_false; }
+value qubix_ml_spi_close() { return Val_unit; }
 value qubix_ml_status() { value status = caml_alloc_tuple(10); for (int i = 0; i < 10; i++) Store_field(status, i, Val_int(0)); return status; }
 /* The text of each open field, as the kit keeps up to 16. */
 static char field_texts[16][257];

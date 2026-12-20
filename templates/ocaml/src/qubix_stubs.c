@@ -48,12 +48,15 @@ void qubix_app_start(void) {
 bool qubix_app_handle_key(qubix_key key) {
     CAMLparam0();
     CAMLlocal1(record);
-    record = caml_alloc_tuple(5);
+    record = caml_alloc_tuple(8);
     Store_field(record, 0, Val_int(key.named));
     Store_field(record, 1, Val_int(key.character));
     Store_field(record, 2, Val_bool(key.down));
     Store_field(record, 3, Val_bool(key.ctrl));
     Store_field(record, 4, Val_bool(key.alt));
+    Store_field(record, 5, Val_bool(key.shift));
+    Store_field(record, 6, Val_bool(key.function));
+    Store_field(record, 7, Val_bool(key.repeat));
     bool quit = Bool_val(call("qubix_handle_key", record));
     CAMLreturnT(bool, quit);
 }
@@ -323,9 +326,54 @@ value qubix_ml_date_print(value date) {
     return caml_alloc_initialized_string(length, buffer);
 }
 
+value qubix_ml_local_time(value seconds) {
+    CAMLparam1(seconds);
+    CAMLlocal1(moment);
+    qubix_date_time local = qubix_local_time((int64_t)Long_val(seconds));
+    moment = caml_alloc_tuple(6);
+    Store_field(moment, 0, Val_int(local.year));
+    Store_field(moment, 1, Val_int(local.month));
+    Store_field(moment, 2, Val_int(local.day));
+    Store_field(moment, 3, Val_int(local.hour));
+    Store_field(moment, 4, Val_int(local.minute));
+    Store_field(moment, 5, Val_int(local.second));
+    CAMLreturn(moment);
+}
+
+static value path_option(size_t (*find)(const char *, size_t, char *, size_t), value name) {
+    CAMLparam1(name);
+    CAMLlocal1(path);
+    char buffer[4096];
+    size_t length = find(String_val(name), caml_string_length(name), buffer, sizeof buffer);
+    if (length == 0) CAMLreturn(Val_none);
+    path = caml_alloc_initialized_string(length, buffer);
+    CAMLreturn(caml_alloc_some(path));
+}
+
+value qubix_ml_config_path(value name) { return path_option(qubix_config_path, name); }
+value qubix_ml_state_path(value name) { return path_option(qubix_state_path, name); }
+
+value qubix_ml_spi_open(value path, value mode, value speed) {
+    CAMLparam3(path, mode, speed);
+    int32_t number = qubix_spi_open(String_val(path), caml_string_length(path), (uint8_t)Int_val(mode), (uint32_t)Long_val(speed));
+    if (number < 0) CAMLreturn(Val_none);
+    CAMLreturn(caml_alloc_some(Val_int(number)));
+}
+
+/* The bytes are sent and received in place; nothing is allocated meanwhile, so they stay put. */
+value qubix_ml_spi_transfer(value spi, value bytes) {
+    uint8_t *data = Bytes_val(bytes);
+    return Val_bool(qubix_spi_transfer(Int_val(spi), data, data, caml_string_length(bytes)));
+}
+
+value qubix_ml_spi_close(value spi) {
+    qubix_spi_close(Int_val(spi));
+    return Val_unit;
+}
+
 static qubix_key key_of(value key) {
     return (qubix_key){(uint32_t)Int_val(Field(key, 0)), (uint8_t)Int_val(Field(key, 1)), Bool_val(Field(key, 2)), Bool_val(Field(key, 3)),
-                       Bool_val(Field(key, 4))};
+                       Bool_val(Field(key, 4)),            Bool_val(Field(key, 5)),          Bool_val(Field(key, 6)), Bool_val(Field(key, 7))};
 }
 
 value qubix_ml_field_open(value limit, value wrap) { return Val_int(qubix_field_open((size_t)Long_val(limit), Bool_val(wrap))); }

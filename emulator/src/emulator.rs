@@ -13,7 +13,7 @@ use image::{Rgba, RgbaImage};
 
 use crate::app_process::{self, AppProcess, Frame, HEIGHT, MAX_SCALE, WIDTH};
 use crate::apps::{self, Choice};
-use crate::keyboard::{self, Key, KeyAction, StickyModifiers};
+use crate::keyboard::{self, Key, KeyAction, KeyState, StickyModifiers};
 use crate::palette::{Palette, THEMES};
 use crate::panel::{self, CAPS, Entry, Source};
 
@@ -186,12 +186,17 @@ impl Emulator {
         self.log(Source::State, event.to_string());
     }
 
-    pub fn send_key(&mut self, name: &str, is_down: bool) {
+    pub fn send_key(&mut self, name: &str, state: KeyState) {
         if let Some(app) = &mut self.app {
-            app.send_key(name, is_down);
+            app.send_key(name, state);
             self.sent_at = Some(Instant::now());
         }
-        self.log(Source::Key, format!("{} {name}", if is_down { "↓" } else { "↑" }));
+        // Repeats would fill the log.
+        match state {
+            KeyState::Down => self.log(Source::Key, format!("↓ {name}")),
+            KeyState::Up => self.log(Source::Key, format!("↑ {name}")),
+            KeyState::Repeat => {}
+        }
     }
 
     pub fn set_battery(&mut self, percent: u8, cx: &mut Context<Self>) {
@@ -337,7 +342,7 @@ impl Emulator {
             KeyAction::Modify(modifier) => self.modifiers.toggle(modifier),
             action => {
                 if let Some(name) = keyboard::key_name(action, self.modifiers) {
-                    self.send_key(&name, true);
+                    self.send_key(&name, KeyState::Down);
                     self.pressed_by_mouse.insert(index, name);
                 }
                 self.modifiers = StickyModifiers::default();
@@ -350,7 +355,7 @@ impl Emulator {
     fn release_keys(&mut self, cx: &mut Context<Self>) {
         let names: Vec<String> = self.pressed_by_mouse.drain().map(|(_, name)| name).collect();
         for name in names {
-            self.send_key(&name, false);
+            self.send_key(&name, KeyState::Up);
             cx.notify();
         }
     }
@@ -376,9 +381,19 @@ impl Emulator {
             cx.stop_propagation();
             return;
         }
+        // A held key repeats under the name it went down with.
+        if event.is_held
+            && let Some(name) = self.pressed_by_host.get(&stroke.key).cloned()
+        {
+            self.send_key(&name, KeyState::Repeat);
+            cx.stop_propagation();
+            return;
+        }
         let typed = stroke.key_char.as_deref();
-        if let Some(name) = keyboard::from_host_key(&stroke.key, typed, modifiers.control, modifiers.alt) {
-            self.send_key(&name, true);
+        if let Some(name) =
+            keyboard::from_host_key(&stroke.key, typed, modifiers.control, modifiers.alt, modifiers.shift)
+        {
+            self.send_key(&name, KeyState::Down);
             self.pressed_by_host.insert(stroke.key.clone(), name);
             cx.stop_propagation();
             cx.notify();
@@ -387,7 +402,7 @@ impl Emulator {
 
     fn on_key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(name) = self.pressed_by_host.remove(&event.keystroke.key) {
-            self.send_key(&name, false);
+            self.send_key(&name, KeyState::Up);
             cx.notify();
         }
     }
@@ -561,6 +576,17 @@ mod tests {
         let stroke = Keystroke::parse("f").expect("a key");
         cx.simulate_event(KeyDownEvent { keystroke: stroke.clone(), is_held: false, prefer_character_input: false });
         emulator.read_with(cx, |emulator, _| assert_eq!(emulator.pressed_by_host["f"], "f"));
+        cx.simulate_event(KeyUpEvent { keystroke: stroke });
+        emulator.read_with(cx, |emulator, _| assert!(emulator.pressed_by_host.is_empty()));
+    }
+
+    #[gpui_kit::test]
+    fn a_held_host_key_repeats_under_its_name(cx: &mut TestAppContext) {
+        let (emulator, cx) = open(cx);
+        let stroke = Keystroke::parse("shift-a").expect("a key");
+        cx.simulate_event(KeyDownEvent { keystroke: stroke.clone(), is_held: false, prefer_character_input: false });
+        cx.simulate_event(KeyDownEvent { keystroke: stroke.clone(), is_held: true, prefer_character_input: false });
+        emulator.read_with(cx, |emulator, _| assert_eq!(emulator.pressed_by_host["a"], "shift+a"));
         cx.simulate_event(KeyUpEvent { keystroke: stroke });
         emulator.read_with(cx, |emulator, _| assert!(emulator.pressed_by_host.is_empty()));
     }

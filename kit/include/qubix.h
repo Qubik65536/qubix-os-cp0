@@ -30,6 +30,7 @@ enum {
     QUBIX_MAX_TABLE_CELLS = 512,
     QUBIX_MAX_CHART_VALUES = 128,
     QUBIX_MAX_POLYGON_CORNERS = 16,
+    QUBIX_MAX_SPI = 4,            /* SPI devices open at once */
 };
 
 typedef struct { uint8_t r, g, b; } qubix_color;
@@ -102,10 +103,14 @@ enum {
     QUBIX_KEY_F12 = 37,
 };
 
+/* A key that goes down, repeats while held, or comes up. A letter typed with Shift is its
+ * capital, with shift set. A repeat has down and repeat set. function is set only for a key
+ * that has nothing of its own on the Fn layer, such as Fn+Tab. */
 typedef struct {
     uint32_t named;    /* QUBIX_KEY_CHARACTER for a character */
     uint8_t character; /* when named is QUBIX_KEY_CHARACTER */
     bool down, ctrl, alt;
+    bool shift, function, repeat;
 } qubix_key;
 
 enum { QUBIX_FONT_SMALL = 0, QUBIX_FONT_MONO = 1, QUBIX_FONT_CLOCK = 2 };
@@ -231,6 +236,29 @@ qubix_date qubix_date_from_days(uint32_t days); /* days after Jan 1, 1970 */
 const char *qubix_date_weekday(qubix_date date, size_t *length);
 /* Writes "Dec 18, 2026" and returns its length. */
 size_t qubix_date_print(qubix_date date, char buffer[12]);
+
+/* Local time: the date and time of a moment, given in seconds since 1970 in UTC, in the time
+ * zone of the device (TZ, else /etc/localtime; UTC without either). */
+typedef struct {
+    uint16_t year;
+    uint8_t month, day, hour, minute, second;
+} qubix_date_time;
+qubix_date_time qubix_local_time(int64_t seconds);
+
+/* Where an app keeps a file: settings in ~/.config/qubix, state it could rebuild in
+ * ~/.local/state/qubix. QUBIX_HOME, else XDG_CONFIG_HOME or XDG_STATE_HOME, move them; the
+ * folder may not exist yet. Writes the path and a NUL into buffer and returns its length
+ * without the NUL, or 0 when there is no home folder or the path doesn't fit. */
+size_t qubix_config_path(const char *name, size_t name_length, char *buffer, size_t size);
+size_t qubix_state_path(const char *name, size_t name_length, char *buffer, size_t size);
+
+/* SPI through Linux's spidev, for the radios and readers of the caps, such as /dev/spidev0.1.
+ * Up to QUBIX_MAX_SPI are open at once; each has a number, or -1 when it can't be opened: not
+ * Linux, no such device, or a mode other than 0 to 3. A transfer sends length bytes of out
+ * and receives as many into in, which may be the same bytes, with chip select held. */
+int32_t qubix_spi_open(const char *path, size_t length, uint8_t mode, uint32_t speed_hz);
+bool qubix_spi_transfer(int32_t spi, const uint8_t *out, uint8_t *in, size_t length);
+void qubix_spi_close(int32_t spi);
 
 /* Widgets, as the launcher draws them. */
 void qubix_background(qubix_canvas *canvas); /* the background colour and its dots */

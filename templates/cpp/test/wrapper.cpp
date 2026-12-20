@@ -20,8 +20,10 @@ void check(bool ok, const char *test, const std::string &detail = "") {
     std::fprintf(stderr, "failed: %s%s%s\n", test, detail.empty() ? "" : ": ", detail.c_str());
 }
 
-qubix::Key named(uint32_t key) { return {key, 0, true, false, false}; }
-qubix::Key character(char key) { return {QUBIX_KEY_CHARACTER, static_cast<uint8_t>(key), true, false, false}; }
+qubix::Key named(uint32_t key) { return {key, 0, true, false, false, false, false, false}; }
+qubix::Key character(char key) {
+    return {QUBIX_KEY_CHARACTER, static_cast<uint8_t>(key), true, false, false, false, false, false};
+}
 
 /// Whether a call was noted, with this element and value.
 bool called(std::string_view function, qubix_element element, int32_t value = 0) {
@@ -356,7 +358,7 @@ void a_control_changes_state_and_refuses_when_disabled() {
     control.handle_key(character('x'));
     check(control.disabled() && control.refused() && control.result == control::disabled_result, test, "Disabled");
     check(control.handle_key(named(QUBIX_KEY_ESC)) == Reply::leave, test, "esc");
-    check(control.handle_key({QUBIX_KEY_CHARACTER, 'x', false, false, false}) == Reply::stay && control.disabled(), test, "a release");
+    check(control.handle_key({QUBIX_KEY_CHARACTER, 'x', false, false, false, false, false, false}) == Reply::stay && control.disabled(), test, "a release");
 }
 
 struct Still {
@@ -381,6 +383,16 @@ void a_demo_of_a_struct_ticks_only_if_it_animates() {
     check(Instance<Turning>::state().elapsed == 50, test, "the state was not kept");
 }
 
+void files_and_devices_reach_the_kit() {
+    const char *test = "the paths of files and SPI devices reach the kit";
+    check(qubix::config_path("tree.conf") == "/home/pi/.config/qubix/tree.conf", test, qubix::config_path("tree.conf"));
+    check(qubix::state_path("scores") == "/home/pi/.local/state/qubix/scores", test, qubix::state_path("scores"));
+    check(qubix::local_time(0).year == 1970, test, "local time");
+    qubix::Spi radio("/dev/spidev0.1", 0, 2'000'000);
+    std::array<uint8_t, 2> bytes{0xC0, 0};
+    check(!radio.is_open() && !radio.transfer(bytes, bytes), test, "a device opened");
+}
+
 } // namespace
 
 int run_wrapper_tests() {
@@ -398,6 +410,7 @@ int run_wrapper_tests() {
     a_row_and_tabs_with_more_reach_the_kit();
     a_whole_list_carries_coloured_values_and_bitmaps();
     the_ui_knows_the_scale_and_size_of_its_frame();
+    files_and_devices_reach_the_kit();
     the_catalogues_components_reach_the_kit();
     a_table_sends_its_cells_row_by_row();
     a_view_gets_the_context_and_ends_its_frame();

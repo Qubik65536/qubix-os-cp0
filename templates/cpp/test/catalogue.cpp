@@ -19,8 +19,10 @@ void check(bool ok, const char *test, const std::string &detail = "") {
     std::fprintf(stderr, "failed: %s%s%s\n", test, detail.empty() ? "" : ": ", detail.c_str());
 }
 
-qubix::Key named(uint32_t key) { return {key, 0, true, false, false}; }
-qubix::Key character(char key) { return {QUBIX_KEY_CHARACTER, static_cast<uint8_t>(key), true, false, false}; }
+qubix::Key named(uint32_t key) { return {key, 0, true, false, false, false, false, false}; }
+qubix::Key character(char key) {
+    return {QUBIX_KEY_CHARACTER, static_cast<uint8_t>(key), true, false, false, false, false, false};
+}
 
 bool press(Catalogue &catalogue, uint32_t key) { return catalogue.handle_key(named(key)); }
 

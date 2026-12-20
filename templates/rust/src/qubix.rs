@@ -86,6 +86,9 @@ impl Context {
     }
 }
 
+/// A key that goes down, repeats while held, or comes up. A letter typed with Shift is its
+/// capital, with `shift` set. A repeat has `down` and `repeat` set. `function` is set only for
+/// a key that has nothing of its own on the Fn layer, such as Fn+Tab.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Key {
@@ -94,6 +97,9 @@ pub struct Key {
     pub down: bool,
     pub ctrl: bool,
     pub alt: bool,
+    pub shift: bool,
+    pub function: bool,
+    pub repeat: bool,
 }
 
 impl Key {
@@ -108,12 +114,12 @@ impl Key {
 
     #[cfg(test)]
     pub fn named(named: u32) -> Key {
-        Key { named, character: 0, down: true, ctrl: false, alt: false }
+        Key { named, character: 0, down: true, ctrl: false, alt: false, shift: false, function: false, repeat: false }
     }
 
     #[cfg(test)]
     pub fn typed(character: char) -> Key {
-        Key { named: key::CHARACTER, character: character as u8, down: true, ctrl: false, alt: false }
+        Key { character: character as u8, ..Key::named(key::CHARACTER) }
     }
 }
 
@@ -277,6 +283,18 @@ pub struct Date {
     pub day: u8,
 }
 
+/// A date and a time of day, as local time gives them.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DateTime {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+}
+
 /// The kit's canvas. Only the kit creates one.
 #[repr(C)]
 pub struct RawCanvas {
@@ -315,6 +333,12 @@ extern "C" {
     fn qubix_date_from_days(days: u32) -> Date;
     fn qubix_date_weekday(date: Date, length: *mut usize) -> *const u8;
     fn qubix_date_print(date: Date, buffer: *mut u8) -> usize;
+    fn qubix_local_time(seconds: i64) -> DateTime;
+    fn qubix_config_path(name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize;
+    fn qubix_state_path(name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize;
+    fn qubix_spi_open(path: *const u8, length: usize, mode: u8, speed_hz: u32) -> i32;
+    fn qubix_spi_transfer(spi: i32, out: *const u8, into: *mut u8, length: usize) -> bool;
+    fn qubix_spi_close(spi: i32);
     fn qubix_background(canvas: *mut RawCanvas);
     fn qubix_dots(canvas: *mut RawCanvas);
     fn qubix_wallpaper(canvas: *mut RawCanvas, area: Rect);
@@ -437,6 +461,50 @@ impl Date {
         let mut buffer = [0u8; 12];
         let length = unsafe { qubix_date_print(self, buffer.as_mut_ptr()) };
         String::from_utf8_lossy(&buffer[..length.min(12)]).into_owned()
+    }
+}
+
+/// The local date and time of a moment, in seconds since 1970 in UTC, in the device's time zone.
+pub fn local_time(seconds: i64) -> DateTime {
+    unsafe { qubix_local_time(seconds) }
+}
+
+fn path_of(find: unsafe extern "C" fn(*const u8, usize, *mut u8, usize) -> usize, name: &str) -> Option<String> {
+    let mut buffer = [0u8; 4096];
+    let length = unsafe { find(name.as_ptr(), name.len(), buffer.as_mut_ptr(), buffer.len()) };
+    (length > 0).then(|| String::from_utf8_lossy(&buffer[..length]).into_owned())
+}
+
+/// Where the app keeps a file of settings, such as "tree.conf" in ~/.config/qubix. None
+/// without a home folder. The folder may not exist yet.
+pub fn config_path(name: &str) -> Option<String> {
+    path_of(qubix_config_path, name)
+}
+
+/// Where the app keeps state it could rebuild, such as scores, in ~/.local/state/qubix.
+pub fn state_path(name: &str) -> Option<String> {
+    path_of(qubix_state_path, name)
+}
+
+/// An SPI device of a cap, such as /dev/spidev0.1, closed when dropped.
+pub struct Spi(i32);
+
+impl Spi {
+    /// None when it can't be opened: not Linux, no such device, or a mode other than 0 to 3.
+    pub fn open(path: &str, mode: u8, speed_hz: u32) -> Option<Spi> {
+        let number = unsafe { qubix_spi_open(path.as_ptr(), path.len(), mode, speed_hz) };
+        (number >= 0).then_some(Spi(number))
+    }
+
+    /// Sends `out` and receives as many bytes into `into`, with chip select held.
+    pub fn transfer(&mut self, out: &[u8], into: &mut [u8]) -> bool {
+        out.len() == into.len() && unsafe { qubix_spi_transfer(self.0, out.as_ptr(), into.as_mut_ptr(), out.len()) }
+    }
+}
+
+impl Drop for Spi {
+    fn drop(&mut self) {
+        unsafe { qubix_spi_close(self.0) }
     }
 }
 
@@ -2291,6 +2359,38 @@ pub mod stand_ins {
         text.len()
     }
     #[no_mangle]
+    extern "C" fn qubix_local_time(_: i64) -> DateTime {
+        DateTime { year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
+    }
+    fn sample_path(folder: &str, name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize {
+        let name = unsafe { std::slice::from_raw_parts(name, length) };
+        let path = [folder.as_bytes(), name].concat();
+        if path.len() >= size {
+            return 0;
+        }
+        unsafe { std::ptr::copy_nonoverlapping(path.as_ptr(), buffer, path.len()) };
+        path.len()
+    }
+    #[no_mangle]
+    extern "C" fn qubix_config_path(name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize {
+        sample_path("/home/pi/.config/qubix/", name, length, buffer, size)
+    }
+    #[no_mangle]
+    extern "C" fn qubix_state_path(name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize {
+        sample_path("/home/pi/.local/state/qubix/", name, length, buffer, size)
+    }
+    // No SPI device opens here.
+    #[no_mangle]
+    extern "C" fn qubix_spi_open(_: *const u8, _: usize, _: u8, _: u32) -> i32 {
+        -1
+    }
+    #[no_mangle]
+    extern "C" fn qubix_spi_transfer(_: i32, _: *const u8, _: *mut u8, _: usize) -> bool {
+        false
+    }
+    #[no_mangle]
+    extern "C" fn qubix_spi_close(_: i32) {}
+    #[no_mangle]
     extern "C" fn qubix_background(_: *mut RawCanvas) {}
     #[no_mangle]
     extern "C" fn qubix_dots(_: *mut RawCanvas) {}
@@ -3069,6 +3169,14 @@ mod tests {
 
     fn style_of(element: &Built, name: &str) -> Option<i32> {
         element.style.iter().rev().find(|(style, _)| *style == name).map(|(_, value)| *value)
+    }
+
+    #[test]
+    fn files_and_devices_reach_the_kit() {
+        assert_eq!(config_path("tree.conf").as_deref(), Some("/home/pi/.config/qubix/tree.conf"));
+        assert_eq!(state_path("scores").as_deref(), Some("/home/pi/.local/state/qubix/scores"));
+        assert_eq!(local_time(0).year, 1970);
+        assert!(Spi::open("/dev/spidev0.1", 0, 2_000_000).is_none());
     }
 
     #[test]

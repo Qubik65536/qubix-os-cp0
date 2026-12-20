@@ -11,7 +11,8 @@ external notes : unit -> string = "stand_in_notes"
 external render_view : unit -> unit = "stand_in_render_view"
 
 let check label condition = if not condition then failwith ("failed: " ^ label)
-let key ?(character = '\000') named = { Qubix.named; character; down = true; ctrl = false; alt = false }
+let key ?(character = '\000') named =
+  { Qubix.named; character; down = true; ctrl = false; alt = false; shift = false; fn = false; repeat = false }
 let typed character = key ~character Qubix.Key.character
 let type_text catalogue text = String.iter (fun c -> ignore (Catalogue.handle_key catalogue (typed c))) text
 let press catalogue named = Catalogue.handle_key catalogue (key named)
@@ -19,6 +20,14 @@ let index_of name = List.hd (List.filter (fun index -> (List.nth Demos.all index
 
 (* Leaves a demo, pressing Esc as often as it keeps Esc for itself. *)
 let leave_demo catalogue = while catalogue.Catalogue.screen = Catalogue.Demo_view do ignore (press catalogue Qubix.Key.esc) done
+
+let test_files_and_devices () =
+  check "the paths of files reach the kit"
+    (Qubix.config_path "tree.conf" = Some "/home/pi/.config/qubix/tree.conf"
+    && Qubix.state_path "scores" = Some "/home/pi/.local/state/qubix/scores");
+  let moment : Qubix.date_time = Qubix.local_time 0 in
+  check "local time reaches the kit" (moment.year = 1970);
+  check "no SPI device opens without the kit" (Qubix.spi_open "/dev/spidev0.1" ~mode:0 ~speed_hz:2_000_000 = None)
 
 let test_pages () =
   check "pages turn at the side edges" (Ui.turn_page 2 Ui.Right 12 = 6 && Ui.turn_page 6 Ui.Left 12 = 2 && Ui.turn_page 5 Ui.Right 12 = 9);
@@ -301,6 +310,7 @@ let test_control () =
     (noted_in_order [ "begin"; "title title bar"; "box 0"; "hint ent act"; "hint f/x state"; "hint fn+h help"; "tabs 1 of 2 style 1"; "end" ])
 
 let () =
+  test_files_and_devices ();
   test_pages ();
   test_search ();
   test_selection ();

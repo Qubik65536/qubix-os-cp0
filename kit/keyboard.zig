@@ -124,7 +124,7 @@ pub const Decoder = struct {
     pressed: [256]?KeyEvent = @splat(null),
 
     /// Returns nothing for modifiers and unknown keys. Linux sends value 0 for a release, 1 for
-    /// a press and 2 for a repeat.
+    /// a press and 2 for a repeat, which comes as a press with `repeat` set.
     pub fn decode(self: *Decoder, code: u16, value: i32) ?KeyEvent {
         const is_down = value != 0;
         switch (code) {
@@ -144,8 +144,17 @@ pub const Decoder = struct {
                     .{ .named = named }
                 else
                     .{ .character = character(self.layout, code, self.shift) orelse return null };
-                self.pressed[code] = .{ .key = key, .down = true, .ctrl = self.ctrl, .alt = self.alt, .function = self.function };
-                return self.pressed[code];
+                const is_repeat = value == 2;
+                // A repeat names the key as it went down, even if a modifier changed since.
+                if (is_repeat) if (self.pressed[code]) |held| {
+                    var event = held;
+                    event.repeat = true;
+                    return event;
+                };
+                self.pressed[code] = .{ .key = key, .down = true, .ctrl = self.ctrl, .alt = self.alt, .function = self.function, .shift = self.shift };
+                var event = self.pressed[code].?;
+                event.repeat = is_repeat;
+                return event;
             },
         }
         return null;
@@ -198,6 +207,31 @@ test "fn with tab is the switch key" {
     try std.testing.expect(switch_key.function and switch_key.is(.tab));
     _ = decoder.decode(389, 0);
     try std.testing.expect(!decoder.decode(15, 1).?.function);
+}
+
+test "shift is reported with the key, and its letter is a capital" {
+    var decoder: Decoder = .{ .layout = .device };
+    _ = decoder.decode(right_shift, 1);
+    const capital = decoder.decode(30, 1).?;
+    try std.testing.expect(capital.shift and capital.key.character == 'A');
+    const enter = decoder.decode(28, 1).?;
+    try std.testing.expect(enter.shift and enter.is(.enter));
+    _ = decoder.decode(right_shift, 0);
+    try std.testing.expect(!decoder.decode(31, 1).?.shift);
+}
+
+test "a held key repeats as it went down, and says that it is a repeat" {
+    var decoder: Decoder = .{ .layout = .device };
+    _ = decoder.decode(left_shift, 1);
+    try std.testing.expect(!decoder.decode(30, 1).?.repeat);
+    _ = decoder.decode(left_shift, 0);
+    const repeat = decoder.decode(30, 2).?;
+    try std.testing.expect(repeat.repeat and repeat.down and repeat.shift and repeat.key.character == 'A');
+    const release = decoder.decode(30, 0).?;
+    try std.testing.expect(!release.down and !release.repeat);
+    // A key whose press went to another app still repeats, and its release is named.
+    try std.testing.expect(decoder.decode(31, 2).?.repeat);
+    try std.testing.expectEqual('s', decoder.decode(31, 0).?.key.character);
 }
 
 test "ctrl belongs to the key" {

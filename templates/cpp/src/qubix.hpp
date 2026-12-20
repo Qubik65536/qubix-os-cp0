@@ -25,6 +25,7 @@ using Context = qubix_context;
 using Key = qubix_key;
 using Status = qubix_status;
 using Date = qubix_date;
+using DateTime = qubix_date_time;
 
 enum class Font : uint32_t { small = QUBIX_FONT_SMALL, mono = QUBIX_FONT_MONO, clock = QUBIX_FONT_CLOCK };
 
@@ -113,6 +114,43 @@ inline std::string print(Date date) {
     char buffer[12];
     return std::string(buffer, qubix_date_print(date, buffer));
 }
+
+/// The local date and time of a moment, in seconds since 1970 in UTC, in the device's time zone.
+inline DateTime local_time(int64_t seconds) { return qubix_local_time(seconds); }
+
+/// Where the app keeps a file of settings, such as "tree.conf" in ~/.config/qubix. Empty
+/// without a home folder. The folder may not exist yet.
+inline std::string config_path(std::string_view name) {
+    char buffer[4096];
+    return std::string(buffer, qubix_config_path(name.data(), name.size(), buffer, sizeof buffer));
+}
+/// Where the app keeps state it could rebuild, such as scores, in ~/.local/state/qubix.
+inline std::string state_path(std::string_view name) {
+    char buffer[4096];
+    return std::string(buffer, qubix_state_path(name.data(), name.size(), buffer, sizeof buffer));
+}
+
+/// An SPI device of a cap, such as /dev/spidev0.1, open while the object lives.
+class Spi {
+  public:
+    Spi(std::string_view path, uint8_t mode, uint32_t speed_hz)
+        : number_(qubix_spi_open(path.data(), path.size(), mode, speed_hz)) {}
+    ~Spi() {
+        if (number_ >= 0) qubix_spi_close(number_);
+    }
+    Spi(const Spi &) = delete;
+    Spi &operator=(const Spi &) = delete;
+
+    /// False when it can't be opened: not Linux, no such device, or a mode other than 0 to 3.
+    bool is_open() const { return number_ >= 0; }
+    /// Sends out and receives as many bytes into in, which may be the same, with chip select held.
+    bool transfer(std::span<const uint8_t> out, std::span<uint8_t> in) {
+        return out.size() == in.size() && qubix_spi_transfer(number_, out.data(), in.data(), out.size());
+    }
+
+  private:
+    int32_t number_;
+};
 
 /// What a text field did with a key. The app acts on the keys it ignored.
 enum class FieldOutcome : uint32_t { ignored = QUBIX_FIELD_IGNORED, used = QUBIX_FIELD_USED, changed = QUBIX_FIELD_CHANGED };

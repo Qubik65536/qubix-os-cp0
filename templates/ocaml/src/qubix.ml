@@ -34,7 +34,23 @@ type status = {
   cap : int;
 }
 
-type key = { named : int; character : char; down : bool; ctrl : bool; alt : bool }
+(* A key that goes down, repeats while held, or comes up. A letter typed with Shift is its
+   capital, with shift set. A repeat has down and repeat set. fn is set only for a key that
+   has nothing of its own on the Fn layer, such as Fn+Tab. *)
+type key = {
+  named : int;
+  character : char;
+  down : bool;
+  ctrl : bool;
+  alt : bool;
+  shift : bool;
+  fn : bool;
+  repeat : bool;
+}
+
+(* A date and a time of day, as local time gives them. Before date, so that a record of a
+   year, a month and a day is a date. *)
+type date_time = { year : int; month : int; day : int; hour : int; minute : int; second : int }
 
 (* A day of the calendar, as the kit's dates give it. *)
 type date = { year : int; month : int; day : int }
@@ -250,6 +266,22 @@ external date_weekday : date -> string = "qubix_ml_date_weekday"
 
 (* As the kit writes dates: "Dec 18, 2026". *)
 external date_print : date -> string = "qubix_ml_date_print"
+
+(* The local date and time of a moment, in seconds since 1970 in UTC, in the device's time zone. *)
+external local_time : int -> date_time = "qubix_ml_local_time"
+
+(* Where the app keeps a file of settings, such as "tree.conf" in ~/.config/qubix, or state it
+   could rebuild, in ~/.local/state/qubix. None without a home folder. The folder may not exist
+   yet. *)
+external config_path : string -> string option = "qubix_ml_config_path"
+external state_path : string -> string option = "qubix_ml_state_path"
+
+(* An SPI device of a cap, such as /dev/spidev0.1, by number: None when it can't be opened (not
+   Linux, no such device, or a mode other than 0 to 3). A transfer sends the bytes and puts what
+   came back in their place, with chip select held. *)
+external spi_open : string -> mode:int -> speed_hz:int -> int option = "qubix_ml_spi_open"
+external spi_transfer : int -> bytes -> bool = "qubix_ml_spi_transfer"
+external spi_close : int -> unit = "qubix_ml_spi_close"
 
 let text x y s color = text_in Mono x y s color
 let rect x y w h = { x; y; w; h }

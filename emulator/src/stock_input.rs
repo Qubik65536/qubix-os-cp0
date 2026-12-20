@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
+use crate::keyboard::KeyState;
+
 const LEFT_CTRL: u16 = 29;
 const LEFT_SHIFT: u16 = 42;
 const LEFT_ALT: u16 = 56;
@@ -75,12 +77,15 @@ fn named_code(name: &str) -> Option<u16> {
 fn codes(name: &str) -> Option<Vec<u16>> {
     let mut codes = Vec::new();
     let mut name = name;
-    for (prefix, code) in [("ctrl+", LEFT_CTRL), ("alt+", LEFT_ALT)] {
-        if let Some(rest) = name.strip_prefix(prefix) {
+    for (prefix, code) in [("ctrl+", LEFT_CTRL), ("alt+", LEFT_ALT), ("shift+", LEFT_SHIFT)] {
+        if name.len() > prefix.len()
+            && let Some(rest) = name.strip_prefix(prefix)
+        {
             codes.push(code);
             name = rest;
         }
     }
+    let has_shift = codes.contains(&LEFT_SHIFT);
     // The device's driver applies Fn itself, and Fn+Tab reaches an app as Tab.
     if name.len() > "fn+".len() {
         name = name.strip_prefix("fn+").unwrap_or(name);
@@ -95,7 +100,10 @@ fn codes(name: &str) -> Option<Vec<u16>> {
             return Some(codes);
         }
         if let Some(index) = shifted.find(name) {
-            codes.extend([LEFT_SHIFT, first + index as u16]);
+            if !has_shift {
+                codes.push(LEFT_SHIFT);
+            }
+            codes.push(first + index as u16);
             return Some(codes);
         }
     }
@@ -138,14 +146,17 @@ impl StockInput {
         &self.path
     }
 
-    pub fn send_key(&mut self, name: &str, is_down: bool) {
+    pub fn send_key(&mut self, name: &str, state: KeyState) {
         let Some(mut codes) = codes(name) else { return };
-        if !is_down {
-            codes.reverse();
+        match state {
+            KeyState::Down => {}
+            // Linux repeats the key alone, while its modifiers stay down.
+            KeyState::Repeat => codes = codes.split_off(codes.len() - 1),
+            KeyState::Up => codes.reverse(),
         }
         let mut records = Vec::new();
         for code in codes {
-            records.extend(record(KEY_EVENT, code, i32::from(is_down)));
+            records.extend(record(KEY_EVENT, code, state.value()));
             records.extend(record(END_OF_REPORT, 0, 0));
         }
         // A full pipe drops the event.
@@ -170,6 +181,10 @@ mod tests {
         assert_eq!(codes("?"), Some(vec![LEFT_SHIFT, 53]));
         assert_eq!(codes("`"), Some(vec![41]));
         assert_eq!(codes("ctrl+c"), Some(vec![LEFT_CTRL, 46]));
+        assert_eq!(codes("shift+a"), Some(vec![LEFT_SHIFT, 30]));
+        assert_eq!(codes("shift+!"), Some(vec![LEFT_SHIFT, 2]));
+        assert_eq!(codes("ctrl+shift+tab"), Some(vec![LEFT_CTRL, LEFT_SHIFT, 15]));
+        assert_eq!(codes("shift++"), Some(vec![LEFT_SHIFT, 13]));
         assert_eq!(codes("up"), Some(vec![103]));
         assert_eq!(codes("fn+tab"), Some(vec![15]));
         assert_eq!(codes("warp"), None);
@@ -190,7 +205,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("qubix-test-{}.input", std::process::id()));
         let mut input = StockInput::create(path.clone()).expect("a pipe");
         for _ in 0..5000 {
-            input.send_key("A", true);
+            input.send_key("A", KeyState::Down);
         }
         drop(input);
         assert!(!path.exists());

@@ -4,6 +4,7 @@
 //! line-based text, so you can also type it by hand:
 //!
 //!     key down enter        key up enter        key down ctrl+c     key down fn+tab
+//!     key down shift+a      key repeat enter
 //!     battery 82            charging on         wifi 3
 //!     cap lora              clock 14:07         theme orange
 //!     date 2026-12-18       uptime 192          scale 2
@@ -77,6 +78,12 @@ pub const KeyEvent = struct {
     /// Fn with a key that has nothing of its own on the Fn layer, such as Fn+Tab. Keys that do,
     /// such as Fn+F, arrive as that key: "up".
     function: bool = false,
+    /// Shift was down. A letter still arrives as its capital, so that text fields type it, and
+    /// an app that sends keys on, such as Keyboard, can tell Shift+Enter from Enter.
+    shift: bool = false,
+    /// The key is held and Linux sends it again. `down` stays true, so an app that wants
+    /// repeats does nothing more, and one that doesn't checks this.
+    repeat: bool = false,
 
     pub fn is(self: KeyEvent, named: NamedKey) bool {
         return self.key == .named and self.key.named == named;
@@ -166,25 +173,27 @@ fn parseClock(text: []const u8) ![2]u8 {
     return .{ hour, minute };
 }
 
+/// Takes a modifier such as "ctrl+" off the front of a key name. "+" alone is a key.
+fn takeModifier(name: *[]const u8, prefix: []const u8) bool {
+    if (name.len <= prefix.len or !std.mem.startsWith(u8, name.*, prefix)) return false;
+    name.* = name.*[prefix.len..];
+    return true;
+}
+
 fn parseKey(state: []const u8, written: []const u8) !KeyEvent {
-    var press: KeyEvent = .{ .key = undefined, .down = std.mem.eql(u8, state, "down") };
+    const repeat = std.mem.eql(u8, state, "repeat");
+    var press: KeyEvent = .{ .key = undefined, .down = repeat or std.mem.eql(u8, state, "down"), .repeat = repeat };
     if (!press.down and !std.mem.eql(u8, state, "up")) return error.UnknownKey;
 
+    // The modifiers come in this order: ctrl+shift+a, never shift+ctrl+a.
     var name = written;
-    if (std.mem.startsWith(u8, name, "ctrl+")) {
-        press.ctrl = true;
-        name = name["ctrl+".len..];
-    }
-    if (std.mem.startsWith(u8, name, "alt+")) {
-        press.alt = true;
-        name = name["alt+".len..];
-    }
-    if (name.len > "fn+".len and std.mem.startsWith(u8, name, "fn+")) {
-        press.function = true;
-        name = name["fn+".len..];
-    }
+    press.ctrl = takeModifier(&name, "ctrl+");
+    press.alt = takeModifier(&name, "alt+");
+    press.shift = takeModifier(&name, "shift+");
+    press.function = takeModifier(&name, "fn+");
     if (name.len == 1 and name[0] > ' ' and name[0] <= '~') {
-        press.key = .{ .character = name[0] };
+        // A letter typed with Shift is its capital, as the keyboard of the device types it.
+        press.key = .{ .character = if (press.shift) std.ascii.toUpper(name[0]) else name[0] };
     } else {
         press.key = .{ .named = std.meta.stringToEnum(NamedKey, name) orelse return error.UnknownKey };
     }
@@ -203,6 +212,30 @@ test "key events are parsed" {
     try std.testing.expect(switch_key.function and switch_key.is(.tab) and !switch_key.ctrl);
     const plus = (try Event.parse("key down +")).key;
     try std.testing.expectEqual(Key{ .character = '+' }, plus.key);
+    const ctrl_plus = (try Event.parse("key down ctrl++")).key;
+    try std.testing.expect(ctrl_plus.ctrl and ctrl_plus.key.character == '+');
+}
+
+test "shift is reported, and a shifted letter is its capital" {
+    const capital = (try Event.parse("key down shift+a")).key;
+    try std.testing.expect(capital.shift and capital.down and !capital.ctrl);
+    try std.testing.expectEqual(Key{ .character = 'A' }, capital.key);
+    try std.testing.expectEqual(Key{ .character = 'A' }, (try Event.parse("key down shift+A")).key.key);
+    // Without the prefix a capital is still a capital, as before Shift was reported.
+    const plain = (try Event.parse("key down A")).key;
+    try std.testing.expect(!plain.shift and plain.key.character == 'A');
+    const back = (try Event.parse("key up ctrl+shift+tab")).key;
+    try std.testing.expect(back.ctrl and back.shift and back.is(.tab) and !back.down);
+    try std.testing.expectEqual(Key{ .character = '!' }, (try Event.parse("key down shift+!")).key.key);
+    try std.testing.expectError(error.UnknownKey, Event.parse("key down shift+"));
+}
+
+test "a repeat is a press that says so" {
+    const repeat = (try Event.parse("key repeat enter")).key;
+    try std.testing.expect(repeat.down and repeat.repeat and repeat.is(.enter));
+    const press = (try Event.parse("key down enter")).key;
+    try std.testing.expect(press.down and !press.repeat);
+    try std.testing.expect(!(try Event.parse("key up enter")).key.repeat);
 }
 
 test "device state is parsed" {
@@ -242,7 +275,7 @@ test "unknown events are refused" {
 test "random lines are parsed or refused, never a crash" {
     var prng: std.Random.DefaultPrng = .init(0xe7e7);
     const random = prng.random();
-    const words = [_][]const u8{ "key", "down", "up", "ctrl+", "alt+", "battery", "wifi", "clock", "date", "theme", "scale", "tick", "sync", "cap", "uptime", "charging", "focus", "on", "off", "enter", "99", "-1", "25:61", "2026-02-30", "orange", " ", "\t", "\r" };
+    const words = [_][]const u8{ "key", "down", "up", "repeat", "ctrl+", "alt+", "shift+", "battery", "wifi", "clock", "date", "theme", "scale", "tick", "sync", "cap", "uptime", "charging", "focus", "on", "off", "enter", "99", "-1", "25:61", "2026-02-30", "orange", " ", "\t", "\r" };
     var buffer: [64]u8 = undefined;
     for (0..20000) |_| {
         var length: usize = 0;

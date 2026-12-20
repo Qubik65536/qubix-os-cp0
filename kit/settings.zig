@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const BuiltInTheme = @import("theme.zig").BuiltIn;
+const paths = @import("paths.zig");
 
 /// The largest settings file that is read. A complete one is under 500 bytes.
 pub const max_file_size = 1024;
@@ -363,14 +364,10 @@ fn parseValue(comptime T: type, comptime name: []const u8, text: []const u8) ?T 
 }
 
 /// Where the settings are kept: QUBIX_SETTINGS, or settings.conf in the "qubix" folder of the
-/// user's configuration folder. Null when there is no home folder to put it in.
+/// user's configuration folder, as paths.zig finds it. Null when there is no home folder.
 pub fn path(environment: *const std.process.Environ.Map, buffer: []u8) ?[]const u8 {
     if (environment.get("QUBIX_SETTINGS")) |chosen| if (chosen.len > 0) return chosen;
-    if (environment.get("XDG_CONFIG_HOME")) |config| if (config.len > 0)
-        return std.fmt.bufPrint(buffer, "{s}/qubix/settings.conf", .{config}) catch null;
-    if (environment.get("HOME")) |home| if (home.len > 0)
-        return std.fmt.bufPrint(buffer, "{s}/.config/qubix/settings.conf", .{home}) catch null;
-    return null;
+    return paths.config(environment, "settings.conf", buffer);
 }
 
 /// Copies the lines of an old file that no value here knows, such as an app's own setting
@@ -527,6 +524,8 @@ test "the path follows the environment" {
     try std.testing.expectEqualStrings("/home/pi/.config/qubix/settings.conf", path(&environment, &buffer).?);
     try environment.put("XDG_CONFIG_HOME", "/etc/xdg");
     try std.testing.expectEqualStrings("/etc/xdg/qubix/settings.conf", path(&environment, &buffer).?);
+    try environment.put("QUBIX_HOME", "sample");
+    try std.testing.expectEqualStrings("sample/.config/qubix/settings.conf", path(&environment, &buffer).?);
     try environment.put("QUBIX_SETTINGS", "here.conf");
     try std.testing.expectEqualStrings("here.conf", path(&environment, &buffer).?);
 }

@@ -15,6 +15,7 @@ const events = @import("event.zig");
 const keyboard = @import("keyboard.zig");
 const Date = @import("date.zig").Date;
 const Input = @import("input.zig").Input;
+const Zone = @import("time.zig").Zone;
 
 const Dir = std.Io.Dir;
 const Event = events.Event;
@@ -144,21 +145,10 @@ fn parseSignal(table: []const u8) u3 {
     return 0;
 }
 
-/// Seconds between local time and UTC at a moment.
-fn utcOffset(zone: std.Tz, seconds: i64) i64 {
-    var offset: i64 = zone.timetypes[0].offset;
-    for (zone.transitions) |transition| {
-        if (transition.ts > seconds) break;
-        offset = transition.timetype.offset;
-    }
-    return offset;
-}
-
-fn setTime(state: *State, zone: ?std.Tz, seconds: i64) void {
-    const local = seconds + if (zone) |known| utcOffset(known, seconds) else 0;
-    const of_day = @mod(local, std.time.s_per_day);
-    state.clock = .{ @intCast(@divTrunc(of_day, 3600)), @intCast(@divTrunc(@mod(of_day, 3600), 60)) };
-    state.date = .fromDays(@intCast(@max(@divFloor(local, std.time.s_per_day), 0)));
+fn setTime(state: *State, zone: *const Zone, seconds: i64) void {
+    const local = zone.local(seconds);
+    state.clock = .{ local.hour, local.minute };
+    state.date = local.date();
 }
 
 /// Minutes from /proc/uptime, which starts with seconds such as "11520.35".
@@ -202,19 +192,11 @@ fn firstReady(files: []const std.Io.File, timeout_ms: i64) !?usize {
     return null;
 }
 
-fn loadTimeZone(io: std.Io, gpa: std.mem.Allocator) !std.Tz {
-    const file = try Dir.cwd().openFile(io, "/etc/localtime", .{});
-    defer file.close(io);
-    var buffer: [1024]u8 = undefined;
-    var reader = file.reader(io, &buffer);
-    return std.Tz.parse(gpa, &reader.interface);
-}
-
 pub const Linux = struct {
     framebuffer: Framebuffer,
     input: Input,
     decoder: keyboard.Decoder,
-    zone: ?std.Tz,
+    zone: Zone,
     /// The system's lines on standard input, when the system opened this program.
     control: ?Input = null,
     /// The environment of the programs this one opens, which names this one as their system.
@@ -234,7 +216,7 @@ pub const Linux = struct {
             .input = .{ .file = try Dir.cwd().openFile(io, path, .{}) },
             .decoder = .{ .layout = if (simulated == null) .device else .us },
             // Without a time zone the clock shows UTC.
-            .zone = loadTimeZone(io, gpa) catch null,
+            .zone = .load(io, environment),
             .control = if (isControlled(environment)) .{ .file = std.Io.File.stdin() } else null,
             .child_environment = if (has_control) controlEnvironment(gpa, environment) catch null else null,
         };
@@ -242,7 +224,6 @@ pub const Linux = struct {
 
     pub fn close(self: *Linux, io: std.Io) void {
         if (self.child_environment) |*map| map.deinit();
-        if (self.zone) |*zone| zone.deinit();
         self.input.file.close(io);
         self.framebuffer.file.close(io);
     }
@@ -261,7 +242,7 @@ pub const Linux = struct {
         var buffer: [1024]u8 = undefined;
         self.current.wifi = parseSignal(cwd.readFile(io, "/proc/net/wireless", &buffer) catch "");
         self.current.uptime = parseUptime(cwd.readFile(io, "/proc/uptime", &buffer) catch "");
-        setTime(&self.current, self.zone, @divTrunc(now_ms, 1000));
+        setTime(&self.current, &self.zone, @divTrunc(now_ms, 1000));
         // Wake up at the full minute at the latest, so that the clock is never late.
         self.read_at = now_ms + @min(state_interval_ms, 60_000 - @mod(now_ms, 60_000));
     }
@@ -354,20 +335,14 @@ test "the signal becomes bars" {
 }
 
 test "the clock follows the time zone and its changes" {
-    var winter: std.tz.Timetype = .{ .offset = 3600, .flags = 0, .name_data = undefined };
-    var summer: std.tz.Timetype = .{ .offset = 7200, .flags = 1, .name_data = undefined };
-    const zone: std.Tz = .{
-        .allocator = std.testing.allocator,
-        .transitions = &.{ .{ .ts = 1000, .timetype = &summer }, .{ .ts = 100_000, .timetype = &winter } },
-        .timetypes = &.{ winter, summer },
-        .leapseconds = &.{},
-        .footer = null,
-    };
+    var zone: Zone = .{ .first_offset = 3600, .count = 2 };
+    zone.times[0..2].* = .{ 1000, 100_000 };
+    zone.offsets[0..2].* = .{ 7200, 3600 };
     var state: State = .{};
     for ([_]struct { i64, [2]u8, u8 }{
         .{ 60, .{ 1, 1 }, 1 }, .{ 3600, .{ 3, 0 }, 1 }, .{ 100_000, .{ 4, 46 }, 2 }, .{ 86_000, .{ 1, 53 }, 2 },
     }) |expected| {
-        setTime(&state, zone, expected[0]);
+        setTime(&state, &zone, expected[0]);
         try std.testing.expectEqual(expected[1], state.clock);
         try std.testing.expectEqual(expected[2], state.date.day);
     }
@@ -393,7 +368,7 @@ test "the system's lines become events, and only the system's children read them
         .framebuffer = undefined,
         .input = .{ .file = keys },
         .decoder = .{ .layout = .us },
-        .zone = null,
+        .zone = .utc,
         .control = .{ .file = control },
     };
     _ = try linux.control.?.fill(io, .none);

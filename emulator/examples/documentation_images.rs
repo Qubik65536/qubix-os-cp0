@@ -31,6 +31,7 @@ use gpui_kit::{AnyWindowHandle, HeadlessAppContext, WindowHandle, platform};
 
 use app_process::find_system;
 use emulator::{Emulator, Skin};
+use keyboard::KeyState;
 
 /// Pixels per point, as on a high-density monitor.
 const SCALE_FACTOR: f32 = 2.0;
@@ -39,8 +40,8 @@ const SCALE_FACTOR: f32 = 2.0;
 const CLOCK: &str = "14:07";
 
 fn tap_key(emulator: &mut Emulator, name: &str) {
-    emulator.send_key(name, true);
-    emulator.send_key(name, false);
+    emulator.send_key(name, KeyState::Down);
+    emulator.send_key(name, KeyState::Up);
 }
 
 /// Sends the fixed time, and keeps the emulator from sending the real one.

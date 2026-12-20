@@ -1,0 +1,98 @@
+//! Where apps keep their files: the home folder, settings, and state.
+//!
+//! QUBIX_HOME stands in for the home folder, so that a test or a try of an app with sample
+//! files never touches the real one. Without it, the folders of the XDG Base Directory
+//! specification apply: XDG_CONFIG_HOME and XDG_STATE_HOME when set, else ~/.config and
+//! ~/.local/state. Qubix files go into a "qubix" folder there.
+//!
+//!     settings an app keeps    ~/.config/qubix/terminal.conf       config("terminal.conf")
+//!     state it can rebuild     ~/.local/state/qubix/editor         state("editor")
+
+const std = @import("std");
+
+const Map = std.process.Environ.Map;
+
+fn nonEmpty(text: ?[]const u8) ?[]const u8 {
+    const value = text orelse return null;
+    return if (value.len == 0) null else value;
+}
+
+/// The home folder: QUBIX_HOME, else HOME, else USERPROFILE on Windows. Null when there is
+/// none, as for a service with no user.
+pub fn home(environment: *const Map) ?[]const u8 {
+    return nonEmpty(environment.get("QUBIX_HOME")) orelse nonEmpty(environment.get("HOME")) orelse
+        nonEmpty(environment.get("USERPROFILE"));
+}
+
+/// A file or folder in one of the user's base folders: `variable`'s folder when set, else
+/// `fallback` in the home folder. QUBIX_HOME wins over both.
+fn inBase(environment: *const Map, variable: []const u8, fallback: []const u8, name: []const u8, buffer: []u8) ?[]const u8 {
+    if (nonEmpty(environment.get("QUBIX_HOME"))) |folder|
+        return std.fmt.bufPrint(buffer, "{s}/{s}/qubix/{s}", .{ folder, fallback, name }) catch null;
+    if (nonEmpty(environment.get(variable))) |folder|
+        return std.fmt.bufPrint(buffer, "{s}/qubix/{s}", .{ folder, name }) catch null;
+    const folder = home(environment) orelse return null;
+    return std.fmt.bufPrint(buffer, "{s}/{s}/qubix/{s}", .{ folder, fallback, name }) catch null;
+}
+
+/// A settings file of an app, such as "infrared.conf": what the user chose, kept when the app
+/// is updated. Null without a home folder or when the buffer is too small.
+pub fn config(environment: *const Map, name: []const u8, buffer: []u8) ?[]const u8 {
+    return inBase(environment, "XDG_CONFIG_HOME", ".config", name, buffer);
+}
+
+/// A file or folder of state, such as Editor's drafts: what the app keeps for itself and
+/// could do without.
+pub fn state(environment: *const Map, name: []const u8, buffer: []u8) ?[]const u8 {
+    return inBase(environment, "XDG_STATE_HOME", ".local/state", name, buffer);
+}
+
+/// Makes the folder that holds a file, and the folders above it, so that the file can be
+/// written.
+pub fn makeParent(io: std.Io, path: []const u8) !void {
+    const parent = std.fs.path.dirname(path) orelse return;
+    try std.Io.Dir.cwd().createDirPath(io, parent);
+}
+
+test "settings go to the configuration folder, and QUBIX_HOME wins" {
+    var environment: Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    var buffer: [256]u8 = undefined;
+    try std.testing.expectEqual(null, config(&environment, "infrared.conf", &buffer));
+    try environment.put("HOME", "/home/pi");
+    try std.testing.expectEqualStrings("/home/pi/.config/qubix/infrared.conf", config(&environment, "infrared.conf", &buffer).?);
+    try environment.put("XDG_CONFIG_HOME", "/config");
+    try std.testing.expectEqualStrings("/config/qubix/infrared.conf", config(&environment, "infrared.conf", &buffer).?);
+    try environment.put("QUBIX_HOME", "sample");
+    try std.testing.expectEqualStrings("sample/.config/qubix/infrared.conf", config(&environment, "infrared.conf", &buffer).?);
+    try std.testing.expectEqualStrings("sample", home(&environment).?);
+    // An empty variable counts as unset.
+    try environment.put("QUBIX_HOME", "");
+    try std.testing.expectEqualStrings("/home/pi", home(&environment).?);
+    var small: [8]u8 = undefined;
+    try std.testing.expectEqual(null, config(&environment, "infrared.conf", &small));
+}
+
+test "state goes to the state folder" {
+    var environment: Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    var buffer: [256]u8 = undefined;
+    try environment.put("HOME", "/home/pi");
+    try std.testing.expectEqualStrings("/home/pi/.local/state/qubix/editor", state(&environment, "editor", &buffer).?);
+    try environment.put("XDG_STATE_HOME", "/state");
+    try std.testing.expectEqualStrings("/state/qubix/editor", state(&environment, "editor", &buffer).?);
+    try environment.put("QUBIX_HOME", "/tmp/try");
+    try std.testing.expectEqualStrings("/tmp/try/.local/state/qubix/editor", state(&environment, "editor", &buffer).?);
+}
+
+test "the folder of a file is made" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder: [1024]u8 = undefined;
+    const root = folder[0..try directory.dir.realPathFile(io, ".", &folder)];
+    var buffer: [1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&buffer, "{s}/.config/qubix/keyboard.conf", .{root});
+    try makeParent(io, path);
+    try directory.dir.writeFile(io, .{ .sub_path = ".config/qubix/keyboard.conf", .data = "x" });
+}

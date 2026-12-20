@@ -18,6 +18,7 @@ use std::thread;
 use anyhow::{Context as _, Result};
 
 #[cfg(unix)]
+use crate::keyboard::KeyState;
 use crate::stock_input::StockInput;
 
 /// The resolution of the display.
@@ -136,10 +137,10 @@ impl AppProcess {
     }
 
     /// Sends a key event through both interfaces. The app reads only one of them.
-    pub fn send_key(&mut self, name: &str, is_down: bool) {
-        self.send(&format!("key {} {name}", if is_down { "down" } else { "up" }));
+    pub fn send_key(&mut self, name: &str, state: KeyState) {
+        self.send(&format!("key {} {name}", state.word()));
         #[cfg(unix)]
-        self.stock_input.send_key(name, is_down);
+        self.stock_input.send_key(name, state);
     }
 
     /// Reads the framebuffer. Returns nothing while the app is in the middle of resizing it.
@@ -251,12 +252,12 @@ mod tests {
     #[test]
     fn holding_tab_locks_in_real_time() {
         let mut app = spawn_system();
-        app.send_key("tab", true);
+        app.send_key("tab", KeyState::Down);
         assert!(shows(&app, "system/snapshots/lock-solved"));
-        app.send_key("tab", false);
+        app.send_key("tab", KeyState::Up);
         for key in ["tab", "enter"] {
-            app.send_key(key, true);
-            app.send_key(key, false);
+            app.send_key(key, KeyState::Down);
+            app.send_key(key, KeyState::Up);
         }
         assert!(shows(&app, "system/snapshots/home"));
     }
@@ -271,8 +272,8 @@ mod tests {
         command.args(["-u", "QUBIX_FRAMEBUFFER"]).arg(path);
         let mut app = AppProcess::spawn_command(command).expect("the system starts");
         for _ in 0..3 {
-            app.send_key("right", true);
-            app.send_key("right", false);
+            app.send_key("right", KeyState::Down);
+            app.send_key("right", KeyState::Up);
         }
         // Only the tiles: the title bar shows the state of this computer.
         let snapshot = format!("{}/../system/snapshots/home-second-page.png", env!("CARGO_MANIFEST_DIR"));

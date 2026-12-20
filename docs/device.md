@@ -88,6 +88,13 @@ Each key has up to three legends:
   [keyboard.zig](../kit/keyboard.zig) maps those codes to their printed symbols.
 - **The two keys beside the screen do two things.** A dot means tap, a bar means hold: Esc and
   Home on the left, Tab and Lock on the right.
+- **Shift and held keys** (official for Linux, see its
+  [input event codes](https://www.kernel.org/doc/html/latest/input/event-codes.html)).
+  Shift is code 42 on the left and 54 on the right. A key event's value is 1 for a press,
+  0 for a release and 2 for a repeat while the key is held.
+  [keyboard.zig](../kit/keyboard.zig) passes Shift and repeats on to apps. To check: that
+  the driver sends Shift as 42, how soon and how fast it repeats, and whether Settings can
+  turn repeats off with EVIOCSREP.
 
 ## Found in other CardputerZero software
 
@@ -169,6 +176,14 @@ source or notes. Check it before relying on it.
 - The keyboard: `/dev/input/by-path/platform-3f804000.i2c-event`. Its driver should handle the Fn layer
   itself, so that Fn with F arrives as "up".
 - The battery in `/sys/class/power_supply`, and the Wi-Fi signal in `/proc/net/wireless`.
+- The time zone: which one the stock image sets in `/etc/localtime`, and whether its zone
+  files list the changes up to 2037 or end early with a rule. [time.zig](../kit/time.zig)
+  reads both.
+- Sound through [audio.zig](../kit/audio.zig): that `arecord` and `aplay` reach the codec
+  while PipeWire runs, and the delay of aplay with a 50 ms buffer, which the kit puts at
+  60 ms.
+- SPI through [spi.zig](../kit/spi.zig): that `/dev/spidev0.1` exists with a cap on, and
+  that the user may open it without root.
 - Building OCaml apps for the device. It probably needs a Linux container.
 - Linking Rust apps with Zig's linker drops `--fix-cortex-a53-843419`, which works
   around a bug in this family of chips. Put it back before we ship, and check

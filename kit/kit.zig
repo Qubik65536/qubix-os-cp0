@@ -3,6 +3,7 @@
 const app = @import("app.zig");
 const canvas = @import("canvas.zig");
 const child = @import("child.zig");
+const command = @import("command.zig");
 const date = @import("date.zig");
 const event = @import("event.zig");
 const font = @import("font.zig");
@@ -16,16 +17,28 @@ const pinyin = @import("pinyin.zig");
 const text_field = @import("text_field.zig");
 const theme = @import("theme.zig");
 
+/// Sound in and out through the system's programs, such as arecord and aplay.
+pub const audio = @import("audio.zig");
+/// Where apps keep their files: the home folder, settings and state.
+pub const paths = @import("paths.zig");
 pub const settings = @import("settings.zig");
+/// SPI through Linux's spidev, for the radios and readers of the caps.
+pub const spi = @import("spi.zig");
+/// Local time: the time zone, and the date and time of day of a moment.
+pub const time = @import("time.zig");
 pub const ui = @import("ui/ui.zig");
 pub const utf8 = @import("utf8.zig");
 pub const wallpaper = @import("wallpaper.zig");
+/// WAV files of 16-bit PCM.
+pub const wav = @import("wav.zig");
 pub const widgets = @import("widgets.zig");
 
 pub const Action = app.Action;
 pub const BuiltInTheme = theme.BuiltIn;
 pub const Canvas = canvas.Canvas;
 pub const Color = canvas.Color;
+/// A program that runs beside the app, read and written without waiting.
+pub const Command = command.Command;
 pub const Context = app.Context;
 pub const Date = date.Date;
 pub const Environment = app.Environment;
@@ -35,6 +48,8 @@ pub const Icon = icon.Icon;
 pub const IconBitmap = icon.Bitmap;
 pub const InputMethod = input_method.InputMethod;
 pub const InputLanguage = input_method.Language;
+/// A command run to its end within a time limit, polled on ticks.
+pub const Job = command.Job;
 pub const KeyEvent = event.KeyEvent;
 pub const ListState = ui.ListState;
 pub const Leave = child.Leave;
@@ -195,5 +210,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, canvas, child, date, event, font, host, icon, input, input_method, keyboard, linux, pinyin, text_field, theme, ui, utf8, wallpaper, widgets };
+    _ = .{ app, audio, canvas, child, command, date, event, font, host, icon, input, input_method, keyboard, linux, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
 }

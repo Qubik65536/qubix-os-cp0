@@ -1,0 +1,493 @@
+//! Sound in and out, through the programs each system has, so that the kit needs no audio
+//! library: signed 16-bit mono samples at a rate the app chooses.
+//!
+//! In: arecord (alsa-utils) on Linux writes the microphone's samples to its standard output.
+//! QUBIX_AUDIO_DEVICE names the ALSA device, "default" when unset. QUBIX_AUDIO_IN replaces the
+//! microphone, for the emulator and tests:
+//!
+//!     QUBIX_AUDIO_IN=sample.wav         a 16-bit PCM file, played in a loop
+//!     QUBIX_AUDIO_IN=tone:440           a sine at 440 Hz and -9 dBFS
+//!     QUBIX_AUDIO_IN=tone:440:clip      the same sine, too loud: its peaks are cut flat
+//!     QUBIX_AUDIO_IN=tone:220:bursts    on for 1.5 s, off for 1.5 s, like short sentences
+//!     QUBIX_AUDIO_IN=silence
+//!
+//! Out: a player program. aplay on Linux, as on the device, and sox's play read samples on
+//! their standard input as the app makes them; afplay on macOS reads only files, so the app
+//! writes a clip. QUBIX_AUDIO_OUT=aplay, play or afplay chooses one, and none or off chooses
+//! silence on purpose, for tests. Without a player, sound is silent and `problem` says why.
+//!
+//! The device paths are not tested on a CardputerZero yet: see docs/device.md.
+
+const builtin = @import("builtin");
+const std = @import("std");
+const Command = @import("command.zig").Command;
+const wav = @import("wav.zig");
+
+const Map = std.process.Environ.Map;
+
+/// The level of a generated tone: -9 dBFS.
+const tone_amplitude = 0.355;
+
+/// A generated signal.
+pub const Tone = struct {
+    frequency: f64 = 440,
+    /// 0 is silence. Above 1 the peaks are cut at full scale.
+    amplitude: f64 = tone_amplitude,
+    bursts: bool = false,
+    /// Samples made so far: the phase and the burst come from it.
+    made: u64 = 0,
+
+    pub fn next(self: *Tone, rate: u32) i16 {
+        const seconds = @as(f64, @floatFromInt(self.made)) / @as(f64, @floatFromInt(rate));
+        self.made += 1;
+        if (self.bursts and @mod(seconds, 3.0) >= 1.5) return 0;
+        const value = std.math.clamp(self.amplitude * @sin(2 * std.math.pi * self.frequency * seconds), -1.0, 1.0);
+        return @intFromFloat(@round(value * 32767));
+    }
+};
+
+/// A WAV file in memory, played at the input's rate.
+pub const Replay = struct {
+    bytes: []const u8,
+    info: wav.Info,
+    /// In frames of the file. Between two frames, the sample is interpolated.
+    position: f64 = 0,
+
+    fn next(self: *Replay, rate: u32) i16 {
+        const frames = self.info.frames();
+        if (frames == 0) return 0;
+        const at: usize = @intFromFloat(@floor(self.position));
+        const part = self.position - @floor(self.position);
+        const first: f64 = @floatFromInt(self.info.sample(self.bytes, at));
+        const second: f64 = @floatFromInt(self.info.sample(self.bytes, (at + 1) % frames));
+        self.position += @as(f64, @floatFromInt(self.info.rate)) / @as(f64, @floatFromInt(rate));
+        // Played in a loop.
+        if (self.position >= @as(f64, @floatFromInt(frames))) self.position -= @as(f64, @floatFromInt(frames));
+        return @intFromFloat(@round(first + (second - first) * part));
+    }
+};
+
+/// arecord, running.
+pub const Device = struct {
+    command: Command,
+    /// The first byte of a sample whose second byte has not come yet.
+    odd: ?u8 = null,
+};
+
+pub const Source = union(enum) {
+    none,
+    tone: Tone,
+    replay: Replay,
+    device: Device,
+};
+
+/// What QUBIX_AUDIO_IN asks for.
+pub const Spec = union(enum) {
+    tone: Tone,
+    file: []const u8,
+};
+
+/// Reads the value of QUBIX_AUDIO_IN. Anything that is not a tone is a file name.
+pub fn parseSpec(text: []const u8) Spec {
+    if (std.mem.eql(u8, text, "silence")) return .{ .tone = .{ .amplitude = 0 } };
+    if (!std.mem.startsWith(u8, text, "tone:")) return .{ .file = text };
+    var parts = std.mem.splitScalar(u8, text["tone:".len..], ':');
+    var tone: Tone = .{};
+    tone.frequency = std.fmt.parseFloat(f64, parts.first()) catch return .{ .file = text };
+    while (parts.next()) |option| {
+        if (std.mem.eql(u8, option, "clip")) tone.amplitude = 2.5;
+        if (std.mem.eql(u8, option, "bursts")) tone.bursts = true;
+    }
+    return .{ .tone = tone };
+}
+
+pub const Input = struct {
+    io: std.Io,
+    /// Samples a second, whatever the source: a file is resampled to it.
+    rate: u32,
+    source: Source = .none,
+    /// Why there are no samples, for the screen. Null while they flow.
+    problem: ?[]const u8 = null,
+    /// Milliseconds times the rate that have not yet made a whole sample.
+    remainder: u64 = 0,
+
+    /// Opens what QUBIX_AUDIO_IN asks for, else the microphone. `file_buffer` holds a WAV file
+    /// to play, and must live as long as the input.
+    pub fn open(io: std.Io, environment: *const Map, rate: u32, file_buffer: []u8) Input {
+        return openSpec(io, environment.get("QUBIX_AUDIO_IN"), environment.get("QUBIX_AUDIO_DEVICE"), rate, file_buffer);
+    }
+
+    /// Stops the device. Generated samples simply end.
+    pub fn close(self: *Input) void {
+        if (self.source == .device) self.source.device.command.stop();
+        self.source = .none;
+    }
+
+    /// Reads from the device what it has sent, without waiting for more.
+    fn readDevice(self: *Input, device: *Device, out: []i16) usize {
+        var bytes: [8192]u8 = undefined;
+        var count: usize = 0;
+        while (count < out.len) {
+            const room = @min(bytes.len - 1, (out.len - count) * 2);
+            var start: usize = 0;
+            if (device.odd) |byte| {
+                bytes[0] = byte;
+                start = 1;
+                device.odd = null;
+            }
+            const got = device.command.read(bytes[start..room]) catch {
+                // arecord has ended: the device is busy or gone.
+                self.problem = "The microphone stopped.";
+                self.close();
+                break;
+            };
+            if (got == 0) {
+                if (start == 1) device.odd = bytes[0];
+                break;
+            }
+            const filled = start + got;
+            const whole = filled / 2;
+            for (0..whole) |index| out[count + index] = std.mem.readInt(i16, bytes[index * 2 ..][0..2], .little);
+            count += whole;
+            if (filled % 2 == 1) device.odd = bytes[filled - 1];
+        }
+        return count;
+    }
+
+    /// The samples that arrived in the last elapsed_ms milliseconds, at most out.len. A
+    /// file or a tone makes them as time passes; the device has sent them already.
+    pub fn read(self: *Input, elapsed_ms: u32, out: []i16) usize {
+        if (self.source == .device) return self.readDevice(&self.source.device, out);
+        const due = @as(u64, elapsed_ms) * self.rate + self.remainder;
+        self.remainder = due % 1000;
+        const count: usize = @intCast(@min(due / 1000, out.len));
+        switch (self.source) {
+            .none, .device => return 0,
+            .tone => |*tone| for (out[0..count]) |*value| {
+                value.* = tone.next(self.rate);
+            },
+            .replay => |*replay| for (out[0..count]) |*value| {
+                value.* = replay.next(self.rate);
+            },
+        }
+        return count;
+    }
+};
+
+/// Starts arecord, writing raw mono samples at the rate to its standard output.
+fn openDevice(io: std.Io, rate: u32, device_name: []const u8) !Device {
+    var rate_text: [16]u8 = undefined;
+    const argv = [_][]const u8{
+        "arecord",                                                      "-q", "-t",        "raw", "-f", "S16_LE", "-c", "1", "-r",
+        std.fmt.bufPrint(&rate_text, "{d}", .{rate}) catch unreachable, "-D", device_name,
+    };
+    return .{ .command = try .start(io, &argv, .{}) };
+}
+
+/// Opens an input from the text of QUBIX_AUDIO_IN, or the microphone without it.
+pub fn openSpec(io: std.Io, spec_text: ?[]const u8, device_name: ?[]const u8, rate: u32, file_buffer: []u8) Input {
+    var input: Input = .{ .io = io, .rate = rate };
+    const text = spec_text orelse {
+        if (builtin.os.tag != .linux) {
+            input.problem = "No microphone here. Set QUBIX_AUDIO_IN.";
+            return input;
+        }
+        input.source = .{ .device = openDevice(io, rate, device_name orelse "default") catch |err| {
+            input.problem = if (err == error.FileNotFound) "No arecord: install alsa-utils." else "Can't start arecord.";
+            return input;
+        } };
+        return input;
+    };
+    switch (parseSpec(text)) {
+        .tone => |tone| input.source = .{ .tone = tone },
+        .file => |path| {
+            const bytes = std.Io.Dir.cwd().readFile(io, path, file_buffer) catch {
+                input.problem = "Can't read the QUBIX_AUDIO_IN file.";
+                return input;
+            };
+            const info = wav.parse(bytes, bytes.len) catch {
+                input.problem = "QUBIX_AUDIO_IN is no 16-bit WAV file.";
+                return input;
+            };
+            input.source = .{ .replay = .{ .bytes = bytes, .info = info } };
+        },
+    }
+    return input;
+}
+
+pub const Player = enum { aplay, play, afplay };
+
+/// What QUBIX_AUDIO_OUT asks for.
+pub const Choice = union(enum) {
+    /// The player of the system: aplay on Linux, play or else afplay on macOS.
+    auto,
+    /// No sound, on purpose.
+    off,
+    player: Player,
+
+    /// "none" and "off" are silence. A name that is no player means the system's.
+    pub fn parse(text: ?[]const u8) Choice {
+        const name = text orelse return .auto;
+        if (std.mem.eql(u8, name, "off") or std.mem.eql(u8, name, "none")) return .off;
+        return .{ .player = std.meta.stringToEnum(Player, name) orelse return .auto };
+    }
+};
+
+/// How samples reach the speaker.
+pub const Kind = enum {
+    /// No player: the app need not make samples.
+    none,
+    /// Sound off on purpose: the app makes samples as it would, and they are thrown away.
+    discard,
+    /// `write` hands samples to a player as they are made.
+    stream,
+    /// The player reads only files: `playClip` writes one and plays it.
+    clip,
+};
+
+/// The buffer that aplay keeps, in microseconds: small, so that the sound follows the screen.
+const aplay_buffer_us = 50_000;
+
+pub const Output = struct {
+    io: std.Io,
+    /// Samples a second.
+    rate: u32,
+    choice: Choice = .auto,
+    /// Where a clip goes, for a player that reads only files.
+    clip_path: []const u8 = "",
+    running: ?Player = null,
+    command: ?Command = null,
+    /// Why there is no sound, for the screen.
+    problem: ?[]const u8 = null,
+
+    /// An output that QUBIX_AUDIO_OUT chooses. `open` or `playFile` starts the player.
+    pub fn init(io: std.Io, environment: *const Map, rate: u32, clip_path: []const u8) Output {
+        return .{ .io = io, .rate = rate, .choice = .parse(environment.get("QUBIX_AUDIO_OUT")), .clip_path = clip_path };
+    }
+
+    pub fn kind(self: *const Output) Kind {
+        if (self.choice == .off) return .discard;
+        const player = self.running orelse return .none;
+        return if (player == .afplay) .clip else .stream;
+    }
+
+    /// How long a sample takes from here to the speaker: the player's buffer and its start.
+    /// Estimates, to check on the device.
+    pub fn latencyMs(self: *const Output) u32 {
+        const player = self.running orelse return 0;
+        return switch (player) {
+            .aplay => 60,
+            .play => 50,
+            .afplay => 80,
+        };
+    }
+
+    /// The players to try, in order.
+    fn candidates(self: *const Output) []const Player {
+        return switch (self.choice) {
+            .off => &.{},
+            .player => |player| switch (player) {
+                .aplay => &.{.aplay},
+                .play => &.{.play},
+                .afplay => &.{.afplay},
+            },
+            .auto => switch (builtin.os.tag) {
+                .linux => &.{.aplay},
+                .macos => &.{ .play, .afplay },
+                else => &.{},
+            },
+        };
+    }
+
+    /// Starts a player: on the samples of its standard input, or on a file.
+    fn start(self: *Output, player: Player, file: ?[]const u8) !Command {
+        var rate_buffer: [16]u8 = undefined;
+        const rate = std.fmt.bufPrint(&rate_buffer, "{d}", .{self.rate}) catch unreachable;
+        const buffer_option = std.fmt.comptimePrint("--buffer-time={d}", .{aplay_buffer_us});
+        const stream_argv: []const []const u8 = switch (player) {
+            .aplay => &.{ "aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", rate, "-c", "1", buffer_option, "-" },
+            .play => &.{ "play", "-q", "--buffer", "2048", "-t", "raw", "-r", rate, "-e", "signed-integer", "-b", "16", "-c", "1", "-L", "-" },
+            .afplay => return error.NoStream,
+        };
+        if (file) |path| {
+            const argv: []const []const u8 = switch (player) {
+                .aplay => &.{ "aplay", "-q", path },
+                .play => &.{ "play", "-q", path },
+                .afplay => &.{ "afplay", path },
+            };
+            return .start(self.io, argv, .{ .output = false });
+        }
+        return .start(self.io, stream_argv, .{ .input = true, .output = false });
+    }
+
+    fn fail(self: *Output, problem: []const u8) void {
+        self.stop();
+        self.running = null;
+        self.problem = problem;
+    }
+
+    /// Ends what is playing, at once.
+    pub fn stop(self: *Output) void {
+        if (self.command) |*command| command.stop();
+        self.command = null;
+    }
+
+    /// Finds a player for samples made as they play. A streaming one starts now; afplay
+    /// starts with each clip.
+    pub fn open(self: *Output) void {
+        self.close();
+        self.problem = if (self.choice == .off) "Sound off" else null;
+        for (self.candidates()) |player| {
+            if (player == .afplay) {
+                self.running = .afplay;
+                return;
+            }
+            self.command = self.start(player, null) catch |err| {
+                std.log.info("can't start {t}: {t}", .{ player, err });
+                continue;
+            };
+            self.running = player;
+            return;
+        }
+        if (self.choice != .off) {
+            std.log.info("no audio player: sound goes through aplay on Linux, and play (sox) or afplay on macOS", .{});
+            self.problem = "No audio player";
+        }
+    }
+
+    /// Hands samples to a streaming player. This waits only while its buffer is full.
+    pub fn write(self: *Output, samples: []const i16) void {
+        const command = if (self.command) |*running| running else return;
+        var bytes: [4096]u8 = undefined;
+        var at: usize = 0;
+        while (at < samples.len) {
+            const piece = samples[at..@min(samples.len, at + bytes.len / 2)];
+            command.write(wav.encode(piece, &bytes)) catch |err| {
+                std.log.info("the audio player stopped: {t}", .{err});
+                return self.fail("Player stopped");
+            };
+            at += piece.len;
+        }
+    }
+
+    /// Writes samples to the clip file and plays it with afplay, instead of the last one.
+    pub fn playClip(self: *Output, samples: []const i16) void {
+        self.stop();
+        wav.writeFile(self.io, self.clip_path, self.rate, samples) catch |err| {
+            std.log.info("can't write {s}: {t}", .{ self.clip_path, err });
+            return self.fail("Can't write clip");
+        };
+        self.command = self.start(.afplay, self.clip_path) catch |err| {
+            std.log.info("can't start afplay: {t}", .{err});
+            return self.fail("No audio player");
+        };
+    }
+
+    /// Plays a WAV file with the first player that starts, instead of what plays. Returns
+    /// false when there is none, or sound is off: the app then goes on in silence.
+    pub fn playFile(self: *Output, path: []const u8) bool {
+        self.stop();
+        if (self.choice == .off) return false;
+        for (self.candidates()) |player| {
+            self.command = self.start(player, path) catch continue;
+            self.running = player;
+            self.problem = null;
+            return true;
+        }
+        self.problem = "No audio player";
+        return false;
+    }
+
+    /// Stops the sound and lets go of the player.
+    pub fn close(self: *Output) void {
+        self.stop();
+        self.running = null;
+    }
+};
+
+test "tones are parsed, and anything else is a file" {
+    try std.testing.expectEqual(446, parseSpec("tone:446").tone.frequency);
+    const clipped = parseSpec("tone:440:clip").tone;
+    try std.testing.expect(clipped.amplitude > 1);
+    try std.testing.expect(parseSpec("tone:220:bursts").tone.bursts);
+    try std.testing.expectEqual(0, parseSpec("silence").tone.amplitude);
+    try std.testing.expectEqualStrings("tone:abc", parseSpec("tone:abc").file);
+    try std.testing.expectEqualStrings("notes.wav", parseSpec("notes.wav").file);
+}
+
+test "time makes as many samples as the rate says" {
+    var input: Input = .{ .io = std.testing.io, .rate = 16000, .source = .{ .tone = .{} } };
+    var out: [4000]i16 = undefined;
+    var total: usize = 0;
+    // 33 ms each time: the parts of a sample add up.
+    for (0..30) |_| total += input.read(33, &out);
+    try std.testing.expectEqual(990 * 16, total);
+    try std.testing.expectEqual(0, input.read(0, &out));
+    // A buffer too small takes what fits.
+    try std.testing.expectEqual(4000, input.read(1000, &out));
+}
+
+test "a clipped tone stays at full scale, and silence is zero" {
+    var input: Input = .{ .io = std.testing.io, .rate = 48000, .source = .{ .tone = parseSpec("tone:440:clip").tone } };
+    var out: [480]i16 = undefined;
+    _ = input.read(10, &out);
+    try std.testing.expectEqual(32767, std.mem.max(i16, &out));
+    try std.testing.expectEqual(-32767, std.mem.min(i16, &out));
+    input.source = .{ .tone = parseSpec("silence").tone };
+    _ = input.read(10, &out);
+    try std.testing.expectEqual(0, std.mem.max(i16, &out));
+}
+
+test "a file is resampled to the input's rate and loops" {
+    // 8 frames at 8 kHz: a ramp.
+    var file: [wav.header_size + 16]u8 = undefined;
+    file[0..wav.header_size].* = wav.header(8000, 16);
+    _ = wav.encode(&.{ 0, 100, 200, 300, 400, 500, 600, 700 }, file[wav.header_size..]);
+    var input: Input = .{ .io = std.testing.io, .rate = 16000, .source = .{ .replay = .{ .bytes = &file, .info = try wav.parse(&file, file.len) } } };
+    var out: [16]i16 = undefined;
+    try std.testing.expectEqual(16, input.read(1, &out));
+    try std.testing.expectEqualSlices(i16, &.{ 0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 350 }, &out);
+}
+
+test "a missing file is a problem, not a crash" {
+    var buffer: [64]u8 = undefined;
+    const input = openSpec(std.testing.io, "/no/such/file.wav", null, 16000, &buffer);
+    try std.testing.expect(input.problem != null);
+    try std.testing.expectEqual(Source.none, input.source);
+}
+
+test "the device's samples are read as they come, and its end is a problem" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    // printf stands in for arecord: two samples, 1 and -2, and the first byte of a third.
+    var input: Input = .{ .io = std.testing.io, .rate = 16000, .source = .{ .device = .{
+        .command = try .start(std.testing.io, &.{ "printf", "\\001\\000\\376\\377\\003" }, .{}),
+    } } };
+    var out: [8]i16 = undefined;
+    var count: usize = 0;
+    for (0..1000) |_| {
+        count += input.read(10, out[count..]);
+        if (input.problem != null) break;
+        std.testing.io.sleep(.fromMilliseconds(2), .awake) catch {};
+    }
+    try std.testing.expectEqualSlices(i16, &.{ 1, -2 }, out[0..count]);
+    try std.testing.expectEqualStrings("The microphone stopped.", input.problem.?);
+    try std.testing.expectEqual(Source.none, input.source);
+}
+
+test "QUBIX_AUDIO_OUT chooses the player" {
+    try std.testing.expectEqual(Choice.auto, Choice.parse(null));
+    try std.testing.expectEqual(Choice.off, Choice.parse("off"));
+    try std.testing.expectEqual(Choice.off, Choice.parse("none"));
+    try std.testing.expectEqual(Choice{ .player = .aplay }, Choice.parse("aplay"));
+    try std.testing.expectEqual(Choice.auto, Choice.parse("speakers"));
+}
+
+test "sound off makes no sound and says so, and a missing player is no crash" {
+    var output: Output = .{ .io = std.testing.io, .rate = 44100, .choice = .off };
+    output.open();
+    try std.testing.expectEqual(Kind.discard, output.kind());
+    try std.testing.expectEqualStrings("Sound off", output.problem.?);
+    output.write(&.{ 1, 2, 3 });
+    try std.testing.expect(!output.playFile("song.wav"));
+    output.close();
+}

@@ -107,7 +107,9 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | Event | Meaning |
 | --- | --- |
 | `key down enter`, `key up enter` | a key is pressed and released |
-| `key down ctrl+c` | a key with a modifier |
+| `key down ctrl+c`, `key down ctrl+shift+tab` | a key with modifiers, in the order `ctrl+`, `alt+`, `shift+`, `fn+` |
+| `key down shift+a` | Shift with a letter: the app gets `A`, with Shift set, so a text field types the capital |
+| `key repeat enter` | a held key that the keyboard sends again: a press with `repeat` set |
 | `battery 82`, `charging on` | the battery |
 | `wifi 3` | signal strength, 0 to 4; 0 is off |
 | `clock 14:07`, `date 2026-12-18` | the time and the date, sent every minute |
@@ -293,7 +295,9 @@ folder again, so a file saved in Editor shows its new size, and the system appli
 changed in Settings.
 
 [Settings](../apps/settings) keeps its values in a text file of `key value` lines:
-`QUBIX_SETTINGS`, or else `~/.config/qubix/settings.conf` (`$XDG_CONFIG_HOME` when set).
+`QUBIX_SETTINGS`, or else `settings.conf` in the configuration folder that
+[paths.zig](../kit/paths.zig) finds: `~/.config/qubix`, or `$XDG_CONFIG_HOME/qubix` when set,
+or the one in `QUBIX_HOME` when that is set.
 [settings.zig](../kit/settings.zig) reads and writes it, so the system and every app read
 the same values. A save writes a new file and renames it over the old one, so a failed
 save never leaves half a file. On the device every app starts with the saved theme; in the
@@ -327,7 +331,22 @@ a time. The apps for hardware the emulator doesn't have use samples, chosen by v
 | `QUBIX_STORE`, `QUBIX_STORE_URL` | Store | a catalogue folder such as `apps/store/sample/store`, or its web address |
 
 The settings file keeps lines it doesn't know, such as `store-url` or `speech-model`, when
-Settings saves it, so apps can keep their own settings there. When an app quits, the system
+Settings saves it, so apps can keep their own settings there.
+
+**Helpers for apps.** What several apps need is in the kit once, tested there:
+
+| In the kit | What it does |
+| --- | --- |
+| `kit.Command`, `kit.Job` ([command.zig](../kit/command.zig)) | Runs a program beside the app. A `Command` is read and written a little on each tick, never waiting, and `stop` ends it, as arecord or rpicam-vid need. A `Job` runs a command to its end within a time limit and keeps its output, as `iw dev wlan0 scan` needs; `finished` says once that it has ended, and how. |
+| `kit.paths` ([paths.zig](../kit/paths.zig)) | Where an app keeps its files: `config("infrared.conf")` in `~/.config/qubix`, `state("editor")` in `~/.local/state/qubix`, and `home()`. `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move them; `QUBIX_HOME` replaces the home folder for both, so a try with sample files never touches the real one. |
+| `kit.time` ([time.zig](../kit/time.zig)) | Local time. A `Zone` comes from `TZ` or `/etc/localtime`: a list of changes, and the POSIX rule for the years after it, such as `CET-1CEST,M3.5.0,M10.5.0/3`. `zone.local(seconds)` gives a `DateTime`, for file names and dates. The clock of the status bar uses it too. |
+| `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples to aplay or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
+| `kit.spi` ([spi.zig](../kit/spi.zig)) | SPI through Linux's spidev, for the caps' radios and readers. |
+
+None of them allocates or starts a thread; a `Zone` and the buffers are the app's. Apps in
+C++, Rust and OCaml get local time, the paths of files and SPI through the C interface (see
+below). Their own standard libraries run programs and write files, so commands, sound and
+WAV stay in Zig until an app in another language needs them. When an app quits, the system
 reads the installed apps again, so an app that the Store installed appears on Home at once.
 
 The language apps open their REPL on a pseudoterminal with echo off, and set prompts of their
@@ -369,7 +388,12 @@ that carries only `focus off` and `focus on`. The system sets `QUBIX_CONTROL` to
 process ID, and an app reads that pipe only when the system is its parent, so a program that
 a shell in Terminal runs leaves its input alone. When an app comes back to the front it
 drops the keys that arrived while it was away. Key events carry `fn` for keys the Fn layer
-doesn't change, such as `key down fn+tab`.
+doesn't change, such as `key down fn+tab`, and Shift for every key, such as Shift+Enter; a
+letter typed with Shift is still its capital. Linux sends a held key again with value 2:
+it arrives as a press with `repeat` set, under the name it went down with, so an app that
+sends keys on, such as Keyboard, can tell a held key from a new press. The emulator sends
+`key repeat` when the key of the computer repeats, and the clicked keys of the skin never
+repeat.
 
 Installed apps live in `QUBIX_APPS`, or else `~/.local/share/qubix/apps`, the same place on
 the device and on a computer. Each has its own folder with `app.conf`, `icon.txt` and the
@@ -472,6 +496,16 @@ rows in view and the number of all of them, and `qubix_ui_list_window_with` also
 row's value colour and bitmap, as Zig's `ListItem` has them. Its options make the rows
 compact or dense. `qubix_list_key`, `qubix_list_clamp` and `qubix_tabs_key` are the states
 of lists and tabs.
+
+A `qubix_key` has the fields of a Zig key: `named` or `character`, `down`, and `ctrl`,
+`alt`, `shift`, `function` and `repeat`. New fields go at the end, so an app built before
+them still reads the first ones. `qubix_local_time` gives the date and time of a moment in
+the device's time zone, `qubix_config_path` and `qubix_state_path` where an app keeps a
+file, and `qubix_spi_open`, `_transfer` and `_close` an SPI device by number. These are
+there because the languages lack them or reach them only through a library: Rust's standard
+library has no local time, and Rust and OCaml can't make spidev's ioctl calls without one.
+One tested place serves all three. They take buffers from the app and keep nothing on the
+heap.
 
 The header names the kit's limits, such as `QUBIX_MAX_ELEMENTS`, and its measures: the
 screen, the content area between the bars, and the heights of rows, compact controls, dense
