@@ -46,20 +46,14 @@ fn lowered(event: kit.KeyEvent) kit.KeyEvent {
     return plain;
 }
 
-/// A history row. Its input is cut with "..." where it would reach the result.
+/// A history row: the kit's list row ends a long input in "..." before its result, which
+/// stays whole.
 fn historyRow(ui: *kit.Ui, line: *const Entry, selected: bool) *kit.ui.Element {
-    const row = ui.listRow(.{
+    return ui.listRow(.{
         .label = line.inputText(),
         .value = line.outputText(),
         .value_color = if (line.is_error) kit.Role.highlight else null,
     }, selected);
-    // The row is the label, a spacer and the value. The label takes the spacer's room instead,
-    // so a long one shortens itself and the value stays whole.
-    var parts = row.iterator();
-    const label = parts.next().?;
-    parts.next().?.style.grow = 0;
-    _ = label.ellipsis().grow();
-    return row;
 }
 
 pub const Calculator = struct {
@@ -496,6 +490,8 @@ test "every screen draws in both themes, with a long line cut before its result"
     const label = parts.next().?;
     _ = parts.next();
     const value = parts.next().?;
+    try std.testing.expect(label.style.ellipsis);
+    try std.testing.expect(label.rect.w < kit.mono.measure(calculator.history[0].inputText()));
     try std.testing.expect(label.rect.x + label.rect.w <= value.rect.x);
     try std.testing.expectEqual(kit.mono.measure("91"), value.rect.w);
 }

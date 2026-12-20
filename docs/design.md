@@ -710,8 +710,9 @@ Chinese font. Ctrl+Space switches the [input method](#simplified-chinese-input) 
 spelled shows underlined at the cursor with six candidates; the program sees none of it
 until a candidate is chosen, and then gets the text as UTF-8. Esc drops the word first; the
 next Esc goes to the program. Fn+Ctrl+Space sends Ctrl+Space itself to the program. A word
-half spelled is dropped when Terminal leaves the front. The title is cut to 24 characters,
-so that the device status keeps its room, and the bell is a line in the highlight colour
+half spelled is dropped when Terminal leaves the front. The title fits the kit's
+`title_room` of 24 characters before the device status: a long program title ends in `~`
+before the columns and the language, which stay. The bell is a line in the highlight colour
 under the title bar. [SSH](#ssh) sessions run in Terminal, so they get the same. Tested
 headless with a shell that reads `A你好B` typed this way.
 
@@ -861,6 +862,10 @@ on the device.
 
 The details of the screens:
 
+- The title is the whole folder, with home as `~`. The title bar cuts a long one and ends
+  it in `~`, as every title, so `~/projects/qubix/apps/files/src/` shows as
+  `~/projects/qubix/apps/f~`. A form shows the folder or the name whole beside `In` or
+  `Current name`, and ends a long one in `...`.
 - The list has compact rows, seven at a time, as many as the content box holds. A name too
   long for its row ends in `~`, and a folder keeps its `/`. An entry that can't be read says
   `no access` where a file's size goes.

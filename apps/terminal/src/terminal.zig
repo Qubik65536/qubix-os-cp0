@@ -22,8 +22,6 @@ const pan_step = 5;
 /// The pan bar, this far below the last row.
 const bar_gap = 5;
 const bar_height = 3;
-/// Characters of the title that fit left of the device status in the title bar.
-const title_room = 24;
 /// Output and keys keep the fast poll this long. Then the app polls less often, to save power.
 const busy_ms = 2000;
 const busy_poll_ms = 30;
@@ -483,13 +481,15 @@ pub const Terminal = struct {
     }
 
     /// The title bar: the program's title, the columns in view and the input language, as in
-    /// "qubix@cp0:~/term 26-65 EN".
+    /// "qubix@cp0:~/term 26-65 EN". The title bar would cut the end of a long one, so the
+    /// program's part is cut in the middle instead, with the same ~, and the columns and the
+    /// language stay.
     fn titleLine(self: *const Terminal, ui: *kit.Ui) []const u8 {
         var columns_buffer: [16]u8 = undefined;
         const columns = self.columnsText(&columns_buffer);
         const language = self.input.language.label();
         var title_buffer: [64]u8 = undefined;
-        const title = self.titleText(title_room - columns.len - language.len - 2, &title_buffer);
+        const title = self.titleText(kit.ui.title_room - columns.len - language.len - 2, &title_buffer);
         return ui.print("{s} {s} {s}", .{ title, columns, language });
     }
 
@@ -748,6 +748,19 @@ test "the title shows the columns in view and the input language" {
     try std.testing.expectEqual(0x597d, line[2].character);
     const theme = kit.BuiltInTheme.default.load();
     terminal.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+}
+
+test "a long program title is cut with ~, and the columns and the language stay" {
+    const terminal = &test_terminal;
+    terminal.setUp(null);
+    terminal.grid.feed("\x1b]0;qubix@cp0:~/projects/qubix/apps/terminal\x07");
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    const line = terminal.titleLine(&ui);
+    try std.testing.expectEqualStrings("qubix@cp0:~/proje~ 40 EN", line);
+    // It fits the room of the title bar, which so draws it whole.
+    var cut: [4 * kit.ui.title_room]u8 = undefined;
+    try std.testing.expectEqualStrings(line, kit.widgets.fittedTitle(line, &cut));
 }
 
 test "Esc drops a word being spelled first, and the next Esc is the program's" {

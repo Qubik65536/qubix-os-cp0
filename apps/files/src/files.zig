@@ -19,8 +19,6 @@ const content_width = kit.widgets.content.w - kit.ui.screen_padding.left - kit.u
 const content_height = kit.widgets.content.h - kit.ui.screen_padding.top - kit.ui.screen_padding.bottom;
 /// Compact rows, for more entries at once: seven in the content box.
 const visible_rows: usize = @intCast(@divTrunc(content_height, kit.ui.compact_height));
-/// Characters of the title that fit before the signal strength in the title bar.
-const title_room = 24;
 /// Characters of a name in a dialog, which wraps the rest of its question.
 const dialog_name_room = 24;
 const editor_name = "qubix-editor" ++ (if (builtin.os.tag == .windows) ".exe" else "");
@@ -513,7 +511,7 @@ pub const Files = struct {
             // The row's padding and the gaps around the value, on the spacing scale.
             const spare = 2 * kit.ui.Space.medium.pixels() + 2 * kit.ui.Space.large.pixels();
             const room: usize = @intCast(@divTrunc(content_width - spare - kit.mono.measure(detail), kit.mono.advance));
-            var name: [4 * title_room + 64]u8 = undefined;
+            var name: [max_name + 1]u8 = undefined;
             const shown = fitted(self.entries.name(index), if (entry.kind == .folder) "/" else "", room, &name);
             item.* = .{ .label = ui.keepBytes(shown), .value = if (detail.len > 0) detail else null };
         }
@@ -548,10 +546,11 @@ pub const Files = struct {
             .rename => if (is_folder) "Rename folder" else "Rename file",
             .delete => unreachable,
         };
-        var value_buffer: [4 * title_room]u8 = undefined;
+        // The pair ends a long value in dots, so it stays whole here.
+        var value_buffer: [paths.max_path + 2]u8 = undefined;
         const value = switch (form) {
-            .new_file, .new_folder => paths.title(self.folder(), self.home(), title_room, &value_buffer),
-            else => fitted(self.selectedName().?, "", title_room, &value_buffer),
+            .new_file, .new_folder => paths.title(self.folder(), self.home(), &value_buffer),
+            else => self.selectedName().?,
         };
         var title_buffer: [32]u8 = undefined;
         ui.title(ui.keepBytes(self.name_field.title(switch (form) {
@@ -573,8 +572,9 @@ pub const Files = struct {
 
     pub fn view(self: *const Files, ui: *kit.Ui) void {
         if (self.form) |form| if (form != .delete) return self.formScreen(ui, form);
-        var title: [title_room]u8 = undefined;
-        ui.title(ui.keepBytes(paths.title(self.folder(), self.home(), title_room, &title)));
+        // The title bar cuts a long path and ends it in ~.
+        var title: [paths.max_path + 2]u8 = undefined;
+        ui.title(ui.keepBytes(paths.title(self.folder(), self.home(), &title)));
         ui.add(self.folderContent(ui));
         if (self.form == .delete) {
             ui.dialog(self.deleteQuestion(ui), &delete_answers, &self.answer);
@@ -621,9 +621,9 @@ fn namedKey(key: kit.NamedKey) kit.KeyEvent {
 
 fn titleOf(files: *const Files) []const u8 {
     const buffer = struct {
-        var text: [title_room]u8 = undefined;
+        var text: [paths.max_path + 2]u8 = undefined;
     };
-    return paths.title(files.folder(), files.home(), title_room, &buffer.text);
+    return paths.title(files.folder(), files.home(), &buffer.text);
 }
 
 fn startInSample(editor_folder: ?[]const u8) *Files {
@@ -661,6 +661,24 @@ test "Enter opens a folder, and Esc goes back with it selected" {
     // Backspace goes up but doesn't quit; Esc in the start folder does.
     try std.testing.expectEqual(kit.Action.none, files.handleKey(namedKey(.backspace)));
     try std.testing.expectEqual(kit.Action.quit, files.handleKey(namedKey(.esc)));
+}
+
+test "a deep folder's title is whole, and the title bar ends it in ~" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    try home.dir.createDirPath(io, "projects/qubix/apps/files/src");
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, home_buffer[0..try home.dir.realPathFile(io, ".", &home_buffer)], null);
+    const files = &test_files;
+    try files.goTo("projects/qubix/apps/files/src", null);
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    files.view(&ui);
+    try std.testing.expectEqualStrings("~/projects/qubix/apps/files/src/", ui.title_text.?);
+    ui.end();
+    var cut: [4 * kit.ui.title_room]u8 = undefined;
+    try std.testing.expectEqualStrings("~/projects/qubix/apps/f~", kit.widgets.fittedTitle(ui.title_text.?, &cut));
 }
 
 test "each folder keeps its selection while you browse" {
