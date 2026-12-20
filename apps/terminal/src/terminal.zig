@@ -269,6 +269,16 @@ pub const Terminal = struct {
         self.quiet_ms = 0;
     }
 
+    /// The device has no mouse, so Alt+PgUp and Alt+PgDn stand for its wheel while the program
+    /// asks for mouse reports, such as less or vi with the mouse on. The wheel turns at the
+    /// cursor's cell.
+    fn turnWheel(self: *Terminal, up: bool) kit.Action {
+        var buffer: [keys.max_length]u8 = undefined;
+        const column = @min(self.grid.cursor.x, self.grid.columns - 1);
+        self.send(keys.wheel(up, column, self.grid.cursor.y, self.grid.mouse_sgr, &buffer));
+        return .none;
+    }
+
     /// The input method has the keys first: Ctrl+Space, and every key while a word is spelled.
     /// Returns whether it took the key.
     fn typeText(self: *Terminal, event: kit.KeyEvent) bool {
@@ -313,10 +323,12 @@ pub const Terminal = struct {
                 return .none;
             },
             .pgup => if (event.alt) {
+                if (self.grid.reportsMouse()) return self.turnWheel(true);
                 self.scrollBack(@intCast(self.grid.rows));
                 return .none;
             },
             .pgdn => if (event.alt) {
+                if (self.grid.reportsMouse()) return self.turnWheel(false);
                 self.scrollBack(-@as(isize, @intCast(self.grid.rows)));
                 return .none;
             },
@@ -940,6 +952,33 @@ test "a program that asks for mouse reporting and bracketed paste gets plain key
     try std.testing.expect(std.mem.startsWith(u8, terminal.grid.rowText(0, &text), "ready"));
     typeEvents(terminal, &.{ letterKey('a'), letterKey('b'), .{ .key = .{ .named = .enter }, .down = true } });
     try waitFor(terminal, " 61 62 0a");
+}
+
+test "while a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn the wheel at the cursor" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const alt_page_up: kit.KeyEvent = .{ .key = .{ .named = .pgup }, .down = true, .alt = true };
+    const alt_page_down: kit.KeyEvent = .{ .key = .{ .named = .pgdn }, .down = true, .alt = true };
+    // Without echo or lines, so the program reads the reports as they come; tr makes them
+    // readable on the screen.
+    const read_reports = "head -c 20 | tr '\\033' E";
+    var terminal = try startCommand(arena.allocator(), "stty -icanon -echo min 1; printf '\\033[?1000h\\033[?1006hready'; " ++ read_reports);
+    try waitFor(terminal, "ready");
+    typeEvents(terminal, &.{ alt_page_up, alt_page_down });
+    try waitFor(terminal, "readyE[<64;6;1ME[<65;6;1M");
+    try std.testing.expectEqual(0, terminal.back);
+    // Drags without SGR: the button, column and row as bytes.
+    terminal = try startCommand(arena.allocator(), "stty -icanon -echo min 1; printf '\\033[?1002hready'; head -c 12 | tr '\\033' E");
+    try waitFor(terminal, "ready");
+    typeEvents(terminal, &.{ alt_page_up, alt_page_down });
+    try waitFor(terminal, "readyE[M`&!E[Ma&!");
+    // When the program stops asking, the keys look back through the scrollback again.
+    terminal.setUp(null);
+    for (0..30) |_| terminal.grid.feed("line\r\n");
+    terminal.grid.feed("\x1b[?1000h\x1b[?1000l");
+    _ = terminal.handleKey(alt_page_up);
+    try std.testing.expectEqual(8, terminal.back);
 }
 
 test "the shell, unlike a command, quits as soon as it ends" {

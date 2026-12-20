@@ -162,6 +162,7 @@ A modified key must not trigger the plain tap or hold action.
 | [Files](#files) | N / M / R / D | New file / new folder / rename / delete |
 | [Terminal](#terminal) | F4 / F5 · F6 | Pan left / right · 40 or 80 columns |
 | [Terminal](#terminal) | Ctrl+F4 / Ctrl+F5 / Ctrl+F6 | Send F4, F5 or F6 to the program |
+| [Terminal](#terminal) | Alt+PgUp / Alt+PgDn | Scroll back, or the wheel when the program asks for the mouse |
 | [Keyboard](#session-modes) | Fn+Space | Choose a mode |
 | Type | Fn+Esc / Esc | Send Esc to the computer / return to Devices |
 | [Media remote](#media-remote) | Q/W/E and A/S/D | Playback and volume |
@@ -704,10 +705,16 @@ so jobs go on while another app is in front. The screen handles the escape seque
 that shells, `less`, `top` and `vi` use, and maps their colours to theme roles. Alt+PgUp
 and Alt+PgDn scroll back through 500 lines. Terminal quits when the shell ends. Tested
 headless on macOS and Linux and with the device build in an arm64 Linux container; not yet
-on the device. A program may ask for mouse reports or bracketed paste, as `vi` and newer
-shells do: Terminal has no pointer and nothing to paste yet, so it sends plain keys, and a
-test drives such a program through the pseudoterminal. How a pointer and pasting would work
-is not decided yet.
+on the device. While a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn its
+mouse wheel, as below. A program that asks for bracketed paste gets plain keys, as Terminal
+has nothing to paste yet. Tests drive both kinds of program through the pseudoterminal.
+
+**Decided (Dec 20, 2026): Alt+PgUp and Alt+PgDn are the wheel.** The device has no mouse.
+When a program asks for mouse reports (modes 1000, 1002 or 1003), such as `less` or `vi`
+with the mouse on, Alt+PgUp sends a wheel turn up and Alt+PgDn one down, at the cursor's
+cell. The report is in the SGR form when the program asks for it (mode 1006), else in
+xterm's first form. When the program stops asking, the keys look back through the
+scrollback again, as before.
 
 **Built: Chinese.** Wide characters, such as Chinese, take two cells and draw with the
 Chinese font. Ctrl+Space switches the [input method](#simplified-chinese-input) between

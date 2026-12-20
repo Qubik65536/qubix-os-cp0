@@ -95,6 +95,17 @@ pub fn encode(event: kit.KeyEvent, application_cursor: bool, buffer: *[max_lengt
     };
 }
 
+/// A turn of the mouse wheel at a cell, counted from 0, as xterm reports it: in SGR form,
+/// ESC [ < 64 ; column ; row M for up and 65 for down, or else as ESC [ M and three bytes of
+/// 32 more than the button, the column and the row. A byte holds columns up to 223.
+pub fn wheel(up: bool, column: usize, row: usize, sgr: bool, buffer: *[max_length]u8) []const u8 {
+    const button: usize = if (up) 64 else 65;
+    if (sgr) return std.fmt.bufPrint(buffer, "\x1b[<{d};{d};{d}M", .{ button, column + 1, row + 1 }) catch unreachable;
+    const bytes = [_]u8{ 0x1b, '[', 'M', @intCast(32 + button), @intCast(@min(32 + column + 1, 255)), @intCast(@min(32 + row + 1, 255)) };
+    @memcpy(buffer[0..bytes.len], &bytes);
+    return buffer[0..bytes.len];
+}
+
 fn expectKey(expected: []const u8, event: kit.KeyEvent, application_cursor: bool) !void {
     var buffer: [max_length]u8 = undefined;
     try std.testing.expectEqualStrings(expected, encode(event, application_cursor, &buffer));
@@ -159,4 +170,12 @@ test "editing and function keys" {
 test "system keys and key releases send nothing" {
     try expectKey("", named(.louder), false);
     try expectKey("", .{ .key = .{ .character = 'a' }, .down = false }, false);
+}
+
+test "the wheel reports its cell, in SGR form or in bytes" {
+    var buffer: [max_length]u8 = undefined;
+    try std.testing.expectEqualStrings("\x1b[<64;6;1M", wheel(true, 5, 0, true, &buffer));
+    try std.testing.expectEqualStrings("\x1b[<65;80;8M", wheel(false, 79, 7, true, &buffer));
+    try std.testing.expectEqualStrings("\x1b[M`&!", wheel(true, 5, 0, false, &buffer));
+    try std.testing.expectEqualStrings("\x1b[Ma&!", wheel(false, 5, 0, false, &buffer));
 }

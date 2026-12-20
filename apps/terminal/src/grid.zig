@@ -137,6 +137,11 @@ pub const Grid = struct {
     cursor_visible: bool = true,
     /// Arrow keys send ESC O A instead of ESC [ A.
     application_cursor: bool = false,
+    /// The mouse reports a program asked for, one bit each: 1000 clicks, 1002 drags and 1003
+    /// all motion. Any of them gets the wheel.
+    mouse_modes: u3 = 0,
+    /// Mouse reports in SGR form (1006), ESC [ < b ; x ; y M, instead of bytes after ESC [ M.
+    mouse_sgr: bool = false,
     last_printed: u21 = ' ',
 
     title: [max_title]u8 = undefined,
@@ -189,6 +194,11 @@ pub const Grid = struct {
         self.history_start = 0;
         self.history_count = 0;
         self.reset(columns, rows);
+    }
+
+    /// Whether the program asked for mouse reports.
+    pub fn reportsMouse(self: *const Grid) bool {
+        return self.mouse_modes != 0;
     }
 
     pub fn lines(self: *Grid) *[max_rows]Line {
@@ -654,6 +664,11 @@ pub const Grid = struct {
                 if (!on) self.cursor.pending_wrap = false;
             },
             25 => self.cursor_visible = on,
+            1000, 1002, 1003 => {
+                const bit = @as(u3, 1) << @intCast(@min(mode - 1000, 2));
+                if (on) self.mouse_modes |= bit else self.mouse_modes &= ~bit;
+            },
+            1006 => self.mouse_sgr = on,
             47 => self.useAlternate(on, false),
             1047 => self.useAlternate(on, true),
             1048 => if (on) self.saveCursor() else self.restoreCursor(),
@@ -1159,6 +1174,19 @@ test "the cursor position and the device are reported" {
     grid.feed("\x1b[4;7H\x1b[6n\x1b[5n\x1b[c\x1b[>c");
     try std.testing.expectEqualStrings("\x1b[4;7R\x1b[0n\x1b[?1;2c\x1b[>0;0;0c", grid.takeResponse());
     try std.testing.expectEqualStrings("", grid.takeResponse());
+}
+
+test "mouse reports: any of 1000, 1002 and 1003 turns them on, 1006 picks SGR, and a reset ends them" {
+    const grid = fresh(5, 2);
+    try std.testing.expect(!grid.reportsMouse());
+    grid.feed("\x1b[?1000;1006h");
+    try std.testing.expect(grid.reportsMouse() and grid.mouse_sgr);
+    grid.feed("\x1b[?1002h\x1b[?1000l");
+    try std.testing.expect(grid.reportsMouse());
+    grid.feed("\x1b[?1002l\x1b[?1006l");
+    try std.testing.expect(!grid.reportsMouse() and !grid.mouse_sgr);
+    grid.feed("\x1b[?1003h\x1bc");
+    try std.testing.expect(!grid.reportsMouse());
 }
 
 test "modes: application cursor keys, autowrap and cursor visibility" {
