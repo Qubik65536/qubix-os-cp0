@@ -506,6 +506,12 @@ pub const Nfc = struct {
                 self.note = .written;
             },
             .failed, .removed => self.step = .waiting,
+            // A message too large for the tag can still go by tap, which has no size to fill.
+            .too_small => {
+                self.view_kind = .share;
+                self.method = .tap;
+                self.choose();
+            },
             else => {},
         }
     }
@@ -808,6 +814,7 @@ pub const Nfc = struct {
                 .confirm => &.{ .{ .key = "ent", .action = "write" }, .{ .key = "esc", .action = "cancel" } },
                 .done => &.{.{ .key = "ent", .action = "done" }},
                 .failed, .removed => &.{ .{ .key = "ent", .action = "retry" }, .{ .key = "esc", .action = "back" } },
+                .too_small => &.{ .{ .key = "ent", .action = "share by tap" }, .{ .key = "esc", .action = "back" } },
                 .writing => &.{.{ .key = "esc", .action = "cancel" }},
                 else => &.{.{ .key = "esc", .action = "back" }},
             },
@@ -1017,6 +1024,21 @@ test "a used, read-only, too small or unreadable tag stays unchanged" {
         _ = pressNamed(screen, .esc);
         try std.testing.expectEqual(View.share, screen.view_kind);
     }
+}
+
+test "a message too large for the tag is offered by tap instead" {
+    const screen = startSamples();
+    tapSample(screen, "05-event.tag");
+    writeTo(screen, "08-blank-ntag213.tag");
+    try std.testing.expectEqual(Step.too_small, screen.step);
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(View.tap, screen.view_kind);
+    try std.testing.expectEqualSlices(u8, messageOf(imageOf("05-event.tag")), test_simulator.card().?);
+    const small = imageOf("08-blank-ntag213.tag");
+    try std.testing.expect((try type2.read(small.memory[0..small.len])).isBlank());
+    renderBoth(screen);
+    _ = pressNamed(screen, .esc);
+    try std.testing.expectEqual(Note.card_cancelled, screen.note);
 }
 
 test "a cancelled write changes nothing, before or while writing" {
