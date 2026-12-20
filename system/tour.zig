@@ -1,13 +1,18 @@
 //! The launcher tour: 24 examples in six topics, each tried on the real screens of the system.
 //!
-//! An example starts on its screen with the selection in place, and the system watches what
-//! happens. When the task is done, the guide opens once: what you did, what you learned and
-//! the next example. Enter goes on, Esc resumes the same attempt and Tab opens all topics.
-//! For 0.3 s after the guide opens, Enter does nothing, so a double press can't skip an
-//! example. Esc on Home opens the guide early, as paused.
+//! An example starts on its screen with the selection in place: Home, or a built-in app that
+//! the system opens as Home does. The system tells the tour what happens: what it shows, and
+//! which app came to the front, left it or was closed. When the task is done, the guide opens
+//! once: what you did, what you learned and the next example. Enter goes on, Esc resumes the
+//! same attempt and Tab opens all topics. For 0.3 s after the guide opens, Enter does nothing,
+//! so a double press can't skip an example. Esc on Home opens the guide early, as paused.
 //!
-//! Only the examples on Home, the lock screen and Search are built on the device so far. The
-//! others are listed as planned.
+//! The system can't see inside an app: on the device the app reads the keys itself. So an
+//! example is done when the system sees its result: a page of Home, the lock screen, a search,
+//! the settings file after Settings, the number keys, or apps opened, closed and resumed.
+//! Where the result stays inside the app, such as a zoomed photo in Camera, Esc at the top of
+//! the app brings the guide back as tried, never as done. Examples that compare apps list them
+//! when one quits: F/X and Enter open another, and Esc opens the guide.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -44,9 +49,36 @@ pub const Topic = enum {
     }
 };
 
-/// How the system tells that an example is done. Examples without one are still planned on
-/// the device.
-pub const Check = enum { planned, page_two, lock_and_unlock, find_ssh };
+/// Where an example starts.
+pub const Start = union(enum) {
+    /// Home, on its first page and first tile.
+    home,
+    /// A built-in app, by its name on Home.
+    app: []const u8,
+    /// Apps to compare: the first opens, and Esc at its top lists them all.
+    list: []const []const u8,
+};
+
+/// How the system tells that an example is done.
+pub const Check = enum {
+    page_two,
+    lock_and_unlock,
+    find_ssh,
+    /// EXT power in row 3 of Quick Controls, after Settings was opened.
+    quick_swap,
+    /// A screen timeout of 5 min, after Settings has left the front.
+    timeout,
+    /// A position key on two pages of Home, and a favourite key.
+    number_keys,
+    /// Settings closed in the switcher, then GPS resumed from it.
+    close_and_resume,
+    /// GPS out of the front, another app in front, then GPS back.
+    keep_recording,
+    /// Every app of the list opened.
+    visit_all,
+    /// The result stays in the app: coming back from it is tried, not done.
+    tried,
+};
 
 pub const Stop = struct {
     title: []const u8,
@@ -55,11 +87,17 @@ pub const Stop = struct {
     /// What the guide says once it is done.
     takeaway: []const u8,
     /// The three steps of How to.
-    how: [3][]const u8 = .{ "", "", "" },
-    check: Check = .planned,
-    /// The key that starts it, and what it does, for the hint bar.
-    first: kit.widgets.Hint = .{ .key = "", .action = "" },
+    how: [3][]const u8,
+    start: Start = .home,
+    check: Check = .tried,
+    /// The key that starts it on Home, and what it does, for the hint bar. Examples that start
+    /// in an app have the app's tile selected on Home: Enter opens it again.
+    first: kit.widgets.Hint = .{ .key = "ent", .action = "open" },
 };
+
+const network_tools = [_][]const u8{ "network", "ssh", "tailscale" };
+const sound_tools = [_][]const u8{ "recorder", "tracker" };
+const games = [_][]const u8{ "trace", "bank-shot", "key-lab" };
 
 pub const stops = [_]Stop{
     .{ .title = "Turn the page", .task = "Move to the second page of Home.", .takeaway = "You reached page 2. Z goes back across the edge.", .check = .page_two, .first = .{ .key = "c", .action = "move right" }, .how = .{
@@ -72,32 +110,116 @@ pub const stops = [_]Stop{
         "Release Tab. Tap Tab once, then press Enter to unlock.",
         "You return to the same place, even in the middle of a search.",
     } },
-    .{ .title = "Quick Controls", .task = "Replace Airplane with EXT power.", .takeaway = "EXT power is now in row 3. Airplane is a spare in row 7." },
-    .{ .title = "Settings", .task = "Set Screen timeout to 5 min.", .takeaway = "Display shows when the screen sleeps." },
+    .{ .title = "Quick Controls", .task = "Replace Airplane with EXT power.", .takeaway = "EXT power is now in row 3. Airplane is a spare.", .check = .quick_swap, .first = .{ .key = "d", .action = "controls" }, .how = .{
+        "On Home, press D to see six rows. Press Esc to go back to Home.",
+        "Press Space, type quick, then press Enter for all 8 rows in Settings.",
+        "Press 3 to pick Airplane. Press 7 to swap in EXT power. Esc returns.",
+    } },
+    .{ .title = "Settings", .task = "Set Screen timeout to 5 min.", .takeaway = "Display shows when the screen sleeps.", .start = .{ .app = "settings" }, .check = .timeout, .how = .{
+        "Display is highlighted. Press Enter to open it.",
+        "Select Screen timeout and tap C until it says 5 min.",
+        "Press Esc until Settings closes. The guide checks the timeout.",
+    } },
     .{ .title = "The Qubix prompt", .task = "Find SSH from Home.", .takeaway = "In Search, letters type. On Home, C moves right.", .check = .find_ssh, .first = .{ .key = "spc", .action = "search" }, .how = .{
         "Press Space on Home. Fn+M jumps down three results.",
         "Fn+L moves back three. Fn+F and Fn+X move one row.",
         "Type ssh to narrow the list. Enter opens a match.",
     } },
-    .{ .title = "One field, two inputs", .task = "Rename Hello with a Chinese word.", .takeaway = "Tab shows the file keys. Ctrl+Space keeps the text." },
-    .{ .title = "Editor", .task = "Copy a line, check notes, find square.", .takeaway = "Ctrl+M selects, and Ctrl+F finds text while editing." },
-    .{ .title = "Calculator", .task = "Plot the function square(x).", .takeaway = "The curve shows y = 4 at x = 2." },
-    .{ .title = "Find apps in Store", .task = "Find Field Notes by code N42.", .takeaway = "A share code can find an app by itself." },
-    .{ .title = "Shortcuts and favourites", .task = "Pin Messages to 7 on both pages.", .takeaway = "Key 2 follows the page. Key 7 stays with Messages." },
-    .{ .title = "App switcher", .task = "Close Settings, then resume GPS.", .takeaway = "Backspace closed Settings. GPS kept recording." },
-    .{ .title = "Network tools", .task = "Explore Network, SSH and Tailscale.", .takeaway = "T shows your saved networks." },
-    .{ .title = "Messages and Radio", .task = "Talk on Radio while Chat stays open.", .takeaway = "Radio shows new texts. Tab returns to Chat." },
-    .{ .title = "NFC cards", .task = "Share the note from this tag.", .takeaway = "You can read a tag or share a note." },
-    .{ .title = "Camera", .task = "Take and review a zoomed photo.", .takeaway = "Z/C zoom. Press 4 for Gallery." },
-    .{ .title = "Keyboard and mouse", .task = "Switch from typing to mouse control.", .takeaway = "Switch modes to control a pointer or type." },
-    .{ .title = "GPS track", .task = "Keep recording while you use Editor.", .takeaway = "GPS kept recording while Editor was in front." },
-    .{ .title = "Audio scope", .task = "Look for clipping in the waveform.", .takeaway = "Spectrum shows the frequency peaks." },
-    .{ .title = "Sub-GHz listener", .task = "Find recent radio bursts.", .takeaway = "Compare bursts with signal levels." },
-    .{ .title = "Infrared remote", .task = "Try Sound, then find Back on TV.", .takeaway = "Tab changes remotes. N turns a page." },
-    .{ .title = "Linux terminal", .task = "Compare 40 and 80 column views.", .takeaway = "F6 switches the terminal width." },
-    .{ .title = "Run a script", .task = "Check the output of convert.py.", .takeaway = "Check the output and exit status after each run." },
-    .{ .title = "Recorder and Tracker", .task = "Record a note, then open Tracker.", .takeaway = "Timed notes link text to a moment in a recording." },
-    .{ .title = "Games and demos", .task = "Explore all three games and demos.", .takeaway = "Key Lab shows the keys you press." },
+    .{ .title = "One field, two inputs", .task = "Rename Hello with a Chinese word.", .takeaway = "Tab shows the file keys. Ctrl+Space keeps the text.", .start = .{ .app = "files" }, .how = .{
+        "In Files press Tab for N, M, R and D. R renames a folder, such as Hello.",
+        "Add a space. Ctrl+Space switches to Pinyin. Type shijie, press 1.",
+        "Press Ctrl+Space again and type ! to finish. Esc returns.",
+    } },
+    .{ .title = "Editor", .task = "Copy a line, check notes, find square.", .takeaway = "Ctrl+M selects, and Ctrl+F finds text while editing.", .start = .{ .app = "editor" }, .how = .{
+        "Press Enter to edit. Tab indents in Edit.",
+        "Ctrl+M sets a mark. Fn+X selects down. Ctrl+C copies.",
+        "Ctrl+Tab switches files. Ctrl+F finds square. Esc returns.",
+    } },
+    .{ .title = "Calculator", .task = "Plot the function square(x).", .takeaway = "The curve shows y = 4 at x = 2.", .start = .{ .app = "calculator" }, .how = .{
+        "Define square(x) = x^2 if the history doesn't have it.",
+        "Press Tab for tools. Plot graph inserts plot(square(x)).",
+        "Press Enter to draw the curve. Esc returns.",
+    } },
+    .{ .title = "Find apps in Store", .task = "Find Field Notes by code N42.", .takeaway = "A share code can find an app by itself.", .start = .{ .app = "store" }, .how = .{
+        "Press C twice in Store to move from Browse to Updates.",
+        "Press Space and type N42 to find Field Notes by share code.",
+        "Esc closes the search. Esc again returns.",
+    } },
+    .{ .title = "Shortcuts and favourites", .task = "Open apps with 2 on two pages, then 7.", .takeaway = "Key 2 follows the page. Key 7 opens its favourite anywhere.", .check = .number_keys, .first = .{ .key = "2", .action = "open" }, .how = .{
+        "Press 2 on Home, then Esc. 1 to 6 follow the visible tiles.",
+        "Press C three times for page two. Press 2 again, then Esc.",
+        "Press 7: it opens its favourite, Messages, from any page.",
+    } },
+    .{ .title = "App switcher", .task = "Close Settings, then resume GPS.", .takeaway = "Backspace closed Settings. GPS kept recording.", .check = .close_and_resume, .first = .{ .key = "fn+tab", .action = "switch" }, .how = .{
+        "Open GPS and hold Esc. Open Settings and hold Esc.",
+        "Fn+Tab opens the switcher. Select Settings. Backspace closes it.",
+        "Select GPS and press Enter. It kept running.",
+    } },
+    .{ .title = "Network tools", .task = "Explore Network, SSH and Tailscale.", .takeaway = "T in Tailscale shows your saved networks.", .start = .{ .list = &network_tools }, .check = .visit_all, .how = .{
+        "Start in Network. Esc lists the three tools. X then Enter opens SSH.",
+        "From SSH, press Esc, X and Enter to open Tailscale.",
+        "Press T for saved networks. Esc in the list opens the guide.",
+    } },
+    .{ .title = "Messages and Radio", .task = "Talk on Radio while Chat stays open.", .takeaway = "Radio shows new texts. Tab returns to Chat.", .start = .{ .app = "messages" }, .how = .{
+        "In Messages, press Tab to switch from Chat to Radio.",
+        "Hold Space to talk. Release to listen.",
+        "Tab returns to Chat. Esc returns.",
+    } },
+    .{ .title = "NFC cards", .task = "Share the note from this tag.", .takeaway = "You can read a tag or share a note.", .start = .{ .app = "nfc" }, .how = .{
+        "NFC reads a tag with the CC1101 cap.",
+        "Press S to open Share for the note.",
+        "Compare Write a tag and Share by tap. Esc returns.",
+    } },
+    .{ .title = "Camera", .task = "Take and review a zoomed photo.", .takeaway = "Z/C zoom. Press 4 for Gallery.", .start = .{ .app = "camera" }, .how = .{
+        "Press C to zoom in. Watch the marker on the left.",
+        "Press 6 or Enter to take a photo. Press 4 to open Gallery.",
+        "Esc returns to the same framing. Esc again returns.",
+    } },
+    .{ .title = "Keyboard and mouse", .task = "Switch from typing to mouse control.", .takeaway = "Switch modes to control a pointer or type.", .start = .{ .app = "keyboard" }, .how = .{
+        "Press Enter on USB cable.",
+        "Fn+Esc sends Esc to the computer. Esc returns to Devices.",
+        "Press Fn+Space for Modes, then 2 for Mouse.",
+    } },
+    .{ .title = "GPS track", .task = "Keep recording while you use Editor.", .takeaway = "GPS kept recording while Editor was in front.", .start = .{ .app = "gps" }, .check = .keep_recording, .how = .{
+        "GPS opens. Enter records. C turns to Position and Trip.",
+        "Hold Esc for Home. GPS keeps recording. Press 6 for Editor.",
+        "Press Fn+Tab, Z for GPS and Enter. The time has moved on.",
+    } },
+    .{ .title = "Audio scope", .task = "Look for clipping in the waveform.", .takeaway = "Spectrum shows the frequency peaks.", .start = .{ .app = "scope" }, .how = .{
+        "The microphone supplies all three views.",
+        "Tap C to see Waveform. Look for the flat peaks.",
+        "Tap C again for Spectrum. Esc returns.",
+    } },
+    .{ .title = "Sub-GHz listener", .task = "Find recent radio bursts.", .takeaway = "Compare bursts with signal levels.", .start = .{ .app = "listener" }, .how = .{
+        "The listener uses the CC1101 cap.",
+        "Use Z/C to compare Levels, Scope and Bursts.",
+        "Esc returns.",
+    } },
+    .{ .title = "Infrared remote", .task = "Try Sound, then find Back on TV.", .takeaway = "Tab changes remotes. N turns a page.", .start = .{ .app = "infrared" }, .how = .{
+        "Tap Tab on the TV remote to switch to Sound.",
+        "Tap Tab again to return to TV. Holding Tab locks.",
+        "Press N to find Back on page two. Esc returns.",
+    } },
+    .{ .title = "Linux terminal", .task = "Compare 40 and 80 column views.", .takeaway = "F6 switches the terminal width.", .start = .{ .app = "terminal" }, .how = .{
+        "Terminal opens the local Linux shell.",
+        "Press Fn+6 (F6) to change from 40 to 80 columns.",
+        "Press F6 again. Type exit to end the shell and return.",
+    } },
+    .{ .title = "Run a script", .task = "Check the output of a script.", .takeaway = "Check the output and exit status after each run.", .start = .{ .app = "python" }, .how = .{
+        "Open Python. Select a script.",
+        "Enter runs it and shows the output.",
+        "Check the exit status: zero means it worked. Esc returns.",
+    } },
+    .{ .title = "Recorder and Tracker", .task = "Record a note, then open Tracker.", .takeaway = "Timed notes link text to a moment in a recording.", .start = .{ .list = &sound_tools }, .check = .visit_all, .how = .{
+        "Tap R or Space to start. Tap either key again to save.",
+        "Read the timed notes. Esc lists Recorder and Tracker.",
+        "Press X to select Tracker and Enter to view its pattern.",
+    } },
+    .{ .title = "Games and demos", .task = "Explore all three games and demos.", .takeaway = "Key Lab shows the keys you press.", .start = .{ .list = &games }, .check = .visit_all, .how = .{
+        "Start in Trace. Esc lists the three games.",
+        "Press X and Enter for Bank Shot. Look for the cannon and mirrors.",
+        "Esc, X and Enter opens Key Lab. Compare the highlighted keys.",
+    } },
 };
 
 const per_topic = stops.len / std.meta.fieldNames(Topic).len;
@@ -112,9 +234,19 @@ fn topicOf(stop: usize) Topic {
     return @fromBackingInt(@intCast(stop / per_topic));
 }
 
-fn isBuilt(stop: usize) bool {
-    return stops[stop].check != .planned;
-}
+/// Something that happened on the system during an example.
+pub const Happened = union(enum) {
+    none,
+    /// An app came to the front: opened, or resumed.
+    opened: struct { app: []const u8, by: By, page: usize = 0 },
+    /// The app in front left it: it quit, or a held key or Fn+Tab took it out of the front.
+    left: struct { app: []const u8, leave: kit.Leave },
+    /// An open app was closed in the switcher.
+    closed: []const u8,
+};
+
+/// How an app came to the front.
+pub const By = enum { tile, position_key, favourite_key, search, switcher, unlock, tour };
 
 /// What the system shows while an example runs, as far as the examples need to know.
 pub const Facts = struct {
@@ -125,15 +257,21 @@ pub const Facts = struct {
     in_search: bool = false,
     /// The name of the selected search result.
     search_pick: []const u8 = "",
+    /// The settings as the file has them.
+    values: ?*const kit.settings.Values = null,
+    happened: Happened = .none,
 };
 
 /// What the tour asks of the system after a key.
 pub const Command = enum {
     none,
-    /// Put the screens as the current example starts: Home, first page, first tile.
+    /// Put the screens as the current example starts: Home, first page, first tile, and the
+    /// example's app in front when it has one.
     begin,
     /// Show the system's screens again, as they were.
     resume_example,
+    /// Open the app chosen in the list of the example.
+    open_app,
     /// The halfway typing break, then the tour goes on.
     halfway,
     /// The last typing break, then the summary.
@@ -144,17 +282,36 @@ pub const Command = enum {
     keyboard_guide,
 };
 
+/// How an attempt ended.
+pub const Result = enum {
+    /// The system saw the result.
+    done,
+    /// The result stays in the app: you came back from it.
+    tried,
+};
+
+fn bit(index: usize) u8 {
+    return @as(u8, 1) << @intCast(index);
+}
+
 pub const Tour = struct {
     stop: u8 = 0,
-    /// The examples done, one bit each.
+    /// The examples done or tried, one bit each.
     seen: u32 = 0,
+    /// Of those, the ones only tried.
+    tried: u32 = 0,
     /// All topics was used to open this example: the next one stays in its topic.
     browsing: bool = false,
     halfway_done: bool = false,
-    /// This attempt is done. Resuming it doesn't open the guide again.
+    /// This attempt is over. Resuming it doesn't open the guide again.
     complete: bool = false,
+    result: Result = .done,
     /// The lock screen showed during this attempt.
     saw_lock: bool = false,
+    /// What this attempt has seen so far, one bit each, as its check counts them.
+    progress: u8 = 0,
+    /// The app that the list of the example opens next.
+    to_open: []const u8 = "",
     screen: Screen = .example,
     /// Where How to returns to.
     how_from: Screen = .card,
@@ -162,13 +319,13 @@ pub const Tour = struct {
     card_ms: u32 = settle_ms,
     topic: kit.TabsState = .{},
     topic_rows: kit.ListState = .{},
+    list_rows: kit.ListState = .{},
     summary_rows: kit.ListState = .{},
 
-    pub const Screen = enum { example, card, how, library, topics, summary };
+    pub const Screen = enum { example, list, card, how, library, topics, summary };
 
-    /// The examples that the tour goes through: all that are built, or those of the topic.
+    /// The examples that the tour goes through: all of them, or those of the topic.
     fn isOnRoute(self: *const Tour, stop: usize) bool {
-        if (!isBuilt(stop)) return false;
         return !self.browsing or topicOf(stop) == topicOf(self.stop);
     }
 
@@ -191,24 +348,62 @@ pub const Tour = struct {
 
     /// The first example of the tour.
     pub fn start() Tour {
-        var tour: Tour = .{};
-        tour.stop = @intCast(for (0..stops.len) |stop| {
-            if (isBuilt(stop)) break stop;
-        } else 0);
-        return tour;
+        return .{};
     }
 
-    fn open(self: *Tour, stop: usize) Command {
+    /// Starts an example, as Enter on the guide or in all topics does.
+    pub fn open(self: *Tour, stop: usize) Command {
         self.stop = @intCast(stop);
         self.complete = false;
         self.saw_lock = false;
+        self.progress = 0;
+        self.list_rows = .{};
         self.screen = .example;
         return .begin;
+    }
+
+    /// The app that the system opens as the example begins, if it starts in one.
+    pub fn startApp(self: *const Tour) ?[]const u8 {
+        return switch (stops[self.stop].start) {
+            .home => null,
+            .app => |name| name,
+            .list => |names| names[0],
+        };
+    }
+
+    /// The app that the list chose.
+    pub fn appToOpen(self: *const Tour) []const u8 {
+        return self.to_open;
+    }
+
+    /// Whether the app belongs to the example: the one it starts in, or one of its list.
+    fn isExampleApp(self: *const Tour, name: []const u8) bool {
+        return switch (stops[self.stop].start) {
+            .home => false,
+            .app => |app| std.mem.eql(u8, app, name),
+            .list => |names| listIndex(names, name) != null,
+        };
     }
 
     fn openCard(self: *Tour) void {
         self.screen = .card;
         self.card_ms = 0;
+    }
+
+    fn finish(self: *Tour, result: Result) void {
+        self.complete = true;
+        self.result = result;
+        const mask = @as(u32, 1) << @intCast(self.stop);
+        // Done once stays done.
+        const was_done = self.seen & mask != 0 and self.tried & mask == 0;
+        self.seen |= mask;
+        switch (result) {
+            .done => self.tried &= ~mask,
+            .tried => if (!was_done) {
+                self.tried |= mask;
+            },
+        }
+        self.openCard();
     }
 
     /// After the guide: the next example, a typing break, or the end.
@@ -241,21 +436,83 @@ pub const Tour = struct {
         return self.screen == .example;
     }
 
-    /// Looks at the system after a key or a tick, and opens the guide when the task is done.
-    /// Returns whether it opened.
-    pub fn watch(self: *Tour, facts: Facts) bool {
-        if (self.screen != .example or self.complete) return false;
-        if (facts.locked) self.saw_lock = true;
-        const done = switch (stops[self.stop].check) {
-            .planned => false,
+    /// Counts what happened towards the check of the example.
+    fn note(self: *Tour, happened: Happened) void {
+        const stop = stops[self.stop];
+        switch (happened) {
+            .none => {},
+            .opened => |app| switch (stop.check) {
+                .quick_swap => if (std.mem.eql(u8, app.app, "settings")) {
+                    self.progress |= bit(0);
+                },
+                .number_keys => switch (app.by) {
+                    .position_key => self.progress |= if (app.page == 0) bit(0) else bit(1),
+                    .favourite_key => self.progress |= bit(2),
+                    else => {},
+                },
+                .keep_recording => if (!std.mem.eql(u8, app.app, "gps") and self.progress & bit(0) != 0) {
+                    self.progress |= bit(1);
+                },
+                .visit_all => if (listIndex(stop.start.list, app.app)) |index| {
+                    self.progress |= bit(index);
+                },
+                else => {},
+            },
+            .left => |app| switch (stop.check) {
+                .timeout => if (std.mem.eql(u8, app.app, "settings")) {
+                    self.progress |= bit(0);
+                },
+                .keep_recording => if (std.mem.eql(u8, app.app, "gps") and app.leave != .quit) {
+                    self.progress |= bit(0);
+                },
+                else => {},
+            },
+            .closed => |name| if (stop.check == .close_and_resume and std.mem.eql(u8, name, "settings")) {
+                self.progress |= bit(0);
+            },
+        }
+    }
+
+    fn isDone(self: *const Tour, facts: Facts) bool {
+        const stop = stops[self.stop];
+        const values = facts.values;
+        const resumed: ?[]const u8 = if (facts.happened == .opened) facts.happened.opened.app else null;
+        return switch (stop.check) {
             .page_two => facts.on_home and facts.page == 1,
             .lock_and_unlock => self.saw_lock and !facts.locked,
             .find_ssh => facts.in_search and std.mem.eql(u8, facts.search_pick, "ssh"),
+            .quick_swap => self.progress & bit(0) != 0 and values != null and values.?.quick_controls[2] == .ext_power,
+            .timeout => self.progress & bit(0) != 0 and values != null and values.?.screen_timeout == .@"5min",
+            .number_keys => self.progress == bit(0) | bit(1) | bit(2),
+            .close_and_resume => self.progress & bit(0) != 0 and resumed != null and std.mem.eql(u8, resumed.?, "gps") and facts.happened.opened.by == .switcher,
+            .keep_recording => self.progress == bit(0) | bit(1) and resumed != null and std.mem.eql(u8, resumed.?, "gps"),
+            .visit_all => self.progress == (bit(stop.start.list.len) - 1),
+            .tried => false,
         };
-        if (!done) return false;
-        self.complete = true;
-        self.seen |= @as(u32, 1) << @intCast(self.stop);
-        self.openCard();
+    }
+
+    /// Looks at the system after a key, a tick or an app, and opens the guide when the task is
+    /// done, or when the example's app quits. Returns whether it took over the screen.
+    pub fn watch(self: *Tour, facts: Facts) bool {
+        if (self.screen != .example or self.complete) return false;
+        if (facts.locked) self.saw_lock = true;
+        self.note(facts.happened);
+        if (self.isDone(facts)) {
+            self.finish(.done);
+            return true;
+        }
+        // Esc at the top of the example's app: the list to compare, or the guide.
+        if (facts.happened != .left or facts.happened.left.leave != .quit or !self.isExampleApp(facts.happened.left.app)) return false;
+        switch (stops[self.stop].start) {
+            .list => |names| {
+                // The next app not seen yet is selected.
+                self.list_rows = .{ .selected = for (names, 0..) |_, index| {
+                    if (self.progress & bit(index) == 0) break index;
+                } else 0 };
+                self.screen = .list;
+            },
+            else => if (stops[self.stop].check == .tried) self.finish(.tried) else self.openCard(),
+        }
         return true;
     }
 
@@ -274,7 +531,7 @@ pub const Tour = struct {
 
     pub fn handleKey(self: *Tour, event: kit.KeyEvent) Command {
         if (!event.down) return .none;
-        if (event.is(.help) and (self.screen == .card or self.screen == .example)) {
+        if (event.is(.help) and (self.screen == .card or self.screen == .example or self.screen == .list)) {
             self.how_from = self.screen;
             self.screen = .how;
             return .none;
@@ -284,6 +541,16 @@ pub const Tour = struct {
             .how => if (event.is(.esc)) {
                 self.screen = self.how_from;
                 return if (self.screen == .example) .resume_example else .none;
+            },
+            .list => if (event.is(.esc)) {
+                self.openCard();
+            } else {
+                const names = stops[self.stop].start.list;
+                if (self.list_rows.handleKey(event, names.len)) |happened| if (happened == .confirm) {
+                    self.to_open = names[happened.confirm];
+                    self.screen = .example;
+                    return .open_app;
+                };
             },
             .card => {
                 if (event.is(.esc)) {
@@ -313,11 +580,8 @@ pub const Tour = struct {
             .topics => if (event.is(.esc)) {
                 self.screen = .library;
             } else if (self.topic_rows.handleKey(event, per_topic)) |happened| if (happened == .confirm) {
-                const stop = self.topic.selected * per_topic + happened.confirm;
-                if (isBuilt(stop)) {
-                    self.browsing = true;
-                    return self.open(stop);
-                }
+                self.browsing = true;
+                return self.open(self.topic.selected * per_topic + happened.confirm);
             },
             .summary => if (event.is(.esc)) {
                 self.screen = .library;
@@ -341,8 +605,8 @@ pub const Tour = struct {
     }
 
     /// The hints while an example shows on the system's screens: its first key, and Esc for
-    /// the guide.
-    pub fn exerciseHints(self: *const Tour, facts: Facts, buffer: *[3]kit.widgets.Hint) []const kit.widgets.Hint {
+    /// the guide. Once it is over, the system draws a mark after them: see drawDoneMark.
+    pub fn exerciseHints(self: *const Tour, facts: Facts, buffer: *[2]kit.widgets.Hint) []const kit.widgets.Hint {
         const stop = stops[self.stop];
         var count: usize = 0;
         if (!self.complete) {
@@ -351,10 +615,6 @@ pub const Tour = struct {
         }
         buffer[count] = if (facts.in_search) .{ .key = "esc", .action = "home" } else .{ .key = "esc", .action = "guide" };
         count += 1;
-        if (self.complete) {
-            buffer[count] = .{ .key = "ok", .action = "done" };
-            count += 1;
-        }
         return buffer[0..count];
     }
 
@@ -371,11 +631,16 @@ pub const Tour = struct {
         return @popCount(self.seen);
     }
 
+    fn status(self: *const Tour) []const u8 {
+        if (!self.complete) return "paused";
+        return if (self.result == .tried) "tried" else "done";
+    }
+
     fn viewCard(self: *const Tour, ui: *kit.Ui, thumbnail: ?*const Thumbnail) void {
         const stop = stops[self.stop];
         const step = self.routeIndex() + 1;
         const total = self.routeLength();
-        ui.title(ui.print("guide {d}/{d} / {s}", .{ step, total, if (self.complete) "done" else "paused" }));
+        ui.title(ui.print("guide {d}/{d} / {s}", .{ step, total, self.status() }));
         // Fn+H has no room in the bar, so the card names it under the next example.
         ui.hints(&.{
             .{ .key = "ent", .action = if (self.complete) "next" else "skip" },
@@ -413,6 +678,25 @@ pub const Tour = struct {
         ui.add(column);
     }
 
+    /// The apps of an example that compares them, each marked once it was opened.
+    fn viewList(self: *const Tour, ui: *kit.Ui) void {
+        const stop = stops[self.stop];
+        var lower: [32]u8 = undefined;
+        const length = @min(stop.title.len, lower.len);
+        ui.title(ui.print("tour / {s}", .{std.ascii.lowerString(lower[0..length], stop.title[0..length])}));
+        ui.hints(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "guide" } });
+        const names = stop.start.list;
+        var items: [games.len]kit.ui.ListItem = undefined;
+        for (names, items[0..names.len], 0..) |name, *item, index| {
+            const is_seen = self.progress & bit(index) != 0;
+            item.* = .{ .label = name, .value = if (is_seen) "Seen" else "Try", .value_color = if (is_seen) .highlight else null };
+        }
+        ui.add(.{
+            ui.text(stop.task).color(.name).paddingX(.small),
+            ui.list(&self.list_rows, items[0..names.len], .{ .compact = true }),
+        });
+    }
+
     fn viewLibrary(self: *const Tour, ui: *kit.Ui) void {
         ui.title("explore qubix");
         ui.hints(&.{ .{ .key = "fxzc", .action = "move" }, .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "done" } });
@@ -437,8 +721,10 @@ pub const Tour = struct {
         var items: [per_topic]kit.ui.ListItem = undefined;
         for (&items, 0..) |*item, offset| {
             const stop = self.topic.selected * per_topic + offset;
-            const done = self.seen & (@as(u32, 1) << @intCast(stop)) != 0;
-            item.* = .{ .label = stops[stop].title, .value = if (!isBuilt(stop)) "Planned" else if (done) "Done" else "Try", .value_color = if (done) .highlight else null };
+            const mask = @as(u32, 1) << @intCast(stop);
+            const tried = self.tried & mask != 0;
+            const done = self.seen & mask != 0 and !tried;
+            item.* = .{ .label = stops[stop].title, .value = if (done) "Done" else if (tried) "Tried" else "Try", .value_color = if (done) .highlight else null };
         }
         ui.add(ui.list(&self.topic_rows, &items, .{ .compact = true }));
     }
@@ -460,6 +746,7 @@ pub const Tour = struct {
     pub fn view(self: *const Tour, ui: *kit.Ui, thumbnail: ?*const Thumbnail) void {
         switch (self.screen) {
             .example => {},
+            .list => self.viewList(ui),
             .card => self.viewCard(ui, thumbnail),
             .how => self.viewHow(ui),
             .library => self.viewLibrary(ui),
@@ -468,6 +755,30 @@ pub const Tour = struct {
         }
     }
 };
+
+fn listIndex(names: []const []const u8, name: []const u8) ?usize {
+    for (names, 0..) |each, index| if (std.mem.eql(u8, each, name)) return index;
+    return null;
+}
+
+/// The mark of an example that is over, after the hints over the system's screens, with room
+/// before it. "done" follows when it fits before the page dots.
+pub fn drawDoneMark(canvas: *kit.Canvas, theme: *const kit.Theme, hints: []const kit.widgets.Hint, page_count: usize) void {
+    // As the hint bar lays out its hints. See kit/widgets.zig.
+    var x: i32 = 4;
+    for (hints) |hint| x += kit.mono.measure(hint.key) + 8 + 5 + kit.mono.measure(hint.action) + 10;
+    x += kit.ui.Space.small.pixels();
+    const top: f32 = @floatFromInt(kit.widgets.content.y + kit.widgets.content.h + 4);
+    const from: f32 = @floatFromInt(x);
+    // A tick: a short stroke down to the right, then a long one up.
+    canvas.fillPolygon(&.{ .{ from, top + 4 }, .{ from + 2, top + 2 }, .{ from + 4, top + 5 }, .{ from + 4, top + 8 } }, theme.highlight);
+    canvas.fillPolygon(&.{ .{ from + 4, top + 5 }, .{ from + 9, top }, .{ from + 11, top + 2 }, .{ from + 4, top + 8 } }, theme.highlight);
+    const word = "done";
+    const word_left = x + 11 + kit.ui.Space.small.pixels();
+    const dots_left: i32 = kit.width - 2 - @as(i32, @intCast(page_count * 8));
+    if (word_left + kit.mono.measure(word) + kit.ui.Space.small.pixels() <= dots_left)
+        kit.mono.draw(canvas, word_left, kit.widgets.content.y + kit.widgets.content.h + 4, word, theme.text);
+}
 
 /// The screen of the example, small, as the guide shows it beside the takeaway.
 pub const Thumbnail = struct {
@@ -496,6 +807,20 @@ fn pressed(named: kit.NamedKey) kit.KeyEvent {
     return .{ .key = .{ .named = named }, .down = true };
 }
 
+fn openedFacts(app: []const u8, by: By, page: usize) Facts {
+    return .{ .happened = .{ .opened = .{ .app = app, .by = by, .page = page } } };
+}
+
+fn leftFacts(app: []const u8, leave: kit.Leave) Facts {
+    return .{ .on_home = leave != .quit, .happened = .{ .left = .{ .app = app, .leave = leave } } };
+}
+
+/// Opens an example from all topics, as Tab and Enter on the guide do.
+fn openExample(tour: *Tour, stop: usize) Command {
+    tour.browsing = true;
+    return tour.open(stop);
+}
+
 test "a done example opens the guide once, and Enter waits before it goes on" {
     var tour: Tour = .start();
     try std.testing.expectEqual(0, tour.stop);
@@ -512,38 +837,131 @@ test "a done example opens the guide once, and Enter waits before it goes on" {
     try std.testing.expectEqual(1, tour.stop);
 }
 
-test "lock and unlock, then search for ssh, then the halfway break and the finale" {
+test "every example is on the route, and the halfway break follows the network tools" {
+    var tour: Tour = .start();
+    try std.testing.expectEqual(stops.len, tour.routeLength());
+    tour.stop = halfway - 1;
+    tour.finish(.done);
+    tour.tick(settle_ms);
+    try std.testing.expectEqual(.halfway, tour.handleKey(pressed(.enter)));
+    try std.testing.expectEqual(.begin, tour.afterHalfway());
+    try std.testing.expectEqualStrings("messages", tour.startApp().?);
+    tour.stop = stops.len - 1;
+    tour.finish(.done);
+    tour.tick(settle_ms);
+    try std.testing.expectEqual(.finale, tour.handleKey(pressed(.enter)));
+}
+
+test "lock and unlock, then search for ssh" {
     var tour: Tour = .start();
     tour.stop = 1;
     try std.testing.expect(!tour.watch(.{ .locked = true }));
     try std.testing.expect(tour.watch(.{}));
-    tour.tick(settle_ms);
-    try std.testing.expectEqual(.begin, tour.handleKey(pressed(.enter)));
-    try std.testing.expectEqual(4, tour.stop);
+    _ = openExample(&tour, 4);
     try std.testing.expect(!tour.watch(.{ .in_search = true, .on_home = false, .search_pick = "settings" }));
     try std.testing.expect(tour.watch(.{ .in_search = true, .on_home = false, .search_pick = "ssh" }));
-    tour.tick(settle_ms);
-    try std.testing.expectEqual(.halfway, tour.handleKey(pressed(.enter)));
-    try std.testing.expectEqual(.finale, tour.afterHalfway());
     try std.testing.expectEqual(2, @popCount(tour.seen));
 }
 
-test "tab opens all topics, where a planned example stays shut" {
+test "settings examples are done by the settings file after Settings" {
+    var tour: Tour = .start();
+    _ = openExample(&tour, 2);
+    var values: kit.settings.Values = .{};
+    values.quick_controls[2] = .ext_power;
+    // Already in row 3: only Settings opened in this attempt counts.
+    try std.testing.expect(!tour.watch(.{ .values = &values }));
+    try std.testing.expect(!tour.watch(openedFacts("settings", .search, 0)));
+    try std.testing.expect(tour.watch(.{ .values = &values, .on_home = false, .in_search = true }));
+    try std.testing.expectEqual(Result.done, tour.result);
+
+    _ = openExample(&tour, 3);
+    try std.testing.expectEqualStrings("settings", tour.startApp().?);
+    var facts = leftFacts("settings", .quit);
+    facts.values = &values;
+    // Esc at the top of Settings without 5 min: the guide, paused.
+    try std.testing.expect(tour.watch(facts));
+    try std.testing.expect(!tour.complete and tour.screen == .card);
+    _ = openExample(&tour, 3);
+    values.screen_timeout = .@"5min";
+    try std.testing.expect(tour.watch(facts));
+    try std.testing.expect(tour.complete);
+}
+
+test "number keys on two pages and a favourite" {
+    var tour: Tour = .start();
+    _ = openExample(&tour, 9);
+    try std.testing.expect(!tour.watch(openedFacts("files", .position_key, 0)));
+    try std.testing.expect(!tour.watch(openedFacts("messages", .position_key, 1)));
+    try std.testing.expect(!tour.watch(openedFacts("gps", .tile, 1)));
+    try std.testing.expect(tour.watch(openedFacts("messages", .favourite_key, 0)));
+}
+
+test "the switcher closes Settings and resumes GPS, which kept recording" {
+    var tour: Tour = .start();
+    _ = openExample(&tour, 10);
+    try std.testing.expect(!tour.watch(openedFacts("gps", .switcher, 0)));
+    try std.testing.expect(!tour.watch(.{ .happened = .{ .closed = "settings" } }));
+    try std.testing.expect(tour.watch(openedFacts("gps", .switcher, 0)));
+
+    _ = openExample(&tour, 16);
+    try std.testing.expectEqualStrings("gps", tour.startApp().?);
+    try std.testing.expect(!tour.watch(openedFacts("gps", .tour, 0)));
+    try std.testing.expect(!tour.watch(leftFacts("gps", .home)));
+    try std.testing.expect(!tour.watch(openedFacts("editor", .position_key, 1)));
+    try std.testing.expect(!tour.watch(leftFacts("editor", .switcher)));
+    try std.testing.expect(tour.watch(openedFacts("gps", .switcher, 0)));
+}
+
+test "an app whose result the system can't see is tried, never done" {
+    var tour: Tour = .start();
+    _ = openExample(&tour, 14);
+    try std.testing.expectEqualStrings("camera", tour.startApp().?);
+    try std.testing.expect(!tour.watch(openedFacts("camera", .tour, 0)));
+    // Held out of the front, it stays open: no guide.
+    try std.testing.expect(!tour.watch(leftFacts("camera", .home)));
+    try std.testing.expect(!tour.watch(leftFacts("files", .quit)));
+    try std.testing.expect(tour.watch(leftFacts("camera", .quit)));
+    try std.testing.expectEqual(Result.tried, tour.result);
+    try std.testing.expectEqualStrings("tried", tour.status());
+    try std.testing.expect(tour.tried & (1 << 14) != 0);
+}
+
+test "a list compares apps, and the guide opens once each was opened" {
+    var tour: Tour = .start();
+    _ = openExample(&tour, 23);
+    try std.testing.expectEqualStrings("trace", tour.startApp().?);
+    try std.testing.expect(!tour.watch(openedFacts("trace", .tour, 0)));
+    try std.testing.expect(tour.watch(leftFacts("trace", .quit)));
+    try std.testing.expectEqual(.list, tour.screen);
+    try std.testing.expectEqual(1, tour.list_rows.selected);
+    try std.testing.expectEqual(.open_app, tour.handleKey(pressed(.enter)));
+    try std.testing.expectEqualStrings("bank-shot", tour.appToOpen());
+    try std.testing.expect(!tour.watch(openedFacts("bank-shot", .tour, 0)));
+    try std.testing.expect(tour.watch(leftFacts("bank-shot", .quit)));
+    try std.testing.expectEqual(2, tour.list_rows.selected);
+    // Esc in the list: the guide, paused.
+    try std.testing.expectEqual(.none, tour.handleKey(pressed(.esc)));
+    try std.testing.expect(tour.screen == .card and !tour.complete);
+    try std.testing.expectEqual(.resume_example, tour.handleKey(pressed(.esc)));
+    try std.testing.expect(tour.watch(openedFacts("key-lab", .tile, 0)));
+    try std.testing.expectEqual(Result.done, tour.result);
+}
+
+test "tab opens all topics, where any example opens" {
     var tour: Tour = .start();
     tour.pause();
     try std.testing.expectEqual(.none, tour.tapped(.tab));
     try std.testing.expectEqual(.library, tour.screen);
     _ = tour.handleKey(pressed(.enter));
     for (0..2) |_| _ = tour.handleKey(.{ .key = .{ .character = 'x' }, .down = true });
-    try std.testing.expectEqual(.none, tour.handleKey(pressed(.enter))); // Quick Controls is planned
-    for (0..2) |_| _ = tour.handleKey(.{ .key = .{ .character = 'f' }, .down = true });
     try std.testing.expectEqual(.begin, tour.handleKey(pressed(.enter)));
     try std.testing.expect(tour.browsing);
-    try std.testing.expect(tour.watch(.{ .page = 1 }));
+    try std.testing.expectEqual(2, tour.stop);
+    tour.finish(.done);
     tour.tick(settle_ms);
     // The next example of the topic.
     try std.testing.expectEqual(.begin, tour.handleKey(pressed(.enter)));
-    try std.testing.expectEqual(1, tour.stop);
+    try std.testing.expectEqual(3, tour.stop);
 }
 
 test "the summary leaves for Home, or replays the keyboard guide" {
@@ -562,4 +980,13 @@ test "how to opens from the guide and returns to it" {
     try std.testing.expectEqual(.how, tour.screen);
     try std.testing.expectEqual(.none, tour.handleKey(pressed(.esc)));
     try std.testing.expectEqual(.card, tour.screen);
+}
+
+test "done once stays done when tried again, and every example has its how to" {
+    var tour: Tour = .start();
+    tour.stop = 14;
+    tour.finish(.done);
+    tour.finish(.tried);
+    try std.testing.expect(tour.tried == 0);
+    for (stops) |stop| for (stop.how) |line| try std.testing.expect(line.len > 0);
 }

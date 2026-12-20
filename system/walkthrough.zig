@@ -100,6 +100,8 @@ pub const Command = enum {
     close,
     /// The walkthrough is over: Home as it starts.
     home,
+    /// Open the app that the tour's list chose.
+    open_app,
 };
 
 /// Where the lessons lead.
@@ -133,8 +135,8 @@ pub const Walkthrough = struct {
     changed: bool = false,
     /// A fresh image, which OS setup configures.
     fresh_image: bool = false,
-    /// What applies OS setup.
-    applier: ?setups.Applier = null,
+    /// OS setup as it starts, with what it asks of Linux and the places it lists.
+    fresh_setup: setups.Setup = .{},
 
     fn needsSetup(self: *const Walkthrough) bool {
         return self.fresh_image and !self.state.set_up;
@@ -142,12 +144,12 @@ pub const Walkthrough = struct {
 
     /// What the system shows when it starts, from the state file. Nothing once the greeting,
     /// any OS setup and the offer are behind.
-    pub fn atLaunch(state: State, fresh_image: bool, applier: ?setups.Applier) ?Walkthrough {
-        var walkthrough: Walkthrough = .{ .state = state, .fresh_image = fresh_image, .applier = applier, .stage = .tour };
+    pub fn atLaunch(state: State, fresh_image: bool, fresh_setup: setups.Setup) ?Walkthrough {
+        var walkthrough: Walkthrough = .{ .state = state, .fresh_image = fresh_image, .fresh_setup = fresh_setup, .stage = .tour };
         if (!state.greeted) {
             walkthrough.stage = .{ .typing = .{ .leave = if (walkthrough.needsSetup()) "setup" else "home" } };
         } else if (walkthrough.needsSetup()) {
-            walkthrough.stage = .{ .setup = .{ .applier = applier } };
+            walkthrough.stage = .{ .setup = fresh_setup };
         } else if (!state.tour_offered) {
             walkthrough.stage = .{ .offer = .{} };
         } else return null;
@@ -200,7 +202,7 @@ pub const Walkthrough = struct {
                 self.state.greeted = true;
                 self.changed = true;
                 if (self.needsSetup()) {
-                    self.stage = .{ .setup = .{ .applier = self.applier } };
+                    self.stage = .{ .setup = self.fresh_setup };
                     return .none;
                 }
                 return self.toHome();
@@ -251,6 +253,7 @@ pub const Walkthrough = struct {
         return switch (command) {
             .none, .resume_example => .none,
             .begin => .begin,
+            .open_app => .open_app,
             .halfway, .finale => {
                 self.stage = .{ .typing = .{ .beat = if (command == .halfway) .halfway else .finale, .leave = "end" } };
                 return .none;
@@ -349,7 +352,7 @@ pub const Walkthrough = struct {
                 ui.dialog("Home is ready. Take the launcher tour? 7 key lessons, 24 examples.", &offer_answers, focus);
             },
             .tour => if (facts.on_home or facts.in_search) {
-                var buffer: [3]kit.widgets.Hint = undefined;
+                var buffer: [2]kit.widgets.Hint = undefined;
                 ui.hints(self.tour.exerciseHints(facts, &buffer));
             },
             else => {},
@@ -409,7 +412,7 @@ test "the state file is beside the settings, and the emulator needs QUBIX_SETUP"
 }
 
 test "first launch: hi, the five lessons skipped with 0, then Home offers the tour" {
-    var walkthrough = Walkthrough.atLaunch(.{}, false, null).?;
+    var walkthrough = Walkthrough.atLaunch(.{}, false, .{}).?;
     try std.testing.expectEqual(.none, press(&walkthrough, "hi\n"));
     try std.testing.expect(walkthrough.stage == .lessons);
     try std.testing.expectEqual(.begin, press(&walkthrough, "0"));
@@ -418,20 +421,20 @@ test "first launch: hi, the five lessons skipped with 0, then Home offers the to
     // Esc declines, and the offer is not made again.
     try std.testing.expectEqual(.close, walkthrough.tapped(.esc));
     try std.testing.expect(walkthrough.state.tour_offered);
-    try std.testing.expect(Walkthrough.atLaunch(walkthrough.state, false, null) == null);
+    try std.testing.expect(Walkthrough.atLaunch(walkthrough.state, false, .{}) == null);
 }
 
 test "esc in the opening skips the greeting and the lessons, tab only the greeting" {
-    var skipped = Walkthrough.atLaunch(.{}, false, null).?;
+    var skipped = Walkthrough.atLaunch(.{}, false, .{}).?;
     try std.testing.expectEqual(.begin, skipped.tapped(.esc));
     try std.testing.expect(skipped.stage == .offer);
-    var greeted = Walkthrough.atLaunch(.{}, false, null).?;
+    var greeted = Walkthrough.atLaunch(.{}, false, .{}).?;
     try std.testing.expectEqual(.none, greeted.tapped(.tab));
     try std.testing.expect(greeted.stage == .lessons);
 }
 
 test "the offer leads to the seven other lessons, then the first example" {
-    var walkthrough = Walkthrough.atLaunch(.{ .greeted = true }, false, null).?;
+    var walkthrough = Walkthrough.atLaunch(.{ .greeted = true }, false, .{}).?;
     try std.testing.expectEqual(.none, press(&walkthrough, "\n"));
     try std.testing.expectEqual(lessons.essentials, walkthrough.stage.lessons.practice.lesson);
     try std.testing.expectEqual(.begin, press(&walkthrough, "0"));
@@ -447,15 +450,15 @@ test "the keyboard guide replayed returns to where it was opened" {
 }
 
 test "a fresh image goes from the lessons to OS setup, and then to Home's offer" {
-    var walkthrough = Walkthrough.atLaunch(.{}, true, null).?;
+    var walkthrough = Walkthrough.atLaunch(.{}, true, .{}).?;
     try std.testing.expectEqualStrings("setup", walkthrough.stage.typing.leave);
     _ = walkthrough.tapped(.esc);
     try std.testing.expect(walkthrough.stage == .setup);
     try std.testing.expect(!walkthrough.allowsLock());
     // A restart in the middle of setup comes back to it, and after setup it is done.
-    try std.testing.expect(Walkthrough.atLaunch(walkthrough.state, true, null).?.stage == .setup);
+    try std.testing.expect(Walkthrough.atLaunch(walkthrough.state, true, .{}).?.stage == .setup);
     walkthrough.stage.setup.screen = .done;
     try std.testing.expectEqual(.begin, press(&walkthrough, "\n"));
     try std.testing.expect(walkthrough.state.set_up and walkthrough.stage == .offer);
-    try std.testing.expect(Walkthrough.atLaunch(walkthrough.state, true, null).?.stage == .offer);
+    try std.testing.expect(Walkthrough.atLaunch(walkthrough.state, true, .{}).?.stage == .offer);
 }

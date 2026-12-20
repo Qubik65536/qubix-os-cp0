@@ -228,10 +228,13 @@ test "enter opens the selected match" {
     try std.testing.expectEqual(Setting.screen_timeout, press(&search, .enter).?.setting);
 }
 
-test "tour and guide find the walkthrough again" {
+test "tour and gui find the walkthrough again, which Home replays only through Search" {
     var search: Search = .{};
     typeText(&search, "tour");
     try std.testing.expectEqual(Guide.tour, press(&search, .enter).?.guide);
+    search = .{};
+    typeText(&search, "gui");
+    try std.testing.expectEqual(Guide.keyboard, press(&search, .enter).?.guide);
     search = .{};
     typeText(&search, "guide");
     try std.testing.expectEqual(Guide.keyboard, press(&search, .enter).?.guide);

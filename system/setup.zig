@@ -1,13 +1,17 @@
 //! OS setup on a fresh image: time zone, device name, account, connection, date and time,
-//! remote login, then review and apply.
+//! remote login, then review, apply and restart.
 //!
 //! Each section is a short list of rows: a text field, a choice that Z/C change, or an action
-//! that Enter runs. In a field, letters type and Tab or the arrows move. Esc goes back. Apply
-//! goes through an Applier. This version has only the simulation, which writes a summary and
-//! changes nothing in Linux: applying for real waits for tests on the device.
+//! that Enter runs. In a field, letters type and Tab or the arrows move. Esc goes back. What
+//! changes Linux goes through the `Linux` interface: scanning for Wi-Fi, connecting, applying
+//! and restarting. This version has only the simulation, which scans a sample, connects to
+//! nothing, writes a summary and restarts nothing: doing it for real waits for tests on the
+//! device. Places come from the time zone database when the system has one.
 
 const std = @import("std");
 const kit = @import("kit");
+const wifi = @import("wifi.zig");
+const zones = @import("zones.zig");
 
 pub const Section = enum {
     zone,
@@ -31,12 +35,11 @@ pub const Section = enum {
 
 const section_count = std.meta.fieldNames(Section).len;
 
-/// A place of the time zone list: its name, the zone of the Linux time zone database, and the
-/// offset from UTC in standard time, in minutes. Summer time follows the zone by itself.
-pub const Place = struct { name: []const u8, zone: []const u8, minutes: i16 };
+/// A sample place, with its offset from UTC in standard time, in minutes.
+pub const Sample = struct { name: []const u8, zone: []const u8, minutes: i16 };
 
-/// The sample places until setup reads the time zone database of the device.
-pub const places = [_]Place{
+/// The places when the system has no time zone database.
+pub const samples = [_]Sample{
     .{ .name = "UTC", .zone = "Etc/UTC", .minutes = 0 },
     .{ .name = "London", .zone = "Europe/London", .minutes = 0 },
     .{ .name = "Lisbon", .zone = "Europe/Lisbon", .minutes = 0 },
@@ -73,7 +76,7 @@ fn printOffset(minutes: i16, buffer: *[16]u8) []const u8 {
 
 /// Places match where a word of their name, or their zone, starts with the text, as names
 /// match in Search.
-fn placeMatches(place: Place, query: []const u8) bool {
+fn placeMatches(place: zones.Place, query: []const u8) bool {
     const wanted = std.mem.trim(u8, query, " ");
     if (wanted.len == 0) return true;
     if (std.ascii.startsWithIgnoreCase(place.zone, wanted)) return true;
@@ -140,7 +143,8 @@ pub const Connection = enum { none, wifi, ethernet_automatic, ethernet_manual, o
 
 /// What setup will apply. The password itself is never written anywhere by the simulation.
 pub const Choices = struct {
-    zone: ?usize = null,
+    /// The zone of the database, such as Europe/Paris.
+    zone: ?[]const u8 = null,
     device: []const u8 = "",
     user: []const u8 = "",
     connection: Connection = .none,
@@ -156,7 +160,7 @@ pub const Choices = struct {
 
     /// The summary as `key value` lines.
     pub fn format(self: *const Choices, out: *std.Io.Writer) !void {
-        try out.print("zone {s}\nhostname {s}\nuser {s}\npassword set\n", .{ if (self.zone) |place| places[place].zone else "", self.device, self.user });
+        try out.print("zone {s}\nhostname {s}\nuser {s}\npassword set\n", .{ self.zone orelse "", self.device, self.user });
         switch (self.connection) {
             .none => try out.writeAll("network none\n"),
             .offline => try out.writeAll("network offline\n"),
@@ -169,20 +173,48 @@ pub const Choices = struct {
     }
 };
 
-/// Applies the choices to Linux.
-pub const Applier = struct {
+/// What setup asks of Linux: the networks nearby, a connection, the choices, and a restart.
+/// Each can fail, and setup offers to try again.
+pub const Linux = struct {
     context: *const anyopaque,
+    scanFn: *const fn (context: *const anyopaque, scan: *wifi.Scan) anyerror!void,
+    connectFn: *const fn (context: *const anyopaque, choices: *const Choices) anyerror!void,
     applyFn: *const fn (context: *const anyopaque, choices: *const Choices) anyerror!void,
+    restartFn: *const fn (context: *const anyopaque) anyerror!void,
 
-    pub fn apply(self: Applier, choices: *const Choices) anyerror!void {
+    pub fn scan(self: Linux, found: *wifi.Scan) anyerror!void {
+        return self.scanFn(self.context, found);
+    }
+
+    pub fn connect(self: Linux, choices: *const Choices) anyerror!void {
+        return self.connectFn(self.context, choices);
+    }
+
+    pub fn apply(self: Linux, choices: *const Choices) anyerror!void {
         return self.applyFn(self.context, choices);
+    }
+
+    pub fn restart(self: Linux) anyerror!void {
+        return self.restartFn(self.context);
     }
 };
 
-/// The only applier so far: it writes the summary to a file and changes nothing else.
+/// The only Linux so far: it scans a sample, connects to nothing, writes the summary to a file
+/// and restarts nothing.
 pub const Simulation = struct {
     io: std.Io,
     path: []const u8,
+    /// The saved scan to read, or null for the sample of wifi.zig.
+    scan_path: ?[]const u8 = null,
+
+    fn scanErased(context: *const anyopaque, found: *wifi.Scan) anyerror!void {
+        const self: *const Simulation = @ptrCast(@alignCast(context));
+        found.* = if (self.scan_path) |path| try wifi.readFile(self.io, path) else wifi.parse(wifi.sample);
+    }
+
+    fn connectErased(context: *const anyopaque, choices: *const Choices) anyerror!void {
+        _ = .{ context, choices };
+    }
 
     fn applyErased(context: *const anyopaque, choices: *const Choices) anyerror!void {
         const self: *const Simulation = @ptrCast(@alignCast(context));
@@ -194,8 +226,12 @@ pub const Simulation = struct {
         try cwd.writeFile(self.io, .{ .sub_path = self.path, .data = out.buffered() });
     }
 
-    pub fn applier(self: *const Simulation) Applier {
-        return .{ .context = self, .applyFn = applyErased };
+    fn restartErased(context: *const anyopaque) anyerror!void {
+        _ = context;
+    }
+
+    pub fn linux(self: *const Simulation) Linux {
+        return .{ .context = self, .scanFn = scanErased, .connectFn = connectErased, .applyFn = applyErased, .restartFn = restartErased };
     }
 };
 
@@ -231,11 +267,14 @@ const Action = union(enum) {
     wifi,
     ethernet,
     offline,
-    network: u2,
-    enterprise,
+    /// A network of the scan, by its place in it.
+    network: usize,
+    hidden,
     scan,
     automatic,
     manual,
+    retry,
+    change,
     edit: Section,
     apply,
 };
@@ -249,11 +288,10 @@ const Row = struct {
 const max_rows = 8;
 /// Rows that show at once, with the line above them and the one below.
 const visible_rows = 4;
+/// Places that show for a search: the list scrolls no further.
+const shown_places = 5;
 
-const Screen = enum { section, wifi, wifi_join, ethernet, manual_ipv4, review, confirm, done, failed };
-
-/// The sample networks of a scan, until setup scans on the device.
-const networks = [_][]const u8{ "Secured network", "Open network", "Hidden network" };
+const Screen = enum { section, wifi, no_networks, wifi_join, ethernet, manual_ipv4, connection_failed, review, confirm, done, failed };
 
 /// What a key asks of the walkthrough.
 pub const Outcome = enum { none, finished };
@@ -267,28 +305,55 @@ pub const Setup = struct {
     from_review: bool = false,
     problem: ?[]const u8 = null,
     fields: std.EnumArray(Field, kit.TextField) = .initFill(.init(64)),
+    /// The place picked, in the list of places.
     zone: ?usize = null,
     connection: Connection = .none,
-    /// The network chosen in the scan: secured, open or hidden.
-    network: u2 = 0,
+    /// The networks nearby, from the last scan.
+    scan: wifi.Scan = .{},
+    /// The network to join: one of the scan, or a hidden one whose name is typed.
+    joining: ?usize = null,
     hidden_open: bool = false,
+    /// The connection that failed, which Retry tries again.
+    pending: Connection = .none,
     manual_clock: bool = false,
     ssh: bool = false,
     /// The confirmation before apply.
     confirm_focus: kit.TabsState = .{},
-    applier: ?Applier = null,
+    /// The places of the time zone database, or null for the samples.
+    database: ?*const zones.Database = null,
+    linux: ?Linux = null,
     failure: ?anyerror = null,
 
     fn text(self: *const Setup, field: Field) []const u8 {
         return self.fields.getPtrConst(field).text();
     }
 
-    fn needsPassword(self: *const Setup) bool {
-        return self.network == 0 or (self.network == 2 and !self.hidden_open);
+    fn placeCount(self: *const Setup) usize {
+        return if (self.database) |database| database.count else samples.len;
     }
 
-    fn placeValue(place: Place, buffer: *[16]u8) []const u8 {
-        return printOffset(place.minutes, buffer);
+    fn place(self: *const Setup, index: usize) zones.Place {
+        if (self.database) |database| return database.places[index];
+        return .{ .name = samples[index].name, .zone = samples[index].zone };
+    }
+
+    /// The offset of a place now: from its zone file, or the standard offset of a sample.
+    fn offsetOf(self: *const Setup, index: usize) ?i16 {
+        if (self.database) |database| return database.offsetMinutes(database.places[index].zone);
+        return samples[index].minutes;
+    }
+
+    fn printPlaceOffset(self: *const Setup, index: usize, buffer: *[16]u8) []const u8 {
+        return if (self.offsetOf(index)) |minutes| printOffset(minutes, buffer) else "";
+    }
+
+    fn joinsHidden(self: *const Setup) bool {
+        return self.joining == null;
+    }
+
+    fn needsPassword(self: *const Setup) bool {
+        if (self.joinsHidden()) return !self.hidden_open;
+        return self.scan.networks[self.joining.?].security == .personal;
     }
 
     /// The rows of the screen, with values that last for the frame: kept by the Ui when there is
@@ -303,19 +368,21 @@ pub const Setup = struct {
             }
         }.add;
         const proceed: Row = .{ .label = "Continue", .kind = .{ .action = .proceed }, .value = "Enter" };
+        const offline: Row = .{ .label = "Continue offline", .kind = .{ .action = .offline }, .value = "Manual time" };
         switch (self.screen) {
             .section => switch (self.section) {
                 .zone => {
                     add(buffer, &count, .{ .label = "Place", .kind = .{ .field = .place } });
                     var shown: usize = 0;
-                    for (places, 0..) |place, index| {
-                        if (!placeMatches(place, self.text(.place)) or shown == 5) continue;
+                    for (0..self.placeCount()) |index| {
+                        const each = self.place(index);
+                        if (!placeMatches(each, self.text(.place)) or shown == shown_places) continue;
                         shown += 1;
                         var offset: [16]u8 = undefined;
-                        const value = if (ui) |frame| frame.keepBytes(placeValue(place, &offset)) else "";
-                        add(buffer, &count, .{ .label = place.name, .kind = .{ .action = .{ .place = index } }, .value = value });
+                        const value = if (ui) |frame| frame.keepBytes(self.printPlaceOffset(index, &offset)) else "";
+                        add(buffer, &count, .{ .label = each.name, .kind = .{ .action = .{ .place = index } }, .value = value });
                     }
-                    add(buffer, &count, .{ .label = "Continue", .kind = .{ .action = .proceed }, .value = if (self.zone) |place| places[place].name else "Required" });
+                    add(buffer, &count, .{ .label = "Continue", .kind = .{ .action = .proceed }, .value = if (self.zone) |index| self.place(index).name else "Required" });
                 },
                 .device => {
                     add(buffer, &count, .{ .label = "Device name", .kind = .{ .field = .device } });
@@ -331,7 +398,7 @@ pub const Setup = struct {
                 .network => {
                     add(buffer, &count, .{ .label = "Wi-Fi", .kind = .{ .action = .wifi }, .value = "Scan" });
                     add(buffer, &count, .{ .label = "Ethernet", .kind = .{ .action = .ethernet }, .value = "Cable" });
-                    add(buffer, &count, .{ .label = "Continue offline", .kind = .{ .action = .offline }, .value = "Manual time" });
+                    add(buffer, &count, offline);
                 },
                 .clock => {
                     add(buffer, &count, .{ .label = "Clock", .kind = .{ .choice = .clock_mode }, .value = if (self.manual_clock) "Manual" else "Network time" });
@@ -347,16 +414,17 @@ pub const Setup = struct {
                 },
             },
             .wifi => {
-                for (networks, 0..) |name, index| add(buffer, &count, .{ .label = name, .kind = .{ .action = .{ .network = @intCast(index) } }, .value = switch (index) {
-                    0 => "Personal",
-                    1 => "Open",
-                    else => "Manual",
-                } });
-                add(buffer, &count, .{ .label = "Enterprise network", .kind = .{ .action = .enterprise }, .value = "Unsupported" });
+                for (self.scan.all(), 0..) |*network, index| add(buffer, &count, .{ .label = network.name(), .kind = .{ .action = .{ .network = index } }, .value = network.security.label() });
+                add(buffer, &count, .{ .label = "Hidden network", .kind = .{ .action = .hidden }, .value = "Manual" });
                 add(buffer, &count, .{ .label = "Scan again", .kind = .{ .action = .scan } });
             },
+            .no_networks => {
+                add(buffer, &count, .{ .label = "Scan again", .kind = .{ .action = .scan } });
+                add(buffer, &count, .{ .label = "Hidden network", .kind = .{ .action = .hidden }, .value = "Manual" });
+                add(buffer, &count, offline);
+            },
             .wifi_join => {
-                if (self.network == 2) {
+                if (self.joinsHidden()) {
                     add(buffer, &count, .{ .label = "Network name", .kind = .{ .field = .wifi_name } });
                     add(buffer, &count, .{ .label = "Security", .kind = .{ .choice = .hidden_security }, .value = if (self.hidden_open) "Open" else "Personal" });
                 }
@@ -372,6 +440,11 @@ pub const Setup = struct {
                 add(buffer, &count, .{ .label = "Gateway", .kind = .{ .field = .gateway } });
                 add(buffer, &count, .{ .label = "DNS", .kind = .{ .field = .dns } });
                 add(buffer, &count, proceed);
+            },
+            .connection_failed => {
+                add(buffer, &count, .{ .label = "Retry", .kind = .{ .action = .retry }, .value = "Enter" });
+                add(buffer, &count, .{ .label = "Change connection", .kind = .{ .action = .change } });
+                add(buffer, &count, offline);
             },
             .review, .confirm => {
                 for (std.enums.values(Section)) |section| {
@@ -390,15 +463,15 @@ pub const Setup = struct {
     fn summary(self: *const Setup, section: Section, buffer: *[40]u8) []const u8 {
         return switch (section) {
             .zone => zone: {
-                const place = places[self.zone orelse break :zone ""];
+                const index = self.zone orelse break :zone "";
                 var offset: [16]u8 = undefined;
-                break :zone std.fmt.bufPrint(buffer, "{s} {s}", .{ place.name, printOffset(place.minutes, &offset) }) catch "";
+                break :zone std.fmt.bufPrint(buffer, "{s} {s}", .{ self.place(index).name, self.printPlaceOffset(index, &offset) }) catch "";
             },
             .device => self.text(.device),
             .account => self.text(.user),
             .network => switch (self.connection) {
                 .none => "Choose",
-                .wifi => if (self.network == 2) self.text(.wifi_name) else networks[self.network],
+                .wifi => self.text(.wifi_name),
                 .ethernet_automatic => "Ethernet / DHCP",
                 .ethernet_manual => "Ethernet / manual",
                 .offline => "Offline",
@@ -408,13 +481,14 @@ pub const Setup = struct {
         };
     }
 
-    pub fn choices(self: *const Setup) Choices {
+    /// The choices, with this connection.
+    fn choicesWith(self: *const Setup, connection: Connection) Choices {
         return .{
-            .zone = self.zone,
+            .zone = if (self.zone) |index| self.place(index).zone else null,
             .device = self.text(.device),
             .user = self.text(.user),
-            .connection = self.connection,
-            .wifi_name = if (self.network == 2) self.text(.wifi_name) else networks[self.network],
+            .connection = connection,
+            .wifi_name = self.text(.wifi_name),
             .wifi_open = !self.needsPassword(),
             .address = self.text(.address),
             .gateway = self.text(.gateway),
@@ -423,6 +497,10 @@ pub const Setup = struct {
             .time = self.text(.time),
             .ssh = self.ssh,
         };
+    }
+
+    pub fn choices(self: *const Setup) Choices {
+        return self.choicesWith(self.connection);
     }
 
     fn open(self: *Setup, screen: Screen, row: usize) void {
@@ -449,22 +527,49 @@ pub const Setup = struct {
         self.openSection(@fromBackingInt(@intCast(@backingInt(self.section) + 1)));
     }
 
+    /// Connects, and goes on when it worked. A failed connection offers retry, another
+    /// connection, or offline.
     fn connect(self: *Setup, connection: Connection) void {
+        self.section = .network;
+        if (connection != .offline) if (self.linux) |linux| linux.connect(&self.choicesWith(connection)) catch |err| {
+            self.failure = err;
+            self.pending = connection;
+            return self.open(.connection_failed, 0);
+        };
         // Another kind of connection changes what the clock can do.
         if (connection != self.connection) {
             self.done.remove(.clock);
             self.manual_clock = connection == .offline;
         }
         self.connection = connection;
-        self.section = .network;
         self.finishSection();
+    }
+
+    /// Scans for networks, and lists them, or says that there are none.
+    fn scanNetworks(self: *Setup) void {
+        self.scan = .{};
+        self.failure = null;
+        if (self.linux) |linux| {
+            linux.scan(&self.scan) catch |err| {
+                self.scan = .{};
+                self.failure = err;
+            };
+        } else self.scan = wifi.parse(wifi.sample);
+        self.open(if (self.scan.count == 0) .no_networks else .wifi, 0);
+    }
+
+    fn join(self: *Setup, network: ?usize) void {
+        self.joining = network;
+        self.fields.getPtr(.wifi_password).setText("");
+        if (network) |index| self.fields.getPtr(.wifi_name).setText(self.scan.networks[index].name());
+        self.open(.wifi_join, 0);
     }
 
     /// Checks the section and goes on, or says what to fix.
     fn submit(self: *Setup) void {
         switch (self.screen) {
             .wifi_join => {
-                if (self.network == 2 and (self.text(.wifi_name).len == 0 or self.text(.wifi_name).len > 32)) return self.fail("Network name needs 1 to 32 bytes");
+                if (self.text(.wifi_name).len == 0 or self.text(.wifi_name).len > wifi.max_name) return self.fail("Network name needs 1 to 32 bytes");
                 if (self.needsPassword() and (self.text(.wifi_password).len < 8 or self.text(.wifi_password).len > 63)) return self.fail("Wi-Fi password needs 8 to 63");
                 return self.connect(.wifi);
             },
@@ -523,18 +628,22 @@ pub const Setup = struct {
                 self.row = 2;
             },
             .proceed => self.submit(),
-            .wifi => self.open(.wifi, 0),
+            .wifi => self.scanNetworks(),
             .ethernet => self.open(.ethernet, 0),
             .offline => self.connect(.offline),
-            .network => |index| {
-                self.network = index;
-                self.fields.getPtr(.wifi_password).setText("");
-                self.open(.wifi_join, 0);
+            .network => |index| if (self.scan.networks[index].security == .enterprise) self.fail("Unsupported. Choose another.") else self.join(index),
+            .hidden => {
+                self.fields.getPtr(.wifi_name).setText("");
+                self.join(null);
             },
-            .enterprise => self.fail("Unsupported. Choose another."),
-            .scan => self.fail("Updated the sample results"),
+            .scan => {
+                self.scanNetworks();
+                if (self.screen == .wifi) self.problem = "Updated the list";
+            },
             .automatic => self.connect(.ethernet_automatic),
             .manual => self.open(.manual_ipv4, 0),
+            .retry => self.connect(self.pending),
+            .change => self.openSection(.network),
             .edit => |section| {
                 self.from_review = true;
                 self.openSection(section);
@@ -568,8 +677,8 @@ pub const Setup = struct {
 
     fn back(self: *Setup) void {
         switch (self.screen) {
-            .wifi, .ethernet => return self.open(.section, 0),
-            .wifi_join => return self.open(.wifi, self.network),
+            .wifi, .no_networks, .ethernet, .connection_failed => return self.open(.section, 0),
+            .wifi_join => return self.open(if (self.scan.count == 0) .no_networks else .wifi, self.joining orelse self.scan.count),
             .manual_ipv4 => return self.open(.ethernet, 1),
             .confirm, .failed => return self.open(.review, section_count),
             .review => return self.openSection(.ssh),
@@ -584,17 +693,28 @@ pub const Setup = struct {
     }
 
     fn applyChoices(self: *Setup) void {
-        const applier = self.applier orelse {
+        const linux = self.linux orelse {
             self.failure = error.NoApplier;
             self.screen = .failed;
             return;
         };
-        if (applier.apply(&self.choices())) |_| {
+        if (linux.apply(&self.choices())) |_| {
+            self.problem = null;
             self.screen = .done;
         } else |err| {
             self.failure = err;
             self.screen = .failed;
         }
+    }
+
+    /// The choices are applied: restart. A failed restart is tried again on its own.
+    fn restart(self: *Setup) Outcome {
+        if (self.linux) |linux| linux.restart() catch |err| {
+            self.failure = err;
+            self.problem = "Restart failed. Enter retries.";
+            return .none;
+        };
+        return .finished;
     }
 
     pub fn handleKey(self: *Setup, event: kit.KeyEvent) Outcome {
@@ -616,7 +736,7 @@ pub const Setup = struct {
                 if (event.is(.esc)) self.back();
                 return .none;
             },
-            .done => return if (event.down and event.is(.enter)) .finished else .none,
+            .done => return if (event.down and event.is(.enter)) self.restart() else .none,
             else => {},
         }
         var buffer: [max_rows]Row = undefined;
@@ -678,9 +798,11 @@ pub const Setup = struct {
                 .ssh => "remote login",
             },
             .wifi => "wi-fi / scan",
+            .no_networks => "no networks found",
             .wifi_join => "wi-fi / join",
             .ethernet => "ethernet",
             .manual_ipv4 => "manual ipv4",
+            .connection_failed => "connection failed",
             .review, .confirm => "review",
             .done, .failed => "setup / finish",
         };
@@ -691,16 +813,19 @@ pub const Setup = struct {
         if (self.problem) |problem| return problem;
         return switch (self.screen) {
             .section => switch (self.section) {
-                .zone => if (self.zone) |place| places[place].zone else "Type a city or region. Tab: matches",
+                .zone => if (self.zone) |index| self.place(index).zone else "Type a city or region. Tab: matches",
                 .device => "Letters, digits and hyphens",
                 .account => "The account to sign in with",
                 .network => "Wi-Fi, cable or offline",
                 .clock => if (self.manual_clock) "YYYY-MM-DD   HH:MM" else "Set from the network",
                 .ssh => "Incoming access to this device",
             },
-            .wifi => "Sample networks until the device scans",
-            .wifi_join, .manual_ipv4 => "Esc returns to the list",
+            .wifi => "Networks nearby, strongest first",
+            .no_networks => if (self.failure) |err| ui.print("Scan failed: {t}", .{err}) else "No network answered the scan",
+            .wifi_join => if (self.joinsHidden()) "Esc returns to the list" else self.text(.wifi_name),
+            .manual_ipv4 => "Esc returns to the list",
             .ethernet => "Cable connected",
+            .connection_failed => ui.print("Could not connect: {t}", .{self.failure orelse error.Unknown}),
             .review, .confirm => if (self.done.count() == section_count) "Ready to apply" else ui.print("{d} required steps left", .{section_count - self.done.count()}),
             .done, .failed => "",
         };
@@ -721,11 +846,14 @@ pub const Setup = struct {
     fn viewFinish(self: *const Setup, ui: *kit.Ui) void {
         ui.title("setup / finish");
         if (self.screen == .done) {
-            ui.hint("ent", "restart");
+            ui.hint("ent", if (self.problem != null) "retry" else "restart");
             ui.add(.{
                 ui.text("Setup complete").color(.highlight).paddingX(.small),
                 ui.text("Restart to use Qubix.").color(.name).paddingX(.small),
-                ui.text("Simulated: Linux is unchanged.").paddingX(.small),
+                if (self.problem != null)
+                    ui.textf("Restart failed: {t}", .{self.failure orelse error.Unknown}).wrap().color(.highlight).paddingX(.small)
+                else
+                    ui.text("Simulated: Linux is unchanged.").paddingX(.small),
             });
             return;
         }
@@ -799,9 +927,10 @@ test "names, addresses, dates and times are checked" {
 }
 
 test "places match the start of a word or of their zone" {
-    try std.testing.expect(placeMatches(places[19], "ang")); // Los Angeles
-    try std.testing.expect(placeMatches(places[3], "par") and placeMatches(places[3], "europe"));
-    try std.testing.expect(!placeMatches(places[3], "aris"));
+    const setup: Setup = .{};
+    try std.testing.expect(placeMatches(setup.place(19), "ang")); // Los Angeles
+    try std.testing.expect(placeMatches(setup.place(3), "par") and placeMatches(setup.place(3), "europe"));
+    try std.testing.expect(!placeMatches(setup.place(3), "aris"));
     var buffer: [16]u8 = undefined;
     try std.testing.expectEqualStrings("UTC+5:45", printOffset(345, &buffer));
     try std.testing.expectEqualStrings("UTC-8", printOffset(-480, &buffer));
@@ -880,14 +1009,14 @@ test "apply asks first, can fail and be retried, and the simulation writes a sum
     setup.fields.getPtr(.password).setText("never written");
     setup.fields.getPtr(.date).setText("2026-12-19");
     setup.fields.getPtr(.time).setText("12:00");
-    setup.applier = .{ .context = &setup, .applyFn = failing };
+    setup.linux = .{ .context = &setup, .scanFn = undefined, .connectFn = undefined, .applyFn = failing, .restartFn = undefined };
     setup.row = section_count;
     type_(&setup, "\n");
     try std.testing.expectEqual(.confirm, setup.screen);
     type_(&setup, "\n");
     try std.testing.expectEqual(.failed, setup.screen);
     const simulation: Simulation = .{ .io = io, .path = path };
-    setup.applier = simulation.applier();
+    setup.linux = simulation.linux();
     type_(&setup, "\n");
     try std.testing.expectEqual(.done, setup.screen);
     try std.testing.expectEqual(.finished, setup.handleKey(.{ .key = .{ .named = .enter }, .down = true }));
@@ -903,4 +1032,123 @@ test "apply asks first, can fail and be retried, and the simulation writes a sum
         \\ssh off
         \\
     , written);
+}
+
+/// A Linux for the tests: its scan, and how often connecting and restarting fail first.
+const Fake = struct {
+    scan_text: ?[]const u8 = wifi.sample,
+    connect_failures: usize = 0,
+    restart_failures: usize = 0,
+    connects: usize = 0,
+    restarts: usize = 0,
+
+    fn scanErased(context: *const anyopaque, found: *wifi.Scan) anyerror!void {
+        const self: *const Fake = @ptrCast(@alignCast(context));
+        found.* = wifi.parse(self.scan_text orelse return error.FileNotFound);
+    }
+
+    fn connectErased(context: *const anyopaque, choices: *const Choices) anyerror!void {
+        const self: *Fake = @ptrCast(@alignCast(@constCast(context)));
+        _ = choices;
+        self.connects += 1;
+        if (self.connects <= self.connect_failures) return error.NetworkUnreachable;
+    }
+
+    fn restartErased(context: *const anyopaque) anyerror!void {
+        const self: *Fake = @ptrCast(@alignCast(@constCast(context)));
+        self.restarts += 1;
+        if (self.restarts <= self.restart_failures) return error.Busy;
+    }
+
+    fn linux(self: *Fake) Linux {
+        return .{ .context = self, .scanFn = scanErased, .connectFn = connectErased, .applyFn = Simulation.connectErased, .restartFn = restartErased };
+    }
+};
+
+test "the scan lists its networks; an empty or failed one offers another way" {
+    var fake: Fake = .{};
+    var setup: Setup = .{ .section = .network, .linux = fake.linux() };
+    type_(&setup, "\n");
+    try std.testing.expectEqual(.wifi, setup.screen);
+    // Three networks, then Hidden network and Scan again.
+    var buffer: [max_rows]Row = undefined;
+    try std.testing.expectEqual(5, setup.rows(&buffer, null).len);
+    type_(&setup, "xx\n");
+    try std.testing.expectEqualStrings("Unsupported. Choose another.", setup.problem.?);
+    // The open network needs no password.
+    type_(&setup, "f\n\n");
+    try std.testing.expectEqual(Connection.wifi, setup.connection);
+    try std.testing.expectEqualStrings("Open network", setup.choices().wifi_name);
+    try std.testing.expect(setup.choices().wifi_open);
+
+    fake.scan_text = "";
+    setup = .{ .section = .network, .linux = fake.linux() };
+    type_(&setup, "\n");
+    try std.testing.expectEqual(.no_networks, setup.screen);
+    // Hidden network, typed, from the empty scan.
+    type_(&setup, "x\nhidden-lab\t\tsecret123\t\n");
+    try std.testing.expectEqual(Connection.wifi, setup.connection);
+    try std.testing.expectEqualStrings("hidden-lab", setup.choices().wifi_name);
+    try std.testing.expect(!setup.choices().wifi_open);
+
+    fake.scan_text = null;
+    setup = .{ .section = .network, .linux = fake.linux() };
+    type_(&setup, "\n");
+    try std.testing.expectEqual(.no_networks, setup.screen);
+    try std.testing.expectEqual(error.FileNotFound, setup.failure.?);
+    type_(&setup, "xx\n");
+    try std.testing.expectEqual(Connection.offline, setup.connection);
+}
+
+test "a failed connection offers retry, another connection, or offline" {
+    var fake: Fake = .{ .connect_failures = 2 };
+    var setup: Setup = .{ .section = .network, .linux = fake.linux() };
+    type_(&setup, "x\n\n");
+    try std.testing.expectEqual(.connection_failed, setup.screen);
+    try std.testing.expectEqual(Section.network, setup.section);
+    // Retry fails again, then works.
+    type_(&setup, "\n");
+    try std.testing.expectEqual(.connection_failed, setup.screen);
+    type_(&setup, "\n");
+    try std.testing.expectEqual(Connection.ethernet_automatic, setup.connection);
+    try std.testing.expectEqual(Section.clock, setup.section);
+
+    fake = .{ .connect_failures = 1 };
+    setup = .{ .section = .network, .linux = fake.linux() };
+    type_(&setup, "x\n\nx\n");
+    try std.testing.expectEqual(.section, setup.screen);
+    try std.testing.expectEqual(Section.network, setup.section);
+    try std.testing.expectEqual(Connection.none, setup.connection);
+    fake = .{ .connect_failures = 1 };
+    setup = .{ .section = .network, .linux = fake.linux() };
+    type_(&setup, "x\n\nxx\n");
+    try std.testing.expectEqual(Connection.offline, setup.connection);
+    try std.testing.expect(setup.manual_clock);
+}
+
+test "a failed restart retries only the restart" {
+    var fake: Fake = .{ .restart_failures = 1 };
+    var setup: Setup = .{ .screen = .done, .linux = fake.linux() };
+    try std.testing.expectEqual(.none, setup.handleKey(.{ .key = .{ .named = .enter }, .down = true }));
+    try std.testing.expect(setup.problem != null);
+    try std.testing.expectEqual(.done, setup.screen);
+    try std.testing.expectEqual(.finished, setup.handleKey(.{ .key = .{ .named = .enter }, .down = true }));
+    try std.testing.expectEqual(2, fake.restarts);
+    try std.testing.expectEqual(0, fake.connects);
+}
+
+test "places come from the time zone database, with their offset now" {
+    var database: zones.Database = undefined;
+    var path: [256]u8 = undefined;
+    if (!database.load(std.testing.io, "", &path)) return error.SkipZigTest;
+    database.now = 1_797_768_420; // Dec 20, 2026
+    var setup: Setup = .{ .database = &database };
+    type_(&setup, "kathm\t\n");
+    try std.testing.expectEqualStrings("Asia/Kathmandu", setup.choices().zone.?);
+    var buffer: [40]u8 = undefined;
+    try std.testing.expectEqualStrings("Kathmandu UTC+5:45", setup.summary(.zone, &buffer));
+    // utc finds UTC, first.
+    setup = .{ .database = &database };
+    type_(&setup, "utc\t\n");
+    try std.testing.expectEqualStrings("Etc/UTC", setup.choices().zone.?);
 }

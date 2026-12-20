@@ -1,4 +1,8 @@
 //! The lock screen: time, date, the state of the device, and a cube that solves itself.
+//!
+//! After the screen timeout of the settings without a key, the screen goes dark: it shows only
+//! the background, and the cube stops, so the system asks for no more frames. The system can't
+//! switch the backlight off yet, so the panel itself stays lit. The first key only wakes it.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -34,14 +38,26 @@ fn printUptime(buffer: []u8, minutes: u32) []const u8 {
         std.fmt.bufPrint(buffer, "{d}h {d}m", .{ hours, minutes % 60 })) catch unreachable;
 }
 
-fn drawStatus(canvas: *kit.Canvas, context: kit.Context) void {
+/// The room for a value beside its label, in characters of the mono font.
+const value_room = @divTrunc(panel.x + panel.w - 8 - (left + 36), kit.mono.advance);
+
+/// A name that fits beside its label. A longer one is cut and ends in ~, as on Home's tiles.
+fn fitted(name: []const u8, buffer: *[value_room]u8) []const u8 {
+    if (name.len <= value_room) return name;
+    @memcpy(buffer[0 .. value_room - 1], name[0 .. value_room - 1]);
+    buffer[value_room - 1] = '~';
+    return buffer;
+}
+
+fn drawStatus(canvas: *kit.Canvas, context: kit.Context, network: []const u8) void {
     const status = context.status;
+    var network_buffer: [value_room]u8 = undefined;
     var battery_buffer: [16]u8 = undefined;
     const charging = if (status.charging) " charging" else "";
     var uptime_buffer: [16]u8 = undefined;
     const lines = [_][2][]const u8{
         .{ "bat", std.fmt.bufPrint(&battery_buffer, "{d}%{s}", .{ status.battery, charging }) catch unreachable },
-        .{ "net", if (status.wifi == 0) "off" else "wi-fi" },
+        .{ "net", if (status.wifi == 0) "off" else if (network.len > 0) fitted(network, &network_buffer) else "wi-fi" },
         .{ "cap", switch (status.cap) {
             .none => "none",
             .lora => "lora + gps",
@@ -60,21 +76,61 @@ pub const Lock = struct {
     cube: Cube = .{},
     /// Whether Tab was the last key, so that Enter unlocks.
     is_ready: bool = false,
+    /// The name of the Wi-Fi network, when the system knows it.
+    network_buffer: [32]u8 = undefined,
+    network_len: usize = 0,
+    /// How long the screen stays lit without a key. Null for never.
+    timeout_ms: ?u32 = null,
+    /// Time since the last key.
+    idle_ms: u32 = 0,
+    dark: bool = false,
+
+    pub fn init(timeout: kit.settings.ScreenTimeout, network_name: []const u8) Lock {
+        var lock: Lock = .{ .timeout_ms = if (timeout.seconds()) |seconds| seconds * std.time.ms_per_s else null };
+        lock.network_len = @min(network_name.len, lock.network_buffer.len);
+        @memcpy(lock.network_buffer[0..lock.network_len], network_name[0..lock.network_len]);
+        return lock;
+    }
+
+    pub fn network(self: *const Lock) []const u8 {
+        return self.network_buffer[0..self.network_len];
+    }
 
     /// Returns true when the key unlocks. It takes two keys, so that a pocket can't do it.
     pub fn handleKey(self: *Lock, event: kit.KeyEvent) bool {
         if (!event.down) return false;
+        self.idle_ms = 0;
+        if (self.dark) {
+            self.dark = false;
+            self.is_ready = false;
+            return false;
+        }
         if (event.is(.enter) and self.is_ready) return true;
         self.is_ready = event.is(.tab);
         return false;
     }
 
+    pub fn tick(self: *Lock, elapsed_ms: u32) void {
+        if (self.dark) return;
+        self.cube.tick(elapsed_ms);
+        self.idle_ms +|= elapsed_ms;
+        if (self.timeout_ms) |timeout| self.dark = self.idle_ms >= timeout;
+    }
+
+    /// The cube's next frame, or the moment the screen goes dark. Nothing once it is dark.
+    pub fn tickInterval(self: *const Lock) ?u32 {
+        if (self.dark) return null;
+        const until_dark = if (self.timeout_ms) |timeout| timeout -| self.idle_ms else std.math.maxInt(u32);
+        return @min(self.cube.tickInterval(), until_dark);
+    }
+
     pub fn render(self: *const Lock, canvas: *kit.Canvas, context: kit.Context) void {
         const theme = context.theme;
+        if (self.dark) return canvas.clear(theme.background);
         canvas.fill(panel, theme.tile);
         canvas.strokeCorners(panel, 4, theme.main);
         drawTime(canvas, context);
-        drawStatus(canvas, context);
+        drawStatus(canvas, context, self.network());
         const prompt_top = panel.y + panel.h - 18;
         kit.mono.draw(canvas, left, prompt_top, "$", theme.highlight);
         kit.mono.draw(canvas, left + 16, prompt_top, if (self.is_ready) "now enter" else "tab, then enter", theme.name);
@@ -99,4 +155,36 @@ test "the uptime is short" {
     var buffer: [16]u8 = undefined;
     try std.testing.expectEqualStrings("3h 12m", printUptime(&buffer, 192));
     try std.testing.expectEqualStrings("2d 3h", printUptime(&buffer, 2 * 24 * 60 + 190));
+}
+
+test "the screen goes dark after the timeout, and the first key only wakes it" {
+    var lock: Lock = .init(.@"30s", "home");
+    try std.testing.expectEqualStrings("home", lock.network());
+    lock.tick(20_000);
+    _ = lock.handleKey(.{ .key = .{ .character = 'a' }, .down = true });
+    lock.tick(20_000);
+    try std.testing.expect(!lock.dark);
+    try std.testing.expect(lock.tickInterval().? <= 10_000);
+    lock.tick(10_000);
+    try std.testing.expect(lock.dark);
+    try std.testing.expectEqual(null, lock.tickInterval());
+    const tab: kit.KeyEvent = .{ .key = .{ .named = .tab }, .down = true };
+    const enter: kit.KeyEvent = .{ .key = .{ .named = .enter }, .down = true };
+    try std.testing.expect(!lock.handleKey(tab));
+    try std.testing.expect(!lock.handleKey(enter));
+    try std.testing.expect(!lock.dark);
+    try std.testing.expect(!lock.handleKey(tab));
+    try std.testing.expect(lock.handleKey(enter));
+    // Never: it stays lit.
+    var lit: Lock = .init(.never, "");
+    lit.tick(24 * 3600 * 1000);
+    try std.testing.expect(!lit.dark and lit.tickInterval() != null);
+}
+
+test "a long network name is cut to fit" {
+    var buffer: [value_room]u8 = undefined;
+    try std.testing.expectEqualStrings("home", fitted("home", &buffer));
+    const cut = fitted("a-network-with-a-very-long-name", &buffer);
+    try std.testing.expectEqual(value_room, cut.len);
+    try std.testing.expectEqual('~', cut[cut.len - 1]);
 }

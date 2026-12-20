@@ -97,6 +97,13 @@ pub const System = struct {
     walkthrough: ?Walkthrough = null,
     /// Where the walkthrough's state file is.
     walkthrough_saved: ?Saved = null,
+    /// Reads the name of the Wi-Fi network, for the lock screen.
+    network_name: ?*const fn (buffer: *[32]u8) []const u8 = null,
+    /// The app in front of the system, by name, while it runs.
+    front: ?[]const u8 = null,
+    /// What happened to an app that left the front, for the tour to see once the settings
+    /// are read again.
+    pending: tours.Happened = .none,
 
     /// Follows how long Esc and Tab are down. Returns whether the event is only a repeat. With
     /// a modifier they are other keys, such as Ctrl+Tab in Editor.
@@ -111,6 +118,13 @@ pub const System = struct {
         return false;
     }
 
+    /// The lock screen, with the screen timeout of the settings and the name of the network.
+    fn lockScreen(self: *const System) Lock {
+        var buffer: [32]u8 = undefined;
+        const name = if (self.network_name) |read| read(&buffer) else "";
+        return .init(self.values.screen_timeout, name);
+    }
+
     fn goHome(self: *System) void {
         self.screen = .home;
         self.quick = null;
@@ -118,31 +132,46 @@ pub const System = struct {
         self.home = .{ .pages = self.home.pages };
     }
 
+    /// Runs a program in front, and tells the tour.
+    fn bringToFront(self: *System, name: []const u8, by: tours.By, page: usize, program: kit.Program) kit.Action {
+        self.front = name;
+        self.watchWith(.{ .opened = .{ .app = name, .by = by, .page = page } });
+        return .{ .open = program };
+    }
+
+    /// Shows the placeholder of an app that isn't built, as if it had opened.
+    fn showPlaceholder(self: *System, app: App, by: tours.By, page: usize) kit.Action {
+        self.screen = .{ .app = app };
+        self.watchWith(.{ .opened = .{ .app = app.name, .by = by, .page = page } });
+        return .none;
+    }
+
     /// Opens Settings on one setting. Search stays behind it, with its query and selection.
     fn openSetting(self: *System, setting: kit.settings.Setting) kit.Action {
         for (self.home.pages) |page| for (page) |app| {
             if (!std.mem.eql(u8, app.name, "settings")) continue;
-            var program = app.launch() orelse {
-                self.screen = .{ .app = app };
-                return .none;
-            };
+            var program = app.launch() orelse return self.showPlaceholder(app, .search, self.home.group);
             program.argument = setting.name();
-            return .{ .open = program };
+            return self.bringToFront(app.name, .search, self.home.group, program);
         };
         return .none;
     }
 
     /// Runs an installed app, or shows the placeholder of a built-in one. An app that is
     /// open already comes back as it was.
-    fn openApp(self: *System, app: App) kit.Action {
-        const program = app.launch() orelse {
-            self.screen = .{ .app = app };
-            return .none;
-        };
+    fn openApp(self: *System, app: App, by: tours.By) kit.Action {
+        const page = self.home.group;
+        const program = app.launch() orelse return self.showPlaceholder(app, by, page);
         // Home is behind the app, with its tile selected, when the app quits.
         self.screen = .home;
         _ = self.home.select(app.name);
-        return .{ .open = program };
+        return self.bringToFront(app.name, by, page, program);
+    }
+
+    /// Opens an app by its name on Home, as its tile does, for the tour.
+    fn openByName(self: *System, name: []const u8) kit.Action {
+        if (!self.home.select(name)) return .none;
+        return self.openApp(self.home.pages[self.home.group][self.home.selected], .tour);
     }
 
     /// Keeps a change from Quick Controls. A failed save leaves the change on screen.
@@ -156,6 +185,11 @@ pub const System = struct {
     /// Reads the settings that an app may have changed. Applies a theme that was changed in
     /// Settings, and leaves the theme alone otherwise.
     pub fn resumed(self: *System, environment: *kit.Environment) void {
+        // The tour sees what the app left behind, with the settings it may have changed.
+        defer {
+            self.front = null;
+            self.watch();
+        }
         if (self.reload_apps) |reload| self.home.show(reload());
         const saved = self.saved orelse return;
         const values = kit.settings.load(saved.io, saved.path);
@@ -166,6 +200,13 @@ pub const System = struct {
     /// A program has left the front: it quit, it was closed in the switcher, or a held key or
     /// Fn+Tab took it out of the front.
     pub fn left(self: *System, leave: kit.Leave, id: u32, programs: []const kit.OpenProgram) void {
+        // Without an app in front, the switcher closed one.
+        var closed: ?[]const u8 = null;
+        if (self.front == null and leave == .quit) for (self.open[0..self.open_count]) |entry| {
+            if (entry.id == id) closed = entry.app.name;
+        };
+        self.pending = if (self.front) |name| .{ .left = .{ .app = name, .leave = leave } } else if (closed) |name| .{ .closed = name } else .none;
+        self.front = null;
         self.open_count = programs.len;
         for (programs, self.open[0..programs.len]) |program, *entry| {
             const app = appOf(self.home.pages, program.path);
@@ -193,7 +234,7 @@ pub const System = struct {
                 self.held = .{ .key = .esc, .time_ms = hold_ms, .is_done = true };
             },
             .lock => {
-                self.lock = .{};
+                self.lock = self.lockScreen();
                 self.locked_over = id;
                 self.held = .{ .key = .tab, .time_ms = hold_ms, .is_done = true };
             },
@@ -207,7 +248,7 @@ pub const System = struct {
             std.log.info("no installed app is called {s}", .{name});
             return .none;
         }
-        return self.openApp(self.home.pages[self.home.group][self.home.selected]);
+        return self.openApp(self.home.pages[self.home.group][self.home.selected], .tile);
     }
 
     /// What the examples of the tour need to know about the screens.
@@ -219,6 +260,7 @@ pub const System = struct {
             .page_count = self.home.pages.len,
             .locked = self.lock != null,
             .in_search = self.screen == .search and is_clear,
+            .values = &self.values,
         };
         if (found.in_search) {
             var buffer: [@import("search.zig").max_results]@import("search.zig").Result = undefined;
@@ -239,27 +281,56 @@ pub const System = struct {
         walkthrough.state.save(saved.io, saved.path) catch |err| std.log.info("can't save {s}: {t}", .{ saved.path, err });
     }
 
-    fn follow(self: *System, command: walkthroughs.Command) void {
+    /// Does what the walkthrough asks. An example of the tour may start in an app, which
+    /// opens as its tile does.
+    fn follow(self: *System, command: walkthroughs.Command) kit.Action {
         self.saveWalkthrough();
         switch (command) {
             .none => {},
-            .begin => self.goHome(),
+            .begin => {
+                self.goHome();
+                const walkthrough = if (self.walkthrough) |*shown| shown else return .none;
+                if (walkthrough.stage == .tour) if (walkthrough.tour.startApp()) |name| return self.openByName(name);
+            },
+            .open_app => {
+                const walkthrough = if (self.walkthrough) |*shown| shown else return .none;
+                return self.openByName(walkthrough.tour.appToOpen());
+            },
             .close => self.walkthrough = null,
             .home => {
                 self.walkthrough = null;
                 self.goHome();
             },
         }
+        return .none;
     }
 
-    /// Opens the guide when an example is done.
-    fn watch(self: *System) void {
+    /// Starts an example of the tour, as Enter on its guide does: for tests and pictures.
+    pub fn beginExample(self: *System, stop: usize) kit.Action {
+        if (self.walkthrough == null) self.walkthrough = .{ .stage = .tour };
+        self.walkthrough.?.stage = .tour;
+        _ = self.walkthrough.?.tour.open(stop);
+        return self.follow(.begin);
+    }
+
+    /// Tells the tour what the screens show and what happened, and opens the guide when an
+    /// example is done.
+    fn watchWith(self: *System, happened: tours.Happened) void {
         const walkthrough = if (self.walkthrough) |*shown| shown else return;
         if (walkthrough.takesKeys()) return;
+        var found = self.facts();
+        found.happened = happened;
         // Esc or Tab may still be down: their release must not act on the guide.
-        if (walkthrough.watch(self.facts())) if (self.held) |*held| {
+        if (walkthrough.watch(found)) if (self.held) |*held| {
             held.is_done = true;
         };
+    }
+
+    /// Looks at the screens, with what happened to an app that left the front.
+    fn watch(self: *System) void {
+        const happened = self.pending;
+        self.pending = .none;
+        self.watchWith(happened);
     }
 
     /// Keys while the walkthrough is in front. Esc and Tab act when they are released, so that
@@ -268,11 +339,9 @@ pub const System = struct {
         const is_plain = !event.ctrl and !event.alt and !event.function;
         if (is_plain and (event.is(.esc) or event.is(.tab))) {
             if (event.down or was_held) return .none;
-            self.follow(walkthrough.tapped(event.key.named));
-            return .none;
+            return self.follow(walkthrough.tapped(event.key.named));
         }
-        self.follow(walkthrough.handleKey(event));
-        return .none;
+        return self.follow(walkthrough.handleKey(event));
     }
 
     pub fn handleKey(self: *System, event: kit.KeyEvent) kit.Action {
@@ -303,7 +372,7 @@ pub const System = struct {
             self.lock = null;
             const id = self.locked_over orelse return .none;
             self.locked_over = null;
-            for (self.open[0..self.open_count]) |entry| if (entry.id == id) return .{ .open = entry.program };
+            for (self.open[0..self.open_count]) |entry| if (entry.id == id) return self.bringToFront(entry.app.name, .unlock, self.home.group, entry.program);
             return .none;
         }
         if (event.down and event.is(.home)) {
@@ -321,7 +390,7 @@ pub const System = struct {
                 .end => |id| return .{ .end = id },
                 .open => |program| {
                     self.switcher = null;
-                    return .{ .open = program };
+                    return self.bringToFront(appOf(self.home.pages, program.path).name, .switcher, self.home.group, program);
                 },
                 .close => {
                     self.switcher = null;
@@ -344,7 +413,13 @@ pub const System = struct {
             } else if (event.down and !event.ctrl and !event.alt and event.key == .character and event.key.character == 'd') {
                 self.quick = .{};
             } else if (self.home.handleKey(event, &self.values.favourites)) |app| {
-                return self.openApp(app);
+                const by: tours.By = if (event.key != .character)
+                    .tile
+                else if (std.mem.indexOfScalar(u8, kit.settings.favourite_keys, event.key.character) != null)
+                    .favourite_key
+                else
+                    .position_key;
+                return self.openApp(app, by);
             },
             // Esc cancels a word being spelled before it leaves search.
             .search => |*search| if (is_back and !search.field.isComposing()) {
@@ -353,21 +428,22 @@ pub const System = struct {
                 const result = search.handleKey(event, self.home.pages);
                 self.input_language = search.field.language();
                 if (result) |found| switch (found) {
-                    .app => |app| return self.openApp(app),
+                    .app => |app| return self.openApp(app, .search),
                     .setting => |setting| return self.openSetting(setting),
                     // Search stays behind the guide, with its query.
                     .guide => |guide| self.walkthrough = if (guide == .tour) .launcherTour() else .keyboardGuide(),
                 };
             },
-            .app => if (is_back) {
+            .app => |app| if (is_back) {
                 self.screen = .home;
+                self.watchWith(.{ .left = .{ .app = app.name, .leave = .quit } });
             },
         }
         return .none;
     }
 
     pub fn tickInterval(self: *const System) ?u32 {
-        var interval: ?u32 = if (self.lock) |lock| lock.cube.tickInterval() else null;
+        var interval: ?u32 = if (self.lock) |*lock| lock.tickInterval() else null;
         if (self.held) |held| if (!held.is_done) {
             interval = @min(interval orelse hold_ms, hold_ms -| held.time_ms);
         };
@@ -378,7 +454,7 @@ pub const System = struct {
     }
 
     pub fn tick(self: *System, elapsed_ms: u32) void {
-        if (self.lock) |*lock| lock.cube.tick(elapsed_ms);
+        if (self.lock) |*lock| lock.tick(elapsed_ms);
         if (self.walkthrough) |*walkthrough| walkthrough.tick(elapsed_ms);
         const held = if (self.held) |*held| held else return;
         held.time_ms +|= elapsed_ms;
@@ -390,7 +466,7 @@ pub const System = struct {
             walkthrough.held(held.key);
             return;
         };
-        if (held.key == .tab) self.lock = .{} else self.goHome();
+        if (held.key == .tab) self.lock = self.lockScreen() else self.goHome();
         self.watch();
     }
 
@@ -417,8 +493,14 @@ pub const System = struct {
         if (walkthrough.showsSystem()) {
             self.renderScreens(canvas, context);
             var ui: kit.Ui = .begin(canvas, context);
-            walkthrough.viewOver(&ui, self.facts());
+            const found = self.facts();
+            walkthrough.viewOver(&ui, found);
             ui.end();
+            // An example that is over: a mark after its hints.
+            if (walkthrough.stage == .tour and walkthrough.tour.complete and (found.on_home or found.in_search)) {
+                var buffer: [2]kit.widgets.Hint = undefined;
+                tours.drawDoneMark(canvas, context.theme, walkthrough.tour.exerciseHints(found, &buffer), if (found.on_home) found.page_count else 0);
+            }
             return;
         }
         // The guide of an example shows its screen, small.
@@ -830,7 +912,7 @@ fn typeAll(system: *System, text: []const u8) void {
 }
 
 test "first launch: the greeting, the five lessons with held keys kept inside, then the offer" {
-    var system: System = .{ .walkthrough = Walkthrough.atLaunch(.{}, false, null) };
+    var system: System = .{ .walkthrough = Walkthrough.atLaunch(.{}, false, .{}) };
     typeAll(&system, "hi");
     tap(&system, .enter);
     typeAll(&system, "abc");
@@ -861,7 +943,7 @@ test "first launch: the greeting, the five lessons with held keys kept inside, t
 }
 
 test "the tour's examples run on the real Home, lock screen and Search" {
-    var system: System = .{ .walkthrough = Walkthrough.atLaunch(.{ .greeted = true }, false, null) };
+    var system: System = .{ .walkthrough = Walkthrough.atLaunch(.{ .greeted = true }, false, .{}) };
     tap(&system, .enter);
     _ = press(&system, '0');
     // Turn the page: three times C on Home opens the guide, which ignores a quick Enter.
@@ -893,32 +975,155 @@ test "the tour's examples run on the real Home, lock screen and Search" {
     try std.testing.expect(system.walkthrough.?.tour.screen == .card);
     system.tick(tours.settle_ms);
     tap(&system, .enter);
+    // Quick Controls: D, then Settings from Search. It shows a placeholder here, and the
+    // settings file says that EXT power took row 3 when it quits.
+    _ = press(&system, 'd');
+    tap(&system, .esc);
+    tap(&system, .space);
+    typeAll(&system, "quick");
+    tap(&system, .enter);
+    try std.testing.expectEqualStrings("settings", system.screen.app.name);
+    system.values.quick_controls[2] = .ext_power;
+    system.values.quick_controls[6] = .airplane;
+    tap(&system, .esc);
+    try std.testing.expect(system.walkthrough.?.tour.screen == .card);
+    try std.testing.expect(system.walkthrough.?.tour.complete);
+    system.tick(tours.settle_ms);
+    // Settings starts in its app. Esc at its top without 5 min: the guide, paused.
+    tap(&system, .enter);
+    try std.testing.expectEqualStrings("settings", system.screen.app.name);
+    tap(&system, .esc);
+    try std.testing.expect(system.walkthrough.?.tour.screen == .card);
+    try std.testing.expect(!system.walkthrough.?.tour.complete);
+    system.tick(tours.settle_ms);
+    tap(&system, .enter);
     // Find SSH.
     tap(&system, .space);
     typeAll(&system, "ssh");
     try std.testing.expect(system.walkthrough.?.tour.screen == .card);
-    system.tick(tours.settle_ms);
-    tap(&system, .enter);
-    // The halfway break, then the finale and the summary, which leaves for Home.
-    try std.testing.expect(system.walkthrough.?.stage.typing.beat == .halfway);
-    _ = press(&system, 'Q');
-    tap(&system, .enter);
-    typeAll(&system, "Hi Qubix!");
-    tap(&system, .enter);
-    try std.testing.expect(system.walkthrough.?.tour.screen == .summary);
-    tap(&system, .enter);
-    try std.testing.expect(system.walkthrough == null and system.screen == .home);
+    try std.testing.expectEqual(4, @popCount(system.walkthrough.?.tour.seen));
 }
 
-test "search replays the keyboard guide, and search is still there after it" {
+/// The apps of the tour's tests, as programs, so that they open as on the device.
+const tour_apps = [_]App{
+    .{ .icon = .settings, .name = "settings", .program = "/bin/qubix-settings" },
+    .{ .icon = .gps, .name = "gps", .program = "/bin/qubix-gps", .background = true },
+    .{ .icon = .editor, .name = "editor", .program = "/bin/qubix-editor" },
+    .{ .icon = .camera, .name = "camera", .program = "/bin/qubix-camera" },
+    .{ .icon = .trace, .name = "trace", .program = "/bin/qubix-trace" },
+    .{ .icon = .bank_shot, .name = "bank-shot", .program = "/bin/qubix-bank-shot" },
+    .{ .icon = .key_lab, .name = "key-lab", .program = "/bin/qubix-key-lab" },
+};
+const tour_pages = [_][]const App{ tour_apps[0..6], tour_apps[6..] };
+
+/// The system in the middle of the tour, with an example begun: what the kit runs first.
+fn inExample(system: *System, stop: usize) kit.Action {
+    system.* = .{ .home = .{ .pages = &tour_pages } };
+    return system.beginExample(stop);
+}
+
+/// A program leaves the front, as the kit says, and the system is in front again.
+fn leavesFront(system: *System, leave: kit.Leave, id: u32, programs: []const kit.OpenProgram) void {
+    var environment: kit.Environment = .init();
+    system.left(leave, id, programs);
+    system.resumed(&environment);
+}
+
+test "an example that starts in an app opens it, and Esc at its top brings the guide back as tried" {
+    var system: System = undefined;
+    try std.testing.expectEqualStrings("/bin/qubix-camera", inExample(&system, 14).open.path);
+    const camera = [_]kit.OpenProgram{.{ .id = 1, .path = "/bin/qubix-camera", .argument = null, .preview = null, .memory_kib = null }};
+    // Held Esc keeps it open behind Home: no guide yet, and Enter opens it again.
+    leavesFront(&system, .home, 1, &camera);
+    try std.testing.expect(!system.walkthrough.?.takesKeys());
+    try std.testing.expectEqualStrings("/bin/qubix-camera", system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open.path);
+    leavesFront(&system, .quit, 1, &.{});
+    try std.testing.expectEqual(.card, system.walkthrough.?.tour.screen);
+    try std.testing.expectEqual(tours.Result.tried, system.walkthrough.?.tour.result);
+}
+
+test "the Settings example is done by the timeout that Settings saved" {
+    var system: System = undefined;
+    try std.testing.expectEqualStrings("/bin/qubix-settings", inExample(&system, 3).open.path);
+    system.values.screen_timeout = .@"5min";
+    leavesFront(&system, .quit, 1, &.{});
+    try std.testing.expect(system.walkthrough.?.tour.complete);
+    try std.testing.expectEqual(tours.Result.done, system.walkthrough.?.tour.result);
+}
+
+test "GPS keeps recording behind Editor, and comes back from the switcher" {
+    var system: System = undefined;
+    try std.testing.expectEqualStrings("/bin/qubix-gps", inExample(&system, 16).open.path);
+    const gps: kit.OpenProgram = .{ .id = 1, .path = "/bin/qubix-gps", .argument = null, .preview = null, .memory_kib = null, .background = true };
+    const editor: kit.OpenProgram = .{ .id = 2, .path = "/bin/qubix-editor", .argument = null, .preview = null, .memory_kib = null };
+    leavesFront(&system, .home, 1, &.{gps});
+    // 3 opens Editor on GPS's page.
+    try std.testing.expectEqualStrings("/bin/qubix-editor", press(&system, '3').open.path);
+    leavesFront(&system, .switcher, 2, &.{ gps, editor });
+    _ = press(&system, 'z');
+    try std.testing.expectEqualStrings("/bin/qubix-gps", system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open.path);
+    try std.testing.expect(system.walkthrough.?.tour.complete);
+    // The guide waits until GPS leaves the front.
+    leavesFront(&system, .quit, 1, &.{editor});
+    try std.testing.expectEqual(.card, system.walkthrough.?.tour.screen);
+}
+
+test "the switcher closes Settings, then resumes GPS" {
+    var system: System = undefined;
+    try std.testing.expect(inExample(&system, 10) == .none);
+    const settings: kit.OpenProgram = .{ .id = 4, .path = "/bin/qubix-settings", .argument = null, .preview = null, .memory_kib = null };
+    const gps: kit.OpenProgram = .{ .id = 6, .path = "/bin/qubix-gps", .argument = null, .preview = null, .memory_kib = null, .background = true };
+    leavesFront(&system, .home, 4, &.{ settings, gps });
+    _ = system.handleKey(.{ .key = .{ .named = .tab }, .down = true, .function = true });
+    try std.testing.expectEqual(4, system.handleKey(.{ .key = .{ .named = .backspace }, .down = true }).end);
+    leavesFront(&system, .quit, 4, &.{gps});
+    try std.testing.expect(!system.walkthrough.?.tour.complete);
+    try std.testing.expectEqualStrings("/bin/qubix-gps", system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open.path);
+    try std.testing.expect(system.walkthrough.?.tour.complete);
+}
+
+test "a list example lists its apps when one quits, and opens the one chosen" {
+    var system: System = undefined;
+    try std.testing.expectEqualStrings("/bin/qubix-trace", inExample(&system, 23).open.path);
+    leavesFront(&system, .quit, 1, &.{});
+    try std.testing.expectEqual(.list, system.walkthrough.?.tour.screen);
+    try std.testing.expectEqualStrings("/bin/qubix-bank-shot", system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open.path);
+    leavesFront(&system, .quit, 2, &.{});
+    tap(&system, .enter);
+    leavesFront(&system, .quit, 3, &.{});
+    try std.testing.expectEqual(.card, system.walkthrough.?.tour.screen);
+    try std.testing.expectEqual(tours.Result.done, system.walkthrough.?.tour.result);
+}
+
+test "number keys on two pages and a favourite finish the shortcuts example" {
+    var system: System = undefined;
+    _ = inExample(&system, 9);
+    system.home.pages = &@import("apps.zig").built_in;
+    _ = press(&system, '2');
+    tap(&system, .esc);
+    for ("ccc") |key| _ = press(&system, key);
+    _ = press(&system, '2');
+    tap(&system, .esc);
+    try std.testing.expect(!system.walkthrough.?.takesKeys());
+    _ = press(&system, '7');
+    try std.testing.expectEqualStrings("messages", system.screen.app.name);
+    try std.testing.expect(system.walkthrough.?.tour.complete);
+}
+
+test "search replays the keyboard guide and the launcher tour, and search is still there after the guide" {
     var system: System = .{};
     tap(&system, .space);
-    typeAll(&system, "guide");
+    typeAll(&system, "gui");
     tap(&system, .enter);
-    try std.testing.expect(system.walkthrough.?.stage == .lessons);
+    try std.testing.expectEqual(0, system.walkthrough.?.stage.lessons.practice.lesson);
     _ = press(&system, '0');
     try std.testing.expect(system.walkthrough == null);
-    try std.testing.expectEqualStrings("guide", system.screen.search.query());
+    try std.testing.expectEqualStrings("gui", system.screen.search.query());
+    tap(&system, .esc);
+    tap(&system, .space);
+    typeAll(&system, "tour");
+    tap(&system, .enter);
+    try std.testing.expectEqual(@import("lessons.zig").essentials, system.walkthrough.?.stage.lessons.practice.lesson);
 }
 
 test "random keys and time never break the walkthrough" {
@@ -928,9 +1133,18 @@ test "random keys and time never break the walkthrough" {
     const random = prng.random();
     const named = std.enums.values(kit.NamedKey);
     for (0..20) |_| {
-        var system: System = .{ .walkthrough = Walkthrough.atLaunch(.{ .greeted = random.boolean() }, random.boolean(), null) };
+        var system: System = .{ .walkthrough = Walkthrough.atLaunch(.{ .greeted = random.boolean() }, random.boolean(), .{}) };
+        // Apps that run as programs, so that examples open them and they leave the front.
+        if (random.boolean()) system.home.pages = &tour_pages;
+        const leave_kinds = std.enums.values(kit.Leave);
+        var environment: kit.Environment = .init();
         for (0..2000) |step| {
-            switch (random.uintLessThan(u8, 10)) {
+            switch (random.uintLessThan(u8, 11)) {
+                10 => {
+                    const count = random.uintAtMost(usize, fuzz_programs.len);
+                    system.left(leave_kinds[random.uintLessThan(usize, leave_kinds.len)], random.intRangeAtMost(u32, 1, 6), fuzz_programs[0..count]);
+                    system.resumed(&environment);
+                },
                 0...6 => {
                     const key: @FieldType(kit.KeyEvent, "key") = if (random.boolean())
                         .{ .named = named[random.uintLessThan(usize, named.len)] }

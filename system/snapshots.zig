@@ -36,6 +36,8 @@ const scope_screen = @import("scope");
 const Store = @import("store").Store;
 const System = @import("system.zig").System;
 const Walkthrough = @import("walkthrough.zig").Walkthrough;
+const setups = @import("setup.zig");
+const wifi = @import("wifi.zig");
 
 const differing = "zig-out/snapshots";
 
@@ -53,7 +55,10 @@ const Snapshot = struct {
     /// With two installed apps after the built-in pages.
     installed: bool = false,
     /// The walkthrough as the system starts: on a first launch, or with the tour's offer.
-    walkthrough: enum { none, first_launch, offer, fresh_image } = .none,
+    /// Fresh with Linux failing: no networks, no connection, no restart.
+    walkthrough: enum { none, first_launch, offer, fresh_image, fresh_image_failing } = .none,
+    /// An example of the tour, begun before the events.
+    example: ?u8 = null,
     in_documents: bool = true,
     /// A screen that the app puts in a state of its own, instead of the subject.
     picture: ?Picture = null,
@@ -127,9 +132,11 @@ fn keys(comptime text: []const u8) []const u8 {
 }
 /// OS setup up to the account, with Paris and the sample name.
 const setup_to_account = keys("par") ++ tab ++ "key down enter\nkey down enter\n" ++ tab ++ "key down enter\nkey down enter\n";
+/// OS setup up to the connection.
+const setup_to_network = setup_to_account ++ keys("sampleuser") ++ tab ++ keys("secret1") ++ tab ++ keys("secret1") ++ tab ++
+    "key down enter\n";
 /// OS setup up to review: offline, with the clock set by hand.
-const setup_to_review = setup_to_account ++ keys("sampleuser") ++ tab ++ keys("secret1") ++ tab ++ keys("secret1") ++ tab ++
-    "key down enter\nkey down x\nkey down x\nkey down enter\n" ++ tab ++ keys("2026-12-19") ++ tab ++ keys("12:00") ++ tab ++
+const setup_to_review = setup_to_network ++ "key down x\nkey down x\nkey down enter\n" ++ tab ++ keys("2026-12-19") ++ tab ++ keys("12:00") ++ tab ++
     "key down enter\nkey down c\n" ++ tab ++ "key down enter\n";
 /// Takes the tour that Home offers and skips its lessons.
 const take_tour = "key down enter\nkey down 0\n";
@@ -276,10 +283,17 @@ const snapshots = [_]Snapshot{
     .{ .name = "setup-zone", .events = device ++ keys("par"), .walkthrough = .fresh_image },
     .{ .name = "setup-account", .events = device ++ setup_to_account ++ keys("sampleuser") ++ tab ++ keys("secret"), .walkthrough = .fresh_image, .in_documents = false },
     .{ .name = "setup-review", .events = device ++ setup_to_review ++ "key down f\nkey down enter\n", .walkthrough = .fresh_image },
+    .{ .name = "setup-wifi", .events = device ++ setup_to_network ++ "key down enter\n", .walkthrough = .fresh_image },
+    .{ .name = "setup-no-networks", .events = device ++ setup_to_network ++ "key down enter\n", .walkthrough = .fresh_image_failing, .in_documents = false },
+    .{ .name = "setup-connection-failed", .events = device ++ setup_to_network ++ "key down x\nkey down enter\nkey down enter\n", .walkthrough = .fresh_image_failing },
+    .{ .name = "setup-restart-failed", .events = device ++ setup_to_review ++ "key down f\nkey down enter\nkey down enter\nkey down enter\n", .walkthrough = .fresh_image_failing, .in_documents = false },
     .{ .name = "tour-offer", .events = device, .walkthrough = .offer },
     .{ .name = "tour-example", .events = device ++ take_tour ++ "key down c\n", .walkthrough = .offer, .in_documents = false },
     .{ .name = "tour-guide", .events = device ++ take_tour ++ second_page, .walkthrough = .offer },
     .{ .name = "tour-topics", .events = device ++ take_tour ++ second_page ++ "key down tab\nkey up tab\n", .walkthrough = .offer, .in_documents = false },
+    .{ .name = "tour-done", .events = device ++ take_tour ++ second_page ++ "key down esc\nkey up esc\n", .walkthrough = .offer },
+    .{ .name = "tour-tried", .events = device ++ "key down esc\nkey up esc\n", .example = 14 },
+    .{ .name = "tour-list", .events = device ++ "key down esc\nkey up esc\nkey down x\n", .example = 23 },
     .{ .name = "tour-topic", .events = device ++ take_tour ++ second_page ++ "key down tab\nkey up tab\nkey down enter\nkey down x\n", .walkthrough = .offer, .in_documents = false },
 };
 
@@ -523,17 +537,43 @@ fn openSwitcher(system: *System) void {
     system.left(.switcher, 2, &programs);
 }
 
+/// Linux as setup finds it in the pictures of failures: the scan finds nothing, connecting and
+/// restarting fail, and applying works.
+const Failing = struct {
+    fn scan(_: *const anyopaque, found: *wifi.Scan) anyerror!void {
+        found.* = .{};
+    }
+    fn connect(_: *const anyopaque, _: *const setups.Choices) anyerror!void {
+        return error.NetworkUnreachable;
+    }
+    fn apply(_: *const anyopaque, _: *const setups.Choices) anyerror!void {}
+    fn restart(_: *const anyopaque) anyerror!void {
+        return error.DeviceBusy;
+    }
+    const unused: u8 = 0;
+    const linux: setups.Linux = .{ .context = &unused, .scanFn = scan, .connectFn = connect, .applyFn = apply, .restartFn = restart };
+};
+
+/// The network the lock screen names.
+fn sampleNetwork(buffer: *[32]u8) []const u8 {
+    const name = "home";
+    @memcpy(buffer[0..name.len], name);
+    return buffer[0..name.len];
+}
+
 /// Renders a snapshot and returns its frame in RGB565.
 fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
-    var system: System = .{};
+    var system: System = .{ .network_name = sampleNetwork };
     if (snapshot.installed) system.home.pages = &with_installed;
     system.walkthrough = switch (snapshot.walkthrough) {
         .none => null,
-        .first_launch => Walkthrough.atLaunch(.{}, false, null),
-        .offer => Walkthrough.atLaunch(.{ .greeted = true }, false, null),
+        .first_launch => Walkthrough.atLaunch(.{}, false, .{}),
+        .offer => Walkthrough.atLaunch(.{ .greeted = true }, false, .{}),
         // OS setup, as after the greeting on a fresh image.
-        .fresh_image => Walkthrough.atLaunch(.{ .greeted = true }, true, null),
+        .fresh_image => Walkthrough.atLaunch(.{ .greeted = true }, true, .{}),
+        .fresh_image_failing => Walkthrough.atLaunch(.{ .greeted = true }, true, .{ .linux = Failing.linux }),
     };
+    if (snapshot.example) |stop| _ = system.beginExample(stop);
     calculator = .{};
     // The simulated files of the app, read from the root of the repository.
     network = .{ .io = io, .root = "apps/network/sample" };
