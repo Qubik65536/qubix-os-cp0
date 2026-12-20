@@ -47,7 +47,7 @@ namespace toolbar { extern const Demo demo; }
 namespace slider { extern const Demo demo; }
 namespace number_input { extern const Demo demo; }
 namespace radio { extern const Demo demo; }
-namespace select { extern const Demo demo; }
+namespace select_ { extern const Demo demo; }
 namespace time_field { extern const Demo demo; }
 namespace colour_picker { extern const Demo demo; }
 namespace date_picker { extern const Demo demo; }
@@ -130,7 +130,7 @@ std::span<const Demo *const> all_demos() {
         &slider::demo,
         &number_input::demo,
         &radio::demo,
-        &select::demo,
+        &select_::demo,
         &time_field::demo,
         &colour_picker::demo,
         &date_picker::demo,

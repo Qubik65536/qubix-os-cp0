@@ -7,7 +7,8 @@
 #include <string>
 #include <string_view>
 
-namespace select {
+// The namespace has a trailing underscore: Linux declares a select function in its C headers.
+namespace select_ {
 namespace {
 constexpr std::string_view states[] = {"Normal", "Short names", "Disabled"};
 constexpr std::string_view long_names[] = {"Default", "Orange"};
@@ -78,4 +79,4 @@ extern constexpr Demo demo{
     .render = render,
 };
 
-} // namespace select
+} // namespace select_

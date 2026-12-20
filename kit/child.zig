@@ -33,10 +33,15 @@ fn pass(io: std.Io, pipe: ?std.Io.File, text: []const u8) void {
     file.writeStreamingAll(io, text) catch {};
 }
 
-fn signal(pid: ?std.process.Child.Id, which: std.posix.SIG) void {
-    if (builtin.os.tag == .windows) return;
-    std.posix.kill(pid orelse return, which) catch {};
-}
+/// Asks the program to end, or with `force` ends it. Windows has no signals: there the program
+/// ends when its input closes, as every kit app does.
+const signal = if (builtin.os.tag == .windows) struct {
+    fn send(_: ?std.process.Child.Id, _: bool) void {}
+}.send else struct {
+    fn send(pid: ?std.process.Child.Id, force: bool) void {
+        std.posix.kill(pid orelse return, if (force) .KILL else .TERM) catch {};
+    }
+}.send;
 
 /// Whether the event is Esc going down (true), coming up (false), or something else (null).
 fn escChange(event: @import("event.zig").Event) ?bool {
@@ -72,12 +77,12 @@ pub fn run(io: std.Io, host: *Host, environment: *Environment, program: []const 
     while (!watch.done.load(.acquire)) {
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
         if (quit_by) |deadline| if (now >= deadline) {
-            signal(pid, .KILL);
+            signal(pid, true);
             quit_by = std.math.maxInt(i64);
         };
         if (esc_down_at) |at| if (quit_by == null and now - at >= hold_ms) {
             // A kit app quits at the end of its input.
-            if (pipe) |file| file.close(io) else signal(pid, .TERM);
+            if (pipe) |file| file.close(io) else signal(pid, false);
             pipe = null;
             quit_by = now + quit_ms;
         };

@@ -33,8 +33,9 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
         .link_libc = true,
     });
     root.addObjectFile(rust.library);
-    // Rust's standard library unwinds with libunwind, which Zig links together with libc++.
-    if (rust_target != null) root.link_libcpp = true;
+    // Rust's standard library unwinds with libunwind, which Zig links together with libc++. On
+    // macOS the system provides it.
+    if (rust_target != null or target.result.os.tag == .linux) root.link_libcpp = true;
     const app = b.addExecutable(.{ .name = @tagName(manifest.name), .root_module = root });
     app.step.dependOn(rust.step);
     return app;
