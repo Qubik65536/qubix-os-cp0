@@ -13,6 +13,45 @@ device.
 > Qubix OS has not been tested on a physical CardputerZero yet.
 > Use the emulator and simulated Linux files for now. Track [hardware checks](device.md#to-check).
 
+### Where things stand (Dec 20, 2026)
+
+Read this first when picking up the work.
+
+**Built.** Every Home tile opens a first version of its app, all tested headless with
+simulated hardware: Settings, Files, Terminal, Network with Wi-Fi channels, SSH, Keyboard
+and mouse, GPS, Messages, the Sub-GHz listener, NFC, Calculator, Editor, Tailscale, Python,
+OCaml, Rust, Infrared, Store, Recorder, Scope, Tracker, Camera, Trace, Bank Shot and Key
+Lab. Home has Quick Controls, settings in Search, number keys, the app switcher, Tab lock
+over apps and apps that keep running in the background. The kit has Pinyin input and a
+[layout of elements and components](design.md#layout-and-components). All 72 catalogue
+demos use that layout in Zig, C++, Rust and OCaml and draw the same pixels.
+
+**Open decision.** A third REPL language for the language apps, unlike OCaml. The
+measured candidate is Go through `yaegi` v2: about 66 MB at the prompt, types checked
+before running, one static binary built off the device and attached to releases. Rust's
+REPLs need more memory than the device has, so Rust only runs files.
+
+**Next, in order.**
+1. The catalogue's own screens (category grid, list and search) in all four languages,
+   and the [browser catalogue](how-it-works.md#browser-catalogue), on the kit's layout.
+   Then remove the catalogue helpers that only those screens still use.
+2. The other built-in apps on the kit's layout, and the kit's text field with Pinyin in
+   every text input (Editor, Files' forms, Messages, NFC, Terminal and SSH).
+3. Helpers that several apps copy today, into the kit: running a command in the
+   background, the path of an app's own settings file, local time, audio input and output,
+   SPI access, Shift as a modifier, and a key-repeat flag.
+4. Native [first-time setup](design.md#first-boot-and-keyboard-guide) and the tour on the
+   device's screen.
+5. Before step 8: the [hardware checks](device.md#to-check), the release workflow (no
+   version tag has been pushed yet) and the device's memory with the language tools.
+
+**Checks before each commit.** The list in [AGENTS.md](../AGENTS.md), plus
+`./qubix compare templates/zig templates/cpp templates/rust templates/ocaml` (it must say
+all the same) and its `--fuzz 100`, `zig build catalogue` with the browser checks of
+`catalogue.html?test` and `setup.html?test`, and the root build for x86_64-windows,
+x86_64-linux and aarch64-linux. CI runs the builds and tests on macOS, Linux and Windows,
+but not the compare or the browser checks.
+
 ### 6. Core apps
 
 Build them in the emulator first, with simulated Linux files, as far as they go without a
