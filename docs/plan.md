@@ -31,7 +31,8 @@ measured candidate is Go through `yaegi` v2: about 66 MB at the prompt, types ch
 before running, one static binary built off the device and attached to releases. Rust's
 REPLs need more memory than the device has, so Rust only runs files.
 
-**Next, in order.**
+**Next.** Work on several of these at once, in parallel where the work splits by folder,
+and keep going: the apps matter most.
 1. The catalogue's own screens (category grid, list and search) in all four languages,
    and the [browser catalogue](how-it-works.md#browser-catalogue), on the kit's layout.
    Then remove the catalogue helpers that only those screens still use.
@@ -40,9 +41,14 @@ REPLs need more memory than the device has, so Rust only runs files.
 3. Helpers that several apps copy today, into the kit: running a command in the
    background, the path of an app's own settings file, local time, audio input and output,
    SPI access, Shift as a modifier, and a key-repeat flag.
-4. Native [first-time setup](design.md#first-boot-and-keyboard-guide) and the tour on the
+4. Grow every app towards its full design. Each app's section in [design.md](design.md)
+   lists what is still planned, for example Calculator's tools, graphs, complex numbers,
+   programming and units; Editor's syntax colours for more languages; Files' copy and
+   move; SSH's saved connections editor; NFC's composing; the recorder's languages.
+   Build those parts, test them with simulated hardware, and update each Built paragraph.
+5. Native [first-time setup](design.md#first-boot-and-keyboard-guide) and the tour on the
    device's screen.
-5. Before step 8: the [hardware checks](device.md#to-check), the release workflow (no
+6. Before step 8: the [hardware checks](device.md#to-check), the release workflow (no
    version tag has been pushed yet) and the device's memory with the language tools.
 
 **Checks before each commit.** The list in [AGENTS.md](../AGENTS.md), plus
