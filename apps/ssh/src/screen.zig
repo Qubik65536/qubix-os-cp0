@@ -66,7 +66,7 @@ const example_config =
 pub const Places = struct {
     /// The home folder: QUBIX_HOME, or else HOME.
     home: []const u8,
-    /// QUBIX_SSH_PINS, if set.
+    /// The pins file, as pins.path finds it. Without one, pins last until the app quits.
     pins: ?[]const u8 = null,
     /// The folder of this program, where Terminal lies beside it.
     programs: ?[]const u8 = null,
@@ -205,8 +205,7 @@ pub const Ssh = struct {
         const config_path = std.fmt.bufPrint(&self.config_path, "{s}/.ssh/config", .{places.home}) catch "";
         // Terminal starts the command in the home folder, so ssh needs the full path.
         self.config_path_len = std.Io.Dir.cwd().realPathFile(io, config_path, &self.config_path) catch config_path.len;
-        var pins_buffer: [max_path]u8 = undefined;
-        if (pins.path(places.pins, places.home, &pins_buffer)) |file| if (file.len <= self.pins_path.len) {
+        if (places.pins) |file| if (file.len <= self.pins_path.len) {
             @memcpy(self.pins_path[0..file.len], file);
             self.pins_path_len = file.len;
         };
@@ -469,8 +468,12 @@ test "the sample's own pins file puts Workshop and Media first" {
     var scratch: Scratch = undefined;
     try scratch.init();
     defer scratch.directory.cleanup();
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_HOME", samplePath());
+    var pins_buffer: [max_path]u8 = undefined;
     var places = scratch.places();
-    places.pins = null;
+    places.pins = pins.path(&environment, &pins_buffer);
     const ssh = &test_ssh;
     ssh.init(std.testing.io, places);
     var buffer: [256]u8 = undefined;

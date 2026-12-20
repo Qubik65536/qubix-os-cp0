@@ -1,6 +1,7 @@
 //! Pinned connections, kept between launches in a small file of Host names, one per line.
 
 const std = @import("std");
+const kit = @import("kit");
 const config = @import("config.zig");
 
 pub const max_pins = 64;
@@ -53,10 +54,10 @@ pub const Pins = struct {
     }
 };
 
-/// QUBIX_SSH_PINS, or else .config/qubix/ssh-pins in the home folder.
-pub fn path(chosen: ?[]const u8, home: []const u8, buffer: []u8) ?[]const u8 {
-    if (chosen) |file| if (file.len > 0) return file;
-    return std.fmt.bufPrint(buffer, "{s}/.config/qubix/ssh-pins", .{home}) catch null;
+/// QUBIX_SSH_PINS, or else ssh-pins in the configuration folder of the kit.
+pub fn path(environment: *const std.process.Environ.Map, buffer: []u8) ?[]const u8 {
+    if (environment.get("QUBIX_SSH_PINS")) |file| if (file.len > 0) return file;
+    return kit.paths.config(environment, "ssh-pins", buffer);
 }
 
 /// Reads the pins. A missing or unreadable file has none.
@@ -109,9 +110,16 @@ test "the pins file is saved and read back, in a folder made for it" {
     try std.testing.expectEqualStrings("archive", read.names[1].slice());
 }
 
-test "QUBIX_SSH_PINS chooses the file, or else the home folder does" {
+test "QUBIX_SSH_PINS chooses the file, or else the configuration folder does" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
     var buffer: [64]u8 = undefined;
-    try std.testing.expectEqualStrings("/tmp/pins", path("/tmp/pins", "/home/pi", &buffer).?);
-    try std.testing.expectEqualStrings("/home/pi/.config/qubix/ssh-pins", path(null, "/home/pi", &buffer).?);
-    try std.testing.expectEqualStrings("/home/pi/.config/qubix/ssh-pins", path("", "/home/pi", &buffer).?);
+    try environment.put("HOME", "/home/pi");
+    try std.testing.expectEqualStrings("/home/pi/.config/qubix/ssh-pins", path(&environment, &buffer).?);
+    try environment.put("QUBIX_SSH_PINS", "");
+    try std.testing.expectEqualStrings("/home/pi/.config/qubix/ssh-pins", path(&environment, &buffer).?);
+    try environment.put("XDG_CONFIG_HOME", "/config");
+    try std.testing.expectEqualStrings("/config/qubix/ssh-pins", path(&environment, &buffer).?);
+    try environment.put("QUBIX_SSH_PINS", "/tmp/pins");
+    try std.testing.expectEqualStrings("/tmp/pins", path(&environment, &buffer).?);
 }
