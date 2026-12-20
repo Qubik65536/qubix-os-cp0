@@ -17,8 +17,8 @@ use std::thread;
 
 use anyhow::{Context as _, Result};
 
-#[cfg(unix)]
 use crate::keyboard::KeyState;
+#[cfg(unix)]
 use crate::stock_input::StockInput;
 
 /// The resolution of the display.

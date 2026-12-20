@@ -54,7 +54,8 @@ impl KeyState {
         }
     }
 
-    /// The value of a `struct input_event` of Linux.
+    /// The value of a `struct input_event` of Linux, which only the stock interface sends.
+    #[cfg(unix)]
     pub fn value(self) -> i32 {
         match self {
             KeyState::Down => 1,
