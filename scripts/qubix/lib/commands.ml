@@ -1,10 +1,10 @@
-(* The commands: new, run, test and push. *)
+(* The commands: new, install, uninstall, run, test, compare and push. *)
 
 type language = {
   (* Fills in the app's name and the path to the kit, given a file's path in the template and its text. *)
   customise : name:string -> kit:string -> string -> string -> (string, string) result;
   build : string list;
-  (* Where the build puts the program, inside the app's folder. *)
+  (* Where the build puts the program, given the app's folder. *)
   program : string -> string;
   test : string list;
 }
@@ -25,7 +25,12 @@ let zig_built =
         | "app.conf" -> Ok (conf_with_name name text)
         | _ -> Ok text);
     build = [ "zig"; "build" ];
-    program = (fun name -> Filename.concat "zig-out/bin" (App.identifier name));
+    program =
+      (fun folder ->
+        let manifest = Filename.concat folder "build.zig.zon" in
+        let name = if Sys.file_exists manifest then Zig.package_name (Files.read manifest) else None in
+        let name = Option.value name ~default:(App.identifier (Filename.basename folder)) in
+        Filename.concat folder (Filename.concat "zig-out/bin" (name ^ if Sys.win32 then ".exe" else "")));
     test = [ "zig"; "build"; "test"; "--summary"; "failures" ];
   }
 
@@ -78,12 +83,79 @@ let open_app ~root ~cwd argument =
   let* language = language_named conf.language in
   Ok (folder, conf, language)
 
-let run ~root ~cwd argument =
+(* Where installed apps live, for Qubix OS in the emulator: QUBIX_APPS, or the same folder as
+   on the device. *)
+let apps_folder () =
+  match Sys.getenv_opt "QUBIX_APPS" with
+  | Some folder -> folder
+  | None -> List.fold_left Filename.concat (Sys.getenv "HOME") [ ".local"; "share"; "qubix"; "apps" ]
+
+(* The program's name in an installed app's folder; Qubix OS looks for it. *)
+let installed_program = if Sys.win32 then "app.exe" else "app"
+
+(* Builds the app and copies its program, app.conf and icon into the apps folder. *)
+let install ~root ~cwd argument =
   let* folder, conf, language = open_app ~root ~cwd argument in
   let* () = run_in folder language.build in
-  let program = Filename.concat (Unix.realpath folder) (language.program conf.name) in
-  run_in (Filename.concat root "emulator") [ "cargo"; "run"; "--quiet"; "--"; program ]
+  let into = Filename.concat (apps_folder ()) conf.name in
+  if Sys.file_exists into then Files.remove into;
+  Files.make_folder into;
+  let program = Filename.concat into installed_program in
+  Files.write program (Files.read (language.program (Unix.realpath folder)));
+  Unix.chmod program 0o755;
+  Files.write (Filename.concat into "app.conf") (Files.read (Filename.concat folder "app.conf"));
+  let icon = Filename.concat folder conf.icon in
+  if Sys.file_exists icon then Files.write (Filename.concat into "icon.txt") (Files.read icon);
+  Ok (conf.name, into)
+
+let uninstall name =
+  let folder = Filename.concat (apps_folder ()) name in
+  if not (App.valid_name name) then Error (name ^ " is not an app name")
+  else if not (Sys.file_exists folder) then Error (name ^ " is not installed")
+  else Ok (Files.remove folder)
+
+(* Installs the app and starts Qubix OS in the emulator with the app open. Esc at its top
+   level, or holding Esc, brings Home back with the app on its own page. *)
+let run ~root ~cwd argument =
+  let* name, _ = install ~root ~cwd argument in
+  let* () = run_in root [ "zig"; "build" ] in
+  Unix.putenv "QUBIX_OPEN" name;
+  let system = List.fold_left Filename.concat root [ "zig-out"; "bin"; "qubix-system" ] in
+  run_in (Filename.concat root "emulator") [ "cargo"; "run"; "--quiet"; "--"; system ]
 
 let test ~root ~cwd argument =
   let* folder, _, language = open_app ~root ~cwd argument in
   run_in folder language.test
+
+(* Builds each app and runs the demo walk in all of them. The first app is the reference. *)
+let compare ~root ~cwd ~only ~fuzz arguments =
+  let built argument =
+    let* folder, _, language = open_app ~root ~cwd argument in
+    let* () = run_in folder language.build in
+    Ok (folder, language.program (Unix.realpath folder))
+  in
+  let* apps =
+    List.fold_left
+      (fun result argument ->
+        let* apps = result in
+        let* app = built argument in
+        Ok (apps @ [ app ]))
+      (Ok []) arguments
+  in
+  match apps with
+  | (reference_folder, reference) :: (_ :: _ as others) ->
+      let names = Compare.demo_names reference_folder in
+      let names = match only with [] -> names | only -> List.filter (fun name -> List.mem name only) names in
+      if names = [] then Error "no demo has that name"
+      else
+        (* Its own folder, so that two compares at once don't share a framebuffer. *)
+        let output = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-compare-%d" (Unix.getpid ())) in
+        let report = Compare.programs ~fuzz_runs:fuzz ~names ~reference ~others:(List.map snd others) ~output () in
+        if report.differing = [] && fuzz > 0 then Ok (Printf.sprintf "%d random runs, %d frames: all the same." fuzz report.frames)
+        else if report.differing = [] then Ok (Printf.sprintf "%d demos, %d frames: all the same." (List.length names) report.frames)
+        else
+          Error
+            (String.concat "\n" report.differing
+            ^ Printf.sprintf "\n%d runs of %d frames differ. The pictures and the apps' log are in %s."
+                (List.length report.differing) report.frames output)
+  | _ -> Error "compare needs two apps or more"

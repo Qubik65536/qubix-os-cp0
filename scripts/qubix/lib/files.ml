@@ -27,6 +27,13 @@ let copy_tree ~source ~destination ~change =
   in
   copy ""
 
+let rec remove path =
+  if Sys.is_directory path then begin
+    Array.iter (fun name -> remove (Filename.concat path name)) (Sys.readdir path);
+    Sys.rmdir path
+  end
+  else Sys.remove path
+
 let parts path = String.split_on_char '/' path |> List.filter (fun part -> part <> "" && part <> ".")
 
 (* The path from the folder [from] to [target]. Both must exist. *)

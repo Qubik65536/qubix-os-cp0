@@ -1,0 +1,270 @@
+(* Runs the same events in several builds of the demo catalogue and reports frames that differ.
+   It checks that the C++, Rust and OCaml templates draw exactly what the Zig one draws. *)
+
+(* Whether `part` occurs in `text`. *)
+let contains text part =
+  let length = String.length part in
+  let rec from at = at + length <= String.length text && (String.sub text at length = part || from (at + 1)) in
+  from 0
+
+let width = 320
+let height = 170
+
+(* A frame to keep. Rows from `mask` are skipped, such as the source path in a guide, whose file
+   extension differs between languages. *)
+type step = Send of string | Frame of { label : string; mask : (int * int) option }
+
+let key name = [ Send ("key down " ^ name); Send ("key up " ^ name) ]
+
+let typed text =
+  List.concat_map (fun c -> key (if c = ' ' then "space" else String.make 1 c)) (List.of_seq (String.to_seq text))
+
+let frame label = Frame { label; mask = None }
+
+let state ~theme ~scale =
+  List.map
+    (fun line -> Send line)
+    [ "battery 82"; "charging off"; "wifi 3"; "cap none"; "clock 14:07"; "date 2026-12-19"; "uptime 192";
+      "theme " ^ theme; "scale " ^ string_of_int scale ]
+
+(* The keys every demo gets, each followed by a frame. Esc comes last: it leaves. *)
+let tried = [ "c"; "c"; "z"; "x"; "x"; "f"; "enter"; "space"; "a"; "1"; "backspace"; "ctrl+c"; "ctrl+v"; "tab"; "enter" ]
+
+(* Opens a demo by searching for its name, tries its keys, time, a held key, the guide and the
+   device state, and leaves. With `full` false it only opens the demo. *)
+let walk ~name ~full =
+  let opened = key "space" @ typed name @ [ frame "search" ] @ key "enter" @ [ frame "open" ] in
+  if not full then opened
+  else
+    opened
+    @ List.concat (List.mapi (fun index name -> key name @ [ frame (Printf.sprintf "key %d %s" index name) ]) tried)
+    @ List.init 5 (fun _ -> Send "tick 100")
+    @ [ frame "after 500 ms" ]
+    @ [ Send "key down enter"; Send "tick 300"; Send "tick 300"; Send "tick 300"; frame "enter held"; Send "key up enter" ]
+    @ [ frame "enter released" ]
+    @ key "help"
+    @ [ Frame { label = "guide"; mask = Some (130, 152) } ]
+    @ key "esc"
+    @ [ frame "guide closed"; Send "battery 15"; Send "charging on"; Send "wifi 0"; Send "cap lora"; frame "device state" ]
+    (* Lines that are no events change nothing. *)
+    @ [ Send "key sideways x"; Send "battery full"; Send "hello"; frame "after bad lines" ]
+    @ List.concat (List.init 3 (fun index -> key "esc" @ [ frame (Printf.sprintf "esc %d" index) ]))
+
+(* Every category and the first rows of its list, from the grid, then a search that finds nothing. *)
+let browse =
+  let category index =
+    (if index = 0 then [] else key "c")
+    @ key "enter"
+    @ [ frame (Printf.sprintf "category %d" index) ]
+    @ List.concat (List.init 7 (fun row -> key "x" @ [ frame (Printf.sprintf "category %d row %d" index (row + 1)) ]))
+    @ key "esc"
+  in
+  List.concat (List.init 12 category)
+  @ [ frame "last page" ]
+  @ key "space" @ typed "qqq" @ [ frame "nothing found" ] @ key "enter" @ [ frame "enter finds nothing" ] @ key "esc"
+  @ [ frame "back from search" ]
+
+(* Random input from a seed, so that a failure can be run again. Mostly the keys the catalogue
+   uses, sometimes any key with modifiers, time, device state, a theme or scale, or a line that
+   is no event. Esc is rare, because Esc on the grid quits. *)
+let fuzz ~seed ~events =
+  let random = Random.State.make [| seed |] in
+  let pick list = List.nth list (Random.State.int random (List.length list)) in
+  let named =
+    [ "enter"; "space"; "backspace"; "tab"; "up"; "down"; "left"; "right"; "help"; "home"; "end"; "pgup"; "pgdn";
+      "delete"; "f1"; "f5" ]
+  in
+  let event () =
+    match Random.State.int random 100 with
+    | n when n < 45 -> key (pick [ "f"; "x"; "z"; "c"; "up"; "down"; "left"; "right"; "enter"; "space"; "backspace"; "help" ])
+    | n when n < 60 -> key (String.make 1 (Char.chr (33 + Random.State.int random 94)))
+    | n when n < 68 -> key (pick named)
+    | n when n < 72 -> key (pick [ "ctrl+"; "alt+"; "ctrl+alt+" ] ^ String.make 1 (pick [ 'a'; 'c'; 'v'; 'x'; 'z' ]))
+    | n when n < 76 -> [ Send ("key down " ^ pick [ "enter"; "space"; "c" ]) ] (* held, released later or never *)
+    | n when n < 86 -> [ Send (Printf.sprintf "tick %d" (1 + Random.State.int random 400)) ]
+    | n when n < 90 ->
+        [ Send
+            (pick
+               [ Printf.sprintf "battery %d" (Random.State.int random 101); "charging on"; "charging off";
+                 Printf.sprintf "wifi %d" (Random.State.int random 5); "cap lora"; "cap none";
+                 Printf.sprintf "clock %02d:%02d" (Random.State.int random 24) (Random.State.int random 60) ]) ]
+    | n when n < 93 -> [ Send ("theme " ^ pick [ "default"; "orange" ]) ]
+    | n when n < 95 -> [ Send (Printf.sprintf "scale %d" (1 + Random.State.int random 4)) ]
+    | n when n < 99 -> [ Send (pick [ "key sideways a"; "battery lots"; "wifi"; ""; "theme plaid"; "scale x" ]) ]
+    | _ -> key "esc"
+  in
+  List.concat
+    (List.init events (fun index ->
+         (* A guide may be open, and its source path differs between languages. *)
+         event ()
+         @ if index mod 8 = 7 then [ Frame { label = Printf.sprintf "seed %d, event %d" seed (index + 1); mask = Some (132, 152) } ]
+           else []))
+
+(* What came back for each frame: the tick interval the app asked for ("none" or milliseconds)
+   and its bytes, or None when the app had quit. Then how the app ended: None when it quit
+   cleanly, or what went wrong. *)
+let run_program ~program ~framebuffer ~log steps =
+  let environment = Array.append (Unix.environment ()) [| "QUBIX_FRAMEBUFFER=" ^ framebuffer; "QUBIX_CLOCK=manual" |] in
+  let into_read, into_write = Unix.pipe ~cloexec:true () in
+  let from_read, from_write = Unix.pipe ~cloexec:true () in
+  (* The walk sends lines that are no events on purpose; their warnings go to a log. *)
+  let errors = Unix.openfile log [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND; Unix.O_CLOEXEC ] 0o644 in
+  let pid = Unix.create_process_env program [| program |] environment into_read from_write errors in
+  Unix.close into_read;
+  Unix.close from_write;
+  Unix.close errors;
+  let into = Unix.out_channel_of_descr into_write and from = Unix.in_channel_of_descr from_read in
+  let quit = ref false in
+  let send line = if not !quit then try output_string into (line ^ "\n") with Sys_error _ -> quit := true in
+  (* The answer is "sync" and the tick interval. Other lines, such as an app's own output, are
+     skipped. *)
+  let rec answered () =
+    match Unix.select [ from_read ] [] [] 10.0 with
+    | [], _, _ -> failwith (program ^ " didn't answer within 10 seconds")
+    | _ -> (
+        match String.split_on_char ' ' (input_line from) with
+        | [ "sync"; interval ] -> Some interval
+        | [ "sync" ] -> Some "?"
+        | _ -> answered ()
+        | exception End_of_file -> None)
+  in
+  let frames =
+    List.filter_map
+      (function
+        | Send line ->
+            send line;
+            None
+        | Frame { label; mask } ->
+            send "sync";
+            (try flush into with Sys_error _ -> quit := true);
+            let interval = if !quit then None else answered () in
+            if interval = None then quit := true;
+            Some (label, mask, Option.map (fun interval -> (interval, Files.read framebuffer)) interval))
+      steps
+  in
+  (try close_out into with Sys_error _ -> ());
+  close_in from;
+  let ended =
+    match snd (Unix.waitpid [] pid) with
+    | Unix.WEXITED 0 -> None
+    | Unix.WEXITED code -> Some (Printf.sprintf "exited with %d" code)
+    | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Some (Printf.sprintf "ended by signal %d" signal)
+  in
+  (frames, ended)
+
+(* Pixels that differ, outside the masked rows. *)
+let differences ~mask a b =
+  if String.length a <> String.length b then max_int
+  else
+    let scale = int_of_float (sqrt (float_of_int (String.length a / (width * height * 2)))) in
+    let row_bytes = width * scale * 2 in
+    let skipped row = match mask with Some (top, bottom) -> row >= top * scale && row < bottom * scale | None -> false in
+    let count = ref 0 in
+    for at = 0 to (String.length a / 2) - 1 do
+      if (not (skipped (at * 2 / row_bytes))) && (a.[at * 2] <> b.[at * 2] || a.[(at * 2) + 1] <> b.[(at * 2) + 1]) then
+        incr count
+    done;
+    !count
+
+let save path frame =
+  let scale = int_of_float (sqrt (float_of_int (String.length frame / (width * height * 2)))) in
+  Files.write path (Png.of_rgb565 ~width:(width * scale) ~height:(height * scale) frame)
+
+let slug text =
+  String.map (function ('a' .. 'z' | '0' .. '9') as c -> c | 'A' .. 'Z' as c -> Char.lowercase_ascii c | _ -> '-') text
+
+(* The demo names of a catalogue, from its Zig sources: the line `.name = "Slider",` after
+   `.info = .{`. A demo may name other things before it, such as the screens of Key hints. *)
+let demo_names folder =
+  let demos = Filename.concat folder "src/demos" in
+  Sys.readdir demos |> Array.to_list |> List.sort compare
+  |> List.filter (fun file -> Filename.check_suffix file ".zig")
+  |> List.filter_map (fun file ->
+         Files.read (Filename.concat demos file)
+         |> String.split_on_char '\n'
+         |> List.fold_left
+              (fun (seen, lines) line -> if seen || contains line ".info = .{" then (true, lines @ [ line ]) else (false, lines))
+              (false, [])
+         |> snd
+         |> List.find_map (fun line ->
+                let line = String.trim line in
+                let prefix = ".name = \"" in
+                if String.starts_with ~prefix line then
+                  let rest = String.sub line (String.length prefix) (String.length line - String.length prefix) in
+                  Some (String.sub rest 0 (String.index rest '"'))
+                else None))
+
+(* differing: the first frame that differs, for each demo, theme, scale and app. *)
+type report = { frames : int; differing : string list }
+
+(* Runs every demo in each theme at 1x and opens each at 4x, then browses every category, in the
+   reference and in the others. With `fuzz`, it runs that many random walks instead. *)
+let programs ?(fuzz_runs = 0) ~names ~reference ~others ~output () =
+  Files.make_folder output;
+  let framebuffer = Filename.concat output "framebuffer" and log = Filename.concat output "apps.log" in
+  let runs =
+    List.concat_map
+      (fun name ->
+        List.map (fun theme -> (Some name, theme, 1)) [ "default"; "orange" ]
+        @ List.map (fun theme -> (Some name, theme, 4)) [ "default"; "orange" ])
+      names
+    @ List.map (fun theme -> (None, theme, 1)) [ "default"; "orange" ]
+  in
+  let runs = if fuzz_runs > 0 then List.init fuzz_runs (fun seed -> (None, string_of_int (seed + 1), 0)) else runs in
+  let frames = ref 0 and differing = ref [] in
+  List.iter
+    (fun (demo, theme, scale) ->
+      let name = if scale = 0 then "Random input" else Option.value demo ~default:"Browsing" in
+      let steps =
+        if scale = 0 then state ~theme:"default" ~scale:1 @ fuzz ~seed:(int_of_string theme) ~events:240
+        else state ~theme ~scale @ match demo with Some name -> walk ~name ~full:(scale = 1) | None -> browse
+      in
+      let crashed program = function
+        | Some how -> differing := Printf.sprintf "%s, %s, %dx: %s %s; see %s" name theme scale program how log :: !differing
+        | None -> ()
+      in
+      let expected, ended = run_program ~program:reference ~framebuffer ~log steps in
+      crashed reference ended;
+      List.iter
+        (fun other ->
+          let actual, ended = run_program ~program:other ~framebuffer ~log steps in
+          crashed other ended;
+          (* The first frame that differs tells most; the count says how far it goes. *)
+          let first = ref None and count = ref 0 in
+          List.iter2
+            (fun (label, mask, want) (_, _, got) ->
+              incr frames;
+              let where = Printf.sprintf "%s, %s, %dx: %s" name theme scale label in
+              (* Nothing is open, or only a guide: the catalogue must not ask for time. *)
+              let idle = List.mem label [ "search"; "guide"; "nothing found" ] || String.starts_with ~prefix:"category" label in
+              let resting = function Some (interval, _) -> (not idle) || interval = "none" | None -> true in
+              match (want, got) with
+              | None, None -> ()
+              | Some (wanted, want), Some (asked, got)
+                when differences ~mask want got = 0 && wanted = asked && resting (Some (asked, got)) -> ()
+              | _ when !first <> None -> incr count
+              | _ ->
+                  incr count;
+                  let base = Filename.concat output (slug (Printf.sprintf "%s-%s-%d-%s" name theme scale label)) in
+                  Option.iter (fun (_, frame) -> save (base ^ "-expected.png") frame) want;
+                  Option.iter (fun (_, frame) -> save (base ^ "-actual.png") frame) got;
+                  let detail =
+                    match (want, got) with
+                    | Some (wanted, want), Some (asked, got) ->
+                        let count = differences ~mask want got in
+                        if count = max_int then "another frame size"
+                        else if count > 0 then Printf.sprintf "%d pixels differ" count
+                        else if wanted <> asked then Printf.sprintf "asks for ticks: %s, the reference: %s" asked wanted
+                        else Printf.sprintf "asks for ticks every %s ms with nothing open" asked
+                    | None, _ -> "only the reference had quit"
+                    | _, None -> "the app had quit"
+                  in
+                  first := Some (Printf.sprintf "%s (%s) in %s: %s" where detail other base))
+            expected actual;
+          Option.iter
+            (fun line ->
+              differing := (if !count > 1 then Printf.sprintf "%s, and %d frames after it" line (!count - 1) else line) :: !differing)
+            !first)
+        others)
+    runs;
+  { frames = !frames; differing = List.rev !differing }

@@ -19,6 +19,17 @@ let fingerprint name =
   let id = 1 + Random.full_int 0xFFFFFFFE in
   Printf.sprintf "0x%08x%08x" (crc32 name) id
 
+(* The package name in a build.zig.zon, `.name = .pixel_pet,`. The build names the program after it. *)
+let package_name text =
+  String.split_on_char '\n' text
+  |> List.find_map (fun line ->
+         let line = String.trim line in
+         let prefix = ".name = ." in
+         if String.starts_with ~prefix line then
+           let rest = String.sub line (String.length prefix) (String.length line - String.length prefix) in
+           Some (String.sub rest 0 (try String.index rest ',' with Not_found -> String.length rest))
+         else None)
+
 (* The number of spaces at the start of a line. *)
 let leading text =
   let n = ref 0 in

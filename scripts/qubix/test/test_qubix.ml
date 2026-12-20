@@ -30,6 +30,10 @@ let manifest () =
       check "fingerprint" (Str_find.contains text (".fingerprint = 0x" ^ Printf.sprintf "%08x" (Zig.crc32 "pixel_pet")))
   | Error message -> failwith message
 
+let package () =
+  check "package name" (Zig.package_name ".{\n    .name = .pixel_pet,\n" = Some "pixel_pet");
+  check "no name" (Zig.package_name ".{}" = None)
+
 let folders () =
   check "bare name" (App.folder ~root:"/r" ~cwd:"/c" "pet" = "/r/apps/pet");
   check "path" (App.folder ~root:"/r" ~cwd:"/c" "./pet" = "/c/./pet");
@@ -43,5 +47,6 @@ let () =
   conf ();
   checksum ();
   manifest ();
+  package ();
   folders ();
   print_endline "qubix: all tests passed"
