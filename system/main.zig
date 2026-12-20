@@ -16,11 +16,13 @@ pub fn main(init: std.process.Init) !void {
     installed.findBuiltIn(arena, init.io, folder);
     installed.load(arena, init.io, init.environ_map);
     var system: System = .{ .home = .{ .pages = installed.pages() }, .open_at_start = init.environ_map.get("QUBIX_OPEN") };
-    if (kit.settings.path(init.environ_map, &settings_path)) |path|
-        system.saved = .{ .io = init.io, .path = path, .theme = kit.settings.load(init.io, path).theme };
+    if (kit.settings.path(init.environ_map, &settings_path)) |path| {
+        system.saved = .{ .io = init.io, .path = path };
+        system.values = kit.settings.load(init.io, path);
+    }
     try kit.run(init, &system);
 }
 
 test {
-    _ = .{ @import("cube.zig"), @import("home.zig"), @import("installed.zig"), @import("lock.zig"), @import("search.zig"), System };
+    _ = .{ @import("cube.zig"), @import("home.zig"), @import("installed.zig"), @import("lock.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
 }

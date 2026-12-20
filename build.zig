@@ -117,7 +117,30 @@ fn catalogue(b: *std.Build) void {
 
 /// The apps that come with the system. Each lives in apps/<name> and can be built there on
 /// its own; here each becomes qubix-<name> beside the system, which looks for it there.
-const built_in_apps = [_][]const u8{ "calculator", "network", "gps", "settings", "files", "editor", "terminal" };
+const built_in_apps = [_][]const u8{ "calculator", "network", "gps", "settings", "files", "editor", "terminal", "trace", "bank-shot", "key-lab", "tailscale", "messages", "ssh", "keyboard", "nfc", "listener" };
+/// The screens that the snapshots render: the name they are imported by, and their file.
+const snapshot_screens = [_]struct { []const u8, []const u8 }{
+    .{ "calculator", "apps/calculator/src/calculator.zig" },
+    .{ "network", "apps/network/src/screen.zig" },
+    .{ "gps", "apps/gps/src/screen.zig" },
+    .{ "settings", "apps/settings/src/screen.zig" },
+    .{ "files", "apps/files/src/files.zig" },
+    .{ "editor", "apps/editor/src/editor.zig" },
+    .{ "terminal", "apps/terminal/src/terminal.zig" },
+    .{ "tailscale", "apps/tailscale/src/screen.zig" },
+    .{ "messages", "apps/messages/src/screen.zig" },
+    .{ "ssh", "apps/ssh/src/screen.zig" },
+    .{ "languages", "apps/python/src/runner.zig" },
+    .{ "keyboard", "apps/keyboard/src/keyboard.zig" },
+    .{ "nfc", "apps/nfc/src/screen.zig" },
+    .{ "listener", "apps/listener/src/screen.zig" },
+    .{ "trace", "apps/trace/src/screen.zig" },
+    .{ "bank-shot", "apps/bank-shot/src/screen.zig" },
+    .{ "key-lab", "apps/key-lab/src/screen.zig" },
+};
+
+/// One app for several languages, each its own program; it reads its language from its name.
+const languages = [_][]const u8{ "python", "ocaml", "rust" };
 
 pub fn build(b: *std.Build) void {
     catalogue(b);
@@ -143,68 +166,25 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(system);
 
     // One program renders the snapshots: it either saves them or compares them. It renders the
-    // built-in apps' screens too.
-    const calculator = b.createModule(.{
-        .root_source_file = b.path("apps/calculator/src/calculator.zig"),
+    // built-in apps' screens too, each imported by name.
+    const snapshot_root = b.createModule(.{
+        .root_source_file = b.path("system/snapshots.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &imports,
     });
-    const network = b.createModule(.{
-        .root_source_file = b.path("apps/network/src/screen.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &imports,
-    });
-    const gps = b.createModule(.{
-        .root_source_file = b.path("apps/gps/src/screen.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &imports,
-    });
-    const settings = b.createModule(.{
-        .root_source_file = b.path("apps/settings/src/screen.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &imports,
-    });
-    const files = b.createModule(.{
-        .root_source_file = b.path("apps/files/src/files.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &imports,
-    });
-    const editor = b.createModule(.{
-        .root_source_file = b.path("apps/editor/src/editor.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &imports,
-    });
-    const terminal = b.createModule(.{
-        .root_source_file = b.path("apps/terminal/src/terminal.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &imports,
-        .link_libc = if (target.result.os.tag == .macos) true else null,
-    });
-    const snapshots = b.addExecutable(.{
-        .name = "snapshots",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("system/snapshots.zig"),
+    for (snapshot_screens) |screen| {
+        const name, const path = screen;
+        snapshot_root.addImport(name, b.createModule(.{
+            .root_source_file = b.path(path),
             .target = target,
             .optimize = optimize,
-            .imports = &.{
-                .{ .name = "kit", .module = kit },
-                .{ .name = "calculator", .module = calculator },
-                .{ .name = "network", .module = network },
-                .{ .name = "gps", .module = gps },
-                .{ .name = "settings", .module = settings },
-                .{ .name = "files", .module = files },
-                .{ .name = "editor", .module = editor },
-                .{ .name = "terminal", .module = terminal },
-            },
-        }),
-    });
+            .imports = &imports,
+            // Terminal opens a pseudoterminal through libc on macOS.
+            .link_libc = if (std.mem.eql(u8, name, "terminal") and target.result.os.tag == .macos) true else null,
+        }));
+    }
+    const snapshots = b.addExecutable(.{ .name = "snapshots", .root_module = snapshot_root });
     const save = b.addRunArtifact(snapshots);
     save.setCwd(b.path("."));
     save.addArg("save");
@@ -236,6 +216,26 @@ pub fn build(b: *std.Build) void {
         app_tests.setCwd(b.path(b.fmt("apps/{s}", .{name})));
         test_step.dependOn(&app_tests.step);
     }
+    for (languages) |language| {
+        const app = b.addExecutable(.{
+            .name = b.fmt("qubix-{s}", .{language}),
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("apps/python/src/main.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &imports,
+            }),
+        });
+        b.installArtifact(app);
+    }
+    const language_tests = b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("apps/python/src/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &imports,
+    }) }));
+    language_tests.setCwd(b.path("apps/python"));
+    test_step.dependOn(&language_tests.step);
     const kit_tests = b.addTest(.{ .root_module = kit });
     const system_tests = b.addTest(.{ .root_module = system.root_module });
     test_step.dependOn(&b.addRunArtifact(kit_tests).step);

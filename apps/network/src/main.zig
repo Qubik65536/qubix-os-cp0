@@ -8,12 +8,16 @@ const Network = @import("screen.zig").Network;
 var network: Network = undefined;
 
 pub fn main(init: std.process.Init) !void {
-    network = .{ .io = init.io, .root = init.environ_map.get("QUBIX_LINUX_ROOT") orelse "" };
+    const environment = init.environ_map;
+    network = .{ .io = init.io, .root = environment.get("QUBIX_LINUX_ROOT") orelse "", .scan_file = environment.get("QUBIX_WIFI_SCAN") };
     network.refresh();
     try kit.run(init, &network);
 }
 
 test {
+    _ = @import("channels.zig");
     _ = @import("connections.zig");
+    _ = @import("job.zig");
+    _ = @import("scan.zig");
     _ = @import("screen.zig");
 }

@@ -15,6 +15,23 @@ pub const Size = struct { columns: u16, rows: u16 };
 /// What a read found: bytes, nothing yet, or the end, when the shell has closed its side.
 pub const Read = union(enum) { data: usize, empty, closed };
 
+/// How a program ended: with an exit status, killed by a signal, or in a way the system
+/// didn't report, such as when another wait collected it first.
+pub const Exit = union(enum) { code: u8, signal: u8, unknown };
+
+/// Reads a status from wait(): the signal in the low 7 bits, else the exit status above them.
+pub fn decodeStatus(status: u32) Exit {
+    const signal = status & 0x7f;
+    if (signal == 0) return .{ .code = @truncate(status >> 8) };
+    // 0x7f marks a stopped program, which wait() reports only when asked to.
+    if (signal == 0x7f) return .unknown;
+    return .{ .signal = @intCast(signal) };
+}
+
+/// The script that /bin/sh runs for several arguments: they are a program, which the shell
+/// looks up in PATH, and its arguments, which it passes on without parsing them again.
+const exec_arguments = "exec \"$0\" \"$@\"";
+
 /// The program to start. Everything is prepared before fork(), since the child may not
 /// allocate.
 pub const Command = struct {
@@ -23,14 +40,29 @@ pub const Command = struct {
     envp: [*:null]const ?[*:0]const u8,
     /// The folder to start in, or null to stay in this one.
     folder: ?[*:0]const u8 = null,
+    /// The command as the title shows it, or null for the user's shell.
+    line: ?[]const u8 = null,
 
     fn nonEmpty(value: ?[]const u8) ?[]const u8 {
         const text = value orelse return null;
         return if (text.len == 0) null else text;
     }
 
-    /// The user's shell, interactive and not a login shell, in their home folder.
-    pub fn prepare(arena: std.mem.Allocator, environment: *const std.process.Environ.Map) !Command {
+    /// The argument vector for /bin/sh: one argument is a command line for the shell to run,
+    /// and several are a program and its arguments, passed on unchanged.
+    fn commandArgv(arena: std.mem.Allocator, arguments: []const [:0]const u8) ![*:null]const ?[*:0]const u8 {
+        const extra: usize = if (arguments.len == 1) 0 else 1;
+        const argv = try arena.allocSentinel(?[*:0]const u8, 2 + extra + arguments.len, null);
+        argv[0] = "/bin/sh";
+        argv[1] = "-c";
+        if (extra == 1) argv[2] = exec_arguments;
+        for (arguments, argv[2 + extra ..]) |argument, *slot| slot.* = argument.ptr;
+        return argv.ptr;
+    }
+
+    /// The user's shell, interactive and not a login shell, in their home folder. With
+    /// arguments, /bin/sh runs them there instead, as commandArgv describes.
+    pub fn prepare(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, arguments: []const [:0]const u8) !Command {
         const shell = nonEmpty(environment.get("SHELL")) orelse "/bin/sh";
         const folder = nonEmpty(environment.get("QUBIX_HOME")) orelse nonEmpty(environment.get("HOME"));
         var map = try environment.clone(arena);
@@ -39,6 +71,14 @@ pub const Command = struct {
         // The size comes from the PTY, never from old variables.
         for ([_][]const u8{ "QUBIX_FRAMEBUFFER", "QUBIX_CLOCK", "COLUMNS", "LINES" }) |name| _ = map.swapRemove(name);
         const block = try map.createPosixBlock(arena, .{});
+        const folder_z: ?[*:0]const u8 = if (folder) |home| try arena.dupeSentinel(u8, home, 0) else null;
+        if (arguments.len > 0) return .{
+            .path = "/bin/sh",
+            .argv = try commandArgv(arena, arguments),
+            .envp = block.slice.ptr,
+            .folder = folder_z,
+            .line = try std.mem.join(arena, " ", arguments),
+        };
         const path = try arena.dupeSentinel(u8, shell, 0);
         const argv = try arena.allocSentinel(?[*:0]const u8, 2, null);
         argv[0] = path;
@@ -47,7 +87,7 @@ pub const Command = struct {
             .path = path,
             .argv = argv.ptr,
             .envp = block.slice.ptr,
-            .folder = if (folder) |home| try arena.dupeSentinel(u8, home, 0) else null,
+            .folder = folder_z,
         };
     }
 };
@@ -121,13 +161,14 @@ const linux_calls = struct {
         return if (succeeded(result)) result else 0;
     }
 
-    fn hasExited(pid: i32) bool {
+    /// How the program ended, or null while it runs.
+    fn exitOf(pid: i32) ?Exit {
         var status: i32 = 0;
         const result = linux.wait4(pid, &status, linux.W.NOHANG, null);
         return switch (linux.errno(result)) {
-            .SUCCESS => result != 0,
-            .INTR => false,
-            else => true,
+            .SUCCESS => if (result == 0) null else decodeStatus(@bitCast(status)),
+            .INTR => null,
+            else => .unknown,
         };
     }
 
@@ -214,11 +255,13 @@ const macos_calls = struct {
         return if (result > 0) @intCast(result) else 0;
     }
 
-    fn hasExited(pid: i32) bool {
+    /// How the program ended, or null while it runs.
+    fn exitOf(pid: i32) ?Exit {
         var status: c_int = 0;
         const result = c.waitpid(pid, &status, c.W.NOHANG);
-        if (result == 0) return false;
-        return result == pid or c.errno(result) != .INTR;
+        if (result == 0) return null;
+        if (result == pid) return decodeStatus(@bitCast(status));
+        return if (c.errno(result) == .INTR) null else .unknown;
     }
 
     fn hangUp(pid: i32) void {
@@ -248,8 +291,8 @@ const unsupported_calls = struct {
     fn write(_: i32, bytes: []const u8) usize {
         return bytes.len;
     }
-    fn hasExited(_: i32) bool {
-        return true;
+    fn exitOf(_: i32) ?Exit {
+        return .unknown;
     }
     fn hangUp(_: i32) void {}
     fn close(_: i32) void {}
@@ -264,6 +307,8 @@ const calls = switch (builtin.os.tag) {
 pub const Pty = struct {
     master: i32,
     pid: i32,
+    /// How the program ended, once a call to hasExited has seen it.
+    exit: ?Exit = null,
 
     /// Starts the command on a new PTY of the given size.
     pub fn start(command: Command, size: Size) !Pty {
@@ -297,16 +342,24 @@ pub const Pty = struct {
         calls.setSize(self.master, size);
     }
 
-    /// Whether the shell has ended. The first call that says so also collects its exit status.
-    pub fn hasExited(self: *const Pty) bool {
-        return calls.hasExited(self.pid);
+    /// Whether the shell has ended. The first call that says so collects its exit status
+    /// into `exit`.
+    pub fn hasExited(self: *Pty) bool {
+        if (self.exit == null) self.exit = calls.exitOf(self.pid);
+        return self.exit != null;
+    }
+
+    /// Sends SIGHUP, as when a terminal is closed, to a program that still runs. Once it has
+    /// been collected, its process ID may belong to another program.
+    pub fn hangUp(self: *const Pty) void {
+        if (self.exit == null) calls.hangUp(self.pid);
     }
 
     /// Ends the session: the shell gets SIGHUP, as when a terminal is closed.
-    pub fn close(self: *const Pty) void {
-        calls.hangUp(self.pid);
+    pub fn close(self: *Pty) void {
+        self.hangUp();
         calls.close(self.master);
-        _ = calls.hasExited(self.pid);
+        _ = self.hasExited();
     }
 };
 
@@ -317,7 +370,7 @@ test "a shell on a PTY runs commands and knows the size of its terminal" {
     if (!supported) return error.SkipZigTest;
     const argv = [_:null]?[*:0]const u8{"/bin/sh"};
     const envp = [_:null]?[*:0]const u8{ "TERM=xterm", "PATH=/usr/bin:/bin", "PS1=$ ", "ENV=" };
-    const pty: Pty = try .start(.{ .path = "/bin/sh", .argv = &argv, .envp = &envp }, .{ .columns = 40, .rows = 8 });
+    var pty: Pty = try .start(.{ .path = "/bin/sh", .argv = &argv, .envp = &envp }, .{ .columns = 40, .rows = 8 });
     defer pty.close();
     test_grid.init(40, 8);
 

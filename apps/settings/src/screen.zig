@@ -24,20 +24,13 @@ pub const Row = enum {
     ext_power,
     grove_power,
 
+    /// The same setting as Search names it.
+    fn setting(self: Row) settings.Setting {
+        return std.meta.stringToEnum(settings.Setting, @tagName(self)).?;
+    }
+
     fn label(self: Row) []const u8 {
-        return switch (self) {
-            .brightness => "Brightness",
-            .screen_timeout => "Screen timeout",
-            .theme => "Theme",
-            .volume => "Volume",
-            .mute => "Mute",
-            .wifi => "Wi-Fi",
-            .bluetooth => "Bluetooth",
-            .airplane => "Airplane mode",
-            .key_repeat => "Key repeat",
-            .ext_power => "EXT power",
-            .grove_power => "Grove power",
-        };
+        return self.setting().label();
     }
 
     /// The Quick Control of the same setting, which changes the same way on Home.
@@ -95,13 +88,6 @@ const group_count = std.meta.fieldNames(Group).len;
 const percent_labels = [_][]const u8{ "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100" };
 const brightness_offset = settings.min_brightness / settings.percent_step;
 
-fn themeLabel(theme: kit.BuiltInTheme) []const u8 {
-    return switch (theme) {
-        .default => "Default",
-        .orange => "Orange",
-    };
-}
-
 /// How many values a row can have, in the order Z and C step through them.
 fn choiceCount(row: Row) usize {
     return switch (row) {
@@ -118,7 +104,7 @@ fn choiceLabel(row: Row, index: usize) []const u8 {
         .brightness => percent_labels[index + brightness_offset],
         .volume => percent_labels[index],
         .screen_timeout => @as(settings.ScreenTimeout, @fromBackingInt(@intCast(index))).label(),
-        .theme => themeLabel(@fromBackingInt(@intCast(index))),
+        .theme => settings.themeLabel(@fromBackingInt(@intCast(index))),
         else => if (index == 1) "On" else "Off",
     };
 }
@@ -238,6 +224,8 @@ pub const Settings = struct {
     /// The theme chosen here, shown at once. Until then the system's theme is used.
     theme: ?kit.Theme = null,
     save_error: ?anyerror = null,
+    /// Opened on one setting, as from Search: Esc there quits, back to Search.
+    direct: bool = false,
 
     /// The app in a given state, such as for a picture in the documentation.
     pub fn showing(values: Values, open: ?Group, row: usize, picked: ?usize) Settings {
@@ -247,6 +235,23 @@ pub const Settings = struct {
             screen.rows[@backingInt(group)] = @min(row, group.length() - 1);
         }
         return screen;
+    }
+
+    /// Opens the group of a setting with its row selected. Returns false for a name that
+    /// isn't a setting, and the list of groups shows.
+    pub fn openAt(self: *Settings, name: []const u8) bool {
+        const wanted = settings.Setting.parse(name) orelse return false;
+        for (std.enums.values(Group)) |group| {
+            const index = for (group.rows(), 0..) |row, index| {
+                if (row.setting() == wanted) break index;
+            } else if (group == .quick_controls and wanted == .quick_controls) 0 else continue;
+            self.group = group;
+            self.open = group;
+            self.rows[@backingInt(group)] = index;
+            self.direct = true;
+            return true;
+        }
+        return false;
     }
 
     fn selectedRow(self: *const Settings, group: Group) usize {
@@ -338,6 +343,7 @@ pub const Settings = struct {
         if (!event.down or event.ctrl or event.alt) return .none;
         const key = Key.of(event) orelse return .none;
         const group = self.open orelse return self.handleListKey(key);
+        if (key == .back and self.direct and self.picked == null) return .quit;
         if (group == .quick_controls) self.handleQuickKey(key) else self.handleGroupKey(group, key);
         return .none;
     }
@@ -601,6 +607,31 @@ test "every change is saved, and a failed save is shown" {
     screen.render(&test_canvas, .{ .theme = &theme, .status = .{} });
     _ = press(&screen, "q");
     screen.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+}
+
+test "a setting's name opens its row, and Esc there quits" {
+    var screen: Settings = .{};
+    try std.testing.expect(screen.openAt("screen-timeout"));
+    try std.testing.expectEqual(Group.display, screen.open.?);
+    try std.testing.expectEqual(1, screen.selectedRow(.display));
+    _ = press(&screen, "c");
+    try std.testing.expectEqual(settings.ScreenTimeout.@"5min", screen.values.screen_timeout);
+    try std.testing.expectEqual(kit.Action.quit, press(&screen, "q"));
+
+    var quick: Settings = .{};
+    try std.testing.expect(quick.openAt("quick-controls"));
+    try std.testing.expectEqual(Group.quick_controls, quick.open.?);
+    // Esc cancels a pick first.
+    try std.testing.expectEqual(kit.Action.none, press(&quick, "3q"));
+    try std.testing.expectEqual(kit.Action.quit, press(&quick, "q"));
+
+    var other: Settings = .{};
+    try std.testing.expect(!other.openAt("lamp"));
+    try std.testing.expectEqual(null, other.open);
+    for (std.enums.values(settings.Setting)) |setting| {
+        var each: Settings = .{};
+        try std.testing.expect(each.openAt(setting.name()));
+    }
 }
 
 fn isPermutation(order: []const Control) bool {

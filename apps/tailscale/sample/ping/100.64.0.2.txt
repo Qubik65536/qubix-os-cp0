@@ -1,0 +1,6 @@
+pong from laptop (100.64.0.2) via 192.0.2.20:41641 in 8ms
+pong from laptop (100.64.0.2) via 192.0.2.20:41641 in 7ms
+pong from laptop (100.64.0.2) via 192.0.2.20:41641 in 9ms
+pong from laptop (100.64.0.2) via 192.0.2.20:41641 in 8ms
+pong from laptop (100.64.0.2) via 192.0.2.20:41641 in 10ms
+pong from laptop (100.64.0.2) via 192.0.2.20:41641 in 8ms

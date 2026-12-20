@@ -1,0 +1,6 @@
+zig-out/
+.zig-cache/
+# What running the samples leaves behind.
+sample/.cache/
+sample/rust/counter/target/
+sample/rust/counter/Cargo.lock

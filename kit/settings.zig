@@ -7,7 +7,7 @@
 const std = @import("std");
 const BuiltInTheme = @import("theme.zig").BuiltIn;
 
-/// The largest settings file that is read. A complete one is under 300 bytes.
+/// The largest settings file that is read. A complete one is under 500 bytes.
 pub const max_file_size = 1024;
 
 /// How many Quick Controls the panel on Home shows. The others are spares.
@@ -75,6 +75,101 @@ pub const Control = enum {
 
 pub const default_order = [_]Control{ .wifi, .bluetooth, .airplane, .mute, .brightness, .volume, .ext_power, .grove_power };
 
+/// A setting that Search finds and Settings opens directly. Quick Controls stands for its
+/// whole list of eight rows.
+pub const Setting = enum {
+    brightness,
+    screen_timeout,
+    theme,
+    volume,
+    mute,
+    wifi,
+    bluetooth,
+    airplane,
+    key_repeat,
+    ext_power,
+    grove_power,
+    quick_controls,
+
+    pub fn label(self: Setting) []const u8 {
+        return switch (self) {
+            .brightness => "Brightness",
+            .screen_timeout => "Screen timeout",
+            .theme => "Theme",
+            .volume => "Volume",
+            .mute => "Mute",
+            .wifi => "Wi-Fi",
+            .bluetooth => "Bluetooth",
+            .airplane => "Airplane mode",
+            .key_repeat => "Key repeat",
+            .ext_power => "EXT power",
+            .grove_power => "Grove power",
+            .quick_controls => "Quick Controls",
+        };
+    }
+
+    /// The group of Settings that has it.
+    pub fn group(self: Setting) []const u8 {
+        return switch (self) {
+            .brightness, .screen_timeout, .theme => "Display",
+            .volume, .mute => "Sound",
+            .wifi, .bluetooth, .airplane => "Radio",
+            .key_repeat => "Keys",
+            .ext_power, .grove_power => "Power",
+            .quick_controls => "Quick Controls",
+        };
+    }
+
+    /// The name that Settings takes as its argument, such as "screen-timeout".
+    pub fn name(self: Setting) []const u8 {
+        return switch (self) {
+            inline else => |setting| comptime dashed(@tagName(setting)),
+        };
+    }
+
+    pub fn parse(text: []const u8) ?Setting {
+        return parseEnum(Setting, text);
+    }
+};
+
+/// The name of a built-in theme as Settings shows it.
+pub fn themeLabel(theme: BuiltInTheme) []const u8 {
+    return switch (theme) {
+        .default => "Default",
+        .orange => "Orange",
+    };
+}
+
+/// The longest app name that a favourite keeps.
+pub const max_name = 32;
+
+/// An app that a number key opens from any page of Home, by its name. Empty when unset.
+pub const Favourite = struct {
+    buffer: [max_name]u8 = @splat(0),
+    length: u8 = 0,
+
+    /// A favourite for the app, if the name fits and has no spaces.
+    pub fn of(app: []const u8) ?Favourite {
+        if (app.len == 0 or app.len > max_name or std.mem.indexOfAny(u8, app, " \t") != null) return null;
+        var favourite: Favourite = .{ .length = @intCast(app.len) };
+        @memcpy(favourite.buffer[0..app.len], app);
+        return favourite;
+    }
+
+    /// The app's name, or null for an empty slot.
+    pub fn name(self: *const Favourite) ?[]const u8 {
+        return if (self.length == 0) null else self.buffer[0..self.length];
+    }
+};
+
+/// The keys of the favourites on Home, in the order of the file.
+pub const favourite_keys = "7890";
+
+/// Examples until Home has a menu to choose them.
+const default_favourites = [favourite_keys.len]Favourite{
+    Favourite.of("messages").?, Favourite.of("ssh").?, Favourite.of("terminal").?, Favourite.of("files").?,
+};
+
 pub const Values = struct {
     /// Percent, from min_brightness to 100 in steps of percent_step.
     brightness: u8 = 70,
@@ -92,6 +187,8 @@ pub const Values = struct {
     grove_power: bool = false,
     /// Every control once: the first panel_rows are on Home, the rest are spares.
     quick_controls: [default_order.len]Control = default_order,
+    /// The apps that 7, 8, 9 and 0 open on Home.
+    favourites: [favourite_keys.len]Favourite = default_favourites,
 
     /// Reads a settings file. Whatever is missing or not valid keeps its default.
     pub fn parse(text: []const u8) Values {
@@ -130,6 +227,7 @@ pub const Values = struct {
                 u8 => std.fmt.bufPrint(buffer[length..], "{s} {d}\n", .{ &key, value }),
                 bool => std.fmt.bufPrint(buffer[length..], "{s} {s}\n", .{ &key, if (value) "on" else "off" }),
                 [default_order.len]Control => writeOrder(buffer[length..], &key, &value),
+                [favourite_keys.len]Favourite => writeFavourites(buffer[length..], &key, &value),
                 else => std.fmt.bufPrint(buffer[length..], "{s} {t}\n", .{ &key, value }),
             } catch unreachable; // max_file_size has room for every value
             length += written.len;
@@ -146,6 +244,17 @@ pub const Values = struct {
         };
     }
 
+    /// The value of a setting as Search shows it, such as "2 min".
+    pub fn describeSetting(self: *const Values, setting: Setting, buffer: *[16]u8) []const u8 {
+        return switch (setting) {
+            .screen_timeout => self.screen_timeout.label(),
+            .theme => themeLabel(self.theme),
+            .key_repeat => if (self.key_repeat) "On" else "Off",
+            .quick_controls => std.fmt.bufPrint(buffer, "{d} on Home", .{panel_rows}) catch unreachable,
+            inline else => |control| self.describe(@field(Control, @tagName(control)), buffer[0..8]),
+        };
+    }
+
     /// Lowers a value or turns a switch off, or raises it or turns it on.
     pub fn change(self: *Values, control: Control, raise: bool) void {
         switch (control) {
@@ -158,6 +267,14 @@ pub const Values = struct {
 
 fn stepPercent(value: u8, min: u8, raise: bool) u8 {
     return if (raise) @min(value + percent_step, 100) else @max(value -| percent_step, min);
+}
+
+/// A name of Zig as the file writes it: "screen_timeout" becomes "screen-timeout".
+fn dashed(comptime field: []const u8) []const u8 {
+    comptime var text: [field.len]u8 = field[0..].*;
+    std.mem.replaceScalar(u8, &text, '_', '-');
+    const finished = text;
+    return &finished;
 }
 
 /// Files write "screen-timeout" where Zig needs "screen_timeout".
@@ -178,6 +295,26 @@ fn writeOrder(buffer: []u8, key: []const u8, order: []const Control) ![]u8 {
     }
     length += (try std.fmt.bufPrint(buffer[length..], "\n", .{})).len;
     return buffer[0..length];
+}
+
+fn writeFavourites(buffer: []u8, key: []const u8, favourites: []const Favourite) ![]u8 {
+    var length = (try std.fmt.bufPrint(buffer, "{s}", .{key})).len;
+    for (favourites) |*favourite| length += (try std.fmt.bufPrint(buffer[length..], " {s}", .{favourite.name() orelse "-"})).len;
+    length += (try std.fmt.bufPrint(buffer[length..], "\n", .{})).len;
+    return buffer[0..length];
+}
+
+/// The favourites, if there is a name or "-" for each key.
+fn parseFavourites(text: []const u8) ?[favourite_keys.len]Favourite {
+    var favourites: [favourite_keys.len]Favourite = undefined;
+    var count: usize = 0;
+    var words = std.mem.tokenizeAny(u8, text, " \t");
+    while (words.next()) |word| {
+        if (count == favourites.len) return null;
+        favourites[count] = if (std.mem.eql(u8, word, "-")) .{} else Favourite.of(word) orelse return null;
+        count += 1;
+    }
+    return if (count == favourites.len) favourites else null;
 }
 
 /// The order of Quick Controls, if it names every control exactly once.
@@ -212,6 +349,7 @@ fn parseValue(comptime T: type, comptime name: []const u8, text: []const u8) ?T 
         },
         bool => if (std.mem.eql(u8, text, "on")) true else if (std.mem.eql(u8, text, "off")) false else null,
         [default_order.len]Control => parseOrder(text),
+        [favourite_keys.len]Favourite => parseFavourites(text),
         else => parseEnum(T, text),
     };
 }
@@ -318,6 +456,37 @@ test "values are changed in steps and stay in range" {
     try std.testing.expectEqualStrings("On", values.describe(.bluetooth, &buffer));
     try std.testing.expectEqualStrings("Off", values.describe(.wifi, &buffer));
     try std.testing.expectEqualStrings("10%", values.describe(.brightness, &buffer));
+}
+
+test "favourites are written and read, and a bad line keeps the default" {
+    var values: Values = .{};
+    values.favourites[1] = .{};
+    values.favourites[2] = Favourite.of("christmas-tree").?;
+    var buffer: [max_file_size]u8 = undefined;
+    const text = values.format(&buffer);
+    try std.testing.expect(std.mem.indexOf(u8, text, "\nfavourites messages - christmas-tree files\n") != null);
+    try std.testing.expectEqual(values, Values.parse(text));
+    try std.testing.expectEqualStrings("ssh", Values.parse("favourites a b").favourites[1].name().?);
+    try std.testing.expectEqual(null, Values.parse("favourites - - - -").favourites[3].name());
+    // Longer than max_name.
+    try std.testing.expectEqualStrings("files", Values.parse("favourites - - - abcdefghijklmnopqrstuvwxyzabcdefghijkl").favourites[3].name().?);
+}
+
+test "each setting has a name for Settings, a group and a value" {
+    const values: Values = .{};
+    var buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("screen-timeout", Setting.screen_timeout.name());
+    try std.testing.expectEqual(Setting.quick_controls, Setting.parse("quick-controls").?);
+    try std.testing.expectEqual(null, Setting.parse("lamp"));
+    try std.testing.expectEqualStrings("Display", Setting.screen_timeout.group());
+    try std.testing.expectEqualStrings("2 min", values.describeSetting(.screen_timeout, &buffer));
+    try std.testing.expectEqualStrings("70%", values.describeSetting(.brightness, &buffer));
+    try std.testing.expectEqualStrings("Default", values.describeSetting(.theme, &buffer));
+    try std.testing.expectEqualStrings("6 on Home", values.describeSetting(.quick_controls, &buffer));
+    for (std.enums.values(Setting)) |setting| {
+        try std.testing.expectEqual(setting, Setting.parse(setting.name()).?);
+        try std.testing.expect(values.describeSetting(setting, &buffer).len > 0);
+    }
 }
 
 test "the path follows the environment" {

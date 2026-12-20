@@ -1,0 +1,4 @@
+ID    Tailnet         Account
+a1b2  home.example    user@example.com*
+c3d4  lab.example     user@example.org
+e5f6  club.example    member@example.net

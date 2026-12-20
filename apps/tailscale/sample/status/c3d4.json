@@ -1,0 +1,70 @@
+{
+  "Version": "1.80.0",
+  "BackendState": "Running",
+  "Self": {
+    "HostName": "cardputer",
+    "DNSName": "cardputer.lab.example.",
+    "TailscaleIPs": [
+      "100.64.0.1",
+      "fd7a:115c:a1e0::1"
+    ],
+    "Online": true,
+    "OS": "linux"
+  },
+  "CurrentTailnet": {
+    "Name": "lab.example",
+    "MagicDNSSuffix": "lab.example",
+    "MagicDNSEnabled": true
+  },
+  "MagicDNSSuffix": "lab.example",
+  "Peer": {
+    "nodekey:0001": {
+      "HostName": "server",
+      "DNSName": "server.lab.example.",
+      "OS": "linux",
+      "TailscaleIPs": [
+        "100.80.0.10",
+        "fd7a:115c:a1e0::10"
+      ],
+      "Online": true,
+      "CurAddr": "198.51.100.30:41641",
+      "Relay": "fra",
+      "Active": true,
+      "RxBytes": 0,
+      "TxBytes": 0,
+      "LastSeen": "2026-12-19T12:00:00Z"
+    },
+    "nodekey:0002": {
+      "HostName": "printer",
+      "DNSName": "printer.lab.example.",
+      "OS": "linux",
+      "TailscaleIPs": [
+        "100.80.0.11",
+        "fd7a:115c:a1e0::11"
+      ],
+      "Online": false,
+      "CurAddr": "",
+      "Relay": "fra",
+      "Active": false,
+      "RxBytes": 0,
+      "TxBytes": 0,
+      "LastSeen": "2026-12-19T12:00:00Z"
+    },
+    "nodekey:0003": {
+      "HostName": "build-box",
+      "DNSName": "build-box.lab.example.",
+      "OS": "linux",
+      "TailscaleIPs": [
+        "100.80.0.12",
+        "fd7a:115c:a1e0::12"
+      ],
+      "Online": true,
+      "CurAddr": "",
+      "Relay": "fra",
+      "Active": true,
+      "RxBytes": 0,
+      "TxBytes": 0,
+      "LastSeen": "2026-12-19T12:00:00Z"
+    }
+  }
+}

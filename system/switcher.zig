@@ -1,0 +1,226 @@
+//! The app switcher: a strip of the open apps, each with its last frame, to bring one back.
+
+const std = @import("std");
+const kit = @import("kit");
+const App = @import("apps.zig").App;
+
+const preview_width = 200;
+const preview_height = 106;
+const preview_top = 24;
+const preview_left = (kit.width - preview_width) / 2;
+/// Between the selected preview and each neighbour.
+const gap = 8;
+const info_top = 137;
+
+/// An open app as the strip shows it.
+pub const Entry = struct {
+    id: u32,
+    app: App,
+    /// What opening it again takes: the same program with the same argument.
+    program: kit.Program = .{ .path = "" },
+    /// What it is doing: the file or setting it was opened with, or nothing.
+    task: []const u8 = "",
+    preview: ?*const [kit.preview_size]u8 = null,
+    memory_kib: ?u32 = null,
+};
+
+/// What a key in the switcher asks for.
+pub const Choice = union(enum) {
+    /// Bring this program back.
+    open: kit.Program,
+    /// Close the switcher, and stay where the system is.
+    close,
+};
+
+fn colorAt(preview: *const [kit.preview_size]u8, x: usize, y: usize) kit.Color {
+    const value = std.mem.readInt(u16, preview[(y * kit.width + x) * 2 ..][0..2], .little);
+    const red: u8 = @intCast(value >> 11);
+    const green: u8 = @intCast((value >> 5) & 0x3F);
+    const blue: u8 = @intCast(value & 0x1F);
+    return .{ .r = red << 3 | red >> 2, .g = green << 2 | green >> 4, .b = blue << 3 | blue >> 2 };
+}
+
+/// Halfway to the background, so that the neighbours stay behind the selection.
+fn dim(color: kit.Color, background: kit.Color) kit.Color {
+    return .{
+        .r = @intCast((@as(u16, color.r) + background.r) / 2),
+        .g = @intCast((@as(u16, color.g) + background.g) / 2),
+        .b = @intCast((@as(u16, color.b) + background.b) / 2),
+    };
+}
+
+/// Draws an app's last frame at 5/8 of its size, or its icon and name without one.
+fn drawPreview(canvas: *kit.Canvas, theme: *const kit.Theme, entry: *const Entry, left: i32, is_selected: bool) void {
+    const frame: kit.Rect = .{ .x = left - 2, .y = preview_top - 2, .w = preview_width + 4, .h = preview_height + 4 };
+    if (frame.x >= kit.width or frame.x + frame.w <= 0) return;
+    if (is_selected) canvas.stroke(frame, 2, theme.highlight) else canvas.stroke(.{ .x = frame.x + 1, .y = frame.y + 1, .w = frame.w - 2, .h = frame.h - 2 }, 1, theme.main);
+    const preview = entry.preview orelse {
+        canvas.fill(.{ .x = left, .y = preview_top, .w = preview_width, .h = preview_height }, theme.tile);
+        const bitmap = entry.app.bitmap orelse entry.app.icon.bitmap();
+        bitmap.draw(canvas, left + preview_width / 2 - 12, preview_top + 30, if (is_selected) theme.icon else theme.main);
+        const name_left = left + @divTrunc(preview_width - kit.mono.measure(entry.app.name), 2);
+        kit.mono.draw(canvas, name_left, preview_top + 66, entry.app.name, if (is_selected) theme.name else theme.text);
+        return;
+    };
+    for (0..preview_height) |y| for (0..preview_width) |x| {
+        const at = left + @as(i32, @intCast(x));
+        if (at < 0 or at >= kit.width) continue;
+        const color = colorAt(preview, x * kit.width / preview_width, y * kit.height / preview_height);
+        canvas.fill(.{ .x = at, .y = preview_top + @as(i32, @intCast(y)), .w = 1, .h = 1 }, if (is_selected) color else dim(color, theme.background));
+    };
+}
+
+fn printMemory(buffer: *[16]u8, kib: u32) []const u8 {
+    return (if (kib >= 1024)
+        std.fmt.bufPrint(buffer, "{d} MB", .{(kib + 512) / 1024})
+    else
+        std.fmt.bufPrint(buffer, "{d} KB", .{kib})) catch unreachable;
+}
+
+pub const Switcher = struct {
+    entries: [kit.max_open]Entry = undefined,
+    count: usize = 0,
+    selected: usize = 0,
+    /// The program that was in front, which Esc brings back. Null when the switcher was opened
+    /// from the system's own screens.
+    origin: ?u32 = null,
+
+    /// Opens on the program that was in front, or on the first one.
+    pub fn init(entries: []const Entry, origin: ?u32) Switcher {
+        var switcher: Switcher = .{ .count = entries.len, .origin = origin };
+        @memcpy(switcher.entries[0..entries.len], entries);
+        for (entries, 0..) |entry, index| if (entry.id == origin) {
+            switcher.selected = index;
+        };
+        return switcher;
+    }
+
+    /// Back to the program that was in front, if there was one.
+    fn back(self: *const Switcher) Choice {
+        for (self.entries[0..self.count]) |entry| if (entry.id == self.origin) return .{ .open = entry.program };
+        return .close;
+    }
+
+    fn neighbour(self: *const Switcher, step: isize) usize {
+        const count: isize = @intCast(self.count);
+        return @intCast(@mod(@as(isize, @intCast(self.selected)) + step, count));
+    }
+
+    pub fn handleKey(self: *Switcher, event: kit.KeyEvent) ?Choice {
+        if (!event.down or event.ctrl or event.alt) return null;
+        const step: isize = switch (event.key) {
+            .named => |named| switch (named) {
+                .left => -1,
+                .right => 1,
+                .enter => return if (self.count == 0) null else .{ .open = self.entries[self.selected].program },
+                .esc => return self.back(),
+                else => return null,
+            },
+            .character => |character| switch (character) {
+                'z' => -1,
+                'c' => 1,
+                else => return null,
+            },
+        };
+        if (self.count > 0) self.selected = self.neighbour(step);
+        return null;
+    }
+
+    pub fn render(self: *const Switcher, canvas: *kit.Canvas, context: kit.Context) void {
+        const theme = context.theme;
+        var title_buffer: [24]u8 = undefined;
+        var title: []const u8 = "switcher";
+        if (self.count == 0) {
+            kit.mono.draw(canvas, 12, 58, "No apps are open", theme.text);
+        } else {
+            title = std.fmt.bufPrint(&title_buffer, "switcher  {d}/{d}", .{ self.selected + 1, self.count }) catch unreachable;
+            if (self.count > 1) {
+                drawPreview(canvas, theme, &self.entries[self.neighbour(-1)], preview_left - gap - preview_width, false);
+                drawPreview(canvas, theme, &self.entries[self.neighbour(1)], preview_left + preview_width + gap, false);
+            }
+            const entry = &self.entries[self.selected];
+            drawPreview(canvas, theme, entry, preview_left, true);
+            kit.mono.draw(canvas, 6, info_top, entry.app.name, theme.name);
+            kit.mono.draw(canvas, @divTrunc(kit.width - kit.mono.measure(entry.task), 2), info_top, entry.task, theme.text);
+            if (entry.memory_kib) |kib| {
+                var memory: [16]u8 = undefined;
+                kit.mono.drawRightAligned(canvas, kit.width - 6, info_top, printMemory(&memory, kib), theme.highlight);
+            }
+        }
+        kit.widgets.drawTitleBar(canvas, theme, title, context.status);
+        kit.widgets.drawHintBar(canvas, theme, if (self.count == 0) &.{
+            .{ .key = "esc", .action = "back" },
+        } else &.{
+            .{ .key = "z/c", .action = "move" },
+            .{ .key = "ent", .action = "resume" },
+            .{ .key = "esc", .action = "back" },
+        }, null);
+    }
+};
+
+fn press(switcher: *Switcher, character: u8) ?Choice {
+    return switcher.handleKey(.{ .key = .{ .character = character }, .down = true });
+}
+
+fn pressNamed(switcher: *Switcher, named: kit.NamedKey) ?Choice {
+    return switcher.handleKey(.{ .key = .{ .named = named }, .down = true });
+}
+
+const sample = [_]Entry{
+    .{ .id = 3, .app = .{ .name = "settings" }, .program = .{ .path = "/bin/settings" } },
+    .{ .id = 5, .app = .{ .name = "editor" }, .program = .{ .path = "/bin/editor", .argument = "/home/main.zig" }, .task = "main.zig" },
+    .{ .id = 9, .app = .{ .name = "gps" }, .program = .{ .path = "/bin/gps" } },
+};
+
+fn expectOpens(expected: []const u8, choice: ?Choice) !void {
+    try std.testing.expectEqualStrings(expected, choice.?.open.path);
+}
+
+test "the strip opens on the app that was in front, and wraps at both ends" {
+    var switcher: Switcher = .init(&sample, 5);
+    try std.testing.expectEqual(1, switcher.selected);
+    _ = press(&switcher, 'z');
+    _ = press(&switcher, 'z');
+    try std.testing.expectEqual(2, switcher.selected);
+    _ = press(&switcher, 'c');
+    try std.testing.expectEqual(0, switcher.selected);
+    try expectOpens("/bin/settings", pressNamed(&switcher, .enter));
+}
+
+test "esc returns to the app that was in front, or closes" {
+    var switcher: Switcher = .init(&sample, 5);
+    _ = press(&switcher, 'c');
+    try expectOpens("/bin/editor", pressNamed(&switcher, .esc));
+    var from_home: Switcher = .init(&sample, null);
+    try std.testing.expectEqual(0, from_home.selected);
+    try std.testing.expectEqual(Choice.close, pressNamed(&from_home, .esc).?);
+}
+
+test "an empty strip opens nothing" {
+    var switcher: Switcher = .init(&.{}, null);
+    _ = press(&switcher, 'c');
+    try std.testing.expectEqual(null, pressNamed(&switcher, .enter));
+    try std.testing.expectEqual(Choice.close, pressNamed(&switcher, .esc).?);
+}
+
+test "memory is shown in megabytes" {
+    var buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("18 MB", printMemory(&buffer, 18 * 1024 + 100));
+    try std.testing.expectEqualStrings("900 KB", printMemory(&buffer, 900));
+}
+
+var test_canvas: kit.Canvas = .{};
+var test_preview: [kit.preview_size]u8 = @splat(0x55);
+
+test "every strip renders in both themes" {
+    var entries = sample;
+    entries[1].preview = &test_preview;
+    entries[1].memory_kib = 18432;
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        for (0..entries.len + 1) |count| {
+            const switcher: Switcher = .init(entries[0..count], null);
+            switcher.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        }
+    }
+}

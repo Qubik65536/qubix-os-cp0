@@ -68,6 +68,13 @@ pub const Icon = enum {
     // Apps added later.
     calculator,
     editor,
+    tailscale,
+    python,
+    ocaml,
+    rust,
+    trace,
+    bank_shot,
+    key_lab,
 
     fn rows(self: Icon) []const u8 {
         return switch (self) {

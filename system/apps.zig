@@ -43,6 +43,17 @@ pub const built_in = [_][]const App{
         .{ .icon = .calculator, .name = "calculator" },
         .{ .icon = .editor, .name = "editor" },
     },
+    &.{
+        .{ .icon = .tailscale, .name = "tailscale" },
+        .{ .icon = .python, .name = "python" },
+        .{ .icon = .ocaml, .name = "ocaml" },
+        .{ .icon = .rust, .name = "rust" },
+    },
+    &.{
+        .{ .icon = .trace, .name = "trace" },
+        .{ .icon = .bank_shot, .name = "bank-shot" },
+        .{ .icon = .key_lab, .name = "key-lab" },
+    },
 };
 
 pub const per_page = 6;

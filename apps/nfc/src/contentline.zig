@@ -1,0 +1,190 @@
+//! Content lines, the text format that vCard and iCalendar share: NAME;PARAM=VALUE:value.
+//! Long lines are folded: a line break followed by a space continues the line before.
+
+const std = @import("std");
+
+/// The longest line in octets before it is folded, from RFC 5545 and RFC 6350.
+const fold_at = 75;
+
+pub const Line = struct {
+    name: []const u8,
+    /// The parameters after the name, each starting with ";", or empty.
+    params: []const u8,
+    value: []const u8,
+
+    pub fn is(self: Line, name: []const u8) bool {
+        return std.ascii.eqlIgnoreCase(self.name, name);
+    }
+};
+
+/// Joins folded lines and ends every line with LF alone.
+pub fn unfold(text: []const u8, out: []u8) error{NoSpace}![]u8 {
+    var length: usize = 0;
+    var at: usize = 0;
+    while (at < text.len) {
+        var line_end = at;
+        while (line_end < text.len and text[line_end] != '\n') line_end += 1;
+        var line = text[at..line_end];
+        if (line.len > 0 and line[line.len - 1] == '\r') line = line[0 .. line.len - 1];
+        const continues = length > 0 and line.len > 0 and (line[0] == ' ' or line[0] == '\t');
+        if (continues) {
+            // The line break before was a fold: take it back, and the one space after it.
+            length -= 1;
+            line = line[1..];
+        }
+        if (length + line.len + 1 > out.len) return error.NoSpace;
+        @memcpy(out[length..][0..line.len], line);
+        length += line.len;
+        out[length] = '\n';
+        length += 1;
+        at = line_end + 1;
+    }
+    return out[0..length];
+}
+
+/// Splits one unfolded line. A group before the name, as in item1.TEL, is left out.
+pub fn parseLine(line: []const u8) ?Line {
+    var in_quotes = false;
+    const colon = for (line, 0..) |character, index| {
+        if (character == '"') in_quotes = !in_quotes;
+        if (character == ':' and !in_quotes) break index;
+    } else return null;
+    const head = line[0..colon];
+    const name_end = std.mem.indexOfScalar(u8, head, ';') orelse head.len;
+    var name = head[0..name_end];
+    if (std.mem.lastIndexOfScalar(u8, name, '.')) |dot| name = name[dot + 1 ..];
+    if (name.len == 0) return null;
+    return .{ .name = name, .params = head[name_end..], .value = line[colon + 1 ..] };
+}
+
+/// The value of a parameter, such as TZID in ";TZID=Europe/Lisbon", without quotes.
+pub fn param(params: []const u8, key: []const u8) ?[]const u8 {
+    var parts = std.mem.tokenizeScalar(u8, params, ';');
+    while (parts.next()) |part| {
+        const equals = std.mem.indexOfScalar(u8, part, '=') orelse continue;
+        if (!std.ascii.eqlIgnoreCase(part[0..equals], key)) continue;
+        return std.mem.trim(u8, part[equals + 1 ..], "\"");
+    }
+    return null;
+}
+
+/// A text value as written, with \n for a line break and \, \; \\ for those characters.
+pub fn unescape(value: []const u8, out: []u8) []const u8 {
+    var length: usize = 0;
+    var at: usize = 0;
+    while (at < value.len and length < out.len) : (at += 1) {
+        var character = value[at];
+        if (character == '\\' and at + 1 < value.len) {
+            at += 1;
+            character = switch (value[at]) {
+                'n', 'N' => '\n',
+                else => |escaped| escaped,
+            };
+        }
+        out[length] = character;
+        length += 1;
+    }
+    return out[0..length];
+}
+
+/// Writes content lines into a buffer, folding the long ones.
+pub const Writer = struct {
+    out: []u8,
+    length: usize = 0,
+    /// Octets on the line being written, to know where to fold.
+    column: usize = 0,
+    failed: bool = false,
+
+    fn put(self: *Writer, bytes: []const u8) void {
+        if (self.failed) return;
+        if (bytes.len > self.out.len - self.length) {
+            self.failed = true;
+            return;
+        }
+        @memcpy(self.out[self.length..][0..bytes.len], bytes);
+        self.length += bytes.len;
+    }
+
+    /// One octet of a line, folded before it when the line is full. A fold never splits the
+    /// bytes of one UTF-8 character: continuation bytes start with the bits 10.
+    fn octet(self: *Writer, byte: u8) void {
+        if (self.column >= fold_at and byte & 0xC0 != 0x80) {
+            self.put("\r\n ");
+            self.column = 1;
+        }
+        self.put(&.{byte});
+        self.column += 1;
+    }
+
+    pub fn raw(self: *Writer, bytes: []const u8) void {
+        for (bytes) |byte| self.octet(byte);
+    }
+
+    /// Text with line breaks, commas, semicolons and backslashes escaped.
+    pub fn text(self: *Writer, value: []const u8) void {
+        for (value) |byte| switch (byte) {
+            '\n' => self.raw("\\n"),
+            '\r' => {},
+            ',', ';', '\\' => self.raw(&.{ '\\', byte }),
+            else => self.octet(byte),
+        };
+    }
+
+    pub fn end(self: *Writer) void {
+        self.put("\r\n");
+        self.column = 0;
+    }
+
+    /// A whole line whose value is written as it is.
+    pub fn line(self: *Writer, name: []const u8, value: []const u8) void {
+        self.raw(name);
+        self.raw(":");
+        self.raw(value);
+        self.end();
+    }
+
+    /// A whole line with a text value.
+    pub fn textLine(self: *Writer, name: []const u8, value: []const u8) void {
+        self.raw(name);
+        self.raw(":");
+        self.text(value);
+        self.end();
+    }
+
+    pub fn result(self: *const Writer) error{NoSpace}![]u8 {
+        if (self.failed) return error.NoSpace;
+        return self.out[0..self.length];
+    }
+};
+
+test "folded lines are joined, and a fold never splits a character" {
+    var buffer: [256]u8 = undefined;
+    var writer: Writer = .{ .out = &buffer };
+    const long = "Kaffee und Kuchen für alle im großen Saal, gleich neben der Werkstatt, ab sechs Uhr";
+    writer.textLine("SUMMARY", long);
+    const written = try writer.result();
+    try std.testing.expect(std.mem.indexOf(u8, written, "\r\n ") != null);
+    var lines = std.mem.splitSequence(u8, written, "\r\n");
+    while (lines.next()) |physical| {
+        try std.testing.expect(physical.len <= fold_at);
+        try std.testing.expect(std.unicode.utf8ValidateSlice(physical));
+    }
+    var unfolded_buffer: [256]u8 = undefined;
+    const unfolded = try unfold(written, &unfolded_buffer);
+    const parsed = parseLine(unfolded[0 .. unfolded.len - 1]).?;
+    var value: [256]u8 = undefined;
+    try std.testing.expectEqualStrings(long, unescape(parsed.value, &value));
+}
+
+test "lines are split into name, parameters and value" {
+    const line = parseLine("item1.TEL;TYPE=\"work:main\";PREF=1:+10000000000").?;
+    try std.testing.expect(line.is("tel"));
+    try std.testing.expectEqualStrings("work:main", param(line.params, "type").?);
+    try std.testing.expectEqualStrings("1", param(line.params, "PREF").?);
+    try std.testing.expectEqual(null, param(line.params, "VALUE"));
+    try std.testing.expectEqualStrings("+10000000000", line.value);
+    try std.testing.expectEqual(null, parseLine("no colon here"));
+    try std.testing.expectEqual(null, parseLine(":value without a name"));
+    var out: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("a,b;c\\d\ne", unescape("a\\,b\\;c\\\\d\\ne", &out));
+}

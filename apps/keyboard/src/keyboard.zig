@@ -1,0 +1,967 @@
+//! The Keyboard and mouse screen: the list of destinations, waiting for a cable or a pairing,
+//! and the session. It owns the transport and lets go of every key when anything ends.
+
+const std = @import("std");
+const kit = @import("kit");
+const hid = @import("hid.zig");
+const computers = @import("computers.zig");
+const draw = @import("draw.zig");
+const keys = @import("keys.zig");
+const macros = @import("macros.zig");
+const profiles = @import("profile.zig");
+const sessions = @import("session.zig");
+const storage = @import("storage.zig");
+const transports = @import("transport.zig");
+const Editor = @import("editor.zig").Editor;
+const Outcome = @import("editor.zig").Outcome;
+const Output = @import("output.zig").Output;
+const View = @import("slides.zig").View;
+
+const Session = sessions.Session;
+const Tap = sessions.Tap;
+
+pub const Screen = enum { devices, usb, pairing, connecting, session };
+
+/// A line of the Devices list.
+pub const Row = union(enum) {
+    usb,
+    pair,
+    saved: usize,
+
+    pub fn kind(self: Row) transports.Kind {
+        return if (self == .usb) .usb else .bluetooth;
+    }
+};
+
+/// The line at a place of Devices: the cable, pairing, then the saved computers.
+pub fn rowAt(index: usize) Row {
+    return switch (index) {
+        0 => .usb,
+        1 => .pair,
+        else => .{ .saved = index - 2 },
+    };
+}
+
+/// Esc or Tab while down: a tap once it comes up early enough.
+const HeldTap = struct { key: Tap, ms: u32 = 0 };
+
+/// How often time passes while Esc or Tab is down, to tell a tap from a hold.
+const tap_check_ms = 50;
+
+/// A state for a documentation picture: the screen, the mode and keys pressed after.
+pub const Example = struct {
+    screen: Screen = .devices,
+    saved_computer: ?[]const u8 = null,
+    mode: sessions.Mode = .type,
+    modes_open: bool = false,
+    tab: macros.Kind = .shortcut,
+    slides_view: View = .controls,
+    slides_elapsed_ms: u64 = 0,
+    keys: []const kit.KeyEvent = &.{},
+};
+
+// Too large for the stack.
+var macros_text: [macros.max_file_size]u8 = undefined;
+
+pub const Keyboard = struct {
+    out: Output,
+    computers: computers.Computers = .{},
+    library: macros.Library = .samples(),
+    computers_file: ?storage.File = null,
+    macros_file: ?storage.File = null,
+    screen: Screen = .devices,
+    /// The selected line of Devices.
+    selected: usize = 0,
+    /// The line that was opened: the computer of the session.
+    destination: Row = .usb,
+    /// Why the last session ended, such as a lost connection.
+    notice: ?[]const u8 = null,
+    session: Session = .{},
+    editor: ?Editor = null,
+    /// Why the last save of a file failed.
+    save_problem: ?anyerror = null,
+    tracker: keys.Tracker = .{},
+    held_tap: ?HeldTap = null,
+
+    pub fn rowCount(self: *const Keyboard) usize {
+        return 2 + self.computers.count;
+    }
+
+    pub fn rowName(self: *const Keyboard, line: Row) []const u8 {
+        return switch (line) {
+            .usb => "USB cable",
+            .pair => "Bluetooth LE",
+            .saved => |index| self.computers.saved[index].name(),
+        };
+    }
+
+    /// The computer's name in a session. A USB computer gives none.
+    pub fn computerName(self: *const Keyboard) []const u8 {
+        return switch (self.destination) {
+            .usb, .pair => "Computer",
+            .saved => |index| self.computers.saved[index].name(),
+        };
+    }
+
+    pub fn profileOf(self: *const Keyboard, line: Row) profiles.Profile {
+        return switch (line) {
+            .usb, .pair => self.computers.usb_profile,
+            .saved => |index| self.computers.saved[index].profile,
+        };
+    }
+
+    fn saveComputers(self: *Keyboard) void {
+        const file = self.computers_file orelse return;
+        var buffer: [computers.max_file_size]u8 = undefined;
+        file.write(self.computers.format(&buffer)) catch |err| {
+            self.save_problem = err;
+            return;
+        };
+        self.save_problem = null;
+    }
+
+    fn saveMacros(self: *Keyboard) void {
+        const file = self.macros_file orelse return;
+        file.write(self.library.format(&macros_text)) catch |err| {
+            self.save_problem = err;
+            return;
+        };
+        self.save_problem = null;
+    }
+
+    /// A new screen: keys still down belong to the old one and never reach the computer.
+    fn changed(self: *Keyboard) void {
+        self.tracker.forgetHeld();
+        self.held_tap = null;
+    }
+
+    fn open(self: *Keyboard) void {
+        const line = rowAt(self.selected);
+        self.destination = line;
+        self.notice = null;
+        self.out.forget();
+        self.out.failed = false;
+        self.out.transport.start(line.kind());
+        self.screen = switch (line) {
+            .usb => .usb,
+            .pair => .pairing,
+            .saved => .connecting,
+        };
+        self.changed();
+        self.checkLink();
+    }
+
+    fn enterSession(self: *Keyboard) void {
+        if (self.destination == .pair) {
+            const index = self.computers.add(self.out.transport.peerName(), self.computers.usb_profile);
+            self.destination = .{ .saved = index };
+            self.saveComputers();
+        }
+        self.session = .{ .profile = self.profileOf(self.destination) };
+        self.screen = .session;
+        self.changed();
+    }
+
+    /// Ends the session or the wait: lets go of everything, then ends the connection.
+    fn backToDevices(self: *Keyboard, notice: ?[]const u8) void {
+        if (self.screen == .session) self.session.interrupt(&self.out);
+        self.out.transport.end();
+        self.editor = null;
+        self.screen = .devices;
+        self.notice = notice;
+        self.changed();
+    }
+
+    /// The connection is gone. The computer has let go by itself, and nothing waits for the
+    /// next connection.
+    fn loseConnection(self: *Keyboard) void {
+        self.session.lose();
+        self.out.forget();
+        self.out.failed = false;
+        self.out.transport.end();
+        self.editor = null;
+        self.screen = .devices;
+        self.notice = "Connection lost";
+        self.changed();
+    }
+
+    fn checkLink(self: *Keyboard) void {
+        const state = self.out.transport.state();
+        switch (self.screen) {
+            .devices => {},
+            .usb, .pairing, .connecting => switch (state) {
+                .connected => self.enterSession(),
+                .unavailable => self.backToDevices("Not available"),
+                .lost => self.backToDevices("Connection lost"),
+                .idle, .waiting => {},
+            },
+            .session => if (state != .connected or self.out.failed) self.loseConnection(),
+        }
+    }
+
+    fn applyEffect(self: *Keyboard, effect: sessions.Effect) void {
+        switch (effect) {
+            .none => {},
+            .changed => self.changed(),
+            .leave => self.backToDevices(null),
+            .edit => |which| {
+                self.editor = if (which.nth) |nth|
+                    .initEdit(self.library.get(which.kind, nth).?, nth)
+                else
+                    .initNew(which.kind);
+                self.changed();
+            },
+        }
+    }
+
+    fn finishEditing(self: *Keyboard, outcome: Outcome) void {
+        const editor = &(self.editor orelse return);
+        switch (outcome) {
+            .none => return,
+            .cancel => {},
+            .save => {
+                const macro = editor.result().macro;
+                const nth = self.library.put(editor.nth, macro) catch |err| {
+                    editor.problem = if (err == error.TooManyMacros) "The list is full" else "Not saved";
+                    return;
+                };
+                self.saveMacros();
+                self.session.tab = macro.kind;
+                self.session.selection[@backingInt(macro.kind)] = nth;
+            },
+        }
+        self.editor = null;
+        self.session.clampSelection(&self.library);
+        self.changed();
+    }
+
+    fn handleTap(self: *Keyboard, which: Tap) kit.Action {
+        switch (self.screen) {
+            .devices => if (which == .esc) return .quit,
+            .usb, .pairing, .connecting => if (which == .esc) self.backToDevices(null),
+            .session => if (self.editor) |*editor| {
+                self.finishEditing(editor.tap(which));
+            } else {
+                self.applyEffect(self.session.tap(&self.out, which));
+            },
+        }
+        return .none;
+    }
+
+    fn handleDevices(self: *Keyboard, press: keys.Press) void {
+        if (!press.down) return;
+        const count = self.rowCount();
+        if (press.isLetter('f') or press.is(.up)) self.selected -|= 1;
+        if (press.isLetter('x') or press.is(.down)) self.selected = @min(self.selected + 1, count - 1);
+        if (!press.isNew()) return;
+        if (press.is(.enter)) return self.open();
+        if (press.isLetter('s')) {
+            switch (rowAt(self.selected)) {
+                .usb => self.computers.usb_profile = self.computers.usb_profile.next(),
+                .pair => return,
+                .saved => |index| self.computers.saved[index].profile = self.computers.saved[index].profile.next(),
+            }
+            self.saveComputers();
+        }
+    }
+
+    fn handlePress(self: *Keyboard, press: keys.Press) void {
+        switch (self.screen) {
+            .devices => self.handleDevices(press),
+            .usb, .pairing, .connecting => {},
+            .session => if (self.editor) |*editor| {
+                self.finishEditing(editor.handle(press));
+            } else {
+                self.applyEffect(self.session.handle(&self.out, &self.library, press));
+            },
+        }
+    }
+
+    /// Esc and Tab act when they come up, so that holding them can go Home or lock instead.
+    fn handleEscOrTab(self: *Keyboard, which: Tap, press: keys.Press) kit.Action {
+        if (press.down) {
+            if (press.repeat) return .none;
+            // Esc stops text on its way at once, and does nothing more.
+            if (which == .esc and self.screen == .session and self.session.typing != null) {
+                self.session.stopTyping(&self.out);
+                return .none;
+            }
+            self.held_tap = .{ .key = which };
+            return .none;
+        }
+        const held = self.held_tap orelse return .none;
+        self.held_tap = null;
+        if (held.key != which or held.ms >= kit.hold_ms) return .none;
+        return self.handleTap(which);
+    }
+
+    pub fn handleKey(self: *Keyboard, event: kit.KeyEvent) kit.Action {
+        const press = self.tracker.filter(keys.fromKit(event)) orelse return .none;
+        const action: kit.Action = if (press.isPlain() and press.is(.esc))
+            self.handleEscOrTab(.esc, press)
+        else if (press.isPlain() and press.is(.tab))
+            self.handleEscOrTab(.tab, press)
+        else blk: {
+            self.handlePress(press);
+            break :blk .none;
+        };
+        if (action == .quit) self.backToDevices(null) else self.checkLink();
+        return action;
+    }
+
+    /// Focus went to another program: let go of everything, but keep the session.
+    pub fn focusLost(self: *Keyboard) void {
+        if (self.screen == .session) self.session.interrupt(&self.out);
+        self.changed();
+    }
+
+    pub fn tickInterval(self: *const Keyboard) ?u32 {
+        var interval: ?u32 = self.out.transport.pollInterval();
+        const others = [_]?u32{
+            if (self.held_tap != null) tap_check_ms else null,
+            if (self.screen == .session) self.session.tickInterval() else null,
+        };
+        for (others) |other| if (other) |ms| {
+            interval = @min(interval orelse ms, ms);
+        };
+        return interval;
+    }
+
+    pub fn tick(self: *Keyboard, elapsed_ms: u32) void {
+        self.out.clock_ms += elapsed_ms;
+        if (self.held_tap) |*held| held.ms +|= elapsed_ms;
+        self.out.transport.advance(elapsed_ms);
+        if (self.screen == .session) self.session.tick(&self.out, elapsed_ms);
+        self.checkLink();
+    }
+
+    pub fn render(self: *const Keyboard, canvas: *kit.Canvas, context: kit.Context) void {
+        draw.screen(self, canvas, context);
+    }
+
+    /// The app in a given state, for documentation pictures. The simulated computer answers
+    /// at once.
+    pub fn showing(self: *Keyboard, state: Example) void {
+        self.* = .{ .out = .{ .transport = .{ .simulated = .{ .delay_ms = 0 } } } };
+        if (state.saved_computer) |name| _ = self.computers.add(name, .linux);
+        switch (state.screen) {
+            .devices => return,
+            .usb => {
+                self.out.transport.simulated.delay_ms = 1000;
+                self.selected = 0;
+                self.open();
+                return;
+            },
+            .pairing => {
+                self.out.transport.simulated.delay_ms = 1000;
+                self.selected = 1;
+                self.open();
+                return;
+            },
+            .connecting, .session => {
+                self.selected = if (state.saved_computer != null) 2 else 0;
+                if (state.screen == .connecting) self.out.transport.simulated.delay_ms = 1000;
+                self.open();
+            },
+        }
+        if (self.screen != .session) return;
+        self.session.mode = state.mode;
+        if (state.modes_open) self.session.modes = .{ .selected = state.mode, .previous = state.mode };
+        self.session.tab = state.tab;
+        self.session.slides.view = state.slides_view;
+        self.session.slides.elapsed_ms = state.slides_elapsed_ms;
+        for (state.keys) |event| _ = self.handleKey(event);
+    }
+};
+
+// Too large for the stack.
+var test_app: Keyboard = undefined;
+var test_canvas: kit.Canvas = .{};
+
+fn startApp(delay_ms: u32) *Keyboard {
+    test_app = .{ .out = .{ .transport = .{ .simulated = .{ .delay_ms = delay_ms } } } };
+    return &test_app;
+}
+
+fn simulatedOf(app: *Keyboard) *transports.Simulated {
+    return &app.out.transport.simulated;
+}
+
+/// Lines of the event protocol, such as "key down ctrl+alt+space", and "tick 100".
+fn send(app: *Keyboard, lines: []const u8) kit.Action {
+    var action: kit.Action = .none;
+    var each = std.mem.tokenizeScalar(u8, lines, '\n');
+    while (each.next()) |line| {
+        switch (kit.Event.parse(line) catch unreachable) {
+            .key => |event| action = app.handleKey(event),
+            .tick => |ms| app.tick(ms),
+            else => {},
+        }
+    }
+    return action;
+}
+
+/// A key pressed and released.
+fn hit(app: *Keyboard, name: []const u8) kit.Action {
+    var buffer: [64]u8 = undefined;
+    _ = send(app, std.fmt.bufPrint(&buffer, "key down {s}", .{name}) catch unreachable);
+    return send(app, std.fmt.bufPrint(&buffer, "key up {s}", .{name}) catch unreachable);
+}
+
+fn connectByUsb(app: *Keyboard) void {
+    app.selected = 0;
+    _ = hit(app, "enter");
+    _ = send(app, "tick 5000");
+    std.debug.assert(app.screen == .session);
+}
+
+fn openMode(app: *Keyboard, number: []const u8) void {
+    _ = hit(app, "ctrl+alt+space");
+    _ = hit(app, number);
+}
+
+fn expectIdle(app: *Keyboard) !void {
+    try std.testing.expectEqual(transports.Computer{}, simulatedOf(app).computer);
+    try std.testing.expect(app.out.isIdle());
+}
+
+/// The keyboard report sent a number of reports from the end.
+fn keyboardReport(app: *Keyboard, back: usize) hid.KeyboardReport {
+    return simulatedOf(app).recent(back).?.report.keyboard;
+}
+
+test "USB shows the warning while it waits, then Type starts" {
+    const app = startApp(500);
+    _ = hit(app, "enter");
+    try std.testing.expectEqual(Screen.usb, app.screen);
+    _ = send(app, "tick 400");
+    try std.testing.expectEqual(Screen.usb, app.screen);
+    _ = send(app, "tick 100");
+    try std.testing.expectEqual(Screen.session, app.screen);
+    try std.testing.expectEqual(sessions.Mode.type, app.session.mode);
+}
+
+test "cancelling a pairing saves nothing and connects nothing" {
+    const app = startApp(1000);
+    _ = hit(app, "x");
+    _ = hit(app, "enter");
+    try std.testing.expectEqual(Screen.pairing, app.screen);
+    _ = hit(app, "esc");
+    try std.testing.expectEqual(Screen.devices, app.screen);
+    _ = send(app, "tick 2000");
+    try std.testing.expectEqual(Screen.devices, app.screen);
+    try std.testing.expectEqual(0, app.computers.count);
+    try std.testing.expectEqual(transports.State.idle, app.out.transport.state());
+}
+
+test "a paired computer is saved and reconnects from the list" {
+    const app = startApp(0);
+    _ = hit(app, "x");
+    _ = hit(app, "enter");
+    try std.testing.expectEqual(Screen.session, app.screen);
+    try std.testing.expectEqualStrings("Laptop", app.computerName());
+    _ = hit(app, "esc");
+    try std.testing.expectEqual(Screen.devices, app.screen);
+    try std.testing.expectEqual(3, app.rowCount());
+    _ = hit(app, "x");
+    _ = hit(app, "x");
+    _ = hit(app, "enter");
+    try std.testing.expectEqual(Screen.session, app.screen);
+    try std.testing.expectEqual(Row{ .saved = 0 }, app.destination);
+    try std.testing.expectEqual(1, app.computers.count);
+}
+
+test "Type sends fxzc as keys going down and up" {
+    const app = startApp(0);
+    connectByUsb(app);
+    for ("fxzc") |letter| _ = hit(app, &.{letter});
+    try std.testing.expectEqual(8, simulatedOf(app).sent);
+    const usages = [_]u8{ 0x09, 0x1b, 0x1d, 0x06 };
+    for (usages, 0..) |usage, index| {
+        try std.testing.expectEqual(usage, keyboardReport(app, 7 - index * 2).keys[0]);
+        try std.testing.expect(keyboardReport(app, 6 - index * 2).isEmpty());
+    }
+    // A capital letter brings its Shift, and a held key repeats on the computer, not here.
+    _ = send(app, "key down F\nkey down F\nkey down F");
+    try std.testing.expectEqual(9, simulatedOf(app).sent);
+    try std.testing.expect(keyboardReport(app, 0).modifiers.shift);
+    _ = send(app, "key up F");
+    try expectIdle(app);
+}
+
+test "the letters of the media keys type letters in Type" {
+    const app = startApp(0);
+    connectByUsb(app);
+    for ("qweasd") |letter| _ = hit(app, &.{letter});
+    try std.testing.expectEqual(12, simulatedOf(app).sent);
+    try std.testing.expectEqual(0x07, keyboardReport(app, 1).keys[0]);
+    // With Fn they are media keys.
+    _ = hit(app, "play");
+    try std.testing.expectEqual(@backingInt(hid.Media.play_pause), simulatedOf(app).recent(1).?.report.consumer.usage);
+    try expectIdle(app);
+}
+
+test "Modes opens with Fn+Space, and the computer gets no part of it" {
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = send(app, "key down a");
+    _ = send(app, "key down ctrl+alt+space");
+    // The held key was let go of, and nothing else went out.
+    try expectIdle(app);
+    const sent = simulatedOf(app).sent;
+    _ = send(app, "key up a\nkey up ctrl+alt+space\nkey down x\nkey up x\nkey down f\nkey up f\nkey down x\nkey up x");
+    try std.testing.expectEqual(sessions.Mode.mouse, app.session.modes.?.selected);
+    _ = hit(app, "enter");
+    try std.testing.expectEqual(sessions.Mode.mouse, app.session.mode);
+    try std.testing.expectEqual(null, app.session.modes);
+    try std.testing.expectEqual(sent, simulatedOf(app).sent);
+    // Esc in Modes returns to the mode before.
+    openMode(app, "3");
+    _ = hit(app, "ctrl+alt+space");
+    _ = hit(app, "esc");
+    try std.testing.expectEqual(sessions.Mode.media, app.session.mode);
+    try std.testing.expectEqual(Screen.session, app.screen);
+    try std.testing.expectEqual(sent, simulatedOf(app).sent);
+}
+
+test "a number held in Modes doesn't reach the new mode" {
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = send(app, "key down ctrl+alt+space\nkey up ctrl+alt+space\nkey down enter\nkey down enter\nkey down enter");
+    try std.testing.expectEqual(sessions.Mode.type, app.session.mode);
+    _ = send(app, "key down enter\nkey up enter");
+    try std.testing.expectEqual(0, simulatedOf(app).sent);
+}
+
+test "Fn+Esc sends one Escape, and a tap of Esc returns to Devices" {
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = send(app, "key down ctrl+alt+esc\nkey down ctrl+alt+esc\nkey up ctrl+alt+esc");
+    try std.testing.expectEqual(2, simulatedOf(app).sent);
+    try std.testing.expectEqual(hid.usage.esc, keyboardReport(app, 1).keys[0]);
+    try expectIdle(app);
+    _ = hit(app, "esc");
+    try std.testing.expectEqual(Screen.devices, app.screen);
+    try std.testing.expectEqual(2, simulatedOf(app).sent);
+}
+
+test "Fn+Space and Fn+Esc work when the kit reports Fn" {
+    if (!keys.kit_has_function) return error.SkipZigTest;
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = hit(app, "fn+esc");
+    try std.testing.expectEqual(hid.usage.esc, keyboardReport(app, 1).keys[0]);
+    _ = hit(app, "fn+space");
+    try std.testing.expect(app.session.modes != null);
+    _ = hit(app, "fn+tab");
+    try std.testing.expectEqual(2, simulatedOf(app).sent);
+}
+
+test "holding Esc or Tab sends no tap" {
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = send(app, "key down esc\ntick 300\nkey down esc\ntick 350\nkey up esc");
+    try std.testing.expectEqual(Screen.session, app.screen);
+    _ = send(app, "key down tab\ntick 700\nkey up tab");
+    try std.testing.expectEqual(0, simulatedOf(app).sent);
+    _ = send(app, "key down tab\ntick 200\nkey up tab");
+    try std.testing.expectEqual(2, simulatedOf(app).sent);
+    try std.testing.expectEqual(hid.usage.tab, keyboardReport(app, 1).keys[0]);
+}
+
+test "Alt+Tab and Ctrl+Esc pass through in Type" {
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = send(app, "key down alt+tab");
+    try std.testing.expectEqual(hid.KeyboardReport{ .modifiers = .{ .alt = true }, .keys = .{ hid.usage.tab, 0, 0, 0, 0, 0 } }, keyboardReport(app, 0));
+    _ = send(app, "key up alt+tab\nkey down ctrl+esc\nkey up ctrl+esc");
+    try std.testing.expectEqual(hid.KeyboardReport{ .modifiers = .{ .ctrl = true }, .keys = .{ hid.usage.esc, 0, 0, 0, 0, 0 } }, keyboardReport(app, 1));
+    try std.testing.expectEqual(Screen.session, app.screen);
+    try expectIdle(app);
+}
+
+test "a drag ends with Modes, focus loss and a lost connection, and the next click works" {
+    const app = startApp(0);
+    connectByUsb(app);
+    openMode(app, "2");
+    // Space and Fn+Space are one key, so this drag holds Enter.
+    _ = send(app, "key down enter\nkey down c\ntick 100");
+    try std.testing.expect(simulatedOf(app).computer.buttons.left);
+    _ = send(app, "key down ctrl+alt+space");
+    try expectIdle(app);
+    _ = send(app, "key up enter\nkey up c\nkey up ctrl+alt+space\nkey down 2\nkey up 2");
+
+    _ = hit(app, "d");
+    try std.testing.expect(simulatedOf(app).computer.buttons.left);
+    app.focusLost();
+    try expectIdle(app);
+    _ = send(app, "key down enter");
+    try std.testing.expect(simulatedOf(app).computer.buttons.left);
+    _ = send(app, "key up enter");
+    try expectIdle(app);
+
+    _ = hit(app, "d");
+    simulatedOf(app).drop();
+    _ = send(app, "tick 10");
+    try std.testing.expectEqual(Screen.devices, app.screen);
+    try std.testing.expectEqualStrings("Connection lost", app.notice.?);
+    connectByUsb(app);
+    openMode(app, "2");
+    try std.testing.expectEqual(null, app.session.mouse.drag);
+    _ = send(app, "key down space");
+    try std.testing.expect(simulatedOf(app).computer.buttons.left);
+    _ = send(app, "key up space");
+    try expectIdle(app);
+}
+
+test "media keys go out in order, and only quieter and louder repeat" {
+    const app = startApp(0);
+    connectByUsb(app);
+    openMode(app, "3");
+    _ = hit(app, "e");
+    _ = hit(app, "d");
+    _ = hit(app, "q");
+    const order = [_]hid.Media{ .next, .louder, .play_pause };
+    for (order, 0..) |media, index| {
+        try std.testing.expectEqual(@backingInt(media), simulatedOf(app).recent(5 - index * 2).?.report.consumer.usage);
+    }
+    const sent = simulatedOf(app).sent;
+    _ = send(app, "key down q\nkey down q\nkey down q\nkey up q");
+    try std.testing.expectEqual(sent + 2, simulatedOf(app).sent);
+    _ = send(app, "key down s\nkey down s\nkey down s");
+    try std.testing.expectEqual(sent + 8, simulatedOf(app).sent);
+    // Modes stops the repeats.
+    _ = send(app, "key down ctrl+alt+space\nkey down s\nkey down s");
+    try std.testing.expectEqual(sent + 8, simulatedOf(app).sent);
+    try expectIdle(app);
+}
+
+test "slides move with keys, and views and the timer send nothing" {
+    const app = startApp(0);
+    connectByUsb(app);
+    openMode(app, "4");
+    _ = hit(app, "c");
+    _ = hit(app, "b");
+    try std.testing.expectEqual(4, simulatedOf(app).sent);
+    _ = send(app, "key down v\nkey down v\nkey up v");
+    try std.testing.expectEqual(@import("slides.zig").View.elapsed, app.session.slides.view);
+    _ = hit(app, "t");
+    _ = send(app, "tick 480000");
+    _ = hit(app, "v");
+    _ = hit(app, "x");
+    _ = hit(app, "r");
+    _ = hit(app, "v");
+    try std.testing.expectEqual(4, simulatedOf(app).sent);
+    try std.testing.expectEqual(9, app.session.slides.minutes);
+    try expectIdle(app);
+}
+
+test "browsing macros sends nothing, and Enter sends once" {
+    const app = startApp(0);
+    connectByUsb(app);
+    openMode(app, "5");
+    _ = hit(app, "x");
+    _ = hit(app, "c");
+    _ = hit(app, "x");
+    _ = hit(app, "z");
+    try std.testing.expectEqual(1, app.session.selection[0]);
+    try std.testing.expectEqual(1, app.session.selection[1]);
+    try std.testing.expectEqual(0, simulatedOf(app).sent);
+    // Select all, sent once however long Enter is held.
+    _ = send(app, "key down enter\nkey down enter\nkey down enter\nkey up enter");
+    try std.testing.expectEqual(2, simulatedOf(app).sent);
+    try std.testing.expectEqual(hid.Modifiers{ .ctrl = true }, keyboardReport(app, 1).modifiers);
+    try expectIdle(app);
+}
+
+test "Welcome is typed, then Start show is sent" {
+    const app = startApp(0);
+    connectByUsb(app);
+    openMode(app, "5");
+    _ = hit(app, "c");
+    _ = hit(app, "enter");
+    _ = send(app, "tick 1000");
+    try std.testing.expectEqual(2 * "Welcome".len, simulatedOf(app).sent);
+    try std.testing.expectEqual(null, app.session.typing);
+    _ = hit(app, "z");
+    _ = hit(app, "enter");
+    try std.testing.expectEqual(hid.usage.f1 + 4, keyboardReport(app, 1).keys[0]);
+    try expectIdle(app);
+}
+
+test "Esc, Modes and a lost connection stop a text, and reconnecting never sends the rest" {
+    const app = startApp(0);
+    connectByUsb(app);
+    openMode(app, "5");
+    _ = hit(app, "c");
+    _ = hit(app, "x");
+    _ = hit(app, "enter");
+    _ = send(app, "tick 50");
+    _ = send(app, "key down esc");
+    try std.testing.expectEqual(null, app.session.typing);
+    try std.testing.expectEqual(4, simulatedOf(app).sent);
+    _ = send(app, "tick 1000\nkey up esc");
+    try std.testing.expectEqual(4, simulatedOf(app).sent);
+    try std.testing.expectEqual(Screen.session, app.screen);
+
+    _ = hit(app, "enter");
+    _ = send(app, "tick 50");
+    openMode(app, "5");
+    _ = send(app, "tick 1000");
+    try std.testing.expectEqual(8, simulatedOf(app).sent);
+
+    _ = hit(app, "enter");
+    _ = send(app, "tick 50");
+    simulatedOf(app).drop();
+    _ = send(app, "tick 25");
+    try std.testing.expectEqual(Screen.devices, app.screen);
+    const before = simulatedOf(app).sent;
+    connectByUsb(app);
+    _ = send(app, "tick 2000");
+    try std.testing.expectEqual(before, simulatedOf(app).sent);
+    try expectIdle(app);
+}
+
+test "the macro form saves to the file, and no editing key reaches the computer" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var path_buffer: [1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/{s}", .{ buffer[0..length], macros.file_name });
+
+    const app = startApp(0);
+    app.macros_file = .{ .io = io, .path = path };
+    connectByUsb(app);
+    openMode(app, "5");
+    // Break: Back at 3 becomes Back at 4.
+    _ = hit(app, "c");
+    _ = hit(app, "x");
+    _ = hit(app, "x");
+    _ = hit(app, "e");
+    _ = hit(app, "tab");
+    _ = hit(app, "backspace");
+    _ = hit(app, "4");
+    _ = hit(app, "ctrl+s");
+    try std.testing.expectEqual(null, app.editor);
+    try std.testing.expectEqualStrings("Back at 4", app.library.get(.text, 2).?.text());
+    // A new shortcut: a literal Ctrl+S.
+    _ = hit(app, "z");
+    _ = hit(app, "n");
+    for ("Save") |letter| _ = hit(app, &.{letter});
+    _ = hit(app, "tab");
+    _ = hit(app, "1");
+    _ = hit(app, "s");
+    _ = hit(app, "ctrl+s");
+    try std.testing.expectEqual(4, app.session.selected());
+    try std.testing.expectEqual(0, simulatedOf(app).sent);
+
+    var read: [macros.max_file_size]u8 = undefined;
+    const saved = macros.Library.parse(storage.load(io, path, &read).?);
+    try std.testing.expectEqualStrings("Back at 4", saved.get(.text, 2).?.text());
+    try std.testing.expectEqualStrings("Save", saved.get(.shortcut, 4).?.name());
+
+    // Sent from the list, it is Ctrl+S on every system.
+    app.session.profile = .macos;
+    _ = hit(app, "enter");
+    try std.testing.expectEqual(hid.KeyboardReport{ .modifiers = .{ .ctrl = true }, .keys = .{ 0x16, 0, 0, 0, 0, 0 } }, keyboardReport(app, 1));
+}
+
+test "Esc discards a draft and the saved macro survives" {
+    const app = startApp(0);
+    connectByUsb(app);
+    openMode(app, "5");
+    _ = hit(app, "c");
+    _ = hit(app, "e");
+    _ = hit(app, "backspace");
+    _ = hit(app, "backspace");
+    _ = hit(app, "esc");
+    try std.testing.expectEqual(null, app.editor);
+    try std.testing.expectEqual(Screen.session, app.screen);
+    try std.testing.expectEqualStrings("Welcome", app.library.get(.text, 0).?.name());
+    // An empty name can't be saved.
+    _ = hit(app, "n");
+    _ = hit(app, "ctrl+s");
+    try std.testing.expectEqualStrings("Name needed", app.editor.?.problem.?);
+    try std.testing.expectEqual(0, simulatedOf(app).sent);
+}
+
+test "only the computer of the session gets input" {
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = hit(app, "a");
+    const first = simulatedOf(app).connection;
+    _ = hit(app, "esc");
+    _ = hit(app, "x");
+    _ = hit(app, "enter");
+    _ = hit(app, "b");
+    try std.testing.expect(simulatedOf(app).connection != first);
+    try std.testing.expectEqual(simulatedOf(app).connection, simulatedOf(app).recent(0).?.connection);
+    try std.testing.expectEqual(first, simulatedOf(app).recent(2).?.connection);
+}
+
+test "the system of a computer changes with S and is kept" {
+    const app = startApp(0);
+    _ = hit(app, "s");
+    try std.testing.expectEqual(profiles.Profile.windows, app.computers.usb_profile);
+    _ = hit(app, "x");
+    _ = hit(app, "s");
+    try std.testing.expectEqual(profiles.Profile.windows, app.computers.usb_profile);
+    _ = hit(app, "f");
+    _ = hit(app, "s");
+    _ = hit(app, "s");
+    try std.testing.expectEqual(profiles.Profile.linux, app.computers.usb_profile);
+    try std.testing.expectEqual(kit.Action.quit, hit(app, "esc"));
+}
+
+/// Whether the screen only browses: nothing it does may reach the computer.
+fn isBrowsing(app: *const Keyboard) bool {
+    return app.screen != .session or app.editor != null or app.session.modes != null;
+}
+
+fn isKeyDown(app: *const Keyboard, key: keys.Key) bool {
+    return app.tracker.isDown(key);
+}
+
+/// What the computer holds must be what the keys of the device hold, in a mode that holds keys.
+fn expectRules(app: *Keyboard) !void {
+    const computer = simulatedOf(app).computer;
+    // Media keys and taps never stay down between events.
+    try std.testing.expectEqual(0, computer.consumer);
+    const mode: ?sessions.Mode = if (isBrowsing(app)) null else app.session.mode;
+    if (mode == .type) {
+        var down: usize = 0;
+        for (computer.keyboard.keys) |usage| down += @intFromBool(usage != 0);
+        try std.testing.expectEqual(app.session.held_count, down);
+        for (app.session.held[0..app.session.held_count]) |held| try std.testing.expect(isKeyDown(app, held.key));
+    } else try std.testing.expect(computer.keyboard.isEmpty());
+    if (mode == .mouse) {
+        const state = &app.session.mouse;
+        try std.testing.expectEqual(state.buttons(), computer.buttons);
+        if (state.drag) |source| switch (source) {
+            .space => try std.testing.expect(isKeyDown(app, .{ .named = .space })),
+            .enter => try std.testing.expect(isKeyDown(app, .{ .named = .enter })),
+            .d => {},
+        };
+        if (state.right) try std.testing.expect(isKeyDown(app, .{ .named = .backspace }));
+    } else try std.testing.expect(computer.buttons.isEmpty());
+    if (app.screen == .session and app.session.typing != null) try std.testing.expect(mode == .macros);
+}
+
+test "random keys keep every rule" {
+    var prng: std.Random.DefaultPrng = .init(0x6b6579);
+    const random = prng.random();
+    const app = startApp(0);
+    const characters = "fxzcqweasdrvbtpnemk12345KS!";
+    const named = [_]kit.NamedKey{ .enter, .esc, .tab, .space, .backspace, .up, .down, .left, .right, .f5, .play, .quieter, .louder };
+    const themes = [_]kit.Theme{ kit.BuiltInTheme.default.load(), kit.BuiltInTheme.orange.load() };
+    // Keys that are down on the keyboard of the device.
+    var held: [16]kit.KeyEvent = undefined;
+    var held_count: usize = 0;
+    var visits: [std.enums.values(sessions.Mode).len]usize = @splat(0);
+    var editing: usize = 0;
+    var typing: usize = 0;
+    for (0..60_000) |step| {
+        const sent_before = simulatedOf(app).sent;
+        const was_browsing = isBrowsing(app);
+        const mode_before = app.session.mode;
+        const macros_before = !was_browsing and mode_before == .macros and app.session.typing == null;
+        var pressed: ?kit.KeyEvent = null;
+        const choice = random.uintLessThan(u32, 100);
+        if (choice < 2) {
+            simulatedOf(app).drop();
+            app.tick(1);
+        } else if (choice < 4) {
+            app.focusLost();
+        } else if (choice < 15) {
+            if (app.tickInterval() != null) app.tick(random.uintLessThan(u32, 700));
+        } else if (choice < 40 and held_count > 0) {
+            // A key comes up, or repeats.
+            const index = random.uintLessThan(usize, held_count);
+            var event = held[index];
+            if (random.boolean()) {
+                pressed = event;
+                _ = app.handleKey(event);
+            } else {
+                event.down = false;
+                _ = app.handleKey(event);
+                held[index] = held[held_count - 1];
+                held_count -= 1;
+            }
+        } else if (held_count < held.len) {
+            var event: kit.KeyEvent = .{ .key = undefined, .down = true };
+            const kind = random.uintLessThan(u32, 100);
+            if (kind < 10) {
+                event = .{ .key = .{ .named = .space }, .down = true, .ctrl = true, .alt = true };
+            } else if (kind < 13) {
+                event = .{ .key = .{ .named = .esc }, .down = true, .ctrl = true, .alt = true };
+            } else if (kind < 16) {
+                event = .{ .key = .{ .character = 's' }, .down = true, .ctrl = true };
+            } else if (kind < 30) {
+                event.key = .{ .character = "12345"[random.uintLessThan(usize, 5)] };
+            } else if (kind < 40 or app.screen == .devices) {
+                event.key = .{ .named = .enter };
+            } else if (kind < 90 and app.session.mode == .macros) {
+                // Keys that send and edit macros, so that texts are typed and stopped too.
+                const which = random.uintLessThan(usize, 7);
+                event.key = if (which < 5) .{ .character = "cenxz"[which] } else .{ .named = .enter };
+            } else if (kind < 60) {
+                event.key = .{ .named = named[random.uintLessThan(usize, named.len)] };
+            } else {
+                event.key = .{ .character = characters[random.uintLessThan(usize, characters.len)] };
+            }
+            const is_held = for (held[0..held_count]) |other| {
+                if (std.meta.eql(other.key, event.key)) break true;
+            } else false;
+            if (!is_held) {
+                held[held_count] = event;
+                held_count += 1;
+                pressed = event;
+                _ = app.handleKey(event);
+            }
+        }
+        // Each new connection takes a random time, or none.
+        if (app.screen == .devices) simulatedOf(app).delay_ms = random.uintLessThan(u32, 3) * 200;
+        if (!isBrowsing(app)) visits[@backingInt(app.session.mode)] += 1;
+        if (app.editor != null) editing += 1;
+        if (app.session.typing != null) typing += 1;
+
+        // Lists, menus and the form never send.
+        if (was_browsing) try std.testing.expectEqual(sent_before, simulatedOf(app).sent);
+        // Neither does browsing in Macros.
+        if (macros_before) if (pressed) |event| if (event.key == .character and std.mem.indexOfScalar(u8, "fxzc", event.key.character) != null and !event.ctrl)
+            try std.testing.expectEqual(sent_before, simulatedOf(app).sent);
+        // After a change of mode, nothing is down until a key of the new mode goes down.
+        if (!was_browsing and isBrowsing(app)) try expectIdle(app);
+        try expectRules(app);
+        if (step % 5 == 0) app.render(&test_canvas, .{ .theme = &themes[step / 5 % 2], .status = .{} });
+    }
+    // The keys reached every part of the app.
+    for (visits) |count| try std.testing.expect(count > 200);
+    try std.testing.expect(editing > 100 and typing > 10);
+}
+
+test "every screen renders in both themes" {
+    const states = [_]Example{
+        .{},
+        .{ .screen = .usb },
+        .{ .screen = .pairing },
+        .{ .screen = .connecting, .saved_computer = "Laptop" },
+        .{ .screen = .session, .saved_computer = "Laptop" },
+        .{ .screen = .session, .modes_open = true, .mode = .slides },
+        .{ .screen = .session, .mode = .mouse },
+        .{ .screen = .session, .mode = .media },
+        .{ .screen = .session, .mode = .slides, .slides_view = .elapsed, .slides_elapsed_ms = 480_000 },
+        .{ .screen = .session, .mode = .slides, .slides_view = .countdown, .slides_elapsed_ms = 660_000 },
+        .{ .screen = .session, .mode = .macros },
+        .{ .screen = .session, .mode = .macros, .tab = .text },
+    };
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        for (states) |state| {
+            test_app.showing(state);
+            test_app.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        }
+    }
+}

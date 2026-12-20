@@ -1,0 +1,248 @@
+BSS 02:00:00:00:00:01(on wlan0)
+	last seen: 1000.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2412
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -61.00 dBm
+	last seen: 0 ms ago
+	SSID: office
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 1
+BSS 02:00:00:00:00:02(on wlan0)
+	last seen: 1001.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2412
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -70.00 dBm
+	last seen: 20 ms ago
+	SSID: office-guest
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 1
+BSS 02:00:00:00:00:03(on wlan0)
+	last seen: 1002.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2412
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -78.00 dBm
+	last seen: 40 ms ago
+	SSID: 
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 1
+BSS 02:00:00:00:00:04(on wlan0)
+	last seen: 1003.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2412
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -84.00 dBm
+	last seen: 60 ms ago
+	SSID: printer-setup
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 1
+BSS 02:00:00:00:00:05(on wlan0)
+	last seen: 1004.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2422
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -80.00 dBm
+	last seen: 80 ms ago
+	SSID: lab
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 3
+BSS 02:00:00:00:00:06(on wlan0)
+	last seen: 1005.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2427
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -77.00 dBm
+	last seen: 100 ms ago
+	SSID: shop
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 4
+BSS 02:00:00:00:00:07(on wlan0) -- associated
+	last seen: 1006.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2437
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -58.00 dBm
+	last seen: 120 ms ago
+	SSID: home
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 6
+BSS 02:00:00:00:00:08(on wlan0)
+	last seen: 1007.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2437
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -52.00 dBm
+	last seen: 140 ms ago
+	SSID: cafe
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 6
+BSS 02:00:00:00:00:09(on wlan0)
+	last seen: 1008.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2437
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -66.00 dBm
+	last seen: 160 ms ago
+	SSID: library
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 6
+BSS 02:00:00:00:00:0a(on wlan0)
+	last seen: 1009.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2437
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -73.00 dBm
+	last seen: 180 ms ago
+	SSID: 
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 6
+BSS 02:00:00:00:00:0b(on wlan0)
+	last seen: 1010.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2437
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -81.00 dBm
+	last seen: 200 ms ago
+	SSID: studio
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 6
+BSS 02:00:00:00:00:0c(on wlan0)
+	last seen: 1011.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2442
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -83.00 dBm
+	last seen: 220 ms ago
+	SSID: garage
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 7
+BSS 02:00:00:00:00:0d(on wlan0)
+	last seen: 1012.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2452
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -69.00 dBm
+	last seen: 240 ms ago
+	SSID: hall
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 9
+BSS 02:00:00:00:00:0e(on wlan0)
+	last seen: 1013.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2452
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -79.00 dBm
+	last seen: 260 ms ago
+	SSID: tv-setup
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 9
+BSS 02:00:00:00:00:0f(on wlan0)
+	last seen: 1014.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2462
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -74.00 dBm
+	last seen: 280 ms ago
+	SSID: corner
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 11
+BSS 02:00:00:00:00:10(on wlan0)
+	last seen: 1015.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 2462
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -88.00 dBm
+	last seen: 300 ms ago
+	SSID: old-router
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	DS Parameter set: channel 11
+BSS 02:00:00:00:00:11(on wlan0)
+	last seen: 1016.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 5180
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -67.00 dBm
+	last seen: 320 ms ago
+	SSID: home-5g
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	HT operation:
+		 * primary channel: 36
+BSS 02:00:00:00:00:12(on wlan0)
+	last seen: 1017.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 5180
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -79.00 dBm
+	last seen: 340 ms ago
+	SSID: 
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	HT operation:
+		 * primary channel: 36
+BSS 02:00:00:00:00:13(on wlan0)
+	last seen: 1018.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 5220
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -72.00 dBm
+	last seen: 360 ms ago
+	SSID: office-5g
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	HT operation:
+		 * primary channel: 44
+BSS 02:00:00:00:00:14(on wlan0)
+	last seen: 1019.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 5500
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -85.00 dBm
+	last seen: 380 ms ago
+	SSID: lab-5g
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	HT operation:
+		 * primary channel: 100
+BSS 02:00:00:00:00:15(on wlan0)
+	last seen: 1020.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 5745
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -71.00 dBm
+	last seen: 400 ms ago
+	SSID: cafe-5g
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	HT operation:
+		 * primary channel: 149
+BSS 02:00:00:00:00:16(on wlan0)
+	last seen: 1021.120s [boottime]
+	TSF: 0 usec (0d, 00:00:00)
+	freq: 5745
+	beacon interval: 100 TUs
+	capability: ESS Privacy ShortSlotTime (0x0411)
+	signal: -82.00 dBm
+	last seen: 420 ms ago
+	SSID: hall-5g
+	Supported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 
+	HT operation:
+		 * primary channel: 149

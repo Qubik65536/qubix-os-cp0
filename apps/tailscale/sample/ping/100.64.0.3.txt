@@ -1,0 +1,5 @@
+pong from nas (100.64.0.3) via DERP(fra) in 42ms
+pong from nas (100.64.0.3) via 192.0.2.30:41641 in 9ms
+pong from nas (100.64.0.3) via 192.0.2.30:41641 in 11ms
+pong from nas (100.64.0.3) via DERP(fra) in 38ms
+pong from nas (100.64.0.3) via 192.0.2.30:41641 in 10ms

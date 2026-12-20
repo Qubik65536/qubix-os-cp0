@@ -1,0 +1,2 @@
+pong from build-box (100.80.0.12) via DERP(fra) in 73ms
+pong from build-box (100.80.0.12) via 203.0.113.40:41641 in 21ms

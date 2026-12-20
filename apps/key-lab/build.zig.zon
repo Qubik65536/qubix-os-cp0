@@ -1,0 +1,10 @@
+.{
+    .name = .key_lab,
+    .version = "0.1.0",
+    .fingerprint = 0xb5dfac14b40334e1, // made from the name above, as Zig expects
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .kit = .{ .path = "../../kit" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "app.conf", "icon.txt", "src" },
+}

@@ -1,0 +1,137 @@
+//! The CC1101 radio of the CC1101 cap, as a receiver only: it tunes to a channel and reads the
+//! received signal strength (RSSI). A placeholder, untested: no device or cap has been at hand.
+//! Reading the demodulated pulses from its GDO0 pin isn't built.
+//!
+//! To check on the device: the radio answers on /dev/spidev0.1 in SPI mode 0 once the cap has
+//! power, its crystal runs at 26 MHz, and GDO0 reaches GPIO 15.
+//!
+//! The listener never transmits. The strobe that would, STX, is not in Strobe, and nothing
+//! writes the power table.
+
+const std = @import("std");
+const spidev = @import("spidev.zig");
+
+pub const default_path = "/dev/spidev0.1";
+const speed_hz = 4_000_000;
+const crystal_hz = 26_000_000;
+/// The RSSI offset at 433 MHz from the datasheet's table. It changes with the data rate.
+const rssi_offset = 74;
+/// Time for the RSSI to settle after entering receive mode.
+const settle_us = 1000;
+
+const linux = if (spidev.supported) std.os.linux else struct {};
+
+/// Command strobes, from the datasheet's table of them. Only those a receiver needs.
+pub const Strobe = enum(u8) {
+    reset = 0x30,
+    calibrate = 0x33,
+    receive = 0x34,
+    idle = 0x36,
+    power_down = 0x39,
+    flush_receive = 0x3A,
+};
+
+/// The first byte of an SPI access: bit 7 reads, bit 6 is a burst, and status registers are
+/// read as bursts.
+const read_flag = 0x80;
+const burst_flag = 0x40;
+
+const register_frequency = 0x0D;
+const status_version = 0x31;
+const status_rssi = 0x34;
+
+/// Settings for receiving on-off keying, chosen from the datasheet's register descriptions.
+const receive_settings = [_][2]u8{
+    .{ 0x02, 0x0D }, // IOCFG0: GDO0 gives the demodulated data, for pulses later
+    .{ 0x08, 0x32 }, // PKTCTRL0: asynchronous serial data, no packets
+    .{ 0x0B, 0x06 }, // FSCTRL1: intermediate frequency of 152 kHz
+    .{ 0x10, 0x87 }, // MDMCFG4: 203 kHz receive bandwidth, for channels 200 kHz apart
+    .{ 0x11, 0x32 }, // MDMCFG3: data rate, which RSSI readings don't depend on
+    .{ 0x12, 0x30 }, // MDMCFG2: on-off keying, no sync word
+    .{ 0x18, 0x18 }, // MCSM0: calibrate each time from idle to receive
+    .{ 0x1B, 0x03 }, // AGCCTRL2
+    .{ 0x1C, 0x00 }, // AGCCTRL1
+    .{ 0x1D, 0x91 }, // AGCCTRL0
+};
+
+/// The three FREQ bytes for a channel: f / 26 MHz * 2^16, rounded.
+pub fn frequencyWord(khz: u32) u24 {
+    return @intCast((@as(u64, khz) * 1000 * 65536 + crystal_hz / 2) / crystal_hz);
+}
+
+/// The RSSI status register in dBm: a signed value in half decibels, less the offset.
+pub fn rssiDbm(raw: u8) i16 {
+    const half_db: i16 = @as(i8, @bitCast(raw));
+    return @divFloor(half_db, 2) - rssi_offset;
+}
+
+fn sleepMicroseconds(us: u32) void {
+    if (!spidev.supported) return;
+    const time: linux.timespec = .{ .sec = 0, .nsec = @as(isize, us) * 1000 };
+    _ = linux.nanosleep(&time, null);
+}
+
+pub const Radio = struct {
+    spi: spidev.Device,
+
+    fn strobe(self: Radio, command: Strobe) !void {
+        var bytes = [_]u8{@backingInt(command)};
+        try self.spi.transfer(&bytes);
+    }
+
+    fn writeRegisters(self: Radio, address: u8, values: []const u8) !void {
+        var bytes: [8]u8 = undefined;
+        bytes[0] = address | @as(u8, if (values.len > 1) burst_flag else 0);
+        @memcpy(bytes[1..][0..values.len], values);
+        try self.spi.transfer(bytes[0 .. values.len + 1]);
+    }
+
+    fn readStatus(self: Radio, address: u8) !u8 {
+        var bytes = [_]u8{ address | read_flag | burst_flag, 0 };
+        try self.spi.transfer(&bytes);
+        return bytes[1];
+    }
+
+    /// Opens the radio, checks that it is a CC1101 and sets it up to receive.
+    pub fn open(path: [*:0]const u8) !Radio {
+        const radio: Radio = .{ .spi = try spidev.Device.open(path, 0, speed_hz) };
+        errdefer radio.spi.close();
+        try radio.strobe(.reset);
+        sleepMicroseconds(1000);
+        const version = try radio.readStatus(status_version);
+        if (version != 0x14 and version != 0x04) return error.NotFound;
+        for (receive_settings) |setting| try radio.writeRegisters(setting[0], &.{setting[1]});
+        return radio;
+    }
+
+    /// Tunes to a channel and reads its signal strength.
+    pub fn measure(self: Radio, khz: u32) !i16 {
+        try self.strobe(.idle);
+        const word = frequencyWord(khz);
+        try self.writeRegisters(register_frequency, &.{ @truncate(word >> 16), @truncate(word >> 8), @truncate(word) });
+        try self.strobe(.receive);
+        sleepMicroseconds(settle_us);
+        return rssiDbm(try self.readStatus(status_rssi));
+    }
+
+    pub fn close(self: Radio) void {
+        self.strobe(.idle) catch {};
+        self.strobe(.power_down) catch {};
+        self.spi.close();
+    }
+};
+
+test "frequency words and signal strength, as the datasheet computes them" {
+    try std.testing.expectEqual(0x10B071, frequencyWord(433_920));
+    try std.testing.expectEqual(0x216276, frequencyWord(868_000));
+    try std.testing.expectEqual(-74, rssiDbm(0));
+    try std.testing.expectEqual(-138, rssiDbm(0x80));
+    try std.testing.expectEqual(-11, rssiDbm(0x7E));
+    try std.testing.expectEqual(-75, rssiDbm(0xFF));
+}
+
+test "the radio can't be told to transmit" {
+    for (std.enums.values(Strobe)) |command| try std.testing.expect(@backingInt(command) != 0x35);
+    // Nor are the power table (0x3E) or the transmit settings of FREND0 (0x22) written.
+    for (receive_settings) |setting| try std.testing.expect(setting[0] != 0x3E and setting[0] != 0x22 and setting[0] < 0x30);
+}

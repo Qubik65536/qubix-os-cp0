@@ -1,0 +1,3 @@
+# Music cards: card number, tag ID, album folder.
+01 04:00:00:00:00:00:06 Night Shift
+02 04:00:00:00:00:00:07 Day Trip

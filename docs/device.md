@@ -89,6 +89,22 @@ Each key has up to three legends:
 - **The two keys beside the screen do two things.** A dot means tap, a bar means hold: Esc and
   Home on the left, Tab and Lock on the right.
 
+## Found in other CardputerZero software
+
+Not official and not yet checked on a device: each fact comes from another project's
+source or notes. Check it before relying on it.
+
+| Part | What the other software uses |
+| --- | --- |
+| LoRa cap | SX1262 on `/dev/spidev0.1` (SPI0, chip select 1), mode 0, 1 to 2 MHz. Reset GPIO26, BUSY GPIO22, DIO1 GPIO23 on `/dev/gpiochip0`. TCXO at 3.0 V on DIO3, DIO2 as the RF switch. |
+| LoRa cap power | EXT and Grove 5 V on, an I2C expander at 0x43 on `/dev/i2c-1`, and a line named `G5_HAT_5VOUT_EN`. Another source says GPIO5 is the panel's TE line, so the two disagree. |
+| CC1101 cap | CC1101 on `/dev/spidev0.1`, mode 0, about 4 MHz, version register 0x14 or 0x04, GDO0 on GPIO15 (the official pin map lists 15 as serial in). 26 MHz crystal. |
+| CC1101 cap NFC | ST25R3916 on `/dev/spidev0.2`, with chip select on GPIO22 through an overlay loaded with `dtoverlay`. |
+| Cap 5 V | `/sys/class/leds/ext_5v_out/brightness`. |
+| Wi-Fi | A BCM43439, which is 2.4 GHz only. `iw` isn't installed on the stock image; `nmcli` can scan as the normal user, and `iw ... scan` needs root while `scan dump` doesn't. |
+| USB device mode | `dwc2` with `dtoverlay=dwc2`, a GL852G hub behind it. In Slave mode the hub and Ethernet drop; back in Host mode they return in about 2 s. |
+| Keyboard | Fn is code 389 and Sym 383. The driver applies the Fn layer itself, except on R, T, Y, G, V, Space, Enter, Tab, Esc and the modifiers. Fn+Esc arrives as Fn down, Esc down, Esc up, Fn up. Fn+Q, W and E send 164, 165 and 163. |
+
 ## To check
 
 - Try [first boot](design.md#first-boot-and-keyboard-guide) from a fresh
@@ -102,7 +118,16 @@ Each key has up to three legends:
   and after zooming and panning. Check the missing-camera case on the Lite.
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
-- Check the cap pin assignments against the Zero connector and Linux driver configuration.
+- Check the cap pin assignments against the Zero connector and Linux driver configuration,
+  starting with the [facts found in other software](#found-in-other-cardputerzero-software).
+- Check which of `python3`, `ocaml`, `utop`, `rustc`, `cargo`, `iw`, `tailscale` and `ssh`
+  the stock image has, and whether `tailscale ping` and `tailscale switch` need operator
+  rights.
+- Check that pausing an app with SIGSTOP and grabbing the keyboard (EVIOCGRAB) works for the
+  [app switcher](design.md#app-switcher) and the lock screen, and that the saved frame comes
+  back on the framebuffer.
+- Check whether the USB keyboard function becomes `/dev/hidg0`, and whether writes to it
+  block when the computer doesn't read.
 - Check the [shortcuts](design.md#shortcuts) with each release order.
   The [decoder](../kit/keyboard.zig) ignores Fn itself (code 389).
   Verify what the driver sends for Fn+Tab, Fn+Space, Fn+Esc and the Page Up and Page Down

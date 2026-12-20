@@ -1,0 +1,3 @@
+pong from phone (100.64.0.5) via DERP(fra) in 61ms
+ping "100.64.0.5" timed out
+pong from phone (100.64.0.5) via DERP(fra) in 55ms

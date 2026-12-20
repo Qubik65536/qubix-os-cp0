@@ -17,9 +17,15 @@
 //! has `pub fn start(self: *App) kit.Action`.
 //!
 //! An app that opens other programs can have `pub fn resumed(self: *App, environment:
-//! *kit.Environment) void`. It runs each time a program it opened has quit, so that the app can
-//! pick up what the program changed: Files reads the folder again, and the system applies the
-//! theme chosen in Settings.
+//! *kit.Environment) void`. It runs each time a program it opened has quit or was paused, so
+//! that the app can pick up what the program changed: Files reads the folder again, and the
+//! system applies the theme chosen in Settings.
+//!
+//! An app that keeps programs open, as Qubix OS does, has `pub fn left(self: *App, leave:
+//! kit.Leave, id: u32, open: []const kit.OpenProgram) void`. Holding Esc or Tab, or Fn+Tab,
+//! then pauses the program in front instead of ending it, and `left` says why and which
+//! programs are open. Opening the same program with the same argument brings it back. See
+//! child.zig.
 //!
 //! With QUBIX_CLOCK=manual, time passes only with "tick" events, so a test sees the same
 //! frames every time.
@@ -37,7 +43,8 @@ const widgets = @import("widgets.zig");
 pub const Action = union(enum) {
     none,
     quit,
-    /// Runs another program in front of this app until it quits, such as an installed app.
+    /// Runs another program in front of this app until it quits, such as an installed app. In
+    /// an app that keeps programs open, one that is open already comes back.
     open: Program,
 };
 
@@ -106,25 +113,24 @@ pub const Environment = struct {
 var canvas: canvases.Canvas = .{};
 var frame: [canvases.max_frame_size]u8 = undefined;
 
-/// Does what the app asked for. Returns true when the app quits.
-fn perform(io: std.Io, host: *Host, environment: *Environment, action: Action) !bool {
-    switch (action) {
+/// Does what the app asked for, and tells it when a program it opened has left the front.
+/// Returns true when the app quits.
+fn act(io: std.Io, host: *Host, environment: *Environment, app: anytype, action: Action) !bool {
+    const App = std.meta.Child(@TypeOf(app));
+    const keeps_open = @hasDecl(App, "left");
+    const outcome: ?child.Outcome = switch (action) {
         .none => return false,
         .quit => return true,
-        .open => |program| {
-            child.run(io, host, environment, program) catch |err| switch (err) {
-                error.EndOfStream => return true,
-                else => std.log.err("can't run {s}: {t}", .{ program.path, err }),
-            };
-            return false;
+        .open => |program| child.open(io, host, environment, program, keeps_open) catch |err| switch (err) {
+            error.EndOfStream => return true,
+            else => failed: {
+                std.log.err("can't run {s}: {t}", .{ program.path, err });
+                break :failed null;
+            },
         },
-    }
-}
-
-/// Does what the app asked for, and tells it when a program it opened has quit.
-fn act(io: std.Io, host: *Host, environment: *Environment, app: anytype, action: Action) !bool {
-    if (try perform(io, host, environment, action)) return true;
-    if (action == .open and @hasDecl(std.meta.Child(@TypeOf(app)), "resumed")) app.resumed(environment);
+    };
+    if (keeps_open) if (outcome) |done| app.left(done.leave, done.id, child.list());
+    if (@hasDecl(App, "resumed")) app.resumed(environment);
     return false;
 }
 
@@ -142,6 +148,8 @@ pub fn run(init: std.process.Init, app: anytype) !void {
     const io = init.io;
     var host: Host = try .open(init);
     defer host.close(io);
+    // Programs kept open end with this app, rather than wait paused for ever.
+    defer child.endAll(io);
 
     var environment: Environment = .init();
     // On the device nothing else sends a theme, so the one chosen in Settings applies. In the
@@ -197,6 +205,9 @@ pub fn run(init: std.process.Init, app: anytype) !void {
         environment.apply(event);
         if (event == .sync) syncs += 1;
         if (has_ticks and event == .tick and app.tickInterval() != null and try tickApp(io, &host, &environment, app, event.tick)) return;
+        // Fn+Tab belongs to the system. On Linux an app reads it from the keyboard too.
+        const is_switch_key = event == .key and event.key.function and event.key.is(.tab);
+        if (is_switch_key and !@hasDecl(App, "left")) continue;
         if (event == .key and try act(io, &host, &environment, app, app.handleKey(event.key))) return;
         needs_frame = true;
     }

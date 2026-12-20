@@ -3,7 +3,7 @@
 //! The host, such as the emulator, writes them to standard input of the app. The protocol is
 //! line-based text, so you can also type it by hand:
 //!
-//!     key down enter        key up enter        key down ctrl+c
+//!     key down enter        key up enter        key down ctrl+c     key down fn+tab
 //!     battery 82            charging on         wifi 3
 //!     cap lora              clock 14:07         theme orange
 //!     date 2026-12-18       uptime 192          scale 2
@@ -69,6 +69,9 @@ pub const KeyEvent = struct {
     down: bool,
     ctrl: bool = false,
     alt: bool = false,
+    /// Fn with a key that has nothing of its own on the Fn layer, such as Fn+Tab. Keys that do,
+    /// such as Fn+F, arrive as that key: "up".
+    function: bool = false,
 
     pub fn is(self: KeyEvent, named: NamedKey) bool {
         return self.key == .named and self.key.named == named;
@@ -164,6 +167,10 @@ fn parseKey(state: []const u8, written: []const u8) !KeyEvent {
         press.alt = true;
         name = name["alt+".len..];
     }
+    if (name.len > "fn+".len and std.mem.startsWith(u8, name, "fn+")) {
+        press.function = true;
+        name = name["fn+".len..];
+    }
     if (name.len == 1 and name[0] > ' ' and name[0] <= '~') {
         press.key = .{ .character = name[0] };
     } else {
@@ -180,6 +187,8 @@ test "key events are parsed" {
     try std.testing.expect(!character.down);
     const copy = (try Event.parse("key down ctrl+c")).key;
     try std.testing.expect(copy.ctrl and !copy.alt and copy.key.character == 'c');
+    const switch_key = (try Event.parse("key down fn+tab")).key;
+    try std.testing.expect(switch_key.function and switch_key.is(.tab) and !switch_key.ctrl);
     const plus = (try Event.parse("key down +")).key;
     try std.testing.expectEqual(Key{ .character = '+' }, plus.key);
 }

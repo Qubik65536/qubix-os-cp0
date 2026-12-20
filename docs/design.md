@@ -10,7 +10,7 @@ Sketches illustrate planned features. Last change: Dec 19, 2026.
 [additional designs](#additional-designs) · [languages](#which-language-for-what) ·
 [open questions](#open-questions)
 
-**Planned screens** · [Home number keys](#number-keys-on-home) · [Settings in search](#settings-in-search) ·
+**Screens** · [Home number keys](#number-keys-on-home) · [Settings in search](#settings-in-search) ·
 [App catalogue](#app-templates) ·
 [Settings](#settings) · [Quick Controls](#quick-access-to-settings) ·
 [Terminal](#terminal) · [Calculator](#calculator) · [Text Editor](#text-editor) ·
@@ -91,7 +91,13 @@ for what each will do and [which network tools will be on the first page](#netwo
 
 ### Number keys on Home
 
-*Planned.* Press a number to open an app directly from Home.
+**Built.** Each tile shows its position, and a favourite has a filled badge. `1` to `6`
+open the visible tiles; `7`, `8`, `9` and `0` open the favourites from any page. The
+favourites are kept in the settings file, messages, ssh, terminal and files by default,
+until the planned app menu can change them. Digits still type in Search and reach apps.
+Tested headless.
+
+Press a number to open an app directly from Home.
 
 - **`1` to `6`** follow the visible tiles, left to right across the top row,
   then the bottom row. Each tile shows its position in the top right.
@@ -120,6 +126,13 @@ Restarting the exercise resets the badges. Keep a tap of Tab for the
 numbers type into the query. Apps keep their own number keys.
 
 ### Esc and Tab
+
+**Built.** While an app runs, the system holds back Esc and Tab until it knows whether
+they are tapped or held. A tap reaches the app. Holding Tab locks, with the app paused
+behind the lock screen. Holding Esc goes Home and keeps the app paused, so the
+[app switcher](#app-switcher) can resume it. Up to eight apps stay open; opening a ninth
+ends the one used longest ago. On the device the system takes the keyboard for itself
+while an app is paused. Tested headless.
 
 They do what the stickers on the device say:
 
@@ -170,7 +183,16 @@ or type, not both. So home moves, and search types.
 
 ### Settings in search
 
-*Planned.* Space will search apps and individual [settings](#settings) together.
+| Settings among the results |
+| --- |
+| ![Screen timeout selected below settings and ssh, with its value of 2 min](pictures/search-setting.png) |
+
+**Built.** Space finds apps, the eleven settings and Quick Controls. Enter on a setting
+opens Settings on its row, and Esc brings back the query, the selection and the new
+value. Fn+L and Fn+M move three results. The input language switch is still planned.
+Tested headless.
+
+Space will search apps and individual [settings](#settings) together.
 Names that start with the query still come first. Use the same
 [input language switch](#simplified-chinese-input) as in other text fields.
 
@@ -284,14 +306,15 @@ It works for Zig, C++, Rust and OCaml. `push` is planned.
 order of name. Its tile shows the app's own icon. A name too long for a tile is cut and
 ends in `~`, as `christmas-~`; Search shows the whole name. Enter opens the app, and it
 gets the screen and the keys. Esc on its first screen quits it, and Home comes back with
-its tile selected. Holding Esc ends it from anywhere. The app starts with the theme and
+its tile selected. Holding Esc from anywhere goes Home and keeps it paused for the
+[app switcher](#app-switcher). The app starts with the theme and
 the device state of the system.
 
 `./qubix run` installs the app, starts Qubix OS in the emulator and opens the app at
 once, so trying a change takes one command. The emulator shows `… has quit` over the
 last frame when a program it runs on its own ends, and a key starts it again. Tested in
-the emulator and headless; not yet on the device. Holding Tab doesn't lock while an app
-runs yet.
+the emulator and headless; not yet on the device. Holding Tab locks while an app
+runs, and the app waits, paused, behind the lock screen.
 
 Underneath it uses `zig build`, `cargo`, `dune`, and Zig's compiler for C++. Demos and small apps
 live in `apps/`; the command also takes a path to a folder anywhere else.
@@ -499,6 +522,14 @@ The categories and values in the sketches are examples.
 
 ### Quick access to settings
 
+| Quick Controls |
+| --- |
+| ![Six controls with brightness selected at 70%](pictures/quick.png) |
+
+**Built.** D on Home opens the six Quick Controls in the saved order. Z/C change a value in
+place and save it. As in Settings, the values are only stored until the device step
+connects them. Tested headless.
+
 [Home](#home) will offer two shortcuts to [Settings](#settings).
 
 - Press `D` to open quick controls for frequent changes.
@@ -516,7 +547,7 @@ The two spare controls are EXT power and Grove power. Both still need
 
 #### Customising Quick Controls
 
-*Planned.* In Settings, all eight controls appear in one numbered list.
+**Built** in [Settings](#settings). In Settings, all eight controls appear in one numbered list.
 The first six rows appear in the Home `D` panel. A line separates them
 from the two spares.
 
@@ -680,7 +711,17 @@ the first release.
 
 ### App switcher
 
-*Planned.* Use the switcher to return to an app you already opened.
+| Calculator between Settings and GPS |
+| --- |
+| ![The strip with Calculator in the centre, second of three, and 12 MB](pictures/switcher.png) |
+
+**Built.** Fn+Tab opens a strip of the open apps with each one's last screen, its name, the
+file or setting it was opened with, and its memory use on Linux. Z/C browse and wrap,
+Enter resumes and Esc returns. Paused apps stop, so GPS doesn't record in the background
+yet, and apps can't report a task such as "recording" yet. Tested headless; memory isn't
+shown on macOS.
+
+Use the switcher to return to an app you already opened.
 For example, start a GPS recording and open Editor while GPS records in
 the background. There is no list of favourites to set up.
 
@@ -736,7 +777,17 @@ mask and gateway. If there is no default route, remove the star and show
 
 ##### Wi-Fi channels
 
-*Planned.* Keep a chart of the band visible above the selected channel's
+| 2.4 GHz |
+| --- |
+| ![Networks per channel with channel 6 selected: five networks, strongest at -52 dBm](pictures/wifi-channels.png) |
+
+**Built.** Enter on the IP panel opens the chart. It reads `iw dev <interface> scan`,
+falling back to `scan dump`, every 10 s, or `QUBIX_WIFI_SCAN` and `iw-scan.txt` in the
+simulated root. 2.4 GHz shows channels 1 to 13 and 5 GHz 36 to 165. Tested with a sample
+scan. `iw` isn't on the stock image, and the Wi-Fi chip may be 2.4 GHz only
+([to check](device.md#to-check)).
+
+Keep a chart of the band visible above the selected channel's
 details. Use `Z/C` to change channel and `B` to switch bands. Each bar counts
 networks on that channel. The count and strongest signal in dBm update
 together below the chart. Show zero and a dash when the channel is empty.
@@ -746,7 +797,16 @@ Network counts alone do not measure traffic or interference.
 
 #### SSH
 
-*Planned.* SSH is an outbound client. It opens a shell on another computer
+| Saved connections |
+| --- |
+| ![Workshop and Media pinned above the alphabetical list, Media selected](pictures/ssh.png) |
+
+**Built.** The list comes from `~/.ssh/config`: pins first, in the order they were pinned,
+then the rest alphabetically. Pins are saved in `~/.config/qubix/ssh-pins`. Enter opens
+[Terminal](#terminal) with `ssh <host>`. Each row shows the user, the host and a port other
+than 22. Tested headless with a sample configuration; not yet with a real server.
+
+SSH is an outbound client. It opens a shell on another computer
 without enabling incoming SSH access to the CardputerZero.
 
 ![Sketch of saved SSH connections with two pinned entries above the alphabetical list](pictures/sketch-ssh-saved.png)
@@ -758,6 +818,15 @@ show it only once and remember pins between launches. While the remote shell
 is open, typing `p` sends it to the shell.
 
 #### Tailscale
+
+| Devices | Details |
+| --- | --- |
+| ![Four devices, three online, with their paths and times](pictures/tailscale.png) | ![nas went from relay at 42 ms to direct at 9 ms](pictures/tailscale-details.png) |
+
+**Built.** The app reads `tailscale status --json`, checks devices with `tailscale ping` and
+switches with `tailscale switch`, all in the background. S opens SSH in Terminal.
+`QUBIX_TAILSCALE_SAMPLE` shows a sample tailnet. Tested with samples in the commands'
+formats; not yet against a real tailnet on the device.
 
 Tailscale opens on the devices in the active Tailscale network, called a *tailnet*.
 The [Linux client](https://tailscale.com/docs/features/client/fast-user-switching)
@@ -783,7 +852,17 @@ clear its live readings and disable ping and SSH.
 
 ### Keyboard and mouse
 
-*Planned.* Use the CardputerZero as another computer's keyboard and mouse.
+| Devices | Slides |
+| --- | --- |
+| ![USB cable, Bluetooth LE and a saved laptop](pictures/keyboard.png) | ![Countdown with two minutes left of a ten-minute talk](pictures/keyboard-slides.png) |
+
+**Built: the first version.** All five modes, the Modes list, macros and the macro form
+work against a simulated computer that records every report. The USB gadget is written
+but untested, and Bluetooth LE only shows its state. Macros are saved in
+`~/.config/qubix/keyboard-macros.txt`. Shift with other keys can't be sent yet, because
+the kit doesn't report Shift. Tested headless.
+
+Use the CardputerZero as another computer's keyboard and mouse.
 Choose a USB cable or Bluetooth Low Energy (LE) from one list.
 Only one destination receives input at a time.
 
@@ -1037,7 +1116,18 @@ three semitones from E5 to G5, then add a drum hit on step 06.
 
 ### LoRa text and voice
 
-*Planned.* The Messages tile is a placeholder today. Tab will switch between Chat
+| Chat | Radio |
+| --- | --- |
+| ![Three received texts and a draft reply](pictures/messages.png) | ![Talking with four seconds left and the airtime left](pictures/messages-radio.png) |
+
+**Built: the first version**, with a simulated radio. `QUBIX_LORA_SIM=peer` adds a peer that
+texts and talks, and a folder lets two copies of the app chat. `QUBIX_LORA_FAULTS` adds
+loss, late packets and a busy channel. Texts are acknowledged and retried, each appears
+once, and airtime counts against the hourly limit of the region (`QUBIX_LORA_REGION`,
+eu868 by default). The cap's driver only listens, and voice sends silent frames until
+there is a codec. Tested headless.
+
+Tab will switch between Chat
 and Radio without losing a draft. Both use the [LoRa cap](device.md#caps).
 
 | Sketch · Chat | Sketch · Radio | Sketch · Incoming text in Radio |
@@ -1112,7 +1202,15 @@ and changes in elevation. Elapsed time keeps running.
 
 ### Sub-GHz listener
 
-*Planned.* Use `Z` for the previous view and `C` for the next in this
+| Levels | Bursts |
+| --- | --- |
+| ![Six channels with 433.92 MHz selected](pictures/listener.png) | ![The last six bursts with the third selected](pictures/listener-bursts.png) |
+
+**Built: the first version**, with a recorded sample (`QUBIX_RADIO`) played in real time.
+Enter saves a reading to `~/sub-ghz/`. The CC1101 driver only tunes and reads the signal
+strength, and is untested. Tested headless.
+
+Use `Z` for the previous view and `C` for the next in this
 receive-only app. The views wrap around, so either other view is one key
 away. Use `F/X` to select a channel in **Levels**, tune **Scope** or
 browse the log in **Bursts**. Enter saves the selected reading.
@@ -1132,7 +1230,17 @@ views. Leave gaps in the chart where the receiver took no samples.
 
 ### NFC
 
-*Planned.* Read ordinary tags, share a message or use a music card.
+| Read | Share |
+| --- | --- |
+| ![A calendar event: Open workshop at 18:00 for 90 minutes](pictures/nfc.png) | ![Write a tag or share by tap](pictures/nfc-share.png) |
+
+**Built: the first version**, with simulated tags (`QUBIX_NFC_SIM`; `t` taps the next one).
+It reads notes, links, contact cards, map pins and calendar events. Writing checks the
+tag, asks to confirm and reads it back; sharing by tap ends after one read, 30 seconds or
+Esc. Music cards map a tag to an album in the library's `cards.txt`. The NFC chip's
+driver only checks its ID. Tested headless.
+
+Read ordinary tags, share a message or use a music card.
 Reading and sharing work independently of the music library.
 
 | Sketch · Read | Sketch · Share | Sketch · Music card |
@@ -1233,7 +1341,20 @@ Test editing `A你好B`, wrapping and message byte limits. Do not save or sugges
 
 ### Python
 
-*Planned.* The Python tile opens recent scripts, **Interactive prompt** and
+| Python | Rust |
+| --- | --- |
+| ![convert.py, the interactive prompt and New script](pictures/python.png) | ![A cargo project and hello.rs above the prompt](pictures/rust.png) |
+
+**Built: the first version, for Python, OCaml and Rust.** One app has three tiles,
+`python`, `ocaml` and `rust`, each with its own folder: `~/python`, `~/ocaml` and
+`~/rust`. Enter runs a file in Terminal with `python3`, `ocaml`, or `rustc` and then the
+program (`cargo run` for a Rust project). E opens it in Editor, and New creates a hello
+program. The prompt runs `python3`, `utop` or else `ocaml`, and for Rust `evcxr` or
+else the Qubix prompt, which compiles each entry with `rustc` and runs the session again,
+so earlier side effects repeat. The tools come from the system; a missing one is named
+with its Debian package. Tested on macOS; which tools the device has is still to check.
+
+The Python tile opens recent scripts, **Interactive prompt** and
 **New script**. Move with `F/X`. Selecting a script leaves it idle until you
 press Enter to run it or `E` to open it in [Editor](#text-editor).
 
@@ -1304,7 +1425,12 @@ Esc returns to the same framing.
 
 ### Games and demos
 
-*Planned.* Trace, Bank Shot and Key Lab each open as a standalone app.
+| Trace | Bank Shot | Key Lab |
+| --- | --- | --- |
+| ![The trace two moves from the first contact](pictures/trace.png) | ![The first beam bounced into a receiver, one of two](pictures/bank-shot.png) | ![QUBIX typed, X lit with ASCII 88](pictures/key-lab.png) |
+
+**Built.** Trace, Bank Shot and Key Lab each open as a standalone app, on Home's fourth
+page. Tested headless.
 The [developer catalogue](#app-templates) opens separately.
 
 #### Trace

@@ -70,7 +70,7 @@ function checkControls(check, enter) {
     enter(d, 'PageUp', 'PageUp')
     same(d, [' '], 'stop at first result')
     enter(d, 's', 's', 'PageDown')
-    same(d, [' ', 's', 's', 'down'], 'stop at last result on a short page')
+    same(d, [' ', 's', 's', 'down', 'down'], 'stop at last result on a short page')
     enter(d, 'l', 'm')
     check(d.trial.typed === 'sslm', 'plain L and M type in Search')
     openStop(d, stopIndex('ir'))

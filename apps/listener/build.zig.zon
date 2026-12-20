@@ -1,0 +1,10 @@
+.{
+    .name = .listener,
+    .version = "0.1.0",
+    .fingerprint = 0x959c3422ed8793ef, // made from the name above, as Zig expects
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .kit = .{ .path = "../../kit" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "app.conf", "icon.txt", "src" },
+}

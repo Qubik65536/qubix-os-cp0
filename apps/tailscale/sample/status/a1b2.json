@@ -1,0 +1,86 @@
+{
+  "Version": "1.80.0",
+  "BackendState": "Running",
+  "Self": {
+    "HostName": "cardputer",
+    "DNSName": "cardputer.home.example.",
+    "TailscaleIPs": [
+      "100.64.0.1",
+      "fd7a:115c:a1e0::1"
+    ],
+    "Online": true,
+    "OS": "linux"
+  },
+  "CurrentTailnet": {
+    "Name": "home.example",
+    "MagicDNSSuffix": "home.example",
+    "MagicDNSEnabled": true
+  },
+  "MagicDNSSuffix": "home.example",
+  "Peer": {
+    "nodekey:0001": {
+      "HostName": "laptop",
+      "DNSName": "laptop.home.example.",
+      "OS": "linux",
+      "TailscaleIPs": [
+        "100.64.0.2",
+        "fd7a:115c:a1e0::2"
+      ],
+      "Online": true,
+      "CurAddr": "192.0.2.20:41641",
+      "Relay": "fra",
+      "Active": true,
+      "RxBytes": 0,
+      "TxBytes": 0,
+      "LastSeen": "2026-12-19T12:00:00Z"
+    },
+    "nodekey:0002": {
+      "HostName": "nas",
+      "DNSName": "nas.home.example.",
+      "OS": "linux",
+      "TailscaleIPs": [
+        "100.64.0.3",
+        "fd7a:115c:a1e0::3"
+      ],
+      "Online": true,
+      "CurAddr": "",
+      "Relay": "fra",
+      "Active": true,
+      "RxBytes": 0,
+      "TxBytes": 0,
+      "LastSeen": "2026-12-19T12:00:00Z"
+    },
+    "nodekey:0003": {
+      "HostName": "pi",
+      "DNSName": "pi.home.example.",
+      "OS": "linux",
+      "TailscaleIPs": [
+        "100.64.0.4",
+        "fd7a:115c:a1e0::4"
+      ],
+      "Online": false,
+      "CurAddr": "",
+      "Relay": "fra",
+      "Active": false,
+      "RxBytes": 0,
+      "TxBytes": 0,
+      "LastSeen": "2026-12-19T12:00:00Z"
+    },
+    "nodekey:0004": {
+      "HostName": "phone",
+      "DNSName": "phone.home.example.",
+      "OS": "android",
+      "TailscaleIPs": [
+        "100.64.0.5",
+        "fd7a:115c:a1e0::5"
+      ],
+      "Online": true,
+      "CurAddr": "",
+      "Relay": "fra",
+      "Active": true,
+      "RxBytes": 0,
+      "TxBytes": 0,
+      "LastSeen": "2026-12-19T12:00:00Z"
+    }
+  }
+}

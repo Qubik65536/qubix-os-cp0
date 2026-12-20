@@ -18,6 +18,16 @@ const Settings = @import("settings").Settings;
 const Files = @import("files").Files;
 const Editor = @import("editor").Editor;
 const Terminal = @import("terminal").Terminal;
+const tailscale_screen = @import("tailscale");
+const messages_screen = @import("messages");
+const ssh_screen = @import("ssh");
+const languages = @import("languages");
+const keyboard_screen = @import("keyboard");
+const nfc_screen = @import("nfc");
+const listener_screen = @import("listener");
+const Trace = @import("trace").Trace;
+const BankShot = @import("bank-shot").BankShot;
+const KeyLab = @import("key-lab").KeyLab;
 const System = @import("system.zig").System;
 
 const differing = "zig-out/snapshots";
@@ -32,10 +42,35 @@ const Snapshot = struct {
     name: []const u8,
     /// The events that lead to this screen, in the text protocol. "wait 600" lets time pass.
     events: []const u8,
-    subject: enum { system, colors, calculator, network, gps, settings, files, editor, terminal, terminal_wide } = .system,
+    subject: enum { system, colors, calculator, network, gps, settings, files, editor, terminal, terminal_wide, switcher } = .system,
     /// With two installed apps after the built-in pages.
     installed: bool = false,
     in_documents: bool = true,
+    /// A screen that the app puts in a state of its own, instead of the subject.
+    picture: ?Picture = null,
+};
+
+/// Screens of apps that need samples or time to reach: each app puts itself in the state.
+const Picture = enum {
+    network_channels,
+    tailscale,
+    tailscale_details,
+    messages,
+    messages_radio,
+    ssh,
+    python,
+    ocaml,
+    rust,
+    keyboard,
+    keyboard_slides,
+    nfc,
+    nfc_share,
+    listener,
+    listener_bursts,
+    trace,
+    bank_shot,
+    key_lab,
+    terminal_finished,
 };
 
 const device = "clock 14:07\ndate 2026-12-18\nuptime 192\nbattery 82\nwifi 3\n";
@@ -75,7 +110,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "placeholder", .events = device ++ "key down enter\n", .in_documents = false },
     .{ .name = "search", .events = device ++ "key down space\nkey down s\n" },
     .{ .name = "search-orange", .events = device ++ "theme orange\nkey down space\nkey down s\n", .in_documents = false },
-    .{ .name = "search-nothing", .events = device ++ "key down space\nkey down q\n", .in_documents = false },
+    .{ .name = "search-nothing", .events = device ++ "key down space\nkey down j\n", .in_documents = false },
     .{ .name = "lock-solved", .events = device ++ lock, .in_documents = false },
     .{ .name = "lock", .events = device ++ "cap lora\n" ++ lock ++ scrambled },
     .{ .name = "lock-turning", .events = device ++ "charging on\n" ++ lock ++ scrambled ++ "wait 1030\nkey down tab\n", .in_documents = false },
@@ -98,7 +133,41 @@ const snapshots = [_]Snapshot{
     .{ .name = "terminal", .events = device, .subject = .terminal },
     .{ .name = "terminal-wide", .events = device, .subject = .terminal_wide },
     .{ .name = "files-folder", .events = device ++ "key down x\nkey down enter\nkey down enter\n", .subject = .files, .in_documents = false },
+    .{ .name = "quick", .events = device ++ "key down d\nkey down x\nkey down x\nkey down x\nkey down x\n" },
+    .{ .name = "quick-orange", .events = device ++ "theme orange\nkey down d\nkey down x\nkey down c\n", .in_documents = false },
+    .{ .name = "search-setting", .events = device ++ "key down space\nkey down s\nkey down down\nkey down down\n" },
+    .{ .name = "search-page", .events = device ++ "key down space\nkey down pgdn\nkey down pgdn\n", .in_documents = false },
+    .{ .name = "switcher", .events = device, .subject = .switcher },
+    .{ .name = "wifi-channels", .events = device, .picture = .network_channels },
+    .{ .name = "tailscale", .events = device, .picture = .tailscale },
+    .{ .name = "tailscale-details", .events = device, .picture = .tailscale_details },
+    .{ .name = "messages", .events = device, .picture = .messages },
+    .{ .name = "messages-radio", .events = device, .picture = .messages_radio },
+    .{ .name = "ssh", .events = device, .picture = .ssh },
+    .{ .name = "python", .events = device, .picture = .python },
+    .{ .name = "ocaml", .events = device, .picture = .ocaml, .in_documents = false },
+    .{ .name = "rust", .events = device, .picture = .rust },
+    .{ .name = "keyboard", .events = device, .picture = .keyboard },
+    .{ .name = "keyboard-slides", .events = device, .picture = .keyboard_slides },
+    .{ .name = "nfc", .events = device, .picture = .nfc },
+    .{ .name = "nfc-share", .events = device, .picture = .nfc_share },
+    .{ .name = "listener", .events = device, .picture = .listener },
+    .{ .name = "listener-bursts", .events = device, .picture = .listener_bursts },
+    .{ .name = "trace", .events = device, .picture = .trace },
+    .{ .name = "bank-shot", .events = device, .picture = .bank_shot },
+    .{ .name = "key-lab", .events = device, .picture = .key_lab },
+    .{ .name = "terminal-finished", .events = device, .picture = .terminal_finished, .in_documents = false },
+    .{ .name = "switcher-orange", .events = device ++ "theme orange\nkey down z\n", .subject = .switcher, .in_documents = false },
 };
+
+/// The apps of the switcher's picture, open as programs.
+const switcher_apps = [_]apps.App{
+    .{ .icon = .settings, .name = "settings", .program = "qubix-settings" },
+    .{ .icon = .calculator, .name = "calculator", .program = "qubix-calculator" },
+    .{ .icon = .gps, .name = "gps", .program = "qubix-gps" },
+};
+const switcher_pages = [_][]const apps.App{&switcher_apps};
+var previews: [switcher_apps.len][kit.preview_size]u8 = undefined;
 
 var canvas: kit.Canvas = .{};
 var calculator: Calculator = .{};
@@ -109,7 +178,83 @@ var settings: Settings = .{};
 var files: Files = undefined;
 var editor: Editor = undefined;
 var terminal: Terminal = undefined;
+var tailscale: tailscale_screen.Tailscale = undefined;
+var messages: messages_screen.Messages = undefined;
+var ssh: ssh_screen.Ssh = undefined;
+var runner: languages.Runner = undefined;
+var keyboard: keyboard_screen.Keyboard = undefined;
+var nfc_simulator: nfc_screen.Simulator = .{};
+var nfc: nfc_screen.Nfc = undefined;
+var playback: listener_screen.Playback = undefined;
+var listener: listener_screen.Listener = undefined;
 var frame_buffer: [kit.max_frame_size]u8 = undefined;
+
+/// Taps the sample tag of that name, as a phone or a card would.
+fn tapSampleTag(io: std.Io, name: []const u8) void {
+    nfc_simulator = .{};
+    nfc_simulator.load(io, "apps/nfc/sample/tags");
+    for (nfc_simulator.images[0..nfc_simulator.count], 0..) |*image, index| {
+        if (std.mem.eql(u8, image.name(), name)) return nfc_simulator.tap(index);
+    }
+    @panic("no such sample tag");
+}
+
+/// Puts an app in the state of the picture and renders it.
+fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
+    switch (picture) {
+        .network_channels => {
+            network.showSample(io, "apps/network/sample", .channels);
+            network.render(&canvas, context);
+        },
+        .tailscale, .tailscale_details => {
+            tailscale.showSample(io, "apps/tailscale/sample", if (picture == .tailscale) .devices else .details);
+            tailscale.render(&canvas, context);
+        },
+        .messages, .messages_radio => {
+            messages.showExample(if (picture == .messages) .chat else .talking);
+            messages.render(&canvas, context);
+        },
+        .ssh => {
+            ssh.io = io;
+            ssh.showExample(.saved);
+            ssh.render(&canvas, context);
+        },
+        .python, .ocaml, .rust => {
+            runner.io = io;
+            runner.showExample(switch (picture) {
+                .python => .python,
+                .ocaml => .ocaml,
+                else => .rust,
+            }, .recent);
+            runner.render(&canvas, context);
+        },
+        .keyboard => {
+            keyboard.showing(.{ .saved_computer = "Laptop" });
+            keyboard.render(&canvas, context);
+        },
+        .keyboard_slides => {
+            keyboard.showing(.{ .screen = .session, .saved_computer = "Laptop", .mode = .slides, .slides_view = .countdown, .slides_elapsed_ms = 480_000 });
+            keyboard.render(&canvas, context);
+        },
+        .nfc, .nfc_share => {
+            tapSampleTag(io, "05-event.tag");
+            nfc = .showing(io, .{ .simulated = &nfc_simulator }, "apps/nfc/sample/music", if (picture == .nfc) .read else .share);
+            nfc.render(&canvas, context);
+        },
+        .listener, .listener_bursts => {
+            playback = .init(try listener_screen.Recording.init(listener_screen.sample_recording));
+            listener = .showing(io, .{ .recorded = &playback }, if (picture == .listener) .levels else .bursts, 31, 2);
+            listener.render(&canvas, context);
+        },
+        .trace => Trace.sketched().render(&canvas, context),
+        .bank_shot => BankShot.firstShot().render(&canvas, context),
+        .key_lab => KeyLab.sketched().render(&canvas, context),
+        .terminal_finished => {
+            terminal.showExample(.finished);
+            terminal.render(&canvas, context);
+        },
+    }
+}
 
 /// The name of a role as theme files write it.
 fn roleName(comptime field: []const u8) []const u8 {
@@ -137,6 +282,32 @@ fn renderColors(context: kit.Context) void {
     }
 }
 
+/// Opens the switcher over three programs, each with its last frame.
+fn openSwitcher(system: *System) void {
+    const theme = kit.BuiltInTheme.default.load();
+    const status: kit.widgets.DeviceStatus = .{ .clock = .{ 14, 7 }, .battery = 82, .wifi = 3 };
+    const own: kit.Context = .{ .theme = &theme, .status = status };
+    var display = Settings.showing(.{}, .display, 1, null);
+    var typed_lines = std.mem.tokenizeScalar(u8, calculator_lines, '\n');
+    while (typed_lines.next()) |line| _ = calculator.handleKey((kit.Event.parse(line) catch continue).key);
+    canvas.setScale(1);
+    for (0..switcher_apps.len) |index| {
+        switch (index) {
+            0 => display.render(&canvas, own),
+            1 => calculator.render(&canvas, own),
+            else => gps.render(&canvas, own),
+        }
+        canvas.encodeRgb565(&previews[index]);
+    }
+    system.home.pages = &switcher_pages;
+    const programs = [_]kit.OpenProgram{
+        .{ .id = 1, .path = "qubix-settings", .argument = "screen-timeout", .preview = &previews[0], .memory_kib = 9 * 1024 },
+        .{ .id = 2, .path = "qubix-calculator", .argument = null, .preview = &previews[1], .memory_kib = 12 * 1024 },
+        .{ .id = 3, .path = "qubix-gps", .argument = null, .preview = &previews[2], .memory_kib = 16 * 1024 },
+    };
+    system.left(.switcher, 2, &programs);
+}
+
 /// Renders a snapshot and returns its frame in RGB565.
 fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     var system: System = .{};
@@ -155,6 +326,7 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     // A screen of the shell, without starting one.
     terminal.showExample(if (snapshot.subject == .terminal_wide) .wide else .shell);
     var environment: kit.Environment = .init();
+    if (snapshot.subject == .switcher) openSwitcher(&system);
     var lines = std.mem.tokenizeScalar(u8, snapshot.events, '\n');
     while (lines.next()) |line| {
         if (std.mem.cutPrefix(u8, line, "wait ")) |time| {
@@ -176,8 +348,14 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         }
     }
     canvas.setScale(scale);
+    if (snapshot.picture) |picture| {
+        try renderPicture(io, picture, environment.context());
+        const frame = frame_buffer[0..canvas.frameSize()];
+        canvas.encodeRgb565(frame);
+        return frame;
+    }
     switch (snapshot.subject) {
-        .system => system.render(&canvas, environment.context()),
+        .system, .switcher => system.render(&canvas, environment.context()),
         .colors => renderColors(environment.context()),
         .calculator => calculator.render(&canvas, environment.context()),
         .network => network.render(&canvas, environment.context()),

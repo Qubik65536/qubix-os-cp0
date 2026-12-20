@@ -31,7 +31,17 @@ groups saved to a settings file and Quick Controls swapped by number, [Files](de
 which opens files in [Editor](design.md#text-editor), and [Terminal](design.md#terminal),
 with a real shell at 40 or 80 columns. A theme changed in Settings applies when it quits,
 and Files shows a file's new size when Editor quits. Tested headless through the system.
-Next: the app switcher, Quick Controls and settings on Home, then Pinyin input.
+
+
+**Progress (Dec 20, 2026, later).** Home has [Quick Controls](design.md#quick-access-to-settings),
+[settings in search](design.md#settings-in-search) and [number keys](design.md#number-keys-on-home).
+Holding Tab locks over a running app, and the [app switcher](design.md#app-switcher) resumes
+paused apps. Step 7's apps have first versions with simulated hardware:
+[Wi-Fi channels](design.md#wi-fi-channels), [SSH](design.md#ssh), [Tailscale](design.md#tailscale),
+[Keyboard and mouse](design.md#keyboard-and-mouse), [Messages](design.md#lora-text-and-voice),
+the [listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc). So do
+[Python, OCaml and Rust](design.md#python) and the three [games](design.md#games-and-demos).
+Next: Pinyin input, the audio apps, Infrared, Store and Camera.
 
 Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](design.md#app-switcher).
 

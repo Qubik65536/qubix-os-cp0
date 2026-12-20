@@ -197,8 +197,8 @@ another program in front of the app until it quits; this is how Qubix OS starts 
 installed app, and how Files opens a file in Editor with `.argument`, the file's path. [child.zig](../kit/child.zig) does it. In the emulator the events still
 come to the system first: it keeps the device state, passes each line on to the app, and
 sends the app that state when it starts. On Linux both read the keyboard, and the system
-only watches for Esc. Holding Esc for 0.6 s ends the app: its input is closed, and a kit
-app quits at the end of its input. An app that wants to act before the first event has
+only watches for Esc, Tab and Fn+Tab. Holding Esc for 0.6 s goes Home and pauses the app
+(see apps in the background below); a kit app that is ended quits at the end of its input. An app that wants to act before the first event has
 `start`; Qubix OS uses it to open the app that `QUBIX_OPEN` names. An app that opens
 programs can have `resumed`, which runs each time one of them has quit: Files reads the
 folder again, so a file saved in Editor shows its new size, and the system applies a theme
@@ -219,7 +219,31 @@ same way. A built-in tile without its program still shows a placeholder. Apps th
 files, such as [Network](../apps/network), take `QUBIX_LINUX_ROOT`: a folder that stands in for
 `/`, so the emulator can show simulated files such as `apps/network/sample`. [GPS](../apps/gps)
 reads `QUBIX_GPS`: a serial port, or a file of NMEA sentences that it plays back a second at
-a time.
+a time. The apps for hardware the emulator doesn't have use samples, chosen by variables:
+
+| Variable | App | What it gives |
+| --- | --- | --- |
+| `QUBIX_WIFI_SCAN` | Network | a file in the format of `iw dev wlan0 scan` |
+| `QUBIX_TAILSCALE_SAMPLE` | Tailscale | a folder of `tailscale` outputs, such as `apps/tailscale/sample` |
+| `QUBIX_LORA_SIM` | Messages | `peer` for a peer in the app, or a folder that two copies share |
+| `QUBIX_LORA_FAULTS`, `QUBIX_LORA_REGION` | Messages | loss, late packets and a busy channel, such as `loss=20,late=500,busy=10`; the region |
+| `QUBIX_NFC_SIM` | NFC | a folder of tag images, such as `apps/nfc/sample/tags`; `t` taps |
+| `QUBIX_RADIO` | Listener | a recording of signal strengths, such as `apps/listener/src/sample.rec` |
+| `QUBIX_SSH_PINS` | SSH | the file of pinned hosts |
+| `QUBIX_LANGUAGE` | Python, OCaml, Rust | the language, which otherwise comes from the program's name |
+
+Terminal runs the shell, or the command it is given: one argument is run with `/bin/sh -c`,
+several are run as a program and its arguments. A command's screen stays with its exit
+status until a key. SSH, Tailscale and the language apps open Terminal this way.
+
+**Apps in the background.** In the emulator the system sees every event before the app in
+front. It holds back Esc and Tab until it knows whether they are tapped or held. Holding
+Esc or Tab, or Fn+Tab for the app switcher, pauses the app with SIGSTOP; the system keeps a
+copy of its last screen from the framebuffer as the preview. Resuming sends SIGCONT and the
+device state, which makes a kit app draw again. On Linux the system also takes the keyboard
+for itself (EVIOCGRAB) while an app is paused, so the keys don't wait in the app's queue, and
+puts the saved screen back on resuming. Key events carry `fn` for keys the Fn layer
+doesn't change, such as `key down fn+tab`.
 
 Installed apps live in `QUBIX_APPS`, or else `~/.local/share/qubix/apps`, the same place on
 the device and on a computer. Each has its own folder with `app.conf`, `icon.txt` and the

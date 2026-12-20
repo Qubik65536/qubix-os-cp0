@@ -1,0 +1,3 @@
+pong from server (100.80.0.10) via 198.51.100.30:41641 in 14ms
+pong from server (100.80.0.10) via 198.51.100.30:41641 in 12ms
+pong from server (100.80.0.10) via 198.51.100.30:41641 in 13ms

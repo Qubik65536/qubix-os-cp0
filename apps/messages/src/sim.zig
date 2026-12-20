@@ -1,0 +1,372 @@
+//! The simulated radio, for the emulator and the tests: frames between two copies of Messages,
+//! with loss, late packets and a busy channel.
+//!
+//! A frame stays in the air for its time on air. Meanwhile the receiver senses a busy channel,
+//! as channel activity detection (CAD) would, and hears the frame only when it ends. Like a real
+//! radio it is half-duplex: a frame that arrives while this side sends is lost.
+
+const std = @import("std");
+const airtime = @import("airtime.zig");
+const frame = @import("frame.zig");
+
+/// Trouble to add to the link: QUBIX_LORA_FAULTS=loss=20,late=500,busy=10.
+pub const Faults = struct {
+    /// Frames lost, in percent.
+    loss_percent: u8 = 0,
+    /// Each frame arrives up to this much later than it ends, so frames can overtake each other.
+    late_ms: u32 = 0,
+    /// The share of time that something else uses the channel, in percent.
+    busy_percent: u8 = 0,
+
+    pub fn parse(text: []const u8) !Faults {
+        var faults: Faults = .{};
+        var parts = std.mem.tokenizeAny(u8, text, ", ");
+        while (parts.next()) |part| {
+            const equals = std.mem.indexOfScalar(u8, part, '=') orelse return error.InvalidFaults;
+            const name = part[0..equals];
+            const value = std.fmt.parseInt(u32, part[equals + 1 ..], 10) catch return error.InvalidFaults;
+            if (std.mem.eql(u8, name, "loss")) {
+                faults.loss_percent = @intCast(@min(value, 100));
+            } else if (std.mem.eql(u8, name, "late")) {
+                faults.late_ms = value;
+            } else if (std.mem.eql(u8, name, "busy")) {
+                faults.busy_percent = @intCast(@min(value, 100));
+            } else return error.InvalidFaults;
+        }
+        return faults;
+    }
+};
+
+pub const Packet = struct {
+    bytes: [frame.max_size]u8 = undefined,
+    len: usize = 0,
+
+    fn of(bytes: []const u8) Packet {
+        var packet: Packet = .{ .len = bytes.len };
+        @memcpy(packet.bytes[0..bytes.len], bytes);
+        return packet;
+    }
+};
+
+/// Frames that one side has sent and the other hasn't heard yet. When it is full, new frames
+/// are lost, as in a radio's full receive buffer.
+const Queue = struct {
+    packets: [16]Packet = undefined,
+    start: usize = 0,
+    count: usize = 0,
+
+    fn push(self: *Queue, bytes: []const u8) void {
+        if (self.count == self.packets.len) return;
+        self.packets[(self.start + self.count) % self.packets.len] = .of(bytes);
+        self.count += 1;
+    }
+
+    fn pop(self: *Queue) ?Packet {
+        if (self.count == 0) return null;
+        const packet = self.packets[self.start];
+        self.start = (self.start + 1) % self.packets.len;
+        self.count -= 1;
+        return packet;
+    }
+};
+
+/// The air between two radios in one process, such as the app and its simulated peer.
+pub const Air = struct {
+    /// What each side has sent, for the other to hear.
+    sent: [2]Queue = .{ .{}, .{} },
+};
+
+/// The air between copies of the app on one computer: a shared folder. Each copy appends the
+/// frames it sends to a file of its own, as a length byte and the frame, and reads the others.
+pub const Folder = struct {
+    io: std.Io,
+    dir: std.Io.Dir,
+    own: std.Io.File,
+    own_name: [8]u8,
+    written: u64 = 0,
+    peers: [max_peers]Peer = undefined,
+    peer_count: usize = 0,
+
+    const max_peers = 4;
+    const Peer = struct { name: [8]u8, offset: u64 };
+
+    pub fn open(io: std.Io, path: []const u8, id: u16) !Folder {
+        const cwd = std.Io.Dir.cwd();
+        cwd.createDirPath(io, path) catch {};
+        const dir = try cwd.openDir(io, path, .{ .iterate = true });
+        errdefer dir.close(io);
+        var name: [8]u8 = undefined;
+        _ = std.fmt.bufPrint(&name, "{x:0>4}.air", .{id}) catch unreachable;
+        var folder: Folder = .{ .io = io, .dir = dir, .own = try dir.createFile(io, &name, .{ .truncate = true }), .own_name = name };
+        // What others sent before this copy started is history, not news.
+        folder.scan(true);
+        return folder;
+    }
+
+    fn scan(self: *Folder, skip_existing: bool) void {
+        var entries = self.dir.iterate();
+        while (entries.next(self.io) catch null) |entry| {
+            if (entry.name.len != 8 or !std.mem.endsWith(u8, entry.name, ".air")) continue;
+            if (std.mem.eql(u8, entry.name, &self.own_name)) continue;
+            const known = for (self.peers[0..self.peer_count]) |peer| {
+                if (std.mem.eql(u8, &peer.name, entry.name)) break true;
+            } else false;
+            if (known or self.peer_count == max_peers) continue;
+            const size = if (skip_existing) (self.dir.statFile(self.io, entry.name, .{}) catch continue).size else 0;
+            self.peers[self.peer_count] = .{ .name = entry.name[0..8].*, .offset = size };
+            self.peer_count += 1;
+        }
+    }
+
+    fn put(self: *Folder, bytes: []const u8) void {
+        var record: [1 + frame.max_size]u8 = undefined;
+        record[0] = @intCast(bytes.len);
+        @memcpy(record[1..][0..bytes.len], bytes);
+        self.own.writePositionalAll(self.io, record[0 .. 1 + bytes.len], self.written) catch return;
+        self.written += 1 + bytes.len;
+    }
+
+    fn takeFrom(self: *Folder, peer: *Peer) ?Packet {
+        const file = self.dir.openFile(self.io, &peer.name, .{}) catch return null;
+        defer file.close(self.io);
+        var record: [1 + frame.max_size]u8 = undefined;
+        const length = file.readPositionalAll(self.io, &record, peer.offset) catch return null;
+        // A record still being written waits for the next poll.
+        if (length == 0 or record[0] > frame.max_size or length < 1 + @as(usize, record[0])) return null;
+        peer.offset += 1 + @as(usize, record[0]);
+        return .of(record[1..][0..record[0]]);
+    }
+
+    fn take(self: *Folder) ?Packet {
+        self.scan(false);
+        for (self.peers[0..self.peer_count]) |*peer| if (self.takeFrom(peer)) |packet| return packet;
+        return null;
+    }
+};
+
+pub const Transport = union(enum) {
+    memory: struct { air: *Air, side: u1 },
+    folder: *Folder,
+
+    fn put(self: Transport, bytes: []const u8) void {
+        switch (self) {
+            .memory => |memory| memory.air.sent[memory.side].push(bytes),
+            .folder => |folder| folder.put(bytes),
+        }
+    }
+
+    fn take(self: Transport) ?Packet {
+        return switch (self) {
+            .memory => |memory| memory.air.sent[1 - memory.side].pop(),
+            .folder => |folder| folder.take(),
+        };
+    }
+};
+
+const Delivery = struct { packet: Packet, at_ms: u64 };
+
+/// A slot of the channel's other traffic, in milliseconds.
+const noise_slot_ms = 200;
+
+fn mix(value: u64) u64 {
+    var z = value +% 0x9E3779B97F4A7C15;
+    z = (z ^ (z >> 30)) *% 0xBF58476D1CE4E5B9;
+    z = (z ^ (z >> 27)) *% 0x94D049BB133111EB;
+    return z ^ (z >> 31);
+}
+
+fn milliseconds(microseconds: u64) u64 {
+    return (microseconds + 999) / 1000;
+}
+
+pub const Sim = struct {
+    transport: Transport,
+    settings: airtime.Settings,
+    faults: Faults = .{},
+    seed: u64,
+    prng: std.Random.DefaultPrng,
+    tx_until_ms: u64 = 0,
+    busy_until_ms: u64 = 0,
+    deliveries: [16]?Delivery = @splat(null),
+
+    pub fn init(transport: Transport, settings: airtime.Settings, faults: Faults, seed: u64) Sim {
+        return .{ .transport = transport, .settings = settings, .faults = faults, .seed = seed, .prng = .init(seed) };
+    }
+
+    fn percent(self: *Sim, chance: u8) bool {
+        return self.prng.random().uintLessThan(u8, 100) < chance;
+    }
+
+    /// Takes what has reached the antenna: decides its fate and when it is heard.
+    fn pump(self: *Sim, now_ms: u64) void {
+        while (self.transport.take()) |packet| {
+            const on_air = milliseconds(self.settings.timeOnAirUs(packet.len));
+            self.busy_until_ms = @max(self.busy_until_ms, now_ms + on_air);
+            if (now_ms < self.tx_until_ms or self.percent(self.faults.loss_percent)) continue;
+            const late = if (self.faults.late_ms > 0) self.prng.random().uintAtMost(u32, self.faults.late_ms) else 0;
+            for (&self.deliveries) |*slot| if (slot.* == null) {
+                slot.* = .{ .packet = packet, .at_ms = now_ms + on_air + late };
+                break;
+            };
+        }
+    }
+
+    fn noise(self: *const Sim, now_ms: u64) bool {
+        if (self.faults.busy_percent == 0) return false;
+        return mix(self.seed ^ (now_ms / noise_slot_ms)) % 100 < self.faults.busy_percent;
+    }
+
+    pub fn transmitting(self: *const Sim, now_ms: u64) bool {
+        return now_ms < self.tx_until_ms;
+    }
+
+    pub fn channelBusy(self: *Sim, now_ms: u64) bool {
+        self.pump(now_ms);
+        return now_ms < self.busy_until_ms or self.noise(now_ms);
+    }
+
+    pub fn send(self: *Sim, bytes: []const u8, now_ms: u64) error{Transmitting}!void {
+        if (self.transmitting(now_ms)) return error.Transmitting;
+        self.tx_until_ms = now_ms + milliseconds(self.settings.timeOnAirUs(bytes.len));
+        self.transport.put(bytes);
+    }
+
+    /// The earliest frame that has been heard by now, if any.
+    pub fn receive(self: *Sim, now_ms: u64, buffer: *[frame.max_size]u8) ?[]const u8 {
+        self.pump(now_ms);
+        var earliest: ?*?Delivery = null;
+        for (&self.deliveries) |*slot| {
+            const delivery = slot.* orelse continue;
+            if (delivery.at_ms > now_ms) continue;
+            if (earliest == null or delivery.at_ms < earliest.?.*.?.at_ms) earliest = slot;
+        }
+        const slot = earliest orelse return null;
+        const packet = slot.*.?.packet;
+        slot.* = null;
+        @memcpy(buffer[0..packet.len], packet.bytes[0..packet.len]);
+        return buffer[0..packet.len];
+    }
+};
+
+/// Two radios that hear each other through `air`.
+pub fn pair(air: *Air, settings: airtime.Settings, faults: Faults, seed: u64) [2]Sim {
+    return .{
+        .init(.{ .memory = .{ .air = air, .side = 0 } }, settings, faults, seed),
+        .init(.{ .memory = .{ .air = air, .side = 1 } }, settings, faults, mix(seed)),
+    };
+}
+
+test "faults are read from the environment's text" {
+    const faults = try Faults.parse("loss=20,late=500, busy=150");
+    try std.testing.expectEqual(Faults{ .loss_percent = 20, .late_ms = 500, .busy_percent = 100 }, faults);
+    try std.testing.expectEqual(Faults{}, try Faults.parse(""));
+    try std.testing.expectError(error.InvalidFaults, Faults.parse("loss"));
+    try std.testing.expectError(error.InvalidFaults, Faults.parse("noise=3"));
+}
+
+test "a frame is heard when its time on air ends, and the channel is busy meanwhile" {
+    var air: Air = .{};
+    var radios = pair(&air, .{}, .{}, 1);
+    var buffer: [frame.max_size]u8 = undefined;
+    // 13 bytes at SF7 and 250 kHz take 23.04 ms.
+    try radios[0].send("Hello, radio!", 1000);
+    try std.testing.expect(radios[0].transmitting(1000));
+    try std.testing.expectError(error.Transmitting, radios[0].send("again", 1010));
+    try std.testing.expect(radios[1].channelBusy(1000));
+    try std.testing.expectEqual(null, radios[1].receive(1023, &buffer));
+    try std.testing.expectEqualStrings("Hello, radio!", radios[1].receive(1024, &buffer).?);
+    try std.testing.expect(!radios[1].channelBusy(1024));
+    try std.testing.expectEqual(null, radios[1].receive(5000, &buffer));
+}
+
+test "loss drops about the share asked for" {
+    var air: Air = .{};
+    var radios = pair(&air, .{}, .{ .loss_percent = 30 }, 7);
+    var buffer: [frame.max_size]u8 = undefined;
+    var heard: usize = 0;
+    var now: u64 = 0;
+    for (0..1000) |_| {
+        try radios[0].send("ping", now);
+        now += 100;
+        if (radios[1].receive(now, &buffer) != null) heard += 1;
+    }
+    try std.testing.expect(heard > 640 and heard < 760);
+}
+
+test "late frames can overtake earlier ones, and every one still arrives once" {
+    var air: Air = .{};
+    var radios = pair(&air, .{}, .{ .late_ms = 2000 }, 3);
+    var buffer: [frame.max_size]u8 = undefined;
+    var now: u64 = 0;
+    for (0..10) |index| {
+        try radios[0].send(&.{@intCast(index)}, now);
+        now += 50;
+        _ = radios[1].channelBusy(now);
+    }
+    var seen: [10]bool = @splat(false);
+    var in_order = true;
+    var last: u8 = 0;
+    while (now < 5000) : (now += 10) {
+        while (radios[1].receive(now, &buffer)) |bytes| {
+            try std.testing.expect(!seen[bytes[0]]);
+            seen[bytes[0]] = true;
+            if (bytes[0] < last) in_order = false;
+            last = bytes[0];
+        }
+    }
+    for (seen) |was_seen| try std.testing.expect(was_seen);
+    try std.testing.expect(!in_order);
+}
+
+test "a busy channel is busy for about the share asked for, the same at every look" {
+    var air: Air = .{};
+    var radios = pair(&air, .{}, .{ .busy_percent = 25 }, 11);
+    var busy: usize = 0;
+    for (0..2000) |slot| {
+        const now = slot * noise_slot_ms + 50;
+        const first = radios[0].channelBusy(now);
+        try std.testing.expectEqual(first, radios[0].channelBusy(now + 100));
+        if (first) busy += 1;
+    }
+    try std.testing.expect(busy > 400 and busy < 600);
+}
+
+test "a frame that arrives while sending is lost" {
+    var air: Air = .{};
+    var radios = pair(&air, .{}, .{}, 5);
+    var buffer: [frame.max_size]u8 = undefined;
+    try radios[0].send("one", 0);
+    try radios[1].send("two", 0);
+    try std.testing.expectEqual(null, radios[1].receive(1000, &buffer));
+    try std.testing.expectEqual(null, radios[0].receive(1000, &buffer));
+}
+
+test "two copies talk through a folder" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const length = try tmp.dir.realPath(io, &path_buffer);
+    const path = path_buffer[0..length];
+    var first = try Folder.open(io, path, 0xA11C);
+    var second = try Folder.open(io, path, 0x5A44);
+    var a: Sim = .init(.{ .folder = &first }, .{}, .{}, 1);
+    var b: Sim = .init(.{ .folder = &second }, .{}, .{}, 2);
+    var buffer: [frame.max_size]u8 = undefined;
+    // A frame is heard its time on air after the receiver finds it, so each side polls as the
+    // app does with every tick.
+    try a.send("over the folder", 0);
+    _ = b.channelBusy(0);
+    try std.testing.expectEqualStrings("over the folder", b.receive(1000, &buffer).?);
+    try b.send("and back", 2000);
+    _ = a.channelBusy(2000);
+    try std.testing.expectEqualStrings("and back", a.receive(3000, &buffer).?);
+    try std.testing.expectEqual(null, a.receive(4000, &buffer));
+    // A third copy starts later and hears only what is sent after it.
+    var third_folder = try Folder.open(io, path, 0x7777);
+    var c: Sim = .init(.{ .folder = &third_folder }, .{}, .{}, 3);
+    try std.testing.expectEqual(null, c.receive(5000, &buffer));
+    try a.send("all", 6000);
+    _ = c.channelBusy(6000);
+    try std.testing.expectEqualStrings("all", c.receive(7000, &buffer).?);
+}

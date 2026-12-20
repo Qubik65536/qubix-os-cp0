@@ -8,6 +8,11 @@ const App = apps.App;
 
 const columns = 3;
 const rows = 2;
+const Favourite = kit.settings.Favourite;
+const favourite_keys = kit.settings.favourite_keys;
+
+const badge_width = 16;
+const badge_height = 15;
 
 const Direction = enum { up, down, left, right };
 
@@ -35,6 +40,44 @@ fn tileRect(index: usize) kit.Rect {
     const column: i32 = @intCast(index % columns);
     const row: i32 = @intCast(index / columns);
     return .{ .x = 4 + column * 105, .y = 22 + row * 66, .w = 102, .h = 62 };
+}
+
+/// The tile that a key from 1 to 6 opens: left to right across the top row, then the bottom row.
+fn positionOf(character: u8) ?usize {
+    return if (character >= '1' and character <= '0' + apps.per_page) character - '1' else null;
+}
+
+/// The favourite slot of a key from 7 to 0.
+fn favouriteOf(character: u8) ?usize {
+    return std.mem.indexOfScalar(u8, favourite_keys, character);
+}
+
+/// Finds an app by name on any page.
+fn find(pages: apps.Pages, name: []const u8) ?App {
+    for (pages) |page| for (page) |app| if (std.mem.eql(u8, app.name, name)) return app;
+    return null;
+}
+
+/// The key of a favourite that opens this app, if any.
+fn favouriteKey(favourites: []const Favourite, name: []const u8) ?u8 {
+    for (favourites, 0..) |*favourite, slot| {
+        const wanted = favourite.name() orelse continue;
+        if (std.mem.eql(u8, wanted, name)) return favourite_keys[slot];
+    }
+    return null;
+}
+
+/// The tile's position in its top right corner, and the favourite's key in a filled badge
+/// beside it.
+fn drawKeys(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, position: usize, favourite: ?u8, is_selected: bool) void {
+    const top = rect.y + 7;
+    const right = rect.x + rect.w - 9;
+    const color = if (!is_selected) theme.text else if (theme.selected == .fill) theme.text_on_main else theme.name;
+    kit.mono.drawRightAligned(canvas, right, top, &.{'1' + @as(u8, @intCast(position))}, color);
+    const key = favourite orelse return;
+    const badge: kit.Rect = .{ .x = right - kit.mono.advance - 6 - badge_width, .y = top - @divTrunc(badge_height - kit.mono.cap_height, 2), .w = badge_width, .h = badge_height };
+    canvas.fill(badge, theme.highlight);
+    kit.mono.draw(canvas, badge.x + @divTrunc(badge_width - kit.mono.advance, 2), top, &.{key}, theme.background);
 }
 
 /// Draws the wallpaper where there are no tiles.
@@ -96,17 +139,33 @@ pub const Home = struct {
         return false;
     }
 
+    /// The app that a number key opens: a visible tile from 1 to 6, or a favourite from 7 to 0.
+    /// An empty position or slot opens nothing.
+    fn numbered(self: *const Home, character: u8, favourites: []const Favourite) ?App {
+        if (positionOf(character)) |position| {
+            const tiles = self.pages[self.group];
+            return if (position < tiles.len) tiles[position] else null;
+        }
+        const slot = favouriteOf(character) orelse return null;
+        return find(self.pages, favourites[slot].name() orelse return null);
+    }
+
     /// Returns the app to open, if the key opens one.
-    pub fn handleKey(self: *Home, event: kit.KeyEvent) ?App {
+    pub fn handleKey(self: *Home, event: kit.KeyEvent, favourites: []const Favourite) ?App {
         if (!event.down) return null;
         if (directionOf(event)) |direction| self.move(direction);
+        if (event.key == .character and !event.ctrl and !event.alt) return self.numbered(event.key.character, favourites);
         return if (event.is(.enter)) self.pages[self.group][self.selected] else null;
     }
 
-    pub fn render(self: *const Home, canvas: *kit.Canvas, context: kit.Context) void {
+    pub fn render(self: *const Home, canvas: *kit.Canvas, context: kit.Context, favourites: []const Favourite) void {
         const tiles = self.pages[self.group];
         drawWallpaper(canvas, context, tiles.len);
-        for (tiles, 0..) |*app, index| app.drawTile(canvas, context.theme, tileRect(index), index == self.selected);
+        for (tiles, 0..) |*app, index| {
+            const is_selected = index == self.selected;
+            app.drawTile(canvas, context.theme, tileRect(index), is_selected);
+            drawKeys(canvas, context.theme, tileRect(index), index, favouriteKey(favourites, app.name), is_selected);
+        }
         kit.widgets.drawTitleBar(canvas, context.theme, "qubix@cp0:~$", context.status);
         kit.widgets.drawHintBar(canvas, context.theme, &.{
             .{ .key = "ent", .action = "open" },
@@ -116,8 +175,14 @@ pub const Home = struct {
     }
 };
 
+const default_favourites = (kit.settings.Values{}).favourites;
+
 fn pressKeys(home: *Home, keys: []const u8) void {
-    for (keys) |letter| _ = home.handleKey(.{ .key = .{ .character = letter }, .down = true });
+    for (keys) |letter| _ = home.handleKey(.{ .key = .{ .character = letter }, .down = true }, &default_favourites);
+}
+
+fn pressDigit(home: *Home, digit: u8, favourites: []const Favourite) ?App {
+    return home.handleKey(.{ .key = .{ .character = digit }, .down = true }, favourites);
 }
 
 test "the arrows move between tiles and stop at the edges" {
@@ -146,7 +211,7 @@ test "the edge leads to the next page and back" {
 test "enter opens the selected app" {
     var home: Home = .{};
     pressKeys(&home, "c");
-    const app = home.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    const app = home.handleKey(.{ .key = .{ .named = .enter }, .down = true }, &default_favourites);
     try std.testing.expectEqualStrings("files", app.?.name);
 }
 
@@ -155,14 +220,52 @@ test "an installed app gets its own page and can be selected by name" {
     const pages = apps.built_in ++ [_][]const App{&installed};
     var home: Home = .{ .pages = &pages };
     try std.testing.expect(home.select("christmas-tree"));
-    try std.testing.expectEqual(2, home.group);
+    try std.testing.expectEqual(apps.built_in.len, home.group);
     try std.testing.expect(!home.select("nothing"));
-    const app = home.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    const app = home.handleKey(.{ .key = .{ .named = .enter }, .down = true }, &default_favourites);
     try std.testing.expectEqualStrings("/apps/christmas-tree/app", app.?.program.?);
 }
 
 test "key releases are ignored" {
     var home: Home = .{};
-    _ = home.handleKey(.{ .key = .{ .character = 'c' }, .down = false });
+    _ = home.handleKey(.{ .key = .{ .character = 'c' }, .down = false }, &default_favourites);
+    try std.testing.expect(home.handleKey(.{ .key = .{ .character = '1' }, .down = false }, &default_favourites) == null);
     try std.testing.expectEqual(0, home.selected);
+}
+
+test "1 to 6 open the visible tiles of the page" {
+    var home: Home = .{};
+    try std.testing.expectEqualStrings("settings", pressDigit(&home, '1', &default_favourites).?.name);
+    try std.testing.expectEqualStrings("keyboard", pressDigit(&home, '6', &default_favourites).?.name);
+    pressKeys(&home, "xccc");
+    try std.testing.expectEqualStrings("messages", pressDigit(&home, '2', &default_favourites).?.name);
+    try std.testing.expectEqual(1, home.group); // a number doesn't move the selection
+    try std.testing.expectEqual(3, home.selected);
+}
+
+test "empty positions on a partial page open nothing" {
+    const installed = [_]App{ .{ .name = "alpha", .program = "a" }, .{ .name = "beta", .program = "b" } };
+    const pages = apps.built_in ++ [_][]const App{&installed};
+    var home: Home = .{ .pages = &pages };
+    _ = home.select("alpha");
+    try std.testing.expectEqualStrings("beta", pressDigit(&home, '2', &default_favourites).?.name);
+    for ("3456") |digit| try std.testing.expect(pressDigit(&home, digit, &default_favourites) == null);
+}
+
+test "7 to 0 open the favourites from any page" {
+    var favourites = default_favourites;
+    favourites[1] = .{};
+    favourites[2] = Favourite.of("missing").?;
+    var home: Home = .{};
+    for (0..2) |_| {
+        try std.testing.expectEqualStrings("messages", pressDigit(&home, '7', &favourites).?.name);
+        try std.testing.expect(pressDigit(&home, '8', &favourites) == null); // empty
+        try std.testing.expect(pressDigit(&home, '9', &favourites) == null); // not installed
+        try std.testing.expectEqualStrings("files", pressDigit(&home, '0', &favourites).?.name);
+        pressKeys(&home, "ccc");
+    }
+    try std.testing.expectEqual('0', favouriteKey(&favourites, "files").?);
+    try std.testing.expectEqual(null, favouriteKey(&favourites, "gps"));
+    // With Ctrl, a digit is no shortcut.
+    try std.testing.expect(home.handleKey(.{ .key = .{ .character = '7' }, .down = true, .ctrl = true }, &favourites) == null);
 }

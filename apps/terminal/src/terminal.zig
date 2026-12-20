@@ -25,9 +25,24 @@ const busy_ms = 2000;
 const busy_poll_ms = 30;
 const idle_poll_ms = 200;
 const bell_ms = 150;
+/// How long a command's output may keep coming after it has ended, for a program it left
+/// running in the background that keeps the terminal open.
+const drain_ms = 500;
+/// How long a command may run on after closing its terminal before it gets SIGHUP.
+const hang_up_ms = 2000;
 
-/// Screens for the documentation, shown without a shell.
-pub const Example = enum { shell, wide };
+/// Screens for the documentation, shown without a shell. `finished` is a command that has
+/// ended, as Python runs a script.
+pub const Example = enum { shell, wide, finished };
+
+/// The line that replaces the cursor when a command has ended.
+fn endText(exit: ptys.Exit, buffer: *[48]u8) []const u8 {
+    return switch (exit) {
+        .code => |code| std.fmt.bufPrint(buffer, "[exited {d}] press a key", .{code}),
+        .signal => |signal| std.fmt.bufPrint(buffer, "[signal {d}] press a key", .{signal}),
+        .unknown => "[ended] press a key",
+    } catch unreachable;
+}
 
 /// What the font can draw for a character: ASCII as it is, box drawing as - | and +, and ?
 /// for the rest.
@@ -122,6 +137,16 @@ pub const Terminal = struct {
     grid: grids.Grid = .{},
     /// What start() runs. Without it, as in a snapshot, no shell starts.
     command: ?ptys.Command = null,
+    /// The command line in the title, when Terminal runs a command instead of the shell.
+    /// Then the screen stays when the command ends.
+    title_command: ?[]const u8 = null,
+    /// How the command ended. The next key quits.
+    ended: ?ptys.Exit = null,
+    /// Time since the command ended while its output is still open.
+    exited_ms: u32 = 0,
+    /// Time since the command closed its terminal while it still runs.
+    closed_ms: u32 = 0,
+    hung_up: bool = false,
     pty: ?ptys.Pty = null,
     /// Why there is no shell, shown instead of it.
     problem: ?[]const u8 = null,
@@ -143,6 +168,11 @@ pub const Terminal = struct {
     pub fn setUp(self: *Terminal, command: ?ptys.Command) void {
         self.grid.init(narrow_columns, rows);
         self.command = command;
+        self.title_command = if (command) |prepared| prepared.line else null;
+        self.ended = null;
+        self.exited_ms = 0;
+        self.closed_ms = 0;
+        self.hung_up = false;
         self.pty = null;
         self.problem = null;
         self.wide = false;
@@ -165,7 +195,8 @@ pub const Terminal = struct {
         }
         const command = self.command orelse return .none;
         self.pty = ptys.Pty.start(command, self.size()) catch |err| {
-            self.problem = std.fmt.bufPrint(&self.problem_buffer, "The shell didn't start: {t}.", .{err}) catch "The shell didn't start.";
+            const what = if (command.line == null) "shell" else "command";
+            self.problem = std.fmt.bufPrint(&self.problem_buffer, "The {s} didn't start: {t}.", .{ what, err }) catch "It didn't start.";
             return .none;
         };
         return .none;
@@ -200,6 +231,7 @@ pub const Terminal = struct {
         }
         if (!event.down) return .none;
         if (self.problem != null) return if (event.is(.esc)) .quit else .none;
+        if (self.ended != null) return .quit;
         if (event.is(.esc)) self.esc_held_ms = 0;
         if (event.key == .named and !event.ctrl) switch (event.key.named) {
             .f4 => {
@@ -240,8 +272,8 @@ pub const Terminal = struct {
     }
 
     /// Feeds the shell's output to the grid and answers its questions, such as for the
-    /// cursor position. Returns whether the session is over.
-    fn readOutput(self: *Terminal, pty: ptys.Pty) bool {
+    /// cursor position. Returns whether the output has closed.
+    fn readOutput(self: *Terminal, pty: *const ptys.Pty) bool {
         var ended = false;
         // A limit, so that a flood of output can't keep the app from drawing.
         for (0..64) |_| switch (pty.read(&read_buffer)) {
@@ -261,17 +293,56 @@ pub const Terminal = struct {
             self.seen_bells = self.grid.bells;
             self.ringing_ms = bell_ms;
         }
-        if (!ended and !pty.hasExited()) return false;
+        return ended;
+    }
+
+    /// Writes how the command ended below its output, where the cursor was.
+    fn showEnd(self: *Terminal, exit: ptys.Exit) void {
+        self.ended = exit;
+        self.back = 0;
+        // The program may have left colours or the alternate screen behind.
+        self.grid.feed("\x1b[m\x1b[?1049l");
+        if (self.grid.cursor.x != 0) self.grid.feed("\r\n");
+        var buffer: [48]u8 = undefined;
+        self.grid.feed("\x1b[33m");
+        self.grid.feed(endText(exit, &buffer));
+        self.grid.feed("\x1b[m\x1b[?25l");
+    }
+
+    /// A command's screen stays when it ends, with how it ended, until a key.
+    fn followCommand(self: *Terminal, pty: *ptys.Pty, closed: bool, elapsed_ms: u32) void {
+        const exited = pty.hasExited();
+        if (closed and !exited) {
+            self.closed_ms +|= elapsed_ms;
+            if (self.closed_ms >= hang_up_ms and !self.hung_up) {
+                pty.hangUp();
+                self.hung_up = true;
+            }
+            return;
+        }
+        if (!exited) return;
+        self.exited_ms +|= elapsed_ms;
+        // Output written just before the end may still be on its way.
+        if (!closed and self.exited_ms < drain_ms) return;
         pty.close();
-        return true;
+        const exit = pty.exit orelse .unknown;
+        self.pty = null;
+        self.showEnd(exit);
     }
 
     pub fn tick(self: *Terminal, elapsed_ms: u32) kit.Action {
         if (self.esc_held_ms) |*held| held.* +|= elapsed_ms;
         self.quiet_ms +|= elapsed_ms;
         self.ringing_ms -|= elapsed_ms;
-        const pty = self.pty orelse return .none;
-        if (!self.readOutput(pty)) return .none;
+        const pty = if (self.pty) |*pty| pty else return .none;
+        const closed = self.readOutput(pty);
+        if (self.title_command != null) {
+            self.followCommand(pty, closed, elapsed_ms);
+            return .none;
+        }
+        // The shell: Terminal ends with it.
+        if (!closed and !pty.hasExited()) return .none;
+        pty.close();
         self.pty = null;
         return .quit;
     }
@@ -296,7 +367,21 @@ pub const Terminal = struct {
                     "Harbour Lights           Drum    C    -11          -4              room mics\r\n" ++
                     prompt);
             },
+            .finished => {
+                self.title_command = "python3 python/convert.py";
+                self.grid.feed("69.8\r\n");
+                self.showEnd(.{ .code = 0 });
+            },
         }
+    }
+
+    /// The command, or else the title that the program set, or else "terminal".
+    fn titleText(self: *const Terminal, buffer: *[64]u8) []const u8 {
+        const back = if (self.grid.using_alternate) 0 else @min(self.back, self.grid.history_count);
+        if (back > 0) return std.fmt.bufPrint(buffer, "scrollback -{d}", .{back}) catch unreachable;
+        if (self.title_command) |command| return drawable(command, buffer);
+        if (self.grid.title_length > 0) return drawable(self.grid.titleText(), buffer);
+        return "terminal";
     }
 
     fn renderGrid(self: *const Terminal, canvas: *kit.Canvas, theme: *const kit.Theme) void {
@@ -354,9 +439,7 @@ pub const Terminal = struct {
 
         var title_buffer: [64]u8 = undefined;
         const back = if (self.grid.using_alternate) 0 else @min(self.back, self.grid.history_count);
-        const title = if (back > 0)
-            std.fmt.bufPrint(&title_buffer, "scrollback -{d}", .{back}) catch unreachable
-        else if (self.grid.title_length > 0) drawable(self.grid.titleText(), &title_buffer) else "terminal";
+        const title = self.titleText(&title_buffer);
         var view_buffer: [16]u8 = undefined;
         const view = if (self.wide)
             std.fmt.bufPrint(&view_buffer, "{d}-{d} / {d}", .{ self.pan + 1, self.pan + visible_columns, wide_columns }) catch unreachable
@@ -364,7 +447,9 @@ pub const Terminal = struct {
             std.fmt.bufPrint(&view_buffer, "{d} / wrap", .{narrow_columns}) catch unreachable;
         drawTitleBar(canvas, theme, title, view, self.ringing_ms > 0);
 
-        kit.widgets.drawHintBar(canvas, theme, if (back > 0) &.{
+        kit.widgets.drawHintBar(canvas, theme, if (self.ended != null) &.{
+            .{ .key = "any key", .action = "close" },
+        } else if (back > 0) &.{
             .{ .key = "alt+pgup", .action = "older" },
             .{ .key = "alt+pgdn", .action = "newer" },
         } else if (self.wide) &.{
@@ -492,4 +577,108 @@ test "random keys and output never crash the view" {
         try std.testing.expect(terminal.pan + visible_columns <= terminal.grid.columns or !terminal.wide);
         if (step % 50 == 0) terminal.render(&test_canvas, context);
     }
+}
+
+/// Runs the arguments as Terminal does, until the command has ended or 10 s have passed.
+fn runToEnd(arena: std.mem.Allocator, arguments: []const [:0]const u8) !kit.Action {
+    var environment = std.process.Environ.Map.init(arena);
+    try environment.put("PATH", "/usr/bin:/bin");
+    const terminal = &test_terminal;
+    terminal.setUp(try ptys.Command.prepare(arena, &environment, arguments));
+    _ = terminal.start();
+    var waited_ms: u32 = 0;
+    while (waited_ms < 10_000) : (waited_ms += 10) {
+        const action = terminal.tick(10);
+        if (action != .none or terminal.ended != null) return action;
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    }
+    return error.Timeout;
+}
+
+test "a command keeps its screen and exit status until a key" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectEqual(kit.Action.none, try runToEnd(arena.allocator(), &.{"printf hi; exit 3"}));
+    const terminal = &test_terminal;
+    try std.testing.expectEqual(ptys.Exit{ .code = 3 }, terminal.ended.?);
+    var text: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("hi", terminal.grid.rowText(0, &text));
+    try std.testing.expectEqualStrings("[exited 3] press a key", terminal.grid.rowText(1, &text));
+    var title: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("printf hi; exit 3", terminal.titleText(&title));
+    try std.testing.expectEqual(null, terminal.tickInterval());
+    // The key that ended the command may still come up: only a new key quits.
+    try std.testing.expectEqual(kit.Action.none, terminal.handleKey(.{ .key = .{ .named = .enter }, .down = false }));
+    try std.testing.expectEqual(kit.Action.quit, terminal.handleKey(.{ .key = .{ .character = 'q' }, .down = true }));
+}
+
+test "one argument is a command line, so its quotes group words" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    _ = try runToEnd(arena.allocator(), &.{"printf '%s|' 'a b' \"it's\" '$HOME' 'x\"y'"});
+    var text: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("a b|it's|$HOME|x\"y|", test_terminal.grid.rowText(0, &text));
+    try std.testing.expectEqual(ptys.Exit{ .code = 0 }, test_terminal.ended.?);
+}
+
+test "several arguments reach the program unchanged" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    _ = try runToEnd(arena.allocator(), &.{ "printf", "%s|", "a b", "it's", "$HOME", ";exit 4" });
+    var text: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("a b|it's|$HOME|;exit 4|", test_terminal.grid.rowText(0, &text));
+    try std.testing.expectEqual(ptys.Exit{ .code = 0 }, test_terminal.ended.?);
+    var title: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("printf %s| a b it's $HOME ;exit 4", test_terminal.titleText(&title));
+}
+
+test "a command killed by a signal says which, and a missing one exits with 127" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    _ = try runToEnd(arena.allocator(), &.{"kill -TERM $$"});
+    try std.testing.expectEqual(ptys.Exit{ .signal = 15 }, test_terminal.ended.?);
+    var text: [256]u8 = undefined;
+    const kept = test_terminal.grid.cursor.y;
+    try std.testing.expectEqualStrings("[signal 15] press a key", test_terminal.grid.rowText(kept, &text));
+    _ = try runToEnd(arena.allocator(), &.{ "no-such-program-for-qubix", "x" });
+    try std.testing.expectEqual(ptys.Exit{ .code = 127 }, test_terminal.ended.?);
+}
+
+test "the shell, unlike a command, quits as soon as it ends" {
+    if (!ptys.supported) return error.SkipZigTest;
+    const argv = [_:null]?[*:0]const u8{ "/bin/sh", "-c", "exit 2" };
+    const envp = [_:null]?[*:0]const u8{"PATH=/usr/bin:/bin"};
+    const terminal = &test_terminal;
+    terminal.setUp(.{ .path = "/bin/sh", .argv = &argv, .envp = &envp });
+    _ = terminal.start();
+    var waited_ms: u32 = 0;
+    while (waited_ms < 10_000) : (waited_ms += 10) {
+        if (terminal.tick(10) == .quit) break;
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    } else return error.Timeout;
+    try std.testing.expectEqual(null, terminal.ended);
+}
+
+test "a status from wait() reads as an exit status or a signal" {
+    try std.testing.expectEqual(ptys.Exit{ .code = 3 }, ptys.decodeStatus(0x0300));
+    try std.testing.expectEqual(ptys.Exit{ .code = 0 }, ptys.decodeStatus(0));
+    try std.testing.expectEqual(ptys.Exit{ .signal = 15 }, ptys.decodeStatus(0x000f));
+    try std.testing.expectEqual(ptys.Exit{ .signal = 9 }, ptys.decodeStatus(0x0089));
+    try std.testing.expectEqual(ptys.Exit.unknown, ptys.decodeStatus(0x137f));
+}
+
+test "the finished example shows the output and how the command ended" {
+    const terminal = &test_terminal;
+    terminal.showExample(.finished);
+    var text: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("69.8", terminal.grid.rowText(0, &text));
+    try std.testing.expectEqualStrings("[exited 0] press a key", terminal.grid.rowText(1, &text));
+    var title: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("python3 python/convert.py", terminal.titleText(&title));
+    const theme = kit.BuiltInTheme.default.load();
+    terminal.render(&test_canvas, .{ .theme = &theme, .status = .{} });
 }

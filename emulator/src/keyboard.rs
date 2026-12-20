@@ -141,13 +141,16 @@ pub fn keys() -> Vec<Key> {
     keys
 }
 
-/// The key name that an action produces with these modifiers. A modifier produces none.
+/// The key name that an action produces with these modifiers. A modifier produces none. Fn with
+/// a named key that has nothing on the Fn layer, such as Tab, keeps the Fn: `fn+tab`.
 pub fn key_name(action: KeyAction, modifiers: StickyModifiers) -> Option<String> {
     let Input(base, function, symbol) = action else {
         return None;
     };
     let mut name = if modifiers.function && !function.is_empty() {
         function.to_string()
+    } else if modifiers.function && base.len() > 1 {
+        format!("fn+{base}")
     } else if modifiers.symbol && !symbol.is_empty() {
         symbol.to_string()
     } else if modifiers.shift && base.len() == 1 {
@@ -233,6 +236,9 @@ mod tests {
         assert_eq!(key_name(named("h"), shift).as_deref(), Some("H"));
         assert_eq!(key_name(named("enter"), shift).as_deref(), Some("enter"));
         assert_eq!(key_name(Modify(Modifier::Fn), function), None);
+        assert_eq!(key_name(named("tab"), function).as_deref(), Some("fn+tab"));
+        assert_eq!(key_name(named("space"), function).as_deref(), Some("fn+space"));
+        assert_eq!(key_name(named("g"), function).as_deref(), Some("g"));
     }
 
     #[test]

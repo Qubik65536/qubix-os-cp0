@@ -1,5 +1,7 @@
 //! Builds Network on its own. The build at the root of the repository also builds it, as
-//! qubix-network beside the system. QUBIX_LINUX_ROOT=sample tries it with simulated files.
+//! qubix-network beside the system. QUBIX_LINUX_ROOT=sample tries it with simulated files,
+//! and with the scan of nearby networks in sample/iw-scan.txt. QUBIX_WIFI_SCAN names another
+//! saved scan.
 //!
 //!     zig build           the app, for this computer
 //!     zig build test      its tests, and a run without a screen
@@ -30,7 +32,9 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setCwd(b.path("."));
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_LINUX_ROOT", "sample");
-    run.setStdIn(.{ .bytes = "key down x\nkey down f\nkey down esc\n" });
+    // Select Ethernet and back, open the channels, move, change bands, then back out to quit.
+    run.setStdIn(.{ .bytes = "key down x\nkey down f\nkey down enter\nkey down c\nkey down b\nkey down z\n" ++
+        "key down esc\nkey down esc\n" });
     run.expectExitCode(0);
     return run;
 }

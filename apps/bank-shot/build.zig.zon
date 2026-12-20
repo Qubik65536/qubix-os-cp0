@@ -1,0 +1,10 @@
+.{
+    .name = .bank_shot,
+    .version = "0.1.0",
+    .fingerprint = 0x167da3577c4e1df, // made from the name above, as Zig expects
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .kit = .{ .path = "../../kit" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "app.conf", "icon.txt", "src" },
+}

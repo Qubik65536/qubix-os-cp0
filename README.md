@@ -32,8 +32,10 @@ These parts are built: **the home screen, search, the lock screen, and the emula
 > **Qubix OS has not been tested on a physical CardputerZero yet.**
 > Tests so far use the emulator and simulated Linux files.
 
-Settings, Files, Terminal, Editor, Calculator, Network and GPS work in their first
-versions; the other apps behind the tiles are placeholders.
+Every Home tile opens a first version of its app: Settings, Files, Terminal, Network, SSH,
+Keyboard and mouse, GPS, Messages, the Sub-GHz listener, NFC, Calculator, Editor,
+Tailscale, Python, OCaml, Rust, Trace, Bank Shot and Key Lab. Apps for the caps and the
+radios run on simulated hardware until we have a device.
 The emulator is built and tested on macOS, Linux and Windows, but used only on macOS so far.
 
 ### Offline demos
@@ -118,7 +120,8 @@ You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
 ```
 
 The app starts with the catalogue of 72 demos to copy from. Esc on its first screen
-quits it, and Home shows it on a page of its own. Holding Esc ends it from anywhere.
+quits it, and Home shows it on a page of its own. Holding Esc goes Home from anywhere,
+and Fn+Tab switches back to it.
 `./qubix` without arguments lists every command. See
 [apps from a template](docs/how-it-works.md#apps-from-a-template).
 

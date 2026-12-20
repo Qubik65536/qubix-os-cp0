@@ -81,6 +81,10 @@ fn codes(name: &str) -> Option<Vec<u16>> {
             name = rest;
         }
     }
+    // The device's driver applies Fn itself, and Fn+Tab reaches an app as Tab.
+    if name.len() > "fn+".len() {
+        name = name.strip_prefix("fn+").unwrap_or(name);
+    }
     if let Some(code) = named_code(name) {
         codes.push(code);
         return Some(codes);
@@ -167,6 +171,7 @@ mod tests {
         assert_eq!(codes("`"), Some(vec![41]));
         assert_eq!(codes("ctrl+c"), Some(vec![LEFT_CTRL, 46]));
         assert_eq!(codes("up"), Some(vec![103]));
+        assert_eq!(codes("fn+tab"), Some(vec![15]));
         assert_eq!(codes("warp"), None);
     }
 

@@ -39,6 +39,17 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     return run;
 }
 
+/// The same with a command instead of the shell: it ends, and a key closes its screen.
+fn addCommandSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const run = b.addRunArtifact(app);
+    run.setCwd(b.tmpPath());
+    run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test-command.frame");
+    run.addArg("printf hi; exit 3");
+    run.setStdIn(.{ .bytes = "tick 100\nkey down f6\nkey down a\n" });
+    run.expectExitCode(0);
+    return run;
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     // Not Debug, which is too slow for animations. This one keeps every safety check.
@@ -56,4 +67,5 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run the tests, then start the app without a screen and press keys");
     test_step.dependOn(&b.addRunArtifact(tests).step);
     test_step.dependOn(&addSmokeTest(b, app).step);
+    test_step.dependOn(&addCommandSmokeTest(b, app).step);
 }

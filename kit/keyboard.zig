@@ -23,6 +23,8 @@ const left_ctrl = 29;
 const right_ctrl = 97;
 const left_alt = 56;
 const right_alt = 100;
+/// What the Fn key of the device sends, and the code Linux has for Fn on other keyboards.
+const function_codes = [_]u16{ 389, 464 };
 
 /// The first code of each row of letters, see input-event-codes.h of Linux.
 const letter_rows = [_]struct { first: u16, letters: []const u8 }{
@@ -115,6 +117,8 @@ pub const Decoder = struct {
     shift: bool = false,
     ctrl: bool = false,
     alt: bool = false,
+    /// Fn, for the keys whose Fn layer the driver leaves alone, such as Fn+Tab.
+    function: bool = false,
     /// What each key was when it went down. A modifier may come up before the key does, and the
     /// release must still name the same key.
     pressed: [256]?KeyEvent = @splat(null),
@@ -127,6 +131,7 @@ pub const Decoder = struct {
             left_shift, right_shift => self.shift = is_down,
             left_ctrl, right_ctrl => self.ctrl = is_down,
             left_alt, right_alt => self.alt = is_down,
+            function_codes[0], function_codes[1] => self.function = is_down,
             else => {
                 if (code >= self.pressed.len) return null;
                 if (!is_down) {
@@ -139,7 +144,7 @@ pub const Decoder = struct {
                     .{ .named = named }
                 else
                     .{ .character = character(self.layout, code, self.shift) orelse return null };
-                self.pressed[code] = .{ .key = key, .down = true, .ctrl = self.ctrl, .alt = self.alt };
+                self.pressed[code] = .{ .key = key, .down = true, .ctrl = self.ctrl, .alt = self.alt, .function = self.function };
                 return self.pressed[code];
             },
         }
@@ -184,6 +189,15 @@ test "every printable character can be typed in both layouts" {
             try std.testing.expect(found);
         }
     }
+}
+
+test "fn with tab is the switch key" {
+    var decoder: Decoder = .{ .layout = .device };
+    try std.testing.expect(decoder.decode(389, 1) == null);
+    const switch_key = decoder.decode(15, 1).?;
+    try std.testing.expect(switch_key.function and switch_key.is(.tab));
+    _ = decoder.decode(389, 0);
+    try std.testing.expect(!decoder.decode(15, 1).?.function);
 }
 
 test "ctrl belongs to the key" {

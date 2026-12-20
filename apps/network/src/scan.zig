@@ -1,0 +1,230 @@
+//! Nearby Wi-Fi networks from "iw dev wlan0 scan": each network's frequency, channel, signal and
+//! name, and per channel of a band the number of networks and the strongest signal.
+
+const std = @import("std");
+
+pub const max_networks = 64;
+
+pub const Band = enum {
+    ghz_2_4,
+    ghz_5,
+
+    pub fn label(self: Band) []const u8 {
+        return switch (self) {
+            .ghz_2_4 => "2.4 GHz",
+            .ghz_5 => "5 GHz",
+        };
+    }
+
+    /// The 20 MHz channels a network can use, as most countries allow them.
+    pub fn channels(self: Band) []const u8 {
+        return switch (self) {
+            .ghz_2_4 => &.{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 },
+            .ghz_5 => &.{ 36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165 },
+        };
+    }
+
+    pub fn other(self: Band) Band {
+        return if (self == .ghz_2_4) .ghz_5 else .ghz_2_4;
+    }
+};
+
+pub const Place = struct { band: Band, channel: u8 };
+
+/// The band and channel of a centre frequency in MHz.
+pub fn placeOf(mhz: u32) ?Place {
+    if (mhz == 2484) return .{ .band = .ghz_2_4, .channel = 14 };
+    if (mhz >= 2412 and mhz <= 2472 and (mhz - 2407) % 5 == 0) return .{ .band = .ghz_2_4, .channel = @intCast((mhz - 2407) / 5) };
+    if (mhz >= 5160 and mhz <= 5885 and mhz % 5 == 0) return .{ .band = .ghz_5, .channel = @intCast((mhz - 5000) / 5) };
+    return null;
+}
+
+pub const Network = struct {
+    /// The centre frequency in MHz.
+    frequency: u32 = 0,
+    /// In dBm.
+    signal: ?i32 = null,
+    /// From the beacon, for when the frequency is missing.
+    channel: ?u8 = null,
+    /// The network this device is connected to.
+    associated: bool = false,
+    ssid_buffer: [32]u8 = undefined,
+    ssid_len: usize = 0,
+
+    pub fn ssid(self: *const Network) []const u8 {
+        return self.ssid_buffer[0..self.ssid_len];
+    }
+
+    pub fn place(self: *const Network) ?Place {
+        if (placeOf(self.frequency)) |found| return found;
+        const channel = self.channel orelse return null;
+        return .{ .band = if (channel <= 14) .ghz_2_4 else .ghz_5, .channel = channel };
+    }
+};
+
+pub const Scan = struct {
+    networks: [max_networks]Network = undefined,
+    count: usize = 0,
+
+    pub fn all(self: *const Scan) []const Network {
+        return self.networks[0..self.count];
+    }
+
+    /// The network this device is connected to, if the scan saw it.
+    pub fn associated(self: *const Scan) ?*const Network {
+        for (self.all()) |*network| if (network.associated) return network;
+        return null;
+    }
+};
+
+/// What the readings below the chart show for one channel.
+pub const Reading = struct {
+    count: usize = 0,
+    /// In dBm; none when the channel is empty.
+    strongest: ?i32 = null,
+};
+
+pub fn readingAt(scan: *const Scan, band: Band, channel: u8) Reading {
+    var reading: Reading = .{};
+    for (scan.all()) |*network| {
+        const found = network.place() orelse continue;
+        if (found.band != band or found.channel != channel) continue;
+        reading.count += 1;
+        if (network.signal) |dbm| reading.strongest = @max(reading.strongest orelse dbm, dbm);
+    }
+    return reading;
+}
+
+/// The most networks on one channel of the band.
+pub fn busiest(scan: *const Scan, band: Band) usize {
+    var most: usize = 0;
+    for (band.channels()) |channel| most = @max(most, readingAt(scan, band, channel).count);
+    return most;
+}
+
+/// The height of a channel's bar in a chart "full" pixels high. An empty channel keeps a thin
+/// line, and the chart's scale never drops below four networks, so one network isn't a full bar.
+pub fn barHeight(count: usize, most: usize, full: i32) i32 {
+    if (count == 0) return 1;
+    const scale: i32 = @intCast(@max(most, 4));
+    return @max(3, @divTrunc(@as(i32, @intCast(count)) * full, scale));
+}
+
+fn parseLeadingInt(text: []const u8) ?i64 {
+    var end: usize = 0;
+    if (end < text.len and text[end] == '-') end += 1;
+    while (end < text.len and std.ascii.isDigit(text[end])) end += 1;
+    return std.fmt.parseInt(i64, text[0..end], 10) catch null;
+}
+
+/// Reads the scan. Each network starts at a line "BSS <address>(on wlan0)", with "-- associated"
+/// for the one this device is connected to; its fields follow, indented.
+pub fn parse(text: []const u8, scan: *Scan) void {
+    scan.* = .{};
+    var current: ?*Network = null;
+    var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+    while (lines.next()) |line| {
+        if (std.mem.startsWith(u8, line, "BSS ")) {
+            current = null;
+            if (scan.count == max_networks) continue;
+            scan.networks[scan.count] = .{ .associated = std.mem.indexOf(u8, line, "associated") != null };
+            current = &scan.networks[scan.count];
+            scan.count += 1;
+            continue;
+        }
+        const network = current orelse continue;
+        const field = std.mem.trim(u8, line, " \t*");
+        if (std.mem.startsWith(u8, field, "freq: ")) {
+            network.frequency = std.math.cast(u32, parseLeadingInt(field[6..]) orelse 0) orelse 0;
+        } else if (std.mem.startsWith(u8, field, "signal: ")) {
+            const value = field[8..];
+            const dbm = std.fmt.parseFloat(f64, value[0 .. std.mem.indexOfScalar(u8, value, ' ') orelse value.len]) catch continue;
+            network.signal = @intFromFloat(@round(dbm));
+        } else if (std.mem.startsWith(u8, field, "SSID: ") and network.ssid_len == 0) {
+            const name = field[6..];
+            network.ssid_len = @min(name.len, network.ssid_buffer.len);
+            @memcpy(network.ssid_buffer[0..network.ssid_len], name[0..network.ssid_len]);
+        } else if (std.mem.startsWith(u8, field, "DS Parameter set: channel ")) {
+            network.channel = std.math.cast(u8, parseLeadingInt(field[26..]) orelse 0);
+        } else if (std.mem.startsWith(u8, field, "primary channel: ") and network.channel == null) {
+            network.channel = std.math.cast(u8, parseLeadingInt(field[17..]) orelse 0);
+        }
+    }
+}
+
+const sample_scan =
+    \\BSS 02:00:00:00:00:01(on wlan0) -- associated
+    \\    last seen: 1031.452s [boottime]
+    \\    TSF: 0 usec (0d, 00:00:00)
+    \\    freq: 2437
+    \\    beacon interval: 100 TUs
+    \\    signal: -58.00 dBm
+    \\    SSID: home
+    \\    DS Parameter set: channel 6
+    \\BSS 02:00:00:00:00:02(on wlan0)
+    \\    freq: 2437.0
+    \\    signal: -52.00 dBm
+    \\    SSID: cafe
+    \\BSS 02:00:00:00:00:03(on wlan0)
+    \\    freq: 5180
+    \\    signal: -71.00 dBm
+    \\    SSID:
+    \\    HT operation:
+    \\         * primary channel: 36
+    \\BSS 02:00:00:00:00:04(on wlan0)
+    \\    signal: -80.00 dBm
+    \\    SSID: old-router
+    \\    DS Parameter set: channel 11
+;
+
+test "networks with their frequency, channel, signal and name" {
+    var scan: Scan = .{};
+    parse(sample_scan, &scan);
+    try std.testing.expectEqual(4, scan.count);
+    const home = scan.associated().?;
+    try std.testing.expectEqualStrings("home", home.ssid());
+    try std.testing.expectEqual(2437, home.frequency);
+    try std.testing.expectEqual(-58, home.signal.?);
+    try std.testing.expectEqual(Place{ .band = .ghz_2_4, .channel = 6 }, home.place().?);
+    try std.testing.expectEqual(2437, scan.networks[1].frequency);
+    // A hidden network has no name and still counts.
+    try std.testing.expectEqualStrings("", scan.networks[2].ssid());
+    try std.testing.expectEqual(Place{ .band = .ghz_5, .channel = 36 }, scan.networks[2].place().?);
+    // Without a frequency the beacon's channel places it.
+    try std.testing.expectEqual(Place{ .band = .ghz_2_4, .channel = 11 }, scan.networks[3].place().?);
+}
+
+test "frequencies map to channels" {
+    try std.testing.expectEqual(Place{ .band = .ghz_2_4, .channel = 1 }, placeOf(2412).?);
+    try std.testing.expectEqual(Place{ .band = .ghz_2_4, .channel = 13 }, placeOf(2472).?);
+    try std.testing.expectEqual(Place{ .band = .ghz_2_4, .channel = 14 }, placeOf(2484).?);
+    try std.testing.expectEqual(Place{ .band = .ghz_5, .channel = 165 }, placeOf(5825).?);
+    try std.testing.expectEqual(null, placeOf(2400));
+    try std.testing.expectEqual(null, placeOf(5955)); // 6 GHz
+}
+
+test "a channel's reading counts its networks and keeps the strongest signal" {
+    var scan: Scan = .{};
+    parse(sample_scan, &scan);
+    try std.testing.expectEqual(Reading{ .count = 2, .strongest = -52 }, readingAt(&scan, .ghz_2_4, 6));
+    try std.testing.expectEqual(Reading{ .count = 1, .strongest = -80 }, readingAt(&scan, .ghz_2_4, 11));
+    try std.testing.expectEqual(Reading{}, readingAt(&scan, .ghz_2_4, 1));
+    try std.testing.expectEqual(2, busiest(&scan, .ghz_2_4));
+    try std.testing.expectEqual(1, busiest(&scan, .ghz_5));
+}
+
+test "bars grow with the count, against at least four networks" {
+    try std.testing.expectEqual(1, barHeight(0, 5, 40));
+    try std.testing.expectEqual(40, barHeight(5, 5, 40));
+    try std.testing.expectEqual(10, barHeight(1, 1, 40));
+    try std.testing.expect(barHeight(2, 5, 40) < barHeight(3, 5, 40));
+    try std.testing.expectEqual(3, barHeight(1, 40, 40));
+}
+
+test "an empty or broken scan has no networks" {
+    var scan: Scan = .{};
+    parse("", &scan);
+    try std.testing.expectEqual(0, scan.count);
+    parse("command failed: Operation not permitted (-1)\n\tfreq: 2412\n", &scan);
+    try std.testing.expectEqual(0, scan.count);
+}

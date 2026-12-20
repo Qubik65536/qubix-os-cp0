@@ -1,0 +1,162 @@
+//! Bursts: signals that crossed the trigger level, found on each channel, and a log of the
+//! recent ones. A burst ends after a short quiet below the trigger, or at once when the
+//! receiver stops sampling its channel.
+
+const std = @import("std");
+const recording = @import("recording.zig");
+
+pub const trigger_dbm: i16 = -75;
+/// Within this much below the trigger a burst goes on, so that it doesn't break up.
+const hysteresis_db = 3;
+const quiet_ms = 200;
+/// Pulses that arrive this soon after a burst on the same channel belong to it.
+const pulses_after_ms = 1000;
+pub const max_log = 64;
+
+pub const Burst = struct {
+    id: u32,
+    /// The time it started, in ms of the real clock (UTC).
+    start_ms: i64,
+    khz: u32,
+    peak_dbm: i16,
+    duration_ms: u32,
+    pulses: recording.Pulses = .{},
+};
+
+const Open = struct {
+    start_ms: i64,
+    last_strong_ms: i64,
+    peak_dbm: i16,
+    pulses: recording.Pulses = .{},
+};
+
+pub const Log = struct {
+    items: [max_log]Burst = undefined,
+    count: usize = 0,
+    /// Where the next one goes in the ring.
+    next: usize = 0,
+    next_id: u32 = 1,
+
+    pub fn add(self: *Log, burst: Burst) void {
+        var added = burst;
+        added.id = self.next_id;
+        self.next_id += 1;
+        self.items[self.next] = added;
+        self.next = (self.next + 1) % max_log;
+        self.count = @min(self.count + 1, max_log);
+    }
+
+    /// A burst by its age: 0 is the newest.
+    pub fn newest(self: *const Log, index: usize) *const Burst {
+        return &self.items[(self.next + max_log - 1 - index) % max_log];
+    }
+
+    pub fn indexOf(self: *const Log, id: u32) ?usize {
+        for (0..self.count) |index| if (self.newest(index).id == id) return index;
+        return null;
+    }
+
+    pub fn get(self: *const Log, id: u32) ?*const Burst {
+        return self.newest(self.indexOf(id) orelse return null);
+    }
+
+    /// The newest burst on a channel, for pulses that arrive after it ended.
+    fn newestOn(self: *Log, khz: u32) ?*Burst {
+        for (0..self.count) |index| {
+            const burst = &self.items[(self.next + max_log - 1 - index) % max_log];
+            if (burst.khz == khz) return burst;
+        }
+        return null;
+    }
+};
+
+pub fn Detector(comptime channels: usize) type {
+    return struct {
+        const Self = @This();
+
+        open: [channels]?Open = @splat(null),
+        /// The time between samples, added to the last strong one to give the length.
+        period_ms: u32 = 100,
+
+        fn close(self: *Self, channel: usize, khz: u32, log: *Log) void {
+            const burst = self.open[channel] orelse return;
+            self.open[channel] = null;
+            log.add(.{
+                .id = 0,
+                .start_ms = burst.start_ms,
+                .khz = khz,
+                .peak_dbm = burst.peak_dbm,
+                .duration_ms = @intCast(burst.last_strong_ms - burst.start_ms + self.period_ms),
+                .pulses = burst.pulses,
+            });
+        }
+
+        /// One sample of a channel. None means the receiver didn't listen to it.
+        pub fn feed(self: *Self, channel: usize, khz: u32, dbm: ?i16, now_ms: i64, log: *Log) void {
+            const value = dbm orelse return self.close(channel, khz, log);
+            if (self.open[channel]) |*burst| {
+                if (value >= trigger_dbm - hysteresis_db) {
+                    burst.last_strong_ms = now_ms;
+                    burst.peak_dbm = @max(burst.peak_dbm, value);
+                } else if (now_ms - burst.last_strong_ms >= quiet_ms) self.close(channel, khz, log);
+            } else if (value >= trigger_dbm) {
+                self.open[channel] = .{ .start_ms = now_ms, .last_strong_ms = now_ms, .peak_dbm = value };
+            }
+        }
+
+        /// Pulses go with the open burst of their channel, or with the one that just ended.
+        pub fn attach(self: *Self, channel: ?usize, pulses: recording.Pulses, now_ms: i64, log: *Log) void {
+            if (channel) |index| if (self.open[index]) |*burst| {
+                burst.pulses = pulses;
+                return;
+            };
+            const recent = log.newestOn(pulses.khz) orelse return;
+            if (now_ms - recent.start_ms <= recent.duration_ms + pulses_after_ms) recent.pulses = pulses;
+        }
+    };
+}
+
+test "a burst starts at the trigger, rides out a dip and ends after a quiet" {
+    var detector: Detector(2) = .{};
+    var log: Log = .{};
+    const samples = [_]i16{ -95, -70, -60, -77, -65, -90, -90, -90, -95 };
+    for (samples, 0..) |dbm, step| detector.feed(0, 433_920, dbm, @intCast(step * 100), &log);
+    try std.testing.expectEqual(1, log.count);
+    const burst = log.newest(0);
+    try std.testing.expectEqual(100, burst.start_ms);
+    try std.testing.expectEqual(-60, burst.peak_dbm);
+    try std.testing.expectEqual(400, burst.duration_ms);
+    try std.testing.expectEqual(1, burst.id);
+}
+
+test "no sample ends a burst at once, and pulses join their burst" {
+    var detector: Detector(2) = .{};
+    var log: Log = .{};
+    detector.feed(1, 433_420, -60, 0, &log);
+    var pulses: recording.Pulses = .{ .khz = 433_420, .count = 2 };
+    pulses.durations[0] = 350;
+    pulses.durations[1] = 1050;
+    detector.attach(1, pulses, 50, &log);
+    detector.feed(1, 433_420, null, 100, &log);
+    try std.testing.expectEqual(1, log.count);
+    try std.testing.expectEqual(2, log.newest(0).pulses.count);
+    // Pulses after the end still find it, but not much later.
+    detector.feed(0, 433_220, -50, 1000, &log);
+    detector.feed(0, 433_220, null, 1100, &log);
+    pulses.khz = 433_220;
+    detector.attach(null, pulses, 1500, &log);
+    try std.testing.expectEqual(2, log.newest(0).pulses.count);
+    log.items[(log.next + max_log - 1) % max_log].pulses = .{};
+    detector.attach(null, pulses, 9000, &log);
+    try std.testing.expectEqual(0, log.newest(0).pulses.count);
+}
+
+test "the log keeps the newest bursts, each with its own number" {
+    var log: Log = .{};
+    for (0..max_log + 10) |index| log.add(.{ .id = 0, .start_ms = @intCast(index), .khz = 433_920, .peak_dbm = -60, .duration_ms = 100 });
+    try std.testing.expectEqual(max_log, log.count);
+    try std.testing.expectEqual(max_log + 10, log.newest(0).id);
+    try std.testing.expectEqual(11, log.newest(max_log - 1).id);
+    try std.testing.expectEqual(null, log.indexOf(10));
+    try std.testing.expectEqual(3, log.indexOf(max_log + 7).?);
+}
