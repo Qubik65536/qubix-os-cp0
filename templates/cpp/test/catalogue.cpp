@@ -151,7 +151,7 @@ struct CatalogueTest {
         press(catalogue, QUBIX_KEY_SPACE);
         press(catalogue, QUBIX_KEY_SPACE); // a repeat
         check(query(catalogue).empty(), test, "the repeat typed");
-        catalogue.handle_key({QUBIX_KEY_SPACE, 0, false, false, false});
+        catalogue.handle_key({QUBIX_KEY_SPACE, 0, false, false, false, false, false, false});
         press(catalogue, QUBIX_KEY_SPACE);
         check(query(catalogue) == " ", test, "Space didn't type after its release");
     }

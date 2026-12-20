@@ -268,8 +268,12 @@ mod tests {
     #[test]
     fn the_kit_works_with_the_stock_interface() {
         let path = find_system().expect("build the system first: run `zig build` in the folder above");
+        // Outside the emulator the system greets a new device first, unless its state says the
+        // greeting and the tour's offer were seen.
+        let setup = std::env::temp_dir().join(format!("qubix-setup-{}.conf", std::process::id()));
+        std::fs::write(&setup, "greeted yes\ntour-offered yes\n").expect("a state file");
         let mut command = Command::new("env");
-        command.args(["-u", "QUBIX_FRAMEBUFFER"]).arg(path);
+        command.args(["-u", "QUBIX_FRAMEBUFFER"]).arg(format!("QUBIX_SETUP={}", setup.display())).arg(path);
         let mut app = AppProcess::spawn_command(command).expect("the system starts");
         for _ in 0..3 {
             app.send_key("right", KeyState::Down);
@@ -282,6 +286,7 @@ mod tests {
             let Some(frame) = app.read_frame() else { return false };
             (19..HEIGHT).all(|y| (0..WIDTH).all(|x| frame.rgb(x, y) == expected.get_pixel(x as u32, y as u32).0))
         }));
+        let _ = std::fs::remove_file(setup);
     }
 
     #[test]
