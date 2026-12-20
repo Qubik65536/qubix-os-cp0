@@ -54,17 +54,9 @@ fn writeAgo(ms: i64, buffer: *[16]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}h", .{@divFloor(seconds, 3600)}) catch "";
 }
 
-/// The selected row looks like the selected tile: filled in a theme that fills, framed in one
-/// that frames, as the kit's list rows do.
-fn selectable(ui: *kit.Ui, box: *kit.ui.Element, selected: bool) *kit.ui.Element {
-    const filled = selected and ui.theme.selected == .fill;
-    _ = box.background(if (selected) .selected_tile else .tile).color(if (filled) .text_on_main else .name);
-    if (selected and !filled) _ = box.border(.main);
-    return box;
-}
-
-/// A channel's level as a bar from -110 to -40 dBm, with a mark at its peak.
-const Bar = struct { level: ?i16, peak: ?i16, selected: bool, filled: bool };
+/// A channel's level as a bar from -110 to -40 dBm, with a mark at its peak. The mark takes
+/// the role the kit gives a part of a selected row.
+const Bar = struct { level: ?i16, peak: ?i16, selected: bool, filled: bool, mark: kit.Role };
 
 fn barAt(dbm: i16, width: i32) i32 {
     return @divTrunc((std.math.clamp(dbm, bar_floor, bar_ceiling) - bar_floor) * width, bar_ceiling - bar_floor);
@@ -75,7 +67,7 @@ fn drawBar(bar: Bar, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Them
     const track: kit.Rect = .{ .x = rect.x, .y = rect.y + 2, .w = rect.w - 2, .h = rect.h - 4 };
     if (bar.filled) canvas.fill(track, theme.background);
     if (bar.level) |dbm| canvas.fill(.{ .x = track.x, .y = track.y, .w = barAt(dbm, track.w), .h = track.h }, if (bar.selected) theme.highlight else theme.icon);
-    if (bar.peak) |dbm| canvas.fill(.{ .x = track.x + barAt(dbm, track.w), .y = rect.y, .w = 2, .h = rect.h }, if (bar.filled) theme.text_on_main else theme.name);
+    if (bar.peak) |dbm| canvas.fill(.{ .x = track.x + barAt(dbm, track.w), .y = rect.y, .w = 2, .h = rect.h }, bar.mark.of(theme));
 }
 
 /// The strongest sample of each of the last 30 seconds, as Scope draws them.
@@ -289,10 +281,10 @@ pub const Listener = struct {
         const filled = selected and ui.theme.selected == .fill;
         var mhz: [16]u8 = undefined;
         const value = if (self.level[channel]) |dbm| ui.print("{d}", .{dbm}) else "--";
-        const bar: Bar = .{ .level = self.level[channel], .peak = self.peak(channel), .selected = selected, .filled = filled };
-        const row = selectable(ui, ui.row().height(kit.ui.dense_height).alignment(.center).gap(.medium).paddingX(.small), selected);
+        const bar: Bar = .{ .level = self.level[channel], .peak = self.peak(channel), .selected = selected, .filled = filled, .mark = ui.selectedRole(selected, .name) };
+        const row = ui.selectable(ui.row().height(kit.ui.dense_height).alignment(.center).gap(.medium).paddingX(.small), selected);
         return row.children(.{
-            ui.text(ui.keepBytes(writeMhz(self.channels()[channel], &mhz))).width(kit.mono.measure("000.00")).color(if (filled) .text_on_main else .text),
+            ui.text(ui.keepBytes(writeMhz(self.channels()[channel], &mhz))).width(kit.mono.measure("000.00")).color(ui.selectedRole(selected, .text)),
             ui.paint(bar, drawBar).grow().height(bar_height),
             ui.row().width(kit.mono.measure("-100")).justify(.end).child(ui.text(value)),
         });

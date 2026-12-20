@@ -542,7 +542,7 @@ pub const Recorder = struct {
             const row = ui.listRow(.{ .label = clockText(ui, self.transcript.sentences[index].start_ms) }, selected);
             // The time is quieter than the sentence, except on a filled row, which has its own colour.
             var parts = row.iterator();
-            if (!(selected and ui.theme.selected == .fill)) _ = parts.next().?.color(.text);
+            _ = parts.next().?.color(ui.selectedRole(selected, .text));
             _ = column.child(row.child(ui.text(ui.keepBytes(self.transcript.sentenceText(index))).ellipsis().grow()));
         }
         return column;
