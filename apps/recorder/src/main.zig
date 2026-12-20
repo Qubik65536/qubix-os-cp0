@@ -33,7 +33,7 @@ pub fn main(init: std.process.Init) !void {
         std.Io.Dir.cwd().readFile(io, path, &settings_text) catch null
     else
         null;
-    recorder.speech.configure(environment.get("QUBIX_WHISPER"), environment.get("QUBIX_WHISPER_MODEL"), settings, environment.get("HOME"));
+    recorder.speech.configure(environment.get("QUBIX_WHISPER"), environment.get("QUBIX_WHISPER_MODEL"), settings, kit.paths.home(environment));
     // A take still running is saved, and the programs end with the app.
     defer recorder.close();
     try kit.run(init, &recorder);

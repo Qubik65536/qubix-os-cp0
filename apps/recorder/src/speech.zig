@@ -4,7 +4,8 @@
 //! QUBIX_WHISPER names the program, "whisper-cli" when unset. The model is the file that
 //! QUBIX_WHISPER_MODEL names, else the "speech-model" line of the settings file, else the first
 //! that exists of ~/.local/share/whisper/ggml-base.en.bin, ~/.local/share/whisper/ggml-tiny.en.bin
-//! and /usr/local/share/whisper/ggml-tiny.en-q5_1.bin. The language is the program's default.
+//! and /usr/local/share/whisper/ggml-tiny.en-q5_1.bin, where ~ is QUBIX_HOME, else HOME. The
+//! language is the program's default.
 
 const std = @import("std");
 const kit = @import("kit");
