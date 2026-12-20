@@ -14,13 +14,16 @@ const wide_columns = 80;
 const visible_columns = 40;
 const rows = 8;
 const row_height = 15;
-/// The top of the capital letters in the first row.
-const first_row_y = 24;
+/// From the top of the content to the top of the first row's cells.
+const grid_top = 2;
 /// The font draws 3 pixels above the capitals, where a cell's background starts.
 const above_capitals = 3;
 const pan_step = 5;
-const bar_y = 146;
+/// The pan bar, this far below the last row.
+const bar_gap = 5;
 const bar_height = 3;
+/// Characters of the title that fit left of the device status in the title bar.
+const title_room = 24;
 /// Output and keys keep the fast poll this long. Then the app polls less often, to save power.
 const busy_ms = 2000;
 const busy_poll_ms = 30;
@@ -31,11 +34,13 @@ const bell_ms = 150;
 const drain_ms = 500;
 /// How long a command may run on after closing its terminal before it gets SIGHUP.
 const hang_up_ms = 2000;
+/// The most bytes a chosen word may have: the input method checks it before committing.
+const commit_room = 128;
 
 /// Screens for the documentation, shown without a shell. `finished` is a command that has
-/// ended, as Python runs a script, and `fish` the Fish profile after a failed command, with
-/// a suggestion.
-pub const Example = enum { shell, wide, finished, fish };
+/// ended, as Python runs a script, `fish` the Fish profile after a failed command, with
+/// a suggestion, and `pinyin` a Chinese word being spelled after Chinese output.
+pub const Example = enum { shell, wide, finished, fish, pinyin };
 
 /// The line that replaces the cursor when a command has ended.
 fn endText(exit: ptys.Exit, buffer: *[48]u8) []const u8 {
@@ -46,8 +51,8 @@ fn endText(exit: ptys.Exit, buffer: *[48]u8) []const u8 {
     } catch unreachable;
 }
 
-/// What the font can draw for a character: ASCII as it is, box drawing as - | and +, and ?
-/// for the rest.
+/// What the font can draw for a character that takes one cell: ASCII as it is, box drawing
+/// as - | and +, and ? for the rest. Wide characters, such as Chinese, draw as they are.
 fn glyphFor(character: u21) u8 {
     if (character >= 0x20 and character <= 0x7e) return @intCast(character);
     return switch (character) {
@@ -66,15 +71,43 @@ fn glyphFor(character: u21) u8 {
     };
 }
 
-/// Text that the font can draw, from UTF-8 such as a title that a program set.
-fn drawable(text: []const u8, buffer: []u8) []const u8 {
+/// A character as the font draws it: UTF-8 for a wide one, else the glyph of glyphFor.
+fn glyphBytes(character: u21, buffer: *[4]u8) []const u8 {
+    if (kit.cellsOf(character) == 2) {
+        const length = std.unicode.utf8Encode(character, buffer) catch return "?";
+        return buffer[0..length];
+    }
+    buffer[0] = glyphFor(character);
+    return buffer[0..1];
+}
+
+/// Text that the font can draw, from UTF-8 such as a title that a program set, in at most
+/// `room` cells. A longer one is cut and ends in ~.
+fn drawable(text: []const u8, room: usize, buffer: []u8) []const u8 {
     var length: usize = 0;
+    var cells: usize = 0;
     var view = std.unicode.Utf8View.init(text) catch return "terminal";
     var characters = view.iterator();
     while (characters.nextCodepoint()) |character| {
-        if (length == buffer.len) break;
-        buffer[length] = glyphFor(character);
-        length += 1;
+        var bytes: [4]u8 = undefined;
+        const glyph = glyphBytes(character, &bytes);
+        const width = kit.cellsOf(character);
+        if (cells + width > room or length + glyph.len > buffer.len) {
+            // The last cell says that the rest is cut.
+            while (length > 0 and cells + 1 > room) {
+                const start = kit.utf8.previous(buffer[0..length], length);
+                cells -= kit.cells(buffer[start..length]);
+                length = start;
+            }
+            if (length < buffer.len) {
+                buffer[length] = '~';
+                length += 1;
+            }
+            break;
+        }
+        @memcpy(buffer[length..][0..glyph.len], glyph);
+        length += glyph.len;
+        cells += width;
     }
     return buffer[0..length];
 }
@@ -121,15 +154,9 @@ fn cellColors(theme: *const kit.Theme, style: grids.Style) CellColors {
     return .{ .foreground = foreground, .background = background };
 }
 
-/// The title on the left and the view on the right, such as "40 / wrap".
-fn drawTitleBar(canvas: *kit.Canvas, theme: *const kit.Theme, title: []const u8, view: []const u8, ringing: bool) void {
-    canvas.fill(.{ .x = 0, .y = 0, .w = kit.width, .h = 18 }, theme.background);
-    canvas.fill(.{ .x = 0, .y = 18, .w = kit.width, .h = 1 }, if (ringing) theme.highlight else theme.main);
-    const top = @divTrunc(18 - kit.mono.cap_height, 2);
-    const right = kit.width - 4;
-    kit.mono.drawRightAligned(canvas, right, top, view, theme.name);
-    const room: usize = @intCast(@divTrunc(right - kit.mono.measure(view) - 12 - 5, kit.mono.advance));
-    kit.mono.draw(canvas, 5, top, title[0..@min(title.len, room)], theme.highlight);
+/// Fn+Ctrl+Space, which sends the program the Ctrl+Space that switches the input language.
+fn isReservedSpace(event: kit.KeyEvent) bool {
+    return event.down and event.function and event.ctrl and event.is(.space);
 }
 
 // Too large for the stack.
@@ -166,6 +193,9 @@ pub const Terminal = struct {
     quiet_ms: u32 = 0,
     seen_bells: u32 = 0,
     ringing_ms: u32 = 0,
+    /// English, or Chinese spelled in Pinyin: Ctrl+Space switches, and a chosen word goes to
+    /// the program as UTF-8.
+    input: kit.InputMethod = .{},
 
     /// Gets the grid ready. Call it before anything else: the grid is too large to have a
     /// default value.
@@ -187,6 +217,7 @@ pub const Terminal = struct {
         self.quiet_ms = 0;
         self.seen_bells = 0;
         self.ringing_ms = 0;
+        self.input = .{};
     }
 
     fn size(self: *const Terminal) ptys.Size {
@@ -232,7 +263,33 @@ pub const Terminal = struct {
         self.back = @intCast(std.math.clamp(@as(isize, @intCast(self.back)) + lines, 0, most));
     }
 
+    /// Sends bytes to the program, as typed: the view returns to the newest lines.
+    fn send(self: *Terminal, bytes: []const u8) void {
+        if (bytes.len == 0) return;
+        if (self.pty) |pty| pty.write(bytes);
+        self.back = 0;
+        self.quiet_ms = 0;
+    }
+
+    /// The input method has the keys first: Ctrl+Space, and every key while a word is spelled.
+    /// Returns whether it took the key.
+    fn typeText(self: *Terminal, event: kit.KeyEvent) bool {
+        if (isReservedSpace(event)) {
+            self.send(&.{0});
+            return true;
+        }
+        switch (self.input.handleKey(event, commit_room)) {
+            .ignored => return false,
+            .used => return true,
+            .commit => |text| {
+                self.send(text);
+                return true;
+            },
+        }
+    }
+
     pub fn handleKey(self: *Terminal, event: kit.KeyEvent) kit.Action {
+        if (self.problem == null and self.ended == null and self.typeText(event)) return .none;
         if (event.is(.esc) and !event.down) {
             // Qubix OS ends an app when Esc is held. Started on its own, Terminal does that itself.
             const held = self.esc_held_ms;
@@ -268,12 +325,13 @@ pub const Terminal = struct {
             else => {},
         };
         var buffer: [keys.max_length]u8 = undefined;
-        const bytes = keys.encode(event, self.grid.application_cursor, &buffer);
-        if (bytes.len == 0) return .none;
-        if (self.pty) |pty| pty.write(bytes);
-        self.back = 0;
-        self.quiet_ms = 0;
+        self.send(keys.encode(event, self.grid.application_cursor, &buffer));
         return .none;
+    }
+
+    /// Out of the front, an unfinished word is dropped, so its letters can't go anywhere else.
+    pub fn focused(self: *Terminal, on: bool) void {
+        if (!on) self.input.cancel();
     }
 
     pub fn tickInterval(self: *const Terminal) ?u32 {
@@ -392,96 +450,172 @@ pub const Terminal = struct {
                     "cat: missing: No such file or directory\r\n" ++
                     "\x1b[33mdemo !\x1b[m git log\x1b[90m --oneline --max-count=3\x1b[m\x1b[24D");
             },
+            // Chinese output takes two cells a character, and the next word is spelled at the
+            // cursor with its candidates.
+            .pinyin => {
+                self.grid.feed(prompt ++ "echo \u{4f60}\u{597d} > hi.txt\x1b[m\r\n" ++
+                    prompt ++ "cat hi.txt\x1b[m\r\n\u{4f60}\u{597d}\r\n" ++
+                    prompt ++ "echo \u{4f60}\u{597d}");
+                self.input.language = .chinese;
+                for ("shijie") |letter| _ = self.input.handleKey(.{ .key = .{ .character = letter }, .down = true }, commit_room);
+            },
         }
     }
 
-    /// The command, or else the title that the program set, or else "terminal".
-    fn titleText(self: *const Terminal, buffer: *[64]u8) []const u8 {
-        const back = if (self.grid.using_alternate) 0 else @min(self.back, self.grid.history_count);
+    /// How many lines of the scrollback show above the screen.
+    fn lookingBack(self: *const Terminal) usize {
+        return if (self.grid.using_alternate) 0 else @min(self.back, self.grid.history_count);
+    }
+
+    /// The command, or else the title that the program set, or else "terminal", in `room` cells.
+    fn titleText(self: *const Terminal, room: usize, buffer: *[64]u8) []const u8 {
+        const back = self.lookingBack();
         if (back > 0) return std.fmt.bufPrint(buffer, "scrollback -{d}", .{back}) catch unreachable;
-        if (self.title_command) |command| return drawable(command, buffer);
-        if (self.grid.title_length > 0) return drawable(self.grid.titleText(), buffer);
+        if (self.title_command) |command| return drawable(command, room, buffer);
+        if (self.grid.title_length > 0) return drawable(self.grid.titleText(), room, buffer);
         return "terminal";
     }
 
-    fn renderGrid(self: *const Terminal, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    /// The columns in view, such as "26-65" of 80, or "40" that wrap.
+    fn columnsText(self: *const Terminal, buffer: *[16]u8) []const u8 {
+        if (self.wide) return std.fmt.bufPrint(buffer, "{d}-{d}", .{ self.pan + 1, self.pan + visible_columns }) catch unreachable;
+        return std.fmt.bufPrint(buffer, "{d}", .{narrow_columns}) catch unreachable;
+    }
+
+    /// The title bar: the program's title, the columns in view and the input language, as in
+    /// "qubix@cp0:~/term 26-65 EN".
+    fn titleLine(self: *const Terminal, ui: *kit.Ui) []const u8 {
+        var columns_buffer: [16]u8 = undefined;
+        const columns = self.columnsText(&columns_buffer);
+        const language = self.input.language.label();
+        var title_buffer: [64]u8 = undefined;
+        const title = self.titleText(title_room - columns.len - language.len - 2, &title_buffer);
+        return ui.print("{s} {s} {s}", .{ title, columns, language });
+    }
+
+    fn hints(self: *const Terminal) []const kit.widgets.Hint {
+        if (self.ended != null) return &.{.{ .key = "any key", .action = "close" }};
+        if (self.input.hints()) |spelling| return spelling;
+        if (self.lookingBack() > 0) return &.{
+            .{ .key = "alt+pgup", .action = "older" },
+            .{ .key = "alt+pgdn", .action = "newer" },
+        };
+        if (self.wide) return &.{
+            .{ .key = "f6", .action = "wrap" },
+            .{ .key = "f4/f5", .action = "pan" },
+        };
+        if (self.fish) return &.{
+            .{ .key = "right", .action = "accept" },
+            .{ .key = "tab", .action = "complete" },
+        };
+        return &.{
+            .{ .key = "f6", .action = "wide" },
+            .{ .key = "up", .action = "recall" },
+        };
+    }
+
+    /// Where a cell's text goes: its left edge, and the top of its capitals.
+    fn cellPlace(rect: kit.Rect, column: usize, row: usize) [2]i32 {
+        return .{
+            rect.x + @as(i32, @intCast(column)) * kit.mono.advance,
+            rect.y + grid_top + above_capitals + @as(i32, @intCast(row)) * row_height,
+        };
+    }
+
+    fn drawGrid(self: *const Terminal, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect) void {
         const grid = &self.grid;
-        const back = if (grid.using_alternate) 0 else @min(self.back, grid.history_count);
+        const back = self.lookingBack();
         const shown = @min(visible_columns, grid.columns - self.pan);
         // Backgrounds first, so that none covers a descender of the row above.
         for (0..grid.rows) |row| {
             const line = grid.viewLine(row, back);
-            const top = first_row_y - above_capitals + @as(i32, @intCast(row)) * row_height;
             for (line[self.pan..][0..shown], 0..) |cell, column| {
                 const background = cellColors(theme, cell.style).background orelse continue;
-                canvas.fill(.{ .x = @as(i32, @intCast(column)) * kit.mono.advance, .y = top, .w = kit.mono.advance, .h = row_height }, background);
+                const x, const y = cellPlace(rect, column, row);
+                canvas.fill(.{ .x = x, .y = y - above_capitals, .w = kit.mono.advance, .h = row_height }, background);
             }
         }
         for (0..grid.rows) |row| {
             const line = grid.viewLine(row, back);
-            const y = first_row_y + @as(i32, @intCast(row)) * row_height;
             for (line[self.pan..][0..shown], 0..) |cell, column| {
-                const x = @as(i32, @intCast(column)) * kit.mono.advance;
+                const x, const y = cellPlace(rect, column, row);
                 const colors = cellColors(theme, cell.style);
                 if (cell.style.underline) canvas.fill(.{ .x = x, .y = y + kit.mono.cap_height + 2, .w = kit.mono.advance, .h = 1 }, colors.foreground);
+                // 0 is the right half of a wide character, which its left half draws.
                 if (cell.character == 0 or cell.character == ' ') continue;
-                const glyph = [1]u8{glyphFor(cell.character)};
-                kit.mono.draw(canvas, x, y, &glyph, colors.foreground);
-                if (cell.style.bold) kit.mono.draw(canvas, x + 1, y, &glyph, colors.foreground);
+                var bytes: [4]u8 = undefined;
+                const glyph = glyphBytes(cell.character, &bytes);
+                kit.mono.draw(canvas, x, y, glyph, colors.foreground);
+                if (cell.style.bold) kit.mono.draw(canvas, x + 1, y, glyph, colors.foreground);
             }
         }
-        const cursor = grid.cursor;
-        if (grid.cursor_visible and back == 0 and cursor.x >= self.pan and cursor.x < self.pan + shown) {
-            const x = @as(i32, @intCast(cursor.x - self.pan)) * kit.mono.advance;
-            const y = first_row_y + @as(i32, @intCast(cursor.y)) * row_height;
-            canvas.fill(.{ .x = x, .y = y - 2, .w = 2, .h = kit.mono.cap_height + 4 }, theme.highlight);
-        }
     }
 
-    /// A thin bar under the text: the visible part of the 80 columns.
-    fn renderPanBar(self: *const Terminal, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        canvas.fill(.{ .x = 0, .y = bar_y, .w = kit.width, .h = bar_height }, theme.tile);
-        const scale = @divExact(kit.width, wide_columns);
-        canvas.fill(.{ .x = @as(i32, @intCast(self.pan)) * scale, .y = bar_y, .w = visible_columns * scale, .h = bar_height }, theme.highlight);
+    /// The column of the cursor on the screen, kept in view while a word is spelled.
+    fn cursorColumn(self: *const Terminal) ?usize {
+        const cursor = self.grid.cursor;
+        if (cursor.x >= self.pan and cursor.x < self.pan + visible_columns) return cursor.x - self.pan;
+        return null;
     }
 
-    pub fn render(self: *const Terminal, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        if (self.problem) |problem| {
-            kit.mono.draw(canvas, 10, 40, problem, theme.name);
-            drawTitleBar(canvas, theme, "terminal", "", false);
-            kit.widgets.drawHintBar(canvas, theme, &.{.{ .key = "esc", .action = "quit" }}, null);
+    /// The cursor, or the word being spelled at it, underlined, with its candidates.
+    fn drawCursor(self: *const Terminal, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect) void {
+        const grid = &self.grid;
+        if (self.lookingBack() > 0) return;
+        if (self.input.isComposing()) {
+            const column = self.cursorColumn() orelse @as(usize, if (grid.cursor.x < self.pan) 0 else visible_columns - 1);
+            const x, const y = cellPlace(rect, column, grid.cursor.y);
+            const spelling = self.input.spelling();
+            const width = kit.mono.measure(spelling);
+            // The letters cover what is under them; the program sees none of them yet.
+            canvas.fill(.{ .x = x, .y = y - above_capitals, .w = width + 2, .h = row_height }, theme.background);
+            kit.mono.draw(canvas, x, y, spelling, theme.highlight);
+            canvas.fill(.{ .x = x, .y = y + kit.mono.cap_height + 2, .w = width, .h = 1 }, theme.highlight);
+            canvas.fill(.{ .x = x + width, .y = y - 2, .w = 2, .h = kit.mono.cap_height + 4 }, theme.highlight);
+            self.input.drawCandidates(canvas, theme, x, y - above_capitals, y - above_capitals + row_height);
             return;
         }
-        self.renderGrid(canvas, theme);
-        if (self.wide) self.renderPanBar(canvas, theme);
+        if (!grid.cursor_visible) return;
+        const column = self.cursorColumn() orelse return;
+        const x, const y = cellPlace(rect, column, grid.cursor.y);
+        canvas.fill(.{ .x = x, .y = y - 2, .w = 2, .h = kit.mono.cap_height + 4 }, theme.highlight);
+    }
 
-        var title_buffer: [64]u8 = undefined;
-        const back = if (self.grid.using_alternate) 0 else @min(self.back, self.grid.history_count);
-        const title = self.titleText(&title_buffer);
-        var view_buffer: [16]u8 = undefined;
-        const view = if (self.wide)
-            std.fmt.bufPrint(&view_buffer, "{d}-{d} / {d}", .{ self.pan + 1, self.pan + visible_columns, wide_columns }) catch unreachable
-        else
-            std.fmt.bufPrint(&view_buffer, "{d} / wrap", .{narrow_columns}) catch unreachable;
-        drawTitleBar(canvas, theme, title, view, self.ringing_ms > 0);
+    /// The screen of the program: the grid, the pan bar at 80 columns, the cursor, and a line
+    /// under the title bar while the bell rings.
+    fn drawScreen(self: *const Terminal, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
+        // A terminal's own background, without the dots of the wallpaper behind the text.
+        canvas.fill(rect, theme.background);
+        self.drawGrid(canvas, theme, rect);
+        if (self.wide) {
+            // A thin bar under the text: the visible part of the 80 columns.
+            const y = rect.y + grid_top + rows * row_height + bar_gap;
+            canvas.fill(.{ .x = rect.x, .y = y, .w = rect.w, .h = bar_height }, theme.tile);
+            const scale = @divExact(kit.width, wide_columns);
+            canvas.fill(.{ .x = rect.x + @as(i32, @intCast(self.pan)) * scale, .y = y, .w = visible_columns * scale, .h = bar_height }, theme.highlight);
+        }
+        if (self.ringing_ms > 0) canvas.fill(.{ .x = rect.x, .y = rect.y, .w = rect.w, .h = 1 }, theme.highlight);
+        self.drawCursor(canvas, theme, rect);
+    }
 
-        kit.widgets.drawHintBar(canvas, theme, if (self.ended != null) &.{
-            .{ .key = "any key", .action = "close" },
-        } else if (back > 0) &.{
-            .{ .key = "alt+pgup", .action = "older" },
-            .{ .key = "alt+pgdn", .action = "newer" },
-        } else if (self.wide) &.{
-            .{ .key = "f6", .action = "wrap" },
-            .{ .key = "f4/f5", .action = "pan" },
-        } else if (self.fish) &.{
-            .{ .key = "right", .action = "accept" },
-            .{ .key = "tab", .action = "complete" },
-        } else &.{
-            .{ .key = "f6", .action = "wide" },
-            .{ .key = "up", .action = "recall" },
-        }, null);
+    pub fn view(self: *const Terminal, ui: *kit.Ui) void {
+        if (self.problem) |problem| {
+            ui.title("terminal");
+            ui.hint("esc", "quit");
+            return ui.add(ui.emptyState(problem, .{}));
+        }
+        ui.title(self.titleLine(ui));
+        ui.hints(self.hints());
+        // The grid takes the whole width: 40 columns of the system font fill it exactly.
+        const root = ui.root();
+        root.style.padding = .{};
+        root.style.gap = 0;
+        ui.add(ui.paint(self, drawScreen).grow());
+    }
+
+    /// The whole frame, for the snapshots, which draw Terminal outside the runtime.
+    pub fn render(self: *const Terminal, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 };
 
@@ -560,7 +694,19 @@ test "characters the font lacks show as ?" {
     try std.testing.expectEqual('+', glyphFor(0x250C));
     try std.testing.expectEqual('?', glyphFor(0x4E2D));
     var buffer: [16]u8 = undefined;
-    try std.testing.expectEqualStrings("caf?", drawable("caf\xc3\xa9", &buffer));
+    try std.testing.expectEqualStrings("caf?", drawable("caf\xc3\xa9", 16, &buffer));
+}
+
+test "wide characters keep their glyphs, and a long title is cut to its cells" {
+    var bytes: [4]u8 = undefined;
+    try std.testing.expectEqualStrings("\u{4f60}", glyphBytes(0x4f60, &bytes));
+    try std.testing.expectEqualStrings("-", glyphBytes(0x2500, &bytes));
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("abcdef", drawable("abcdef", 6, &buffer));
+    try std.testing.expectEqualStrings("abc~", drawable("abcdef", 4, &buffer));
+    // A wide character that would cross the edge goes, so the cut never splits one.
+    try std.testing.expectEqualStrings("\u{4f60}\u{597d}~", drawable("\u{4f60}\u{597d}\u{4e16}\u{754c}", 6, &buffer));
+    try std.testing.expectEqualStrings("\u{4f60}~", drawable("\u{4f60}\u{597d}\u{4e16}\u{754c}", 4, &buffer));
 }
 
 test "the examples render, and show what the sketches show" {
@@ -582,7 +728,46 @@ test "the examples render, and show what the sketches show" {
     // "demo ! " leaves 33 of 40 columns, as the design says; the cursor is after "git log".
     try std.testing.expectEqual(14, terminal.grid.cursor.x);
     var title: [64]u8 = undefined;
-    try std.testing.expectEqualStrings("~/t/demo", terminal.titleText(&title));
+    try std.testing.expectEqualStrings("~/t/demo", terminal.titleText(64, &title));
+}
+
+test "the title shows the columns in view and the input language" {
+    const terminal = &test_terminal;
+    terminal.showExample(.wide);
+    var columns: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("26-65", terminal.columnsText(&columns));
+    terminal.showExample(.pinyin);
+    try std.testing.expectEqualStrings("40", terminal.columnsText(&columns));
+    try std.testing.expectEqualStrings("CN", terminal.input.language.label());
+    // While a word is spelled, the hints are the input method's.
+    try std.testing.expectEqualStrings("pick", terminal.hints()[0].action);
+    // Chinese output takes two cells a character.
+    const line = terminal.grid.viewLine(2, 0);
+    try std.testing.expectEqual(0x4f60, line[0].character);
+    try std.testing.expectEqual(0, line[1].character);
+    try std.testing.expectEqual(0x597d, line[2].character);
+    const theme = kit.BuiltInTheme.default.load();
+    terminal.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+}
+
+test "Esc drops a word being spelled first, and the next Esc is the program's" {
+    const terminal = &test_terminal;
+    terminal.setUp(null);
+    _ = terminal.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    _ = terminal.handleKey(.{ .key = .{ .named = .space }, .down = false, .ctrl = true });
+    try std.testing.expectEqual(kit.InputLanguage.chinese, terminal.input.language);
+    for ("ni") |letter| _ = terminal.handleKey(.{ .key = .{ .character = letter }, .down = true });
+    try std.testing.expect(terminal.input.isComposing());
+    _ = press(terminal, .esc, false);
+    try std.testing.expect(!terminal.input.isComposing());
+    try std.testing.expectEqual(null, terminal.esc_held_ms);
+    _ = terminal.handleKey(.{ .key = .{ .named = .esc }, .down = false });
+    _ = press(terminal, .esc, false);
+    try std.testing.expectEqual(0, terminal.esc_held_ms.?);
+    // Leaving the front drops a word too.
+    for ("hao") |letter| _ = terminal.handleKey(.{ .key = .{ .character = letter }, .down = true });
+    terminal.focused(false);
+    try std.testing.expect(!terminal.input.isComposing());
 }
 
 test "random keys and output never crash the view" {
@@ -637,7 +822,7 @@ test "a command keeps its screen and exit status until a key" {
     try std.testing.expectEqualStrings("hi", terminal.grid.rowText(0, &text));
     try std.testing.expectEqualStrings("[exited 3] press a key", terminal.grid.rowText(1, &text));
     var title: [64]u8 = undefined;
-    try std.testing.expectEqualStrings("printf hi; exit 3", terminal.titleText(&title));
+    try std.testing.expectEqualStrings("printf hi; exit 3", terminal.titleText(64, &title));
     try std.testing.expectEqual(null, terminal.tickInterval());
     // The key that ended the command may still come up: only a new key quits.
     try std.testing.expectEqual(kit.Action.none, terminal.handleKey(.{ .key = .{ .named = .enter }, .down = false }));
@@ -663,7 +848,7 @@ test "several arguments reach the program unchanged" {
     try std.testing.expectEqualStrings("a b|it's|$HOME|;exit 4|", test_terminal.grid.rowText(0, &text));
     try std.testing.expectEqual(ptys.Exit{ .code = 0 }, test_terminal.ended.?);
     var title: [64]u8 = undefined;
-    try std.testing.expectEqualStrings("printf %s| a b it's $HOME ;exit 4", test_terminal.titleText(&title));
+    try std.testing.expectEqualStrings("printf %s| a b it's $HOME ;exit 4", test_terminal.titleText(64, &title));
 }
 
 test "a command killed by a signal says which, and a missing one exits with 127" {
@@ -677,6 +862,54 @@ test "a command killed by a signal says which, and a missing one exits with 127"
     try std.testing.expectEqualStrings("[signal 15] press a key", test_terminal.grid.rowText(kept, &text));
     _ = try runToEnd(arena.allocator(), &.{ "no-such-program-for-qubix", "x" });
     try std.testing.expectEqual(ptys.Exit{ .code = 127 }, test_terminal.ended.?);
+}
+
+/// Starts a command as Terminal does, without waiting for it.
+fn startCommand(arena: std.mem.Allocator, line: [:0]const u8) !*Terminal {
+    var environment = std.process.Environ.Map.init(arena);
+    try environment.put("PATH", "/usr/bin:/bin");
+    const terminal = &test_terminal;
+    terminal.setUp(try ptys.Command.prepare(arena, &environment, &.{line}));
+    _ = terminal.start();
+    return terminal;
+}
+
+fn typeEvents(terminal: *Terminal, events: []const kit.KeyEvent) void {
+    for (events) |event| {
+        _ = terminal.handleKey(event);
+        var released = event;
+        released.down = false;
+        _ = terminal.handleKey(released);
+    }
+}
+
+fn letterKey(character: u8) kit.KeyEvent {
+    return .{ .key = .{ .character = character }, .down = true };
+}
+
+const switch_language: kit.KeyEvent = .{ .key = .{ .named = .space }, .down = true, .ctrl = true };
+
+test "A, then Ctrl+Space, nihao and 1, then Ctrl+Space and B reach the program as A你好B" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const terminal = try startCommand(arena.allocator(), "read line; printf '[%s]' \"$line\"");
+    typeEvents(terminal, &.{ letterKey('A'), switch_language, letterKey('n'), letterKey('i'), letterKey('h'), letterKey('a'), letterKey('o') });
+    // The letters stay with the input method until a word is chosen.
+    try std.testing.expectEqualStrings("nihao", terminal.input.spelling());
+    typeEvents(terminal, &.{ letterKey('1'), switch_language, letterKey('B'), .{ .key = .{ .named = .enter }, .down = true } });
+    try waitFor(terminal, "[A\u{4f60}\u{597d}B]");
+    try std.testing.expectEqual(kit.InputLanguage.english, terminal.input.language);
+}
+
+test "Fn+Ctrl+Space sends Ctrl+Space to the program and keeps the language" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const terminal = try startCommand(arena.allocator(), "head -c 1 | od -An -tx1");
+    typeEvents(terminal, &.{ .{ .key = .{ .named = .space }, .down = true, .ctrl = true, .function = true }, .{ .key = .{ .named = .enter }, .down = true } });
+    try std.testing.expectEqual(kit.InputLanguage.english, terminal.input.language);
+    try waitFor(terminal, " 00");
 }
 
 test "the shell, unlike a command, quits as soon as it ends" {
@@ -709,7 +942,7 @@ test "the finished example shows the output and how the command ended" {
     try std.testing.expectEqualStrings("69.8", terminal.grid.rowText(0, &text));
     try std.testing.expectEqualStrings("[exited 0] press a key", terminal.grid.rowText(1, &text));
     var title: [64]u8 = undefined;
-    try std.testing.expectEqualStrings("python3 python/convert.py", terminal.titleText(&title));
+    try std.testing.expectEqualStrings("python3 python/convert.py", terminal.titleText(64, &title));
     const theme = kit.BuiltInTheme.default.load();
     terminal.render(&test_canvas, .{ .theme = &theme, .status = .{} });
 }
@@ -764,7 +997,7 @@ test "a notice says once why the shell runs instead of fish" {
     try environment.put("PATH", "/nowhere");
     try environment.put("SHELL", "/bin/sh");
     try environment.put("ENV", "");
-    // The same prompt for root, whose shell would show "# ".
+    // The same prompt for every user: sh gives root "# ".
     try environment.put("PS1", "$ ");
     const terminal = &test_terminal;
     terminal.setUp(try profiles.prepareFish(arena.allocator(), std.testing.io, &environment));
@@ -857,7 +1090,7 @@ test "the Fish profile: prompt, failure marker, long folders, suggestions and a 
         try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
     } else return error.Timeout;
     var title: [64]u8 = undefined;
-    try std.testing.expect(std.mem.find(u8, terminal.titleText(&title), home) == null);
+    try std.testing.expect(std.mem.find(u8, terminal.titleText(64, &title), home) == null);
     typeLine(terminal, "exit\n");
     try waitForQuit(terminal);
     // fish's own folder is Terminal's; the user's fish folder was never made.
