@@ -27,10 +27,8 @@ const clip_level = 32700;
 const hold_ms = 1000;
 /// How fast a held peak falls after its second, in dB a second.
 const fall_db = 30.0;
-const title_height = 18;
-
-const plot: kit.Rect = .{ .x = 8, .y = 44, .w = 304, .h = 83 };
-const spectrum_plot: kit.Rect = .{ .x = 8, .y = 44, .w = 304, .h = 78 };
+/// The waveform's height: what the screen has under the readings, less a line of captions.
+const wave_height = 83;
 
 pub const View = enum {
     tuner,
@@ -64,10 +62,16 @@ fn bandStart(band: usize) f64 {
     return lowest_hz * std.math.pow(f64, highest_hz / lowest_hz, @as(f64, @floatFromInt(band)) / bar_count);
 }
 
-/// The x of a frequency on the spectrum.
-fn frequencyX(hz: f64) i32 {
+/// Where the bands go in the spectrum's plot: four pixels each, in the middle.
+fn bandsBox(plot: kit.Rect) kit.Rect {
+    const width = bar_count * 4;
+    return .{ .x = plot.x + @divTrunc(plot.w - width, 2) + 2, .y = plot.y, .w = width, .h = plot.h };
+}
+
+/// The x of a frequency among the bands.
+fn frequencyX(bands: kit.Rect, hz: f64) i32 {
     const share = std.math.log(f64, highest_hz / lowest_hz, hz / lowest_hz);
-    return spectrum_plot.x + @as(i32, @intFromFloat(share * @as(f64, @floatFromInt(spectrum_plot.w))));
+    return bands.x + @as(i32, @intFromFloat(share * @as(f64, @floatFromInt(bands.w))));
 }
 
 /// The first rising zero crossing after the signal was clearly below zero, early enough to
@@ -136,7 +140,7 @@ fn drawGrid(canvas: *kit.Canvas, theme: *const kit.Theme, box: kit.Rect) void {
 pub const Scope = struct {
     io: std.Io,
     input: inputs.Input,
-    view: View = .tuner,
+    mode: View = .tuner,
     frozen: bool = false,
     gate_db: i32 = -54,
     /// The newest samples, the newest last.
@@ -219,8 +223,8 @@ pub const Scope = struct {
         const character: u8 = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
         if (event.is(.space) or character == ' ') self.frozen = !self.frozen;
         const views = std.enums.values(View).len;
-        if (character == 'z' or event.is(.left)) self.view = @fromBackingInt(@intCast((@backingInt(self.view) + views - 1) % views));
-        if (character == 'c' or event.is(.right)) self.view = @fromBackingInt(@intCast((@backingInt(self.view) + 1) % views));
+        if (character == 'z' or event.is(.left)) self.mode = @fromBackingInt(@intCast((@backingInt(self.mode) + views - 1) % views));
+        if (character == 'c' or event.is(.right)) self.mode = @fromBackingInt(@intCast((@backingInt(self.mode) + 1) % views));
         const old_gate = self.gate_db;
         if (character == 'f' or event.is(.up)) self.gate_db = @min(self.gate_db + gate_step, max_gate);
         if (character == 'x' or event.is(.down)) self.gate_db = @max(self.gate_db - gate_step, min_gate);
@@ -246,13 +250,13 @@ pub const Scope = struct {
 
     /// Puts the app in the state of a sketch of the design: a tone 23 cents above A4 in the
     /// tuner, a clipped 440 Hz tone in the waveform, or 446 Hz with harmonics in the spectrum.
-    pub fn showSample(self: *Scope, io: std.Io, view: View) void {
+    pub fn showSample(self: *Scope, io: std.Io, sample: View) void {
         self.init(io, .{ .io = io, .rate = rate });
-        self.view = view;
+        self.mode = sample;
         for (&self.ring, 0..) |*value, index| {
             const t = @as(f64, @floatFromInt(index)) / rate;
             var sum: f64 = 0;
-            switch (view) {
+            switch (sample) {
                 .tuner => sum = 0.355 * @sin(2 * std.math.pi * 446 * t),
                 .wave => sum = std.math.clamp(2.5 * @sin(2 * std.math.pi * 440 * t), -0.9, 0.9),
                 .spectrum => for ([_]f64{ 0.355, 0.12, 0.08, 0.05, 0.03, 0.02 }, [_]f64{ 1, 2, 3, 4, 5, 9 }) |amplitude, harmonic| {
@@ -264,137 +268,154 @@ pub const Scope = struct {
         self.shown = self.ring;
         self.analyse();
         // Clipped where the sketch is: the converter's limit, a little below full scale.
-        if (view == .wave) self.analysis.clipped = true;
+        if (sample == .wave) self.analysis.clipped = true;
         self.updateHolds(50);
     }
 
-    fn renderTitle(self: *const Scope, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        canvas.fill(.{ .x = 0, .y = 0, .w = kit.width, .h = title_height }, theme.background);
-        canvas.fill(.{ .x = 0, .y = title_height, .w = kit.width, .h = 1 }, theme.main);
-        const top = @divTrunc(title_height - kit.mono.cap_height, 2);
-        kit.mono.draw(canvas, 5, top, self.view.title(), theme.highlight);
-        const state = if (self.frozen) "HOLD" else if (self.analysis.clipped) "CLIP" else "LIVE";
-        kit.mono.drawRightAligned(canvas, kit.width - 4, top, state, if (std.mem.eql(u8, state, "LIVE")) theme.text else theme.highlight);
-    }
-
-    fn renderReadings(self: *const Scope, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        var frequency: [24]u8 = undefined;
-        kit.mono.draw(canvas, 8, 27, writeFrequency(self.analysis.frequency, &frequency), if (self.analysis.frequency != null) theme.highlight else theme.text);
+    /// The frequency, the note, the level and whether the input is live, held or clipped. The
+    /// note stays in one place while the frequency's text changes length.
+    fn readings(self: *const Scope, ui: *kit.Ui) *kit.ui.Element {
+        var frequency_text: [24]u8 = undefined;
+        const frequency = ui.keepBytes(writeFrequency(self.analysis.frequency, &frequency_text));
         var note: [24]u8 = undefined;
-        const note_text = if (self.analysis.frequency) |hz| writeNote(pitch.noteOf(hz), &note) else "--";
-        kit.mono.draw(canvas, 112, 27, note_text, theme.name);
-        var level: [24]u8 = undefined;
+        const note_text = if (self.analysis.frequency) |hz| ui.keepBytes(writeNote(pitch.noteOf(hz), &note)) else "--";
         // Rounded to whole decibels; full scale reads 0, not -0.
-        const level_text = if (self.analysis.level_db) |db| std.fmt.bufPrint(&level, "{d} dBFS", .{@as(i32, @intFromFloat(@round(db)))}) catch unreachable else "-- dBFS";
-        kit.mono.drawRightAligned(canvas, 312, 27, level_text, theme.text);
+        const level = if (self.analysis.level_db) |db| ui.print("{d} dBFS", .{@as(i32, @intFromFloat(@round(db)))}) else "-- dBFS";
+        const state = if (self.frozen) "HOLD" else if (self.analysis.clipped) "CLIP" else "LIVE";
+        return ui.row().paddingX(.small).gap(.large).children(.{
+            ui.text(frequency).width(kit.mono.measure("00.00 kHz")).color(if (self.analysis.frequency != null) .highlight else .text),
+            ui.text(note_text).color(.name),
+            ui.spacer(),
+            ui.text(level),
+            ui.text(state).color(if (self.frozen or self.analysis.clipped) .highlight else .text),
+        });
     }
 
-    fn renderTuner(self: *const Scope, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    /// The note in large letters over a scale from -50 to +50 cents, a tick each 5, longer
+    /// each 25, with the needle where the pitch is.
+    fn drawTuner(self: *const Scope, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
         const found = if (self.analysis.frequency) |hz| pitch.noteOf(hz) else null;
         var name: [8]u8 = undefined;
         const big = if (found) |note| std.fmt.bufPrint(&name, "{s}{d}", .{ note.name, note.octave }) catch unreachable else "--";
-        drawBig(canvas, theme, 160, 52, big, if (found != null) theme.name else theme.text);
-        // The scale from -50 to +50 cents, a tick each 5, longer each 25.
-        const left = 20;
+        const centre = box.x + @divTrunc(box.w, 2);
+        drawBig(canvas, theme, centre, box.y + 14, big, if (found != null) theme.name else theme.text);
         const span = 280;
-        const line_y = 100;
-        canvas.fill(.{ .x = left + span / 2 - span / 20, .y = 97, .w = span / 10, .h = 8 }, theme.main);
+        const left = centre - span / 2;
+        const line_y = box.y + 62;
+        canvas.fill(.{ .x = left + span / 2 - span / 20, .y = line_y - 3, .w = span / 10, .h = 8 }, theme.main);
         canvas.fill(.{ .x = left, .y = line_y, .w = span + 1, .h = 2 }, theme.main);
         for (0..21) |tick_index| {
             const x = left + @divTrunc(@as(i32, @intCast(tick_index)) * span, 20);
             const long = tick_index % 5 == 0;
             canvas.fill(.{ .x = x, .y = if (long) line_y - 11 else line_y - 5, .w = 1, .h = if (long) 11 else 5 }, theme.text);
         }
-        kit.mono.draw(canvas, 9, 115, "-50", theme.text);
-        kit.mono.draw(canvas, 156, 115, "0", theme.text);
-        kit.mono.drawRightAligned(canvas, 312, 115, "+50", theme.text);
-        const note = found orelse {
-            const why = if (self.analysis.level_db == null) "Silence" else if (self.analysis.level_db.? < @as(f32, @floatFromInt(self.gate_db))) "Below the gate" else "No steady pitch";
-            kit.mono.draw(canvas, 160 - @divTrunc(kit.mono.measure(why), 2), 135, why, theme.text);
-            return;
-        };
+        const labels_y = line_y + 15;
+        kit.mono.draw(canvas, left - 11, labels_y, "-50", theme.text);
+        kit.mono.draw(canvas, centre - @divTrunc(kit.mono.measure("0"), 2), labels_y, "0", theme.text);
+        kit.mono.drawRightAligned(canvas, left + span + 12, labels_y, "+50", theme.text);
+        const note = found orelse return;
         const x = left + @as(i32, @intFromFloat(@round((note.cents + 50) / 100 * span)));
-        canvas.fill(.{ .x = x - 1, .y = 85, .w = 2, .h = 25 }, theme.highlight);
-        const cents: i32 = @intFromFloat(@round(note.cents));
-        var message: [32]u8 = undefined;
-        const text = if (@abs(cents) < 3)
-            "In tune"
-        else
-            std.fmt.bufPrint(&message, "{d} cents {s}", .{ @abs(cents), if (cents > 0) "sharp" else "flat" }) catch unreachable;
-        kit.mono.draw(canvas, 160 - @divTrunc(kit.mono.measure(text), 2), 135, text, theme.highlight);
+        canvas.fill(.{ .x = x - 1, .y = line_y - 15, .w = 2, .h = 25 }, theme.highlight);
     }
 
-    fn renderWave(self: *const Scope, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        drawGrid(canvas, theme, plot);
-        const middle = plot.y + @divTrunc(plot.h, 2);
-        canvas.fill(.{ .x = plot.x, .y = middle, .w = plot.w, .h = 1 }, theme.text);
-        const half = @divTrunc(plot.h, 2) - 2;
+    /// How far the note is from in tune, or why there is none.
+    fn tunerMessage(self: *const Scope, ui: *kit.Ui) *kit.ui.Element {
+        const found = if (self.analysis.frequency) |hz| pitch.noteOf(hz) else null;
+        const message = if (found) |note| message: {
+            const cents: i32 = @intFromFloat(@round(note.cents));
+            if (@abs(cents) < 3) break :message "In tune";
+            break :message ui.print("{d} cents {s}", .{ @abs(cents), if (cents > 0) "sharp" else "flat" });
+        } else if (self.analysis.level_db == null) "Silence" else if (self.analysis.level_db.? < @as(f32, @floatFromInt(self.gate_db))) "Below the gate" else "No steady pitch";
+        return ui.row().justify(.center).child(ui.text(message).color(if (found != null) .highlight else .text));
+    }
+
+    /// 10 ms of the signal from its trigger, over a grid.
+    fn drawWave(self: *const Scope, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
+        drawGrid(canvas, theme, box);
+        const middle = box.y + @divTrunc(box.h, 2);
+        canvas.fill(.{ .x = box.x, .y = middle, .w = box.w, .h = 1 }, theme.text);
+        const half = @divTrunc(box.h, 2) - 2;
         var previous: ?i32 = null;
-        for (0..@intCast(plot.w)) |column| {
-            const index = self.analysis.trigger + column * wave_samples / @as(usize, @intCast(plot.w));
+        for (0..@intCast(box.w)) |column| {
+            const index = self.analysis.trigger + column * wave_samples / @as(usize, @intCast(box.w));
             const value: i32 = self.shown[@min(index, block - 1)];
             const y = middle - @divTrunc(value * half, 32768);
             const from = @min(y, previous orelse y);
             const to = @max(y, previous orelse y);
-            canvas.fill(.{ .x = plot.x + @as(i32, @intCast(column)), .y = from, .w = 1, .h = to - from + 1 }, theme.highlight);
+            canvas.fill(.{ .x = box.x + @as(i32, @intCast(column)), .y = from, .w = 1, .h = to - from + 1 }, theme.highlight);
             previous = y;
         }
-        kit.mono.draw(canvas, 8, 135, "0 ms", theme.text);
-        if (self.analysis.clipped) kit.mono.draw(canvas, 160 - @divTrunc(kit.mono.measure("CLIPPED"), 2), 135, "CLIPPED", theme.highlight);
-        kit.mono.drawRightAligned(canvas, 312, 135, "10 ms", theme.text);
     }
 
-    fn levelY(db: f32) i32 {
+    fn levelY(plot: kit.Rect, db: f32) i32 {
         const share = std.math.clamp((db - floor_db) / -floor_db, 0, 1);
-        return spectrum_plot.y + spectrum_plot.h - @as(i32, @intFromFloat(share * @as(f32, @floatFromInt(spectrum_plot.h))));
+        return plot.y + plot.h - @as(i32, @intFromFloat(share * @as(f32, @floatFromInt(plot.h))));
     }
 
-    fn renderSpectrum(self: *const Scope, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        drawGrid(canvas, theme, spectrum_plot);
+    /// The bands over a grid, each with its held peak, the gate as a dashed line, and the
+    /// frequencies under them.
+    fn drawSpectrum(self: *const Scope, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
+        const plot: kit.Rect = .{ .x = box.x, .y = box.y, .w = box.w, .h = box.h - kit.mono.lineHeight() };
+        drawGrid(canvas, theme, plot);
+        const bands = bandsBox(plot);
         const strongest = self.strongestBar();
-        const bottom = spectrum_plot.y + spectrum_plot.h;
+        const bottom = plot.y + plot.h;
         for (self.analysis.bars, self.holds, 0..) |bar, hold, band| {
-            const x = spectrum_plot.x + 2 + @as(i32, @intCast(band)) * 4;
-            const top = levelY(bar);
+            const x = bands.x + @as(i32, @intCast(band)) * 4;
+            const top = levelY(plot, bar);
             if (top < bottom) canvas.fill(.{ .x = x, .y = top, .w = 3, .h = bottom - top }, if (strongest == band) theme.highlight else theme.main);
-            const held = levelY(hold);
+            const held = levelY(plot, hold);
             if (held < top - 1) canvas.fill(.{ .x = x, .y = held, .w = 3, .h = 1 }, theme.text);
         }
-        const gate_y = levelY(@floatFromInt(self.gate_db));
-        var x = spectrum_plot.x;
-        while (x < spectrum_plot.x + spectrum_plot.w) : (x += 8) canvas.fill(.{ .x = x, .y = gate_y, .w = 4, .h = 1 }, theme.text);
+        const gate_y = levelY(plot, @floatFromInt(self.gate_db));
+        var x = plot.x;
+        while (x < plot.x + plot.w) : (x += 8) canvas.fill(.{ .x = x, .y = gate_y, .w = 4, .h = 1 }, theme.text);
+        // Text sits in its line box: half of what the capitals leave is above them.
+        const labels_y = bottom + @divTrunc(kit.mono.lineHeight() - kit.mono.cap_height, 2);
         const labels = [_]struct { f64, []const u8 }{ .{ 100, "100" }, .{ 500, "500" }, .{ 1000, "1k" }, .{ 5000, "5k" }, .{ 15000, "15k" } };
-        kit.mono.draw(canvas, 8, 127, "40", theme.text);
+        kit.mono.draw(canvas, bands.x, labels_y, "40", theme.text);
         for (labels) |label| {
-            const centre = frequencyX(label[0]);
-            kit.mono.draw(canvas, centre - @divTrunc(kit.mono.measure(label[1]), 2), 127, label[1], theme.text);
+            const centre = frequencyX(bands, label[0]);
+            kit.mono.draw(canvas, centre - @divTrunc(kit.mono.measure(label[1]), 2), labels_y, label[1], theme.text);
         }
-        var gate: [24]u8 = undefined;
-        kit.mono.draw(canvas, 8, 141, std.fmt.bufPrint(&gate, "gate {d} dB", .{self.gate_db}) catch unreachable, theme.text);
-        kit.mono.drawRightAligned(canvas, 312, 141, "peak / 1s hold", theme.text);
     }
 
-    pub fn render(self: *const Scope, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
+    /// Words at the left and the right ends of a line, and one in the middle.
+    fn captions(ui: *kit.Ui, left: []const u8, middle: []const u8, middle_role: kit.Role, right: []const u8) *kit.ui.Element {
+        return ui.row().paddingX(.small).children(.{
+            ui.text(left).grow(),
+            ui.text(middle).color(middle_role),
+            ui.row().grow().justify(.end).child(ui.text(right)),
+        });
+    }
+
+    pub fn view(self: *const Scope, ui: *kit.Ui) void {
+        ui.title(self.mode.title());
+        ui.hint("spc", if (self.frozen) "live" else "hold");
+        ui.hint("z/c", "view");
+        ui.hint("f/x", "gate");
+        ui.pages(std.enums.values(View).len, @backingInt(self.mode));
         if (self.input.source == .none and self.input.problem != null) {
-            kit.mono.draw(canvas, 8, 40, "No sound to show.", theme.name);
-            kit.mono.draw(canvas, 8, 60, self.input.problem.?, theme.text);
-            kit.mono.draw(canvas, 8, 78, "QUBIX_AUDIO_IN=tone:440 plays a tone.", theme.text);
-        } else {
-            self.renderReadings(canvas, theme);
-            switch (self.view) {
-                .tuner => self.renderTuner(canvas, theme),
-                .wave => self.renderWave(canvas, theme),
-                .spectrum => self.renderSpectrum(canvas, theme),
-            }
+            const detail = ui.print("{s} QUBIX_AUDIO_IN=tone:440 plays a tone.", .{self.input.problem.?});
+            return ui.add(ui.emptyState("No sound to show.", .{ .detail = detail }));
         }
-        self.renderTitle(canvas, theme);
-        kit.widgets.drawHintBar(canvas, theme, &.{
-            .{ .key = "spc", .action = if (self.frozen) "live" else "hold" },
-            .{ .key = "z/c", .action = "view" },
-            .{ .key = "f/x", .action = "gate" },
-        }, .{ .count = 3, .current = @backingInt(self.view) });
+        ui.add(self.readings(ui));
+        switch (self.mode) {
+            .tuner => ui.add(.{ ui.paint(self, drawTuner).grow().fillWidth(), self.tunerMessage(ui) }),
+            .wave => ui.add(.{
+                ui.paint(self, drawWave).height(wave_height).fillWidth(),
+                captions(ui, "0 ms", if (self.analysis.clipped) "CLIPPED" else "", .highlight, "10 ms"),
+            }),
+            .spectrum => ui.add(.{
+                ui.paint(self, drawSpectrum).grow().fillWidth(),
+                captions(ui, ui.print("gate {d} dB", .{self.gate_db}), "", .text, "peak / 1s hold"),
+            }),
+        }
+    }
+
+    /// The whole frame, for the snapshots, which draw the scope outside the runtime.
+    pub fn render(self: *const Scope, canvas: *kit.Canvas, context: kit.Context) void {
+        kit.ui.draw(self, canvas, context);
     }
 };
 
@@ -451,7 +472,7 @@ test "frozen, every view shows the same samples while audio flows" {
         try std.testing.expectEqual(reading.frequency, scope.analysis.frequency);
         try std.testing.expectEqual(reading.trigger, scope.analysis.trigger);
     }
-    try std.testing.expectEqual(View.tuner, scope.view);
+    try std.testing.expectEqual(View.tuner, scope.mode);
     // The ring moved on underneath; resuming shows it.
     _ = press(scope, .{ .named = .space });
     scope.tick(50);
@@ -484,12 +505,12 @@ test "every view renders in both themes, with and without sound" {
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
         const theme = name.load();
         const context: kit.Context = .{ .theme = &theme, .status = .{} };
-        for (std.enums.values(View)) |view| {
-            test_scope.showSample(std.testing.io, view);
+        for (std.enums.values(View)) |sample| {
+            test_scope.showSample(std.testing.io, sample);
             test_scope.render(&test_canvas, context);
             for ([_][]const u8{ "silence", "tone:60", "tone:1900:clip" }) |spec| {
                 const scope = listening(spec);
-                scope.view = view;
+                scope.mode = sample;
                 scope.render(&test_canvas, context);
             }
         }
