@@ -13,6 +13,7 @@ const units = @import("units.zig");
 
 pub const Error = number.Error;
 pub const Angle = number.Angle;
+pub const Domain = number.Domain;
 pub const Value = number.Value;
 pub const Target = number.Target;
 pub const describe = number.describe;
@@ -45,7 +46,7 @@ const Variable = struct { name: Name, value: Value };
 const Function = struct { name: Name, parameter: Name, body: [max_body]u8, body_len: u8 };
 
 /// Words of the calculator's own, which can't name a variable or a function.
-const reserved = [_][]const u8{ "ans", "pi", "e", "i", "j", "to", "xor", "ang", "plot", "deg", "rad" };
+const reserved = [_][]const u8{ "ans", "pi", "e", "i", "j", "to", "xor", "ang", "plot", "deg", "rad", "cplx", "real" };
 
 fn constant(name: []const u8) ?Value {
     const eql = std.mem.eql;
@@ -80,6 +81,7 @@ pub const Outcome = union(enum) {
     /// A function was defined; its name.
     defined: []const u8,
     angle: Angle,
+    domain: Domain,
     plot: Plot,
 };
 
@@ -114,12 +116,22 @@ fn convert(value: Value, scaled: Scaled, text: []const u8) Error!Result {
     return .{ .value = base, .target = .{ .text = text, .scale = scaled.scale } };
 }
 
+/// In the complex domain, a real input with no real result is tried again as complex.
+fn asComplex(value: Value) Value {
+    var result = value;
+    result.complex = true;
+    // -4 is 4 negated, with an imaginary part of -0, which would put sqrt(-4) at -2i.
+    result.im = 0;
+    return result;
+}
+
 pub const Session = struct {
     variables: [16]Variable = undefined,
     variable_count: usize = 0,
     functions: [8]Function = undefined,
     function_count: usize = 0,
     angle: Angle = .radians,
+    domain: Domain = .real,
     /// The last result, as `ans`.
     answer: Value = .real(0),
 
@@ -231,6 +243,10 @@ pub const Session = struct {
         if (std.mem.eql(u8, text, "rad")) {
             self.angle = .radians;
             return .{ .angle = .radians };
+        }
+        if (std.mem.eql(u8, text, "cplx") or std.mem.eql(u8, text, "real")) {
+            self.domain = if (text[0] == 'c') .complex else .real;
+            return .{ .domain = self.domain };
         }
         var start: Parser = .{ .session = self, .text = text };
         if (start.name()) |first| if (std.mem.eql(u8, first, "plot") and start.take('(')) return .{ .plot = try self.plot(text) };
@@ -400,7 +416,11 @@ const Parser = struct {
         if (!self.take('^')) return base;
         try self.deeper();
         defer self.depth -= 1;
-        return number.power(base, try self.unary());
+        const exponent = try self.unary();
+        return number.power(base, exponent) catch |err| {
+            if (err != error.NotReal or self.session.domain == .real) return err;
+            return number.power(asComplex(base), exponent);
+        };
     }
 
     /// A whole power after a unit, as in m^2 or s^-1.
@@ -514,7 +534,11 @@ const Parser = struct {
         if (std.mem.eql(u8, called, "plot")) return error.Syntax;
         const argument = try self.expression();
         if (!self.take(')')) return error.Syntax;
-        if (try number.function(called, argument, self.session.angle)) |value| return value;
+        const builtin = number.function(called, argument, self.session.angle) catch |err| blk: {
+            if (err != error.NotReal or self.session.domain == .real) return err;
+            break :blk try number.function(called, asComplex(argument), self.session.angle);
+        };
+        if (builtin) |value| return value;
         const function = self.session.function(called) orelse return if (self.checking) .real(1) else error.UnknownName;
         if (self.checking) return .real(1);
         var body: Parser = .{
@@ -590,6 +614,24 @@ test "functions, constants and angles" {
     try expectValue(&session, "atan(1)", 45);
     _ = try session.run("rad");
     try expectValue(&session, "atan(1) * 4", std.math.pi);
+}
+
+test "the complex domain answers what has no real result" {
+    var session: Session = .{};
+    try std.testing.expectError(error.NotReal, session.run("sqrt(-4)"));
+    try std.testing.expectEqual(Domain.complex, (try session.run("cplx")).domain);
+    try expectShown(&session, "sqrt(-4)", "2i");
+    try expectShown(&session, "ln(-1)", "3.141592654i");
+    try expectShown(&session, "(-4)^0.5", "2i");
+    try expectShown(&session, "sqrt(4)", "2");
+    try expectShown(&session, "floor(2.5)", "2");
+    try expectShown(&session, "asin(2)", "1.570796327 + 1.316957897i");
+    // A value with units stays real: complex values carry none.
+    try std.testing.expectError(error.NotReal, session.run("sqrt(-4 m^2)"));
+    _ = try session.run("deg");
+    try expectShown(&session, "acos(2)", "-75.45612929i");
+    try std.testing.expectEqual(Domain.real, (try session.run("real")).domain);
+    try std.testing.expectError(error.NotReal, session.run("ln(-1)"));
 }
 
 test "variables and your own functions" {
@@ -730,7 +772,8 @@ test "random lines never crash" {
     };
     var session: Session = .{};
     var line: [48]u8 = undefined;
-    for (0..30000) |_| {
+    for (0..30000) |round| {
+        if (round == 15000) session.domain = .complex;
         var length: usize = 0;
         for (0..random.uintLessThan(usize, 12)) |_| {
             const piece = pieces[random.uintLessThan(usize, pieces.len)];

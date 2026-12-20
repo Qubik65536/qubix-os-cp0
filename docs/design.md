@@ -786,7 +786,8 @@ These details follow from the design and the sketches. A result can always be ty
 - **History.** Four rows of the kit's list, each with the line on the left and its result
   on the right, such as `32768 KiB` or `defined square`. A mistake is named in the
   highlight colour, such as `? units don't match`. A long line ends in `...` before its
-  result. The title says `calc`, then `deg` in degrees, then the input language.
+  result. The title shows both modes and the input language, as `calc rad real EN`, so a
+  result is never a surprise. The graph's title shows the angle unit too.
 - **Tools.** Tab opens a search field over five compact rows. The search ignores case and
   matches names and examples. Fn+F and Fn+X choose, because letters type. Enter puts the
   example into the prompt at the cursor; Tab or Esc closes the list. The empty search lists
@@ -795,7 +796,11 @@ These details follow from the design and the sketches. A result can always be ty
   a part ten digits smaller than the other shows as 0, so `e^(i*pi)` is `-1`. `polar(3+4i)`
   writes `5 ang 53.13010235`, and `r ang a` enters that form, with the angle in the current
   unit. `abs`, `arg`, `re`, `im` and `conj` take a number apart. Complex results come only
-  from a number written with i or j: `sqrt(-4)` has no real result, `sqrt(-4 + 0i)` is `2i`.
+  from a number written with i or j, or in the complex mode. `real`, the mode at start,
+  keeps a mistake in a real formula visible: `sqrt(-4)` has no real result, while
+  `sqrt(-4 + 0i)` is `2i`. `cplx` tries such an input again as complex: `sqrt(-4)` is
+  `2i`, `ln(-1)` is `3.141592654i` and `asin(2)` is `1.570796327 + 1.316957897i`. Like
+  `deg` and `rad`, the mode lasts until Calculator quits. A value with units stays real.
 - **Graphs.** `plot(f(x))` draws x from -5 to 5 and fits y to the curve, with a tenth more
   above and below. `plot(f(x), -2, 2)` sets the x range and `plot(f(x), -2, 2, 0, 4)` both.
   Z and C move the cursor a fifth of a grid square, so x stays round; past an edge the

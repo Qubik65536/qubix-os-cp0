@@ -52,6 +52,9 @@ pub fn describe(err: Error) []const u8 {
 
 pub const Angle = enum { radians, degrees };
 
+/// Whether a real input with no real result, such as sqrt(-4), gives a complex one.
+pub const Domain = enum { real, complex };
+
 /// How a value is written: as a number, in another base, or as a magnitude and angle.
 pub const Show = enum { plain, hex, bin, oct, polar };
 
@@ -248,6 +251,9 @@ fn complexFunction(name: []const u8, z: Complex, angle: Angle) Error!?Complex {
     if (eql(u8, name, "sin")) return cmath.sin(z.mul(scale));
     if (eql(u8, name, "cos")) return cmath.cos(z.mul(scale));
     if (eql(u8, name, "tan")) return cmath.tan(z.mul(scale));
+    if (eql(u8, name, "asin")) return cmath.asin(z).div(scale);
+    if (eql(u8, name, "acos")) return cmath.acos(z).div(scale);
+    if (eql(u8, name, "atan")) return cmath.atan(z).div(scale);
     if (eql(u8, name, "ln") or eql(u8, name, "log")) {
         if (z.re == 0 and z.im == 0) return error.NotReal;
         const natural = cmath.log(z);

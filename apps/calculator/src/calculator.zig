@@ -93,6 +93,7 @@ pub const Calculator = struct {
             .value => |result| try number.write(writer, result.value, result.target, self.session.angle),
             .defined => |name| try writer.print("defined {s}", .{name}),
             .angle => |angle| try writer.print("angles in {t}", .{angle}),
+            .domain => |domain| try writer.writeAll(if (domain == .complex) "complex results" else "real results only"),
             .plot => |plot| {
                 self.graph = .open(&self.session, plot);
                 self.screen = .graph;
@@ -259,8 +260,10 @@ pub const Calculator = struct {
     }
 
     fn historyView(self: *const Calculator, ui: *kit.Ui) void {
-        const angle = if (self.session.angle == .degrees) " deg" else "";
-        ui.title(ui.print("calc{s} {s}", .{ angle, self.prompt.language().label() }));
+        // Both modes always show, so a result is never a surprise.
+        const angle = if (self.session.angle == .degrees) "deg" else "rad";
+        const domain = if (self.session.domain == .complex) "cplx" else "real";
+        ui.title(ui.print("calc {s} {s} {s}", .{ angle, domain, self.prompt.language().label() }));
         if (self.selected == null) {
             ui.hints(&.{ .{ .key = "ent", .action = "run" }, .{ .key = "fn+f/x", .action = "history" }, .{ .key = "tab", .action = "tools" } });
         } else ui.hints(&.{ .{ .key = "ent", .action = "edit" }, .{ .key = "fn+f/x", .action = "history" }, .{ .key = "esc", .action = "back" } });
@@ -282,7 +285,7 @@ pub const Calculator = struct {
     }
 
     fn graphView(self: *const Calculator, ui: *kit.Ui) void {
-        ui.title(if (self.session.angle == .degrees) "calc / graph deg" else "calc / graph");
+        ui.title(if (self.session.angle == .degrees) "calc / graph deg" else "calc / graph rad");
         ui.hints(&.{
             .{ .key = "z/c", .action = "trace" },
             .{ .key = "f/x", .action = "zoom" },

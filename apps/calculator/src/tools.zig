@@ -38,6 +38,8 @@ pub const all = [_]Tool{
     .{ .name = "Trigonometry", .example = "sin(30)" },
     .{ .name = "Degrees", .example = "deg" },
     .{ .name = "Radians", .example = "rad" },
+    .{ .name = "Complex results", .example = "cplx" },
+    .{ .name = "Real results only", .example = "real" },
     .{ .name = "Round", .example = "round(2.5)" },
     .{ .name = "Last result", .example = "ans * 2" },
 };

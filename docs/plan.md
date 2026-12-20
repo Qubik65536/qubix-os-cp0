@@ -27,8 +27,9 @@ lock over apps and apps that keep running in the background. The kit has Pinyin 
 repeats on key events, and helpers for commands, paths, local time, audio, WAV and SPI.
 Every built-in app except the three games, and the catalogue's own screens in all four
 languages, use the layout, and every text input takes Pinyin. Calculator has its whole
-design: tools, complex numbers, graphs, bases and units. First launch greets, teaches the
-keys and offers the tour; OS setup for a fresh image only simulates its apply.
+design: tools, complex numbers with a `real` and a `cplx` mode shown in the title,
+graphs, bases and units. First launch greets, teaches the keys and offers the tour; OS
+setup for a fresh image only simulates its apply.
 
 **Decided (Dec 20, 2026): Go as the third REPL language**, through `yaegi` v2, an
 interpreter of Go that checks types before it runs. Its prompt uses about 69 MB. It is one
