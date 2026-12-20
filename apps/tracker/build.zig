@@ -37,7 +37,7 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setCwd(b.path("."));
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_HOME", ".zig-cache/smoke-test-home");
-    run.setEnvironmentVariable("QUBIX_AUDIO", "off");
+    run.setEnvironmentVariable("QUBIX_AUDIO_OUT", "off");
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     // Raise the first note, add a drum hit on step 06, play two seconds, stop and leave.
     run.setStdIn(.{ .bytes = "key down +\nkey down +\nkey down +\nkey down x\nkey down x\nkey down x\n" ++

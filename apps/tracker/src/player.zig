@@ -2,7 +2,7 @@
 //! says which step is heard now, so that the screen follows the sound.
 
 const std = @import("std");
-const audio = @import("audio.zig");
+const kit = @import("kit");
 const patterns = @import("pattern.zig");
 const synth = @import("synth.zig");
 
@@ -26,7 +26,7 @@ fn samplesOf(ms: u64) u64 {
 }
 
 pub const Player = struct {
-    output: audio.Output,
+    output: kit.audio.Output,
     synth: synth.Synth = .{},
     playing: bool = false,
     /// Time since playing started, by the ticks.
@@ -107,7 +107,7 @@ pub const Player = struct {
 
 test "a stream is written ahead of the clock, and the heard step follows the clock" {
     const pattern = patterns.sample();
-    var player: Player = .{ .output = .{ .io = std.testing.io, .choice = .off } };
+    var player: Player = .{ .output = .{ .io = std.testing.io, .rate = synth.rate, .choice = .off } };
     try std.testing.expectEqual(null, player.heardStep(pattern.tempo));
     player.start(&pattern);
     try std.testing.expectEqual(samplesOf(lead_ms), player.written);
@@ -130,7 +130,7 @@ test "a stream is written ahead of the clock, and the heard step follows the clo
 
 test "playing again starts from the first step" {
     const pattern = patterns.sample();
-    var player: Player = .{ .output = .{ .io = std.testing.io, .choice = .off } };
+    var player: Player = .{ .output = .{ .io = std.testing.io, .rate = synth.rate, .choice = .off } };
     player.start(&pattern);
     player.advance(&pattern, 700);
     try std.testing.expectEqual(5, player.heardStep(pattern.tempo));

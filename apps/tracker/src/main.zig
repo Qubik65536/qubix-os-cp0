@@ -4,14 +4,14 @@
 //!     tracker                          edit and play ~/tracker/p01.txt
 //!     tracker --export song.wav [n]    write n passes of it to a WAV file, 4 by default
 //!
-//! QUBIX_HOME, or else HOME, is the home folder. QUBIX_AUDIO chooses the player: aplay, play,
-//! afplay, or off for silence. See audio.zig.
+//! QUBIX_HOME, or else HOME, is the home folder. QUBIX_AUDIO_OUT chooses the player: aplay,
+//! play, afplay, or off for silence. See kit/audio.zig.
 
 const std = @import("std");
 const kit = @import("kit");
-const audio = @import("audio.zig");
 const patterns = @import("pattern.zig");
 const screen = @import("screen.zig");
+const synth = @import("synth.zig");
 const wav = @import("wav.zig");
 
 var tracker: screen.Tracker = undefined;
@@ -27,14 +27,10 @@ fn exportTo(io: std.Io, path: []const u8, loops_text: ?[]const u8) !void {
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const environment = init.environ_map;
-    const home = environment.get("QUBIX_HOME") orelse environment.get("HOME");
+    const home = kit.paths.home(environment);
     const temporary = environment.get("TMPDIR") orelse "/tmp";
-    const output: audio.Output = .{
-        .io = io,
-        .choice = .parse(environment.get("QUBIX_AUDIO")),
-        .clip_path = try std.fmt.bufPrint(&clip_path, "{s}/qubix-tracker.wav", .{std.mem.trimEnd(u8, temporary, "/")}),
-    };
-    tracker.init(io, output, home);
+    const clip = try std.fmt.bufPrint(&clip_path, "{s}/qubix-tracker.wav", .{std.mem.trimEnd(u8, temporary, "/")});
+    tracker.init(io, .init(io, environment, synth.rate, clip), home);
 
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
     if (arguments.len > 2 and std.mem.eql(u8, arguments[1], "--export"))
@@ -46,7 +42,6 @@ pub fn main(init: std.process.Init) !void {
 }
 
 test {
-    _ = @import("audio.zig");
     _ = @import("pattern.zig");
     _ = @import("player.zig");
     _ = @import("screen.zig");

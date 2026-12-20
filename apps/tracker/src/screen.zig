@@ -4,9 +4,9 @@
 
 const std = @import("std");
 const kit = @import("kit");
-const audio = @import("audio.zig");
 const patterns = @import("pattern.zig");
 const players = @import("player.zig");
+const synth = @import("synth.zig");
 
 const Cell = patterns.Cell;
 const Part = patterns.Part;
@@ -106,7 +106,7 @@ pub const Tracker = struct {
     problem_buffer: [24]u8 = undefined,
 
     /// Opens the pattern in home/tracker, or the sample when there is none yet.
-    pub fn init(self: *Tracker, io: std.Io, output: audio.Output, home: ?[]const u8) void {
+    pub fn init(self: *Tracker, io: std.Io, output: kit.audio.Output, home: ?[]const u8) void {
         self.* = .{ .io = io, .player = .{ .output = output } };
         const folder = home orelse return;
         self.path = std.fmt.bufPrint(&self.path_buffer, "{s}/{s}/{s}", .{ folder, folder_name, file_name }) catch return;
@@ -197,7 +197,7 @@ pub const Tracker = struct {
 
     /// Puts the app in a state for a documentation snapshot, without files or sound.
     pub fn showExample(self: *Tracker, example: Example) void {
-        self.* = .{ .io = self.io, .player = .{ .output = .{ .io = self.io, .choice = .off } } };
+        self.* = .{ .io = self.io, .player = .{ .output = .{ .io = self.io, .rate = synth.rate, .choice = .off } } };
         switch (example) {
             .sketch => {},
             .edited => {
@@ -284,7 +284,7 @@ fn typeKeys(tracker: *Tracker, keys: []const u8) void {
 fn startInFolder(directory: *std.testing.TmpDir) !*Tracker {
     var folder: [1024]u8 = undefined;
     const home = folder[0..try directory.dir.realPathFile(std.testing.io, ".", &folder)];
-    test_tracker.init(std.testing.io, .{ .io = std.testing.io, .choice = .off }, home);
+    test_tracker.init(std.testing.io, .{ .io = std.testing.io, .rate = synth.rate, .choice = .off }, home);
     return &test_tracker;
 }
 
@@ -318,7 +318,7 @@ test "the design's example: raise the first note to G5, then add a drum hit on s
 
 test "Enter removes a note and puts it back, and moves wrap around the grid" {
     var tracker: Tracker = undefined;
-    tracker.init(std.testing.io, .{ .io = std.testing.io, .choice = .off }, null);
+    tracker.init(std.testing.io, .{ .io = std.testing.io, .rate = synth.rate, .choice = .off }, null);
     typeKeys(&tracker, "---\n");
     try std.testing.expectEqual(Cell.rest, tracker.pattern.at(.lead, 0));
     typeKeys(&tracker, "+"); // nothing to raise
@@ -351,7 +351,7 @@ test "the examples of the documentation render in both themes" {
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
         const theme = name.load();
         for (std.enums.values(Example)) |example| {
-            test_tracker = .{ .io = std.testing.io, .player = .{ .output = .{ .io = std.testing.io } } };
+            test_tracker = .{ .io = std.testing.io, .player = .{ .output = .{ .io = std.testing.io, .rate = synth.rate, .choice = .off } } };
             test_tracker.showExample(example);
             test_tracker.render(&test_canvas, .{ .theme = &theme, .status = .{} });
         }

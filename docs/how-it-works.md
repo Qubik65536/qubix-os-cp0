@@ -325,7 +325,7 @@ a time. The apps for hardware the emulator doesn't have use samples, chosen by v
 | `QUBIX_LANGUAGE` | Python, OCaml, Rust, Go | the language, which otherwise comes from the program's name |
 | `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared | recorded timings to learn from; a file that records what is sent |
 | `QUBIX_AUDIO_IN` | Recorder, Scope | a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts` or `silence` |
-| `QUBIX_AUDIO_OUT`, `QUBIX_AUDIO` | Recorder, Tracker | the player to use, or `none`/`off` |
+| `QUBIX_AUDIO_OUT` | Recorder, Tracker | the player to use, `aplay`, `play` or `afplay`, or `none`/`off` for silence |
 | `QUBIX_WHISPER`, `QUBIX_WHISPER_MODEL` | Recorder | the speech-to-text program and its model |
 | `QUBIX_CAMERA` | Camera | `scene` for a drawn test scene, a PNG file, `rpicam` or `/dev/videoN` |
 | `QUBIX_STORE`, `QUBIX_STORE_URL` | Store | a catalogue folder such as `apps/store/sample/store`, or its web address |
