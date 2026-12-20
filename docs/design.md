@@ -1363,12 +1363,12 @@ Learning and sending still need [hardware checks](device.md#to-check).
 | --- | --- |
 | ![A new recording at 0:07 with its waveform](pictures/recorder.png) | ![The packing list with Bring the spare battery selected at 0:03](pictures/timed-notes.png) |
 
-**Built: the first version.** Recordings are 16 kHz WAV files in `~/recordings`, written
-whole before they appear, and a take cut short by a crash is recovered. Timed Notes uses
-`whisper-cli` when it and a speech model are installed and never downloads anything;
-without them the recording still plays. On the device the microphone is read with
-`arecord` and played with `aplay`; in the emulator `QUBIX_AUDIO_IN` gives a WAV file or a
-tone. It keeps recording in the background while another app is in front. B lists the
+**Built: the first version.** Recordings are 16 kHz WAV files in `~/recordings`, named by
+the local time they started and written whole before they appear, and a take cut short by a
+crash is recovered. Timed Notes uses `whisper-cli` when it and a speech model are installed
+and never downloads anything; without them the recording still plays. On the device the
+microphone is read with `arecord` and played with `aplay`; in the emulator `QUBIX_AUDIO_IN`
+gives a WAV file or a tone. It keeps recording in the background while another app is in front. B lists the
 recordings, Z/C seek by five seconds and T starts the transcript again. Esc during a take asks
 in a dialog while it goes on recording: Keep has the focus, so Enter keeps recording, and Esc
 again or Discard drops the take. Short messages, such as `Saved.`, show as a notification for
@@ -1562,7 +1562,8 @@ and changes in elevation. Elapsed time keeps running.
 | ![Six channels with 433.92 MHz selected](pictures/listener.png) | ![433.92 MHz over 30 seconds, with gaps where nothing was sampled](pictures/listener-scope.png) | ![The last five bursts with the third selected](pictures/listener-bursts.png) |
 
 **Built: the first version**, with a recorded sample (`QUBIX_RADIO`) played in real time.
-Enter saves a reading to `~/sub-ghz/`. The CC1101 driver only tunes and reads the signal
+Enter saves a reading to `~/sub-ghz/`, named by the local time; inside, times are in UTC.
+Bursts show their local time. The CC1101 driver only tunes and reads the signal
 strength, and is untested. Tested headless.
 
 Small details: the screens are built from the kit's elements. Levels shows six dense rows,
@@ -1821,7 +1822,8 @@ to the previous list. The apps and codes shown here are examples.
 | ![The zoom scale at 2x beside a lighthouse scene, the shutter and the latest photo](pictures/camera.png) | ![The third of three photos](pictures/gallery.png) |
 
 **Built: the first version.** Z/C zoom from 1× to 3×, Fn+F/X/Z/C pan when zoomed, Enter or 6
-saves the zoomed part of the full frame as a PNG in `~/photos`, and 4 opens Gallery.
+saves the zoomed part of the full frame as a PNG in `~/photos`, named by the local time, and
+4 opens Gallery.
 The count and thumbnail change only after a successful save. On the device the built-in
 camera is read with `rpicam-vid` and `rpicam-still`, and a USB webcam through V4L2
 (YUYV only); in the emulator `QUBIX_CAMERA` gives a drawn test scene or a PNG. The camera
