@@ -764,6 +764,8 @@ test "a notice says once why the shell runs instead of fish" {
     try environment.put("PATH", "/nowhere");
     try environment.put("SHELL", "/bin/sh");
     try environment.put("ENV", "");
+    // The same prompt for root, whose shell would show "# ".
+    try environment.put("PS1", "$ ");
     const terminal = &test_terminal;
     terminal.setUp(try profiles.prepareFish(arena.allocator(), std.testing.io, &environment));
     _ = terminal.start();
