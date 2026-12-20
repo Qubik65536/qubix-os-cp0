@@ -112,6 +112,8 @@ const Picture = enum {
     infrared_rename,
     infrared_more,
     infrared_learn,
+    infrared_edit,
+    infrared_delete,
     camera,
     gallery,
     recorder,
@@ -279,6 +281,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "infrared-rename", .events = device, .picture = .infrared_rename },
     .{ .name = "infrared-more", .events = device, .picture = .infrared_more },
     .{ .name = "infrared-learn", .events = device, .picture = .infrared_learn },
+    .{ .name = "infrared-edit", .events = device, .picture = .infrared_edit },
+    .{ .name = "infrared-delete", .events = device, .picture = .infrared_delete },
     .{ .name = "camera", .events = device, .picture = .camera },
     .{ .name = "gallery", .events = device, .picture = .gallery },
     .{ .name = "recorder", .events = device, .picture = .recorder },
@@ -490,12 +494,16 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             tracker.showExample(.playing);
             tracker.render(&canvas, context);
         },
-        .infrared, .infrared_rename, .infrared_more, .infrared_learn => {
+        .infrared, .infrared_rename, .infrared_more, .infrared_learn, .infrared_edit, .infrared_delete => {
             infrared.showing(io, switch (picture) {
                 .infrared => .{ .slot = 3 },
                 .infrared_rename => .{ .slot = 3, .mode = .renaming },
                 // Back, on the second page.
                 .infrared_more => .{ .page = 1, .slot = 3 },
+                // New page focused, with Mute selected.
+                .infrared_edit => .{ .slot = 3, .mode = .editing, .item = .new_page },
+                // The question before the second page of the TV goes.
+                .infrared_delete => .{ .page = 1, .slot = 3, .mode = .confirming, .item = .delete_page },
                 else => .{ .slot = 3, .mode = .captured },
             });
             infrared.render(&canvas, context);

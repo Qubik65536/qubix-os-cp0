@@ -1381,14 +1381,16 @@ screen. A remote's name has up to 12 bytes and can't be empty. Remotes are saved
 `~/.config/qubix/infrared.conf`. The device uses the Linux LIRC devices of the receiver and
 transmitter; in the emulator `QUBIX_IR_SIM` plays recorded timings and `QUBIX_IR_SENT`
 records what is sent. Tested headless, renaming in English and Pinyin too; the LIRC path is
-untested. Up to six remotes and their pages come from the file, or from the TV and Sound
-examples on a first start; adding a remote or a page in the app is not designed yet.
+untested. A first start has the TV and Sound examples. M opens the
+[edit menu](#editing-remotes), which adds and deletes remotes and pages and clears a button,
+up to six remotes; tested headless, with the file saved and read back.
 
 The buttons are tiles, three to a row as on Home, with the label and below it what the button
 holds. They are built from the kit's elements, and the kit marks the selected one as it marks a
 tile of Home. The line under them says what happened and shows the page, such as `1 / 2`. An empty
 button sends nothing, so its hint bar shows `r name` in place of `ent send`; R works on every
-button. Keys that the keyboard repeats while held do nothing outside the name fields: a held
+button. The hint bar has room for four keys, so `m edit` and `tab next` stay and `n page` is left
+out: the line shows the page, and Z/C turn it at the edge. Keys that the keyboard repeats while held do nothing outside the name fields: a held
 Enter sends the protocol's own repeat codes, a held Tab switches once, and Enter held after
 saving a learned command doesn't send it.
 
@@ -1408,6 +1410,37 @@ Enter sends the selected command. An empty button sends nothing.
 To teach Mute, select it, press `L` and press Mute on the original remote.
 Enter saves the captured command. Esc cancels and keeps any previous command.
 Learning and sending still need [hardware checks](device.md#to-check).
+
+#### Editing remotes
+
+**Decided (Dec 20, 2026), built.** `M` opens a menu for the selected button, its remote and
+the page: New remote, New page, Clear button, Delete page and Delete remote. Each change is
+saved to `infrared.conf` at once. Tested headless with simulated files.
+
+| Edit menu | Before deleting a page |
+| --- | --- |
+| ![The menu over Mute on the TV, page 1 of 2, with New page focused](pictures/infrared-edit.png) | ![The question before page 2 of the TV is deleted, with Cancel focused](pictures/infrared-delete.png) |
+
+For example, to add a Fan remote, press `M` and Enter on New remote, type `Fan` and press
+Enter. Tap Tab back to the TV, then `M`, `X` and Enter add a third page and show it. To empty
+Mute, select it, press `M`, then `X` twice and Enter on Clear button; its label stays.
+
+- The menu opens on its first item. `F/X` move, Enter picks, Esc goes back to the buttons.
+- New remote adds an empty remote of one page, named by its place, such as `Remote 3`, and
+  opens its name at once, empty, so typing names it. Esc there keeps `Remote 3`.
+- New page adds an empty page after the last and shows it.
+- Clear button removes the learned command and keeps the label. It asks nothing, since the
+  command can be learned again.
+- Delete page and Delete remote ask first, with the kit's dialog. Cancel has the focus, so a
+  quick Enter deletes nothing; `Z/C` move to Delete. Cancel and Esc go back to the menu.
+  After a deletion the next page or remote shows in its place, or the one before it when it
+  was the last.
+- What can't be done says why on the line under the buttons: `6 remotes at most`,
+  `4 pages at most`, `Nothing to clear`, `A remote keeps one page` and
+  `One remote always stays`. Without a file, a change says `not saved`, such as
+  `Page added, not saved`.
+- The file keeps one `button -` line for an empty page, so a page added in the app is still
+  there after a restart.
 
 ### Voice recorder
 

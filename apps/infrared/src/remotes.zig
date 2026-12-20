@@ -111,6 +111,21 @@ pub const Remote = struct {
         for (self.buttons[self.count..filled]) |*button| button.* = .{};
         self.count = filled;
     }
+
+    /// A page of empty buttons after the last.
+    pub fn addPage(self: *Remote) error{TooManyPages}!void {
+        if (self.count == max_buttons) return error.TooManyPages;
+        for (self.buttons[self.count..][0..per_page]) |*button| button.* = .{};
+        self.count += per_page;
+    }
+
+    /// Takes out a page and its buttons; the pages after it move up. A remote keeps one.
+    pub fn deletePage(self: *Remote, page: usize) error{LastPage}!void {
+        if (self.count == per_page) return error.LastPage;
+        const first = page * per_page;
+        std.mem.copyForwards(Button, self.buttons[first .. self.count - per_page], self.buttons[first + per_page .. self.count]);
+        self.count -= per_page;
+    }
 };
 
 pub const ParseError = error{
@@ -189,6 +204,22 @@ pub const Remotes = struct {
         return &self.list[index];
     }
 
+    /// A remote with one page of empty buttons after the last, named "Remote 3" by its place.
+    pub fn addRemote(self: *Remotes) error{TooManyRemotes}!usize {
+        if (self.count == max_remotes) return error.TooManyRemotes;
+        var name: [max_name]u8 = undefined;
+        self.list[self.count] = .{ .name = Name.init(std.fmt.bufPrint(&name, "Remote {d}", .{self.count + 1}) catch unreachable) catch unreachable };
+        self.count += 1;
+        return self.count - 1;
+    }
+
+    /// Takes out a remote; those after it move up. One remote always stays.
+    pub fn deleteRemote(self: *Remotes, index: usize) error{LastRemote}!void {
+        if (self.count == 1) return error.LastRemote;
+        std.mem.copyForwards(Remote, self.list[index .. self.count - 1], self.list[index + 1 .. self.count]);
+        self.count -= 1;
+    }
+
     fn addButton(self: *Remotes, words: *std.mem.TokenIterator(u8, .any)) ParseError!void {
         if (self.count == 0) return error.ButtonBeforeRemote;
         const current = &self.list[self.count - 1];
@@ -235,9 +266,11 @@ pub const Remotes = struct {
         try writer.writeAll(header);
         for (self.list[0..self.count]) |*shown| {
             try writer.print("remote {s}\n", .{shown.name.slice()});
-            // The empty buttons that fill the last page are left out.
+            // The empty buttons that fill the last page are left out, all but one, so that a
+            // page added in the app is still there when the file is read.
             var last = shown.count;
             while (last > 0 and shown.buttons[last - 1].label.len == 0 and shown.buttons[last - 1].command == null) last -= 1;
+            last = @max(last, shown.count - per_page + 1);
             for (shown.buttons[0..last]) |*button| {
                 try writer.print("button {s}", .{if (button.label.len == 0) "-" else button.label.slice()});
                 if (button.command) |*command| try writeCommand(writer, command);
@@ -301,4 +334,41 @@ test "mistakes in the file name their line" {
     try std.testing.expectError(error.NoRemotes, test_again.parse("# nothing yet\n", &line));
     try test_again.parse("remote Empty\n", &line);
     try std.testing.expectEqual(per_page, test_again.remote(0).count);
+}
+
+test "remotes and pages are added up to their limits and deleted down to one" {
+    test_remotes.loadSample();
+    // A third page of the TV, after Ch+ to Right.
+    const tv = test_remotes.remote(0);
+    try tv.addPage();
+    try std.testing.expectEqual(3, tv.pages());
+    try std.testing.expectEqual(Button{}, tv.buttons[12]);
+    try tv.addPage();
+    try std.testing.expectError(error.TooManyPages, tv.addPage());
+    // Empty pages last through the file.
+    var writer: std.Io.Writer = .fixed(&test_text);
+    try test_remotes.write(&writer);
+    var line: usize = 0;
+    try test_again.parse(writer.buffered(), &line);
+    try std.testing.expectEqual(4, test_again.remote(0).pages());
+    // Deleting the first page moves Ch+ to Right up to it.
+    try tv.deletePage(0);
+    try std.testing.expectEqualStrings("Ch+", tv.buttons[0].label.slice());
+    try std.testing.expectEqual(3, tv.pages());
+    try tv.deletePage(2);
+    try tv.deletePage(1);
+    try std.testing.expectError(error.LastPage, tv.deletePage(0));
+    try std.testing.expectEqualStrings("Right", tv.buttons[5].label.slice());
+    // New remotes are named by their place, up to six.
+    try std.testing.expectEqual(2, try test_remotes.addRemote());
+    try std.testing.expectEqualStrings("Remote 3", test_remotes.remote(2).name.slice());
+    try std.testing.expectEqual(1, test_remotes.remote(2).pages());
+    try std.testing.expectEqual(null, test_remotes.remote(2).buttons[0].command);
+    for (3..max_remotes) |_| _ = try test_remotes.addRemote();
+    try std.testing.expectError(error.TooManyRemotes, test_remotes.addRemote());
+    // Deleting TV moves Sound up; the last one stays.
+    try test_remotes.deleteRemote(0);
+    try std.testing.expectEqualStrings("Sound", test_remotes.remote(0).name.slice());
+    while (test_remotes.count > 1) try test_remotes.deleteRemote(test_remotes.count - 1);
+    try std.testing.expectError(error.LastRemote, test_remotes.deleteRemote(0));
 }

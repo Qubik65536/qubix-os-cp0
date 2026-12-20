@@ -1,6 +1,6 @@
 //! The Infrared screen: six buttons of a remote per page. Tab switches remotes, N turns the
-//! page, Enter sends the selected command, L learns one from the original remote and R
-//! renames the button and its remote.
+//! page, Enter sends the selected command, L learns one from the original remote, R renames
+//! the button and its remote, and M opens the menu that adds, clears and deletes.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -35,9 +35,41 @@ pub const Mode = enum {
     captured,
     /// Changing the names of the selected button and its remote.
     renaming,
+    /// The menu of M: adding remotes and pages, clearing a button, deleting.
+    editing,
+    /// The question before a page or a remote is deleted.
+    confirming,
 };
 
-const Message = enum { none, sent, saved, not_saved, renamed, rename_not_saved, no_transmitter, no_receiver, send_failed, file_error };
+const Message = enum { none, sent, saved, not_saved, renamed, rename_not_saved, edited, edit_not_saved, refused, no_transmitter, no_receiver, send_failed, file_error };
+
+/// The items of the menu, in their order.
+pub const MenuItem = enum {
+    new_remote,
+    new_page,
+    clear_button,
+    delete_page,
+    delete_remote,
+
+    fn label(self: MenuItem) []const u8 {
+        return switch (self) {
+            .new_remote => "New remote",
+            .new_page => "New page",
+            .clear_button => "Clear button",
+            .delete_page => "Delete page",
+            .delete_remote => "Delete remote",
+        };
+    }
+};
+
+const menu_labels = labels: {
+    var all: [std.enums.values(MenuItem).len][]const u8 = undefined;
+    for (std.enums.values(MenuItem), &all) |item, *text| text.* = item.label();
+    break :labels all;
+};
+/// The answers before a deletion. Cancel has the focus, so that a quick Enter deletes nothing.
+const delete_answers = [_][]const u8{ "Cancel", "Delete" };
+const delete_answer = 1;
 
 /// The two names being changed, and the field that has the keys: the button's label first.
 const Renaming = struct {
@@ -124,6 +156,11 @@ pub const Infrared = struct {
     repeats: usize = 0,
     /// The line of the file with a mistake.
     file_line: usize = 0,
+    menu: kit.TabsState = .{ .vertical = true, .wrap = false },
+    /// The focused answer of the question before a deletion.
+    answer: kit.TabsState = .{ .wrap = false },
+    /// What the last item of the menu did, or why it didn't.
+    edit_note: []const u8 = "",
 
     fn current(self: *Infrared) *remotes.Remote {
         return self.remotes.remote(self.remote);
@@ -326,6 +363,116 @@ pub const Infrared = struct {
         }
     }
 
+    /// The focused item of the menu.
+    fn item(self: *const Infrared) MenuItem {
+        return @fromBackingInt(@intCast(self.menu.selected));
+    }
+
+    /// M: the menu, on its first item.
+    fn openMenu(self: *Infrared) void {
+        self.hold = null;
+        self.menu.selected = 0;
+        self.mode = .editing;
+        self.message = .none;
+    }
+
+    /// Back to the buttons, saying what changed; the file is saved first.
+    fn edited(self: *Infrared, note: []const u8) void {
+        self.mode = .browse;
+        self.edit_note = note;
+        self.save() catch |err| {
+            if (self.path) |path| std.log.info("can't save {s}: {t}", .{ path, err });
+            self.message = .edit_not_saved;
+            return;
+        };
+        self.message = .edited;
+    }
+
+    /// Back to the buttons, saying why nothing changed.
+    fn refuse(self: *Infrared, reason: []const u8) void {
+        self.mode = .browse;
+        self.edit_note = reason;
+        self.message = .refused;
+    }
+
+    /// Enter in the menu. A new remote goes straight to naming it; a deletion asks first.
+    fn pick(self: *Infrared, chosen: MenuItem) void {
+        switch (chosen) {
+            .new_remote => {
+                const index = self.remotes.addRemote() catch return self.refuse("6 remotes at most");
+                self.remote = index;
+                self.pages[index] = 0;
+                self.slot = 0;
+                self.edited("Remote added");
+                // Its name field empty, so that typing names it; Esc keeps "Remote 3".
+                self.startRenaming();
+                self.renaming.field.selected = 1;
+                self.renaming.name.setText("");
+            },
+            .new_page => {
+                self.current().addPage() catch return self.refuse("4 pages at most");
+                self.pages[self.remote] = self.current().pages() - 1;
+                self.slot = 0;
+                self.edited("Page added");
+            },
+            .clear_button => {
+                if (self.selected().command == null) return self.refuse("Nothing to clear");
+                self.selected().command = null;
+                self.edited("Button cleared");
+            },
+            .delete_page, .delete_remote => {
+                if (chosen == .delete_page and self.current().pages() == 1) return self.refuse("A remote keeps one page");
+                if (chosen == .delete_remote and self.remotes.count == 1) return self.refuse("One remote always stays");
+                self.answer.selected = 0;
+                self.mode = .confirming;
+            },
+        }
+    }
+
+    /// Delete, once the question is answered.
+    fn delete(self: *Infrared) void {
+        switch (self.item()) {
+            .delete_page => {
+                const shown = self.current();
+                shown.deletePage(self.page()) catch unreachable;
+                self.pages[self.remote] = @min(self.page(), shown.pages() - 1);
+                self.edited("Page deleted");
+            },
+            .delete_remote => {
+                const count = self.remotes.count;
+                self.remotes.deleteRemote(self.remote) catch unreachable;
+                // Each remote keeps the page it showed.
+                std.mem.copyForwards(usize, self.pages[self.remote .. count - 1], self.pages[self.remote + 1 .. count]);
+                self.remote = @min(self.remote, self.remotes.count - 1);
+                self.edited("Remote deleted");
+            },
+            else => unreachable,
+        }
+    }
+
+    fn editingKey(self: *Infrared, event: kit.KeyEvent) void {
+        if (event.is(.esc)) {
+            self.mode = .browse;
+            return;
+        }
+        if (event.is(.enter)) return self.pick(self.item());
+        _ = self.menu.handleKey(event, menu_labels.len);
+    }
+
+    /// Cancel and Esc go back to the menu; Z/C move between the answers.
+    fn confirmingKey(self: *Infrared, event: kit.KeyEvent) void {
+        if (event.is(.esc)) {
+            self.mode = .editing;
+            return;
+        }
+        if (!event.is(.enter)) {
+            _ = self.answer.handleKey(event, delete_answers.len);
+            return;
+        }
+        if (self.answer.selected == delete_answer) return self.delete();
+        self.mode = .editing;
+    }
+
     fn move(self: *Infrared, direction: Direction) void {
         const column = self.slot % columns;
         const pages = self.current().pages();
@@ -375,6 +522,14 @@ pub const Infrared = struct {
                 if (isLetter(event, 'l')) self.listen();
                 return .none;
             },
+            .editing => {
+                self.editingKey(event);
+                return .none;
+            },
+            .confirming => {
+                self.confirmingKey(event);
+                return .none;
+            },
             .renaming, .browse => {},
         }
         if (event.is(.esc)) return .quit;
@@ -392,6 +547,8 @@ pub const Infrared = struct {
             self.listen();
         } else if (isLetter(event, 'r')) {
             self.startRenaming();
+        } else if (isLetter(event, 'm')) {
+            self.openMenu();
         } else if (directionOf(event)) |direction| {
             self.move(direction);
             self.message = .none;
@@ -420,7 +577,7 @@ pub const Infrared = struct {
             else
                 "Press the button on its remote",
             .captured => std.fmt.bufPrint(buffer, "{s} / ent saves", .{self.captured.?.describe(&described)}) catch "",
-            .renaming, .browse => switch (self.message) {
+            .renaming, .browse, .editing, .confirming => switch (self.message) {
                 .sent => sent: {
                     const what = self.sent[0..self.sent_len];
                     const verb = if (self.hold != null) "Sending" else "Sent";
@@ -434,6 +591,8 @@ pub const Infrared = struct {
                 .not_saved => "Learned, but not saved",
                 .renamed => "Renamed",
                 .rename_not_saved => "Renamed, but not saved",
+                .edited, .refused => self.edit_note,
+                .edit_not_saved => std.fmt.bufPrint(buffer, "{s}, not saved", .{self.edit_note}) catch "",
                 .no_transmitter => "No infrared transmitter",
                 .no_receiver => "No infrared receiver",
                 .send_failed => "Sending failed",
@@ -493,19 +652,47 @@ pub const Infrared = struct {
         });
     }
 
+    /// The menu, under what it acts on: the selected button, its remote and the page.
+    fn editScreen(self: *const Infrared, ui: *kit.Ui) void {
+        const shown = &self.remotes.list[self.remote];
+        const button = &shown.buttons[self.page() * per_page + self.slot];
+        ui.title("infrared / edit");
+        if (self.mode == .confirming) {
+            ui.hints(&.{ .{ .key = "ent", .action = "answer" }, .{ .key = "z/c", .action = "choose" }, .{ .key = "esc", .action = "back" } });
+        } else {
+            ui.hints(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "pick" }, .{ .key = "esc", .action = "back" } });
+        }
+        ui.add(.{
+            ui.row().paddingX(.tiny).children(.{
+                ui.text(if (button.label.len > 0) button.label.slice() else "No label").color(.name).grow(),
+                ui.textf("{s}, page {d} / {d}", .{ shown.name.slice(), self.page() + 1, shown.pages() }),
+            }),
+            ui.menu(&self.menu, &menu_labels).fillWidth(),
+        });
+        if (self.mode != .confirming) return;
+        const question = if (self.item() == .delete_page)
+            ui.print("Delete page {d} of {s} and its buttons?", .{ self.page() + 1, shown.name.slice() })
+        else
+            ui.print("Delete the remote {s} and all its buttons?", .{shown.name.slice()});
+        ui.dialog(question, &delete_answers, &self.answer);
+    }
+
     pub fn view(self: *const Infrared, ui: *kit.Ui) void {
         if (self.mode == .renaming) return self.renameScreen(ui);
+        if (self.mode == .editing or self.mode == .confirming) return self.editScreen(ui);
         const shown = &self.remotes.list[self.remote];
         ui.title(ui.print("infrared / {s}", .{shown.name.slice()}));
         ui.hints(switch (self.mode) {
             // An empty button sends nothing, so its hints teach renaming instead.
+            // N for the next page has no room: the line under the buttons shows the page, and
+            // Z/C turn it at the edge.
             .browse => if (shown.buttons[self.page() * per_page + self.slot].command == null)
-                &.{ .{ .key = "l", .action = "learn" }, .{ .key = "r", .action = "name" }, .{ .key = "tab", .action = "next" }, .{ .key = "n", .action = "page" } }
+                &.{ .{ .key = "l", .action = "learn" }, .{ .key = "r", .action = "name" }, .{ .key = "m", .action = "edit" }, .{ .key = "tab", .action = "next" } }
             else
-                &.{ .{ .key = "ent", .action = "send" }, .{ .key = "l", .action = "learn" }, .{ .key = "tab", .action = "next" }, .{ .key = "n", .action = "page" } },
+                &.{ .{ .key = "ent", .action = "send" }, .{ .key = "l", .action = "learn" }, .{ .key = "m", .action = "edit" }, .{ .key = "tab", .action = "next" } },
             .listening => &.{.{ .key = "esc", .action = "cancel" }},
             .captured => &.{ .{ .key = "ent", .action = "save" }, .{ .key = "l", .action = "again" }, .{ .key = "esc", .action = "cancel" } },
-            .renaming => unreachable,
+            .renaming, .editing, .confirming => unreachable,
         });
         var status_buffer: [48]u8 = undefined;
         ui.add(.{
@@ -527,6 +714,8 @@ pub const Infrared = struct {
         page: usize = 0,
         slot: usize = 0,
         mode: Mode = .browse,
+        /// The item of the menu, while editing or confirming.
+        item: MenuItem = .new_remote,
     };
 
     /// Puts the app in a state for a picture of the documents: the example remotes, with a
@@ -540,6 +729,7 @@ pub const Infrared = struct {
         self.mode = wanted.mode;
         if (wanted.mode == .captured) self.captured = .{ .nec = .standard(0x10, 0x04) };
         if (wanted.mode == .renaming) self.startRenaming();
+        self.menu.selected = @backingInt(wanted.item);
     }
 };
 
@@ -826,6 +1016,167 @@ test "without a device it says so, and a file with a mistake is left alone" {
     renderBoth(broken);
 }
 
+/// A file for the remotes in a new temporary folder.
+fn tempFile(home: *std.testing.TmpDir, buffer: []u8) ![]const u8 {
+    var path_buffer: [1024]u8 = undefined;
+    const folder = path_buffer[0..try home.dir.realPathFile(std.testing.io, ".", &path_buffer)];
+    return std.fmt.bufPrint(buffer, "{s}/qubix/infrared.conf", .{folder});
+}
+
+/// M, then F/X to the item and Enter.
+fn pickItem(app: *Infrared, wanted: MenuItem) void {
+    _ = letter(app, 'm');
+    for (0..@backingInt(wanted)) |_| _ = letter(app, 'x');
+    _ = key(app, .{ .named = .enter }, true);
+}
+
+fn status(app: *const Infrared, buffer: []u8) []const u8 {
+    return app.status(buffer);
+}
+
+test "the menu adds a Fan remote and a third TV page and clears Mute, all kept in the file" {
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var file_buffer: [1100]u8 = undefined;
+    const path = try tempFile(&home, &file_buffer);
+    const app = startSimulated(path);
+    var line: [48]u8 = undefined;
+    // M opens the menu on New remote; F/X move and Esc goes back.
+    _ = letter(app, 'm');
+    try std.testing.expectEqual(Mode.editing, app.mode);
+    try std.testing.expectEqual(MenuItem.new_remote, app.item());
+    renderBoth(app);
+    _ = letter(app, 'x');
+    _ = letter(app, 'f');
+    _ = letter(app, 'f');
+    try std.testing.expectEqual(MenuItem.new_remote, app.item());
+    _ = key(app, .{ .named = .esc }, true);
+    try std.testing.expectEqual(Mode.browse, app.mode);
+    // New remote: it is shown at once, with its name field empty for typing.
+    pickItem(app, .new_remote);
+    try std.testing.expectEqual(3, app.remotes.count);
+    try std.testing.expectEqual(2, app.remote);
+    try std.testing.expectEqual(Mode.renaming, app.mode);
+    try std.testing.expectEqual(1, app.renaming.field.selected);
+    try std.testing.expectEqualStrings("", app.renaming.name.text());
+    typeText(app, "Fan");
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqualStrings("Fan", app.current().name.slice());
+    try std.testing.expectEqual(null, app.selected().command);
+    // Tab comes round to the TV; New page adds a third and shows it.
+    _ = key(app, .{ .named = .tab }, true);
+    try std.testing.expectEqualStrings("TV", app.current().name.slice());
+    pickItem(app, .new_page);
+    try std.testing.expectEqual(3, app.current().pages());
+    try std.testing.expectEqual(2, app.page());
+    try std.testing.expectEqualStrings("Page added", status(app, &line));
+    renderBoth(app);
+    // Mute is empty, so there is nothing to clear; once learned, Clear empties it.
+    _ = letter(app, 'n');
+    _ = letter(app, 'x');
+    try std.testing.expectEqualStrings("Mute", app.selected().label.slice());
+    pickItem(app, .clear_button);
+    try std.testing.expectEqual(Mode.browse, app.mode);
+    try std.testing.expectEqualStrings("Nothing to clear", status(app, &line));
+    _ = letter(app, 'l');
+    play(app, 500);
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expect(app.selected().command != null);
+    pickItem(app, .clear_button);
+    try std.testing.expectEqual(null, app.selected().command);
+    try std.testing.expectEqualStrings("Mute", app.selected().label.slice());
+    try std.testing.expectEqualStrings("Button cleared", status(app, &line));
+    // A new start reads all of it from the file.
+    var text_buffer: [4096]u8 = undefined;
+    const text = try std.Io.Dir.cwd().readFile(std.testing.io, path, &text_buffer);
+    try std.testing.expect(std.mem.indexOf(u8, text, "remote Fan\nbutton -\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "button Mute\n") != null);
+    const again = startSimulated(path);
+    try std.testing.expectEqual(3, again.remotes.count);
+    try std.testing.expectEqualStrings("Fan", again.remotes.remote(2).name.slice());
+    try std.testing.expectEqual(3, again.remotes.remote(0).pages());
+    try std.testing.expectEqual(null, again.remotes.remote(0).buttons[3].command);
+}
+
+test "a deletion asks first: Cancel and Esc keep everything, Delete takes the page or remote" {
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var file_buffer: [1100]u8 = undefined;
+    const path = try tempFile(&home, &file_buffer);
+    const app = startSimulated(path);
+    var line: [48]u8 = undefined;
+    const before = written(app, &test_before);
+    // On page two, Delete page asks, with Cancel focused: Enter keeps the page.
+    _ = letter(app, 'n');
+    pickItem(app, .delete_page);
+    try std.testing.expectEqual(Mode.confirming, app.mode);
+    try std.testing.expectEqual(0, app.answer.selected);
+    renderBoth(app);
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(Mode.editing, app.mode);
+    try std.testing.expectEqualStrings(before, written(app, &test_after));
+    // Esc goes back to the menu too, even with Delete focused.
+    _ = key(app, .{ .named = .enter }, true);
+    _ = letter(app, 'c');
+    _ = key(app, .{ .named = .esc }, true);
+    try std.testing.expectEqual(Mode.editing, app.mode);
+    try std.testing.expectEqualStrings(before, written(app, &test_after));
+    // C and Enter delete it; the first page shows.
+    _ = key(app, .{ .named = .enter }, true);
+    _ = letter(app, 'c');
+    _ = letter(app, 'c');
+    _ = letter(app, 'z');
+    _ = letter(app, 'c');
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(Mode.browse, app.mode);
+    try std.testing.expectEqual(1, app.current().pages());
+    try std.testing.expectEqual(0, app.page());
+    try std.testing.expectEqualStrings("Power", app.current().buttons[0].label.slice());
+    try std.testing.expectEqualStrings("Page deleted", status(app, &line));
+    // The last page stays, and says why.
+    pickItem(app, .delete_page);
+    try std.testing.expectEqual(Mode.browse, app.mode);
+    try std.testing.expectEqualStrings("A remote keeps one page", status(app, &line));
+    // Delete remote takes the TV; Sound moves up.
+    pickItem(app, .delete_remote);
+    try std.testing.expectEqual(Mode.confirming, app.mode);
+    renderBoth(app);
+    _ = letter(app, 'c');
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(1, app.remotes.count);
+    try std.testing.expectEqualStrings("Sound", app.current().name.slice());
+    try std.testing.expectEqualStrings("Remote deleted", status(app, &line));
+    pickItem(app, .delete_remote);
+    try std.testing.expectEqualStrings("One remote always stays", status(app, &line));
+    const again = startSimulated(path);
+    try std.testing.expectEqual(1, again.remotes.count);
+    try std.testing.expectEqualStrings("Sound", again.remotes.remote(0).name.slice());
+}
+
+test "six remotes and four pages at most, and without a file the changes stay in memory" {
+    const app = startSimulated(null);
+    var line: [48]u8 = undefined;
+    for (3..7) |number| {
+        pickItem(app, .new_remote);
+        // Esc keeps the name it was given.
+        _ = key(app, .{ .named = .esc }, true);
+        var name: [12]u8 = undefined;
+        try std.testing.expectEqualStrings(try std.fmt.bufPrint(&name, "Remote {d}", .{number}), app.current().name.slice());
+    }
+    pickItem(app, .new_remote);
+    try std.testing.expectEqual(Mode.browse, app.mode);
+    try std.testing.expectEqual(6, app.remotes.count);
+    try std.testing.expectEqualStrings("6 remotes at most", status(app, &line));
+    pickItem(app, .new_page);
+    try std.testing.expectEqualStrings("Page added, not saved", status(app, &line));
+    pickItem(app, .new_page);
+    pickItem(app, .new_page);
+    pickItem(app, .new_page);
+    try std.testing.expectEqual(4, app.current().pages());
+    try std.testing.expectEqualStrings("4 pages at most", status(app, &line));
+    renderBoth(app);
+}
+
 test "every view renders for the pictures" {
     for ([_]Infrared.Showing{
         .{ .slot = 3 },
@@ -834,6 +1185,9 @@ test "every view renders for the pictures" {
         .{ .slot = 3, .mode = .listening },
         .{ .slot = 3, .mode = .renaming },
         .{ .slot = 3, .mode = .captured },
+        .{ .slot = 3, .mode = .editing, .item = .clear_button },
+        .{ .page = 1, .mode = .confirming, .item = .delete_page },
+        .{ .remote = 1, .mode = .confirming, .item = .delete_remote },
         .{ .remote = 9, .page = 9, .slot = 9 },
     }) |wanted| {
         test_app.showing(std.testing.io, wanted);
@@ -847,10 +1201,10 @@ test "random keys and time keep every rule" {
     const random = prng.random();
     const app = startSimulated(null);
     const keys = [_]@FieldType(kit.KeyEvent, "key"){
-        .{ .character = 'f' },    .{ .character = 'x' }, .{ .character = 'z' }, .{ .character = 'c' },
-        .{ .character = 'n' },    .{ .character = 'l' }, .{ .character = 'L' }, .{ .character = 'r' },
-        .{ .named = .backspace }, .{ .named = .down },   .{ .named = .up },     .{ .named = .right },
-        .{ .named = .enter },     .{ .named = .tab },    .{ .named = .esc },
+        .{ .character = 'f' }, .{ .character = 'x' },    .{ .character = 'z' }, .{ .character = 'c' },
+        .{ .character = 'n' }, .{ .character = 'l' },    .{ .character = 'L' }, .{ .character = 'r' },
+        .{ .character = 'm' }, .{ .named = .backspace }, .{ .named = .down },   .{ .named = .up },
+        .{ .named = .right },  .{ .named = .enter },     .{ .named = .tab },    .{ .named = .esc },
     };
     var enter_down = false;
     for (0..4000) |_| {
@@ -880,10 +1234,12 @@ test "random keys and time keep every rule" {
         try std.testing.expect(app.page() < app.current().pages());
         try std.testing.expect(app.slot < per_page);
         try std.testing.expect((app.mode == .captured) == (app.captured != null));
+        if (app.mode == .confirming) try std.testing.expect(app.item() == .delete_page or app.item() == .delete_remote);
         renderBoth(app);
-        // Esc leads out from every view: once to stop learning, once more to leave.
+        // Esc leads out from every view: from a question to the menu, from learning, the menu
+        // or a name to the buttons, then out.
         test_copy = app.*;
-        if (key(&test_copy, .{ .named = .esc }, true) != .quit)
-            try std.testing.expectEqual(kit.Action.quit, key(&test_copy, .{ .named = .esc }, true));
+        var presses: usize = 1;
+        while (key(&test_copy, .{ .named = .esc }, true) != .quit) : (presses += 1) try std.testing.expect(presses < 3);
     }
 }
