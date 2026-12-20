@@ -42,10 +42,10 @@ and keep going: the apps matter most.
    background, the path of an app's own settings file, local time, audio input and output,
    SPI access, Shift as a modifier, and a key-repeat flag.
 4. Grow every app towards its full design. Each app's section in [design.md](design.md)
-   lists what is still planned, for example Calculator's tools, graphs, complex numbers,
-   programming and units; Editor's syntax colours for more languages; Files' copy and
-   move; SSH's saved connections editor; NFC's composing; the recorder's languages.
-   Build those parts, test them with simulated hardware, and update each Built paragraph.
+   says what is built and what is still planned, such as Calculator's tools, graphs,
+   complex numbers, programming and units. Build what the design already decides, test it
+   with simulated hardware, and update the Built paragraph. Where the design is silent on
+   something an app needs, propose it as a design round instead of building it.
 5. Native [first-time setup](design.md#first-boot-and-keyboard-guide) and the tour on the
    device's screen.
 6. Before step 8: the [hardware checks](device.md#to-check), the release workflow (no
