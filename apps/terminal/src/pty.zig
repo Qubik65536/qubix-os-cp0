@@ -7,6 +7,7 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
+const kit = @import("kit");
 
 pub const supported = builtin.os.tag == .linux or builtin.os.tag == .macos;
 
@@ -35,11 +36,6 @@ const exec_arguments = "exec \"$0\" \"$@\"";
 fn nonEmpty(value: ?[]const u8) ?[]const u8 {
     const text = value orelse return null;
     return if (text.len == 0) null else text;
-}
-
-/// The folder that programs start in and that titles write as ~: QUBIX_HOME, else HOME.
-pub fn homeFolder(environment: *const std.process.Environ.Map) ?[]const u8 {
-    return nonEmpty(environment.get("QUBIX_HOME")) orelse nonEmpty(environment.get("HOME"));
 }
 
 /// The environment of the program: this app's, with TERM for the screen and the variables in
@@ -136,7 +132,7 @@ pub const Command = struct {
 
     /// The home folder, as a C string for chdir in the child.
     pub fn startFolder(arena: std.mem.Allocator, environment: *const std.process.Environ.Map) !?[*:0]const u8 {
-        const home = homeFolder(environment) orelse return null;
+        const home = kit.paths.home(environment) orelse return null;
         return try arena.dupeSentinel(u8, home, 0);
     }
 
@@ -151,7 +147,7 @@ pub const Command = struct {
             .argv = try commandArgv(arena, arguments),
             .envp = envp,
             .folder = folder_z,
-            .line = try commandTitle(arena, arguments, homeFolder(environment)),
+            .line = try commandTitle(arena, arguments, kit.paths.home(environment)),
         };
         const path = try arena.dupeSentinel(u8, shell, 0);
         const argv = try arena.allocSentinel(?[*:0]const u8, 2, null);

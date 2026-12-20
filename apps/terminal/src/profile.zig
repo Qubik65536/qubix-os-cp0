@@ -6,13 +6,15 @@
 //! fish history and login shell stay as they are. Without fish, Terminal runs the user's
 //! shell and says why once.
 //!
-//! terminal.conf lies beside the system's settings, in $XDG_CONFIG_HOME/qubix or else in
-//! ~/.config/qubix. It has "key value" lines, as settings.conf has:
+//! terminal.conf lies beside the system's settings, in the folder that kit.paths.config finds:
+//! $XDG_CONFIG_HOME/qubix, else ~/.config/qubix, or the one in QUBIX_HOME when that is set.
+//! It has "key value" lines, as settings.conf has:
 //!
 //!     profile fish        or      profile shell
 
 const std = @import("std");
 const builtin = @import("builtin");
+const kit = @import("kit");
 const ptys = @import("pty.zig");
 
 pub const Profile = enum { shell, fish };
@@ -37,20 +39,10 @@ pub fn parse(text: []const u8) Profile {
     return profile;
 }
 
-/// A place in the "qubix" folder of the user's configuration folder: $XDG_CONFIG_HOME/qubix,
-/// else ~/.config/qubix, as for the system's settings.
-fn configPath(environment: *const std.process.Environ.Map, name: []const u8, buffer: []u8) ?[]const u8 {
-    if (environment.get("XDG_CONFIG_HOME")) |config| if (config.len > 0)
-        return std.fmt.bufPrint(buffer, "{s}/qubix/{s}", .{ config, name }) catch null;
-    if (environment.get("HOME")) |home| if (home.len > 0)
-        return std.fmt.bufPrint(buffer, "{s}/.config/qubix/{s}", .{ home, name }) catch null;
-    return null;
-}
-
 /// Reads the profile from terminal.conf. A missing file means the shell.
 pub fn load(io: std.Io, environment: *const std.process.Environ.Map) Profile {
     var path_buffer: [max_path]u8 = undefined;
-    const path = configPath(environment, "terminal.conf", &path_buffer) orelse return .shell;
+    const path = kit.paths.config(environment, "terminal.conf", &path_buffer) orelse return .shell;
     var buffer: [max_file_size]u8 = undefined;
     const text = std.Io.Dir.cwd().readFile(io, path, &buffer) catch return .shell;
     return parse(text);
@@ -74,7 +66,7 @@ pub fn findProgram(io: std.Io, environment: *const std.process.Environ.Map, name
 /// programs started from fish the user's folder back, which QUBIX_XDG_CONFIG_HOME carries.
 pub fn fishCommand(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, fish: []const u8) !ptys.Command {
     var folder_buffer: [max_path]u8 = undefined;
-    const folder = configPath(environment, "terminal", &folder_buffer) orelse return error.NoHomeFolder;
+    const folder = kit.paths.config(environment, "terminal", &folder_buffer) orelse return error.NoHomeFolder;
     var set: [2][2][]const u8 = undefined;
     var count: usize = 0;
     set[count] = .{ "XDG_CONFIG_HOME", try arena.dupe(u8, folder) };
@@ -126,15 +118,19 @@ test "terminal.conf chooses the profile, and anything else is the shell" {
     try std.testing.expectEqual(Profile.shell, parse("profilefish"));
 }
 
-test "terminal.conf and fish's folder lie beside the system's settings" {
+test "terminal.conf is read from the kit's configuration folder" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder: [1024]u8 = undefined;
+    const home = folder[0..try directory.dir.realPathFile(io, ".", &folder)];
     var environment = std.process.Environ.Map.init(std.testing.allocator);
     defer environment.deinit();
-    var buffer: [256]u8 = undefined;
-    try std.testing.expectEqual(null, configPath(&environment, "terminal.conf", &buffer));
-    try environment.put("HOME", "/home/qubix");
-    try std.testing.expectEqualStrings("/home/qubix/.config/qubix/terminal.conf", configPath(&environment, "terminal.conf", &buffer).?);
-    try environment.put("XDG_CONFIG_HOME", "/config");
-    try std.testing.expectEqualStrings("/config/qubix/terminal", configPath(&environment, "terminal", &buffer).?);
+    try std.testing.expectEqual(Profile.shell, load(io, &environment));
+    try environment.put("QUBIX_HOME", home);
+    try directory.dir.createDirPath(io, ".config/qubix");
+    try directory.dir.writeFile(io, .{ .sub_path = ".config/qubix/terminal.conf", .data = "profile fish\n" });
+    try std.testing.expectEqual(Profile.fish, load(io, &environment));
 }
 
 test "the fish configuration uses named colours only, globally, and draws its own prompt" {
