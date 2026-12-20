@@ -627,7 +627,9 @@ with the value beside it. Quick Controls shows all eight in dense rows, with a l
 six that Home shows, in the same order as [Home's panel](#quick-access-to-settings). The values
 are only stored so far: the screen, sound, radios and power switches follow them once the
 device step connects them. Airplane mode leaves the stored Wi-Fi and Bluetooth values alone.
-Tested headless, through the system as the emulator runs it; not yet on the device.
+Theme offers the two themes that come with Qubix; [your own themes](#themes) from a folder
+are still planned. Tested headless, through the system as the emulator runs it; not yet on
+the device.
 
 The Settings tile opens a list of categories. Each row summarizes
 current values, so you can check several settings without opening each category.
@@ -1797,6 +1799,11 @@ REPL: the REPLs available for Rust need more memory than the device has
 ([device](device.md#to-check)), so its list shows its files and then New program. The tools
 come from the system; a missing one is named in a sheet over the list, with how to get it.
 Tested on macOS and Linux and in an arm64 Linux container.
+
+**Still planned: the output screen** of the sketch below, with `E` and `F5` after a run. For
+now Terminal shows the output and `[exited 0] press a key`, and any key returns to the list
+with the file still selected, so Enter runs it again and `E` edits it. New writes its hello
+program at once, so the file is listed before it is saved in Editor.
 
 **Built: Go.** Go runs in [yaegi](https://github.com/traefik/yaegi), a Go interpreter
 written in Go: one static program of about 65 MB, which uses about 70 MB of memory at the
