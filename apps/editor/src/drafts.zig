@@ -3,10 +3,11 @@
 //! its file is as it was when the draft was written.
 //!
 //! Drafts lie in the folder that kit.paths.state("editor") finds: ~/.local/state/qubix/editor,
-//! or $XDG_STATE_HOME/qubix/editor, or the one in QUBIX_HOME when that is set. Each is named after a hash of its file's absolute
-//! path, and starts with a header that names the file, so that a draft is never applied to
-//! another file, and records the file's time and size. Comparing those, not the times of the
-//! draft and the file, works on file systems whose clock is coarse.
+//! or $XDG_STATE_HOME/qubix/editor, or the one in QUBIX_HOME when that is set. Each is named
+//! after a hash of its file's absolute path, and starts with a header that names the file, so
+//! that a draft is never applied to another file, and records the file's time and size.
+//! Comparing those, not the times of the draft and the file, works on file systems whose clock
+//! is coarse.
 
 const std = @import("std");
 const files = @import("files.zig");

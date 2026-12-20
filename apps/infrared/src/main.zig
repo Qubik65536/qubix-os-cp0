@@ -2,9 +2,10 @@
 //! and send them.
 //!
 //! The remotes are kept in infrared.conf in the configuration folder of the kit,
-//! ~/.config/qubix; QUBIX_HOME stands in for the home folder. On Linux the app uses the LIRC devices of the receiver and transmitter.
-//! QUBIX_IR_SIM names a file of recorded timings to learn from instead, such as
-//! src/remote.ir, and QUBIX_IR_SENT a file that gets what the simulation sends.
+//! ~/.config/qubix; QUBIX_HOME stands in for the home folder. On Linux the app uses the LIRC
+//! devices of the receiver and transmitter. QUBIX_IR_SIM names a file of recorded timings to
+//! learn from instead, such as src/remote.ir, and QUBIX_IR_SENT a file that gets what the
+//! simulation sends.
 
 const std = @import("std");
 const kit = @import("kit");

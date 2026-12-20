@@ -71,7 +71,7 @@ pub fn load(io: std.Io, file_path: []const u8) Pins {
 /// save leaves the old file whole.
 pub fn save(io: std.Io, file_path: []const u8, pins: *const Pins) !void {
     const cwd = std.Io.Dir.cwd();
-    if (std.fs.path.dirname(file_path)) |folder| try cwd.createDirPath(io, folder);
+    try kit.paths.makeParent(io, file_path);
     var temporary_buffer: [1024]u8 = undefined;
     const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{file_path});
     var text: [max_file_size]u8 = undefined;
