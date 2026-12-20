@@ -18,14 +18,14 @@ var editor: Editor = undefined;
 pub fn main(init: std.process.Init) !void {
     editor.init(init.io);
     var folder_buffer: [drafts.max_path]u8 = undefined;
-    if (drafts.folder(init.environ_map, &folder_buffer)) |folder| editor.keepDrafts(folder);
+    if (kit.paths.state(init.environ_map, "editor", &folder_buffer)) |folder| editor.keepDrafts(folder);
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
     if (arguments.len > 1) {
         for (arguments[1..]) |path| editor.open(path);
         // The first file shows first.
         editor.current = 0;
     } else {
-        editor.openNotes(init.environ_map.get("QUBIX_HOME") orelse init.environ_map.get("HOME") orelse ".");
+        editor.openNotes(kit.paths.home(init.environ_map) orelse ".");
     }
     // A draft to recover asks first.
     if (editor.firstOffer()) |index| editor.current = index;

@@ -2,8 +2,8 @@
 //! that a crash or a power cut loses little. The next start offers to recover a draft while
 //! its file is as it was when the draft was written.
 //!
-//! Drafts lie in $XDG_STATE_HOME/qubix/editor, or else in .local/state/qubix/editor in the
-//! home folder (QUBIX_HOME, else HOME). Each is named after a hash of its file's absolute
+//! Drafts lie in the folder that kit.paths.state("editor") finds: ~/.local/state/qubix/editor,
+//! or $XDG_STATE_HOME/qubix/editor, or the one in QUBIX_HOME when that is set. Each is named after a hash of its file's absolute
 //! path, and starts with a header that names the file, so that a draft is never applied to
 //! another file, and records the file's time and size. Comparing those, not the times of the
 //! draft and the file, works on file systems whose clock is coarse.
@@ -20,15 +20,6 @@ const max_state = 48;
 const max_header = header_start.len + max_path + 1 + max_state + 1;
 /// The largest draft: the longest text and its header.
 pub const max_draft = text.max_bytes + max_header;
-
-/// The folder of the drafts, from the environment, or null when there is no home folder.
-pub fn folder(environment: *const std.process.Environ.Map, buffer: []u8) ?[]const u8 {
-    if (environment.get("XDG_STATE_HOME")) |state| if (state.len > 0)
-        return std.fmt.bufPrint(buffer, "{s}/qubix/editor", .{state}) catch null;
-    const home = environment.get("QUBIX_HOME") orelse environment.get("HOME") orelse return null;
-    if (home.len == 0) return null;
-    return std.fmt.bufPrint(buffer, "{s}/.local/state/qubix/editor", .{home}) catch null;
-}
 
 /// The absolute form of a path, so that the same file has the same draft from any folder.
 fn absolute(io: std.Io, path: []const u8, buffer: []u8) ?[]const u8 {
@@ -102,19 +93,6 @@ var test_draft: [max_draft]u8 = undefined;
 
 fn testFolder(directory: *const std.testing.TmpDir, name: []const u8, buffer: []u8) ![]const u8 {
     return std.fmt.bufPrint(buffer, ".zig-cache/tmp/{s}/{s}", .{ directory.sub_path, name });
-}
-
-test "the folder follows XDG_STATE_HOME, else the home folder" {
-    var environment = std.process.Environ.Map.init(std.testing.allocator);
-    defer environment.deinit();
-    var buffer: [256]u8 = undefined;
-    try std.testing.expectEqual(null, folder(&environment, &buffer));
-    try environment.put("HOME", "/home/qubix");
-    try std.testing.expectEqualStrings("/home/qubix/.local/state/qubix/editor", folder(&environment, &buffer).?);
-    try environment.put("QUBIX_HOME", "/sample");
-    try std.testing.expectEqualStrings("/sample/.local/state/qubix/editor", folder(&environment, &buffer).?);
-    try environment.put("XDG_STATE_HOME", "/state");
-    try std.testing.expectEqualStrings("/state/qubix/editor", folder(&environment, &buffer).?);
 }
 
 test "a draft is read back while it is newer than its file, and only for that file" {
