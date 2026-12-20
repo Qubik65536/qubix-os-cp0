@@ -877,8 +877,9 @@ its partner are highlighted. Unsaved documents are kept as drafts in
 fails because the disk is full keeps both the file and the draft. Closing Editor in the
 [app switcher](#app-switcher) keeps the drafts too: a draft is written three seconds after
 the last change, and at once when Editor leaves the front. Line numbers show on the left,
-and a new line starts with the indentation of the line before, also after a blank line.
-Ctrl+Space switches Edit, Find and Replace between English and
+and a new line starts with the indentation of the line before, also after a blank line;
+after `{`, `(`, `[` or `:` it goes one level deeper, and a closing bracket moves its line
+back. Ctrl+Space switches Edit, Find and Replace between English and
 [Pinyin](#simplified-chinese-input), so `A你好B` goes into the document as UTF-8. A Chinese
 character takes two columns and moves as one; a character the font doesn't have shows as a
 box. Tested headless in both themes, and through the system as the emulator runs it; not
@@ -900,6 +901,15 @@ The title and key hints show the current mode.
   cursor position and draft. Tab indents in Edit. `Ctrl+S` saves and `Ctrl+F` finds text.
 - Select, cut, copy and paste. Undo and redo changes. Find and replace text in the current file.
 - Show line numbers, jump to a line, indent automatically and highlight matching brackets.
+- Indent automatically. Enter keeps the indentation of the line above. It adds one level,
+  the width of a Tab, when the line before the cursor ends in `{`, `(`, `[` or `:`. Spaces
+  at the end don't count. Typing `}`, `)` or `]` on a line with only spaces before the cursor
+  moves the line back one level, never past column 0, then types the bracket. One undo takes
+  back the bracket and its change of indentation. A word spelled in Pinyin never indents:
+  its Enter only keeps the letters.
+- For example, in a Zig file type `fn main() {` and Enter: the cursor is at column 4. Type
+  `return;` and Enter: still column 4. Type `}`: the line is `}` at column 0. In Python,
+  Enter after `if x:` indents the next line too.
 - Highlight syntax, starting with Zig, C, C++, Rust, OCaml, Python, shell scripts, Markdown,
   JSON, TOML and YAML.
 - Warn before discarding edits. Keep the original file intact if a save fails. Recover unsaved

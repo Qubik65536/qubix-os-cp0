@@ -8,6 +8,9 @@
 //! Ctrl+C and Ctrl+V cut, copy and paste it, or the whole line without a selection. In Find,
 //! Ctrl+H replaces.
 //!
+//! Enter keeps the indentation of the line, one level deeper after { ( [ or :, and a closing
+//! bracket typed after only spaces moves its line back one level.
+//!
 //! Ctrl+Space switches Edit, Find and Replace between English and Pinyin. In Edit the word
 //! being spelled shows at the cursor, its candidates beside it, and the chosen characters go
 //! into the document as UTF-8.
@@ -27,6 +30,8 @@ pub const max_documents = 6;
 const max_path = drafts.max_path;
 const max_query = 40;
 const max_indent = 128;
+/// One level of indentation: what Tab inserts.
+const indent_step = "    ";
 /// How long after the last change the drafts are written.
 pub const draft_delay_ms = 3000;
 
@@ -555,22 +560,43 @@ pub const Editor = struct {
         if (!forward and cursor > 0) remove(target, text.previous(all, cursor), cursor, .backspace);
     }
 
-    /// Splits the line, and the new line starts with the indentation of the old one.
+    /// Splits the line, and the new line starts with the indentation of the old one. After a
+    /// line that opens a block, ending in { ( [ or :, it starts one level deeper.
     fn newLine(self: *Editor, target: *Document) void {
         const all = target.bytes();
-        const start = target.lineStart();
+        const at = if (target.selection()) |range| range.from else target.cursor;
+        const start = text.lineStart(all, at);
         var end = start;
-        while (end < target.cursor and end - start < max_indent and (all[end] == ' ' or all[end] == '\t')) end += 1;
-        var inserted: [1 + max_indent]u8 = undefined;
+        while (end < at and end - start < max_indent and (all[end] == ' ' or all[end] == '\t')) end += 1;
+        var inserted: [1 + max_indent + indent_step.len]u8 = undefined;
         inserted[0] = '\n';
-        @memcpy(inserted[1..][0 .. end - start], all[start..end]);
-        self.insert(target, inserted[0 .. 1 + end - start], .other);
+        var length = 1 + end - start;
+        @memcpy(inserted[1..length], all[start..end]);
+        const before = std.mem.trimEnd(u8, all[start..at], " \t");
+        if (before.len > 0 and std.mem.findScalar(u8, "{([:", before[before.len - 1]) != null) {
+            @memcpy(inserted[length..][0..indent_step.len], indent_step);
+            length += indent_step.len;
+        }
+        self.insert(target, inserted[0..length], .other);
+    }
+
+    /// Types a character. A closing bracket typed after nothing but spaces on its line moves
+    /// the line back one level first; undo takes back both as one step.
+    fn typeCharacter(self: *Editor, target: *Document, character: u8) void {
+        const all = target.bytes();
+        const start = target.lineStart();
+        const spaces = target.cursor - start;
+        const closes = std.mem.findScalar(u8, "})]", character) != null;
+        if (!closes or target.selection() != null or spaces == 0 or !std.mem.allEqual(u8, all[start..target.cursor], ' '))
+            return self.insert(target, &.{character}, .typing);
+        const removed = @min(spaces, indent_step.len);
+        _ = self.replaceRange(target, .{ .from = target.cursor - removed, .to = target.cursor }, &.{character}, .other);
     }
 
     /// Tab: four spaces at the cursor, or before each selected line, which stay selected.
     /// The lines are one step for undo.
     fn indent(self: *Editor, target: *Document) void {
-        const range = target.selection() orelse return self.insert(target, "    ", .other);
+        const range = target.selection() orelse return self.insert(target, indent_step, .other);
         const all = target.bytes();
         // A selection that ends at the start of a line leaves that line alone.
         const last = if (range.to > range.from and all[range.to - 1] == '\n') range.to - 1 else range.to;
@@ -825,7 +851,7 @@ pub const Editor = struct {
             return;
         };
         switch (event.key) {
-            .character => |character| if (!event.alt) self.insert(target, &.{character}, .typing),
+            .character => |character| if (!event.alt) self.typeCharacter(target, character),
             .named => |named| switch (named) {
                 .esc => {
                     self.mode = .view;
@@ -2286,6 +2312,89 @@ test "a new line keeps the indentation, across a blank line, in English and Piny
     try std.testing.expectEqualStrings("    \u{4e16}\u{754c}", lineText(editor, 3));
     try expectCursor(editor, 3, 8);
     renderBoth(editor);
+}
+
+/// A document with this text in Edit, the cursor at its end.
+fn startEditing(directory: *const std.testing.TmpDir, name: []const u8, content: []const u8) !*Editor {
+    const editor = &test_editor;
+    editor.init(std.testing.io);
+    var path_buffer: [256]u8 = undefined;
+    editor.openText(try testPath(directory, name, &path_buffer), content);
+    editor.current = 0;
+    _ = press(editor, .enter);
+    std.debug.assert(editor.mode == .edit);
+    const shown = editor.document().?;
+    shown.moveTo(shown.bytes().len);
+    return editor;
+}
+
+test "a line that opens a block indents the next, and a closing bracket moves back" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = try startEditing(&directory, "main.zig", "");
+    typeKeys(editor, "fn main() {");
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    try expectCursor(editor, 1, 4);
+    typeKeys(editor, "return;");
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    try expectCursor(editor, 2, 4);
+    typeKeys(editor, "}");
+    try std.testing.expectEqualStrings("fn main() {\n    return;\n}", editor.document().?.bytes());
+    try expectCursor(editor, 2, 1);
+    // One undo takes back the bracket and the step back together.
+    _ = pressCtrl(editor, 'z');
+    try std.testing.expectEqualStrings("fn main() {\n    return;\n    ", editor.document().?.bytes());
+    try expectCursor(editor, 2, 4);
+    _ = pressCtrl(editor, 'y');
+    try std.testing.expectEqualStrings("}", lineText(editor, 2));
+    // Never past column 0, and only after nothing but spaces.
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    typeKeys(editor, "  )");
+    try std.testing.expectEqualStrings(")", lineText(editor, 3));
+    typeKeys(editor, "]");
+    try std.testing.expectEqualStrings(")]", lineText(editor, 3));
+    renderBoth(editor);
+}
+
+test "Python's if x: indents, trailing spaces too, and nested lines go one level deeper" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = try startEditing(&directory, "main.py", "");
+    typeKeys(editor, "if x:  ");
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    try expectCursor(editor, 1, 4);
+    typeKeys(editor, "for y in z:");
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    try expectCursor(editor, 2, 8);
+    typeKeys(editor, "print(y)");
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    // A line that opens nothing keeps its indentation only.
+    try expectCursor(editor, 3, 8);
+    // Enter is one step for undo.
+    _ = pressCtrl(editor, 'z');
+    try expectCursor(editor, 2, 16);
+}
+
+test "Pinyin's Enter keeps the letters, and makes no line and no indentation" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = try startEditing(&directory, "notes.md", "    ");
+    ctrlSpace(editor);
+    tapKeys(editor, "ni");
+    // A closing bracket while a word is spelled belongs to the word.
+    tapKeys(editor, "}");
+    try std.testing.expect(editor.input.isComposing());
+    try std.testing.expectEqualStrings("    ", editor.document().?.bytes());
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqualStrings("    ni", editor.document().?.bytes());
+    // Spelled after a colon, the word's Enter makes no indented line either.
+    ctrlSpace(editor);
+    typeKeys(editor, ":");
+    ctrlSpace(editor);
+    tapKeys(editor, "hao");
+    tap(editor, .{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqualStrings("    ni:hao", editor.document().?.bytes());
+    try expectCursor(editor, 0, 10);
 }
 
 test "every candidate and page, and the popup at the bottom and right edges" {
