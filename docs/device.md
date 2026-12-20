@@ -143,6 +143,9 @@ source or notes. Check it before relying on it.
 - Check the memory of Go's prompt, `yaegi -i` from the release downloads, on the device. On
   x86-64 it used about 69 MB after `import "fmt"`; the arm64 binary is 43 MB, static and
   stripped.
+- Check how to read the connected Wi-Fi network's name on the device, for the lock screen,
+  for example with `nmcli -t -f active,ssid dev wifi` or `iw dev wlan0 link`. Headless,
+  the name comes from the sample scan.
 - Check whether the USB keyboard function becomes `/dev/hidg0`, and whether writes to it
   block when the computer doesn't read.
 - Check the [shortcuts](design.md#shortcuts) with each release order.
