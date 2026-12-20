@@ -230,7 +230,15 @@ in the search field.
 - Dates are written `Dec 18, 2026` everywhere.
 - The cube scrambles and solves itself, in the colours of the theme. Opposite sides have the same
   colour, so three are enough.
-- *Planned:* the name of the Wi-Fi network, and a cube that stops when the screen goes dark.
+- **net** shows the name of the Wi-Fi network, cut with `~` when it is long. The system
+  doesn't ask Linux for it yet: it takes the network that the sample scan marks as
+  associated (`QUBIX_WIFI_SCAN`, or `iw-scan.txt` under `QUBIX_LINUX_ROOT`). Without
+  one it shows `wi-fi`. Reading it on the device waits for a [check](device.md#to-check).
+- **The screen goes dark** after the screen timeout of [Settings](#settings) without a
+  key. Today dark means that the lock screen shows only the background and the cube
+  stops, so the system asks for no frames. The backlight stays on until the system can
+  switch it off. The first key only wakes the screen; then Tab and Enter unlock.
+  Never keeps it lit. Tested headless with a manual clock.
 - Tab, then Enter, unlocks. Two keys, so that a pocket can't do it by accident.
 
 ## Themes
@@ -1917,17 +1925,30 @@ The [preview](how-it-works.md#first-time-setup) simulates the tour and
 system setup.
 
 **Built on the device's screen.** The system runs the greeting, the twelve
-lessons, Home's offer and the tour natively, with the kit's Ui. Three examples
-work end to end on the real screens: Turn the page, Lock and unlock and The
-Qubix prompt. All topics lists the other 21 as planned, and the summary's
-preferences row is planned too. OS setup on a fresh
-image has its screens and checks, but applying only writes a summary and changes
-nothing in Linux yet; it waits for the device. Tested headless with simulated
-keys and a manual clock, not on the device. See [how it works](how-it-works.md#the-walkthrough-on-the-device).
+lessons, Home's offer and the tour natively, with the kit's Ui. All 24 examples
+open on the real screen: Home, the lock screen, Search, or the built-in app that
+the system opens as Home does. The summary's preferences row is planned. OS setup
+on a fresh image has its screens and checks, but applying only writes a summary
+and changes nothing in Linux yet; it waits for the device. Tested headless with
+simulated keys and a manual clock, not on the device. See
+[how it works](how-it-works.md#the-walkthrough-on-the-device).
+
+The system can't see inside an app, because the app reads the keys itself. So an
+example is **done** only when the system sees the result: a page of Home, the lock
+screen, a search, Screen timeout in the settings file after Settings, the number
+keys, apps closed and resumed in the switcher, GPS still open after Editor, or
+every app of a list visited. That is 11 examples. In the other 13 the result
+stays inside the app, such as a zoomed photo in Camera. Leaving the app brings
+the guide back as **tried**, never as done. Tried examples count apart in the
+progress, and All topics marks them **Tried**.
 
 | Light the cube | A lesson | The guide after an example |
 | --- | --- | --- |
 | ![The opening greeting with one letter typed and the cube beside it](pictures/walkthrough-greeting.png) | ![The first lesson with a wrong key](pictures/walkthrough-lesson.png) | ![The guide after Turn the page, with the screen of the example](pictures/tour-guide.png) |
+
+| Done, back on Home | Tried in Camera | A list of apps |
+| --- | --- | --- |
+| ![Home with a check mark and done after the hint for Esc guide](pictures/tour-done.png) | ![The guide after Camera, marked tried](pictures/tour-tried.png) | ![Games and demos with trace seen and two apps still to try](pictures/tour-list.png) |
 
 Details on the device, where the sketches are silent:
 
@@ -1941,28 +1962,49 @@ Details on the device, where the sketches are silent:
 - **Shift, Sym and Fn steps** are done by the key after them, which arrives with
   its layer applied, such as `A` or `!`, until the kit reports modifier keys.
 - **The guide** has no room for Fn+H in its hint bar, so it names it beside the
-  next example. While an example runs, the hint bar shows its first key and
-  **esc guide**, and **ok done** once it is done.
+  next example. While an example runs on Home, the lock screen or Search, the
+  hint bar shows its first key and **esc guide**. Once it is done, a check mark
+  follows them, with **done** when it fits before the page dots.
+- **In an app** the app's own hints show, and the app takes every key, Fn+H too.
+  How to opens from the guide card, Home or a list. Quitting the app returns to
+  the guide, or to the list in the network, sound and games examples.
 - **The cube** of the typing breaks is the lock screen's cube at rest, smaller.
 - **A fresh image** is one whose maker left the file `/etc/qubix/fresh-image`.
   Nothing else counts, so an existing system never runs OS setup.
-- **OS setup on the device** uses the 24 sample places with their standard
-  offset until it reads the time zone database, and sample Wi-Fi networks until
-  it scans. Passwords show as stars and stay in English. A wrong confirmation
-  clears only the confirmation. A restart in the middle of setup starts it
-  again; nothing typed is kept. Failed connections and a failed restart come
-  with applying for real.
+- **OS setup on the device** lists the places of the time zone database
+  (`zone.tab` in `/usr/share/zoneinfo`), each named after its city, with UTC
+  first and the current offset read from its zone file. Without a database it
+  falls back to the 24 sample places with their standard offset. Passwords show
+  as stars and stay in English. A wrong confirmation clears only the
+  confirmation. A restart in the middle of setup starts it again; nothing typed
+  is kept.
+- **Wi-Fi in setup** lists the networks of a scan, strongest first, at most six,
+  then **Hidden network** and **Scan again**. Enterprise networks show as
+  unsupported. An empty or failed scan offers **Scan again**, **Hidden network**
+  and **Continue offline**. The scan is a sample so far: the file that
+  `QUBIX_WIFI_SCAN` names, `iw-scan.txt` under `QUBIX_LINUX_ROOT`, or three
+  built-in networks.
+- **A failed connection** offers **Retry**, **Change connection** and
+  **Continue offline**, with the reason below. **A failed restart** keeps the
+  finish screen and Enter tries only the restart again.
+- **Scanning, connecting, applying and restarting** all go through one interface
+  to Linux. Only its simulation exists: it connects to nothing, writes the
+  choices to a file and restarts nothing.
 
 | OS setup: time zone | Review and apply | Home offers the tour |
 | --- | --- | --- |
 | ![Time zone with par typed and Paris among the matches](pictures/setup-zone.png) | ![Review with every section done and the question before apply](pictures/setup-review.png) | ![The offer over Home with Tour and Later](pictures/tour-offer.png) |
+
+| Wi-Fi networks of the scan | A failed connection |
+| --- | --- |
+| ![The sample scan: a secured, an open and an unsupported enterprise network, then Hidden network](pictures/setup-wifi.png) | ![Connection failed with Retry, Change connection and Continue offline](pictures/setup-connection-failed.png) |
 
 | Start from | First launch | After the five lessons or Skip |
 | --- | --- | --- |
 | Fresh image | Greeting and five lessons | [Configure Linux](#set-up-a-fresh-image), review, apply and restart. Home offers the tour |
 | Preconfigured image | Greeting and five lessons | Home offers the tour. Keep the existing account, network, clock and SSH settings |
 | Existing installation | Greeting and five lessons | Home offers the tour. Preserve the Linux configuration and [default launcher](#switching-the-default-launcher) |
-| Replay from Home | Reopen the tour or the keyboard guide | Return to Home without running system setup again |
+| Replay from Search on Home | Reopen the tour (`tour`) or the keyboard guide (`gui`) | Return to Home without running system setup again |
 
 Importing settings from a preconfigured image still needs testing.
 
@@ -2047,7 +2089,10 @@ back to Home for Search.
 Follow the hint bar for the next action and the way back. Esc cancels
 an unfinished spelling, closes Search or returns from an app before it
 opens the [tour guide](#returning-to-the-guide). On Home, one Esc opens it.
-Replay the [keyboard guide](#practise-the-keyboard) from Home or the tour summary.
+Replay the [keyboard guide](#practise-the-keyboard) from Search or the tour summary.
+**Guides are replayed through Search.** On Home, press Space, type `gui` and press
+Enter for **Keyboard guide**, or type `tour` for **Launcher tour**. Home has no tile
+for them, and Fn+H on Home stays free for the planned key help.
 
 **How to** shows three steps for each example, including where to start,
 what needs setting up and which keys to use. Open it from the browser

@@ -427,20 +427,45 @@ Delete that file to see the greeting again.
 
 [OS setup](../system/setup.zig) runs after the five lessons on a fresh image: one with
 `/etc/qubix/fresh-image`, under `QUBIX_LINUX_ROOT` when that is set. Its screens check what
-is typed, and apply goes through an `Applier`. The only one so far is a simulation: it writes
-the choices to `os-setup.conf` beside the state file, without the password, and changes
-nothing in Linux. Then the state file says `os-setup yes`, and Home offers the tour.
+is typed. What changes Linux goes through one interface, `Linux`: scan for Wi-Fi, connect,
+apply and restart. Each can fail, and setup offers to try again. The only one so far is a
+simulation: it reads a sample scan ([wifi.zig](../system/wifi.zig) reads the format of
+`iw dev wlan0 scan`), connects to nothing, writes the choices to `os-setup.conf` beside the
+state file, without the password, and restarts nothing. Then the state file says
+`os-setup yes`, and Home offers the tour.
+
+The places of the time zone step come from the time zone database
+([zones.zig](../system/zones.zig)): `zone.tab` in `/usr/share/zoneinfo`, under
+`QUBIX_LINUX_ROOT` when that is set. A place's offset is read from its zone file with the
+kit's `kit.time`, at the current moment, so summer time counts. Without the database, setup
+lists 24 sample places. To try it with a sample scan:
+
+```sh
+mkdir -p /tmp/fresh/etc/qubix /tmp/fresh/usr
+touch /tmp/fresh/etc/qubix/fresh-image
+ln -s /usr/share /tmp/fresh/usr/share
+cp apps/network/sample/iw-scan.txt /tmp/fresh/
+cd emulator
+QUBIX_SETUP=/tmp/qubix-setup.conf QUBIX_LINUX_ROOT=/tmp/fresh cargo run
+```
+
+The lock screen takes the name of the Wi-Fi network from the same sample scan, and goes dark
+after the screen timeout of the settings: it draws only the background and asks for no ticks.
 
 While a walkthrough screen is in front, the system holds Esc and Tab back until they are
 released or held, and tells the walkthrough which: a tap acts as Esc or Tab, a hold is
 practised in the lessons. The device's keyboard driver applies Shift and Sym itself, so a
 lesson step such as Sym, then 1, is done by the `!` that arrives.
 
-An example of the tour runs on the system's own screens. After each key and tick, the system
-tells the tour what it shows (the page of Home, the lock screen, the selected search result),
-and the tour opens its guide when the task is done. The guide shows a small copy of the
-screen, taken from the canvas just before. Search finds **Launcher tour** and **Keyboard
-guide** to replay them.
+An example of the tour runs on the system's own screens or in a built-in app. After each key
+and tick, the system tells the tour what it shows (the page of Home, the lock screen, the
+selected search result, the settings it read back) and what happened: an app came to the
+front and how (tile, number key, favourite, Search, switcher), an app left it and why, or
+the switcher closed one. An example that starts in an app asks the system to open it, the
+same way Home does. When the task is done the tour opens its guide; when an app quits
+without a result the system can see, the guide comes back as tried. The guide shows a small
+copy of the screen, taken from the canvas just before. Search finds **Launcher tour** and
+**Keyboard guide** to replay them.
 
 ## Apps from a template
 
