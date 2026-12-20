@@ -1,0 +1,353 @@
+//! Settings of Qubix OS: their values and the file that keeps them.
+//!
+//! The file is text, one "key value" line for each setting, such as "brightness 70". Lines
+//! that start with # are comments. A key that isn't known is skipped and a value that isn't
+//! valid keeps its default, so an older or newer file never stops the system.
+
+const std = @import("std");
+const BuiltInTheme = @import("theme.zig").BuiltIn;
+
+/// The largest settings file that is read. A complete one is under 300 bytes.
+pub const max_file_size = 1024;
+
+/// How many Quick Controls the panel on Home shows. The others are spares.
+pub const panel_rows = 6;
+
+/// Brightness and volume change in steps of this many percent.
+pub const percent_step = 10;
+
+/// The lowest brightness, so that the screen never goes dark by accident.
+pub const min_brightness = 10;
+
+pub const ScreenTimeout = enum {
+    @"30s",
+    @"1min",
+    @"2min",
+    @"5min",
+    never,
+
+    pub fn label(self: ScreenTimeout) []const u8 {
+        return switch (self) {
+            .@"30s" => "30 s",
+            .@"1min" => "1 min",
+            .@"2min" => "2 min",
+            .@"5min" => "5 min",
+            .never => "Never",
+        };
+    }
+
+    /// Seconds without a key press before the screen goes dark, or none.
+    pub fn seconds(self: ScreenTimeout) ?u32 {
+        return switch (self) {
+            .@"30s" => 30,
+            .@"1min" => 60,
+            .@"2min" => 120,
+            .@"5min" => 300,
+            .never => null,
+        };
+    }
+};
+
+/// A setting that can be a row of Quick Controls.
+pub const Control = enum {
+    wifi,
+    bluetooth,
+    airplane,
+    mute,
+    brightness,
+    volume,
+    ext_power,
+    grove_power,
+
+    pub fn label(self: Control) []const u8 {
+        return switch (self) {
+            .wifi => "Wi-Fi",
+            .bluetooth => "Bluetooth",
+            .airplane => "Airplane",
+            .mute => "Mute",
+            .brightness => "Brightness",
+            .volume => "Volume",
+            .ext_power => "EXT power",
+            .grove_power => "Grove power",
+        };
+    }
+};
+
+pub const default_order = [_]Control{ .wifi, .bluetooth, .airplane, .mute, .brightness, .volume, .ext_power, .grove_power };
+
+pub const Values = struct {
+    /// Percent, from min_brightness to 100 in steps of percent_step.
+    brightness: u8 = 70,
+    screen_timeout: ScreenTimeout = .@"2min",
+    theme: BuiltInTheme = .default,
+    /// Percent, from 0 to 100 in steps of percent_step.
+    volume: u8 = 50,
+    mute: bool = false,
+    wifi: bool = true,
+    bluetooth: bool = false,
+    /// Kept apart from Wi-Fi and Bluetooth, so that turning it off brings back what they were.
+    airplane: bool = false,
+    key_repeat: bool = true,
+    ext_power: bool = false,
+    grove_power: bool = false,
+    /// Every control once: the first panel_rows are on Home, the rest are spares.
+    quick_controls: [default_order.len]Control = default_order,
+
+    /// Reads a settings file. Whatever is missing or not valid keeps its default.
+    pub fn parse(text: []const u8) Values {
+        var values: Values = .{};
+        var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+        while (lines.next()) |line| {
+            const trimmed = std.mem.trim(u8, line, " \t");
+            if (trimmed.len == 0 or trimmed[0] == '#') continue;
+            const space = std.mem.indexOfAny(u8, trimmed, " \t") orelse continue;
+            values.set(trimmed[0..space], std.mem.trim(u8, trimmed[space..], " \t"));
+        }
+        return values;
+    }
+
+    /// Sets one value from its key and text in the file, if both are valid.
+    fn set(self: *Values, key: []const u8, text: []const u8) void {
+        inline for (comptime std.meta.fieldNames(Values)) |name| {
+            if (isSameKey(name, key)) {
+                if (parseValue(@FieldType(Values, name), name, text)) |value| @field(self, name) = value;
+                return;
+            }
+        }
+    }
+
+    /// Writes the file. It is the same text that parse reads.
+    pub fn format(self: *const Values, buffer: *[max_file_size]u8) []const u8 {
+        var length: usize = 0;
+        const header = "# Qubix OS settings: one \"key value\" line each.\n";
+        @memcpy(buffer[0..header.len], header);
+        length += header.len;
+        inline for (comptime std.meta.fieldNames(Values)) |name| {
+            var key: [name.len]u8 = name[0..].*;
+            std.mem.replaceScalar(u8, &key, '_', '-');
+            const value = @field(self, name);
+            const written = switch (@FieldType(Values, name)) {
+                u8 => std.fmt.bufPrint(buffer[length..], "{s} {d}\n", .{ &key, value }),
+                bool => std.fmt.bufPrint(buffer[length..], "{s} {s}\n", .{ &key, if (value) "on" else "off" }),
+                [default_order.len]Control => writeOrder(buffer[length..], &key, &value),
+                else => std.fmt.bufPrint(buffer[length..], "{s} {t}\n", .{ &key, value }),
+            } catch unreachable; // max_file_size has room for every value
+            length += written.len;
+        }
+        return buffer[0..length];
+    }
+
+    /// The value of a control as the panel shows it, such as "On" or "70%".
+    pub fn describe(self: *const Values, control: Control, buffer: *[8]u8) []const u8 {
+        return switch (control) {
+            .brightness => std.fmt.bufPrint(buffer, "{d}%", .{self.brightness}) catch unreachable,
+            .volume => std.fmt.bufPrint(buffer, "{d}%", .{self.volume}) catch unreachable,
+            inline else => |switch_control| if (@field(self, @tagName(switch_control))) "On" else "Off",
+        };
+    }
+
+    /// Lowers a value or turns a switch off, or raises it or turns it on.
+    pub fn change(self: *Values, control: Control, raise: bool) void {
+        switch (control) {
+            .brightness => self.brightness = stepPercent(self.brightness, min_brightness, raise),
+            .volume => self.volume = stepPercent(self.volume, 0, raise),
+            inline else => |switch_control| @field(self, @tagName(switch_control)) = raise,
+        }
+    }
+};
+
+fn stepPercent(value: u8, min: u8, raise: bool) u8 {
+    return if (raise) @min(value + percent_step, 100) else @max(value -| percent_step, min);
+}
+
+/// Files write "screen-timeout" where Zig needs "screen_timeout".
+fn isSameKey(field: []const u8, key: []const u8) bool {
+    if (field.len != key.len) return false;
+    for (field, key) |a, b| if (a != b and !(a == '_' and b == '-')) return false;
+    return true;
+}
+
+fn writeOrder(buffer: []u8, key: []const u8, order: []const Control) ![]u8 {
+    var length = (try std.fmt.bufPrint(buffer, "{s}", .{key})).len;
+    for (order) |control| {
+        var name: [16]u8 = undefined;
+        const tag = @tagName(control);
+        @memcpy(name[0..tag.len], tag);
+        std.mem.replaceScalar(u8, name[0..tag.len], '_', '-');
+        length += (try std.fmt.bufPrint(buffer[length..], " {s}", .{name[0..tag.len]})).len;
+    }
+    length += (try std.fmt.bufPrint(buffer[length..], "\n", .{})).len;
+    return buffer[0..length];
+}
+
+/// The order of Quick Controls, if it names every control exactly once.
+fn parseOrder(text: []const u8) ?[default_order.len]Control {
+    var order: [default_order.len]Control = undefined;
+    var seen: [default_order.len]bool = @splat(false);
+    var count: usize = 0;
+    var words = std.mem.tokenizeAny(u8, text, " \t");
+    while (words.next()) |word| {
+        if (count == order.len) return null;
+        const control = parseEnum(Control, word) orelse return null;
+        if (seen[@backingInt(control)]) return null;
+        seen[@backingInt(control)] = true;
+        order[count] = control;
+        count += 1;
+    }
+    return if (count == order.len) order else null;
+}
+
+fn parseEnum(comptime E: type, text: []const u8) ?E {
+    inline for (comptime std.meta.fieldNames(E)) |name| if (isSameKey(name, text)) return @field(E, name);
+    return null;
+}
+
+fn parseValue(comptime T: type, comptime name: []const u8, text: []const u8) ?T {
+    return switch (T) {
+        u8 => {
+            const min: u8 = if (std.mem.eql(u8, name, "brightness")) min_brightness else 0;
+            const percent = std.fmt.parseInt(u8, text, 10) catch return null;
+            if (percent < min or percent > 100 or percent % percent_step != 0) return null;
+            return percent;
+        },
+        bool => if (std.mem.eql(u8, text, "on")) true else if (std.mem.eql(u8, text, "off")) false else null,
+        [default_order.len]Control => parseOrder(text),
+        else => parseEnum(T, text),
+    };
+}
+
+/// Where the settings are kept: QUBIX_SETTINGS, or settings.conf in the "qubix" folder of the
+/// user's configuration folder. Null when there is no home folder to put it in.
+pub fn path(environment: *const std.process.Environ.Map, buffer: []u8) ?[]const u8 {
+    if (environment.get("QUBIX_SETTINGS")) |chosen| if (chosen.len > 0) return chosen;
+    if (environment.get("XDG_CONFIG_HOME")) |config| if (config.len > 0)
+        return std.fmt.bufPrint(buffer, "{s}/qubix/settings.conf", .{config}) catch null;
+    if (environment.get("HOME")) |home| if (home.len > 0)
+        return std.fmt.bufPrint(buffer, "{s}/.config/qubix/settings.conf", .{home}) catch null;
+    return null;
+}
+
+/// Reads the settings. A missing or unreadable file gives the defaults.
+pub fn load(io: std.Io, file_path: []const u8) Values {
+    var buffer: [max_file_size]u8 = undefined;
+    const text = std.Io.Dir.cwd().readFile(io, file_path, &buffer) catch return .{};
+    return .parse(text);
+}
+
+/// Writes the settings to a temporary file beside the real one, then renames it. A rename
+/// replaces the file in one step, so a failed save leaves the old file whole.
+pub fn save(io: std.Io, file_path: []const u8, values: *const Values) !void {
+    const cwd = std.Io.Dir.cwd();
+    if (std.fs.path.dirname(file_path)) |folder| try cwd.createDirPath(io, folder);
+    var temporary_buffer: [1024]u8 = undefined;
+    const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{file_path});
+    var text: [max_file_size]u8 = undefined;
+    cwd.writeFile(io, .{ .sub_path = temporary, .data = values.format(&text) }) catch |err| {
+        cwd.deleteFile(io, temporary) catch {};
+        return err;
+    };
+    try cwd.rename(temporary, cwd, file_path, io);
+}
+
+test "a file without settings gives the defaults" {
+    const values = Values.parse("");
+    try std.testing.expectEqual(Values{}, values);
+    try std.testing.expectEqual(70, values.brightness);
+    try std.testing.expectEqual(ScreenTimeout.@"2min", values.screen_timeout);
+    try std.testing.expectEqualSlices(Control, &default_order, &values.quick_controls);
+}
+
+test "settings are parsed, and unknown keys and bad values are skipped" {
+    const values = Values.parse(
+        \\# a comment
+        \\brightness 40
+        \\screen-timeout   never
+        \\theme orange
+        \\volume 55
+        \\mute on
+        \\wifi maybe
+        \\bluetooth on
+        \\colour purple
+        \\key-repeat off
+        \\quick-controls volume bluetooth airplane mute brightness wifi grove-power ext-power
+        \\
+    );
+    try std.testing.expectEqual(40, values.brightness);
+    try std.testing.expectEqual(ScreenTimeout.never, values.screen_timeout);
+    try std.testing.expectEqual(BuiltInTheme.orange, values.theme);
+    try std.testing.expectEqual(50, values.volume); // not a step of 10
+    try std.testing.expect(values.mute and values.wifi and values.bluetooth and !values.key_repeat);
+    try std.testing.expectEqual(Control.volume, values.quick_controls[0]);
+    try std.testing.expectEqual(Control.ext_power, values.quick_controls[7]);
+}
+
+test "an order that misses or repeats a control keeps the default" {
+    for ([_][]const u8{
+        "quick-controls wifi bluetooth",
+        "quick-controls wifi wifi airplane mute brightness volume ext-power grove-power",
+        "quick-controls wifi bluetooth airplane mute brightness volume ext-power grove-power wifi",
+        "quick-controls wifi bluetooth airplane mute brightness volume ext-power lamp",
+        "brightness 0",
+        "brightness 110",
+        "volume -10",
+        "screen-timeout 3min",
+        "theme",
+    }) |line| try std.testing.expectEqual(Values{}, Values.parse(line));
+}
+
+test "settings are written as they are read" {
+    var values: Values = .{ .brightness = 100, .screen_timeout = .@"30s", .theme = .orange, .volume = 0, .mute = true, .wifi = false, .airplane = true, .ext_power = true };
+    values.quick_controls[2] = .grove_power;
+    values.quick_controls[7] = .airplane;
+    var buffer: [max_file_size]u8 = undefined;
+    const text = values.format(&buffer);
+    try std.testing.expect(std.mem.indexOf(u8, text, "\nscreen-timeout 30s\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "\nquick-controls wifi bluetooth grove-power mute brightness volume ext-power airplane\n") != null);
+    try std.testing.expectEqual(values, Values.parse(text));
+}
+
+test "values are changed in steps and stay in range" {
+    var values: Values = .{};
+    for (0..20) |_| values.change(.brightness, false);
+    try std.testing.expectEqual(min_brightness, values.brightness);
+    for (0..20) |_| values.change(.volume, true);
+    try std.testing.expectEqual(100, values.volume);
+    values.change(.bluetooth, true);
+    values.change(.wifi, false);
+    var buffer: [8]u8 = undefined;
+    try std.testing.expectEqualStrings("On", values.describe(.bluetooth, &buffer));
+    try std.testing.expectEqualStrings("Off", values.describe(.wifi, &buffer));
+    try std.testing.expectEqualStrings("10%", values.describe(.brightness, &buffer));
+}
+
+test "the path follows the environment" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    var buffer: [256]u8 = undefined;
+    try std.testing.expectEqual(null, path(&environment, &buffer));
+    try environment.put("HOME", "/home/pi");
+    try std.testing.expectEqualStrings("/home/pi/.config/qubix/settings.conf", path(&environment, &buffer).?);
+    try environment.put("XDG_CONFIG_HOME", "/etc/xdg");
+    try std.testing.expectEqualStrings("/etc/xdg/qubix/settings.conf", path(&environment, &buffer).?);
+    try environment.put("QUBIX_SETTINGS", "here.conf");
+    try std.testing.expectEqualStrings("here.conf", path(&environment, &buffer).?);
+}
+
+test "settings are saved and loaded again" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var path_buffer: [1100]u8 = undefined;
+    const file_path = try std.fmt.bufPrint(&path_buffer, "{s}/qubix/settings.conf", .{buffer[0..length]});
+
+    try std.testing.expectEqual(Values{}, load(io, file_path));
+    const values: Values = .{ .theme = .orange, .volume = 20 };
+    try save(io, file_path, &values);
+    try std.testing.expectEqual(values, load(io, file_path));
+    // Saved again over the first file, and nothing temporary left beside it.
+    try save(io, file_path, &Values{});
+    try std.testing.expectEqual(Values{}, load(io, file_path));
+    try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "qubix/settings.conf.new", .{}));
+}

@@ -41,6 +41,7 @@ pub const built_in = [_][]const App{
         .{ .icon = .listener, .name = "listener" },
         .{ .icon = .nfc, .name = "nfc" },
         .{ .icon = .calculator, .name = "calculator" },
+        .{ .icon = .editor, .name = "editor" },
     },
 };
 

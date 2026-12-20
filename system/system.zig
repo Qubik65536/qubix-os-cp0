@@ -26,8 +26,17 @@ fn drawPlaceholder(canvas: *kit.Canvas, context: kit.Context, app: App) void {
     kit.widgets.drawHintBar(canvas, context.theme, &.{.{ .key = "esc", .action = "back" }}, null);
 }
 
+/// The settings file, read again when an app quits, since Settings may have changed the theme.
+pub const Saved = struct {
+    io: std.Io,
+    path: []const u8,
+    /// The theme in the file when it was read last. The emulator can choose another one since.
+    theme: kit.BuiltInTheme,
+};
+
 pub const System = struct {
     home: Home = .{},
+    saved: ?Saved = null,
     /// An app to open at once, by name, such as the one `./qubix run` installed.
     open_at_start: ?[]const u8 = null,
     /// What is in front of the home screen.
@@ -62,7 +71,16 @@ pub const System = struct {
         // Home is behind the app, with its tile selected, when the app quits.
         self.screen = .home;
         _ = self.home.select(app.name);
-        return .{ .open = program };
+        return .{ .open = .{ .path = program } };
+    }
+
+    /// Applies a theme that was changed in Settings, and leaves the theme alone otherwise.
+    pub fn resumed(self: *System, environment: *kit.Environment) void {
+        const saved = if (self.saved) |*saved| saved else return;
+        const theme = kit.settings.load(saved.io, saved.path).theme;
+        if (theme == saved.theme) return;
+        saved.theme = theme;
+        environment.apply(.{ .theme = theme });
     }
 
     pub fn start(self: *System) kit.Action {
@@ -200,7 +218,7 @@ test "an installed app runs, and Home has its tile selected" {
     tap(&system, .space);
     _ = system.handleKey(.{ .key = .{ .character = 'p' }, .down = true });
     const action = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
-    try std.testing.expectEqualStrings("/apps/pet/app", action.open);
+    try std.testing.expectEqualStrings("/apps/pet/app", action.open.path);
     try std.testing.expect(system.screen == .home);
     try std.testing.expectEqual(2, system.home.group);
 }
@@ -209,7 +227,7 @@ test "an app can be opened at start" {
     const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app" }};
     const pages = @import("apps.zig").built_in ++ [_][]const App{&installed};
     var system: System = .{ .home = .{ .pages = &pages }, .open_at_start = "pet" };
-    try std.testing.expectEqualStrings("/apps/pet/app", system.start().open);
+    try std.testing.expectEqualStrings("/apps/pet/app", system.start().open.path);
     system.open_at_start = "missing";
     try std.testing.expect(system.start() == .none);
 }
@@ -253,4 +271,26 @@ test "random keys, holds and time never break the system" {
             if (step % 50 == 0) system.render(&fuzz_canvas, context);
         }
     }
+}
+
+test "a theme changed in Settings applies when the app quits" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var path_buffer: [1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/settings.conf", .{buffer[0..length]});
+
+    var system: System = .{ .saved = .{ .io = io, .path = path, .theme = .default } };
+    var environment: kit.Environment = .init();
+    system.resumed(&environment);
+    try std.testing.expectEqual(kit.BuiltInTheme.default, environment.theme_name);
+    try kit.settings.save(io, path, &.{ .theme = .orange });
+    system.resumed(&environment);
+    try std.testing.expectEqual(kit.BuiltInTheme.orange, environment.theme_name);
+    // The emulator chooses another theme; an app that changed nothing leaves it.
+    environment.apply(.{ .theme = .default });
+    system.resumed(&environment);
+    try std.testing.expectEqual(kit.BuiltInTheme.default, environment.theme_name);
 }

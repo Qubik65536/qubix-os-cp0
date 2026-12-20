@@ -25,7 +25,13 @@ functions, angles and an editable history, [Network](design.md#network) with eac
 connection, its netmask, gateway and signal, and the default route, and
 [GPS](design.md#gps-track-logging) with the trail, three pages of readings and the trip
 statistics. Both are tested with simulated files: Linux's network files and a recorded walk.
-Next: Settings, then Files, Terminal and Text Editor.
+
+**Progress (Dec 20, 2026).** First versions of [Settings](design.md#settings), with its six
+groups saved to a settings file and Quick Controls swapped by number, [Files](design.md#files),
+which opens files in [Editor](design.md#text-editor), and [Terminal](design.md#terminal),
+with a real shell at 40 or 80 columns. A theme changed in Settings applies when it quits,
+and Files shows a file's new size when Editor quits. Tested headless through the system.
+Next: the app switcher, Quick Controls and settings on Home, then Pinyin input.
 
 Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](design.md#app-switcher).
 

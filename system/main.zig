@@ -7,6 +7,7 @@ const System = @import("system.zig").System;
 
 // The apps live as long as the system; too large for the stack.
 var installed: Installed = .{};
+var settings_path: [512]u8 = undefined;
 
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
@@ -15,6 +16,8 @@ pub fn main(init: std.process.Init) !void {
     installed.findBuiltIn(arena, init.io, folder);
     installed.load(arena, init.io, init.environ_map);
     var system: System = .{ .home = .{ .pages = installed.pages() }, .open_at_start = init.environ_map.get("QUBIX_OPEN") };
+    if (kit.settings.path(init.environ_map, &settings_path)) |path|
+        system.saved = .{ .io = init.io, .path = path, .theme = kit.settings.load(init.io, path).theme };
     try kit.run(init, &system);
 }
 

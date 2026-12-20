@@ -1,0 +1,10 @@
+.{
+    .name = .editor,
+    .version = "0.1.0",
+    .fingerprint = 0xccf1f1ba1e73123b, // made from the name above, as Zig expects
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .kit = .{ .path = "../../kit" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "app.conf", "icon.txt", "src" },
+}

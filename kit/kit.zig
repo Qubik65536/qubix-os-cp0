@@ -13,6 +13,7 @@ const keyboard = @import("keyboard.zig");
 const linux = @import("linux.zig");
 const theme = @import("theme.zig");
 
+pub const settings = @import("settings.zig");
 pub const wallpaper = @import("wallpaper.zig");
 pub const widgets = @import("widgets.zig");
 
@@ -23,6 +24,7 @@ pub const Color = canvas.Color;
 pub const Context = app.Context;
 pub const Date = date.Date;
 pub const Environment = app.Environment;
+pub const Program = app.Program;
 pub const Event = event.Event;
 pub const Icon = icon.Icon;
 pub const IconBitmap = icon.Bitmap;

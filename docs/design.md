@@ -455,7 +455,7 @@ The sketches show possible layouts. The list follows the
 | [Settings](#settings) | browse categories and choose the six [Quick Controls](#quick-access-to-settings) | |
 | [Terminal](#terminal) | open the local interactive Linux shell | |
 | [Calculator](#calculator) | scientific calculations, graphs, programmer tools and unit conversions | |
-| Files | browse files and open them in Editor | |
+| [Files](#files) | browse files and open them in Editor | |
 | [Text Editor](#text-editor) | edit several files, with syntax highlighting and crash recovery | |
 | [App switcher](#app-switcher) | browse saved screens and resume an open app | |
 | [Network](#network) | local connection details, addresses and nearby Wi-Fi channels | |
@@ -472,7 +472,20 @@ The Sub-GHz listener receives only. NFC sharing uses the cap's separate
 
 ### Settings
 
-*Planned.* The Settings tile opens a list of categories. Each row summarizes
+| Groups | Display | Quick Controls |
+| --- | --- | --- |
+| ![Settings with six groups and their summaries](pictures/settings.png) | ![Display with Screen timeout at 2 min and its choices below](pictures/settings-display.png) | ![The eight controls with Airplane picked for a swap](pictures/settings-order.png) |
+
+**Built: the first version.** The `settings` tile opens six groups: Display (brightness,
+screen timeout, theme), Sound (volume, mute), Radio (Wi-Fi, Bluetooth, airplane mode), Keys
+(key repeat), Power (EXT and Grove power) and Quick Controls (the order of the eight
+controls). Each change is saved at once, and a new theme shows at once. Pressing two row
+numbers in Quick Controls swaps them. The values are only stored so far: the screen, sound,
+radios and power switches follow them once the device step connects them, and Home doesn't
+show Quick Controls yet. Airplane mode leaves the stored Wi-Fi and Bluetooth values alone.
+Tested headless, through the system as the emulator runs it; not yet on the device.
+
+The Settings tile opens a list of categories. Each row summarizes
 current values, so you can check several settings without opening each category.
 
 | Sketch · Categories | Sketch · Display |
@@ -524,7 +537,22 @@ Brightness. Swapping rows leaves every setting's value unchanged.
 
 ### Terminal
 
-*Planned.* Terminal opens the current user's configured interactive shell on the
+| 40 columns | Columns 26 to 65 of 80 |
+| --- | --- |
+| ![A shell with stty size and a pipeline that counts two lines](pictures/terminal.png) | ![The panned mix.txt table with the pan bar below](pictures/terminal-wide.png) |
+
+**Built: the first version.** The `terminal` tile runs `$SHELL` (else `/bin/sh`) on a
+pseudoterminal in the home folder, with `TERM=xterm`. F6 switches between 40 columns with
+wrapping and 80 columns, and F4 and F5 pan by five columns; the program is told the new
+size. Ctrl+F4, Ctrl+F5 and Ctrl+F6 send those keys to the program instead. The other keys,
+a tap of Esc and Ctrl+letters go to the program. The screen handles the escape sequences
+that shells, `less`, `top` and `vi` use, and maps their colours to theme roles. Alt+PgUp
+and Alt+PgDn scroll back through 500 lines. Terminal quits when the shell ends. Tested
+headless on macOS and with the device build in an arm64 Linux container; not yet on the
+device. The Fish profile, mouse modes, bracketed paste and wide characters are still
+planned.
+
+Terminal opens the current user's configured interactive shell on the
 CardputerZero. Use installed Linux commands, scripts, pipes, redirection and job
 control with the user's normal permissions. [SSH](#ssh) opens a remote session.
 
@@ -596,9 +624,37 @@ the list share one history.
 - **Units.** Convert physical quantities and data sizes. Support engineering prefixes such as
   kilo and mega, and distinguish decimal and binary units such as MB and MiB.
 
+### Files
+
+![The sample home folder: two folders, then two files with their sizes](pictures/files.png)
+
+**Built: the first version.** The `files` tile opens the home folder (`QUBIX_HOME`, else
+`HOME`), shown as `~/`. Folders come first, then files, each in alphabetical order, with
+sizes on the right. F/X move, Z/C move a page and Enter opens a folder or opens a file in
+[Editor](#text-editor). Esc goes up with the folder you came from selected, and quits in the
+home folder. `.` shows hidden entries. Each folder keeps its selection while you browse, and
+the folder is read again when Editor quits, so a saved file shows its new size. Creating,
+renaming and deleting are still planned. Tested headless with `apps/files/sample`, through
+the system as the emulator runs it; not yet on the device.
+
 ### Text Editor
 
-*Planned.* The tile will say **Editor**. Files open in **View**.
+| View | Edit | Find |
+| --- | --- | --- |
+| ![main.zig in View with line 5 selected](pictures/editor.png) | ![The same line in Edit with the cursor after the semicolon](pictures/editor-edit.png) | ![Find square with the third of three matches selected](pictures/editor-find.png) |
+
+**Built: the first version.** The `editor` tile at the end of Home's second page opens
+`notes.md` in the home folder; Files opens any file. Each file on the command line gets a
+tab, and Ctrl+Tab switches between them. View and Edit work as described below. Ctrl+S
+saves atomically and keeps the original if the save fails, Ctrl+Z and Ctrl+Y undo and redo,
+Ctrl+F finds, ignoring case unless the query has a capital, and Ctrl+G jumps to a line. Zig,
+C, C++, Rust, OCaml, Python, shell, Markdown, JSON, TOML and YAML are highlighted. Esc in
+View warns once about unsaved changes. Files over 256 KiB and binary files are refused.
+Replace, selection with cut, copy and paste, crash recovery, matching brackets and Pinyin
+input are still planned. Characters outside ASCII show as boxes until the font has them.
+Tested headless, through the system as the emulator runs it; not yet on the device.
+
+The tile says **editor**. Files open in **View**.
 The title and key hints show the current mode.
 
 | Sketch · View | Sketch · Edit | Sketch · Find |

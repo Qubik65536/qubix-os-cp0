@@ -117,7 +117,7 @@ fn catalogue(b: *std.Build) void {
 
 /// The apps that come with the system. Each lives in apps/<name> and can be built there on
 /// its own; here each becomes qubix-<name> beside the system, which looks for it there.
-const built_in_apps = [_][]const u8{ "calculator", "network", "gps" };
+const built_in_apps = [_][]const u8{ "calculator", "network", "gps", "settings", "files", "editor", "terminal" };
 
 pub fn build(b: *std.Build) void {
     catalogue(b);
@@ -162,6 +162,31 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &imports,
     });
+    const settings = b.createModule(.{
+        .root_source_file = b.path("apps/settings/src/screen.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &imports,
+    });
+    const files = b.createModule(.{
+        .root_source_file = b.path("apps/files/src/files.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &imports,
+    });
+    const editor = b.createModule(.{
+        .root_source_file = b.path("apps/editor/src/editor.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &imports,
+    });
+    const terminal = b.createModule(.{
+        .root_source_file = b.path("apps/terminal/src/terminal.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &imports,
+        .link_libc = if (target.result.os.tag == .macos) true else null,
+    });
     const snapshots = b.addExecutable(.{
         .name = "snapshots",
         .root_module = b.createModule(.{
@@ -173,6 +198,10 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "calculator", .module = calculator },
                 .{ .name = "network", .module = network },
                 .{ .name = "gps", .module = gps },
+                .{ .name = "settings", .module = settings },
+                .{ .name = "files", .module = files },
+                .{ .name = "editor", .module = editor },
+                .{ .name = "terminal", .module = terminal },
             },
         }),
     });
@@ -197,10 +226,15 @@ pub fn build(b: *std.Build) void {
                 .target = target,
                 .optimize = optimize,
                 .imports = &imports,
+                // Terminal opens a pseudoterminal through libc on macOS. On Linux it needs none.
+                .link_libc = if (std.mem.eql(u8, name, "terminal") and target.result.os.tag == .macos) true else null,
             }),
         });
         b.installArtifact(app);
-        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = app.root_module })).step);
+        // In the app's folder, where its sample files are.
+        const app_tests = b.addRunArtifact(b.addTest(.{ .root_module = app.root_module }));
+        app_tests.setCwd(b.path(b.fmt("apps/{s}", .{name})));
+        test_step.dependOn(&app_tests.step);
     }
     const kit_tests = b.addTest(.{ .root_module = kit });
     const system_tests = b.addTest(.{ .root_module = system.root_module });

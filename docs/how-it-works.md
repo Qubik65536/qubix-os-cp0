@@ -192,14 +192,25 @@ pub fn tick(self: *App, elapsed_ms: u32) void   // the time since the last tick
 
 The cube on the [lock screen](design.md#lock-screen) asks for 25 ticks a second while it turns, and for none while it rests.
 
-`handleKey` returns `.none`, `.quit` or `.{ .open = program }`. With `.open` the kit runs
+`handleKey` returns `.none`, `.quit` or `.{ .open = .{ .path = program } }`. With `.open` the kit runs
 another program in front of the app until it quits; this is how Qubix OS starts an
-installed app. [child.zig](../kit/child.zig) does it. In the emulator the events still
+installed app, and how Files opens a file in Editor with `.argument`, the file's path. [child.zig](../kit/child.zig) does it. In the emulator the events still
 come to the system first: it keeps the device state, passes each line on to the app, and
 sends the app that state when it starts. On Linux both read the keyboard, and the system
 only watches for Esc. Holding Esc for 0.6 s ends the app: its input is closed, and a kit
 app quits at the end of its input. An app that wants to act before the first event has
-`start`; Qubix OS uses it to open the app that `QUBIX_OPEN` names.
+`start`; Qubix OS uses it to open the app that `QUBIX_OPEN` names. An app that opens
+programs can have `resumed`, which runs each time one of them has quit: Files reads the
+folder again, so a file saved in Editor shows its new size, and the system applies a theme
+changed in Settings.
+
+[Settings](../apps/settings) keeps its values in a text file of `key value` lines:
+`QUBIX_SETTINGS`, or else `~/.config/qubix/settings.conf` (`$XDG_CONFIG_HOME` when set).
+[settings.zig](../kit/settings.zig) reads and writes it, so the system and every app read
+the same values. A save writes a new file and renames it over the old one, so a failed
+save never leaves half a file. On the device every app starts with the saved theme; in the
+emulator its panel chooses the theme, and a theme changed in Settings applies when Settings
+quits. Nothing else reaches the hardware yet.
 
 The apps that come with the system live in `apps/<name>`, such as
 [Calculator](../apps/calculator), and build on their own there. The root build also makes

@@ -8,6 +8,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const Environment = @import("app.zig").Environment;
+const Program = @import("app.zig").Program;
 const Host = @import("host.zig").Host;
 
 /// How long Esc must be down to end the program.
@@ -50,10 +51,11 @@ fn escChange(event: @import("event.zig").Event) ?bool {
 }
 
 /// Runs the program until it quits. Returns error.EndOfStream when the host of this app has gone.
-pub fn run(io: std.Io, host: *Host, environment: *Environment, program: []const u8) !void {
+pub fn run(io: std.Io, host: *Host, environment: *Environment, program: Program) !void {
     const passes_events = host.* == .emulator;
+    const with_argument = [_][]const u8{ program.path, program.argument orelse "" };
     var watch: Watch = .{ .child = try std.process.spawn(io, .{
-        .argv = &.{program},
+        .argv = if (program.argument != null) &with_argument else with_argument[0..1],
         .stdin = if (passes_events) .pipe else .inherit,
     }) };
     const pid = watch.child.id;

@@ -11,8 +11,15 @@
 //!     pub fn tickInterval(self: *const App) ?u32      milliseconds until the next tick, or none
 //!     pub fn tick(self: *App, elapsed_ms: u32) void   the time since the last tick
 //!
+//! `tick` may also return a kit.Action, such as .quit when the shell in Terminal has ended.
+//!
 //! An app that wants to act before the first event, such as Qubix OS opening an app at once,
 //! has `pub fn start(self: *App) kit.Action`.
+//!
+//! An app that opens other programs can have `pub fn resumed(self: *App, environment:
+//! *kit.Environment) void`. It runs each time a program it opened has quit, so that the app can
+//! pick up what the program changed: Files reads the folder again, and the system applies the
+//! theme chosen in Settings.
 //!
 //! With QUBIX_CLOCK=manual, time passes only with "tick" events, so a test sees the same
 //! frames every time.
@@ -22,6 +29,7 @@ const canvases = @import("canvas.zig");
 const child = @import("child.zig");
 const events = @import("event.zig");
 const Host = @import("host.zig").Host;
+const settings = @import("settings.zig");
 const themes = @import("theme.zig");
 const widgets = @import("widgets.zig");
 
@@ -30,7 +38,13 @@ pub const Action = union(enum) {
     none,
     quit,
     /// Runs another program in front of this app until it quits, such as an installed app.
-    open: []const u8,
+    open: Program,
+};
+
+/// A program to run, and the one argument it may take, such as the file for Editor to open.
+pub const Program = struct {
+    path: []const u8,
+    argument: ?[]const u8 = null,
 };
 
 /// What an app needs to render, besides its own state.
@@ -100,11 +114,27 @@ fn perform(io: std.Io, host: *Host, environment: *Environment, action: Action) !
         .open => |program| {
             child.run(io, host, environment, program) catch |err| switch (err) {
                 error.EndOfStream => return true,
-                else => std.log.err("can't run {s}: {t}", .{ program, err }),
+                else => std.log.err("can't run {s}: {t}", .{ program.path, err }),
             };
             return false;
         },
     }
+}
+
+/// Does what the app asked for, and tells it when a program it opened has quit.
+fn act(io: std.Io, host: *Host, environment: *Environment, app: anytype, action: Action) !bool {
+    if (try perform(io, host, environment, action)) return true;
+    if (action == .open and @hasDecl(std.meta.Child(@TypeOf(app)), "resumed")) app.resumed(environment);
+    return false;
+}
+
+/// Passes the time to the app. Returns true when the app quits.
+fn tickApp(io: std.Io, host: *Host, environment: *Environment, app: anytype, elapsed_ms: u32) !bool {
+    const App = std.meta.Child(@TypeOf(app));
+    if (@typeInfo(@TypeOf(App.tick)).@"fn".return_type.? == Action)
+        return act(io, host, environment, app, app.tick(elapsed_ms));
+    app.tick(elapsed_ms);
+    return false;
 }
 
 /// Runs the app until it quits or the host has gone.
@@ -114,10 +144,15 @@ pub fn run(init: std.process.Init, app: anytype) !void {
     defer host.close(io);
 
     var environment: Environment = .init();
+    // On the device nothing else sends a theme, so the one chosen in Settings applies. In the
+    // emulator its panel chooses the theme.
+    var settings_path: [512]u8 = undefined;
+    if (host == .linux) if (settings.path(init.environ_map, &settings_path)) |saved|
+        environment.apply(.{ .theme = settings.load(io, saved).theme });
     const App = std.meta.Child(@TypeOf(app));
     const has_ticks = comptime @hasDecl(App, "tick");
     const manual_clock = if (init.environ_map.get("QUBIX_CLOCK")) |clock| std.mem.eql(u8, clock, "manual") else false;
-    if (@hasDecl(App, "start") and try perform(io, &host, &environment, app.start())) return;
+    if (@hasDecl(App, "start") and try act(io, &host, &environment, app, app.start())) return;
     var needs_frame = true;
     // When the app got its last tick, while it wants any.
     var ticked_at: ?i64 = null;
@@ -147,7 +182,7 @@ pub fn run(init: std.process.Init, app: anytype) !void {
                 const elapsed = now - (ticked_at orelse now);
                 if (ticked_at == null) ticked_at = now;
                 if (elapsed >= interval) {
-                    app.tick(@intCast(elapsed));
+                    if (try tickApp(io, &host, &environment, app, @intCast(elapsed))) return;
                     ticked_at = now;
                     needs_frame = true;
                     continue;
@@ -161,8 +196,8 @@ pub fn run(init: std.process.Init, app: anytype) !void {
         } orelse continue;
         environment.apply(event);
         if (event == .sync) syncs += 1;
-        if (has_ticks and event == .tick and app.tickInterval() != null) app.tick(event.tick);
-        if (event == .key and try perform(io, &host, &environment, app.handleKey(event.key))) return;
+        if (has_ticks and event == .tick and app.tickInterval() != null and try tickApp(io, &host, &environment, app, event.tick)) return;
+        if (event == .key and try act(io, &host, &environment, app, app.handleKey(event.key))) return;
         needs_frame = true;
     }
 }

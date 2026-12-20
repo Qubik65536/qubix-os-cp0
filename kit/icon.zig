@@ -67,6 +67,7 @@ pub const Icon = enum {
     tools,
     // Apps added later.
     calculator,
+    editor,
 
     fn rows(self: Icon) []const u8 {
         return switch (self) {

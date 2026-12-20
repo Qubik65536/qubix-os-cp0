@@ -14,6 +14,10 @@ const apps = @import("apps.zig");
 const Calculator = @import("calculator").Calculator;
 const Network = @import("network").Network;
 const gps_screen = @import("gps");
+const Settings = @import("settings").Settings;
+const Files = @import("files").Files;
+const Editor = @import("editor").Editor;
+const Terminal = @import("terminal").Terminal;
 const System = @import("system.zig").System;
 
 const differing = "zig-out/snapshots";
@@ -28,7 +32,7 @@ const Snapshot = struct {
     name: []const u8,
     /// The events that lead to this screen, in the text protocol. "wait 600" lets time pass.
     events: []const u8,
-    subject: enum { system, colors, calculator, network, gps } = .system,
+    subject: enum { system, colors, calculator, network, gps, settings, files, editor, terminal, terminal_wide } = .system,
     /// With two installed apps after the built-in pages.
     installed: bool = false,
     in_documents: bool = true,
@@ -84,12 +88,27 @@ const snapshots = [_]Snapshot{
     .{ .name = "network", .events = device, .subject = .network },
     .{ .name = "gps", .events = device ++ "key down enter\n" ++ seconds(75), .subject = .gps },
     .{ .name = "gps-trip", .events = device ++ "key down enter\n" ++ seconds(75) ++ "key down c\nkey down c\n", .subject = .gps, .in_documents = false },
+    .{ .name = "settings", .events = device, .subject = .settings },
+    .{ .name = "settings-display", .events = device ++ "key down enter\nkey down x\n", .subject = .settings },
+    .{ .name = "settings-order", .events = device ++ "key down x\nkey down x\nkey down x\nkey down x\nkey down x\nkey down enter\nkey down 3\n", .subject = .settings },
+    .{ .name = "files", .events = device, .subject = .files },
+    .{ .name = "editor", .events = device, .subject = .editor },
+    .{ .name = "editor-edit", .events = device ++ "key down enter\n", .subject = .editor },
+    .{ .name = "editor-find", .events = device ++ "key down ctrl+f\nkey down s\nkey down q\nkey down u\nkey down a\nkey down r\nkey down e\n", .subject = .editor },
+    .{ .name = "terminal", .events = device, .subject = .terminal },
+    .{ .name = "terminal-wide", .events = device, .subject = .terminal_wide },
+    .{ .name = "files-folder", .events = device ++ "key down x\nkey down enter\nkey down enter\n", .subject = .files, .in_documents = false },
 };
 
 var canvas: kit.Canvas = .{};
 var calculator: Calculator = .{};
 var network: Network = undefined;
 var gps: gps_screen.Gps = undefined;
+var settings: Settings = .{};
+// Large: a folder's entries and its paths.
+var files: Files = undefined;
+var editor: Editor = undefined;
+var terminal: Terminal = undefined;
 var frame_buffer: [kit.max_frame_size]u8 = undefined;
 
 /// The name of a role as theme files write it.
@@ -128,6 +147,13 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     network.refresh();
     gps = .{ .io = io, .source = .{ .replay = .{ .text = gps_screen.sample } } };
     gps.tick(1000); // the first second of the walk
+    // Without a file to save to: a picture changes nothing.
+    settings = .{};
+    files.init(io, "apps/files/sample", null);
+    editor.init(io);
+    editor.showExample(.view);
+    // A screen of the shell, without starting one.
+    terminal.showExample(if (snapshot.subject == .terminal_wide) .wide else .shell);
     var environment: kit.Environment = .init();
     var lines = std.mem.tokenizeScalar(u8, snapshot.events, '\n');
     while (lines.next()) |line| {
@@ -142,6 +168,9 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
             switch (snapshot.subject) {
                 .calculator => _ = calculator.handleKey(event.key),
                 .gps => _ = gps.handleKey(event.key),
+                .settings => _ = settings.handleKey(event.key),
+                .files => _ = files.handleKey(event.key),
+                .editor => _ = editor.handleKey(event.key),
                 else => _ = system.handleKey(event.key),
             }
         }
@@ -153,6 +182,10 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         .calculator => calculator.render(&canvas, environment.context()),
         .network => network.render(&canvas, environment.context()),
         .gps => gps.render(&canvas, environment.context()),
+        .settings => settings.render(&canvas, environment.context()),
+        .files => files.render(&canvas, environment.context()),
+        .editor => editor.render(&canvas, environment.context()),
+        .terminal, .terminal_wide => terminal.render(&canvas, environment.context()),
     }
     const frame = frame_buffer[0..canvas.frameSize()];
     canvas.encodeRgb565(frame);

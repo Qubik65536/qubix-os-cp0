@@ -1,0 +1,162 @@
+//! Turns key presses into the bytes that a terminal sends to the program: characters,
+//! control codes, and xterm's escape sequences for named keys.
+
+const std = @import("std");
+const kit = @import("kit");
+
+/// Room for the longest sequence, such as ESC [ 2 4 ; 7 ~.
+pub const max_length = 16;
+
+/// xterm's modifier parameter: 1, plus 2 for Alt, plus 4 for Ctrl. Shift doesn't arrive as a
+/// modifier, since it changes the character.
+fn modifier(event: kit.KeyEvent) u8 {
+    var value: u8 = 1;
+    if (event.alt) value += 2;
+    if (event.ctrl) value += 4;
+    return value;
+}
+
+/// The control code of Ctrl and a character, as a terminal sends it, or the character.
+fn controlCode(byte: u8) u8 {
+    return switch (byte) {
+        'a'...'z' => byte - 'a' + 1,
+        '@', ' ', '2' => 0,
+        '[', '3' => 0x1b,
+        '\\', '4' => 0x1c,
+        ']', '5' => 0x1d,
+        '^', '6' => 0x1e,
+        '_', '7', '-' => 0x1f,
+        '?', '8' => 0x7f,
+        'A'...'Z' => byte - 'A' + 1,
+        else => byte,
+    };
+}
+
+/// A cursor key: ESC [ A, or ESC O A in application mode, or ESC [ 1 ; 5 A with Ctrl.
+fn cursorKey(event: kit.KeyEvent, final: u8, application: bool, buffer: *[max_length]u8) []const u8 {
+    const value = modifier(event);
+    if (value > 1) return std.fmt.bufPrint(buffer, "\x1b[1;{d}{c}", .{ value, final }) catch unreachable;
+    return std.fmt.bufPrint(buffer, "\x1b{c}{c}", .{ @as(u8, if (application) 'O' else '['), final }) catch unreachable;
+}
+
+/// A key with a number, such as Delete: ESC [ 3 ~, or ESC [ 3 ; 5 ~ with Ctrl.
+fn tildeKey(event: kit.KeyEvent, number: u8, buffer: *[max_length]u8) []const u8 {
+    const value = modifier(event);
+    if (value > 1) return std.fmt.bufPrint(buffer, "\x1b[{d};{d}~", .{ number, value }) catch unreachable;
+    return std.fmt.bufPrint(buffer, "\x1b[{d}~", .{number}) catch unreachable;
+}
+
+/// The bytes for a key press, or none for a key that the program doesn't get. Function keys
+/// ignore Ctrl and Alt: Terminal uses Ctrl to pass on F4, F5 and F6.
+pub fn encode(event: kit.KeyEvent, application_cursor: bool, buffer: *[max_length]u8) []const u8 {
+    if (!event.down) return "";
+    const prefix: []const u8 = if (event.alt) "\x1b" else "";
+    const single: ?u8 = switch (event.key) {
+        .character => |byte| if (event.ctrl) controlCode(byte) else byte,
+        .named => |key| switch (key) {
+            .enter => '\r',
+            .tab => '\t',
+            .esc => 0x1b,
+            .space => if (event.ctrl) 0 else ' ',
+            .backspace => if (event.ctrl) 0x08 else 0x7f,
+            else => null,
+        },
+    };
+    if (single) |byte| {
+        buffer[0] = 0x1b;
+        buffer[prefix.len] = byte;
+        return buffer[0 .. prefix.len + 1];
+    }
+    const plain: kit.KeyEvent = .{ .key = event.key, .down = true };
+    return switch (event.key.named) {
+        .up => cursorKey(event, 'A', application_cursor, buffer),
+        .down => cursorKey(event, 'B', application_cursor, buffer),
+        .right => cursorKey(event, 'C', application_cursor, buffer),
+        .left => cursorKey(event, 'D', application_cursor, buffer),
+        .home => cursorKey(event, 'H', application_cursor, buffer),
+        .end => cursorKey(event, 'F', application_cursor, buffer),
+        .insert => tildeKey(event, 2, buffer),
+        .delete => tildeKey(event, 3, buffer),
+        .pgup => tildeKey(event, 5, buffer),
+        .pgdn => tildeKey(event, 6, buffer),
+        .f1 => cursorKey(plain, 'P', true, buffer),
+        .f2 => cursorKey(plain, 'Q', true, buffer),
+        .f3 => cursorKey(plain, 'R', true, buffer),
+        .f4 => cursorKey(plain, 'S', true, buffer),
+        .f5 => tildeKey(plain, 15, buffer),
+        .f6 => tildeKey(plain, 17, buffer),
+        .f7 => tildeKey(plain, 18, buffer),
+        .f8 => tildeKey(plain, 19, buffer),
+        .f9 => tildeKey(plain, 20, buffer),
+        .f10 => tildeKey(plain, 21, buffer),
+        .f11 => tildeKey(plain, 23, buffer),
+        .f12 => tildeKey(plain, 24, buffer),
+        else => "",
+    };
+}
+
+fn expectKey(expected: []const u8, event: kit.KeyEvent, application_cursor: bool) !void {
+    var buffer: [max_length]u8 = undefined;
+    try std.testing.expectEqualStrings(expected, encode(event, application_cursor, &buffer));
+}
+
+fn named(key: kit.NamedKey) kit.KeyEvent {
+    return .{ .key = .{ .named = key }, .down = true };
+}
+
+fn typed(byte: u8) kit.KeyEvent {
+    return .{ .key = .{ .character = byte }, .down = true };
+}
+
+test "characters and the keys that type one byte" {
+    try expectKey("a", typed('a'), false);
+    try expectKey("\r", named(.enter), false);
+    try expectKey("\x7f", named(.backspace), false);
+    try expectKey("\t", named(.tab), false);
+    try expectKey("\x1b", named(.esc), false);
+    try expectKey(" ", named(.space), false);
+}
+
+test "Ctrl gives control codes, Alt an escape first" {
+    var ctrl_c = typed('c');
+    ctrl_c.ctrl = true;
+    try expectKey("\x03", ctrl_c, false);
+    var ctrl_space = named(.space);
+    ctrl_space.ctrl = true;
+    try expectKey("\x00", ctrl_space, false);
+    var ctrl_bracket = typed('[');
+    ctrl_bracket.ctrl = true;
+    try expectKey("\x1b", ctrl_bracket, false);
+    var alt_b = typed('b');
+    alt_b.alt = true;
+    try expectKey("\x1bb", alt_b, false);
+}
+
+test "cursor keys follow the application cursor mode" {
+    try expectKey("\x1b[A", named(.up), false);
+    try expectKey("\x1bOA", named(.up), true);
+    try expectKey("\x1b[D", named(.left), false);
+    try expectKey("\x1bOH", named(.home), true);
+    var ctrl_right = named(.right);
+    ctrl_right.ctrl = true;
+    try expectKey("\x1b[1;5C", ctrl_right, true);
+}
+
+test "editing and function keys" {
+    try expectKey("\x1b[3~", named(.delete), false);
+    try expectKey("\x1b[2~", named(.insert), false);
+    try expectKey("\x1b[5~", named(.pgup), false);
+    try expectKey("\x1b[6~", named(.pgdn), false);
+    try expectKey("\x1bOP", named(.f1), false);
+    try expectKey("\x1bOS", named(.f4), false);
+    try expectKey("\x1b[15~", named(.f5), false);
+    try expectKey("\x1b[24~", named(.f12), false);
+    var ctrl_f6 = named(.f6);
+    ctrl_f6.ctrl = true;
+    try expectKey("\x1b[17~", ctrl_f6, false);
+}
+
+test "system keys and key releases send nothing" {
+    try expectKey("", named(.louder), false);
+    try expectKey("", .{ .key = .{ .character = 'a' }, .down = false }, false);
+}
