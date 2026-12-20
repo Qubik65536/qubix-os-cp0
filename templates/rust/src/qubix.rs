@@ -272,6 +272,7 @@ extern "C" {
     fn qubix_image(canvas: *mut RawCanvas, rect: Rect, rgb: *const u8);
     fn qubix_text(canvas: *mut RawCanvas, font: u32, x: i32, y: i32, text: *const u8, length: usize, color: Color);
     fn qubix_text_width(font: u32, length: usize) -> i32;
+    fn qubix_text_measure(font: u32, text: *const u8, length: usize) -> i32;
     fn qubix_text_height(font: u32) -> i32;
     fn qubix_icon(canvas: *mut RawCanvas, icon: i32, x: i32, y: i32, color: Color);
     fn qubix_icon_count() -> u32;
@@ -305,15 +306,26 @@ extern "C" {
         text: *const u8,
         length: usize,
     );
+    fn qubix_field_open(limit: usize, wrap: bool) -> i32;
+    fn qubix_field_close(field: i32);
+    fn qubix_field_key(field: i32, key: Key) -> u32;
+    fn qubix_field_text(field: i32, length: *mut usize) -> *const u8;
+    fn qubix_field_set_text(field: i32, text: *const u8, length: usize);
+    fn qubix_field_composing(field: i32) -> bool;
+    fn qubix_field_leave(field: i32);
+    fn qubix_field_label(field: i32, length: *mut usize) -> *const u8;
+    fn qubix_field_draw(canvas: *mut RawCanvas, field: i32, rect: Rect, prompt: *const u8, prompt_length: usize);
+    fn qubix_field_hints(field: i32, hints: *mut RawHint, room: usize) -> usize;
 }
 
-/// The width of text in a font. Every character has the same advance.
+/// The width of text in a font. Every character has the same advance, and a Chinese one
+/// takes two.
 pub fn text_width(text: &str) -> i32 {
     width_in(Font::Mono, text)
 }
 
 pub fn width_in(font: Font, text: &str) -> i32 {
-    unsafe { qubix_text_width(font as u32, text.len()) }
+    unsafe { qubix_text_measure(font as u32, text.as_ptr(), text.len()) }
 }
 
 /// The advance of one character in a font.
@@ -394,6 +406,89 @@ impl Date {
         let mut buffer = [0u8; 12];
         let length = unsafe { qubix_date_print(self, buffer.as_mut_ptr()) };
         String::from_utf8_lossy(&buffer[..length.min(12)]).into_owned()
+    }
+}
+
+/// What a text field did with a key. The app acts on the keys it ignored.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FieldOutcome {
+    Ignored,
+    Used,
+    Changed,
+}
+
+/// A text field with English and Pinyin input, kept by the kit: Ctrl+Space switches. Pass it
+/// every key, releases too. It closes when dropped.
+pub struct Field {
+    id: i32,
+}
+
+impl Field {
+    /// A field for at most `limit` bytes of UTF-8, wrapped over lines or on one. None when
+    /// eight are open.
+    pub fn new(limit: usize, wrap: bool) -> Option<Field> {
+        let id = unsafe { qubix_field_open(limit, wrap) };
+        (id >= 0).then_some(Field { id })
+    }
+
+    pub fn key(&mut self, key: Key) -> FieldOutcome {
+        match unsafe { qubix_field_key(self.id, key) } {
+            2 => FieldOutcome::Changed,
+            1 => FieldOutcome::Used,
+            _ => FieldOutcome::Ignored,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        let mut length = 0;
+        let text = unsafe { qubix_field_text(self.id, &mut length) };
+        if text.is_null() {
+            return "";
+        }
+        // The kit keeps the text valid UTF-8 until the field changes, which needs &mut self.
+        std::str::from_utf8(unsafe { std::slice::from_raw_parts(text, length) }).unwrap_or("")
+    }
+
+    pub fn set_text(&mut self, text: &str) {
+        unsafe { qubix_field_set_text(self.id, text.as_ptr(), text.len()) }
+    }
+
+    /// Whether a word is being spelled in Pinyin.
+    pub fn composing(&self) -> bool {
+        unsafe { qubix_field_composing(self.id) }
+    }
+
+    /// Drops a word being spelled, when the field loses focus.
+    pub fn leave(&mut self) {
+        unsafe { qubix_field_leave(self.id) }
+    }
+
+    /// "EN" or "CN", for the title.
+    pub fn label(&self) -> &'static str {
+        let mut length = 0;
+        let text = unsafe { qubix_field_label(self.id, &mut length) };
+        kept(text, length)
+    }
+
+    /// The hints while a word is spelled; none for the app's own.
+    pub fn hints(&self) -> Vec<Hint<'static>> {
+        let mut raw: [RawHint; 4] = std::array::from_fn(|_| RawHint {
+            key: std::ptr::null(),
+            key_length: 0,
+            action: std::ptr::null(),
+            action_length: 0,
+        });
+        let count = unsafe { qubix_field_hints(self.id, raw.as_mut_ptr(), raw.len()) };
+        raw[..count.min(raw.len())]
+            .iter()
+            .map(|hint| Hint { key: kept(hint.key, hint.key_length), action: kept(hint.action, hint.action_length) })
+            .collect()
+    }
+}
+
+impl Drop for Field {
+    fn drop(&mut self) {
+        unsafe { qubix_field_close(self.id) }
     }
 }
 
@@ -511,6 +606,11 @@ impl Canvas<'_> {
 
     pub fn text_field(&mut self, rect: Rect, prompt: &str, text: &str) {
         unsafe { qubix_text_field(self.raw, rect, prompt.as_ptr(), prompt.len(), text.as_ptr(), text.len()) }
+    }
+
+    /// A field with its text, and the candidates of a word being spelled over what is near.
+    pub fn field(&mut self, field: &Field, rect: Rect, prompt: &str) {
+        unsafe { qubix_field_draw(self.raw, field.id, rect, prompt.as_ptr(), prompt.len()) }
     }
 }
 
@@ -659,4 +759,42 @@ pub mod stand_ins {
     extern "C" fn qubix_list_item(_: *mut RawCanvas, _: Rect, _: i32, _: *const u8, _: usize, _: bool) {}
     #[no_mangle]
     extern "C" fn qubix_text_field(_: *mut RawCanvas, _: Rect, _: *const u8, _: usize, _: *const u8, _: usize) {}
+    #[no_mangle]
+    extern "C" fn qubix_text_measure(_: u32, _: *const u8, length: usize) -> i32 {
+        length as i32 * 8
+    }
+    #[no_mangle]
+    extern "C" fn qubix_field_open(_: usize, _: bool) -> i32 {
+        -1
+    }
+    #[no_mangle]
+    extern "C" fn qubix_field_close(_: i32) {}
+    #[no_mangle]
+    extern "C" fn qubix_field_key(_: i32, _: Key) -> u32 {
+        0
+    }
+    #[no_mangle]
+    extern "C" fn qubix_field_text(_: i32, length: *mut usize) -> *const u8 {
+        unsafe { *length = 0 };
+        b"".as_ptr()
+    }
+    #[no_mangle]
+    extern "C" fn qubix_field_set_text(_: i32, _: *const u8, _: usize) {}
+    #[no_mangle]
+    extern "C" fn qubix_field_composing(_: i32) -> bool {
+        false
+    }
+    #[no_mangle]
+    extern "C" fn qubix_field_leave(_: i32) {}
+    #[no_mangle]
+    extern "C" fn qubix_field_label(_: i32, length: *mut usize) -> *const u8 {
+        unsafe { *length = 2 };
+        b"EN".as_ptr()
+    }
+    #[no_mangle]
+    extern "C" fn qubix_field_draw(_: *mut RawCanvas, _: i32, _: Rect, _: *const u8, _: usize) {}
+    #[no_mangle]
+    extern "C" fn qubix_field_hints(_: i32, _: *mut RawHint, _: usize) -> usize {
+        0
+    }
 }

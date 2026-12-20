@@ -28,6 +28,12 @@ const listener_screen = @import("listener");
 const Trace = @import("trace").Trace;
 const BankShot = @import("bank-shot").BankShot;
 const KeyLab = @import("key-lab").KeyLab;
+const Tracker = @import("tracker").Tracker;
+const Infrared = @import("infrared").Infrared;
+const Camera = @import("camera").Camera;
+const Recorder = @import("recorder").Recorder;
+const scope_screen = @import("scope");
+const Store = @import("store").Store;
 const System = @import("system.zig").System;
 
 const differing = "zig-out/snapshots";
@@ -71,6 +77,21 @@ const Picture = enum {
     bank_shot,
     key_lab,
     terminal_finished,
+    terminal_fish,
+    editor_replace,
+    files_rename,
+    tracker,
+    infrared,
+    camera,
+    gallery,
+    recorder,
+    timed_notes,
+    scope_tuner,
+    scope_spectrum,
+    store,
+    store_details,
+    python_prompt,
+    rust_prompt,
 };
 
 const device = "clock 14:07\ndate 2026-12-18\nuptime 192\nbattery 82\nwifi 3\n";
@@ -157,6 +178,21 @@ const snapshots = [_]Snapshot{
     .{ .name = "bank-shot", .events = device, .picture = .bank_shot },
     .{ .name = "key-lab", .events = device, .picture = .key_lab },
     .{ .name = "terminal-finished", .events = device, .picture = .terminal_finished, .in_documents = false },
+    .{ .name = "terminal-fish", .events = device, .picture = .terminal_fish },
+    .{ .name = "editor-replace", .events = device, .picture = .editor_replace, .in_documents = false },
+    .{ .name = "files-rename", .events = device, .picture = .files_rename, .in_documents = false },
+    .{ .name = "tracker", .events = device, .picture = .tracker },
+    .{ .name = "infrared", .events = device, .picture = .infrared },
+    .{ .name = "camera", .events = device, .picture = .camera },
+    .{ .name = "gallery", .events = device, .picture = .gallery },
+    .{ .name = "recorder", .events = device, .picture = .recorder },
+    .{ .name = "timed-notes", .events = device, .picture = .timed_notes },
+    .{ .name = "scope", .events = device, .picture = .scope_tuner },
+    .{ .name = "scope-spectrum", .events = device, .picture = .scope_spectrum },
+    .{ .name = "store", .events = device, .picture = .store },
+    .{ .name = "store-details", .events = device, .picture = .store_details },
+    .{ .name = "python-prompt", .events = device, .picture = .python_prompt },
+    .{ .name = "rust-prompt", .events = device, .picture = .rust_prompt, .in_documents = false },
     .{ .name = "switcher-orange", .events = device ++ "theme orange\nkey down z\n", .subject = .switcher, .in_documents = false },
 };
 
@@ -187,6 +223,12 @@ var nfc_simulator: nfc_screen.Simulator = .{};
 var nfc: nfc_screen.Nfc = undefined;
 var playback: listener_screen.Playback = undefined;
 var listener: listener_screen.Listener = undefined;
+var tracker: Tracker = undefined;
+var infrared: Infrared = undefined;
+var camera: Camera = undefined;
+var recorder: Recorder = undefined;
+var scope: scope_screen.Scope = undefined;
+var store: Store = undefined;
 var frame_buffer: [kit.max_frame_size]u8 = undefined;
 
 /// Taps the sample tag of that name, as a phone or a card would.
@@ -249,9 +291,47 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
         .trace => Trace.sketched().render(&canvas, context),
         .bank_shot => BankShot.firstShot().render(&canvas, context),
         .key_lab => KeyLab.sketched().render(&canvas, context),
-        .terminal_finished => {
-            terminal.showExample(.finished);
+        .terminal_finished, .terminal_fish => {
+            terminal.showExample(if (picture == .terminal_fish) .fish else .finished);
             terminal.render(&canvas, context);
+        },
+        .editor_replace => {
+            editor.showExample(.replace);
+            editor.render(&canvas, context);
+        },
+        .files_rename => {
+            try files.goTo("", "notes.md");
+            files.showForm(.rename, "ideas.md");
+            files.render(&canvas, context);
+        },
+        .tracker => {
+            tracker.showExample(.playing);
+            tracker.render(&canvas, context);
+        },
+        .infrared => {
+            infrared.showing(io, .{ .slot = 3 });
+            infrared.render(&canvas, context);
+        },
+        .camera, .gallery => {
+            camera.showExample(if (picture == .camera) .zoomed else .gallery);
+            camera.render(&canvas, context);
+        },
+        .recorder, .timed_notes => {
+            recorder.showSample(io, if (picture == .recorder) .recording else .notes);
+            recorder.render(&canvas, context);
+        },
+        .scope_tuner, .scope_spectrum => {
+            scope.showSample(io, if (picture == .scope_tuner) .tuner else .spectrum);
+            scope.render(&canvas, context);
+        },
+        .python_prompt, .rust_prompt => {
+            runner.io = io;
+            runner.showPromptExample(if (picture == .python_prompt) .python else .rust, .sketch);
+            runner.render(&canvas, context);
+        },
+        .store, .store_details => {
+            store.showing(io, "apps/store/sample/store", "apps/store/sample/apps", if (picture == .store) .{} else .{ .details = "pocket-timer", .progress = 40 });
+            store.render(&canvas, context);
         },
     }
 }

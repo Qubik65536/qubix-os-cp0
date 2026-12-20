@@ -41,7 +41,17 @@ paused apps. Step 7's apps have first versions with simulated hardware:
 [Keyboard and mouse](design.md#keyboard-and-mouse), [Messages](design.md#lora-text-and-voice),
 the [listener](design.md#sub-ghz-listener) and [NFC](design.md#nfc). So do
 [Python, OCaml and Rust](design.md#python) and the three [games](design.md#games-and-demos).
-Next: Pinyin input, the audio apps, Infrared, Store and Camera.
+
+
+**Progress (Dec 20, 2026, wave 2).** [Pinyin input](design.md#simplified-chinese-input) in the
+kit and Home search, the [voice recorder](design.md#voice-recorder), the
+[audio scope](design.md#audio-scope), the [chiptune tracker](design.md#chiptune-tracker),
+[Infrared](design.md#infrared-remote), the [Store](design.md#store) and
+[Camera](design.md#camera), each with simulated hardware. Editor gained replace,
+selection, cut/copy/paste, brackets and crash recovery; Files creates, renames and
+deletes; Terminal has the [Fish profile](design.md#optional-fish-profile).
+Next: Pinyin in every app, evcxr and a REPL screen for the language apps, apps that keep
+running in the background, and native first-time setup.
 
 Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](design.md#app-switcher).
 

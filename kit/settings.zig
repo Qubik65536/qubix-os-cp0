@@ -203,6 +203,14 @@ pub const Values = struct {
         return values;
     }
 
+    /// Whether a key in the file names one of these values.
+    fn knows(key: []const u8) bool {
+        inline for (comptime std.meta.fieldNames(Values)) |name| {
+            if (isSameKey(name, key)) return true;
+        }
+        return false;
+    }
+
     /// Sets one value from its key and text in the file, if both are valid.
     fn set(self: *Values, key: []const u8, text: []const u8) void {
         inline for (comptime std.meta.fieldNames(Values)) |name| {
@@ -365,6 +373,23 @@ pub fn path(environment: *const std.process.Environ.Map, buffer: []u8) ?[]const 
     return null;
 }
 
+/// Copies the lines of an old file that no value here knows, such as an app's own setting
+/// like the Store's address, so that saving keeps them.
+fn keptLines(old: []const u8, out: []u8) []const u8 {
+    var length: usize = 0;
+    var lines = std.mem.tokenizeAny(u8, old, "\r\n");
+    while (lines.next()) |line| {
+        const trimmed = std.mem.trim(u8, line, " \t");
+        if (trimmed.len == 0 or trimmed[0] == '#') continue;
+        const key = trimmed[0 .. std.mem.indexOfAny(u8, trimmed, " \t") orelse trimmed.len];
+        if (Values.knows(key) or length + trimmed.len + 1 > out.len) continue;
+        @memcpy(out[length..][0..trimmed.len], trimmed);
+        out[length + trimmed.len] = '\n';
+        length += trimmed.len + 1;
+    }
+    return out[0..length];
+}
+
 /// Reads the settings. A missing or unreadable file gives the defaults.
 pub fn load(io: std.Io, file_path: []const u8) Values {
     var buffer: [max_file_size]u8 = undefined;
@@ -379,8 +404,12 @@ pub fn save(io: std.Io, file_path: []const u8, values: *const Values) !void {
     if (std.fs.path.dirname(file_path)) |folder| try cwd.createDirPath(io, folder);
     var temporary_buffer: [1024]u8 = undefined;
     const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{file_path});
-    var text: [max_file_size]u8 = undefined;
-    cwd.writeFile(io, .{ .sub_path = temporary, .data = values.format(&text) }) catch |err| {
+    var old_buffer: [max_file_size]u8 = undefined;
+    const old = cwd.readFile(io, file_path, &old_buffer) catch "";
+    var text: [2 * max_file_size]u8 = undefined;
+    const known = values.format(text[0..max_file_size]);
+    const length = known.len + keptLines(old, text[known.len..]).len;
+    cwd.writeFile(io, .{ .sub_path = temporary, .data = text[0..length] }) catch |err| {
         cwd.deleteFile(io, temporary) catch {};
         return err;
     };
@@ -519,4 +548,22 @@ test "settings are saved and loaded again" {
     try save(io, file_path, &Values{});
     try std.testing.expectEqual(Values{}, load(io, file_path));
     try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "qubix/settings.conf.new", .{}));
+}
+
+test "saving keeps the lines of other apps" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = "theme orange\nstore-url http://example.org/index\n# a note\nspeech-model base\n" });
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var path_buffer: [1100]u8 = undefined;
+    const file_path = try std.fmt.bufPrint(&path_buffer, "{s}/settings.conf", .{buffer[0..length]});
+    try save(io, file_path, &Values{ .volume = 20 });
+    var text_buffer: [2048]u8 = undefined;
+    const text = try directory.dir.readFile(io, "settings.conf", &text_buffer);
+    try std.testing.expect(std.mem.indexOf(u8, text, "store-url http://example.org/index\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "speech-model base\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "theme orange") == null);
+    try std.testing.expectEqual(20, load(io, file_path).volume);
 }

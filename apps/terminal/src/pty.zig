@@ -32,6 +32,76 @@ pub fn decodeStatus(status: u32) Exit {
 /// looks up in PATH, and its arguments, which it passes on without parsing them again.
 const exec_arguments = "exec \"$0\" \"$@\"";
 
+fn nonEmpty(value: ?[]const u8) ?[]const u8 {
+    const text = value orelse return null;
+    return if (text.len == 0) null else text;
+}
+
+/// The folder that programs start in and that titles write as ~: QUBIX_HOME, else HOME.
+pub fn homeFolder(environment: *const std.process.Environ.Map) ?[]const u8 {
+    return nonEmpty(environment.get("QUBIX_HOME")) orelse nonEmpty(environment.get("HOME"));
+}
+
+/// The environment of the program: this app's, with TERM for the screen and the variables in
+/// `set`, and without those in `unset`.
+pub fn programEnvironment(
+    arena: std.mem.Allocator,
+    environment: *const std.process.Environ.Map,
+    set: []const [2][]const u8,
+    unset: []const []const u8,
+) ![*:null]const ?[*:0]const u8 {
+    var map = try environment.clone(arena);
+    try map.put("TERM", "xterm");
+    // A kit app started from the shell would otherwise draw into this app's frames.
+    // The size comes from the PTY, never from old variables.
+    for ([_][]const u8{ "QUBIX_FRAMEBUFFER", "QUBIX_CLOCK", "COLUMNS", "LINES" }) |name| _ = map.swapRemove(name);
+    for (unset) |name| _ = map.swapRemove(name);
+    for (set) |pair| try map.put(pair[0], pair[1]);
+    const block = try map.createPosixBlock(arena, .{});
+    return block.slice.ptr;
+}
+
+/// Writes `text` with each place where `folder` starts a path written as ~.
+fn abbreviateFolder(writer: *std.Io.Writer, text: []const u8, folder: ?[]const u8) !void {
+    const home = folder orelse return writer.writeAll(text);
+    var rest = text;
+    while (std.mem.find(u8, rest, home)) |at| {
+        const after = rest[at + home.len ..];
+        const ends_name = after.len == 0 or after[0] == '/' or after[0] == ' ' or after[0] == '\'';
+        const starts_word = at == 0 or rest[at - 1] == ' ' or rest[at - 1] == '\'' or rest[at - 1] == '=';
+        try writer.writeAll(rest[0..at]);
+        try writer.writeAll(if (ends_name and starts_word) "~" else home);
+        rest = after;
+    }
+    try writer.writeAll(rest);
+}
+
+/// The title of a command: the program's file name without its folder, then its arguments
+/// with the home folder written as ~, so that no user name shows. One argument is a command
+/// line, whose first word is the program, maybe in the single quotes that kit apps add.
+pub fn commandTitle(arena: std.mem.Allocator, arguments: []const [:0]const u8, home: ?[]const u8) ![]const u8 {
+    var program: []const u8 = arguments[0];
+    var rest: []const u8 = "";
+    if (arguments.len == 1) {
+        const line = arguments[0];
+        if (line.len > 0 and line[0] == '\'') {
+            const close = std.mem.findScalarPos(u8, line, 1, '\'') orelse line.len;
+            program = line[1..close];
+            rest = line[@min(close + 1, line.len)..];
+        } else {
+            const space = std.mem.findScalar(u8, line, ' ') orelse line.len;
+            program = line[0..space];
+            rest = line[space..];
+        }
+    } else rest = try std.mem.join(arena, " ", arguments[1..]);
+    var title: std.Io.Writer.Allocating = .init(arena);
+    const name = std.fs.path.basenamePosix(program);
+    try title.writer.writeAll(if (name.len > 0) name else program);
+    if (arguments.len > 1 and rest.len > 0) try title.writer.writeByte(' ');
+    try abbreviateFolder(&title.writer, rest, home);
+    return title.written();
+}
+
 /// The program to start. Everything is prepared before fork(), since the child may not
 /// allocate.
 pub const Command = struct {
@@ -42,11 +112,10 @@ pub const Command = struct {
     folder: ?[*:0]const u8 = null,
     /// The command as the title shows it, or null for the user's shell.
     line: ?[]const u8 = null,
-
-    fn nonEmpty(value: ?[]const u8) ?[]const u8 {
-        const text = value orelse return null;
-        return if (text.len == 0) null else text;
-    }
+    /// Why Terminal runs something else than was chosen, shown once above it.
+    notice: ?[]const u8 = null,
+    /// It is fish with the Qubix profile.
+    fish: bool = false,
 
     /// The argument vector for /bin/sh: one argument is a command line for the shell to run,
     /// and several are a program and its arguments, passed on unchanged.
@@ -60,24 +129,29 @@ pub const Command = struct {
         return argv.ptr;
     }
 
+    /// The user's shell, as SHELL names it, else /bin/sh.
+    pub fn shellPath(environment: *const std.process.Environ.Map) []const u8 {
+        return nonEmpty(environment.get("SHELL")) orelse "/bin/sh";
+    }
+
+    /// The home folder, as a C string for chdir in the child.
+    pub fn startFolder(arena: std.mem.Allocator, environment: *const std.process.Environ.Map) !?[*:0]const u8 {
+        const home = homeFolder(environment) orelse return null;
+        return try arena.dupeSentinel(u8, home, 0);
+    }
+
     /// The user's shell, interactive and not a login shell, in their home folder. With
     /// arguments, /bin/sh runs them there instead, as commandArgv describes.
     pub fn prepare(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, arguments: []const [:0]const u8) !Command {
-        const shell = nonEmpty(environment.get("SHELL")) orelse "/bin/sh";
-        const folder = nonEmpty(environment.get("QUBIX_HOME")) orelse nonEmpty(environment.get("HOME"));
-        var map = try environment.clone(arena);
-        try map.put("TERM", "xterm");
-        // A kit app started from the shell would otherwise draw into this app's frames.
-        // The size comes from the PTY, never from old variables.
-        for ([_][]const u8{ "QUBIX_FRAMEBUFFER", "QUBIX_CLOCK", "COLUMNS", "LINES" }) |name| _ = map.swapRemove(name);
-        const block = try map.createPosixBlock(arena, .{});
-        const folder_z: ?[*:0]const u8 = if (folder) |home| try arena.dupeSentinel(u8, home, 0) else null;
+        const shell = shellPath(environment);
+        const envp = try programEnvironment(arena, environment, &.{}, &.{});
+        const folder_z = try startFolder(arena, environment);
         if (arguments.len > 0) return .{
             .path = "/bin/sh",
             .argv = try commandArgv(arena, arguments),
-            .envp = block.slice.ptr,
+            .envp = envp,
             .folder = folder_z,
-            .line = try std.mem.join(arena, " ", arguments),
+            .line = try commandTitle(arena, arguments, homeFolder(environment)),
         };
         const path = try arena.dupeSentinel(u8, shell, 0);
         const argv = try arena.allocSentinel(?[*:0]const u8, 2, null);
@@ -86,7 +160,7 @@ pub const Command = struct {
         return .{
             .path = path,
             .argv = argv.ptr,
-            .envp = block.slice.ptr,
+            .envp = envp,
             .folder = folder_z,
         };
     }
@@ -413,4 +487,18 @@ test "a shell on a PTY runs commands and knows the size of its terminal" {
     }
     try std.testing.expect(found_size);
     try std.testing.expect(found_count);
+}
+
+test "a title shows the program's name without its folder, and home as ~" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const home = "/home/qubix";
+    try std.testing.expectEqualStrings("printf %s ~/notes.md", try commandTitle(allocator, &.{ "/usr/bin/printf", "%s", "/home/qubix/notes.md" }, home));
+    try std.testing.expectEqualStrings("qubix-rust 'prompt'", try commandTitle(allocator, &.{"'/home/qubix/apps/qubix-rust' 'prompt'"}, home));
+    try std.testing.expectEqualStrings("python3 python/convert.py", try commandTitle(allocator, &.{"python3 python/convert.py"}, home));
+    try std.testing.expectEqualStrings("ssh -F ~/.config/qubix/ssh Archive", try commandTitle(allocator, &.{"ssh -F /home/qubix/.config/qubix/ssh Archive"}, home));
+    // Only whole folder names: /home/qubix2 is another folder.
+    try std.testing.expectEqualStrings("ls /home/qubix2 ~", try commandTitle(allocator, &.{ "ls", "/home/qubix2", "/home/qubix" }, home));
+    try std.testing.expectEqualStrings("env", try commandTitle(allocator, &.{"/usr/bin/env"}, null));
 }

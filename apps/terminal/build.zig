@@ -39,12 +39,13 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     return run;
 }
 
-/// The same with a command instead of the shell: it ends, and a key closes its screen.
+/// The same with a command instead of the shell: it ends, and a key closes its screen. The
+/// program is a full path, which the title shows without its folder.
 fn addCommandSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
     const run = b.addRunArtifact(app);
     run.setCwd(b.tmpPath());
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test-command.frame");
-    run.addArg("printf hi; exit 3");
+    run.addArg("/usr/bin/printf hi; exit 3");
     run.setStdIn(.{ .bytes = "tick 100\nkey down f6\nkey down a\n" });
     run.expectExitCode(0);
     return run;

@@ -31,9 +31,11 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", ".zig-cache/smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_HOME", "sample");
     // Into projects/hello, open main.zig (no Editor beside the test build), show hidden
-    // entries, then back out to quit.
+    // entries, show the other key hints, open each form and leave it, then back out to quit.
+    // Nothing in sample/ changes.
     run.setStdIn(.{ .bytes = "key down x\nkey down enter\nkey down enter\nkey down enter\nkey down .\n" ++
-        "key down c\nkey down backspace\nkey down esc\nkey down esc\n" });
+        "key down tab\nkey down n\nkey down a\nkey down esc\nkey down m\nkey down esc\nkey down r\nkey down esc\n" ++
+        "key down d\nkey down esc\nkey down c\nkey down backspace\nkey down esc\nkey down esc\n" });
     run.expectExitCode(0);
     return run;
 }

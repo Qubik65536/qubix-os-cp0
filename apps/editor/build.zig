@@ -24,14 +24,20 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
 }
 
 /// Runs the app with a framebuffer file instead of a screen, and keys on its standard input.
-/// It types into notes.md in a temporary folder, saves, finds and quits.
+/// It types into notes.md in a temporary folder, saves, finds, replaces, copies and pastes,
+/// keeps a draft, undoes and quits.
 fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run {
     const run = b.addRunArtifact(app);
     run.setCwd(b.tmpPath());
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setEnvironmentVariable("QUBIX_HOME", ".");
+    // Drafts go to the temporary folder too, and time passes only with "tick".
+    run.setEnvironmentVariable("XDG_STATE_HOME", "state");
+    run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     run.setStdIn(.{ .bytes = "key down enter\nkey down h\nkey down i\nkey down enter\nkey down tab\nkey down ctrl+s\n" ++
-        "key down ctrl+f\nkey down h\nkey down enter\nkey down esc\nkey down esc\nkey down x\nkey down esc\n" });
+        "key down ctrl+f\nkey down h\nkey down enter\nkey down ctrl+h\nkey down j\nkey down ctrl+a\nkey down esc\n" ++
+        "key down ctrl+s\nkey down esc\nkey down ctrl+m\nkey down x\nkey down ctrl+c\nkey down ctrl+v\ntick 3000\n" ++
+        "key down ctrl+z\nkey down esc\n" });
     run.expectExitCode(0);
     return run;
 }

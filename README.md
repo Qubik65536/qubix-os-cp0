@@ -34,7 +34,8 @@ These parts are built: **the home screen, search, the lock screen, and the emula
 
 Every Home tile opens a first version of its app: Settings, Files, Terminal, Network, SSH,
 Keyboard and mouse, GPS, Messages, the Sub-GHz listener, NFC, Calculator, Editor,
-Tailscale, Python, OCaml, Rust, Trace, Bank Shot and Key Lab. Apps for the caps and the
+Tailscale, Python, OCaml, Rust, Infrared, Store, Recorder, Scope, Tracker, Camera, Trace,
+Bank Shot and Key Lab. Text fields take Pinyin with Ctrl+Space, starting with Search. Apps for the caps and the
 radios run on simulated hardware until we have a device.
 The emulator is built and tested on macOS, Linux and Windows, but used only on macOS so far.
 
@@ -176,9 +177,12 @@ tested on Linux and Windows, and the system is built for the device.
 | Part | From | Licence |
 | --- | --- | --- |
 | the bitmap fonts in `kit/assets/fonts` | glyphs of Monaspace Krypton, by GitHub | [OFL 1.1](kit/assets/fonts/LICENSE.txt) |
+| the Chinese pixel font `kit/assets/fonts/qubix-han-12.font` | glyphs of Fusion Pixel Font 12 px, by TakWolf, which combines Ark Pixel Font, Cubic 11 and Galmuri | [OFL 1.1](kit/assets/fonts/LICENSE-fusion-pixel.txt) |
+| the Pinyin dictionary in `kit/assets/pinyin` | the dictionary of the Pinyin input method of the Android Open Source Project | [Apache-2.0](kit/assets/pinyin/LICENSE.txt) |
 | the font of the side panel in `emulator/assets/fonts` | Monaspace Krypton, by GitHub | [OFL 1.1](emulator/assets/fonts/LICENSE.txt) |
 | the key legends in `emulator/assets` | glyphs of Montserrat, by the Montserrat project | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
 | the Christmas tree app in `apps/christmas-tree` | adapted from code © 2026 M5Stack Technology CO LTD | [MIT](apps/christmas-tree/LICENSE) |
+| `evcxr-aarch64-linux.tar.gz` in each release, built by `scripts/evcxr.sh` | evcxr 0.23.0, the Rust REPL, by the Evcxr authors | [MIT or Apache-2.0](https://github.com/evcxr/evcxr/blob/v0.23.0/LICENSE), both texts in the download |
 
 This is a personal project, not made or supported by M5Stack. CardputerZero and M5Stack are
 names of their owner.

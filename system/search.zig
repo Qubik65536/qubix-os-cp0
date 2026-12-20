@@ -1,8 +1,9 @@
 //! Search: type part of a name, then open an app or a setting with Enter.
 //!
 //! Apps and individual settings are found together. Names that start with the query come
-//! first, apps before settings. Plain letters and digits type; Fn+F/X (up, down) move one
-//! result and Fn+L/M (Page Up, Page Down) three.
+//! first, apps before settings. The query is a kit text field, so plain letters and digits
+//! type and Ctrl+Space switches to Pinyin. Fn+F/X (up, down) move one result and Fn+L/M
+//! (Page Up, Page Down) three.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -66,13 +67,22 @@ fn drawResult(canvas: *kit.Canvas, theme: *const kit.Theme, result: *const Resul
     }
 }
 
+/// The longest query in bytes: 48 letters, or 16 Chinese characters.
+pub const max_query = 48;
+
 pub const Search = struct {
-    buffer: [24]u8 = undefined,
-    length: usize = 0,
+    field: kit.TextField = .init(max_query),
     selected: usize = 0,
 
+    /// A search in an input language, such as the one the last search used.
+    pub fn init(language: kit.InputLanguage) Search {
+        var search: Search = .{};
+        search.field.input.language = language;
+        return search;
+    }
+
     pub fn query(self: *const Search) []const u8 {
-        return self.buffer[0..self.length];
+        return self.field.text();
     }
 
     /// Finds the apps and settings whose names contain the query. Names that start with it
@@ -105,20 +115,21 @@ pub const Search = struct {
         self.selected = @intCast(std.math.clamp(target, 0, @as(isize, @intCast(count - 1))));
     }
 
-    /// Returns the result to open, if the key opens one.
+    /// Returns the result to open, if the key opens one. The field gets every key first, its
+    /// releases too, so that a word being spelled keeps them.
     pub fn handleKey(self: *Search, event: kit.KeyEvent, pages: apps.Pages) ?Result {
+        switch (self.field.handleKey(event)) {
+            .changed => {
+                self.selected = 0;
+                return null;
+            },
+            .used => return null,
+            .ignored => {},
+        }
         if (!event.down) return null;
         switch (event.key) {
-            .character => |character| if (self.length < self.buffer.len and !event.ctrl and !event.alt) {
-                self.buffer[self.length] = character;
-                self.length += 1;
-                self.selected = 0;
-            },
+            .character => {},
             .named => |named| switch (named) {
-                .backspace => {
-                    self.length -|= 1;
-                    self.selected = 0;
-                },
                 .up => self.move(pages, -1),
                 .down => self.move(pages, 1),
                 .pgup => self.move(pages, -page),
@@ -136,8 +147,6 @@ pub const Search = struct {
 
     pub fn render(self: *const Search, canvas: *kit.Canvas, context: kit.Context, pages: apps.Pages, values: *const kit.settings.Values) void {
         const theme = context.theme;
-        kit.widgets.drawTextField(canvas, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$", self.query());
-
         var buffer: [max_results]Result = undefined;
         const found = self.matches(pages, &buffer);
         const first = (self.selected + 1) -| visible_rows;
@@ -145,9 +154,12 @@ pub const Search = struct {
             drawResult(canvas, theme, result, values, row, first + row == self.selected);
         }
         if (found.len == 0) kit.mono.draw(canvas, 12, 58, "nothing has this in its name", theme.text);
+        // After the results, since the candidates of a word being spelled cover them.
+        self.field.draw(canvas, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$");
 
-        kit.widgets.drawTitleBar(canvas, theme, "find", context.status);
-        kit.widgets.drawHintBar(canvas, theme, &.{
+        var title: [16]u8 = undefined;
+        kit.widgets.drawTitleBar(canvas, theme, self.field.title("find", &title), context.status);
+        kit.widgets.drawHintBar(canvas, theme, self.field.hints() orelse &.{
             .{ .key = "fn+l/m", .action = "page" },
             .{ .key = "ent", .action = "open" },
             .{ .key = "esc", .action = "back" },
@@ -177,10 +189,10 @@ test "names that start with the query come first, apps before settings" {
     typeText(&search, "S");
     var buffer: [max_results]Result = undefined;
     const found = names(&search, &buffer);
-    try std.testing.expectEqualStrings("settings", found[0]);
-    try std.testing.expectEqualStrings("ssh", found[1]);
-    try std.testing.expectEqualStrings("Screen timeout", found[2]);
-    try std.testing.expectEqualStrings("files", found[3]); // has an s at its end
+    // Apps in the order of Home's pages, then settings, then names with an s further in.
+    for ([_][]const u8{ "settings", "ssh", "store", "scope", "Screen timeout" }, found[0..5]) |expected, name|
+        try std.testing.expectEqualStrings(expected, name);
+    try std.testing.expectEqualStrings("files", found[5]); // has an s at its end
 }
 
 test "enter opens the selected match" {
@@ -188,7 +200,7 @@ test "enter opens the selected match" {
     typeText(&search, "s");
     _ = press(&search, .down);
     try std.testing.expectEqualStrings("ssh", press(&search, .enter).?.app.name);
-    _ = press(&search, .down);
+    for (0..3) |_| _ = press(&search, .down);
     try std.testing.expectEqual(Setting.screen_timeout, press(&search, .enter).?.setting);
 }
 
@@ -225,7 +237,7 @@ test "the selection stays on the list" {
     _ = press(&search, .down);
     try std.testing.expect(press(&search, .enter) == null);
     for (0..9) |_| _ = press(&search, .backspace);
-    try std.testing.expectEqual(0, search.length);
+    try std.testing.expectEqualStrings("", search.query());
 }
 
 test "digits type into the query" {
@@ -237,5 +249,37 @@ test "digits type into the query" {
 test "a long query is cut" {
     var search: Search = .{};
     for (0..60) |_| typeText(&search, "a");
-    try std.testing.expectEqual(search.buffer.len, search.length);
+    try std.testing.expectEqual(max_query, search.query().len);
+}
+
+fn send(search: *Search, event: kit.KeyEvent) ?Result {
+    const result = search.handleKey(event, &apps.built_in);
+    var up = event;
+    up.down = false;
+    _ = search.handleKey(up, &apps.built_in);
+    return result;
+}
+
+test "ctrl+space types Pinyin into the query, and enter keeps the letters without opening" {
+    var search: Search = .{};
+    const switch_key: kit.KeyEvent = .{ .key = .{ .named = .space }, .down = true, .ctrl = true };
+    try std.testing.expect(send(&search, switch_key) == null);
+    for ("nihao") |letter| try std.testing.expect(send(&search, .{ .key = .{ .character = letter }, .down = true }) == null);
+    try std.testing.expectEqualStrings("", search.query());
+    _ = send(&search, .{ .key = .{ .character = '1' }, .down = true });
+    try std.testing.expectEqualStrings("\u{4f60}\u{597d}", search.query());
+    for ("ssh") |letter| _ = send(&search, .{ .key = .{ .character = letter }, .down = true });
+    // Enter ends the word and opens nothing, even with matches.
+    try std.testing.expect(send(&search, .{ .key = .{ .named = .enter }, .down = true }) == null);
+    try std.testing.expectEqualStrings("\u{4f60}\u{597d}ssh", search.query());
+    _ = send(&search, switch_key);
+    try std.testing.expectEqual(kit.InputLanguage.english, search.field.language());
+}
+
+test "the title shows the input language" {
+    var search: Search = .{};
+    var buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("find EN", search.field.title("find", &buffer));
+    search = .init(.chinese);
+    try std.testing.expectEqualStrings("find CN", search.field.title("find", &buffer));
 }

@@ -128,6 +128,18 @@ pub const Home = struct {
         self.selected = if (row * columns > last) @min(column, last) else @min(row * columns + column, last);
     }
 
+    /// Shows other pages, keeping the selected app selected if it is still there.
+    pub fn show(self: *Home, pages: apps.Pages) void {
+        var name_buffer: [64]u8 = undefined;
+        const old = self.pages[self.group][self.selected].name;
+        const name = name_buffer[0..@min(old.len, name_buffer.len)];
+        @memcpy(name, old[0..name.len]);
+        self.pages = pages;
+        if (self.select(name)) return;
+        self.group = @min(self.group, pages.len - 1);
+        self.selected = @min(self.selected, pages[self.group].len - 1);
+    }
+
     /// Selects the tile of an app. Returns false when no page has it.
     pub fn select(self: *Home, name: []const u8) bool {
         for (self.pages, 0..) |page, group| for (page, 0..) |app, index| {

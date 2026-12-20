@@ -136,7 +136,10 @@ external corners : rect -> int -> color -> unit = "qubix_ml_corners"
 external polygon : float array -> color -> unit = "qubix_ml_polygon"
 
 external text_in : font -> int -> int -> string -> color -> unit = "qubix_ml_text"
+
+(* The width of text: a cell for each character, and two for a Chinese one. *)
 external text_width : string -> int = "qubix_ml_text_width"
+external measure : font -> string -> int = "qubix_ml_measure"
 
 (* The width of one character, and the height of a capital, in a font. *)
 external advance : font -> int = "qubix_ml_advance"
@@ -167,6 +170,26 @@ external hint_bar : (string * string) list -> int -> int -> unit = "qubix_ml_hin
 external tile : rect -> int -> string -> bool -> unit = "qubix_ml_tile"
 external list_item : rect -> int -> string -> bool -> unit = "qubix_ml_list_item"
 external text_field : rect -> string -> string -> unit = "qubix_ml_text_field"
+(* Text fields with English and Pinyin input, kept by the kit by number: Ctrl+Space switches.
+   Pass every key, releases too, and act on those the field ignores. Up to eight are open;
+   field_open gives -1 after that. Draw a field after what its candidates may cover. *)
+type field = int
+type field_outcome = Ignored | Used | Changed
+
+external field_open : int -> bool -> field = "qubix_ml_field_open"
+external field_close : field -> unit = "qubix_ml_field_close"
+external field_key : field -> key -> field_outcome = "qubix_ml_field_key"
+external field_text : field -> string = "qubix_ml_field_text"
+external field_set_text : field -> string -> unit = "qubix_ml_field_set_text"
+
+(* Whether a word is being spelled in Pinyin; field_leave drops it when focus moves on. *)
+external field_composing : field -> bool = "qubix_ml_field_composing"
+external field_leave : field -> unit = "qubix_ml_field_leave"
+
+(* "EN" or "CN", for the title, and the hints while a word is spelled. *)
+external field_label : field -> string = "qubix_ml_field_label"
+external field_hints : field -> (string * string) list = "qubix_ml_field_hints"
+external field : field -> rect -> string -> unit = "qubix_ml_field_draw"
 external theme : unit -> theme = "qubix_ml_theme"
 external status : unit -> status = "qubix_ml_status"
 external icon_count : unit -> int = "qubix_ml_icon_count"
@@ -189,5 +212,4 @@ external date_print : date -> string = "qubix_ml_date_print"
 
 let text x y s color = text_in Mono x y s color
 let text_right right y s color = text (right - text_width s) y s color
-let measure font s = advance font * String.length s
 let rect x y w h = { x; y; w; h }

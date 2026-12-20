@@ -1,6 +1,8 @@
 //! Terminal: the user's shell, in a 40-column view that wraps or an 80-column view to pan.
 //!
-//!     qubix-terminal                          the user's shell; Terminal quits when it ends
+//!     qubix-terminal                          the user's shell, or fish with the Qubix profile
+//!                                             when terminal.conf chooses it; Terminal quits
+//!                                             when it ends
 //!     qubix-terminal 'python3 convert.py'     one argument: a command line for /bin/sh -c
 //!     qubix-terminal ssh -p 22 demo@host      several: a program and its arguments, unchanged
 //!
@@ -10,6 +12,7 @@
 
 const std = @import("std");
 const kit = @import("kit");
+const profiles = @import("profile.zig");
 const ptys = @import("pty.zig");
 const Terminal = @import("terminal.zig").Terminal;
 
@@ -19,7 +22,7 @@ var terminal: Terminal = .{};
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const arguments = try init.minimal.args.toSlice(arena);
-    const command = if (ptys.supported) try ptys.Command.prepare(arena, init.environ_map, arguments[1..]) else null;
+    const command = if (ptys.supported) try profiles.prepare(arena, init.io, init.environ_map, arguments[1..]) else null;
     terminal.setUp(command);
     try kit.run(init, &terminal);
 }
@@ -27,6 +30,7 @@ pub fn main(init: std.process.Init) !void {
 test {
     _ = @import("grid.zig");
     _ = @import("keys.zig");
+    _ = @import("profile.zig");
     _ = @import("pty.zig");
     _ = @import("terminal.zig");
 }

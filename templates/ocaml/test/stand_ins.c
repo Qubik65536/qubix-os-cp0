@@ -19,6 +19,7 @@ value qubix_ml_text_field() { return Val_unit; }
 value qubix_ml_text() { return Val_unit; }
 value qubix_ml_polygon() { return Val_unit; }
 value qubix_ml_text_width(value text) { return Val_int(8 * caml_string_length(text)); }
+value qubix_ml_measure(value font, value text) { (void)font; return Val_int(8 * caml_string_length(text)); }
 value qubix_ml_theme() { value theme = caml_alloc_tuple(11); for (int i = 0; i < 11; i++) Store_field(theme, i, Val_int(0)); return theme; }
 value qubix_ml_theme_builtin() { CAMLparam0(); CAMLlocal1(theme); theme = qubix_ml_theme(); CAMLreturn(caml_alloc_some(theme)); }
 value qubix_ml_theme_parse() { CAMLparam0(); CAMLlocal2(theme, outcome); theme = qubix_ml_theme(); outcome = caml_alloc_small(1, 0); Field(outcome, 0) = theme; CAMLreturn(outcome); }
@@ -38,3 +39,13 @@ value qubix_ml_date_from_days() { value date = caml_alloc_tuple(3); Store_field(
 value qubix_ml_date_weekday() { return caml_copy_string("Thursday"); }
 value qubix_ml_date_print() { return caml_copy_string("Jan 1, 1970"); }
 value qubix_ml_status() { value status = caml_alloc_tuple(10); for (int i = 0; i < 10; i++) Store_field(status, i, Val_int(0)); return status; }
+value qubix_ml_field_open() { return Val_int(-1); }
+value qubix_ml_field_close() { return Val_unit; }
+value qubix_ml_field_key() { return Val_int(0); }
+value qubix_ml_field_text() { return caml_copy_string(""); }
+value qubix_ml_field_set_text() { return Val_unit; }
+value qubix_ml_field_composing() { return Val_false; }
+value qubix_ml_field_leave() { return Val_unit; }
+value qubix_ml_field_label() { return caml_copy_string("EN"); }
+value qubix_ml_field_draw() { return Val_unit; }
+value qubix_ml_field_hints() { return Val_emptylist; }

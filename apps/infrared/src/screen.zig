@@ -1,0 +1,677 @@
+//! The Infrared screen: six buttons of a remote per page. Tab switches remotes, N turns the
+//! page, Enter sends the selected command and L learns one from the original remote.
+
+const std = @import("std");
+const kit = @import("kit");
+const nec = @import("nec.zig");
+const remotes = @import("remotes.zig");
+const timings = @import("timings.zig");
+const ports = @import("port.zig");
+const Command = @import("command.zig").Command;
+
+pub const Port = ports.Port;
+pub const Simulated = ports.Simulated;
+pub const Remotes = remotes.Remotes;
+pub const sample_remotes = remotes.sample;
+/// Recorded presses that the simulated receiver plays, for the tests and the pictures.
+pub const sample_capture = @embedFile("remote.ir");
+
+const columns = 3;
+const per_page = remotes.per_page;
+/// How often the receiver is read while learning.
+const listen_ms = 20;
+/// A held button stops sending after this long, in case its release never arrives.
+const max_hold_us = 30_000_000;
+const status_y = 133;
+
+pub const View = enum {
+    browse,
+    /// Waiting for the original remote.
+    listening,
+    /// A command arrived. Enter saves it.
+    captured,
+};
+
+const Message = enum { none, sent, saved, not_saved, no_transmitter, no_receiver, send_failed, file_error };
+
+const Direction = enum { up, down, left, right };
+
+/// The device has no separate arrow keys: they are printed on F, X, Z and C.
+fn directionOf(event: kit.KeyEvent) ?Direction {
+    return switch (event.key) {
+        .named => |named| switch (named) {
+            .up => .up,
+            .down => .down,
+            .left => .left,
+            .right => .right,
+            else => null,
+        },
+        .character => |character| switch (character) {
+            'f' => .up,
+            'x' => .down,
+            'z' => .left,
+            'c' => .right,
+            else => null,
+        },
+    };
+}
+
+fn isLetter(event: kit.KeyEvent, wanted: u8) bool {
+    return event.key == .character and std.ascii.toLower(event.key.character) == wanted;
+}
+
+fn tileRect(slot: usize) kit.Rect {
+    const column: i32 = @intCast(slot % columns);
+    const row: i32 = @intCast(slot / columns);
+    return .{ .x = 5 + column * 104, .y = 25 + row * 51, .w = 101, .h = 47 };
+}
+
+/// A button as a tile: its label, and below it what it holds.
+fn drawButton(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, label: []const u8, detail: []const u8, is_selected: bool) void {
+    const label_x = rect.x + @divTrunc(rect.w - kit.mono.measure(label), 2);
+    const detail_x = rect.x + @divTrunc(rect.w - kit.mono.measure(detail), 2);
+    if (!is_selected) {
+        canvas.fill(rect, theme.tile);
+        canvas.strokeCorners(rect, 4, theme.main);
+        kit.mono.draw(canvas, label_x, rect.y + 10, label, theme.name);
+        kit.mono.draw(canvas, detail_x, rect.y + 28, detail, theme.text);
+        return;
+    }
+    canvas.fill(rect, theme.selected_tile);
+    const ink = switch (theme.selected) {
+        .fill => ink: {
+            canvas.strokeCorners(rect, 4, theme.highlight);
+            break :ink theme.text_on_main;
+        },
+        .frame => ink: {
+            canvas.stroke(rect, 2, theme.main);
+            break :ink theme.name;
+        },
+    };
+    kit.mono.draw(canvas, label_x, rect.y + 10, label, ink);
+    kit.mono.draw(canvas, detail_x, rect.y + 28, detail, ink);
+}
+
+// Too large to read or write on the stack: the remotes' file.
+var file_text: [1 << 20]u8 = undefined;
+
+const Hold = struct {
+    command: Command,
+    elapsed_us: u64 = 0,
+    next_us: u64,
+};
+
+pub const Infrared = struct {
+    io: std.Io,
+    port: Port = .none,
+    remotes: Remotes = .{},
+    /// Where the remotes are kept. Null keeps changes in memory, as after a file with a mistake.
+    path: ?[]const u8 = null,
+    remote: usize = 0,
+    /// The page shown of each remote.
+    pages: [remotes.max_remotes]usize = @splat(0),
+    /// The selected button on the page, 0 to 5. It stays when the page or remote changes.
+    slot: usize = 0,
+    view: View = .browse,
+    assembler: timings.Assembler = .{},
+    captured: ?Command = null,
+    hold: ?Hold = null,
+    /// Tab is down: the keyboard's own repeats don't switch again.
+    tab_down: bool = false,
+    message: Message = .none,
+    /// What was sent last, and the repeat codes after it.
+    sent: [24]u8 = undefined,
+    sent_len: usize = 0,
+    repeats: usize = 0,
+    /// The line of the file with a mistake.
+    file_line: usize = 0,
+
+    fn current(self: *Infrared) *remotes.Remote {
+        return self.remotes.remote(self.remote);
+    }
+
+    fn page(self: *const Infrared) usize {
+        return self.pages[self.remote];
+    }
+
+    pub fn selected(self: *Infrared) *remotes.Button {
+        return &self.current().buttons[self.page() * per_page + self.slot];
+    }
+
+    /// Reads the remotes from the file, or starts with the examples. A file with a mistake is
+    /// left alone: changes then stay in memory, and the screen names the line.
+    pub fn load(self: *Infrared) void {
+        const path = self.path orelse return self.remotes.loadSample();
+        const text = std.Io.Dir.cwd().readFile(self.io, path, &file_text) catch |err| {
+            self.remotes.loadSample();
+            if (err == error.FileNotFound) return;
+            std.log.info("can't read {s}: {t}", .{ path, err });
+            self.path = null;
+            self.message = .file_error;
+            return;
+        };
+        self.remotes.parse(text, &self.file_line) catch |err| {
+            std.log.info("{s}, line {d}: {t}", .{ path, self.file_line, err });
+            self.remotes.loadSample();
+            self.path = null;
+            self.message = .file_error;
+        };
+    }
+
+    /// Writes all remotes to a temporary file beside the real one, then renames it, so that a
+    /// failed save leaves the old file whole.
+    fn save(self: *Infrared) !void {
+        const path = self.path orelse return error.NoFile;
+        var writer: std.Io.Writer = .fixed(&file_text);
+        try self.remotes.write(&writer);
+        const cwd = std.Io.Dir.cwd();
+        if (std.fs.path.dirname(path)) |folder| try cwd.createDirPath(self.io, folder);
+        var temporary_buffer: [1100]u8 = undefined;
+        const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{path});
+        cwd.writeFile(self.io, .{ .sub_path = temporary, .data = writer.buffered() }) catch |err| {
+            cwd.deleteFile(self.io, temporary) catch {};
+            return err;
+        };
+        try cwd.rename(temporary, cwd, path, self.io);
+    }
+
+    fn transmit(self: *Infrared, frame: []const u32, carrier_hz: u32) bool {
+        self.port.send(self.io, frame, carrier_hz) catch |err| {
+            std.log.info("can't send: {t}", .{err});
+            self.message = .send_failed;
+            self.hold = null;
+            return false;
+        };
+        return true;
+    }
+
+    /// Enter: the frame now, then repeats while it is held. An empty button sends nothing.
+    fn press(self: *Infrared) void {
+        if (self.hold != null) return; // the keyboard repeating a held Enter
+        const command = self.selected().command orelse return;
+        if (!self.port.canSend()) {
+            self.message = .no_transmitter;
+            return;
+        }
+        self.hold = .{ .command = command, .next_us = command.periodUs() };
+        var buffer: [timings.max_timings]u32 = undefined;
+        if (!self.transmit(command.frame(&buffer), command.carrierHz())) return;
+        self.sent_len = command.describe(&self.sent).len;
+        self.repeats = 0;
+        self.message = .sent;
+    }
+
+    fn repeat(self: *Infrared, elapsed_ms: u32) void {
+        const hold = &(self.hold orelse return);
+        hold.elapsed_us += @as(u64, elapsed_ms) * 1000;
+        if (hold.elapsed_us >= max_hold_us) {
+            self.hold = null;
+            return;
+        }
+        if (hold.elapsed_us < hold.next_us) return;
+        const period = hold.command.periodUs();
+        hold.next_us += period;
+        // After a stall, one repeat and then the usual pace, rather than a burst.
+        if (hold.next_us <= hold.elapsed_us) hold.next_us = hold.elapsed_us + period;
+        var buffer: [timings.max_timings]u32 = undefined;
+        if (self.transmit(hold.command.repeatFrame(&buffer), hold.command.carrierHz())) self.repeats += 1;
+    }
+
+    fn listen(self: *Infrared) void {
+        self.hold = null;
+        if (!self.port.canLearn()) {
+            self.message = .no_receiver;
+            return;
+        }
+        self.port.listen(&self.assembler);
+        self.captured = null;
+        self.view = .listening;
+        self.message = .none;
+    }
+
+    /// Takes frames that arrived until one teaches a command. Repeat codes and noise don't.
+    fn receive(self: *Infrared, elapsed_ms: u32) void {
+        var elapsed = elapsed_ms;
+        for (0..Port.max_frames) |_| {
+            if (!self.port.poll(elapsed, &self.assembler)) return;
+            elapsed = 0;
+            if (Command.learn(self.assembler.frame())) |command| {
+                self.captured = command;
+                self.view = .captured;
+                return;
+            }
+        }
+    }
+
+    fn keep(self: *Infrared) void {
+        self.selected().command = self.captured.?;
+        self.captured = null;
+        self.view = .browse;
+        self.save() catch |err| {
+            if (self.path) |path| std.log.info("can't save {s}: {t}", .{ path, err });
+            self.message = .not_saved;
+            return;
+        };
+        self.message = .saved;
+    }
+
+    /// Esc while learning: the button keeps what it had.
+    fn cancel(self: *Infrared) void {
+        self.captured = null;
+        self.assembler.reset();
+        self.view = .browse;
+        self.message = .none;
+    }
+
+    fn move(self: *Infrared, direction: Direction) void {
+        const column = self.slot % columns;
+        const pages = self.current().pages();
+        switch (direction) {
+            .up => if (self.slot >= columns) {
+                self.slot -= columns;
+            },
+            .down => if (self.slot + columns < per_page) {
+                self.slot += columns;
+            },
+            // At the edge the page turns, as on Home.
+            .left => if (column > 0) {
+                self.slot -= 1;
+            } else if (self.page() > 0) {
+                self.pages[self.remote] -= 1;
+                self.slot += columns - 1;
+            },
+            .right => if (column < columns - 1) {
+                self.slot += 1;
+            } else if (self.page() + 1 < pages) {
+                self.pages[self.remote] += 1;
+                self.slot -= columns - 1;
+            },
+        }
+    }
+
+    pub fn handleKey(self: *Infrared, event: kit.KeyEvent) kit.Action {
+        if (!event.down) {
+            if (event.is(.enter)) self.hold = null;
+            if (event.is(.tab)) self.tab_down = false;
+            return .none;
+        }
+        if (event.ctrl or event.alt or event.function) return .none;
+        switch (self.view) {
+            .listening => {
+                if (event.is(.esc)) self.cancel();
+                return .none;
+            },
+            .captured => {
+                if (event.is(.esc)) self.cancel();
+                if (event.is(.enter)) self.keep();
+                if (isLetter(event, 'l')) self.listen();
+                return .none;
+            },
+            .browse => {},
+        }
+        if (event.is(.esc)) return .quit;
+        if (event.is(.enter)) return {
+            self.press();
+            return .none;
+        };
+        if (event.is(.tab)) {
+            if (!self.tab_down) self.remote = (self.remote + 1) % self.remotes.count;
+            self.tab_down = true;
+            self.message = .none;
+        } else if (isLetter(event, 'n')) {
+            self.pages[self.remote] = (self.page() + 1) % self.current().pages();
+            self.message = .none;
+        } else if (isLetter(event, 'l')) {
+            self.listen();
+        } else if (directionOf(event)) |direction| {
+            self.move(direction);
+            self.message = .none;
+        }
+        return .none;
+    }
+
+    pub fn tickInterval(self: *const Infrared) ?u32 {
+        if (self.hold) |hold| return @intCast(@max(1, (hold.next_us -| hold.elapsed_us + 999) / 1000));
+        if (self.view == .listening) return listen_ms;
+        return null;
+    }
+
+    pub fn tick(self: *Infrared, elapsed_ms: u32) void {
+        if (self.view == .listening) self.receive(elapsed_ms);
+        self.repeat(elapsed_ms);
+    }
+
+    /// The line under the buttons.
+    fn status(self: *const Infrared, buffer: []u8) []const u8 {
+        const shown = &self.remotes.list[self.remote].buttons[self.page() * per_page + self.slot];
+        var described: [24]u8 = undefined;
+        return switch (self.view) {
+            .listening => if (shown.label.len > 0)
+                std.fmt.bufPrint(buffer, "Press {s} on its remote", .{shown.label.slice()}) catch "Press the button"
+            else
+                "Press the button on its remote",
+            .captured => std.fmt.bufPrint(buffer, "{s} / ent saves", .{self.captured.?.describe(&described)}) catch "",
+            .browse => switch (self.message) {
+                .sent => sent: {
+                    const what = self.sent[0..self.sent_len];
+                    const verb = if (self.hold != null) "Sending" else "Sent";
+                    if (self.repeats == 0) break :sent std.fmt.bufPrint(buffer, "{s} {s}", .{ verb, what }) catch "";
+                    // The long form only where it leaves room for the page number.
+                    const long = std.fmt.bufPrint(buffer, "{s} {s} +{d} repeats", .{ verb, what, self.repeats }) catch "";
+                    if (long.len > 0 and long.len <= 32) break :sent long;
+                    break :sent std.fmt.bufPrint(buffer, "{s} {s} +{d}", .{ verb, what, self.repeats }) catch "";
+                },
+                .saved => "Saved / ready to send",
+                .not_saved => "Learned, but not saved",
+                .no_transmitter => "No infrared transmitter",
+                .no_receiver => "No infrared receiver",
+                .send_failed => "Sending failed",
+                .file_error => std.fmt.bufPrint(buffer, "infrared.conf line {d} unread", .{self.file_line}) catch "",
+                .none => if (shown.command == null) "Empty / press L to learn" else "Ready to send",
+            },
+        };
+    }
+
+    pub fn render(self: *const Infrared, canvas: *kit.Canvas, context: kit.Context) void {
+        const theme = context.theme;
+        canvas.clear(theme.background);
+        const shown = &self.remotes.list[self.remote];
+        const first = self.page() * per_page;
+        for (shown.buttons[first..][0..per_page], 0..) |*button, slot| {
+            const is_selected = slot == self.slot;
+            const detail = if (is_selected and self.view == .listening)
+                "..."
+            else if (is_selected and self.view == .captured)
+                self.captured.?.tag()
+            else if (button.command) |*command|
+                command.tag()
+            else if (is_selected)
+                "new"
+            else
+                "---";
+            drawButton(canvas, theme, tileRect(slot), button.label.slice(), detail, is_selected);
+        }
+        var status_buffer: [48]u8 = undefined;
+        kit.mono.draw(canvas, 6, status_y, self.status(&status_buffer), theme.highlight);
+        var page_buffer: [16]u8 = undefined;
+        const page_text = std.fmt.bufPrint(&page_buffer, "{d} / {d}", .{ self.page() + 1, shown.pages() }) catch unreachable;
+        kit.mono.drawRightAligned(canvas, 309, status_y, page_text, theme.name);
+
+        var title: [40]u8 = undefined;
+        kit.widgets.drawTitleBar(canvas, theme, std.fmt.bufPrint(&title, "qubix@cp0:~/ir / {s}", .{shown.name.slice()}) catch unreachable, context.status);
+        kit.widgets.drawHintBar(canvas, theme, switch (self.view) {
+            .browse => &.{
+                .{ .key = "ent", .action = "send" },
+                .{ .key = "l", .action = "learn" },
+                .{ .key = "tab", .action = "next" },
+                .{ .key = "n", .action = "page" },
+            },
+            .listening => &.{.{ .key = "esc", .action = "cancel" }},
+            .captured => &.{
+                .{ .key = "ent", .action = "save" },
+                .{ .key = "l", .action = "again" },
+                .{ .key = "esc", .action = "cancel" },
+            },
+        }, null);
+    }
+
+    pub const Showing = struct {
+        remote: usize = 0,
+        page: usize = 0,
+        slot: usize = 0,
+        view: View = .browse,
+    };
+
+    /// Puts the app in a state for a picture of the documents: the example remotes, with a
+    /// remote, page and button selected, while learning if asked. It sends nothing.
+    pub fn showing(self: *Infrared, io: std.Io, wanted: Showing) void {
+        self.* = .{ .io = io };
+        self.remotes.loadSample();
+        self.remote = @min(wanted.remote, self.remotes.count - 1);
+        self.pages[self.remote] = @min(wanted.page, self.current().pages() - 1);
+        self.slot = @min(wanted.slot, per_page - 1);
+        self.view = wanted.view;
+        if (wanted.view == .captured) self.captured = .{ .nec = .standard(0x10, 0x04) };
+    }
+};
+
+// The tests: the example remotes, and the simulated receiver playing the sample capture.
+
+var test_app: Infrared = undefined;
+var test_copy: Infrared = undefined;
+var test_simulated: Simulated = .{};
+var test_samples: [4096]u32 = undefined;
+var test_canvas: kit.Canvas = .{};
+var test_before: [1 << 16]u8 = undefined;
+var test_after: [1 << 16]u8 = undefined;
+
+fn startSimulated(path: ?[]const u8) *Infrared {
+    test_simulated = .{ .samples = timings.parse(sample_capture, &test_samples) catch unreachable };
+    test_app = .{ .io = std.testing.io, .port = .{ .simulated = &test_simulated }, .path = path };
+    test_app.load();
+    return &test_app;
+}
+
+fn key(app: *Infrared, which: @FieldType(kit.KeyEvent, "key"), down: bool) kit.Action {
+    return app.handleKey(.{ .key = which, .down = down });
+}
+
+fn letter(app: *Infrared, character: u8) kit.Action {
+    return key(app, .{ .character = character }, true);
+}
+
+fn play(app: *Infrared, ms: u32) void {
+    var left = ms;
+    while (left > 0) {
+        const step = @min(left, app.tickInterval() orelse left);
+        app.tick(step);
+        left -= step;
+    }
+}
+
+fn renderBoth(app: *const Infrared) void {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        app.render(&test_canvas, .{ .theme = &theme, .status = .{ .clock = .{ 14, 7 } } });
+    }
+}
+
+fn written(app: *const Infrared, buffer: []u8) []const u8 {
+    var writer: std.Io.Writer = .fixed(buffer);
+    app.remotes.write(&writer) catch unreachable;
+    return writer.buffered();
+}
+
+test "the tour: R leaves the remote alone, Tab switches to Sound and back, N turns to page two" {
+    const app = startSimulated(null);
+    _ = letter(app, 'x'); // Mute
+    try std.testing.expectEqualStrings("Mute", app.selected().label.slice());
+    _ = letter(app, 'r');
+    try std.testing.expectEqual(0, app.remote);
+    _ = key(app, .{ .named = .tab }, true);
+    // The keyboard repeating a held Tab doesn't switch again.
+    _ = key(app, .{ .named = .tab }, true);
+    try std.testing.expectEqualStrings("Sound", app.current().name.slice());
+    _ = letter(app, 'n');
+    try std.testing.expectEqual(0, app.page()); // Sound has one page
+    _ = key(app, .{ .named = .tab }, false);
+    _ = key(app, .{ .named = .tab }, true);
+    _ = key(app, .{ .named = .tab }, false);
+    try std.testing.expectEqual(0, app.remote);
+    _ = letter(app, 'n');
+    try std.testing.expectEqual(1, app.page());
+    try std.testing.expectEqualStrings("Back", app.selected().label.slice());
+    _ = letter(app, 'n');
+    try std.testing.expectEqual(0, app.page());
+    // At the right edge the page turns, as on Home.
+    _ = letter(app, 'c');
+    _ = letter(app, 'c');
+    _ = letter(app, 'c');
+    try std.testing.expectEqual(1, app.page());
+    try std.testing.expectEqualStrings("Back", app.selected().label.slice());
+    _ = letter(app, 'z');
+    try std.testing.expectEqual(0, app.page());
+    renderBoth(app);
+}
+
+test "Mute is learned from the remote, saved to the file, and sent" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    const folder = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    var file_buffer: [1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&file_buffer, "{s}/qubix/infrared.conf", .{folder});
+    const app = startSimulated(path);
+    _ = letter(app, 'x');
+    _ = letter(app, 'l');
+    try std.testing.expectEqual(View.listening, app.view);
+    renderBoth(app);
+    play(app, 200);
+    try std.testing.expectEqual(View.listening, app.view);
+    play(app, 300);
+    try std.testing.expectEqual(View.captured, app.view);
+    try std.testing.expectEqual(nec.Code.standard(0x10, 0x04), app.captured.?.nec);
+    renderBoth(app);
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(Message.saved, app.message);
+    var text_buffer: [4096]u8 = undefined;
+    const text = try std.Io.Dir.cwd().readFile(io, path, &text_buffer);
+    try std.testing.expect(std.mem.indexOf(u8, text, "button Mute nec 10 04\n") != null);
+    // Learning again takes the next press, a protocol that isn't NEC: kept raw.
+    _ = letter(app, 'c');
+    _ = letter(app, 'l');
+    play(app, 500);
+    // The two repeat codes still held from Mute are skipped.
+    try std.testing.expectEqual(View.listening, app.view);
+    play(app, 300);
+    try std.testing.expectEqual(View.captured, app.view);
+    try std.testing.expectEqual(51, app.captured.?.raw.len);
+    _ = key(app, .{ .named = .esc }, true);
+    try std.testing.expectEqual(nec.Code.standard(0x10, 0x05), app.selected().command.?.nec);
+    // A new start reads the file.
+    const again = startSimulated(path);
+    try std.testing.expectEqual(nec.Code.standard(0x10, 0x04), again.remotes.remote(0).buttons[3].command.?.nec);
+}
+
+test "a held button sends its frame, then repeat codes only while held" {
+    const app = startSimulated(null);
+    _ = key(app, .{ .named = .enter }, true); // Power
+    try std.testing.expectEqual(1, test_simulated.sends);
+    try std.testing.expectEqual(nec.frame_len, test_simulated.lastSent().len);
+    try std.testing.expectEqual(108, app.tickInterval().?);
+    play(app, 50);
+    _ = key(app, .{ .named = .enter }, true); // the keyboard's own repeat
+    try std.testing.expectEqual(1, test_simulated.sends);
+    play(app, 300); // at 108, 216 and 324 ms
+    try std.testing.expectEqual(4, test_simulated.sends);
+    try std.testing.expectEqualSlices(u32, &nec.repeat_frame, test_simulated.lastSent());
+    try std.testing.expectEqual(3, app.repeats);
+    renderBoth(app);
+    _ = key(app, .{ .named = .enter }, false);
+    try std.testing.expectEqual(null, app.tickInterval());
+    app.tick(1000);
+    try std.testing.expectEqual(4, test_simulated.sends);
+    // A raw command repeats whole, at 40 kHz.
+    _ = key(app, .{ .named = .tab }, true);
+    _ = letter(app, 'x');
+    _ = letter(app, 'c');
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(40_000, test_simulated.last_carrier_hz);
+    const first = test_simulated.lastSent().len;
+    play(app, 100);
+    try std.testing.expectEqual(6, test_simulated.sends);
+    try std.testing.expectEqual(first, test_simulated.lastSent().len);
+    _ = key(app, .{ .named = .enter }, false);
+    // An empty button sends nothing.
+    _ = letter(app, 'c');
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(6, test_simulated.sends);
+    try std.testing.expectEqual(null, app.hold);
+}
+
+test "without a device it says so, and a file with a mistake is left alone" {
+    test_app = .{ .io = std.testing.io };
+    const app = &test_app;
+    app.load();
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(Message.no_transmitter, app.message);
+    _ = letter(app, 'l');
+    try std.testing.expectEqual(View.browse, app.view);
+    try std.testing.expectEqual(Message.no_receiver, app.message);
+    renderBoth(app);
+    try std.testing.expectEqual(kit.Action.quit, key(app, .{ .named = .esc }, true));
+
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    try home.dir.writeFile(io, .{ .sub_path = "infrared.conf", .data = "remote TV\nbutton Power nec 10\n" });
+    var path_buffer: [1024]u8 = undefined;
+    const folder = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    var file_buffer: [1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&file_buffer, "{s}/infrared.conf", .{folder});
+    const broken = startSimulated(path);
+    try std.testing.expectEqual(Message.file_error, broken.message);
+    try std.testing.expectEqual(2, broken.file_line);
+    try std.testing.expectEqual(null, broken.path);
+    renderBoth(broken);
+}
+
+test "every view renders for the pictures" {
+    for ([_]Infrared.Showing{
+        .{ .slot = 3 },
+        .{ .page = 1, .slot = 3 },
+        .{ .remote = 1, .slot = 3 },
+        .{ .slot = 3, .view = .listening },
+        .{ .slot = 3, .view = .captured },
+        .{ .remote = 9, .page = 9, .slot = 9 },
+    }) |wanted| {
+        test_app.showing(std.testing.io, wanted);
+        renderBoth(&test_app);
+    }
+    try std.testing.expectEqualStrings("Mute", test_app.remotes.remote(1).buttons[3].label.slice());
+}
+
+test "random keys and time keep every rule" {
+    var prng: std.Random.DefaultPrng = .init(0x1a2b);
+    const random = prng.random();
+    const app = startSimulated(null);
+    const keys = [_]@FieldType(kit.KeyEvent, "key"){
+        .{ .character = 'f' }, .{ .character = 'x' }, .{ .character = 'z' }, .{ .character = 'c' },
+        .{ .character = 'n' }, .{ .character = 'l' }, .{ .character = 'L' }, .{ .character = 'r' },
+        .{ .named = .up },     .{ .named = .right },  .{ .named = .enter },  .{ .named = .tab },
+        .{ .named = .esc },
+    };
+    var enter_down = false;
+    for (0..4000) |_| {
+        const choice = random.uintLessThan(usize, keys.len + 3);
+        if (choice < keys.len) {
+            const pressed = keys[choice];
+            const down = random.uintLessThan(u8, 4) != 0;
+            const was_learning = app.view != .browse;
+            const before = if (pressed == .named and pressed.named == .esc and was_learning) written(app, &test_before) else "";
+            if (key(app, pressed, down) == .quit) {
+                try std.testing.expect(!was_learning);
+                continue;
+            }
+            if (pressed == .named and pressed.named == .enter) enter_down = down;
+            // Cancelled learning changes nothing.
+            if (was_learning and app.view == .browse and before.len > 0) try std.testing.expectEqualStrings(before, written(app, &test_after));
+        } else {
+            const sends = test_simulated.sends;
+            app.tick(random.uintAtMost(u32, 400));
+            // Held keys send repeats only while held.
+            if (!enter_down) try std.testing.expectEqual(sends, test_simulated.sends);
+        }
+        if (!enter_down) try std.testing.expectEqual(null, app.hold);
+        try std.testing.expect(app.remote < app.remotes.count);
+        try std.testing.expect(app.page() < app.current().pages());
+        try std.testing.expect(app.slot < per_page);
+        try std.testing.expect((app.view == .captured) == (app.captured != null));
+        renderBoth(app);
+        // Esc leads out from every view: once to stop learning, once more to leave.
+        test_copy = app.*;
+        if (key(&test_copy, .{ .named = .esc }, true) != .quit)
+            try std.testing.expectEqual(kit.Action.quit, key(&test_copy, .{ .named = .esc }, true));
+    }
+}

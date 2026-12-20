@@ -83,7 +83,13 @@ value qubix_ml_text(value font, value x, value y, value text, value color) {
     return Val_unit;
 }
 
-value qubix_ml_text_width(value text) { return Val_int(qubix_text_width(QUBIX_FONT_MONO, caml_string_length(text))); }
+value qubix_ml_text_width(value text) {
+    return Val_int(qubix_text_measure(QUBIX_FONT_MONO, String_val(text), caml_string_length(text)));
+}
+
+value qubix_ml_measure(value font, value text) {
+    return Val_int(qubix_text_measure((uint32_t)Int_val(font), String_val(text), caml_string_length(text)));
+}
 
 value qubix_ml_icon(value icon, value x, value y, value color) {
     qubix_icon(canvas, Int_val(icon), Int_val(x), Int_val(y), color_of(color));
@@ -290,4 +296,69 @@ value qubix_ml_date_print(value date) {
     char buffer[12];
     size_t length = qubix_date_print(date_of(date), buffer);
     return caml_alloc_initialized_string(length, buffer);
+}
+
+static qubix_key key_of(value key) {
+    return (qubix_key){(uint32_t)Int_val(Field(key, 0)), (uint8_t)Int_val(Field(key, 1)), Bool_val(Field(key, 2)), Bool_val(Field(key, 3)),
+                       Bool_val(Field(key, 4))};
+}
+
+value qubix_ml_field_open(value limit, value wrap) { return Val_int(qubix_field_open((size_t)Long_val(limit), Bool_val(wrap))); }
+
+value qubix_ml_field_close(value field) {
+    qubix_field_close(Int_val(field));
+    return Val_unit;
+}
+
+/* The outcome's constructors are numbered as QUBIX_FIELD_ is. */
+value qubix_ml_field_key(value field, value key) { return Val_int(qubix_field_key(Int_val(field), key_of(key))); }
+
+value qubix_ml_field_text(value field) {
+    size_t length;
+    const char *text = qubix_field_text(Int_val(field), &length);
+    return caml_alloc_initialized_string(length, text);
+}
+
+value qubix_ml_field_set_text(value field, value text) {
+    qubix_field_set_text(Int_val(field), String_val(text), caml_string_length(text));
+    return Val_unit;
+}
+
+value qubix_ml_field_composing(value field) { return Val_bool(qubix_field_composing(Int_val(field))); }
+
+value qubix_ml_field_leave(value field) {
+    qubix_field_leave(Int_val(field));
+    return Val_unit;
+}
+
+value qubix_ml_field_label(value field) {
+    size_t length;
+    const char *label = qubix_field_label(Int_val(field), &length);
+    return caml_alloc_initialized_string(length, label);
+}
+
+value qubix_ml_field_draw(value field, value rect, value prompt) {
+    qubix_field_draw(canvas, Int_val(field), rect_of(rect), String_val(prompt), caml_string_length(prompt));
+    return Val_unit;
+}
+
+value qubix_ml_field_hints(value field) {
+    CAMLparam1(field);
+    CAMLlocal4(list, cell, pair, text);
+    qubix_hint hints[4];
+    size_t count = qubix_field_hints(Int_val(field), hints, 4);
+    list = Val_emptylist;
+    while (count > 0) {
+        count--;
+        pair = caml_alloc_tuple(2);
+        text = caml_alloc_initialized_string(hints[count].key_length, hints[count].key);
+        Store_field(pair, 0, text);
+        text = caml_alloc_initialized_string(hints[count].action_length, hints[count].action);
+        Store_field(pair, 1, text);
+        cell = caml_alloc_tuple(2);
+        Store_field(cell, 0, pair);
+        Store_field(cell, 1, list);
+        list = cell;
+    }
+    CAMLreturn(list);
 }

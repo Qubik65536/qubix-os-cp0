@@ -1,5 +1,5 @@
 //! Reading a file into a document, and saving it so that a failed save leaves the old file
-//! as it was.
+//! as it was. Drafts are saved the same way.
 
 const std = @import("std");
 const text = @import("text.zig");
@@ -62,6 +62,10 @@ pub fn load(io: std.Io, path: []const u8, buffer: *[text.max_bytes]u8) Loaded {
     return .{ .text = .{ .len = if (crlf) dropCarriageReturns(content) else content.len, .crlf = crlf } };
 }
 
+/// For tests: how many bytes fit before the disk is full, or null for room enough. A save
+/// that needs more writes that many, then fails as a full disk makes it fail.
+pub var simulated_room: ?usize = null;
+
 fn writeText(writer: *std.Io.Writer, bytes: []const u8, crlf: bool) std.Io.Writer.Error!void {
     if (!crlf) return writer.writeAll(bytes);
     var lines = std.mem.splitScalar(u8, bytes, '\n');
@@ -73,9 +77,23 @@ fn writeText(writer: *std.Io.Writer, bytes: []const u8, crlf: bool) std.Io.Write
     }
 }
 
+/// Writes the header and the text as far as the simulated room allows, then fails.
+fn writeUntilFull(writer: *std.Io.Writer, room: usize, header: []const u8, bytes: []const u8) !void {
+    const header_part = header[0..@min(room, header.len)];
+    try writer.writeAll(header_part);
+    try writer.writeAll(bytes[0..@min(room - header_part.len, bytes.len)]);
+    try writer.flush();
+    return error.NoSpaceLeft;
+}
+
 /// Writes the text to a temporary file next to the original, then renames it over the
 /// original. A save that fails at any point leaves the original file as it was.
 pub fn save(io: std.Io, path: []const u8, bytes: []const u8, crlf: bool) !void {
+    return saveWithHeader(io, path, "", bytes, crlf);
+}
+
+/// The same, with a header before the text, such as the one that says whose draft it is.
+pub fn saveWithHeader(io: std.Io, path: []const u8, header: []const u8, bytes: []const u8, crlf: bool) !void {
     const cwd = std.Io.Dir.cwd();
     // Through a symbolic link, the file it points to changes and the link stays.
     var real_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -95,6 +113,10 @@ pub fn save(io: std.Io, path: []const u8, bytes: []const u8, crlf: bool) !void {
         defer file.close(io);
         var buffer: [4096]u8 = undefined;
         var writer = file.writer(io, &buffer);
+        if (simulated_room) |room| if (header.len + bytes.len > room) {
+            writeUntilFull(&writer.interface, room, header, bytes) catch |err| return writer.err orelse err;
+        };
+        writer.interface.writeAll(header) catch return writer.err orelse error.WriteFailed;
         writeText(&writer.interface, bytes, crlf) catch return writer.err orelse error.WriteFailed;
         writer.interface.flush() catch return writer.err orelse error.WriteFailed;
         // On disk before the rename, so that a power cut can't leave an empty file.
@@ -155,6 +177,24 @@ test "a failed save leaves the original intact" {
     // A folder that doesn't exist fails too, and creates nothing.
     const nowhere = try testPath(&directory, "missing/main.zig", &path_buffer);
     try std.testing.expectError(error.FileNotFound, save(io, nowhere, "changed", false));
+}
+
+test "a disk that fills up during a save leaves the original intact" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "main.zig", .data = "original" });
+    var path_buffer: [256]u8 = undefined;
+    const path = try testPath(&directory, "main.zig", &path_buffer);
+    simulated_room = 3;
+    defer simulated_room = null;
+    try std.testing.expectError(error.NoSpaceLeft, save(io, path, "a longer text", false));
+    var read_buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("original", try directory.dir.readFile(io, "main.zig", &read_buffer));
+    try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, ".main.zig.save", .{}));
+    // What fits is saved.
+    try saveWithHeader(io, path, "#", "ab", false);
+    try std.testing.expectEqualStrings("#ab", try directory.dir.readFile(io, "main.zig", &read_buffer));
 }
 
 test "large files, binary files and folders are refused" {

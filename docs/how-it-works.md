@@ -231,6 +231,21 @@ a time. The apps for hardware the emulator doesn't have use samples, chosen by v
 | `QUBIX_RADIO` | Listener | a recording of signal strengths, such as `apps/listener/src/sample.rec` |
 | `QUBIX_SSH_PINS` | SSH | the file of pinned hosts |
 | `QUBIX_LANGUAGE` | Python, OCaml, Rust | the language, which otherwise comes from the program's name |
+| `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared | recorded timings to learn from; a file that records what is sent |
+| `QUBIX_AUDIO_IN` | Recorder, Scope | a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts` or `silence` |
+| `QUBIX_AUDIO_OUT`, `QUBIX_AUDIO` | Recorder, Tracker | the player to use, or `none`/`off` |
+| `QUBIX_WHISPER`, `QUBIX_WHISPER_MODEL` | Recorder | the speech-to-text program and its model |
+| `QUBIX_CAMERA` | Camera | `scene` for a drawn test scene, a PNG file, `rpicam` or `/dev/videoN` |
+| `QUBIX_STORE`, `QUBIX_STORE_URL` | Store | a catalogue folder such as `apps/store/sample/store`, or its web address |
+
+The settings file keeps lines it doesn't know, such as `store-url` or `speech-model`, when
+Settings saves it, so apps can keep their own settings there. When an app quits, the system
+reads the installed apps again, so an app that the Store installed appears on Home at once.
+
+The language apps open their REPL on a pseudoterminal with echo off, and set prompts of their
+own where the interpreter allows, so the screen knows when an entry has finished.
+`scripts/evcxr.sh` cross-compiles evcxr for the device (`--docker` builds it natively in an
+arm64 container, `--test` tries it), and the release workflow attaches it to each release.
 
 Terminal runs the shell, or the command it is given: one argument is run with `/bin/sh -c`,
 several are run as a program and its arguments. A command's screen stays with its exit

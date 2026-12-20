@@ -1,0 +1,204 @@
+//! Where the catalogue and the packages come from: a folder, or a web server over HTTP.
+//!
+//! QUBIX_STORE names a folder that holds `index` and the packages, as sample/store does.
+//! QUBIX_STORE_URL, or `store-url` in the settings file, names an index on a web server, such as
+//! https://example.org/qubix/index. No public store exists yet, so none is set by default.
+//! A download from the web runs in the background, so the screen never waits for it.
+
+const std = @import("std");
+const catalogues = @import("catalogue.zig");
+const package = @import("package.zig");
+
+/// The longest web address or path the Store keeps.
+pub const max_place = 512;
+
+/// The value of `store-url` in a settings file of `key value` lines.
+pub fn storeUrlIn(text: []const u8) ?[]const u8 {
+    var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+    while (lines.next()) |line| {
+        var words = std.mem.tokenizeAny(u8, line, " \t");
+        const key = words.next() orelse continue;
+        if (!std.mem.eql(u8, key, "store-url")) continue;
+        const value = words.next() orelse return null;
+        return if (catalogues.isWebAddress(value)) value else null;
+    }
+    return null;
+}
+
+pub const Source = union(enum) {
+    none,
+    /// A folder with the index and the packages.
+    folder: []const u8,
+    /// The web address of the index.
+    web: []const u8,
+
+    /// A folder first, then a web address from the environment, then one from the settings.
+    pub fn choose(environment: *const std.process.Environ.Map, settings: ?[]const u8) Source {
+        if (environment.get("QUBIX_STORE")) |folder| if (folder.len > 0) return .{ .folder = folder };
+        if (environment.get("QUBIX_STORE_URL")) |address| if (catalogues.isWebAddress(address)) return .{ .web = address };
+        if (settings) |text| if (storeUrlIn(text)) |address| return .{ .web = address };
+        return .none;
+    }
+
+    /// The path or web address of the index.
+    pub fn indexPlace(self: Source, buffer: *[max_place]u8) ![]const u8 {
+        return switch (self) {
+            .none => error.NoStore,
+            .folder => |folder| std.fmt.bufPrint(buffer, "{s}/index", .{folder}),
+            .web => |address| address,
+        };
+    }
+
+    /// The path or web address of a package. A relative one lies beside the index.
+    pub fn packagePlace(self: Source, place: []const u8, buffer: *[max_place]u8) ![]const u8 {
+        switch (self) {
+            .none => return error.NoStore,
+            .folder => |folder| {
+                if (catalogues.isWebAddress(place)) return error.WebPackageInFolder;
+                return std.fmt.bufPrint(buffer, "{s}/{s}", .{ folder, place });
+            },
+            .web => |address| {
+                if (catalogues.isWebAddress(place)) return place;
+                const slash = std.mem.lastIndexOfScalar(u8, address, '/') orelse return error.BadAddress;
+                return std.fmt.bufPrint(buffer, "{s}/{s}", .{ address[0..slash], place });
+            },
+        }
+    }
+};
+
+/// One download over HTTP in the background, into memory or into a file, with its checksum.
+/// The app looks at `received` on each tick, and at the rest once `finished` says so.
+pub const Transfer = struct {
+    io: std.Io = undefined,
+    address: [max_place]u8 = undefined,
+    address_length: usize = 0,
+    sink: Sink = .{ .memory = &.{} },
+    /// More than this many bytes is an error.
+    limit: u64 = 0,
+    received: std.atomic.Value(u64) = .init(0),
+    stop: std.atomic.Value(bool) = .init(false),
+    done: std.atomic.Value(bool) = .init(false),
+    hasher: package.Sha256 = .init(.{}),
+    result: anyerror!void = {},
+    future: ?std.Io.Future(void) = null,
+
+    pub const Sink = union(enum) {
+        memory: []u8,
+        file: std.Io.File,
+    };
+
+    fn get(self: *Transfer) !void {
+        var client: std.http.Client = .{ .allocator = std.heap.page_allocator, .io = self.io };
+        defer client.deinit();
+        const uri = try std.Uri.parse(self.address[0..self.address_length]);
+        // Uncompressed, so that the checksum is of the bytes the catalogue lists.
+        var request = try client.request(.GET, uri, .{ .keep_alive = false, .headers = .{ .accept_encoding = .omit } });
+        defer request.deinit();
+        try request.sendBodiless();
+        var redirect_buffer: [2048]u8 = undefined;
+        var response = try request.receiveHead(&redirect_buffer);
+        if (response.head.status != .ok) return error.HttpStatus;
+        if (response.head.content_encoding != .identity) return error.Compressed;
+        var transfer_buffer: [4096]u8 = undefined;
+        const body = response.reader(&transfer_buffer);
+        var chunk: [4096]u8 = undefined;
+        var total: u64 = 0;
+        while (!self.stop.load(.acquire)) {
+            // Whatever has arrived, so that the progress moves with the network.
+            var vector = [_][]u8{&chunk};
+            const length = body.readVec(&vector) catch |err| switch (err) {
+                error.EndOfStream => return,
+                error.ReadFailed => return response.bodyErr() orelse error.ReadFailed,
+            };
+            if (total + length > self.limit) return error.TooBig;
+            switch (self.sink) {
+                .memory => |memory| @memcpy(memory[total..][0..length], chunk[0..length]),
+                .file => |file| try file.writePositionalAll(self.io, chunk[0..length], total),
+            }
+            self.hasher.update(chunk[0..length]);
+            total += length;
+            self.received.store(total, .release);
+        }
+        return error.Canceled;
+    }
+
+    fn work(self: *Transfer) void {
+        defer self.done.store(true, .release);
+        self.result = self.get();
+    }
+
+    /// Starts the download. Without a second task it runs here and now.
+    pub fn start(self: *Transfer, io: std.Io, address: []const u8, sink: Sink, limit: u64) !void {
+        if (self.future != null) return error.Busy;
+        if (address.len > max_place) return error.AddressTooLong;
+        self.* = .{ .io = io, .sink = sink, .limit = limit, .address_length = address.len };
+        if (sink == .memory) self.limit = @min(limit, sink.memory.len);
+        @memcpy(self.address[0..address.len], address);
+        self.future = io.concurrent(work, .{self}) catch blk: {
+            self.work();
+            break :blk .{ .any_future = null, .result = {} };
+        };
+    }
+
+    pub fn isRunning(self: *const Transfer) bool {
+        return self.future != null;
+    }
+
+    /// True once, when the download has ended. Then `result`, `received` and `hasher` are
+    /// final.
+    pub fn finished(self: *Transfer) bool {
+        var future = self.future orelse return false;
+        if (!self.done.load(.acquire)) return false;
+        future.await(self.io);
+        self.future = null;
+        return true;
+    }
+
+    /// Stops the download and waits for it. A read that waits for the network ends at once.
+    pub fn cancel(self: *Transfer) void {
+        var future = self.future orelse return;
+        self.stop.store(true, .release);
+        future.cancel(self.io);
+        self.future = null;
+        self.result = error.Canceled;
+    }
+
+    pub fn bytes(self: *const Transfer) []const u8 {
+        return switch (self.sink) {
+            .memory => |memory| memory[0..self.received.load(.acquire)],
+            .file => &.{},
+        };
+    }
+};
+
+test "a folder comes first, then a web address, and none is set by default" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try std.testing.expectEqual(Source.none, Source.choose(&environment, null));
+    try std.testing.expectEqualStrings("https://example.org/b/index", Source.choose(&environment, "theme orange\nstore-url https://example.org/b/index\n").web);
+    try environment.put("QUBIX_STORE_URL", "https://example.org/a/index");
+    try std.testing.expectEqualStrings("https://example.org/a/index", Source.choose(&environment, null).web);
+    try environment.put("QUBIX_STORE", "sample/store");
+    try std.testing.expectEqualStrings("sample/store", Source.choose(&environment, null).folder);
+    try std.testing.expect(storeUrlIn("store-url ftp://example.org/index\n") == null);
+}
+
+test "a package lies beside the index unless it has its own address" {
+    var buffer: [max_place]u8 = undefined;
+    const web: Source = .{ .web = "https://example.org/qubix/index" };
+    try std.testing.expectEqualStrings("https://example.org/qubix/packages/a.tar", try web.packagePlace("packages/a.tar", &buffer));
+    try std.testing.expectEqualStrings("https://example.org/a.tar", try web.packagePlace("https://example.org/a.tar", &buffer));
+    const folder: Source = .{ .folder = "sample/store" };
+    try std.testing.expectEqualStrings("sample/store/packages/a.tar", try folder.packagePlace("packages/a.tar", &buffer));
+    try std.testing.expectError(error.WebPackageInFolder, folder.packagePlace("https://example.org/a.tar", &buffer));
+    try std.testing.expectEqualStrings("sample/store/index", try folder.indexPlace(&buffer));
+}
+
+test "a web address that can't be reached ends the transfer with an error" {
+    var transfer: Transfer = .{};
+    var memory: [64]u8 = undefined;
+    // Nothing listens on port 9 of this computer, so the connection is refused at once.
+    try transfer.start(std.testing.io, "http://127.0.0.1:9/index", .{ .memory = &memory }, memory.len);
+    while (!transfer.finished()) try std.Io.sleep(std.testing.io, .fromMilliseconds(5), .awake);
+    try std.testing.expect(std.meta.isError(transfer.result));
+}

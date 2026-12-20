@@ -1,4 +1,5 @@
-//! Files: browse the folders of your home folder, and open files in Editor.
+//! Files: browse the folders of your home folder, open files in Editor, and create, rename
+//! and delete files and folders inside it.
 
 const std = @import("std");
 const kit = @import("kit");

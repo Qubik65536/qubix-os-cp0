@@ -4,5 +4,5 @@
     .fingerprint = 0x2baaaa621f6a93c4, // made from the name above, as Zig expects
     .minimum_zig_version = "0.17.0",
     .dependencies = .{},
-    .paths = .{ "build.zig", "build.zig.zon", "kit.zig", "app.zig", "canvas.zig", "date.zig", "event.zig", "font.zig", "host.zig", "icon.zig", "input.zig", "keyboard.zig", "linux.zig", "theme.zig", "wallpaper.zig", "widgets.zig", "c_app.zig", "include", "assets" },
+    .paths = .{ "build.zig", "build.zig.zon", "kit.zig", "app.zig", "canvas.zig", "date.zig", "event.zig", "font.zig", "host.zig", "icon.zig", "input.zig", "input_method.zig", "keyboard.zig", "linux.zig", "pinyin.zig", "text_field.zig", "theme.zig", "utf8.zig", "wallpaper.zig", "widgets.zig", "c_app.zig", "include", "assets" },
 }

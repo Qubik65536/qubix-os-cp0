@@ -1,0 +1,411 @@
+//! The tracker's screen: the grid of four parts and 16 steps, the cursor, the step that plays,
+//! and a line about the selected step. F/X choose the part, Z/C the step, Enter adds or removes
+//! a note, + and - change its pitch or drum sound, and Space starts or stops the loop.
+
+const std = @import("std");
+const kit = @import("kit");
+const audio = @import("audio.zig");
+const patterns = @import("pattern.zig");
+const players = @import("player.zig");
+
+const Cell = patterns.Cell;
+const Part = patterns.Part;
+const Pattern = patterns.Pattern;
+
+/// Where the pattern is kept, in the home folder.
+pub const folder_name = "tracker";
+pub const file_name = "p01.txt";
+
+const grid_left = 52;
+const grid_top = 42;
+const cell_width = 14;
+const cell_height = 18;
+const column_pitch = 16;
+const row_pitch = 22;
+/// Extra room between groups of four steps, so that beats are easy to count.
+const group_gap = 2;
+const numbers_top = 26;
+const status_top = 135;
+
+fn cellLeft(step: usize) i32 {
+    return @intCast(grid_left + step * column_pitch + step / 4 * group_gap);
+}
+
+fn rowTop(part: Part) i32 {
+    return grid_top + @as(i32, @backingInt(part)) * row_pitch;
+}
+
+/// What the cell holds, as the line below the grid writes it.
+fn cellText(cell: Cell, buffer: *[4]u8) []const u8 {
+    return switch (cell) {
+        .rest => "--",
+        .note => |note| patterns.noteName(note, buffer),
+        .drum => |drum| drum.label(),
+    };
+}
+
+/// The direction of a key on the grid: F/X up and down, Z/C left and right.
+fn movement(event: kit.KeyEvent) ?[2]i32 {
+    return switch (event.key) {
+        .character => |character| switch (character) {
+            'f', 'F' => .{ 0, -1 },
+            'x', 'X' => .{ 0, 1 },
+            'z', 'Z' => .{ -1, 0 },
+            'c', 'C' => .{ 1, 0 },
+            else => null,
+        },
+        .named => |named| switch (named) {
+            .up => .{ 0, -1 },
+            .down => .{ 0, 1 },
+            .left => .{ -1, 0 },
+            .right => .{ 1, 0 },
+            else => null,
+        },
+    };
+}
+
+/// Writes the file beside the real one, then renames it, so a failed save leaves the old one.
+fn saveFile(io: std.Io, path: []const u8, pattern: *const Pattern) !void {
+    const cwd = std.Io.Dir.cwd();
+    if (std.fs.path.dirname(path)) |folder| try cwd.createDirPath(io, folder);
+    var temporary_buffer: [1100]u8 = undefined;
+    const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{path});
+    var text: [patterns.max_file_size]u8 = undefined;
+    cwd.writeFile(io, .{ .sub_path = temporary, .data = pattern.format(&text) }) catch |err| {
+        cwd.deleteFile(io, temporary) catch {};
+        return err;
+    };
+    try cwd.rename(temporary, cwd, path, io);
+}
+
+/// The states that the documentation shows.
+pub const Example = enum {
+    /// The sample with E5 selected on the first step of Lead, as in the design's sketch.
+    sketch,
+    /// The design's example done: the first note raised to G5 and a drum hit on step 06.
+    edited,
+    /// Playing, with the fifth step heard.
+    playing,
+};
+
+pub const Tracker = struct {
+    io: std.Io,
+    pattern: Pattern = patterns.sample(),
+    memory: patterns.Memory = .{},
+    part: Part = .lead,
+    step: usize = 0,
+    player: players.Player,
+    /// Where the pattern is saved. Null when there is no home folder.
+    path: ?[]const u8 = null,
+    path_buffer: [1024]u8 = undefined,
+    /// False when the file has an error: saving would lose what the user wrote.
+    can_save: bool = true,
+    /// Why the pattern isn't saved, for the line below the grid.
+    file_problem: ?[]const u8 = null,
+    problem_buffer: [24]u8 = undefined,
+
+    /// Opens the pattern in home/tracker, or the sample when there is none yet.
+    pub fn init(self: *Tracker, io: std.Io, output: audio.Output, home: ?[]const u8) void {
+        self.* = .{ .io = io, .player = .{ .output = output } };
+        const folder = home orelse return;
+        self.path = std.fmt.bufPrint(&self.path_buffer, "{s}/{s}/{s}", .{ folder, folder_name, file_name }) catch return;
+        self.load();
+    }
+
+    fn load(self: *Tracker) void {
+        const path = self.path orelse return;
+        var text: [patterns.max_file_size]u8 = undefined;
+        const read = std.Io.Dir.cwd().readFile(self.io, path, &text) catch |err| {
+            if (err != error.FileNotFound) {
+                std.log.info("can't read {s}: {t}", .{ path, err });
+                self.can_save = false;
+                self.file_problem = "Can't read file";
+            }
+            return;
+        };
+        var line: usize = 0;
+        self.pattern = Pattern.parse(read, &line) catch |err| {
+            std.log.info("{s}, line {d}: {t}. It is left as it is.", .{ path, line, err });
+            self.can_save = false;
+            // Short enough to sit beside the longest step line.
+            self.file_problem = if (line > 99) "File has errors" else std.fmt.bufPrint(&self.problem_buffer, "Error on line {d}", .{line}) catch unreachable;
+            self.pattern = patterns.sample();
+            return;
+        };
+    }
+
+    fn save(self: *Tracker) void {
+        const path = self.path orelse return;
+        if (!self.can_save) return;
+        saveFile(self.io, path, &self.pattern) catch |err| {
+            std.log.info("can't save {s}: {t}", .{ path, err });
+            self.file_problem = "Can't save";
+            return;
+        };
+        self.file_problem = null;
+    }
+
+    fn edited(self: *Tracker) void {
+        self.save();
+        self.player.edited(&self.pattern);
+    }
+
+    fn toggle(self: *Tracker) void {
+        const cell = self.pattern.at(self.part, self.step);
+        self.memory.remember(self.part, cell);
+        self.pattern.set(self.part, self.step, if (cell == .rest) self.memory.recall(self.part) else .rest);
+        self.edited();
+    }
+
+    fn shift(self: *Tracker, by: i32) void {
+        if (self.pattern.at(self.part, self.step) == .rest) return;
+        self.pattern.shift(self.part, self.step, by);
+        self.memory.remember(self.part, self.pattern.at(self.part, self.step));
+        self.edited();
+    }
+
+    pub fn handleKey(self: *Tracker, event: kit.KeyEvent) kit.Action {
+        if (!event.down or event.ctrl or event.alt) return .none;
+        if (event.is(.esc)) {
+            self.player.stop();
+            return .quit;
+        }
+        if (movement(event)) |by| {
+            const part_count: i32 = patterns.parts;
+            self.part = @fromBackingInt(@intCast(@mod(@as(i32, @backingInt(self.part)) + by[1], part_count)));
+            self.step = @intCast(@mod(@as(i32, @intCast(self.step)) + by[0], patterns.steps));
+        } else if (event.is(.enter)) {
+            self.toggle();
+        } else if (event.is(.space)) {
+            if (self.player.playing) self.player.stop() else self.player.start(&self.pattern);
+        } else if (event.key == .character) switch (event.key.character) {
+            '+', '=' => self.shift(1),
+            '-', '_' => self.shift(-1),
+            else => {},
+        };
+        return .none;
+    }
+
+    pub fn tickInterval(self: *const Tracker) ?u32 {
+        return if (self.player.playing) players.tick_ms else null;
+    }
+
+    pub fn tick(self: *Tracker, elapsed_ms: u32) void {
+        self.player.advance(&self.pattern, elapsed_ms);
+    }
+
+    /// Puts the app in a state for a documentation snapshot, without files or sound.
+    pub fn showExample(self: *Tracker, example: Example) void {
+        self.* = .{ .io = self.io, .player = .{ .output = .{ .io = self.io, .choice = .off } } };
+        switch (example) {
+            .sketch => {},
+            .edited => {
+                for (0..3) |_| _ = self.handleKey(.{ .key = .{ .character = '+' }, .down = true });
+                self.part = .drum;
+                self.step = 5;
+                _ = self.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+            },
+            .playing => {
+                self.player.start(&self.pattern);
+                self.player.advance(&self.pattern, 4 * 125 + 20);
+                self.player.output.problem = null;
+            },
+        }
+    }
+
+    fn renderGrid(self: *const Tracker, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+        var number: [2]u8 = undefined;
+        for (0..patterns.steps / 4) |group| {
+            const text = std.fmt.bufPrint(&number, "{d:0>2}", .{group * 4 + 1}) catch unreachable;
+            kit.mono.draw(canvas, cellLeft(group * 4), numbers_top, text, theme.text);
+        }
+        const heard = self.player.heardStep(self.pattern.tempo);
+        if (heard) |step| canvas.fill(.{ .x = cellLeft(step), .y = grid_top - 5, .w = cell_width, .h = 2 }, theme.highlight);
+        for (std.enums.values(Part)) |part| {
+            const top = rowTop(part);
+            const label_color = if (part == self.part) theme.highlight else theme.text;
+            kit.mono.draw(canvas, 6, top + @divTrunc(cell_height - kit.mono.cap_height, 2), part.label(), label_color);
+            for (0..patterns.steps) |step| {
+                const rect: kit.Rect = .{ .x = cellLeft(step), .y = top, .w = cell_width, .h = cell_height };
+                const filled = self.pattern.at(part, step) != .rest;
+                const selected = part == self.part and step == self.step;
+                // The step being heard lights up, so the loop can be followed by eye.
+                const lit = if (step == heard) theme.name else theme.icon;
+                // A theme that frames its selection keeps the note's own colour inside the frame.
+                const selected_fill = if (theme.selected == .fill) theme.selected_tile else lit;
+                canvas.fill(rect, if (!filled) theme.tile else if (selected) selected_fill else lit);
+                if (filled and !selected) canvas.fill(.{ .x = rect.x + 2, .y = rect.y + rect.h - 4, .w = rect.w - 4, .h = 2 }, theme.selected_tile);
+                if (selected) canvas.stroke(rect, 2, theme.highlight);
+            }
+        }
+    }
+
+    fn renderStatus(self: *const Tracker, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+        var line: [40]u8 = undefined;
+        var name: [4]u8 = undefined;
+        const cell = self.pattern.at(self.part, self.step);
+        const text = std.fmt.bufPrint(&line, "Step {d:0>2} / {s} / {s}", .{ self.step + 1, self.part.label(), cellText(cell, &name) }) catch unreachable;
+        kit.mono.draw(canvas, 6, status_top, text, theme.name);
+        const problem = self.file_problem orelse if (self.player.playing) self.player.output.problem else null;
+        if (problem) |shown| {
+            kit.mono.drawRightAligned(canvas, 314, status_top, shown, theme.highlight);
+        } else {
+            kit.mono.drawRightAligned(canvas, 314, status_top, self.part.sound(), theme.main);
+        }
+    }
+
+    pub fn render(self: *const Tracker, canvas: *kit.Canvas, context: kit.Context) void {
+        const theme = context.theme;
+        canvas.clear(theme.background);
+        self.renderGrid(canvas, theme);
+        self.renderStatus(canvas, theme);
+        // The pattern and its tempo take the place of the device status.
+        kit.widgets.drawTitleBar(canvas, theme, "tracker", context.status);
+        canvas.fill(.{ .x = 120, .y = 0, .w = kit.width - 120, .h = 18 }, theme.background);
+        var tempo: [16]u8 = undefined;
+        const right = std.fmt.bufPrint(&tempo, "P01  {d} bpm", .{self.pattern.tempo}) catch unreachable;
+        kit.mono.drawRightAligned(canvas, kit.width - 4, @divTrunc(18 - kit.mono.cap_height, 2), right, theme.text);
+        kit.widgets.drawHintBar(canvas, theme, &.{
+            .{ .key = "spc", .action = if (self.player.playing) "stop" else "play" },
+            .{ .key = "f/x", .action = "part" },
+            .{ .key = "z/c", .action = "step" },
+        }, null);
+    }
+};
+
+var test_canvas: kit.Canvas = .{};
+var test_tracker: Tracker = undefined;
+
+fn press(tracker: *Tracker, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
+    return tracker.handleKey(.{ .key = key, .down = true });
+}
+
+fn typeKeys(tracker: *Tracker, keys: []const u8) void {
+    for (keys) |key| _ = press(tracker, if (key == ' ') .{ .named = .space } else if (key == '\n') .{ .named = .enter } else .{ .character = key });
+}
+
+fn startInFolder(directory: *std.testing.TmpDir) !*Tracker {
+    var folder: [1024]u8 = undefined;
+    const home = folder[0..try directory.dir.realPathFile(std.testing.io, ".", &folder)];
+    test_tracker.init(std.testing.io, .{ .io = std.testing.io, .choice = .off }, home);
+    return &test_tracker;
+}
+
+fn savedPattern(tracker: *const Tracker) !Pattern {
+    var text: [patterns.max_file_size]u8 = undefined;
+    const read = try std.Io.Dir.cwd().readFile(std.testing.io, tracker.path.?, &text);
+    var line: usize = undefined;
+    return Pattern.parse(read, &line);
+}
+
+test "the design's example: raise the first note to G5, then add a drum hit on step 06" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const tracker = try startInFolder(&directory);
+    try std.testing.expectEqual(Cell{ .note = 76 }, tracker.pattern.at(.lead, 0));
+    typeKeys(tracker, "+++");
+    try std.testing.expectEqual(Cell{ .note = 79 }, tracker.pattern.at(.lead, 0));
+    typeKeys(tracker, "xxxccccc\n");
+    try std.testing.expectEqual(Part.drum, tracker.part);
+    try std.testing.expectEqual(5, tracker.step);
+    try std.testing.expectEqual(Cell{ .drum = .kick }, tracker.pattern.at(.drum, 5));
+    typeKeys(tracker, "+");
+    try std.testing.expectEqual(Cell{ .drum = .snare }, tracker.pattern.at(.drum, 5));
+    // Saved at once, and read back when the app starts again.
+    try std.testing.expectEqualDeep(tracker.pattern, try savedPattern(tracker));
+    const edited = tracker.pattern;
+    test_tracker = undefined;
+    const again = try startInFolder(&directory);
+    try std.testing.expectEqualDeep(edited, again.pattern);
+}
+
+test "Enter removes a note and puts it back, and moves wrap around the grid" {
+    var tracker: Tracker = undefined;
+    tracker.init(std.testing.io, .{ .io = std.testing.io, .choice = .off }, null);
+    typeKeys(&tracker, "---\n");
+    try std.testing.expectEqual(Cell.rest, tracker.pattern.at(.lead, 0));
+    typeKeys(&tracker, "+"); // nothing to raise
+    try std.testing.expectEqual(Cell.rest, tracker.pattern.at(.lead, 0));
+    typeKeys(&tracker, "\n");
+    try std.testing.expectEqual(Cell{ .note = 73 }, tracker.pattern.at(.lead, 0));
+    typeKeys(&tracker, "zf");
+    try std.testing.expectEqual(15, tracker.step);
+    try std.testing.expectEqual(Part.drum, tracker.part);
+    _ = press(&tracker, .{ .named = .right });
+    _ = press(&tracker, .{ .named = .down });
+    try std.testing.expectEqual(0, tracker.step);
+    try std.testing.expectEqual(Part.lead, tracker.part);
+    try std.testing.expectEqual(kit.Action.quit, press(&tracker, .{ .named = .esc }));
+}
+
+test "a broken file is left alone and the line below the grid says where" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.createDirPath(std.testing.io, folder_name);
+    try directory.dir.writeFile(std.testing.io, .{ .sub_path = folder_name ++ "/" ++ file_name, .data = "tempo 120\nlead E5\n" });
+    const tracker = try startInFolder(&directory);
+    try std.testing.expectEqualStrings("Error on line 2", tracker.file_problem.?);
+    typeKeys(tracker, "\n");
+    var text: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("tempo 120\nlead E5\n", try directory.dir.readFile(std.testing.io, folder_name ++ "/" ++ file_name, &text));
+}
+
+test "the examples of the documentation render in both themes" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        for (std.enums.values(Example)) |example| {
+            test_tracker = .{ .io = std.testing.io, .player = .{ .output = .{ .io = std.testing.io } } };
+            test_tracker.showExample(example);
+            test_tracker.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+        }
+    }
+    test_tracker.showExample(.playing);
+    try std.testing.expectEqual(4, test_tracker.player.heardStep(120));
+    test_tracker.showExample(.edited);
+    try std.testing.expectEqual(Cell{ .note = 79 }, test_tracker.pattern.at(.lead, 0));
+    try std.testing.expectEqual(Cell{ .drum = .kick }, test_tracker.pattern.at(.drum, 5));
+}
+
+test "thousands of random keys while playing keep the grid, the file and the screen whole" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const tracker = try startInFolder(&directory);
+    const theme = kit.BuiltInTheme.default.load();
+    var prng: std.Random.DefaultPrng = .init(0x7ac4e2);
+    const random = prng.random();
+    const keys = "fxzc+-=_ \n\nqa1";
+    _ = press(tracker, .{ .named = .space });
+    for (0..5000) |round| {
+        if (random.uintLessThan(u8, 4) == 0) {
+            tracker.tick(random.uintLessThan(u32, 300));
+        } else {
+            const key = keys[random.uintLessThan(usize, keys.len)];
+            const event: kit.KeyEvent = .{
+                .key = if (key == ' ') .{ .named = .space } else if (key == '\n') .{ .named = .enter } else .{ .character = key },
+                .down = random.uintLessThan(u8, 8) != 0,
+                .ctrl = random.uintLessThan(u8, 20) == 0,
+            };
+            try std.testing.expectEqual(kit.Action.none, tracker.handleKey(event));
+        }
+        try std.testing.expect(tracker.step < patterns.steps);
+        try std.testing.expectEqual(tracker.player.playing, tracker.tickInterval() != null);
+        if (tracker.player.heardStep(tracker.pattern.tempo)) |step| try std.testing.expect(step < patterns.steps);
+        for (tracker.pattern.cells, 0..) |row, part| for (row) |cell| switch (cell) {
+            .rest => {},
+            .note => |note| try std.testing.expect(part != 3 and note >= patterns.lowest_note and note <= patterns.highest_note),
+            .drum => try std.testing.expectEqual(3, part),
+        };
+        if (round % 25 == 0) {
+            // Before the first edit there is no file yet: the sample is what plays.
+            const saved = savedPattern(tracker) catch |err| if (err == error.FileNotFound) patterns.sample() else return err;
+            try std.testing.expectEqualDeep(tracker.pattern, saved);
+            tracker.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+            // Esc leads out from anywhere, and stops the sound.
+            var copy = tracker.*;
+            try std.testing.expectEqual(kit.Action.quit, copy.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+            try std.testing.expect(!copy.player.playing);
+        }
+    }
+    try std.testing.expectEqual(kit.Action.quit, press(tracker, .{ .named = .esc }));
+    try std.testing.expect(!tracker.player.playing);
+}

@@ -128,6 +128,12 @@ enum {
     QUBIX_ICON_TRACE = 32,
     QUBIX_ICON_BANK_SHOT = 33,
     QUBIX_ICON_KEY_LAB = 34,
+    QUBIX_ICON_INFRARED = 35,
+    QUBIX_ICON_STORE = 36,
+    QUBIX_ICON_RECORDER = 37,
+    QUBIX_ICON_SCOPE = 38,
+    QUBIX_ICON_TRACKER = 39,
+    QUBIX_ICON_CAMERA = 40,
     QUBIX_ICON_NONE = -1,
 };
 
@@ -160,9 +166,10 @@ void qubix_blend_pixel(qubix_canvas *canvas, int32_t x, int32_t y, qubix_color c
 /* An image of RGB triples, one for each logical pixel of rect, row by row. */
 void qubix_image(qubix_canvas *canvas, qubix_rect rect, const uint8_t *rgb);
 
-/* Text in one of the three fonts. */
+/* Text in one of the three fonts. Chinese characters take two cells. */
 void qubix_text(qubix_canvas *canvas, uint32_t font, int32_t x, int32_t y, const char *text, size_t length, qubix_color color);
-int32_t qubix_text_width(uint32_t font, size_t length);
+int32_t qubix_text_width(uint32_t font, size_t length); /* of length cells */
+int32_t qubix_text_measure(uint32_t font, const char *text, size_t length);
 int32_t qubix_text_height(uint32_t font);
 
 /* Icons, 24 by 24. */
@@ -197,6 +204,22 @@ void qubix_hint_bar(qubix_canvas *canvas, const qubix_hint *hints, size_t count,
 void qubix_tile(qubix_canvas *canvas, qubix_rect rect, int32_t icon, const char *name, size_t length, bool selected);
 void qubix_list_item(qubix_canvas *canvas, qubix_rect rect, int32_t icon, const char *name, size_t length, bool selected);
 void qubix_text_field(qubix_canvas *canvas, qubix_rect rect, const char *prompt, size_t prompt_length, const char *text, size_t length);
+
+/* Text fields with English and Pinyin input, as in kit/text_field.zig. Ctrl+Space switches.
+ * Up to eight are open at once; each has a number. Pass every key, releases too, and act on
+ * those the field ignores. Draw it after what its candidates may cover. */
+enum { QUBIX_FIELD_IGNORED = 0, QUBIX_FIELD_USED = 1, QUBIX_FIELD_CHANGED = 2 };
+int32_t qubix_field_open(size_t limit, bool wrap); /* limit in bytes; -1 when eight are open */
+void qubix_field_close(int32_t field);
+uint32_t qubix_field_key(int32_t field, qubix_key key);
+const char *qubix_field_text(int32_t field, size_t *length); /* valid until the next change */
+void qubix_field_set_text(int32_t field, const char *text, size_t length);
+bool qubix_field_composing(int32_t field);
+void qubix_field_leave(int32_t field); /* on focus loss: drops a word being spelled */
+const char *qubix_field_label(int32_t field, size_t *length); /* "EN" or "CN", for the title */
+void qubix_field_draw(qubix_canvas *canvas, int32_t field, qubix_rect rect, const char *prompt, size_t prompt_length);
+/* The hints while a word is spelled, or 0 for the app's own. */
+size_t qubix_field_hints(int32_t field, qubix_hint *hints, size_t room);
 
 #ifdef __cplusplus
 }

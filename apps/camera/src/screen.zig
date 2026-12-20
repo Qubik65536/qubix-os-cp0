@@ -1,0 +1,630 @@
+//! Camera and its Gallery. At 1x the viewfinder shows the whole frame, between the zoom scale on
+//! the left and the shutter, the count and the latest shot on the right: the Aperture layout.
+//! C and Z zoom, Fn with F/X/Z/C pans, Enter or 6 takes a photo and 4 opens Gallery. There Z and
+//! C browse the photos, and Esc returns to the same framing.
+
+const std = @import("std");
+const kit = @import("kit");
+const image = @import("image.zig");
+const photos = @import("photos.zig");
+const scene = @import("scene.zig");
+const sources = @import("source.zig");
+
+const Source = sources.Source;
+
+const viewfinder: kit.Rect = .{ .x = 47, .y = 0, .w = 226, .h = kit.height };
+const gallery_box: image.Size = .{ .w = kit.width, .h = kit.widgets.content.h };
+const thumbnail_box: image.Size = .{ .w = 32, .h = 24 };
+const thumbnail_place: kit.Rect = .{ .x = 282, .y = 111, .w = 32, .h = 24 };
+/// How long the shutter shows that a photo was taken.
+const flash_ms = 250;
+/// The middle of the strip on the right, and of the shutter in it.
+const right_middle = 298;
+const shutter_y = 51;
+
+/// Sizes of the drawn scene: the viewfinder's frame, and the larger photo.
+pub const scene_preview: image.Size = .{ .w = 640, .h = 480 };
+pub const scene_photo: image.Size = .{ .w = 1280, .h = 960 };
+
+// Too large for the stack, and needed while rendering, which can't change the app.
+/// Also reads a picture file that stands in for the camera.
+pub var work: photos.Work = .{};
+var viewfinder_pixels: [viewfinder.w * viewfinder.h * 3]u8 = undefined;
+var gallery_shrink: image.Shrink(gallery_box) = .{};
+var thumbnail_shrink: image.Shrink(thumbnail_box) = .{};
+var example_camera: sources.Simulated = undefined;
+var example_frame: [scene_preview.w * scene_preview.h * 3]u8 = undefined;
+
+/// The height of the scale's mark for a zoom in tenths: 1x low, 3x high, 5 pixels a tenth.
+fn markY(zoom: u8) i32 {
+    return 136 - (@as(i32, zoom) - image.min_zoom) * 5;
+}
+
+/// "2x" on whole steps, "1.5" between them: three characters fit the marker.
+fn zoomLabel(zoom: u8, buffer: *[8]u8) []const u8 {
+    if (zoom % 10 == 0) return std.fmt.bufPrint(buffer, "{d}x", .{zoom / 10}) catch unreachable;
+    return std.fmt.bufPrint(buffer, "{d}.{d}", .{ zoom / 10, zoom % 10 }) catch unreachable;
+}
+
+fn drawBadge(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, text: []const u8) void {
+    canvas.fill(rect, theme.main);
+    const x = rect.x + @divTrunc(rect.w - kit.mono.measure(text), 2);
+    kit.mono.draw(canvas, x, rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2), text, theme.text_on_main);
+}
+
+fn drawDisc(canvas: *kit.Canvas, x: f32, y: f32, radius: f32, colour: kit.Color) void {
+    var corners: [48][2]f32 = undefined;
+    for (&corners, 0..) |*corner, index| {
+        const angle = @as(f32, @floatFromInt(index)) * std.math.tau / corners.len;
+        corner.* = .{ x + radius * @cos(angle), y + radius * @sin(angle) };
+    }
+    canvas.fillPolygon(&corners, colour);
+}
+
+/// The shutter: a ring around six blades. While it flashes, the blades light up and close.
+fn drawShutter(canvas: *kit.Canvas, theme: *const kit.Theme, flashing: bool) void {
+    const x: f32 = right_middle;
+    const y: f32 = shutter_y;
+    drawDisc(canvas, x, y, 18, theme.main);
+    drawDisc(canvas, x, y, 16.5, theme.tile);
+    drawDisc(canvas, x, y, 15, theme.background);
+    drawDisc(canvas, x, y, 13.5, if (flashing) theme.name else theme.highlight);
+    // Each blade's edge runs from a corner of the opening towards the rim.
+    const opening: f32 = if (flashing) 2.5 else 5;
+    for (0..6) |blade| {
+        const angle = @as(f32, @floatFromInt(blade)) * std.math.tau / 6 + 0.3;
+        const corner: [2]f32 = .{ x + opening * @cos(angle), y + opening * @sin(angle) };
+        const along: [2]f32 = .{ @cos(angle + std.math.pi / 2.0), @sin(angle + std.math.pi / 2.0) };
+        const end: [2]f32 = .{ corner[0] + along[0] * 14, corner[1] + along[1] * 14 };
+        const side: [2]f32 = .{ @cos(angle) * 0.6, @sin(angle) * 0.6 };
+        canvas.fillPolygon(&.{
+            .{ corner[0] - side[0], corner[1] - side[1] }, .{ end[0] - side[0], end[1] - side[1] },
+            .{ end[0] + side[0], end[1] + side[1] },       .{ corner[0] + side[0], corner[1] + side[1] },
+        }, theme.background);
+    }
+    var hole: [6][2]f32 = undefined;
+    for (&hole, 0..) |*corner, index| {
+        const angle = @as(f32, @floatFromInt(index)) * std.math.tau / 6 + 0.3;
+        corner.* = .{ x + opening * @cos(angle), y + opening * @sin(angle) };
+    }
+    canvas.fillPolygon(&hole, theme.background);
+}
+
+/// The corners around the latest shot.
+fn drawBrackets(canvas: *kit.Canvas, theme: *const kit.Theme) void {
+    const outer: kit.Rect = .{ .x = thumbnail_place.x - 2, .y = thumbnail_place.y - 2, .w = thumbnail_place.w + 4, .h = thumbnail_place.h + 4 };
+    const arm = 6;
+    const right = outer.x + outer.w;
+    const bottom = outer.y + outer.h;
+    for ([_]i32{ outer.x, right - arm }) |x| for ([_]i32{ outer.y, bottom - 2 }) |y| {
+        canvas.fill(.{ .x = x, .y = y, .w = arm, .h = 2 }, theme.name);
+    };
+    for ([_]i32{ outer.x, right - 2 }) |x| for ([_]i32{ outer.y, bottom - arm }) |y| {
+        canvas.fill(.{ .x = x, .y = y, .w = 2, .h = arm }, theme.name);
+    };
+}
+
+/// A picture in the middle of a box.
+fn drawCentred(canvas: *kit.Canvas, box: kit.Rect, picture: image.Image) void {
+    const w: i32 = @intCast(picture.width);
+    const h: i32 = @intCast(picture.height);
+    canvas.image(.{ .x = box.x + @divTrunc(box.w - w, 2), .y = box.y + @divTrunc(box.h - h, 2), .w = w, .h = h }, picture.rgb);
+}
+
+/// Screens for the documentation.
+pub const Example = enum { full, zoomed, gallery, no_camera };
+
+pub const Camera = struct {
+    io: std.Io,
+    source: Source = .none,
+    /// The home folder: QUBIX_HOME, or else HOME. Photos go into its folder photos.
+    home: []const u8,
+    view: image.View = .{},
+    list: photos.List = .{},
+    thumbnail_pixels: [thumbnail_box.w * thumbnail_box.h * 3]u8 = undefined,
+    thumbnail: ?image.Image = null,
+    /// Time left of the shutter's flash.
+    flash_left: u32 = 0,
+    /// While Gallery is open: the photo shown, by its place in the list.
+    gallery: ?usize = null,
+    /// The photo Gallery shows, or null when it can't be read.
+    shown: ?image.Image = null,
+    /// For tests and pictures: the time of the next photo, instead of the clock.
+    now_ms: ?i64 = null,
+
+    /// Reads the photos folder and shows the latest shot beside the shutter.
+    pub fn readFolder(self: *Camera) void {
+        self.list.read(self.io, self.home);
+        self.thumbnail = null;
+        const latest = self.list.latest() orelse return;
+        photos.load(self.io, self.home, latest, &work, &thumbnail_shrink) catch |err| {
+            std.log.info("can't read {s}: {t}", .{ latest, err });
+            return;
+        };
+        const shrunk = thumbnail_shrink.image();
+        @memcpy(self.thumbnail_pixels[0..shrunk.rgb.len], shrunk.rgb);
+        self.thumbnail = .{ .width = shrunk.width, .height = shrunk.height, .rgb = self.thumbnail_pixels[0..shrunk.rgb.len] };
+    }
+
+    fn now(self: *const Camera) i64 {
+        return self.now_ms orelse std.Io.Clock.real.now(self.io).toMilliseconds();
+    }
+
+    /// Takes a photo of what the viewfinder frames, from the camera's full frame. Only a saved
+    /// photo changes the count and the latest shot.
+    fn shoot(self: *Camera) void {
+        const frame = self.source.capture() catch |err| {
+            std.log.info("no photo: {t}", .{err});
+            return;
+        };
+        const area = self.view.crop(frame.width, frame.height);
+        var name: photos.Name = undefined;
+        photos.save(self.io, self.home, self.now(), frame, area, &work, &name) catch |err| {
+            std.log.info("photo not saved: {t}", .{err});
+            return;
+        };
+        self.list.add(name.slice());
+        const size = image.fit(.{ .w = area.w, .h = area.h }, thumbnail_box);
+        image.scale(frame, area, &self.thumbnail_pixels, size.w, size.h);
+        self.thumbnail = .{ .width = size.w, .height = size.h, .rgb = self.thumbnail_pixels[0 .. size.w * size.h * 3] };
+        self.flash_left = flash_ms;
+    }
+
+    /// Reads the photo Gallery shows, scaled to fit the screen.
+    fn showPhoto(self: *Camera) void {
+        const index = self.gallery orelse return;
+        self.shown = null;
+        if (index >= self.list.count) return;
+        const name = self.list.names[index].slice();
+        photos.load(self.io, self.home, name, &work, &gallery_shrink) catch |err| {
+            std.log.info("can't read {s}: {t}", .{ name, err });
+            return;
+        };
+        self.shown = gallery_shrink.image();
+    }
+
+    /// Opens Gallery on the latest photo. The folder is read again: Files may have changed it.
+    fn openGallery(self: *Camera) void {
+        self.list.read(self.io, self.home);
+        self.gallery = self.list.count -| 1;
+        self.showPhoto();
+    }
+
+    fn galleryKey(self: *Camera, event: kit.KeyEvent) void {
+        const index = self.gallery.?;
+        if (event.is(.esc)) {
+            self.gallery = null;
+            self.shown = null;
+            return;
+        }
+        const older = event.is(.left) or (event.key == .character and event.key.character == 'z');
+        const newer = event.is(.right) or (event.key == .character and event.key.character == 'c');
+        if (self.list.count == 0 or !(older or newer)) return;
+        self.gallery = if (newer) (index + 1) % self.list.count else (index + self.list.count - 1) % self.list.count;
+        self.showPhoto();
+    }
+
+    pub fn handleKey(self: *Camera, event: kit.KeyEvent) kit.Action {
+        if (!event.down or event.ctrl or event.alt or event.function) return .none;
+        if (self.gallery != null) {
+            self.galleryKey(event);
+            return .none;
+        }
+        switch (event.key) {
+            .named => |named| switch (named) {
+                .esc => return .quit,
+                .enter => self.shoot(),
+                .left => self.view.pan(-1, 0),
+                .right => self.view.pan(1, 0),
+                .up => self.view.pan(0, -1),
+                .down => self.view.pan(0, 1),
+                else => {},
+            },
+            .character => |character| switch (character) {
+                'c', 'C' => self.view.zoomBy(1),
+                'z', 'Z' => self.view.zoomBy(-1),
+                '6' => self.shoot(),
+                '4' => self.openGallery(),
+                else => {},
+            },
+        }
+        return .none;
+    }
+
+    pub fn tickInterval(self: *const Camera) ?u32 {
+        const flash: ?u32 = if (self.flash_left > 0) 50 else null;
+        const frames = if (self.gallery == null) self.source.interval() else null;
+        if (flash != null and frames != null) return @min(flash.?, frames.?);
+        return flash orelse frames;
+    }
+
+    pub fn tick(self: *Camera, elapsed_ms: u32) void {
+        self.flash_left -|= elapsed_ms;
+        _ = self.source.poll();
+    }
+
+    fn renderScale(self: *const Camera, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+        drawBadge(canvas, theme, .{ .x = 6, .y = 6, .w = 32, .h = 17 }, "C +");
+        drawBadge(canvas, theme, .{ .x = 6, .y = 147, .w = 32, .h = 17 }, "Z -");
+        const top = markY(image.max_zoom);
+        canvas.fill(.{ .x = 34, .y = top - 1, .w = 1, .h = markY(image.min_zoom) - top + 2 }, theme.main);
+        var zoom: u8 = image.min_zoom;
+        while (zoom <= image.max_zoom) : (zoom += 1) {
+            const y = markY(zoom);
+            if (zoom % 10 == 0) {
+                canvas.fill(.{ .x = 21, .y = y - 1, .w = 13, .h = 2 }, theme.name);
+                var buffer: [8]u8 = undefined;
+                kit.mono.draw(canvas, 3, y - 5, zoomLabel(zoom, &buffer), theme.text);
+            } else {
+                const left: i32 = if (zoom % 5 == 0) 25 else 29;
+                canvas.fill(.{ .x = left, .y = y, .w = 34 - left, .h = 1 }, theme.icon);
+            }
+        }
+        // The marker: an arrow on the scale with the zoom in it, and a dash beside the picture.
+        const middle: f32 = @floatFromInt(markY(self.view.zoom));
+        canvas.fillPolygon(&.{ .{ 3, middle - 9 }, .{ 28, middle - 9 }, .{ 35, middle - 0.5 }, .{ 28, middle + 8 }, .{ 3, middle + 8 } }, theme.highlight);
+        var buffer: [8]u8 = undefined;
+        const label = zoomLabel(self.view.zoom, &buffer);
+        const y = markY(self.view.zoom);
+        kit.mono.draw(canvas, 3 + @divTrunc(26 - kit.mono.measure(label), 2), y - 5, label, theme.background);
+        canvas.fill(.{ .x = 38, .y = y - 2, .w = 5, .h = 3 }, theme.highlight);
+    }
+
+    fn renderViewfinder(self: *const Camera, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+        if (self.source.preview()) |frame| {
+            const area = self.view.crop(frame.width, frame.height);
+            const size = image.fit(.{ .w = area.w, .h = area.h }, .{ .w = viewfinder.w, .h = viewfinder.h });
+            image.scale(frame, area, &viewfinder_pixels, size.w, size.h);
+            drawCentred(canvas, viewfinder, .{ .width = size.w, .height = size.h, .rgb = &viewfinder_pixels });
+            return;
+        }
+        const x = viewfinder.x + 10;
+        const lines: [3][]const u8 = switch (self.source) {
+            .none => .{ "No camera.", "The Lite has none.", "A USB webcam works too." },
+            else => if (self.source.ended()) .{ "The camera stopped.", "Another app may hold it.", "Open Camera again." } else .{ "Starting the camera.", "", "" },
+        };
+        kit.mono.draw(canvas, x, 62, lines[0], theme.name);
+        kit.mono.draw(canvas, x, 84, lines[1], theme.text);
+        kit.mono.draw(canvas, x, 100, lines[2], theme.text);
+    }
+
+    fn renderControls(self: *const Camera, canvas: *kit.Canvas, theme: *const kit.Theme) void {
+        var buffer: [16]u8 = undefined;
+        const count = std.fmt.bufPrint(&buffer, "{d:0>3}", .{self.list.total}) catch unreachable;
+        kit.mono.draw(canvas, right_middle - @divTrunc(kit.mono.measure(count), 2), 8, count, theme.name);
+        canvas.fill(.{ .x = 283, .y = 25, .w = 30, .h = 1 }, theme.wallpaper);
+        drawShutter(canvas, theme, self.flash_left > 0);
+        drawBadge(canvas, theme, .{ .x = 282, .y = 76, .w = 32, .h = 17 }, "ent");
+        canvas.fill(.{ .x = 283, .y = 102, .w = 30, .h = 1 }, theme.wallpaper);
+        drawBrackets(canvas, theme);
+        if (self.thumbnail) |shot| drawCentred(canvas, thumbnail_place, shot);
+        const key: kit.Rect = .{ .x = 285, .y = 147, .w = 26, .h = 17 };
+        canvas.fill(key, theme.wallpaper);
+        canvas.fill(.{ .x = key.x + 1, .y = key.y + 1, .w = key.w - 2, .h = key.h - 2 }, theme.tile);
+        kit.mono.draw(canvas, key.x + @divTrunc(key.w - kit.mono.advance, 2), key.y + 4, "4", theme.name);
+    }
+
+    fn renderGallery(self: *const Camera, canvas: *kit.Canvas, context: kit.Context, index: usize) void {
+        const theme = context.theme;
+        const content = kit.widgets.content;
+        var title_buffer: [40]u8 = undefined;
+        const title = if (self.list.count == 0)
+            "gallery"
+        else
+            std.fmt.bufPrint(&title_buffer, "gallery / {d} of {d}", .{ index + 1, self.list.count }) catch unreachable;
+        if (self.list.count == 0) {
+            kit.mono.draw(canvas, 8, content.y + 40, "No photos yet.", theme.name);
+            kit.mono.draw(canvas, 8, content.y + 60, "Enter or 6 takes one in Camera.", theme.text);
+        } else if (self.shown) |picture| {
+            drawCentred(canvas, content, picture);
+        } else {
+            kit.mono.draw(canvas, 8, content.y + 40, "Can't open this photo.", theme.name);
+            kit.mono.draw(canvas, 8, content.y + 60, self.list.names[index].slice(), theme.text);
+        }
+        kit.widgets.drawTitleBar(canvas, theme, title, context.status);
+        const browse: kit.widgets.Hint = .{ .key = "z/c", .action = "browse" };
+        const back: kit.widgets.Hint = .{ .key = "esc", .action = "camera" };
+        kit.widgets.drawHintBar(canvas, theme, if (self.list.count > 1) &.{ browse, back } else &.{back}, null);
+    }
+
+    pub fn render(self: *const Camera, canvas: *kit.Canvas, context: kit.Context) void {
+        const theme = context.theme;
+        canvas.clear(theme.background);
+        if (self.gallery) |index| return self.renderGallery(canvas, context, index);
+        canvas.fill(.{ .x = 43, .y = 0, .w = 2, .h = kit.height }, theme.wallpaper);
+        canvas.fill(.{ .x = 275, .y = 0, .w = 2, .h = kit.height }, theme.wallpaper);
+        self.renderScale(canvas, theme);
+        self.renderViewfinder(canvas, theme);
+        self.renderControls(canvas, theme);
+    }
+
+    /// Puts the app in a state for a documentation snapshot, without a camera or files: the
+    /// drawn scene, three photos and the latest of them beside the shutter.
+    pub fn showExample(self: *Camera, example: Example) void {
+        self.* = .{ .io = self.io, .home = "" };
+        example_camera = .drawn(&example_frame, scene_preview, &.{}, scene_preview);
+        if (example != .no_camera) self.source = .{ .simulated = &example_camera };
+        for ([_][]const u8{ "photo-20261220-101500.png", "photo-20261220-101512.png", "photo-20261220-101530.png" }) |name| self.list.add(name);
+        const frame = example_camera.preview;
+        const whole: image.Crop = .{ .x = 0, .y = 0, .w = frame.width, .h = frame.height };
+        image.scale(frame, whole, &self.thumbnail_pixels, thumbnail_box.w, thumbnail_box.h);
+        self.thumbnail = .{ .width = thumbnail_box.w, .height = thumbnail_box.h, .rgb = &self.thumbnail_pixels };
+        switch (example) {
+            .zoomed => self.view.zoomBy(10),
+            .gallery => {
+                self.gallery = self.list.count - 1;
+                const size = image.fit(.{ .w = frame.width, .h = frame.height }, gallery_box);
+                image.scale(frame, whole, &gallery_shrink.out, size.w, size.h);
+                self.shown = .{ .width = size.w, .height = size.h, .rgb = gallery_shrink.out[0 .. size.w * size.h * 3] };
+            },
+            .full, .no_camera => {},
+        }
+    }
+};
+
+var test_canvas: kit.Canvas = .{};
+var test_camera: Camera = undefined;
+var test_simulated: sources.Simulated = undefined;
+var test_preview: [160 * 120 * 3]u8 = undefined;
+var test_photo: [320 * 240 * 3]u8 = undefined;
+var test_read: [320 * 240 * 3]u8 = undefined;
+
+const TestHome = struct {
+    dir: std.testing.TmpDir,
+    path_buffer: [1024]u8 = undefined,
+    path: []const u8 = "",
+};
+
+fn makeHome(home: *TestHome) !void {
+    home.* = .{ .dir = std.testing.tmpDir(.{}) };
+    home.path = home.path_buffer[0..try home.dir.dir.realPathFile(std.testing.io, ".", &home.path_buffer)];
+}
+
+/// A camera on the drawn scene, a quarter of the app's sizes to keep the tests quick.
+fn startCamera(home: []const u8) *Camera {
+    test_simulated = .drawn(&test_preview, .{ .w = 160, .h = 120 }, &test_photo, .{ .w = 320, .h = 240 });
+    test_camera = .{ .io = std.testing.io, .home = home, .source = .{ .simulated = &test_simulated }, .now_ms = 1_797_776_102_000 };
+    test_camera.readFolder();
+    return &test_camera;
+}
+
+fn press(camera: *Camera, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
+    return camera.handleKey(.{ .key = key, .down = true });
+}
+
+fn pixel(x: usize, y: usize) kit.Color {
+    return test_canvas.pixels[y * kit.width + x];
+}
+
+fn renderTest(camera: *const Camera, theme: *const kit.Theme) void {
+    test_canvas.setScale(1);
+    camera.render(&test_canvas, .{ .theme = theme, .status = .{} });
+}
+
+test "the marker follows the zoom, and the shutter flashes for a photo" {
+    var home: TestHome = undefined;
+    try makeHome(&home);
+    defer home.dir.cleanup();
+    const camera = startCamera(home.path);
+    const theme = kit.BuiltInTheme.default.load();
+    renderTest(camera, &theme);
+    try std.testing.expectEqual(theme.highlight, pixel(10, 136 - 7));
+    _ = press(camera, .{ .character = 'c' });
+    _ = press(camera, .{ .character = 'c' });
+    try std.testing.expectEqual(12, camera.view.zoom);
+    renderTest(camera, &theme);
+    try std.testing.expectEqual(theme.highlight, pixel(40, 126 - 1)); // the dash moved up 10 pixels
+    try std.testing.expectEqual(theme.background, pixel(40, 136 - 1));
+    // The blades are lit while the shutter flashes, then return to the highlight.
+    const blade_x = right_middle + 9;
+    renderTest(camera, &theme);
+    try std.testing.expectEqual(theme.highlight, pixel(blade_x, shutter_y));
+    _ = press(camera, .{ .character = '6' });
+    try std.testing.expect(camera.tickInterval() != null);
+    renderTest(camera, &theme);
+    try std.testing.expectEqual(theme.name, pixel(blade_x, shutter_y));
+    camera.tick(flash_ms);
+    renderTest(camera, &theme);
+    try std.testing.expectEqual(theme.highlight, pixel(blade_x, shutter_y));
+    try std.testing.expectEqual(null, camera.tickInterval());
+}
+
+test "the count and the latest shot change only when a photo is saved" {
+    var home: TestHome = undefined;
+    try makeHome(&home);
+    defer home.dir.cleanup();
+    const camera = startCamera(home.path);
+    try std.testing.expectEqual(0, camera.list.total);
+    try std.testing.expectEqual(null, camera.thumbnail);
+    _ = press(camera, .{ .named = .enter });
+    try std.testing.expectEqual(1, camera.list.total);
+    const first = camera.thumbnail_pixels;
+    try std.testing.expect(camera.thumbnail != null);
+
+    // A home that can't be written: nothing changes, and nothing flashes.
+    camera.flash_left = 0;
+    camera.home = "/no/such/home";
+    _ = press(camera, .{ .character = 'c' });
+    _ = press(camera, .{ .character = '6' });
+    try std.testing.expectEqual(1, camera.list.total);
+    try std.testing.expectEqualSlices(u8, &first, &camera.thumbnail_pixels);
+    try std.testing.expectEqual(0, camera.flash_left);
+
+    // A camera that fails: the same.
+    camera.home = home.path;
+    test_simulated.fails = true;
+    _ = press(camera, .{ .character = '6' });
+    try std.testing.expectEqual(1, camera.list.total);
+    try std.testing.expectEqualSlices(u8, &first, &camera.thumbnail_pixels);
+
+    // The next good photo is zoomed, so its thumbnail differs, and the count goes on.
+    test_simulated.fails = false;
+    _ = press(camera, .{ .character = '6' });
+    try std.testing.expectEqual(2, camera.list.total);
+    try std.testing.expect(!std.mem.eql(u8, &first, &camera.thumbnail_pixels));
+
+    // Opened again, the app finds the same count and latest shot.
+    const second = camera.thumbnail_pixels;
+    _ = startCamera(home.path);
+    try std.testing.expectEqual(2, test_camera.list.total);
+    // The saved photo, read back and shrunk, is close to the thumbnail made from the frame.
+    for (test_camera.thumbnail.?.rgb, second[0..test_camera.thumbnail.?.rgb.len]) |read, made| {
+        try std.testing.expect(@abs(@as(i16, read) - made) <= 2);
+    }
+}
+
+fn readPhoto(camera: *const Camera, index: usize) !image.Image {
+    var sink: image.Copy = .{ .out = &test_read };
+    try photos.load(std.testing.io, camera.home, camera.list.names[index].slice(), &work, &sink);
+    return sink.image();
+}
+
+test "each edge of the scene is in the photo, as in the viewfinder" {
+    var home: TestHome = undefined;
+    try makeHome(&home);
+    defer home.dir.cleanup();
+    const camera = startCamera(home.path);
+    const theme = kit.BuiltInTheme.default.load();
+
+    // At 1x: the whole frame, at the photo's full size, not the preview's.
+    renderTest(camera, &theme);
+    _ = press(camera, .{ .named = .enter });
+    const whole = try readPhoto(camera, 0);
+    try std.testing.expectEqual(320, whole.width);
+    try std.testing.expectEqual(240, whole.height);
+    const bands = [_]struct { colour: [3]u8, photo: [2]usize, screen: [2]usize }{
+        .{ .colour = scene.top_band, .photo = .{ 160, 0 }, .screen = .{ 160, 0 } },
+        .{ .colour = scene.bottom_band, .photo = .{ 160, 239 }, .screen = .{ 160, 169 } },
+        .{ .colour = scene.left_band, .photo = .{ 0, 120 }, .screen = .{ 47, 85 } },
+        .{ .colour = scene.right_band, .photo = .{ 319, 120 }, .screen = .{ 272, 85 } },
+    };
+    for (bands) |band| {
+        try std.testing.expectEqual(band.colour, whole.at(band.photo[0], band.photo[1]));
+        const shown = pixel(band.screen[0], band.screen[1]);
+        try std.testing.expectEqual(band.colour, [3]u8{ shown.r, shown.g, shown.b });
+    }
+
+    // At 2x, panned to the bottom right: only those two bands, in the photo and on the screen.
+    for (0..10) |_| _ = press(camera, .{ .character = 'c' });
+    for (0..3) |_| _ = press(camera, .{ .named = .right });
+    for (0..3) |_| _ = press(camera, .{ .named = .down });
+    try std.testing.expectEqual(image.Crop{ .x = 160, .y = 120, .w = 160, .h = 120 }, camera.view.crop(320, 240));
+    renderTest(camera, &theme);
+    _ = press(camera, .{ .character = '6' });
+    const corner = try readPhoto(camera, 1);
+    try std.testing.expectEqual(160, corner.width);
+    try std.testing.expectEqual(scene.bottom_band, corner.at(80, 119));
+    try std.testing.expectEqual(scene.right_band, corner.at(159, 60));
+    try std.testing.expect(!std.mem.eql(u8, &scene.top_band, &corner.at(80, 0)));
+    try std.testing.expect(!std.mem.eql(u8, &scene.left_band, &corner.at(0, 60)));
+    // The photo is the frame's own pixels: the same as the crop of a frame drawn at its size.
+    const frame = try camera.source.capture();
+    for (0..corner.height) |y| for (0..corner.width) |x| {
+        try std.testing.expectEqual(frame.at(160 + x, 120 + y), corner.at(x, y));
+    };
+    const right = pixel(272, 85);
+    try std.testing.expectEqual(scene.right_band, [3]u8{ right.r, right.g, right.b });
+    const left = pixel(47, 85);
+    try std.testing.expect(!std.mem.eql(u8, &scene.left_band, &[3]u8{ left.r, left.g, left.b }));
+}
+
+test "Gallery browses the photos, and Esc returns to the same framing" {
+    var home: TestHome = undefined;
+    try makeHome(&home);
+    defer home.dir.cleanup();
+    const camera = startCamera(home.path);
+    const theme = kit.BuiltInTheme.orange.load();
+    _ = press(camera, .{ .character = '4' });
+    renderTest(camera, &theme); // no photos yet
+    _ = press(camera, .{ .character = 'c' });
+    _ = press(camera, .{ .named = .esc });
+    try std.testing.expectEqual(null, camera.gallery);
+    for (0..3) |_| {
+        _ = press(camera, .{ .character = '6' });
+        camera.now_ms.? += 1000;
+    }
+    for (0..5) |_| _ = press(camera, .{ .character = 'c' });
+    _ = press(camera, .{ .named = .left });
+    const framing = camera.view;
+    _ = press(camera, .{ .character = '4' });
+    try std.testing.expectEqual(2, camera.gallery.?);
+    try std.testing.expect(camera.shown != null);
+    _ = press(camera, .{ .character = 'c' });
+    try std.testing.expectEqual(0, camera.gallery.?); // round to the oldest
+    _ = press(camera, .{ .character = 'z' });
+    _ = press(camera, .{ .character = 'z' });
+    try std.testing.expectEqual(1, camera.gallery.?);
+    renderTest(camera, &theme);
+    try std.testing.expectEqual(.none, press(camera, .{ .named = .esc }));
+    try std.testing.expectEqual(null, camera.gallery);
+    try std.testing.expectEqual(framing, camera.view);
+    try std.testing.expectEqual(.quit, press(camera, .{ .named = .esc }));
+}
+
+test "thousands of random keys keep every rule" {
+    var home: TestHome = undefined;
+    try makeHome(&home);
+    defer home.dir.cleanup();
+    // Small frames: thousands of photos are saved.
+    test_simulated = .drawn(&test_preview, .{ .w = 40, .h = 30 }, &test_photo, .{ .w = 64, .h = 48 });
+    test_camera = .{ .io = std.testing.io, .home = home.path, .source = .{ .simulated = &test_simulated }, .now_ms = 0 };
+    const camera = &test_camera;
+    const theme = kit.BuiltInTheme.default.load();
+    var prng: std.Random.DefaultPrng = .init(0xca3e7a);
+    const random = prng.random();
+    const keys = [_]@FieldType(kit.KeyEvent, "key"){
+        .{ .character = 'c' }, .{ .character = 'z' }, .{ .character = '4' }, .{ .character = '6' },
+        .{ .named = .enter },  .{ .named = .esc },    .{ .named = .left },   .{ .named = .right },
+        .{ .named = .up },     .{ .named = .down },   .{ .character = 'x' }, .{ .character = 'C' },
+        .{ .named = .tab },    .{ .character = ' ' },
+    };
+    var framing_before_gallery: ?image.View = null;
+    var saved: usize = 0;
+    for (0..4000) |step| {
+        test_simulated.fails = random.uintLessThan(u8, 10) == 0;
+        camera.now_ms.? += 1000;
+        const key = keys[random.uintLessThan(usize, keys.len)];
+        const total = camera.list.total;
+        const was_in_gallery = camera.gallery != null;
+        if (!was_in_gallery) framing_before_gallery = camera.view;
+        const action = press(camera, key);
+        if (random.uintLessThan(u8, 4) == 0) camera.tick(random.uintLessThan(u32, 300));
+
+        try std.testing.expect(camera.view.zoom >= image.min_zoom and camera.view.zoom <= image.max_zoom);
+        if (camera.gallery) |index| try std.testing.expect(camera.list.count == 0 or index < camera.list.count);
+        // Esc leads out: Gallery first, then the app.
+        const is_esc = key == .named and key.named == .esc;
+        if (is_esc) try std.testing.expect(if (was_in_gallery) action == .none else action == .quit);
+        if (was_in_gallery and camera.gallery == null) try std.testing.expectEqual(framing_before_gallery.?, camera.view);
+        // The count only grows by one, with a saved photo.
+        try std.testing.expect(camera.list.total == total or camera.list.total == total + 1);
+        if (camera.list.total > total) saved += 1;
+        if (camera.list.total > total) try std.testing.expect(!was_in_gallery and !test_simulated.fails);
+        if (step % 3 == 0) renderTest(camera, &theme);
+        if (action == .quit) camera.view = .{}; // as when the app is opened again
+    }
+    try std.testing.expect(saved > 200);
+    var list: photos.List = .{};
+    list.read(std.testing.io, home.path);
+    try std.testing.expectEqual(saved, list.total);
+}
+
+test "every example renders in both themes" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        for (std.enums.values(Example)) |example| {
+            test_camera = .{ .io = std.testing.io, .home = "" };
+            test_camera.showExample(example);
+            renderTest(&test_camera, &theme);
+        }
+    }
+}
+
+test "zoom labels fit the marker" {
+    var buffer: [8]u8 = undefined;
+    try std.testing.expectEqualStrings("1x", zoomLabel(10, &buffer));
+    try std.testing.expectEqualStrings("1.5", zoomLabel(15, &buffer));
+    try std.testing.expectEqualStrings("3x", zoomLabel(30, &buffer));
+    try std.testing.expectEqual(136, markY(10));
+    try std.testing.expectEqual(36, markY(30));
+}

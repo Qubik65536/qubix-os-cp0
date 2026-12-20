@@ -1,0 +1,10 @@
+.{
+    .name = .camera,
+    .version = "0.1.0",
+    .fingerprint = 0x3b1cee0587c25407, // made from the name above, as Zig expects
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .kit = .{ .path = "../../kit" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "app.conf", "icon.txt", "src" },
+}

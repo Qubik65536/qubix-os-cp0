@@ -9,11 +9,15 @@ const font = @import("font.zig");
 const host = @import("host.zig");
 const icon = @import("icon.zig");
 const input = @import("input.zig");
+const input_method = @import("input_method.zig");
 const keyboard = @import("keyboard.zig");
 const linux = @import("linux.zig");
+const pinyin = @import("pinyin.zig");
+const text_field = @import("text_field.zig");
 const theme = @import("theme.zig");
 
 pub const settings = @import("settings.zig");
+pub const utf8 = @import("utf8.zig");
 pub const wallpaper = @import("wallpaper.zig");
 pub const widgets = @import("widgets.zig");
 
@@ -28,12 +32,15 @@ pub const Program = app.Program;
 pub const Event = event.Event;
 pub const Icon = icon.Icon;
 pub const IconBitmap = icon.Bitmap;
+pub const InputMethod = input_method.InputMethod;
+pub const InputLanguage = input_method.Language;
 pub const KeyEvent = event.KeyEvent;
 pub const Leave = child.Leave;
 pub const OpenProgram = child.OpenProgram;
 pub const NamedKey = event.NamedKey;
 pub const Theme = theme.Theme;
 pub const Rect = canvas.Rect;
+pub const TextField = text_field.TextField;
 
 /// How long Esc or Tab must be down to count as held.
 pub const hold_ms = child.hold_ms;
@@ -44,6 +51,9 @@ pub const max_scale = canvas.max_scale;
 pub const preview_size = child.preview_size;
 pub const width = canvas.width;
 
+/// How many cells text or a code point takes: two for a Chinese character.
+pub const cells = font.cells;
+pub const cellsOf = font.cellsOf;
 pub const clock = font.clock;
 pub const mono = font.mono;
 pub const run = app.run;
@@ -66,5 +76,5 @@ test "the C header lists every key and icon with its number" {
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, canvas, child, date, event, font, host, icon, input, keyboard, linux, theme, wallpaper, widgets };
+    _ = .{ app, canvas, child, date, event, font, host, icon, input, input_method, keyboard, linux, pinyin, text_field, theme, utf8, wallpaper, widgets };
 }

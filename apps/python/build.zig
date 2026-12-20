@@ -22,6 +22,10 @@ fn addApp(b: *std.Build, name: []const u8, target: std.Build.ResolvedTarget, opt
             .target = target,
             .optimize = optimize,
             .imports = &.{.{ .name = "kit", .module = kit }},
+            // macOS has no stable system call interface: the interactive prompt's
+            // pseudoterminal goes through its C library. Linux needs none, so the device
+            // binaries stay static.
+            .link_libc = if (target.result.os.tag == .macos) true else null,
         }),
     });
 }
@@ -33,10 +37,12 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setCwd(b.path("."));
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", b.fmt(".zig-cache/smoke-test-{s}.frame", .{app.name}));
     run.setEnvironmentVariable("QUBIX_HOME", "sample");
-    // Move down to the prompt and back, run and edit the newest file (no Terminal or Editor
-    // beside the test build, so a notice shows), then quit. New is never pressed, so the
-    // sample stays as it is.
-    run.setStdIn(.{ .bytes = "key down x\nkey down x\nkey down enter\nkey down f\nkey down f\n" ++
+    // Open the prompt and type an entry, then leave it (where the interpreter is missing, a
+    // notice shows, and the key closes it). Run and edit the newest file (no Terminal or
+    // Editor beside the test build, so a notice shows), then quit. New is never pressed, so
+    // the sample stays as it is.
+    run.setStdIn(.{ .bytes = "key down x\nkey down x\nkey down enter\ntick 100\nkey down 1\nkey down enter\n" ++
+        "tick 100\nkey down ctrl+u\nkey down ctrl+d\nkey down f\nkey down f\nkey down f\n" ++
         "key down enter\nkey down e\nkey down up\nkey down esc\n" });
     run.expectExitCode(0);
     return run;

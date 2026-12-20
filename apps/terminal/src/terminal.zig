@@ -5,6 +5,7 @@ const std = @import("std");
 const kit = @import("kit");
 const grids = @import("grid.zig");
 const keys = @import("keys.zig");
+const profiles = @import("profile.zig");
 const ptys = @import("pty.zig");
 
 const narrow_columns = 40;
@@ -32,8 +33,9 @@ const drain_ms = 500;
 const hang_up_ms = 2000;
 
 /// Screens for the documentation, shown without a shell. `finished` is a command that has
-/// ended, as Python runs a script.
-pub const Example = enum { shell, wide, finished };
+/// ended, as Python runs a script, and `fish` the Fish profile after a failed command, with
+/// a suggestion.
+pub const Example = enum { shell, wide, finished, fish };
 
 /// The line that replaces the cursor when a command has ended.
 fn endText(exit: ptys.Exit, buffer: *[48]u8) []const u8 {
@@ -147,6 +149,8 @@ pub const Terminal = struct {
     /// Time since the command closed its terminal while it still runs.
     closed_ms: u32 = 0,
     hung_up: bool = false,
+    /// The Fish profile runs, whose keys the hint bar shows.
+    fish: bool = false,
     pty: ?ptys.Pty = null,
     /// Why there is no shell, shown instead of it.
     problem: ?[]const u8 = null,
@@ -169,6 +173,7 @@ pub const Terminal = struct {
         self.grid.init(narrow_columns, rows);
         self.command = command;
         self.title_command = if (command) |prepared| prepared.line else null;
+        self.fish = if (command) |prepared| prepared.fish else false;
         self.ended = null;
         self.exited_ms = 0;
         self.closed_ms = 0;
@@ -194,6 +199,12 @@ pub const Terminal = struct {
             return .none;
         }
         const command = self.command orelse return .none;
+        // Once, above the shell's first prompt.
+        if (command.notice) |notice| {
+            self.grid.feed("\x1b[33m");
+            self.grid.feed(notice);
+            self.grid.feed("\x1b[m\r\n");
+        }
         self.pty = ptys.Pty.start(command, self.size()) catch |err| {
             const what = if (command.line == null) "shell" else "command";
             self.problem = std.fmt.bufPrint(&self.problem_buffer, "The {s} didn't start: {t}.", .{ what, err }) catch "It didn't start.";
@@ -372,6 +383,15 @@ pub const Terminal = struct {
                 self.grid.feed("69.8\r\n");
                 self.showEnd(.{ .code = 0 });
             },
+            // As qubix.fish draws it: the prompt in yellow, the suggestion in bright black,
+            // and the cursor before the suggestion.
+            .fish => {
+                self.fish = true;
+                self.grid.feed("\x1b]0;~/t/demo\x07");
+                self.grid.feed("\x1b[33mdemo >\x1b[m cat missing\r\n" ++
+                    "cat: missing: No such file or directory\r\n" ++
+                    "\x1b[33mdemo !\x1b[m git log\x1b[90m --oneline --max-count=3\x1b[m\x1b[24D");
+            },
         }
     }
 
@@ -455,6 +475,9 @@ pub const Terminal = struct {
         } else if (self.wide) &.{
             .{ .key = "f6", .action = "wrap" },
             .{ .key = "f4/f5", .action = "pan" },
+        } else if (self.fish) &.{
+            .{ .key = "right", .action = "accept" },
+            .{ .key = "tab", .action = "complete" },
         } else &.{
             .{ .key = "f6", .action = "wide" },
             .{ .key = "up", .action = "recall" },
@@ -553,6 +576,13 @@ test "the examples render, and show what the sketches show" {
     terminal.render(&test_canvas, context);
     try std.testing.expectEqual(25, terminal.pan);
     try std.testing.expectEqualStrings("Part", terminal.grid.rowText(1, &text)[25..29]);
+    terminal.showExample(.fish);
+    terminal.render(&test_canvas, context);
+    try std.testing.expectEqualStrings("demo ! git log --oneline --max-count=3", terminal.grid.rowText(2, &text));
+    // "demo ! " leaves 33 of 40 columns, as the design says; the cursor is after "git log".
+    try std.testing.expectEqual(14, terminal.grid.cursor.x);
+    var title: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("~/t/demo", terminal.titleText(&title));
 }
 
 test "random keys and output never crash the view" {
@@ -562,7 +592,8 @@ test "random keys and output never crash the view" {
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
     var prng: std.Random.DefaultPrng = .init(0x7e7);
     const random = prng.random();
-    const named = [_]kit.NamedKey{ .f4, .f5, .f6, .up, .enter, .pgup, .pgdn, .esc, .tab };
+    // Right accepts a suggestion and Tab completes in the Fish profile; both go to the program.
+    const named = [_]kit.NamedKey{ .f4, .f5, .f6, .up, .enter, .pgup, .pgdn, .esc, .tab, .right, .left, .space, .backspace };
     var bytes: [32]u8 = undefined;
     for (0..3000) |step| {
         _ = terminal.handleKey(.{
@@ -681,4 +712,153 @@ test "the finished example shows the output and how the command ended" {
     try std.testing.expectEqualStrings("python3 python/convert.py", terminal.titleText(&title));
     const theme = kit.BuiltInTheme.default.load();
     terminal.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+}
+
+/// Whether a row of the screen holds the text.
+fn screenHas(terminal: *const Terminal, wanted: []const u8) bool {
+    var text: [256]u8 = undefined;
+    for (0..terminal.grid.rows) |row| {
+        if (std.mem.find(u8, terminal.grid.rowText(row, &text), wanted) != null) return true;
+    }
+    return false;
+}
+
+/// Lets the program run until the screen shows the text, or 10 s have passed.
+fn waitFor(terminal: *Terminal, wanted: []const u8) !void {
+    var waited_ms: u32 = 0;
+    while (waited_ms < 10_000) : (waited_ms += 10) {
+        _ = terminal.tick(10);
+        if (screenHas(terminal, wanted)) return;
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    }
+    var text: [256]u8 = undefined;
+    std.debug.print("waited for \"{s}\":\n", .{wanted});
+    for (0..terminal.grid.rows) |row| std.debug.print("{s}\n", .{terminal.grid.rowText(row, &text)});
+    return error.Timeout;
+}
+
+/// Types keys as the keyboard sends them: a space and Enter are named keys.
+fn typeLine(terminal: *Terminal, line: []const u8) void {
+    for (line) |character| _ = switch (character) {
+        ' ' => press(terminal, .space, false),
+        '\n' => press(terminal, .enter, false),
+        else => terminal.handleKey(.{ .key = .{ .character = character }, .down = true }),
+    };
+}
+
+/// Lets the program run until Terminal quits, or 10 s have passed.
+fn waitForQuit(terminal: *Terminal) !void {
+    var waited_ms: u32 = 0;
+    while (waited_ms < 10_000) : (waited_ms += 10) {
+        if (terminal.tick(10) == .quit) return;
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    }
+    return error.Timeout;
+}
+
+test "a notice says once why the shell runs instead of fish" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var environment = std.process.Environ.Map.init(arena.allocator());
+    try environment.put("PATH", "/nowhere");
+    try environment.put("SHELL", "/bin/sh");
+    try environment.put("ENV", "");
+    const terminal = &test_terminal;
+    terminal.setUp(try profiles.prepareFish(arena.allocator(), std.testing.io, &environment));
+    _ = terminal.start();
+    var text: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("fish isn't installed: using sh.", terminal.grid.rowText(0, &text));
+    try std.testing.expectEqual(@as(grids.Ink, 3), terminal.grid.viewLine(0, 0)[0].style.foreground);
+    // Keys typed before the shell reads them may be lost, so the test waits for its prompt.
+    try waitFor(terminal, "$");
+    typeLine(terminal, "exit\n");
+    try waitForQuit(terminal);
+}
+
+test "fish gets Terminal's own configuration folder, and its programs the user's" {
+    if (!ptys.supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var folder_buffer: [1024]u8 = undefined;
+    const folder = folder_buffer[0..try directory.dir.realPathFile(io, ".", &folder_buffer)];
+    // A fake fish, which shows what it was given.
+    try directory.dir.writeFile(io, .{ .sub_path = "fish", .data = "#!/bin/sh\nprintf '%s|%s\\n%s|%s' \"$1\" \"$2\" \"$XDG_CONFIG_HOME\" \"$QUBIX_XDG_CONFIG_HOME\"\n" });
+    const fake = try directory.dir.openFile(io, "fish", .{});
+    try fake.setPermissions(io, .executable_file);
+    fake.close(io);
+    var environment = std.process.Environ.Map.init(arena.allocator());
+    try environment.put("PATH", folder);
+    try environment.put("HOME", "/home/qubix");
+    try environment.put("XDG_CONFIG_HOME", "/mine");
+    const terminal = &test_terminal;
+    terminal.setUp(try profiles.prepareFish(arena.allocator(), io, &environment));
+    _ = terminal.start();
+    try waitForQuit(terminal);
+    try std.testing.expect(screenHas(terminal, "--interactive|--init-command"));
+    try std.testing.expect(screenHas(terminal, "/mine/qubix/terminal|/mine"));
+}
+
+test "the Fish profile: prompt, failure marker, long folders, suggestions and a home left alone" {
+    if (!ptys.supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var system = std.process.Environ.Map.init(arena.allocator());
+    try system.put("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin");
+    var fish_buffer: [1024]u8 = undefined;
+    const fish = profiles.findProgram(io, &system, "fish", &fish_buffer) orelse return error.SkipZigTest;
+
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [1024]u8 = undefined;
+    const home = home_buffer[0..try directory.dir.realPathFile(io, ".", &home_buffer)];
+    try system.put("HOME", home);
+    const terminal = &test_terminal;
+    terminal.setUp(try profiles.fishCommand(arena.allocator(), &system, fish));
+    _ = terminal.start();
+    // Rows end without their trailing spaces.
+    try waitFor(terminal, "~ >");
+    typeLine(terminal, "false\n");
+    try waitFor(terminal, "~ !");
+    typeLine(terminal, "mkdir a-folder-with-a-long-name; cd a-folder-with-a-long-name\n");
+    try waitFor(terminal, "a-folder-with-.. >");
+    // The programs see the user's configuration folder again.
+    typeLine(terminal, "set -q XDG_CONFIG_HOME; or echo restored\n");
+    try waitFor(terminal, "restored");
+    // History suggests the rest of a command, dimmed; Right takes it.
+    typeLine(terminal, "set -q XDG");
+    var waited_ms: u32 = 0;
+    while (waited_ms < 10_000) : (waited_ms += 10) {
+        _ = terminal.tick(10);
+        const cursor = terminal.grid.cursor;
+        const suggested = terminal.grid.viewLine(cursor.y, 0)[cursor.x];
+        // Bright black, which Terminal draws in the theme's text colour.
+        if (suggested.character == '_' and suggested.style.foreground == 8) break;
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    } else return error.Timeout;
+    _ = press(terminal, .right, false);
+    typeLine(terminal, "\n");
+    var text: [256]u8 = undefined;
+    waited_ms = 0;
+    // A second "restored" shows that Enter ran the whole suggestion.
+    while (waited_ms < 10_000) : (waited_ms += 10) {
+        _ = terminal.tick(10);
+        var found: usize = 0;
+        for (0..terminal.grid.rows) |line| {
+            if (std.mem.eql(u8, std.mem.trim(u8, terminal.grid.rowText(line, &text), " "), "restored")) found += 1;
+        }
+        if (found >= 2) break;
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    } else return error.Timeout;
+    var title: [64]u8 = undefined;
+    try std.testing.expect(std.mem.find(u8, terminal.titleText(&title), home) == null);
+    typeLine(terminal, "exit\n");
+    try waitForQuit(terminal);
+    // fish's own folder is Terminal's; the user's fish folder was never made.
+    _ = try directory.dir.statFile(io, ".config/qubix/terminal/fish", .{});
+    try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, ".config/fish", .{}));
 }

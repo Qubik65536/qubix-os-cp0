@@ -48,6 +48,14 @@ pub const built_in = [_][]const App{
         .{ .icon = .python, .name = "python" },
         .{ .icon = .ocaml, .name = "ocaml" },
         .{ .icon = .rust, .name = "rust" },
+        .{ .icon = .infrared, .name = "infrared" },
+        .{ .icon = .store, .name = "store" },
+    },
+    &.{
+        .{ .icon = .recorder, .name = "recorder" },
+        .{ .icon = .scope, .name = "scope" },
+        .{ .icon = .tracker, .name = "tracker" },
+        .{ .icon = .camera, .name = "camera" },
     },
     &.{
         .{ .icon = .trace, .name = "trace" },

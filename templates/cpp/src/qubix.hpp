@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace qubix {
 
@@ -33,8 +34,9 @@ struct Hint {
 inline bool is(const Key &key, uint32_t named) { return key.named == named; }
 inline bool is_character(const Key &key) { return key.named == QUBIX_KEY_CHARACTER; }
 
+/// Chinese characters take two cells.
 inline int text_width(std::string_view text, Font font = Font::mono) {
-    return qubix_text_width(static_cast<uint32_t>(font), text.size());
+    return qubix_text_measure(static_cast<uint32_t>(font), text.data(), text.size());
 }
 inline int text_height(Font font = Font::mono) { return qubix_text_height(static_cast<uint32_t>(font)); }
 
@@ -100,6 +102,52 @@ inline std::string print(Date date) {
     return std::string(buffer, qubix_date_print(date, buffer));
 }
 
+/// What a text field did with a key. The app acts on the keys it ignored.
+enum class FieldOutcome : uint32_t { ignored = QUBIX_FIELD_IGNORED, used = QUBIX_FIELD_USED, changed = QUBIX_FIELD_CHANGED };
+
+/// A text field with English and Pinyin input, kept by the kit: Ctrl+Space switches. Pass it
+/// every key, releases too. It closes when it goes out of scope.
+class Field {
+  public:
+    /// A field for at most limit bytes of UTF-8. ok() is false when eight are open.
+    explicit Field(size_t limit, bool wrap = false) : id_(qubix_field_open(limit, wrap)) {}
+    ~Field() { qubix_field_close(id_); }
+    Field(const Field &) = delete;
+    Field &operator=(const Field &) = delete;
+
+    bool ok() const { return id_ >= 0; }
+    int32_t id() const { return id_; }
+    FieldOutcome key(const Key &key) { return static_cast<FieldOutcome>(qubix_field_key(id_, key)); }
+    std::string_view text() const {
+        size_t length = 0;
+        const char *text = qubix_field_text(id_, &length);
+        return {text, length};
+    }
+    void set_text(std::string_view text) { qubix_field_set_text(id_, text.data(), text.size()); }
+    /// Whether a word is being spelled in Pinyin.
+    bool composing() const { return qubix_field_composing(id_); }
+    /// Drops a word being spelled, when the field loses focus.
+    void leave() { qubix_field_leave(id_); }
+    /// "EN" or "CN", for the title.
+    std::string_view label() const {
+        size_t length = 0;
+        const char *label = qubix_field_label(id_, &length);
+        return {label, length};
+    }
+    /// The hints while a word is spelled; none for the app's own.
+    std::vector<Hint> hints() const {
+        std::array<qubix_hint, 4> raw{};
+        size_t count = qubix_field_hints(id_, raw.data(), raw.size());
+        std::vector<Hint> hints;
+        for (size_t index = 0; index < count; index++)
+            hints.push_back({{raw[index].key, raw[index].key_length}, {raw[index].action, raw[index].action_length}});
+        return hints;
+    }
+
+  private:
+    int32_t id_;
+};
+
 class Canvas {
   public:
     explicit Canvas(qubix_canvas *raw) : raw_(raw) {}
@@ -150,6 +198,10 @@ class Canvas {
     }
     void text_field(Rect rect, std::string_view prompt, std::string_view text) {
         qubix_text_field(raw_, rect, prompt.data(), prompt.size(), text.data(), text.size());
+    }
+    /// A field with its text, and the candidates of a word being spelled over what is near.
+    void field(const Field &field, Rect rect, std::string_view prompt) {
+        qubix_field_draw(raw_, field.id(), rect, prompt.data(), prompt.size());
     }
 
   private:

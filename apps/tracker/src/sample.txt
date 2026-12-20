@@ -1,0 +1,7 @@
+# A pattern of the Qubix tracker: the tempo, then four parts of 16 steps.
+# A step is a note such as E5 or C#4, a drum (kick, snare, hat, tom), or -- to rest.
+tempo 120
+lead E5    --    G5    --    A5    G5    --    E5    D5    --    E5    G5    B5    --    --    A5
+echo --    E4    --    G4    --    A4    --    G4    --    D4    --    E4    --    B4    A4    --
+bass E3    --    E3    --    C3    --    C3    --    D3    --    D3    --    B2    --    B2    --
+drum kick  --    hat   --    snare --    hat   kick  kick  --    hat   --    snare --    hat   --

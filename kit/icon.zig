@@ -75,6 +75,12 @@ pub const Icon = enum {
     trace,
     bank_shot,
     key_lab,
+    infrared,
+    store,
+    recorder,
+    scope,
+    tracker,
+    camera,
 
     fn rows(self: Icon) []const u8 {
         return switch (self) {

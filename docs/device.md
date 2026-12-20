@@ -103,6 +103,10 @@ source or notes. Check it before relying on it.
 | Cap 5 V | `/sys/class/leds/ext_5v_out/brightness`. |
 | Wi-Fi | A BCM43439, which is 2.4 GHz only. `iw` isn't installed on the stock image; `nmcli` can scan as the normal user, and `iw ... scan` needs root while `scan dump` doesn't. |
 | USB device mode | `dwc2` with `dtoverlay=dwc2`, a GL852G hub behind it. In Slave mode the hub and Ethernet drop; back in Host mode they return in about 2 s. |
+| Infrared | Receiver on GPIO 13 (`dtoverlay=gpio-ir,gpio_pin=13`) and transmitter on GPIO 12 (`dtoverlay=gpio-ir-tx,gpio_pin=12`), each a LIRC device. |
+| Audio | ES8389 codec at I2C 0x10 over I2S, AW8737A amplifier enabled on GPIO 24, headphone detection on GPIO 17. PipeWire runs for the user; `aplay` and `arecord` are used. The amplifier needs about 170 to 250 ms after a stream starts, and an open stream draws about 35 to 40 mA. |
+| Camera | Sony IMX219, 8 MP, on CSI-2 with `dtoverlay=imx219` through libcamera; modes 640×480, 1640×1232, 1920×1080 and 3280×2464; mounted upside down. Not on the Lite. |
+| Memory | About 352 MB usable, which limits speech-to-text and compiling on the device. |
 | Keyboard | Fn is code 389 and Sym 383. The driver applies the Fn layer itself, except on R, T, Y, G, V, Space, Enter, Tab, Esc and the modifiers. Fn+Esc arrives as Fn down, Esc down, Esc up, Fn up. Fn+Q, W and E send 164, 165 and 163. |
 
 ## To check
@@ -126,6 +130,9 @@ source or notes. Check it before relying on it.
 - Check that pausing an app with SIGSTOP and grabbing the keyboard (EVIOCGRAB) works for the
   [app switcher](design.md#app-switcher) and the lock screen, and that the saved frame comes
   back on the framebuffer.
+- Check how long `whisper-cli` takes on the device and whether `rustc` and `cargo` fit in its
+  memory, for Timed Notes and Rust. In an arm64 container, `evcxr` used about 526 MB at start
+  and 600 MB soon after; the device has 512 MB, so the Rust REPL may not fit.
 - Check whether the USB keyboard function becomes `/dev/hidg0`, and whether writes to it
   block when the computer doesn't read.
 - Check the [shortcuts](design.md#shortcuts) with each release order.

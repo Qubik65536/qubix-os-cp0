@@ -1,7 +1,7 @@
 // Stand-ins for the kit's drawing functions, so that the unit tests run without the kit.
 //
 // They draw nothing. The few that answer give simple values: every character is 8 pixels
-// wide, there are two themes, and every date is Jan 1, 1970.
+// wide, there are two themes, every date is Jan 1, 1970, and no text field opens.
 #include <qubix.h>
 
 #include <cstring>
@@ -20,6 +20,7 @@ void qubix_image(qubix_canvas *, qubix_rect, const uint8_t *) {}
 
 void qubix_text(qubix_canvas *, uint32_t, int32_t, int32_t, const char *, size_t, qubix_color) {}
 int32_t qubix_text_width(uint32_t, size_t length) { return static_cast<int32_t>(length) * 8; }
+int32_t qubix_text_measure(uint32_t, const char *, size_t length) { return static_cast<int32_t>(length) * 8; }
 int32_t qubix_text_height(uint32_t) { return 9; }
 
 void qubix_icon(qubix_canvas *, int32_t, int32_t, int32_t, qubix_color) {}
@@ -66,4 +67,21 @@ void qubix_hint_bar(qubix_canvas *, const qubix_hint *, size_t, uint32_t, uint32
 void qubix_tile(qubix_canvas *, qubix_rect, int32_t, const char *, size_t, bool) {}
 void qubix_list_item(qubix_canvas *, qubix_rect, int32_t, const char *, size_t, bool) {}
 void qubix_text_field(qubix_canvas *, qubix_rect, const char *, size_t, const char *, size_t) {}
+
+int32_t qubix_field_open(size_t, bool) { return -1; }
+void qubix_field_close(int32_t) {}
+uint32_t qubix_field_key(int32_t, qubix_key) { return QUBIX_FIELD_IGNORED; }
+const char *qubix_field_text(int32_t, size_t *length) {
+    *length = 0;
+    return "";
+}
+void qubix_field_set_text(int32_t, const char *, size_t) {}
+bool qubix_field_composing(int32_t) { return false; }
+void qubix_field_leave(int32_t) {}
+const char *qubix_field_label(int32_t, size_t *length) {
+    *length = 2;
+    return "EN";
+}
+void qubix_field_draw(qubix_canvas *, int32_t, qubix_rect, const char *, size_t) {}
+size_t qubix_field_hints(int32_t, qubix_hint *, size_t) { return 0; }
 }

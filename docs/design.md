@@ -605,6 +605,15 @@ Programs must also be able to receive the function keys used for the view.
 
 #### Optional Fish profile
 
+| Fish |
+| --- |
+| ![A failed cat, then a dimmed suggestion for git log](pictures/terminal-fish.png) |
+
+**Built.** A line `profile fish` in `~/.config/qubix/terminal.conf` starts fish with a
+Qubix configuration of its own; the user's fish configuration and login shell stay
+untouched. Without fish, Terminal says so once and starts the usual shell. Tested with
+fish 4.9 on macOS.
+
 Terminal will use the user's configured shell by default. Choose the Qubix
 profile to start an interactive [Fish](https://fishshell.com/docs/current/interactive.html)
 session. Keep the profile local to Terminal. Leave the login shell and the
@@ -664,8 +673,9 @@ the list share one history.
 sizes on the right. F/X move, Z/C move a page and Enter opens a folder or opens a file in
 [Editor](#text-editor). Esc goes up with the folder you came from selected, and quits in the
 home folder. `.` shows hidden entries. Each folder keeps its selection while you browse, and
-the folder is read again when Editor quits, so a saved file shows its new size. Creating,
-renaming and deleting are still planned. Tested headless with `apps/files/sample`, through
+the folder is read again when Editor quits, so a saved file shows its new size. Tab shows a second set of keys: n
+makes a file, m a folder, r renames and d deletes after asking. Nothing outside the home
+folder can be deleted. Tested headless with `apps/files/sample`, through
 the system as the emulator runs it; not yet on the device.
 
 ### Text Editor
@@ -681,8 +691,12 @@ saves atomically and keeps the original if the save fails, Ctrl+Z and Ctrl+Y und
 Ctrl+F finds, ignoring case unless the query has a capital, and Ctrl+G jumps to a line. Zig,
 C, C++, Rust, OCaml, Python, shell, Markdown, JSON, TOML and YAML are highlighted. Esc in
 View warns once about unsaved changes. Files over 256 KiB and binary files are refused.
-Replace, selection with cut, copy and paste, crash recovery, matching brackets and Pinyin
-input are still planned. Characters outside ASCII show as boxes until the font has them.
+Ctrl+H in Find replaces one match or, with Ctrl+A, all of them. Ctrl+M sets a mark for a
+selection, and Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste. The bracket at the cursor and
+its partner are highlighted. Unsaved documents are kept as drafts in
+`~/.local/state/qubix/editor`, and after a crash Editor offers to recover them; a save that
+fails because the disk is full keeps both the file and the draft. Pinyin input is still
+planned in Editor. Characters outside ASCII show as boxes until the font has them.
 Tested headless, through the system as the emulator runs it; not yet on the device.
 
 The tile says **editor**. Files open in **View**.
@@ -1045,7 +1059,18 @@ are still proposals. None has been tested on the device.
 
 ### Infrared remote
 
-*Planned.* Each remote has its own pages of six buttons in the same grid as [Home](#home).
+| TV, page one |
+| --- |
+| ![Six buttons with Mute selected and empty, ready to learn](pictures/infrared.png) |
+
+**Built: the first version.** NEC codes and raw timings are learned with L and sent with
+Enter; a held button sends repeat codes. Remotes are saved in
+`~/.config/qubix/infrared.conf`. The device uses the Linux LIRC devices of the receiver and
+transmitter; in the emulator `QUBIX_IR_SIM` plays recorded timings and `QUBIX_IR_SENT`
+records what is sent. Renaming buttons and remotes on the device is still planned. Tested
+headless; the LIRC path is untested.
+
+Each remote has its own pages of six buttons in the same grid as [Home](#home).
 Rename buttons to suit the appliance. Keep frequent actions on the first page and
 use more pages for the rest.
 
@@ -1064,7 +1089,18 @@ Learning and sending still need [hardware checks](device.md#to-check).
 
 ### Voice recorder
 
-*Planned.* Timed Notes lets you replay a sentence by selecting it in the transcript.
+| Recording | Timed Notes |
+| --- | --- |
+| ![A new recording at 0:07 with its waveform](pictures/recorder.png) | ![The packing list with Bring the spare battery selected at 0:03](pictures/timed-notes.png) |
+
+**Built: the first version.** Recordings are 16 kHz WAV files in `~/recordings`, written
+whole before they appear, and a take cut short by a crash is recovered. Timed Notes uses
+`whisper-cli` when it and a speech model are installed and never downloads anything;
+without them the recording still plays. On the device the microphone is read with
+`arecord` and played with `aplay`; in the emulator `QUBIX_AUDIO_IN` gives a WAV file or a
+tone. Tested headless with tones; no speech has been transcribed yet.
+
+Timed Notes lets you replay a sentence by selecting it in the transcript.
 Press `R` or Space to start a recording. Press either key again to save.
 Holding the key counts as one press. Esc asks before discarding a take.
 The recorder saves the audio first, then automatically transcribes it on the device.
@@ -1083,7 +1119,16 @@ and supported languages remain open pending [device tests](device.md#to-check).
 
 ### Audio scope
 
-*Planned.* Three full-screen views share the same microphone input. Press `Z` or `C`
+| Tuner | Spectrum |
+| --- | --- |
+| ![446 Hz read as A4, 23 cents sharp](pictures/scope.png) | ![The spectrum of 446 Hz with its harmonics](pictures/scope-spectrum.png) |
+
+**Built: the first version.** The tuner finds the pitch with the YIN method, the waveform
+triggers on a rising edge and shows clipping, and the spectrum comes from an FFT with a Hann
+window and a one-second peak hold. Space freezes all three views on the same samples, and
+F/X move the gate. Tested headless with 440 Hz, 446 Hz, silence and a clipped tone.
+
+Three full-screen views share the same microphone input. Press `Z` or `C`
 to change views. Space freezes the current samples so you can inspect the same instant
 in each view. Press Space again to resume.
 
@@ -1102,7 +1147,17 @@ Check the readings with [known signals on the device](device.md#to-check).
 
 ### Chiptune tracker
 
-*Planned.* Edit a repeating pattern on one screen. Each row is a musical part.
+| Playing |
+| --- |
+| ![The sample pattern playing at step 05](pictures/tracker.png) |
+
+**Built: the first version.** Four parts by 16 steps, saved in `~/tracker/p01.txt` after
+each edit. The sound is made by the app: band-limited square waves, a triangle and a noise
+drum, mixed so it never clips. On the device it plays through `aplay`; on macOS through
+`afplay`. `tracker --export song.wav` writes the loop to a file. Tested by measuring the
+exported sound; nobody has listened to it on the device yet.
+
+Edit a repeating pattern on one screen. Each row is a musical part.
 The 16 columns are steps in time, read from left to right in groups of four.
 A filled cell plays a note or drum hit. The line below the grid shows the selected
 step, part, pitch and sound.
@@ -1295,7 +1350,18 @@ the title as text. The audio and the card-to-album link stay on the device.
 
 ### Simplified Chinese input
 
-*Planned.* Press **Ctrl+Space** in any Qubix text input to switch directly
+| Search |
+| --- |
+| ![find EN with the query s](pictures/search.png) |
+
+**Built in the kit and Home search.** Ctrl+Space switches between `EN` and `CN`. Letters
+spell a word, six candidates appear beside the cursor, 1 to 6 or Space choose, Fn+Z/C turn
+pages, Enter keeps the letters and Esc cancels first. A word can cover the start of a
+longer spelling. Chinese text draws with a 12-pixel font. The dictionary and the font are
+listed in the [README](../README.md#licence). Other apps adopt the field next; Editor,
+Terminal and SSH still use English only. Tested headless.
+
+Press **Ctrl+Space** in any Qubix text input to switch directly
 between English (`EN`) and offline Simplified Chinese Pinyin (`CN`). Show
 the active input language while editing. Keep the cursor, selection and
 existing text in place. The interface language stays the same.
@@ -1349,10 +1415,18 @@ Test editing `A你好B`, wrapping and message byte limits. Do not save or sugges
 `python`, `ocaml` and `rust`, each with its own folder: `~/python`, `~/ocaml` and
 `~/rust`. Enter runs a file in Terminal with `python3`, `ocaml`, or `rustc` and then the
 program (`cargo run` for a Rust project). E opens it in Editor, and New creates a hello
-program. The prompt runs `python3`, `utop` or else `ocaml`, and for Rust `evcxr` or
-else the Qubix prompt, which compiles each entry with `rustc` and runs the session again,
-so earlier side effects repeat. The tools come from the system; a missing one is named
-with its Debian package. Tested on macOS; which tools the device has is still to check.
+program. **Interactive prompt** opens a Qubix REPL screen, as in the sketch below, over the
+real interpreter: `python3`, `ocaml` (entries end in `;;`) or `evcxr` for Rust. Up
+recalls, Ctrl+C interrupts, and Esc or Ctrl+D on an empty line leaves. The tools come from
+the system; a missing one is named with how to get it. For Rust, each Qubix release will
+carry `evcxr` built for the device by `scripts/evcxr.sh`, because evcxr publishes no arm64
+Linux build. It needs Rust from rustup on the device, and in a container it used about
+600 MB of memory, more than the CardputerZero has ([to check](device.md#to-check)). Tested
+on macOS and in an arm64 Linux container.
+
+| Python REPL |
+| --- |
+| ![21 * 9 / 5 + 32 gives 69.8, with the next entry being edited](pictures/python-prompt.png) |
 
 The Python tile opens recent scripts, **Interactive prompt** and
 **New script**. Move with `F/X`. Selecting a script leaves it idle until you
@@ -1378,7 +1452,19 @@ run it again for `77.0`.
 
 ### Store
 
-*Planned.* The Store opens on **Browse**. Press `Z/C` to change tabs,
+| Browse | Updating |
+| --- | --- |
+| ![Field Notes, Wave Log, Pocket Timer with an update, and Trail Map](pictures/store.png) | ![Pocket Timer downloading its update at 40%](pictures/store-details.png) |
+
+**Built: the first version.** A catalogue lists apps with their version, size, share code
+and SHA-256 checksum, and each package is a tar of an app folder. The Store checks the
+size and checksum, unpacks beside the apps folder and moves the app in, so a failed or
+cancelled install changes nothing. Home shows a new app as soon as the Store quits.
+`QUBIX_STORE` names a local catalogue, such as `apps/store/sample/store`; a web address
+can go in `QUBIX_STORE_URL` or a `store-url` line of the settings file. There is no Qubix
+server yet. Tested headless and with a local web server.
+
+The Store opens on **Browse**. Press `Z/C` to change tabs,
 `F/X` to move through apps and Enter to open details. Four apps fit on
 screen. Each row shows whether you can install the app, already have it
 or can update it.
@@ -1403,7 +1489,18 @@ to the previous list. The apps and codes shown here are examples.
 
 ### Camera
 
-*Planned.* At 1×, fit the entire photo on the screen. Keep its proportions
+| Camera at 2× | Gallery |
+| --- | --- |
+| ![The zoom scale at 2x beside a lighthouse scene, the shutter and the latest photo](pictures/camera.png) | ![The third of three photos](pictures/gallery.png) |
+
+**Built: the first version.** Z/C zoom from 1× to 3×, Fn+F/X/Z/C pan when zoomed, Enter or 6
+saves the zoomed part of the full frame as a PNG in `~/photos`, and 4 opens Gallery.
+The count and thumbnail change only after a successful save. On the device the built-in
+camera is read with `rpicam-vid` and `rpicam-still`, and a USB webcam through V4L2
+(YUYV only); in the emulator `QUBIX_CAMERA` gives a drawn test scene or a PNG. Tested
+headless; the camera paths are untested.
+
+At 1×, fit the entire photo on the screen. Keep its proportions
 and use the side margins for controls. Leave the image clear from edge to
 edge. The framing you see is what you save.
 

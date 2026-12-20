@@ -51,6 +51,8 @@ pub const Saved = struct {
 pub const System = struct {
     home: Home = .{},
     saved: ?Saved = null,
+    /// Reads the installed apps again when an app quits, as the Store may have changed them.
+    reload_apps: ?*const fn () @import("apps.zig").Pages = null,
     /// The settings as the file had them when it was read last. The emulator can choose another
     /// theme since.
     values: kit.settings.Values = .{},
@@ -69,6 +71,8 @@ pub const System = struct {
     /// The programs that are open behind the system, in the order they were opened.
     open: [kit.max_open]switcher.Entry = undefined,
     open_count: usize = 0,
+    /// The input language of the last search, which the next one starts in.
+    input_language: kit.InputLanguage = .english,
     /// Esc or Tab, as long as it is down.
     held: ?struct { key: kit.NamedKey, time_ms: u32 = 0, is_done: bool = false } = null,
 
@@ -129,6 +133,7 @@ pub const System = struct {
     /// Reads the settings that an app may have changed. Applies a theme that was changed in
     /// Settings, and leaves the theme alone otherwise.
     pub fn resumed(self: *System, environment: *kit.Environment) void {
+        if (self.reload_apps) |reload| self.home.show(reload());
         const saved = self.saved orelse return;
         const values = kit.settings.load(saved.io, saved.path);
         defer self.values = values;
@@ -207,17 +212,24 @@ pub const System = struct {
         }
         switch (self.screen) {
             .home => if (event.down and event.is(.space)) {
-                self.screen = .{ .search = .{} };
+                self.screen = .{ .search = .init(self.input_language) };
+                // A held Space opens search once and types nothing into it.
+                self.screen.search.field.input.holdKey(event.key);
             } else if (event.down and !event.ctrl and !event.alt and event.key == .character and event.key.character == 'd') {
                 self.quick = .{};
             } else if (self.home.handleKey(event, &self.values.favourites)) |app| {
                 return self.openApp(app);
             },
-            .search => |*search| if (is_back) {
+            // Esc cancels a word being spelled before it leaves search.
+            .search => |*search| if (is_back and !search.field.isComposing()) {
                 self.screen = .home;
-            } else if (search.handleKey(event, self.home.pages)) |result| switch (result) {
-                .app => |app| return self.openApp(app),
-                .setting => |setting| return self.openSetting(setting),
+            } else {
+                const result = search.handleKey(event, self.home.pages);
+                self.input_language = search.field.language();
+                if (result) |found| switch (found) {
+                    .app => |app| return self.openApp(app),
+                    .setting => |setting| return self.openSetting(setting),
+                };
             },
             .app => if (is_back) {
                 self.screen = .home;
@@ -383,6 +395,30 @@ test "a setting found in search opens Settings on it, and search stays behind" {
     try std.testing.expectEqualStrings("scr", system.screen.search.query());
 }
 
+test "esc cancels a word in search before it leaves, and search keeps its language" {
+    var system: System = .{};
+    tap(&system, .space);
+    _ = system.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    send(&system, .space, false);
+    for ("ni") |character| _ = press(&system, character);
+    tap(&system, .esc);
+    try std.testing.expect(system.screen == .search);
+    try std.testing.expectEqualStrings("", system.screen.search.query());
+    tap(&system, .esc);
+    try std.testing.expect(system.screen == .home);
+    tap(&system, .space);
+    try std.testing.expectEqual(kit.InputLanguage.chinese, system.screen.search.field.language());
+}
+
+test "a held space opens search once and types nothing" {
+    var system: System = .{};
+    for (0..5) |_| send(&system, .space, true);
+    try std.testing.expectEqualStrings("", system.screen.search.query());
+    send(&system, .space, false);
+    tap(&system, .space);
+    try std.testing.expectEqualStrings(" ", system.screen.search.query());
+}
+
 test "number keys open tiles on Home and type in search" {
     var system: System = .{};
     _ = press(&system, '2');
@@ -452,6 +488,12 @@ test "fn+tab on Home opens the switcher, enter resumes the selection" {
 
 var fuzz_canvas: kit.Canvas = .{};
 
+const search_module = @import("search.zig");
+
+fn typesAtEnd(field: *const kit.TextField) bool {
+    return field.language() == .english and field.input.held == null and field.cursor == field.length;
+}
+
 /// What must hold after anything.
 fn expectRules(system: *const System) !void {
     // The selection is on a tile of a page that exists.
@@ -495,9 +537,11 @@ test "random keys, holds, programs and time never break the system" {
         var system: System = .{ .home = .{ .pages = &pages } };
         for (0..2000) |step| {
             const query_before = if (system.screen == .search) system.screen.search.query() else "";
-            var query: [32]u8 = undefined;
+            var query: [search_module.max_query]u8 = undefined;
             @memcpy(query[0..query_before.len], query_before);
             const was_search = system.screen == .search and system.switcher == null and system.lock == null and system.quick == null;
+            // A plain English field types each character at the end of its text.
+            const types_at_end = was_search and typesAtEnd(&system.screen.search.field);
             var event: ?kit.KeyEvent = null;
             switch (random.uintLessThan(u8, 12)) {
                 0...5 => {
@@ -518,7 +562,7 @@ test "random keys, holds, programs and time never break the system" {
                 const now = system.screen.search.query();
                 switch (key.key) {
                     .named => |name| if (name == .up or name == .down or name == .pgup or name == .pgdn) try std.testing.expectEqualStrings(query[0..query_before.len], now),
-                    .character => |character| if (query_before.len < 24 and !key.function) try std.testing.expectEqual(character, now[now.len - 1]),
+                    .character => |character| if (types_at_end and query_before.len < search_module.max_query) try std.testing.expectEqual(character, now[now.len - 1]),
                 }
             };
             if (step % 50 == 0) {

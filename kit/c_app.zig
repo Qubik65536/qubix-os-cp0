@@ -1,6 +1,6 @@
 //! The main program of an app written in C++, Rust or OCaml. The kit runs the app and calls
-//! the five qubix_app_ functions; the app draws with the exported functions below.
-//! include/qubix.h declares both sides.
+//! the five qubix_app_ functions; the app draws with the exported functions below and keeps
+//! its text fields here. include/qubix.h declares both sides.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -90,6 +90,17 @@ fn fromStatus(status: Status) kit.widgets.DeviceStatus {
     result.wifi = @intCast(@min(status.wifi, 4));
     result.clock = .{ status.hour, status.minute };
     return result;
+}
+
+/// A key from an app, as the kit has it. An unknown name is no key.
+fn eventOf(key: Key) ?kit.KeyEvent {
+    const all = comptime std.enums.values(kit.NamedKey);
+    var event: kit.KeyEvent = .{ .key = .{ .character = key.character }, .down = key.down, .ctrl = key.ctrl, .alt = key.alt };
+    if (key.named > 0) {
+        if (key.named > all.len) return null;
+        event.key = .{ .named = all[key.named - 1] };
+    }
+    return event;
 }
 
 fn keyOf(event: kit.KeyEvent) Key {
@@ -289,6 +300,76 @@ export fn qubix_list_item(canvas: *kit.Canvas, area: Rect, icon: i32, name: [*]c
 
 export fn qubix_text_field(canvas: *kit.Canvas, area: Rect, prompt: [*]const u8, prompt_length: usize, text: [*]const u8, length: usize) void {
     kit.widgets.drawTextField(canvas, frame.theme, rect(area), prompt[0..prompt_length], text[0..length]);
+}
+
+export fn qubix_text_measure(which: u32, text: [*]const u8, length: usize) i32 {
+    return font(which).measure(text[0..length]);
+}
+
+/// Text fields of the app, by number. A field is too large to pass by value, and an app needs
+/// only a few.
+const max_fields = 8;
+var fields: [max_fields]?kit.TextField = @splat(null);
+
+fn fieldAt(id: i32) ?*kit.TextField {
+    if (id < 0 or id >= max_fields) return null;
+    if (fields[@intCast(id)]) |*field| return field;
+    return null;
+}
+
+export fn qubix_field_open(limit: usize, wrap: bool) i32 {
+    for (&fields, 0..) |*slot, id| if (slot.* == null) {
+        slot.* = .init(limit);
+        slot.*.?.wrap = wrap;
+        return @intCast(id);
+    };
+    return -1;
+}
+
+export fn qubix_field_close(id: i32) void {
+    if (fieldAt(id) != null) fields[@intCast(id)] = null;
+}
+
+export fn qubix_field_key(id: i32, key: Key) u32 {
+    const field = fieldAt(id) orelse return 0;
+    const event = eventOf(key) orelse return 0;
+    return @backingInt(field.handleKey(event));
+}
+
+export fn qubix_field_text(id: i32, length: *usize) [*]const u8 {
+    const text = if (fieldAt(id)) |field| field.text() else "";
+    length.* = text.len;
+    return text.ptr;
+}
+
+export fn qubix_field_set_text(id: i32, text: [*]const u8, length: usize) void {
+    if (fieldAt(id)) |field| field.setText(text[0..length]);
+}
+
+export fn qubix_field_composing(id: i32) bool {
+    return if (fieldAt(id)) |field| field.isComposing() else false;
+}
+
+export fn qubix_field_leave(id: i32) void {
+    if (fieldAt(id)) |field| field.leave();
+}
+
+export fn qubix_field_label(id: i32, length: *usize) [*]const u8 {
+    const label = if (fieldAt(id)) |field| field.language().label() else "";
+    length.* = label.len;
+    return label.ptr;
+}
+
+export fn qubix_field_draw(canvas: *kit.Canvas, id: i32, area: Rect, prompt: [*]const u8, prompt_length: usize) void {
+    if (fieldAt(id)) |field| field.draw(canvas, frame.theme, rect(area), prompt[0..prompt_length]);
+}
+
+export fn qubix_field_hints(id: i32, hints: [*]Hint, room: usize) usize {
+    const field = fieldAt(id) orelse return 0;
+    const shown = field.hints() orelse return 0;
+    const count = @min(shown.len, room);
+    for (shown[0..count], hints[0..count]) |hint, *into| into.* = .{ .key = hint.key.ptr, .key_length = hint.key.len, .action = hint.action.ptr, .action_length = hint.action.len };
+    return count;
 }
 
 pub fn main(init: std.process.Init) !void {

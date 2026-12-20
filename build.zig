@@ -117,7 +117,7 @@ fn catalogue(b: *std.Build) void {
 
 /// The apps that come with the system. Each lives in apps/<name> and can be built there on
 /// its own; here each becomes qubix-<name> beside the system, which looks for it there.
-const built_in_apps = [_][]const u8{ "calculator", "network", "gps", "settings", "files", "editor", "terminal", "trace", "bank-shot", "key-lab", "tailscale", "messages", "ssh", "keyboard", "nfc", "listener" };
+const built_in_apps = [_][]const u8{ "calculator", "network", "gps", "settings", "files", "editor", "terminal", "trace", "bank-shot", "key-lab", "tailscale", "messages", "ssh", "keyboard", "nfc", "listener", "tracker", "infrared", "camera", "recorder", "scope", "store" };
 /// The screens that the snapshots render: the name they are imported by, and their file.
 const snapshot_screens = [_]struct { []const u8, []const u8 }{
     .{ "calculator", "apps/calculator/src/calculator.zig" },
@@ -137,6 +137,12 @@ const snapshot_screens = [_]struct { []const u8, []const u8 }{
     .{ "trace", "apps/trace/src/screen.zig" },
     .{ "bank-shot", "apps/bank-shot/src/screen.zig" },
     .{ "key-lab", "apps/key-lab/src/screen.zig" },
+    .{ "tracker", "apps/tracker/src/screen.zig" },
+    .{ "infrared", "apps/infrared/src/screen.zig" },
+    .{ "camera", "apps/camera/src/screen.zig" },
+    .{ "recorder", "apps/recorder/src/recorder.zig" },
+    .{ "scope", "apps/scope/src/scope.zig" },
+    .{ "store", "apps/store/src/store.zig" },
 };
 
 /// One app for several languages, each its own program; it reads its language from its name.
@@ -180,8 +186,8 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = optimize,
             .imports = &imports,
-            // Terminal opens a pseudoterminal through libc on macOS.
-            .link_libc = if (std.mem.eql(u8, name, "terminal") and target.result.os.tag == .macos) true else null,
+            // Terminal and the language apps' REPL open a pseudoterminal through libc on macOS.
+            .link_libc = if ((std.mem.eql(u8, name, "terminal") or std.mem.eql(u8, name, "languages")) and target.result.os.tag == .macos) true else null,
         }));
     }
     const snapshots = b.addExecutable(.{ .name = "snapshots", .root_module = snapshot_root });
@@ -224,6 +230,8 @@ pub fn build(b: *std.Build) void {
                 .target = target,
                 .optimize = optimize,
                 .imports = &imports,
+                // The REPL opens a pseudoterminal through libc on macOS.
+                .link_libc = if (target.result.os.tag == .macos) true else null,
             }),
         });
         b.installArtifact(app);
@@ -233,6 +241,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .imports = &imports,
+        .link_libc = if (target.result.os.tag == .macos) true else null,
     }) }));
     language_tests.setCwd(b.path("apps/python"));
     test_step.dependOn(&language_tests.step);

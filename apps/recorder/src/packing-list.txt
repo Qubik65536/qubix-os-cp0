@@ -1,0 +1,3 @@
+[00:00:00.000 --> 00:00:03.000]  Pack the camera.
+[00:00:03.000 --> 00:00:06.000]  Bring the spare battery.
+[00:00:06.000 --> 00:00:09.000]  Check the memory card.

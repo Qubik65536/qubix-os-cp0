@@ -23,6 +23,8 @@ pub const Change = struct {
     cursor_before: usize,
     cursor_after: usize,
     kind: Kind = .other,
+    /// Undone and redone together with the step before it, as the changes of Replace all are.
+    joined: bool = false,
 };
 
 const Step = struct {
@@ -34,6 +36,7 @@ const Step = struct {
     cursor_before: u32,
     cursor_after: u32,
     kind: Kind,
+    joined: bool,
 };
 
 pub const Buffer = struct {
@@ -51,6 +54,9 @@ pub const Buffer = struct {
     merging: bool = false,
     /// Whether old steps were forgotten to make room for new ones.
     dropped: bool = false,
+    /// Counts every change of the text, undo and redo included, so that the editor can tell
+    /// when a draft is out of date.
+    changes: u64 = 0,
 
     pub fn text(self: *const Buffer) []const u8 {
         return self.bytes[0..self.len];
@@ -65,6 +71,7 @@ pub const Buffer = struct {
         self.saved_at = 0;
         self.merging = false;
         self.dropped = false;
+        self.changes += 1;
     }
 
     pub fn set(self: *Buffer, content: []const u8) void {
@@ -120,6 +127,8 @@ pub const Buffer = struct {
         std.mem.copyForwards(Step, self.steps[0 .. self.step_count - 1], self.steps[1..self.step_count]);
         self.step_count -= 1;
         for (self.steps[0..self.step_count]) |*step| step.start -= size;
+        // Half a group can't be undone together with a step that is gone.
+        if (self.step_count > 0) self.steps[0].joined = false;
         self.position -= 1;
         self.saved_at = if (self.saved_at) |saved| (if (saved == 0) null else saved - 1) else null;
         self.dropped = true;
@@ -163,7 +172,7 @@ pub const Buffer = struct {
         // A space or a line break ends a word, and with it the step.
         const ends_word = std.mem.findAny(u8, change.inserted, " \n") != null;
         defer self.merging = change.kind != .other and !ends_word;
-        if (self.merge(change, removed)) return;
+        if (!change.joined and self.merge(change, removed)) return;
         const size = removed.len + change.inserted.len;
         if (size > history_bytes) {
             self.step_count = 0;
@@ -186,6 +195,7 @@ pub const Buffer = struct {
             .cursor_before = @intCast(change.cursor_before),
             .cursor_after = @intCast(change.cursor_after),
             .kind = change.kind,
+            .joined = change.joined and self.step_count > 0,
         };
         self.step_count += 1;
         self.position = self.step_count;
@@ -197,28 +207,41 @@ pub const Buffer = struct {
         if (self.len - change.removed + change.inserted.len > max_bytes) return error.Full;
         self.record(change);
         self.splice(change.offset, change.removed, change.inserted);
+        self.changes += 1;
     }
 
-    /// Takes back the last step. Returns where the cursor was before it, or null with nothing
-    /// to undo.
+    /// Takes back the last step, with the steps joined to it. Returns where the cursor was
+    /// before them, or null with nothing to undo.
     pub fn undo(self: *Buffer) ?usize {
         if (self.position == 0) return null;
-        self.position -= 1;
-        const step = self.steps[self.position];
-        const bytes = self.stepBytes(step);
-        self.splice(step.offset, step.inserted, bytes[0..step.removed]);
+        var cursor: usize = 0;
+        while (self.position > 0) {
+            self.position -= 1;
+            const step = self.steps[self.position];
+            const bytes = self.stepBytes(step);
+            self.splice(step.offset, step.inserted, bytes[0..step.removed]);
+            cursor = step.cursor_before;
+            if (!step.joined) break;
+        }
         self.merging = false;
-        return step.cursor_before;
+        self.changes += 1;
+        return cursor;
     }
 
     pub fn redo(self: *Buffer) ?usize {
         if (self.position == self.step_count) return null;
-        const step = self.steps[self.position];
-        self.position += 1;
-        const bytes = self.stepBytes(step);
-        self.splice(step.offset, step.removed, bytes[step.removed..]);
+        var cursor: usize = 0;
+        while (true) {
+            const step = self.steps[self.position];
+            self.position += 1;
+            const bytes = self.stepBytes(step);
+            self.splice(step.offset, step.removed, bytes[step.removed..]);
+            cursor = step.cursor_after;
+            if (self.position == self.step_count or !self.steps[self.position].joined) break;
+        }
         self.merging = false;
-        return step.cursor_after;
+        self.changes += 1;
+        return cursor;
     }
 };
 
@@ -429,4 +452,27 @@ test "characters of several bytes move as one" {
     try std.testing.expectEqual(5, column(bytes, 8));
     // A lone continuation byte is a character of its own, even after a line break.
     try std.testing.expectEqual(1, previous("\n\x80", 2));
+}
+
+test "joined steps are undone and redone together" {
+    const buffer = &test_buffer;
+    buffer.set("a-b-c");
+    var cursor: usize = 5;
+    try typeText(buffer, &cursor, "!");
+    // Replace each - with +, as Replace all does: one group of steps.
+    try buffer.replace(.{ .offset = 1, .removed = 1, .inserted = "+", .cursor_before = 6, .cursor_after = 2 });
+    try buffer.replace(.{ .offset = 3, .removed = 1, .inserted = "+", .cursor_before = 6, .cursor_after = 4, .joined = true });
+    try std.testing.expectEqualStrings("a+b+c!", buffer.text());
+    try std.testing.expectEqual(6, buffer.undo().?);
+    try std.testing.expectEqualStrings("a-b-c!", buffer.text());
+    try std.testing.expectEqual(4, buffer.redo().?);
+    try std.testing.expectEqualStrings("a+b+c!", buffer.text());
+    _ = buffer.undo();
+    _ = buffer.undo();
+    try std.testing.expectEqualStrings("a-b-c", buffer.text());
+    try std.testing.expectEqual(null, buffer.undo());
+    // Every change counts, so that a draft can tell it is out of date.
+    const before = buffer.changes;
+    _ = buffer.redo();
+    try std.testing.expect(buffer.changes > before);
 }

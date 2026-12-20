@@ -1,6 +1,7 @@
 //! The recent list: the source files in a language's folder, and for Rust the folders that
 //! cargo builds, newest first. A project counts as changed when its main file is.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const language = @import("language.zig");
 
@@ -104,6 +105,8 @@ pub fn samplePath(buffer: []u8) []const u8 {
 }
 
 fn setChanged(directory: std.Io.Dir, name: []const u8, seconds: i96) !void {
+    // Zig 0.17's std doesn't implement setTimestamps on Windows yet: it panics there.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
     try directory.setTimestamps(std.testing.io, name, .{ .modify_timestamp = .{ .new = .fromNanoseconds(seconds * std.time.ns_per_s) } });
 }
 

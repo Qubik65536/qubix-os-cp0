@@ -1,5 +1,9 @@
 //! The file browser: a folder's entries, opened with Enter and left with Esc. Folders open in
 //! place and files open in Editor. Each folder keeps its selection while you browse.
+//!
+//! N creates a file, M a folder, R renames the selected entry and D deletes it after a
+//! question. Tab shows these keys in the hint bar. Changes stay inside the home folder: an
+//! entry whose real place is outside it, through a link, is left alone.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -20,7 +24,17 @@ const title_room = 24;
 const editor_name = "qubix-editor" ++ (if (builtin.os.tag == .windows) ".exe" else "");
 const max_remembered = 32;
 const max_name = 256;
+/// The longest name Linux allows.
+const max_new_name = 255;
 const hint_text_top = kit.widgets.content.y + kit.widgets.content.h + 4;
+// The form, in logical pixels, follows the sketch of renaming in docs/design.md.
+const form_heading_y = 36;
+const form_row_y = 57;
+const form_field: kit.Rect = .{ .x = 4, .y = 80, .w = 312, .h = 25 };
+const form_right = 306;
+
+/// What a form does: create a file or a folder, rename the selected entry or delete it.
+pub const Form = enum { new_file, new_folder, rename, delete };
 
 /// The selection of a folder that was left, found again by name when the folder is entered.
 const Remembered = struct {
@@ -67,6 +81,13 @@ pub const Files = struct {
     argument_len: usize = 0,
     remembered: [max_remembered]Remembered = @splat(.{}),
     stamp: u64 = 0,
+    /// The form in front of the list, if one is open.
+    form: ?Form = null,
+    /// The name typed in the form.
+    name: [max_new_name]u8 = undefined,
+    name_len: usize = 0,
+    /// The hint bar shows the keys that change files instead of those that browse.
+    more_keys: bool = false,
 
     pub fn folder(self: *const Files) []const u8 {
         return self.path[0..self.path_len];
@@ -198,6 +219,174 @@ pub const Files = struct {
         return .{ .open = .{ .path = self.editor[0..self.editor_len], .argument = self.argument[0..self.argument_len] } };
     }
 
+    /// Whether a real path is the home folder or inside it.
+    fn isInsideHome(self: *const Files, real: []const u8) bool {
+        const start = self.home();
+        if (!std.mem.startsWith(u8, real, start)) return false;
+        return real.len == start.len or std.mem.endsWith(u8, start, "/") or real[start.len] == '/';
+    }
+
+    /// Whether this folder may change: its real place, past any link, is inside home.
+    fn mayChange(self: *const Files) bool {
+        var real: [paths.max_path]u8 = undefined;
+        const length = std.Io.Dir.cwd().realPathFile(self.io, self.folder(), &real) catch return false;
+        return self.isInsideHome(real[0..length]);
+    }
+
+    fn openForm(self: *Files, form: Form) void {
+        if (form == .rename or form == .delete) if (self.selectedName() == null) return;
+        if (self.entries.failed) return;
+        if (!self.mayChange()) {
+            self.message = "This folder is outside home";
+            return;
+        }
+        self.form = form;
+        self.name_len = 0;
+        if (form == .rename) {
+            const current = self.selectedName().?;
+            self.name_len = @min(current.len, self.name.len);
+            @memcpy(self.name[0..self.name_len], current[0..self.name_len]);
+        }
+    }
+
+    fn typedName(self: *const Files) []const u8 {
+        return self.name[0..self.name_len];
+    }
+
+    /// Why a name can't be used, or null when it can.
+    fn checkName(name: []const u8) ?[]const u8 {
+        if (name.len == 0) return "Type a name";
+        if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) return "That name is taken";
+        if (std.mem.findScalar(u8, name, '/') != null) return "A name can't have /";
+        if (std.mem.findScalar(u8, name, 0) != null) return "A name can't have NUL";
+        return null;
+    }
+
+    /// Words for the errors that changing files meets most often.
+    fn describeError(err: anyerror) []const u8 {
+        return switch (err) {
+            error.PathAlreadyExists => "That name is taken",
+            error.AccessDenied, error.PermissionDenied => "No permission here",
+            error.NoSpaceLeft, error.DiskQuota => "The disk is full",
+            error.ReadOnlyFileSystem => "The storage is read-only",
+            error.NameTooLong => "The name is too long",
+            error.FileNotFound => "It is gone",
+            error.DirNotEmpty => "The folder isn't empty",
+            else => "It didn't work",
+        };
+    }
+
+    /// Renames without replacing an entry that has the new name.
+    fn renameEntry(io: std.Io, parent: std.Io.Dir, old: []const u8, new: []const u8) !void {
+        parent.renamePreserve(old, parent, new, io) catch |err| switch (err) {
+            error.OperationUnsupported => {
+                if (parent.statFile(io, new, .{ .follow_symlinks = false })) |_| return error.PathAlreadyExists else |_| {}
+                try parent.rename(old, parent, new, io);
+            },
+            else => return err,
+        };
+    }
+
+    /// Creates or renames as the form says. Returns the error that stopped it.
+    fn applyName(self: *Files, form: Form, name: []const u8) !void {
+        var parent = try std.Io.Dir.cwd().openDir(self.io, self.folder(), .{});
+        defer parent.close(self.io);
+        switch (form) {
+            .new_file => (try parent.createFile(self.io, name, .{ .exclusive = true })).close(self.io),
+            .new_folder => try parent.createDir(self.io, name, .default_dir),
+            .rename => try renameEntry(self.io, parent, self.selectedName().?, name),
+            .delete => unreachable,
+        }
+    }
+
+    /// Enter in a form that takes a name. On success the new entry is selected.
+    fn submitName(self: *Files, form: Form) void {
+        var kept: [max_new_name]u8 = undefined;
+        const name = kept[0..self.name_len];
+        @memcpy(name, self.typedName());
+        if (checkName(name)) |problem| {
+            self.message = problem;
+            return;
+        }
+        if (form == .rename and std.mem.eql(u8, name, self.selectedName().?)) {
+            self.form = null;
+            return;
+        }
+        self.applyName(form, name) catch |err| {
+            self.message = describeError(err);
+            return;
+        };
+        self.form = null;
+        // A new hidden entry shows, so that it can be selected.
+        if (listing.isHidden(name)) self.show_hidden = true;
+        self.read(name);
+    }
+
+    /// Deletes the selected entry. A link goes, not what it points to; a folder goes with
+    /// everything in it, but only when its real place is inside home and isn't home itself.
+    fn deleteSelected(self: *Files) void {
+        const name = self.selectedName() orelse return;
+        if (!self.mayChange()) {
+            self.message = "This folder is outside home";
+            return;
+        }
+        var parent = std.Io.Dir.cwd().openDir(self.io, self.folder(), .{}) catch |err| {
+            self.message = describeError(err);
+            return;
+        };
+        defer parent.close(self.io);
+        const stat = parent.statFile(self.io, name, .{ .follow_symlinks = false }) catch |err| {
+            self.message = describeError(err);
+            return;
+        };
+        if (stat.kind == .directory) {
+            var real: [paths.max_path]u8 = undefined;
+            const length = parent.realPathFile(self.io, name, &real) catch |err| {
+                self.message = describeError(err);
+                return;
+            };
+            if (!self.isInsideHome(real[0..length]) or length <= self.home_len) {
+                self.message = "Not the home folder";
+                return;
+            }
+            parent.deleteTree(self.io, name) catch |err| {
+                self.message = describeError(err);
+                return;
+            };
+        } else parent.deleteFile(self.io, name) catch |err| {
+            self.message = describeError(err);
+            return;
+        };
+        // The row stays, and shows the entry after the one that went.
+        self.read(null);
+    }
+
+    /// Keys in a form: letters type the name, Enter confirms and Esc goes back to the list.
+    fn formKey(self: *Files, form: Form, event: kit.KeyEvent) void {
+        if (event.is(.esc)) {
+            self.form = null;
+            return;
+        }
+        if (event.is(.enter)) {
+            if (form == .delete) {
+                self.form = null;
+                self.deleteSelected();
+            } else self.submitName(form);
+            return;
+        }
+        if (form == .delete or event.ctrl or event.alt) return;
+        const typed: ?u8 = switch (event.key) {
+            .character => |character| character,
+            .named => |key| if (key == .space) ' ' else null,
+        };
+        if (typed) |character| {
+            if (self.name_len < self.name.len) {
+                self.name[self.name_len] = character;
+                self.name_len += 1;
+            }
+        } else if (event.is(.backspace)) self.name_len -|= 1;
+    }
+
     fn move(self: *Files, down: bool) void {
         if (down) {
             if (self.selected + 1 < self.entries.count) self.selected += 1;
@@ -250,9 +439,22 @@ pub const Files = struct {
         self.reread();
     }
 
+    /// Puts a form in front, such as for a picture: `form` for the selected entry, with the
+    /// name typed so far.
+    pub fn showForm(self: *Files, form: Form, typed: []const u8) void {
+        self.openForm(form);
+        if (self.form == null) return;
+        self.name_len = @min(typed.len, self.name.len);
+        @memcpy(self.name[0..self.name_len], typed[0..self.name_len]);
+    }
+
     pub fn handleKey(self: *Files, event: kit.KeyEvent) kit.Action {
         if (!event.down) return .none;
         self.message = null;
+        if (self.form) |form| {
+            self.formKey(form, event);
+            return .none;
+        }
         if (event.ctrl or event.alt) return .none;
         switch (event.key) {
             .character => |character| switch (character) {
@@ -264,6 +466,10 @@ pub const Files = struct {
                     self.show_hidden = !self.show_hidden;
                     self.reread();
                 },
+                'n' => self.openForm(.new_file),
+                'm' => self.openForm(.new_folder),
+                'r' => self.openForm(.rename),
+                'd' => self.openForm(.delete),
                 else => {},
             },
             .named => |named| switch (named) {
@@ -275,6 +481,7 @@ pub const Files = struct {
                 .esc => if (!self.goUp()) return .quit,
                 // Only up: quitting is for Esc.
                 .backspace => _ = self.goUp(),
+                .tab => self.more_keys = !self.more_keys,
                 else => {},
             },
         }
@@ -319,7 +526,60 @@ pub const Files = struct {
         kit.mono.draw(canvas, 8, 60, second, theme.text);
     }
 
+    fn renderMessage(self: *const Files, canvas: *kit.Canvas, theme: *const kit.Theme) bool {
+        const message = self.message orelse return false;
+        kit.widgets.drawHintBar(canvas, theme, &.{}, null);
+        kit.mono.draw(canvas, 8, hint_text_top, message, theme.highlight);
+        return true;
+    }
+
+    /// A form in front of the list: what it does, the entry or folder, and the name field or
+    /// the question.
+    fn renderForm(self: *const Files, canvas: *kit.Canvas, context: kit.Context, form: Form) void {
+        const theme = context.theme;
+        canvas.clear(theme.background);
+        const is_folder = form == .new_folder or (self.selectedName() != null and self.entries.entries[self.selected].kind == .folder);
+        const heading = switch (form) {
+            .new_file => "New file",
+            .new_folder => "New folder",
+            .rename => if (is_folder) "Rename folder" else "Rename file",
+            .delete => if (is_folder) "Delete folder" else "Delete file",
+        };
+        kit.mono.draw(canvas, 12, form_heading_y, heading, theme.name);
+        var value_buffer: [title_room]u8 = undefined;
+        const value = switch (form) {
+            .new_file, .new_folder => paths.title(self.folder(), self.home(), title_room, &value_buffer),
+            .rename, .delete => fitted(self.selectedName().?, "", 22, &value_buffer),
+        };
+        kit.mono.draw(canvas, 12, form_row_y, if (form == .rename) "Current name" else if (form == .delete) "Name" else "In", theme.text);
+        kit.mono.drawRightAligned(canvas, form_right, form_row_y, value, theme.name);
+        if (form == .delete) {
+            kit.mono.draw(canvas, 12, form_field.y + 6, if (is_folder) "It goes with all it holds." else "It goes for good.", theme.highlight);
+            kit.mono.draw(canvas, 12, form_field.y + 26, "Deleting can't be undone.", theme.text);
+        } else {
+            // Only the end of a long name fits.
+            const typed = self.typedName();
+            kit.widgets.drawTextField(canvas, theme, form_field, "name", typed[typed.len -| 32..]);
+        }
+        kit.widgets.drawTitleBar(canvas, theme, switch (form) {
+            .new_file => "files / new file",
+            .new_folder => "files / new folder",
+            .rename => "files / rename",
+            .delete => "files / delete",
+        }, context.status);
+        if (self.renderMessage(canvas, theme)) return;
+        kit.widgets.drawHintBar(canvas, theme, &.{
+            .{ .key = "ent", .action = switch (form) {
+                .new_file, .new_folder => "create",
+                .rename => "rename",
+                .delete => "delete",
+            } },
+            .{ .key = "esc", .action = if (form == .delete) "keep" else "back" },
+        }, null);
+    }
+
     pub fn render(self: *const Files, canvas: *kit.Canvas, context: kit.Context) void {
+        if (self.form) |form| return self.renderForm(canvas, context, form);
         const theme = context.theme;
         canvas.clear(theme.background);
         kit.wallpaper.drawDots(canvas, theme);
@@ -337,16 +597,19 @@ pub const Files = struct {
 
         var title: [title_room]u8 = undefined;
         kit.widgets.drawTitleBar(canvas, theme, paths.title(self.folder(), self.home(), title_room, &title), context.status);
-        if (self.message) |message| {
-            kit.widgets.drawHintBar(canvas, theme, &.{}, null);
-            kit.mono.draw(canvas, 8, hint_text_top, message, theme.highlight);
-            return;
-        }
+        if (self.renderMessage(canvas, theme)) return;
         const at_start = self.path_len <= self.home_len;
-        kit.widgets.drawHintBar(canvas, theme, &.{
+        // Seven keys don't fit in one bar, so Tab swaps them.
+        kit.widgets.drawHintBar(canvas, theme, if (self.more_keys) &.{
+            .{ .key = "n", .action = "file" },
+            .{ .key = "m", .action = "folder" },
+            .{ .key = "r", .action = "rename" },
+            .{ .key = "d", .action = "delete" },
+        } else &.{
             .{ .key = "ent", .action = "open" },
             .{ .key = "esc", .action = if (at_start) "quit" else "back" },
-            .{ .key = ".", .action = if (self.show_hidden) "hide hidden" else "show hidden" },
+            .{ .key = ".", .action = if (self.show_hidden) "hide" else "hidden" },
+            .{ .key = "tab", .action = "more" },
         }, null);
     }
 };
@@ -537,6 +800,202 @@ test "every state renders in both themes" {
     }
 }
 
+/// A home folder in a temporary folder, as the sample is, and a folder outside it with a file.
+/// Home has a link to that folder and a link to itself. Returns home's real path.
+fn makeHome(directory: *std.testing.TmpDir, buffer: []u8) ![]const u8 {
+    const io = std.testing.io;
+    try directory.dir.createDirPath(io, "home/photos");
+    try directory.dir.createDirPath(io, "home/projects/hello");
+    try directory.dir.writeFile(io, .{ .sub_path = "home/notes.md", .data = "# Notes\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "home/todo.txt", .data = "- milk\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "home/projects/hello/main.zig", .data = "pub fn main() void {}\n" });
+    try directory.dir.createDirPath(io, "outside/inner");
+    try directory.dir.writeFile(io, .{ .sub_path = "outside/keep.txt", .data = "keep" });
+    try directory.dir.symLink(io, "../outside", "home/elsewhere", .{ .is_directory = true });
+    try directory.dir.symLink(io, ".", "home/me", .{ .is_directory = true });
+    return buffer[0..try directory.dir.realPathFile(io, "home", buffer)];
+}
+
+/// The folder outside home is whole.
+fn expectOutsideKept(directory: *const std.testing.TmpDir) !void {
+    const io = std.testing.io;
+    var read_buffer: [8]u8 = undefined;
+    try std.testing.expectEqualStrings("keep", try directory.dir.readFile(io, "outside/keep.txt", &read_buffer));
+    _ = try directory.dir.statFile(io, "outside/inner", .{});
+    _ = try directory.dir.statFile(io, "home", .{});
+}
+
+fn typeName(files: *Files, typed: []const u8) void {
+    for (typed) |character| _ = files.handleKey(if (character == ' ') namedKey(.space) else letterKey(character));
+}
+
+test "N and M create a file and a folder, and select the new entry" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    _ = files.handleKey(letterKey('n'));
+    try std.testing.expectEqual(Form.new_file, files.form.?);
+    typeName(files, "plan.txt");
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqual(null, files.form);
+    try std.testing.expectEqualStrings("plan.txt", files.selectedName().?);
+    _ = try directory.dir.statFile(io, "home/plan.txt", .{});
+    _ = files.handleKey(letterKey('m'));
+    typeName(files, "drafts");
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqualStrings("drafts", files.selectedName().?);
+    try std.testing.expectEqual(listing.Kind.folder, files.entries.entries[files.selected].kind);
+    // A taken name, an empty one or one with a slash says why, and the form stays.
+    _ = files.handleKey(letterKey('n'));
+    typeName(files, "notes.md");
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqualStrings("That name is taken", files.message.?);
+    try std.testing.expectEqual(Form.new_file, files.form.?);
+    for (0..8) |_| _ = files.handleKey(namedKey(.backspace));
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqualStrings("Type a name", files.message.?);
+    typeName(files, "a/b");
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqualStrings("A name can't have /", files.message.?);
+    _ = files.handleKey(namedKey(.esc));
+    try std.testing.expectEqual(null, files.form);
+    try std.testing.expectEqualStrings("drafts", files.selectedName().?);
+    // A hidden name shows the hidden entries, so that it can be selected.
+    _ = files.handleKey(letterKey('n'));
+    typeName(files, ".secret");
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expect(files.show_hidden);
+    try std.testing.expectEqualStrings(".secret", files.selectedName().?);
+}
+
+test "R renames the selected entry, which stays selected" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    try files.goTo("", "photos");
+    _ = files.handleKey(letterKey('r'));
+    // The field starts with the current name.
+    try std.testing.expectEqualStrings("photos", files.typedName());
+    for (0..6) |_| _ = files.handleKey(namedKey(.backspace));
+    typeName(files, "Hello");
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqualStrings("Hello", files.selectedName().?);
+    try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "home/photos", .{}));
+    // Renaming onto another entry is refused, and both stay.
+    try files.goTo("", "todo.txt");
+    _ = files.handleKey(letterKey('r'));
+    for (0..8) |_| _ = files.handleKey(namedKey(.backspace));
+    typeName(files, "notes.md");
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqualStrings("That name is taken", files.message.?);
+    _ = files.handleKey(namedKey(.esc));
+    var read_buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("- milk\n", try directory.dir.readFile(io, "home/todo.txt", &read_buffer));
+    try std.testing.expectEqualStrings("# Notes\n", try directory.dir.readFile(io, "home/notes.md", &read_buffer));
+}
+
+test "D asks first; Esc keeps the entry, Enter deletes it, and the row stays" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    try files.goTo("", "projects");
+    const row = files.selected;
+    _ = files.handleKey(letterKey('d'));
+    try std.testing.expectEqual(Form.delete, files.form.?);
+    // Letters don't delete; only Enter does.
+    typeName(files, "xyz");
+    _ = files.handleKey(namedKey(.esc));
+    _ = try directory.dir.statFile(io, "home/projects/hello/main.zig", .{});
+    _ = files.handleKey(letterKey('d'));
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "home/projects", .{}));
+    try std.testing.expectEqual(row, files.selected);
+    // The last entry goes, and the selection moves up to the new last one.
+    files.selected = files.entries.count - 1;
+    const before_last = files.entries.name(files.selected - 1);
+    var kept: [32]u8 = undefined;
+    @memcpy(kept[0..before_last.len], before_last);
+    _ = files.handleKey(letterKey('d'));
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqualStrings(kept[0..before_last.len], files.selectedName().?);
+}
+
+test "nothing outside home is deleted: a link goes and not its folder, and a folder seen through a link can't change" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    // Inside the link to the outside folder, nothing can be created, renamed or deleted.
+    try files.goTo("elsewhere", "keep.txt");
+    for ("nmrd") |key| {
+        _ = files.handleKey(letterKey(key));
+        try std.testing.expectEqual(null, files.form);
+        try std.testing.expectEqualStrings("This folder is outside home", files.message.?);
+    }
+    _ = files.handleKey(namedKey(.esc));
+    // Deleting the link deletes the link only.
+    try files.goTo("", "elsewhere");
+    _ = files.handleKey(letterKey('d'));
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqual(null, files.entries.find("elsewhere"));
+    try expectOutsideKept(&directory);
+    // So does a link to home itself.
+    try files.goTo("", "me");
+    _ = files.handleKey(letterKey('d'));
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqual(null, files.entries.find("me"));
+    try std.testing.expectEqualStrings("photos", files.entries.name(0));
+    // Home itself and places beside it are never inside home.
+    try std.testing.expect(files.isInsideHome(files.home()));
+    var path_buffer: [paths.max_path]u8 = undefined;
+    const sibling = try std.fmt.bufPrint(&path_buffer, "{s}2", .{files.home()});
+    try std.testing.expect(!files.isInsideHome(sibling));
+    try std.testing.expect(!files.isInsideHome(files.home()[0..paths.parentLength(files.home())]));
+}
+
+test "Tab swaps the key hints, and every form renders in both themes" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    const home_path = try makeHome(&directory, &home_buffer);
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        const context: kit.Context = .{ .theme = &theme, .status = .{} };
+        test_files.init(io, home_path, null);
+        const files = &test_files;
+        _ = files.handleKey(namedKey(.tab));
+        try std.testing.expect(files.more_keys);
+        files.render(&test_canvas, context);
+        _ = files.handleKey(namedKey(.tab));
+        try std.testing.expect(!files.more_keys);
+        for (std.enums.values(Form)) |form| {
+            files.showForm(form, "Hello");
+            try std.testing.expectEqual(form, files.form.?);
+            files.render(&test_canvas, context);
+            _ = files.handleKey(namedKey(.esc));
+        }
+        // A form with a message, and a name too long to show whole.
+        files.showForm(.new_file, "a-name-that-is-much-longer-than-the-field-on-the-screen");
+        _ = files.handleKey(namedKey(.enter));
+        files.showForm(.new_file, "");
+        _ = files.handleKey(namedKey(.enter));
+        files.render(&test_canvas, context);
+        _ = files.handleKey(namedKey(.esc));
+    }
+}
+
 fn expectRules(files: *const Files, home: []const u8) !void {
     try std.testing.expectEqualStrings(home, files.home());
     try std.testing.expect(std.mem.startsWith(u8, files.folder(), home));
@@ -553,12 +1012,16 @@ fn expectEscapeQuits(files: *const Files) !void {
     return error.EscapeNeverQuits;
 }
 
-test "thousands of random keys keep every rule" {
+test "thousands of random keys keep every rule, and change nothing outside home" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
     var buffer: [paths.max_path]u8 = undefined;
-    const files = startInSample(try fakeEditor(&directory, &buffer));
+    var home_buffer: [paths.max_path]u8 = undefined;
+    // A copy of the sample, since the keys create, rename and delete.
+    const home_path = try makeHome(&directory, &home_buffer);
+    test_files.init(io, home_path, try fakeEditor(&directory, &buffer));
+    const files = &test_files;
     const home = files.home();
     const theme = kit.BuiltInTheme.default.load();
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
@@ -567,7 +1030,9 @@ test "thousands of random keys keep every rule" {
         letterKey('.'),                                                letterKey('q'),                                  namedKey(.up),        namedKey(.down),
         namedKey(.left),                                               namedKey(.right),                                namedKey(.enter),     namedKey(.enter),
         namedKey(.enter),                                              namedKey(.esc),                                  namedKey(.backspace), namedKey(.tab),
-        .{ .key = .{ .character = 'x' }, .down = true, .ctrl = true }, .{ .key = .{ .named = .enter }, .down = false },
+        .{ .key = .{ .character = 'x' }, .down = true, .ctrl = true }, .{ .key = .{ .named = .enter }, .down = false }, letterKey('n'),       letterKey('m'),
+        letterKey('r'),                                                letterKey('d'),                                  letterKey('d'),       namedKey(.space),
+        letterKey('/'),
     };
     var prng: std.Random.DefaultPrng = .init(0xf11e5);
     const random = prng.random();
@@ -588,6 +1053,7 @@ test "thousands of random keys keep every rule" {
             },
         }
         try expectRules(files, home);
+        try expectOutsideKept(&directory);
         files.render(&test_canvas, context);
         if (step % 50 == 0) try expectEscapeQuits(files);
     }

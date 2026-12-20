@@ -1,0 +1,121 @@
+//! Where frames come from. A simulated camera serves a drawn scene or a picture file, for the
+//! emulator and the tests. On the device, the built-in camera runs through rpicam-vid and
+//! rpicam-still, and a USB webcam through V4L2; both are untested.
+
+const std = @import("std");
+const image = @import("image.zig");
+const Rpicam = @import("rpicam.zig").Rpicam;
+const scene = @import("scene.zig");
+const Webcam = @import("v4l2.zig").Webcam;
+
+/// A camera that shows a still picture. The scene is drawn again for each photo at a larger
+/// size than the preview, as a camera's photo has more pixels than its viewfinder.
+pub const Simulated = struct {
+    preview: image.Image,
+    /// The size of a photo of the scene, or null when a picture file is both.
+    photo_size: ?image.Size = null,
+    photo_out: []u8 = &.{},
+    /// For tests: the camera fails, as one that was unplugged does.
+    fails: bool = false,
+
+    /// The scene, with its preview drawn into `preview_out`.
+    pub fn drawn(preview_out: []u8, preview_size: image.Size, photo_out: []u8, photo_size: image.Size) Simulated {
+        return .{
+            .preview = scene.draw(preview_out, preview_size.w, preview_size.h),
+            .photo_size = photo_size,
+            .photo_out = photo_out,
+        };
+    }
+
+    pub fn capture(self: *Simulated) !image.Image {
+        if (self.fails) return error.CameraFailed;
+        const size = self.photo_size orelse return self.preview;
+        return scene.draw(self.photo_out, size.w, size.h);
+    }
+};
+
+pub const Source = union(enum) {
+    none,
+    simulated: *Simulated,
+    rpicam: *Rpicam,
+    webcam: struct { device: *Webcam, latest: ?image.Image = null },
+
+    /// The newest frame for the viewfinder.
+    pub fn preview(self: Source) ?image.Image {
+        return switch (self) {
+            .none => null,
+            .simulated => |camera| camera.preview,
+            .rpicam => |camera| camera.latest,
+            .webcam => |camera| camera.latest,
+        };
+    }
+
+    /// Reads what the camera has sent. Returns true when a new frame arrived.
+    pub fn poll(self: *Source) bool {
+        switch (self.*) {
+            .none, .simulated => return false,
+            .rpicam => |camera| return camera.poll(),
+            .webcam => |*camera| {
+                camera.latest = camera.device.poll() orelse return false;
+                return true;
+            },
+        }
+    }
+
+    /// A frame for a photo, at the camera's full size.
+    pub fn capture(self: *Source) !image.Image {
+        return switch (self.*) {
+            .none => error.NoCamera,
+            .simulated => |camera| camera.capture(),
+            .rpicam => |camera| camera.capture(),
+            // A webcam's photo is its newest frame: restarting its stream for a larger one can
+            // stall some cameras.
+            .webcam => |camera| camera.latest orelse error.NoFrame,
+        };
+    }
+
+    /// How often to read the camera, in milliseconds, or null when the picture stands still.
+    pub fn interval(self: Source) ?u32 {
+        return switch (self) {
+            .none, .simulated => null,
+            // A little faster than the 15 frames a second asked for, so none waits long.
+            .rpicam => |camera| if (camera.ended) null else 50,
+            .webcam => 50,
+        };
+    }
+
+    /// Whether the camera stopped by itself, as rpicam-vid does without a camera.
+    pub fn ended(self: Source) bool {
+        return switch (self) {
+            .rpicam => |camera| camera.ended and camera.latest == null,
+            else => false,
+        };
+    }
+
+    pub fn close(self: *Source) void {
+        switch (self.*) {
+            .none, .simulated => {},
+            .rpicam => |camera| camera.stop(),
+            .webcam => |camera| camera.device.close(),
+        }
+        self.* = .none;
+    }
+};
+
+var test_preview: [64 * 48 * 3]u8 = undefined;
+var test_photo: [128 * 96 * 3]u8 = undefined;
+
+test "the simulated camera takes photos larger than its preview, and can fail" {
+    var camera: Simulated = .drawn(&test_preview, .{ .w = 64, .h = 48 }, &test_photo, .{ .w = 128, .h = 96 });
+    var source: Source = .{ .simulated = &camera };
+    try std.testing.expectEqual(64, source.preview().?.width);
+    const photo = try source.capture();
+    try std.testing.expectEqual(128, photo.width);
+    try std.testing.expectEqual(scene.top_band, photo.at(64, 0));
+    try std.testing.expectEqual(null, source.interval());
+    try std.testing.expect(!source.poll());
+    camera.fails = true;
+    try std.testing.expectError(error.CameraFailed, source.capture());
+    var nothing: Source = .none;
+    try std.testing.expectError(error.NoCamera, nothing.capture());
+}

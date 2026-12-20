@@ -1,0 +1,52 @@
+qubix-store 1
+# The Store's sample catalogue, made by scripts/sample.py. The apps are examples.
+
+app field-notes
+title = Field Notes
+version = 1.0.0
+summary = Short notes with the time they were taken.
+size = 4608
+code = N42
+package = packages/field-notes-1.0.0.tar
+sha256 = c3954a4997fc63b204ce384204b6c599ac454bcbd658cabc2e3ed6d08bcd9cf1
+icon = 000000 000000 000000 000000 1fe000 1ff000 183000 1ffff8 1ffff8 180018 180018 1ffff8 180018 180018 180018 180018 180018 180018 1ffff8 1ffff8 000000 000000 000000 000000
+
+app wave-log
+title = Wave Log
+version = 1.2.0
+summary = Keeps a log of the signal levels it hears.
+size = 4608
+code = W17
+package = packages/wave-log-1.2.0.tar
+sha256 = bd9270a829b971bf4c41772f66840ba7c5f7a9a075ab7ce57e8fa404a701deb9
+icon = 000000 000000 000000 010000 010100 011100 011100 051140 055140 055540 155550 155550 155550 155550 055540 055140 051140 011100 011100 010100 010000 000000 000000 000000
+
+app pocket-timer
+title = Pocket Timer
+version = 1.1.0
+summary = Countdowns and a lap timer for the pocket.
+size = 4608
+code = P08
+package = packages/pocket-timer-1.1.0.tar
+sha256 = ac678723410e4812c1364f8e20d09108bb18953599503ea9b9846088c05b7180
+icon = 000000 000000 000000 0003c0 000240 1ffa58 1ffa58 000240 0003c0 01e000 012000 1d2ff8 1d2ff8 012000 01e000 000f00 000900 1fe978 1fe978 000900 000f00 000000 000000 000000
+
+app trail-map
+title = Trail Map
+version = 0.9.0
+summary = Shows a recorded walk on a plain grid.
+size = 4608
+code = M23
+package = packages/trail-map-0.9.0.tar
+sha256 = 6108e26c8aece5c7551fd309ab2db138834f2dbbf06e7ea3e24cba24c2bbff1a
+icon = 000000 000000 000000 007e00 01ff80 03ffc0 07ffe0 0781e0 0781e0 0781e0 0381c0 03ffc0 01ff80 00ff00 00ff00 007e00 003c00 003c00 001800 000000 000000 000000 000000 000000
+
+app trail-log
+title = Trail Log
+version = 1.0.3
+summary = Lists recorded walks with their length and time.
+size = 4608
+code = T51
+package = packages/trail-log-1.0.3.tar
+sha256 = 1cd05c141d7eb10099198fd82d1f85c06eea3d5614a86100b69a8af90bb33d24
+icon = 000000 000000 000000 007e00 01ff80 03ffc0 07ffe0 0781e0 0781e0 0781e0 0381c0 03ffc0 01ff80 00ff00 00ff00 007e00 003c00 003c00 001800 000000 000000 000000 000000 000000

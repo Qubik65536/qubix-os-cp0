@@ -8,7 +8,6 @@ const shell = @import("shell.zig");
 pub const Tool = enum {
     python3,
     ocaml,
-    utop,
     rustc,
     cargo,
     evcxr,
@@ -19,9 +18,9 @@ pub const Tool = enum {
         return switch (self) {
             .python3 => .{ debian, "sudo apt install python3", null },
             .ocaml => .{ debian, "sudo apt install ocaml", null },
-            .utop => .{ debian, "sudo apt install utop", null },
             .rustc, .cargo => .{ debian, "sudo apt install rustc cargo", "or use rustup." },
-            .evcxr => .{ "Install it with cargo:", "cargo install evcxr_repl", null },
+            // The Qubix release has evcxr built for the device, which takes long to build there.
+            .evcxr => .{ "Get evcxr-aarch64-linux.tar.gz", "from a Qubix release, or run:", "cargo install --locked evcxr_repl" },
         };
     }
 };
@@ -53,7 +52,7 @@ pub const Language = enum {
                 .recent = "Recent scripts",
                 .new = "New script",
                 .file_tool = .python3,
-                .prompts = &.{.python3},
+                .prompt_tool = .python3,
                 .prompt_mark = ">>>",
                 .template = "print(\"Hello, world!\")\n",
             },
@@ -63,8 +62,8 @@ pub const Language = enum {
                 .recent = "Recent scripts",
                 .new = "New script",
                 .file_tool = .ocaml,
-                // utop has completion and history; the plain toplevel comes with OCaml.
-                .prompts = &.{ .utop, .ocaml },
+                // Not utop: it draws a full-screen interface, and the screen edits lines itself.
+                .prompt_tool = .ocaml,
                 .prompt_mark = "#",
                 .template = "let () = print_endline \"Hello, world!\"\n",
             },
@@ -74,8 +73,7 @@ pub const Language = enum {
                 .recent = "Recent programs",
                 .new = "New program",
                 .file_tool = .rustc,
-                // Without evcxr, the app's own prompt, which needs rustc.
-                .prompts = &.{ .evcxr, .rustc },
+                .prompt_tool = .evcxr,
                 .prompt_mark = ">>",
                 .template = "fn main() {\n    println!(\"Hello, world!\");\n}\n",
                 .projects = true,
@@ -93,9 +91,8 @@ pub const Info = struct {
     new: []const u8,
     /// What runs a file.
     file_tool: Tool,
-    /// What the interactive prompt runs: the first one installed. For Rust, rustc stands
-    /// for the app's own prompt, "qubix-rust prompt", which builds each entry with rustc.
-    prompts: []const Tool,
+    /// The interpreter that the interactive prompt runs.
+    prompt_tool: Tool,
     /// Shown at the end of the prompt's row.
     prompt_mark: []const u8,
     /// A new file starts with this.
@@ -110,18 +107,6 @@ pub const rust_cache = ".cache/qubix/rust";
 /// The tool that runs an entry.
 pub fn runTool(language: Language, kind: Kind) Tool {
     return if (kind == .project) .cargo else language.info().file_tool;
-}
-
-/// The interactive prompt's tool, or null when none is installed.
-pub fn promptTool(language: Language, tools: Tools) ?Tool {
-    for (language.info().prompts) |tool| if (tools.contains(tool)) return tool;
-    return null;
-}
-
-/// The tool to name when the prompt can't open: the last choice, which comes with the language.
-pub fn missingPrompt(language: Language) Tool {
-    const prompts = language.info().prompts;
-    return prompts[prompts.len - 1];
 }
 
 /// The command line that runs an entry of the language's folder, from the home folder,
@@ -181,7 +166,6 @@ test "each language has its folder, files and new file" {
         try std.testing.expect(info.extension[0] == '.');
         try std.testing.expect(std.mem.endsWith(u8, info.template, "\n"));
         try std.testing.expect(std.mem.indexOf(u8, info.template, "Hello, world!") != null);
-        try std.testing.expect(info.prompts.len > 0);
     }
     try std.testing.expect(Language.rust.info().projects);
     try std.testing.expect(!Language.python.info().projects);
@@ -204,20 +188,9 @@ test "each language runs its files with its own command, quoted for the shell" {
     try expectLine(.rust, "$(x)", .project, "cd 'rust/$(x)' && cargo run");
 }
 
-test "the prompt uses the first tool installed, and says what is missing" {
-    var tools: Tools = .initMany(&.{ .python3, .ocaml });
-    try std.testing.expectEqual(Tool.python3, promptTool(.python, tools).?);
-    try std.testing.expectEqual(Tool.ocaml, promptTool(.ocaml, tools).?);
-    tools.insert(.utop);
-    try std.testing.expectEqual(Tool.utop, promptTool(.ocaml, tools).?);
-    try std.testing.expectEqual(null, promptTool(.rust, tools));
-    tools.insert(.rustc);
-    try std.testing.expectEqual(Tool.rustc, promptTool(.rust, tools));
-    tools.insert(.evcxr);
-    try std.testing.expectEqual(Tool.evcxr, promptTool(.rust, tools));
-    try std.testing.expectEqual(Tool.rustc, missingPrompt(.rust));
-    try std.testing.expectEqual(Tool.ocaml, missingPrompt(.ocaml));
+test "a tool's notice says how to get it" {
+    try std.testing.expectEqualStrings("sudo apt install rustc cargo", Tool.cargo.install()[1].?);
+    try std.testing.expectEqualStrings("cargo install --locked evcxr_repl", Tool.evcxr.install()[2].?);
     try std.testing.expectEqual(Tool.cargo, runTool(.rust, .project));
     try std.testing.expectEqual(Tool.rustc, runTool(.rust, .file));
-    try std.testing.expectEqualStrings("sudo apt install rustc cargo", Tool.cargo.install()[1].?);
 }

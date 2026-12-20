@@ -26,6 +26,12 @@ pub const Query = struct {
         return null;
     }
 
+    /// The first match at or after an offset, without going round.
+    pub fn after(self: Query, bytes: []const u8, from: usize) ?usize {
+        for (@min(from, bytes.len)..bytes.len) |offset| if (self.matchesAt(bytes, offset)) return offset;
+        return null;
+    }
+
     pub fn count(self: Query, bytes: []const u8) usize {
         var result: usize = 0;
         for (0..bytes.len) |offset| result += @intFromBool(self.matchesAt(bytes, offset));
@@ -59,4 +65,6 @@ test "the next match goes round to the start" {
     try std.testing.expectEqual(first, query.next(sample, second + 1).?);
     try std.testing.expectEqual(null, Query.init("cube").next(sample, 0));
     try std.testing.expectEqual(first, query.next(sample, sample.len + 1).?);
+    try std.testing.expectEqual(null, query.after(sample, second + 1));
+    try std.testing.expectEqual(second, query.after(sample, first + 1).?);
 }

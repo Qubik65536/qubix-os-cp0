@@ -77,6 +77,12 @@ pub const Installed = struct {
         }
     }
 
+    /// Reads the installed apps again, such as after the Store installed or removed one.
+    pub fn reload(self: *Installed, gpa: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
+        self.count = 0;
+        self.load(gpa, io, environment);
+    }
+
     /// Gives each built-in app its program, if one lies in `folder`.
     pub fn findBuiltIn(self: *Installed, gpa: std.mem.Allocator, io: std.Io, folder: ?[]const u8) void {
         var index: usize = 0;

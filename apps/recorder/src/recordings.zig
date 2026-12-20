@@ -1,0 +1,413 @@
+//! Recordings on disk: the folder, the names, the list, and a take being written.
+//!
+//! Recordings are mono 16-bit WAV files in ~/recordings (QUBIX_HOME, else HOME), named by the
+//! time the take started, in UTC: 2026-12-20-140712.wav. A transcript has the same name with
+//! .txt. A take is written to a hidden file, .2026-12-20-140712.wav.part, and renamed when it
+//! is saved, so a recording is never seen half-written. A part file left by a crash or a power
+//! cut becomes a recording the next time the app starts.
+
+const std = @import("std");
+const kit = @import("kit");
+const transcripts = @import("transcript.zig");
+const wav = @import("wav.zig");
+
+const Dir = std.Io.Dir;
+
+/// Samples a second: what speech-to-text programs expect.
+pub const rate = 16000;
+pub const max_name = 64;
+pub const max_recordings = 200;
+/// Bars in a recording's outline: one every three pixels of the screen's width.
+pub const outline_bars = 101;
+/// The level of a bar, from the loudest sample it covers: -48 dBFS to 0 dBFS give 0 to 255,
+/// so that quiet speech still shows.
+const floor_db = 48.0;
+
+pub fn level(peak: u16) u8 {
+    if (peak == 0) return 0;
+    const db = 20 * std.math.log10(@as(f64, @floatFromInt(peak)) / 32768.0);
+    return @intFromFloat(std.math.clamp((db + floor_db) / floor_db, 0, 1) * 255);
+}
+
+/// The name for a take that starts at this time, as seconds since 1970 in UTC.
+pub fn nameAt(seconds: u64, buffer: *[max_name]u8) []const u8 {
+    const day = std.time.epoch.EpochSeconds{ .secs = seconds };
+    const year_day = day.getEpochDay().calculateYearDay();
+    const month_day = year_day.calculateMonthDay();
+    const time = day.getDaySeconds();
+    return std.fmt.bufPrint(buffer, "{d}-{d:0>2}-{d:0>2}-{d:0>2}{d:0>2}{d:0>2}", .{
+        year_day.year,          month_day.month.numeric(), @as(u8, month_day.day_index) + 1,
+        time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(),
+    }) catch unreachable;
+}
+
+/// A name to show. A time name reads "Dec 20, 14:07"; another, such as packing-list, reads
+/// "Packing list".
+pub fn title(name: []const u8, buffer: *[max_name]u8) []const u8 {
+    if (name.len >= 17 and name[4] == '-' and name[10] == '-') {
+        if (kit.Date.parse(name[0..10])) |date| {
+            var date_text: [12]u8 = undefined;
+            const shown = date.print(&date_text);
+            // "Dec 20, 2026" without the year.
+            return std.fmt.bufPrint(buffer, "{s}, {s}:{s}", .{ shown[0 .. shown.len - 6], name[11..13], name[13..15] }) catch name;
+        } else |_| {}
+    }
+    const length = @min(name.len, buffer.len);
+    for (name[0..length], buffer[0..length]) |from, *to| to.* = if (from == '-' or from == '_') ' ' else from;
+    if (length > 0) buffer[0] = std.ascii.toUpper(buffer[0]);
+    return buffer[0..length];
+}
+
+/// Writes "<folder>/<name><ending>" into the buffer.
+pub fn pathOf(folder: []const u8, name: []const u8, ending: []const u8, buffer: []u8) ![]const u8 {
+    return std.fmt.bufPrint(buffer, "{s}/{s}{s}", .{ folder, name, ending });
+}
+
+/// Formats a time as m:ss.
+pub fn writeClock(ms: u64, buffer: *[16]u8) []const u8 {
+    const seconds = ms / 1000;
+    return std.fmt.bufPrint(buffer, "{d}:{d:0>2}", .{ seconds / 60, seconds % 60 }) catch unreachable;
+}
+
+pub const Entry = struct {
+    name_buffer: [max_name]u8 = undefined,
+    name_len: usize = 0,
+    duration_ms: u64 = 0,
+    has_transcript: bool = false,
+    modified: i96 = 0,
+
+    pub fn name(self: *const Entry) []const u8 {
+        return self.name_buffer[0..self.name_len];
+    }
+};
+
+/// Reads the header of a recording. Null when it is not one this app can play.
+pub fn readInfo(io: std.Io, folder: Dir, file_name: []const u8) ?wav.Info {
+    const file = folder.openFile(io, file_name, .{}) catch return null;
+    defer file.close(io);
+    const size = file.length(io) catch return null;
+    var head: [4096]u8 = undefined;
+    const got = file.readPositionalAll(io, &head, 0) catch return null;
+    return wav.parse(head[0..got], size) catch null;
+}
+
+/// The recordings in the folder, newest first.
+pub const List = struct {
+    entries: [max_recordings]Entry = undefined,
+    count: usize = 0,
+
+    fn newerFirst(_: void, a: Entry, b: Entry) bool {
+        if (a.modified != b.modified) return a.modified > b.modified;
+        return std.mem.order(u8, a.name(), b.name()) == .gt;
+    }
+
+    pub fn read(self: *List, io: std.Io, folder_path: []const u8) void {
+        self.count = 0;
+        var folder = Dir.cwd().openDir(io, folder_path, .{ .iterate = true }) catch return;
+        defer folder.close(io);
+        var iterator = folder.iterate();
+        while (iterator.next(io) catch null) |found| {
+            if (self.count == max_recordings) break;
+            const name = found.name;
+            if (name.len == 0 or name[0] == '.' or !std.mem.endsWith(u8, name, ".wav")) continue;
+            const stem = name[0 .. name.len - 4];
+            if (stem.len > max_name - 4) continue;
+            const info = readInfo(io, folder, name) orelse continue;
+            var entry: Entry = .{ .duration_ms = info.durationMs(), .name_len = stem.len };
+            @memcpy(entry.name_buffer[0..stem.len], stem);
+            if (folder.statFile(io, name, .{})) |stat| entry.modified = stat.mtime.nanoseconds else |_| {}
+            var transcript_name: [max_name]u8 = undefined;
+            const text_name = std.fmt.bufPrint(&transcript_name, "{s}.txt", .{stem}) catch unreachable;
+            entry.has_transcript = if (folder.access(io, text_name, .{})) true else |_| false;
+            self.entries[self.count] = entry;
+            self.count += 1;
+        }
+        std.mem.sort(Entry, self.entries[0..self.count], {}, newerFirst);
+    }
+
+    pub fn find(self: *const List, name: []const u8) ?usize {
+        for (self.entries[0..self.count], 0..) |*entry, index| if (std.mem.eql(u8, entry.name(), name)) return index;
+        return null;
+    }
+};
+
+/// A name not yet taken in the folder: the name itself, else with -2, -3 and so on.
+fn freeName(io: std.Io, folder: Dir, wanted: []const u8, buffer: *[max_name]u8) ![]const u8 {
+    var number: usize = 1;
+    while (number < 100) : (number += 1) {
+        const name = if (number == 1)
+            try std.fmt.bufPrint(buffer, "{s}", .{wanted})
+        else
+            try std.fmt.bufPrint(buffer, "{s}-{d}", .{ wanted, number });
+        var file_name: [max_name + 8]u8 = undefined;
+        folder.access(io, try std.fmt.bufPrint(&file_name, "{s}.wav", .{name}), .{}) catch return name;
+    }
+    return error.PathAlreadyExists;
+}
+
+/// Writes the header of a part file with its real sizes, makes sure the file is on disk, and
+/// renames it to its recording. Returns the name of the recording.
+fn completePart(io: std.Io, folder: Dir, file: std.Io.File, part_name: []const u8, wanted: []const u8, buffer: *[max_name]u8) ![]const u8 {
+    const size = try file.length(io);
+    const data_size: u32 = @intCast(@min((size -| wav.header_size) / 2 * 2, std.math.maxInt(u32) - 64));
+    try file.writePositionalAll(io, &wav.header(rate, data_size), 0);
+    if (size > wav.header_size + data_size) try file.setLength(io, wav.header_size + data_size);
+    // On disk before the rename, so that a power cut can't leave an empty recording.
+    try file.sync(io);
+    const name = try freeName(io, folder, wanted, buffer);
+    var file_name: [max_name + 8]u8 = undefined;
+    try folder.rename(part_name, folder, try std.fmt.bufPrint(&file_name, "{s}.wav", .{name}), io);
+    return name;
+}
+
+/// Turns the part files that a crash left into recordings. Returns how many.
+pub fn recover(io: std.Io, folder_path: []const u8) usize {
+    var folder = Dir.cwd().openDir(io, folder_path, .{ .iterate = true }) catch return 0;
+    defer folder.close(io);
+    var names: [16][max_name + 16]u8 = undefined;
+    var lengths: [16]usize = undefined;
+    var found_count: usize = 0;
+    // Renaming while iterating could skip entries: collect first.
+    var iterator = folder.iterate();
+    while (iterator.next(io) catch null) |found| {
+        const name = found.name;
+        if (found_count == names.len or name.len > names[0].len) continue;
+        if (name.len < 11 or name[0] != '.' or !std.mem.endsWith(u8, name, ".wav.part")) continue;
+        @memcpy(names[found_count][0..name.len], name);
+        lengths[found_count] = name.len;
+        found_count += 1;
+    }
+    var recovered: usize = 0;
+    for (names[0..found_count], lengths[0..found_count]) |*name_buffer, length| {
+        const part_name = name_buffer[0..length];
+        const file = folder.openFile(io, part_name, .{ .mode = .read_write }) catch continue;
+        defer file.close(io);
+        var buffer: [max_name]u8 = undefined;
+        _ = completePart(io, folder, file, part_name, part_name[1 .. length - ".wav.part".len], &buffer) catch continue;
+        recovered += 1;
+    }
+    return recovered;
+}
+
+/// A take being recorded: samples go straight to its part file.
+pub const Take = struct {
+    io: std.Io,
+    folder: Dir,
+    file: std.Io.File,
+    part_buffer: [max_name + 16]u8 = undefined,
+    part_len: usize = 0,
+    name_buffer: [max_name]u8 = undefined,
+    name_len: usize = 0,
+    samples: u64 = 0,
+
+    fn partName(self: *const Take) []const u8 {
+        return self.part_buffer[0..self.part_len];
+    }
+
+    pub fn name(self: *const Take) []const u8 {
+        return self.name_buffer[0..self.name_len];
+    }
+
+    pub fn durationMs(self: *const Take) u64 {
+        return self.samples * 1000 / rate;
+    }
+
+    /// Creates the folder if needed and the part file, with a header of zero samples.
+    pub fn begin(io: std.Io, folder_path: []const u8, wanted: []const u8) !Take {
+        try Dir.cwd().createDirPath(io, folder_path);
+        const folder = try Dir.cwd().openDir(io, folder_path, .{});
+        errdefer folder.close(io);
+        var take: Take = .{ .io = io, .folder = folder, .file = undefined };
+        const part = try std.fmt.bufPrint(&take.part_buffer, ".{s}.wav.part", .{wanted});
+        take.part_len = part.len;
+        @memcpy(take.name_buffer[0..wanted.len], wanted);
+        take.name_len = wanted.len;
+        take.file = try folder.createFile(io, part, .{ .exclusive = true, .read = true });
+        errdefer {
+            take.file.close(io);
+            folder.deleteFile(io, part) catch {};
+        }
+        try take.file.writePositionalAll(io, &wav.header(rate, 0), 0);
+        return take;
+    }
+
+    pub fn append(self: *Take, samples: []const i16) !void {
+        var bytes: [8192]u8 = undefined;
+        var rest = samples;
+        while (rest.len > 0) {
+            const count = @min(rest.len, bytes.len / 2);
+            const encoded = wav.encode(rest[0..count], &bytes);
+            try self.file.writePositionalAll(self.io, encoded, wav.header_size + self.samples * 2);
+            self.samples += count;
+            rest = rest[count..];
+        }
+    }
+
+    /// Completes the file and renames it to its recording. Returns the name it got, which has a
+    /// number added when the name was taken meanwhile.
+    pub fn save(self: *Take, buffer: *[max_name]u8) ![]const u8 {
+        defer self.folder.close(self.io);
+        defer self.file.close(self.io);
+        return completePart(self.io, self.folder, self.file, self.partName(), self.name(), buffer);
+    }
+
+    pub fn discard(self: *Take) void {
+        self.file.close(self.io);
+        self.folder.deleteFile(self.io, self.partName()) catch {};
+        self.folder.close(self.io);
+    }
+};
+
+/// Fills the outline of a recording: the level of each part. Returns the file's header.
+pub fn readOutline(io: std.Io, folder_path: []const u8, name: []const u8, bars: *[outline_bars]u8) ?wav.Info {
+    @memset(bars, 0);
+    var folder = Dir.cwd().openDir(io, folder_path, .{}) catch return null;
+    defer folder.close(io);
+    var file_name: [max_name + 8]u8 = undefined;
+    const wav_name = std.fmt.bufPrint(&file_name, "{s}.wav", .{name}) catch return null;
+    const info = readInfo(io, folder, wav_name) orelse return null;
+    const file = folder.openFile(io, wav_name, .{}) catch return null;
+    defer file.close(io);
+    const frames = info.frames();
+    if (frames == 0) return info;
+    var chunk: [16384]u8 = undefined;
+    var peaks: [outline_bars]u16 = @splat(0);
+    var frame: usize = 0;
+    const frame_size = 2 * @as(usize, info.channels);
+    while (frame < frames) {
+        const want = @min(chunk.len / frame_size, frames - frame) * frame_size;
+        const got = file.readPositionalAll(io, chunk[0..want], info.data_start + frame * frame_size) catch break;
+        if (got < frame_size) break;
+        for (0..got / frame_size) |index| {
+            const value = std.mem.readInt(i16, chunk[index * frame_size ..][0..2], .little);
+            const bar = (frame + index) * outline_bars / frames;
+            peaks[bar] = @max(peaks[bar], @abs(value));
+        }
+        frame += got / frame_size;
+    }
+    for (bars, peaks) |*bar, peak| bar.* = level(peak);
+    return info;
+}
+
+/// Reads a recording's transcript. False when it has none.
+pub fn loadTranscript(io: std.Io, folder_path: []const u8, name: []const u8, transcript: *transcripts.Transcript, buffer: []u8) bool {
+    var path: [Dir.max_path_bytes]u8 = undefined;
+    const file_path = pathOf(folder_path, name, ".txt", &path) catch return false;
+    const text = Dir.cwd().readFile(io, file_path, buffer) catch return false;
+    transcript.parse(text);
+    return true;
+}
+
+/// Writes a transcript beside its recording: to a temporary file first, then renamed.
+pub fn saveTranscript(io: std.Io, folder_path: []const u8, name: []const u8, transcript: *const transcripts.Transcript, buffer: []u8) !void {
+    var writer: std.Io.Writer = .fixed(buffer);
+    try transcript.format(&writer);
+    var folder = try Dir.cwd().openDir(io, folder_path, .{});
+    defer folder.close(io);
+    var temporary: [max_name + 16]u8 = undefined;
+    var final: [max_name + 8]u8 = undefined;
+    const temporary_name = try std.fmt.bufPrint(&temporary, ".{s}.txt.new", .{name});
+    folder.writeFile(io, .{ .sub_path = temporary_name, .data = writer.buffered() }) catch |err| {
+        folder.deleteFile(io, temporary_name) catch {};
+        return err;
+    };
+    try folder.rename(temporary_name, folder, try std.fmt.bufPrint(&final, "{s}.txt", .{name}), io);
+}
+
+/// A path in a fresh folder for a test, relative to the working directory.
+pub fn testFolder(directory: *const std.testing.TmpDir, buffer: []u8) ![]const u8 {
+    return std.fmt.bufPrint(buffer, ".zig-cache/tmp/{s}", .{directory.sub_path});
+}
+
+var test_list: List = .{};
+
+test "names follow the time, and titles read well" {
+    var buffer: [max_name]u8 = undefined;
+    // 2026-12-20 14:07:12 UTC.
+    try std.testing.expectEqualStrings("2026-12-20-140712", nameAt(1797775632, &buffer));
+    var shown: [max_name]u8 = undefined;
+    try std.testing.expectEqualStrings("Dec 20, 14:07", title("2026-12-20-140712", &shown));
+    try std.testing.expectEqualStrings("Dec 20, 14:07", title("2026-12-20-140712-2", &shown));
+    try std.testing.expectEqualStrings("Packing list", title("packing-list", &shown));
+}
+
+test "levels: silence is zero and full scale is the top" {
+    try std.testing.expectEqual(0, level(0));
+    try std.testing.expectEqual(255, level(32768));
+    try std.testing.expect(level(1000) > 0 and level(1000) < level(10000));
+}
+
+test "a take is saved whole, a second one with the same name gets a number" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    var name: [max_name]u8 = undefined;
+    for (0..2) |round| {
+        var take = try Take.begin(io, folder, "note");
+        var samples: [5000]i16 = undefined;
+        for (&samples, 0..) |*value, index| value.* = @intCast(@as(i32, @intCast(index % 200)) * 100 - 10000);
+        try take.append(&samples);
+        try take.append(samples[0..100]);
+        try std.testing.expectEqual(5100, take.samples);
+        const saved = try take.save(&name);
+        try std.testing.expectEqualStrings(if (round == 0) "note" else "note-2", saved);
+    }
+    test_list.read(io, folder);
+    try std.testing.expectEqual(2, test_list.count);
+    const info = readInfo(io, directory.dir, "note.wav").?;
+    try std.testing.expectEqual(5100, info.frames());
+    try std.testing.expectEqual(5100 * 1000 / rate, test_list.entries[0].duration_ms);
+    var bars: [outline_bars]u8 = undefined;
+    _ = readOutline(io, folder, "note", &bars).?;
+    // Peaks of 10000, about -10 dBFS.
+    try std.testing.expect(bars[0] > 150 and bars[0] < 255);
+}
+
+test "a discarded take leaves nothing, and a crashed one is recovered" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    var take = try Take.begin(io, folder, "gone");
+    try take.append(&.{ 1, 2, 3 });
+    take.discard();
+    test_list.read(io, folder);
+    try std.testing.expectEqual(0, test_list.count);
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, ".gone.wav.part", .{}));
+
+    // A crash: the file is left with a header of zero samples and an odd byte at the end.
+    var crashed = try Take.begin(io, folder, "2026-12-20-140712");
+    try crashed.append(&.{ 5, 6, 7, 8 });
+    crashed.file.close(io);
+    crashed.folder.close(io);
+    const part = try directory.dir.openFile(io, ".2026-12-20-140712.wav.part", .{ .mode = .read_write });
+    try part.writePositionalAll(io, "x", wav.header_size + 8);
+    part.close(io);
+    try std.testing.expectEqual(1, recover(io, folder));
+    const info = readInfo(io, directory.dir, "2026-12-20-140712.wav").?;
+    try std.testing.expectEqual(4, info.frames());
+    const stat = try directory.dir.statFile(io, "2026-12-20-140712.wav", .{});
+    try std.testing.expectEqual(wav.header_size + 8, stat.size);
+    try std.testing.expectEqual(0, recover(io, folder));
+}
+
+test "a transcript is saved beside its recording and read back" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    const Static = struct {
+        var transcript: transcripts.Transcript = .{};
+        var copy: transcripts.Transcript = .{};
+        var text: [4096]u8 = undefined;
+    };
+    Static.transcript.parse(transcripts.sample);
+    try saveTranscript(io, folder, "packing-list", &Static.transcript, &Static.text);
+    try std.testing.expect(loadTranscript(io, folder, "packing-list", &Static.copy, &Static.text));
+    try std.testing.expectEqual(3, Static.copy.count);
+    try std.testing.expect(!loadTranscript(io, folder, "other", &Static.copy, &Static.text));
+}

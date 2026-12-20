@@ -1,0 +1,167 @@
+//! Packages: an app's folder as a tar archive. The Store unpacks one only after its checksum
+//! matches the catalogue, and only as plain files and folders inside the app's own folder.
+
+const std = @import("std");
+
+pub const Sha256 = std.crypto.hash.sha2.Sha256;
+pub const max_files = 64;
+/// The most an unpacked app may take, so that a package can't fill the disk.
+pub const max_unpacked = 64 << 20;
+
+/// The value of `key = ...` in an app.conf.
+pub fn confValue(conf: []const u8, key: []const u8) ?[]const u8 {
+    var lines = std.mem.tokenizeAny(u8, conf, "\r\n");
+    while (lines.next()) |line| {
+        const trimmed = std.mem.trim(u8, line, " \t");
+        if (trimmed.len == 0 or trimmed[0] == '#') continue;
+        const equals = std.mem.indexOfScalar(u8, trimmed, '=') orelse continue;
+        if (!std.mem.eql(u8, std.mem.trim(u8, trimmed[0..equals], " \t"), key)) continue;
+        const value = std.mem.trim(u8, trimmed[equals + 1 ..], " \t");
+        return if (value.len == 0) null else value;
+    }
+    return null;
+}
+
+/// A path inside the archive without a leading "./".
+fn withoutDot(path: []const u8) []const u8 {
+    var rest = path;
+    while (std.mem.startsWith(u8, rest, "./")) rest = rest[2..];
+    return std.mem.trimEnd(u8, rest, "/");
+}
+
+/// Relative, without .. or backslashes, so it stays inside the app's folder.
+fn isSafePath(path: []const u8) bool {
+    if (path.len == 0 or path[0] == '/' or std.mem.indexOfAny(u8, path, "\\:") != null) return false;
+    var parts = std.mem.splitScalar(u8, path, '/');
+    while (parts.next()) |part| {
+        if (part.len == 0 or std.mem.eql(u8, part, ".") or std.mem.eql(u8, part, "..")) return false;
+    }
+    return true;
+}
+
+fn permissions(mode: u32) std.Io.File.Permissions {
+    const has_bit = std.Io.File.Permissions.has_executable_bit;
+    return if (has_bit and mode & 0o100 != 0) .executable_file else .default_file;
+}
+
+/// What a package must be: the app the catalogue lists, at its version.
+pub const Expected = struct {
+    name: []const u8,
+    version: []const u8,
+};
+
+/// Whether the unpacked folder is that app: its app.conf names it and its version, and it has
+/// a program. Windows takes the device's program too, which only runs there.
+fn check(io: std.Io, folder: std.Io.Dir, expected: Expected) !void {
+    var buffer: [2048]u8 = undefined;
+    const conf = folder.readFile(io, "app.conf", &buffer) catch return error.NoAppConf;
+    if (!std.mem.eql(u8, confValue(conf, "name") orelse "", expected.name)) return error.WrongApp;
+    if (!std.mem.eql(u8, confValue(conf, "version") orelse "", expected.version)) return error.WrongVersion;
+    _ = folder.statFile(io, "app", .{}) catch folder.statFile(io, "app.exe", .{}) catch return error.NoProgram;
+}
+
+/// Unpacks a tar archive into `folder`, which should be empty. Links, devices and paths that
+/// leave the folder are refused, and so is a folder that isn't the app it should be. On an error
+/// the caller deletes the folder.
+pub fn unpack(io: std.Io, archive: *std.Io.Reader, folder: std.Io.Dir, expected: Expected) !void {
+    var name_buffer: [256]u8 = undefined;
+    var link_buffer: [256]u8 = undefined;
+    var entries: std.tar.Iterator = .init(archive, .{ .file_name_buffer = &name_buffer, .link_name_buffer = &link_buffer });
+    var files: usize = 0;
+    var total: u64 = 0;
+    while (try entries.next()) |entry| {
+        const path = withoutDot(entry.name);
+        if (path.len == 0 and entry.kind == .directory) continue;
+        if (!isSafePath(path)) return error.UnsafePath;
+        switch (entry.kind) {
+            .directory => try folder.createDirPath(io, path),
+            .sym_link => return error.LinkInPackage,
+            .file => {
+                files += 1;
+                total += entry.size;
+                if (files > max_files) return error.TooManyFiles;
+                if (total > max_unpacked) return error.TooBig;
+                if (std.fs.path.dirname(path)) |parent| try folder.createDirPath(io, parent);
+                const file = try folder.createFile(io, path, .{ .exclusive = true, .permissions = permissions(entry.mode) });
+                defer file.close(io);
+                var buffer: [4096]u8 = undefined;
+                var writer = file.writer(io, &buffer);
+                try entries.streamRemaining(entry, &writer.interface);
+                try writer.interface.flush();
+            },
+        }
+    }
+    try check(io, folder, expected);
+}
+
+/// A package made in memory, for the tests.
+pub fn testPackage(buffer: []u8, name: []const u8, version: []const u8, extra: ?[]const u8) ![]const u8 {
+    var out: std.Io.Writer = .fixed(buffer);
+    var archive: std.tar.Writer = .{ .underlying_writer = &out };
+    var conf: [128]u8 = undefined;
+    try archive.writeFileBytes("app.conf", try std.fmt.bufPrint(&conf, "name = {s}\nversion = {s}\nlanguage = sh\n", .{ name, version }), .{ .mode = 0o644 });
+    try archive.writeFileBytes("icon.txt", "", .{ .mode = 0o644 });
+    try archive.writeFileBytes("app", "#!/bin/sh\necho test\n", .{ .mode = 0o755 });
+    if (extra) |path| try archive.writeFileBytes(path, "extra", .{ .mode = 0o644 });
+    try archive.finishPedantically();
+    return out.buffered();
+}
+
+fn unpackBytes(io: std.Io, bytes: []const u8, folder: std.Io.Dir, expected: Expected) !void {
+    var reader: std.Io.Reader = .fixed(bytes);
+    return unpack(io, &reader, folder, expected);
+}
+
+var test_archive: [16 * 1024]u8 = undefined;
+
+test "a package unpacks into an app folder, with its program executable" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const bytes = try testPackage(&test_archive, "pocket-timer", "1.1.0", "data/sounds/beep.txt");
+    try unpackBytes(io, bytes, directory.dir, .{ .name = "pocket-timer", .version = "1.1.0" });
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("extra", try directory.dir.readFile(io, "data/sounds/beep.txt", &buffer));
+    if (std.Io.File.Permissions.has_executable_bit) {
+        const stat = try directory.dir.statFile(io, "app", .{});
+        try std.testing.expect(stat.permissions.toMode() & 0o100 != 0);
+    }
+}
+
+test "a package that isn't the app, or leaves its folder, is refused" {
+    const io = std.testing.io;
+    const cases = [_]struct { name: []const u8, version: []const u8, extra: ?[]const u8, failure: anyerror }{
+        .{ .name = "other-app", .version = "1.1.0", .extra = null, .failure = error.WrongApp },
+        .{ .name = "pocket-timer", .version = "1.0.0", .extra = null, .failure = error.WrongVersion },
+        .{ .name = "pocket-timer", .version = "1.1.0", .extra = "../escape.txt", .failure = error.UnsafePath },
+        .{ .name = "pocket-timer", .version = "1.1.0", .extra = "/etc/escape.txt", .failure = error.UnsafePath },
+    };
+    for (cases) |case| {
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        const bytes = try testPackage(&test_archive, case.name, case.version, case.extra);
+        try std.testing.expectError(case.failure, unpackBytes(io, bytes, directory.dir, .{ .name = "pocket-timer", .version = "1.1.0" }));
+    }
+}
+
+test "a link or a broken archive is refused" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var out: std.Io.Writer = .fixed(&test_archive);
+    var archive: std.tar.Writer = .{ .underlying_writer = &out };
+    try archive.writeLink("app", "/bin/sh", .{});
+    try archive.finishPedantically();
+    try std.testing.expectError(error.LinkInPackage, unpackBytes(io, out.buffered(), directory.dir, .{ .name = "a", .version = "1" }));
+
+    const bytes = try testPackage(&test_archive, "pocket-timer", "1.1.0", null);
+    var broken: [1000]u8 = undefined;
+    @memcpy(&broken, bytes[0..1000]);
+    try std.testing.expect(std.meta.isError(unpackBytes(io, &broken, directory.dir, .{ .name = "pocket-timer", .version = "1.1.0" })));
+}
+
+test "app.conf values" {
+    try std.testing.expectEqualStrings("1.0.0", confValue("# x\nname = a\nversion = 1.0.0\n", "version").?);
+    try std.testing.expect(confValue("name = a\n", "version") == null);
+    try std.testing.expect(confValue("version =\n", "version") == null);
+}

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Trail Log: a placeholder from the Store's sample catalogue.
+echo "Trail Log 1.0.3 is a sample app. It has no screen yet."

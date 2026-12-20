@@ -1,0 +1,3 @@
+#!/bin/sh
+# Pocket Timer: a placeholder from the Store's sample catalogue.
+echo "Pocket Timer 1.0.0 is a sample app. It has no screen yet."
