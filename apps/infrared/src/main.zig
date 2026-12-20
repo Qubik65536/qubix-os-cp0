@@ -1,8 +1,8 @@
 //! Infrared: remotes with six buttons a page, which learn commands from the original remotes
 //! and send them.
 //!
-//! The remotes are kept in ~/.config/qubix/infrared.conf; QUBIX_HOME stands in for the home
-//! folder. On Linux the app uses the LIRC devices of the receiver and transmitter.
+//! The remotes are kept in infrared.conf in the configuration folder of the kit,
+//! ~/.config/qubix; QUBIX_HOME stands in for the home folder. On Linux the app uses the LIRC devices of the receiver and transmitter.
 //! QUBIX_IR_SIM names a file of recorded timings to learn from instead, such as
 //! src/remote.ir, and QUBIX_IR_SENT a file that gets what the simulation sends.
 
@@ -41,8 +41,7 @@ fn openPort(io: std.Io, environment: *const std.process.Environ.Map) screen.Port
 
 pub fn main(init: std.process.Init) !void {
     const environment = init.environ_map;
-    const home = environment.get("QUBIX_HOME") orelse environment.get("HOME");
-    const path = if (home) |folder| std.fmt.bufPrint(&path_buffer, "{s}/.config/qubix/infrared.conf", .{folder}) catch null else null;
+    const path = kit.paths.config(environment, "infrared.conf", &path_buffer);
     infrared = .{ .io = init.io, .port = openPort(init.io, environment), .path = path };
     defer if (infrared.port == .lirc) device.close();
     infrared.load();

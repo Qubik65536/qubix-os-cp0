@@ -136,8 +136,6 @@ pub const Infrared = struct {
     assembler: timings.Assembler = .{},
     captured: ?Command = null,
     hold: ?Hold = null,
-    /// Tab is down: the keyboard's own repeats don't switch again.
-    tab_down: bool = false,
     message: Message = .none,
     /// What was sent last, and the repeat codes after it.
     sent: [24]u8 = undefined,
@@ -185,7 +183,7 @@ pub const Infrared = struct {
         var writer: std.Io.Writer = .fixed(&file_text);
         try self.remotes.write(&writer);
         const cwd = std.Io.Dir.cwd();
-        if (std.fs.path.dirname(path)) |folder| try cwd.createDirPath(self.io, folder);
+        try kit.paths.makeParent(self.io, path);
         var temporary_buffer: [1100]u8 = undefined;
         const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{path});
         cwd.writeFile(self.io, .{ .sub_path = temporary, .data = writer.buffered() }) catch |err| {
@@ -207,7 +205,6 @@ pub const Infrared = struct {
 
     /// Enter: the frame now, then repeats while it is held. An empty button sends nothing.
     fn press(self: *Infrared) void {
-        if (self.hold != null) return; // the keyboard repeating a held Enter
         const command = self.selected().command orelse return;
         if (!self.port.canSend()) {
             self.message = .no_transmitter;
@@ -381,9 +378,10 @@ pub const Infrared = struct {
         }
         if (!event.down) {
             if (event.is(.enter)) self.hold = null;
-            if (event.is(.tab)) self.tab_down = false;
             return .none;
         }
+        // A held Enter sends repeat codes of its own, and a held Tab switches once.
+        if (event.repeat) return .none;
         if (event.ctrl or event.alt or event.function) return .none;
         switch (self.mode) {
             .listening => {
@@ -404,8 +402,7 @@ pub const Infrared = struct {
             return .none;
         };
         if (event.is(.tab)) {
-            if (!self.tab_down) self.remote = (self.remote + 1) % self.remotes.count;
-            self.tab_down = true;
+            self.remote = (self.remote + 1) % self.remotes.count;
             self.message = .none;
         } else if (isLetter(event, 'n')) {
             self.pages[self.remote] = (self.page() + 1) % self.current().pages();
@@ -586,6 +583,11 @@ fn key(app: *Infrared, which: @FieldType(kit.KeyEvent, "key"), down: bool) kit.A
     return app.handleKey(.{ .key = which, .down = down });
 }
 
+/// The keyboard sending a held key again.
+fn repeatKey(app: *Infrared, which: @FieldType(kit.KeyEvent, "key")) kit.Action {
+    return app.handleKey(.{ .key = which, .down = true, .repeat = true });
+}
+
 fn letter(app: *Infrared, character: u8) kit.Action {
     return key(app, .{ .character = character }, true);
 }
@@ -618,7 +620,7 @@ test "the tour: Tab switches to Sound and back, N turns to page two" {
     try std.testing.expectEqualStrings("Mute", app.selected().label.slice());
     _ = key(app, .{ .named = .tab }, true);
     // The keyboard repeating a held Tab doesn't switch again.
-    _ = key(app, .{ .named = .tab }, true);
+    _ = repeatKey(app, .{ .named = .tab });
     try std.testing.expectEqualStrings("Sound", app.current().name.slice());
     _ = letter(app, 'n');
     try std.testing.expectEqual(0, app.page()); // Sound has one page
@@ -661,8 +663,13 @@ test "Mute is learned from the remote, saved to the file, and sent" {
     try std.testing.expectEqual(Mode.captured, app.mode);
     try std.testing.expectEqual(nec.Code.standard(0x10, 0x04), app.captured.?.nec);
     renderBoth(app);
+    const sends = test_simulated.sends;
     _ = key(app, .{ .named = .enter }, true);
     try std.testing.expectEqual(Message.saved, app.message);
+    // Enter still held after saving doesn't send what was learned.
+    _ = repeatKey(app, .{ .named = .enter });
+    try std.testing.expectEqual(sends, test_simulated.sends);
+    try std.testing.expectEqual(null, app.hold);
     var text_buffer: [4096]u8 = undefined;
     const text = try std.Io.Dir.cwd().readFile(io, path, &text_buffer);
     try std.testing.expect(std.mem.indexOf(u8, text, "button Mute nec 10 04\n") != null);
@@ -782,7 +789,7 @@ test "a held button sends its frame, then repeat codes only while held" {
     try std.testing.expectEqual(nec.frame_len, test_simulated.lastSent().len);
     try std.testing.expectEqual(108, app.tickInterval().?);
     play(app, 50);
-    _ = key(app, .{ .named = .enter }, true); // the keyboard's own repeat
+    _ = repeatKey(app, .{ .named = .enter }); // the keyboard's own repeat
     try std.testing.expectEqual(1, test_simulated.sends);
     play(app, 300); // at 108, 216 and 324 ms
     try std.testing.expectEqual(4, test_simulated.sends);
@@ -872,7 +879,9 @@ test "random keys and time keep every rule" {
             const down = random.uintLessThan(u8, 4) != 0;
             const was_learning = app.mode != .browse;
             const before = if (pressed == .named and pressed.named == .esc and was_learning) written(app, &test_before) else "";
-            if (key(app, pressed, down) == .quit) {
+            // Enter pressed while it is down is the keyboard repeating it.
+            const repeat = down and enter_down and pressed == .named and pressed.named == .enter;
+            if (app.handleKey(.{ .key = pressed, .down = down, .repeat = repeat }) == .quit) {
                 try std.testing.expect(!was_learning);
                 continue;
             }

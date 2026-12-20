@@ -1319,7 +1319,9 @@ untested.
 The buttons are tiles, three to a row as on Home, with the label and below it what the button
 holds. The line under them says what happened and shows the page, such as `1 / 2`. An empty
 button sends nothing, so its hint bar shows `r name` in place of `ent send`; R works on every
-button.
+button. Keys that the keyboard repeats while held do nothing outside the name fields: a held
+Enter sends the protocol's own repeat codes, a held Tab switches once, and Enter held after
+saving a learned command doesn't send it.
 
 Each remote has its own pages of six buttons in the same grid as [Home](#home).
 Rename buttons to suit the appliance. Keep frequent actions on the first page and
