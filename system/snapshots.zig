@@ -129,14 +129,27 @@ fn seconds(comptime count: usize) []const u8 {
     return events;
 }
 
+fn repeated(comptime events: []const u8, comptime count: usize) []const u8 {
+    comptime var all: []const u8 = "";
+    inline for (0..count) |_| all = all ++ events;
+    return all;
+}
+
 /// Typed into Calculator, a line at a time.
-const calculator_lines = typed("square(x) = x^2") ++ typed("square(12)") ++ typed("r = 2") ++ typed("pi * r^2") ++ typed("1 / 0");
+const calculator_lines = typed("square(x) = x^2") ++ typed("0xFF & 0x0F") ++ typed("32 MiB to KiB") ++ typed("sqrt(-4)");
+/// A plot of the function, traced to x = 2.
+const calculator_graph = typed("plot(square(x))") ++ repeated("key down c\n", 10);
+
+/// The events that type a line, without Enter.
+fn drafted(comptime line: []const u8) []const u8 {
+    comptime var events: []const u8 = "";
+    inline for (line) |character| events = events ++ (if (character == ' ') "key down space\n" else "key down " ++ [_]u8{character} ++ "\n");
+    return events;
+}
 
 /// The events that type a line and press Enter.
 fn typed(comptime line: []const u8) []const u8 {
-    comptime var events: []const u8 = "";
-    inline for (line) |character| events = events ++ (if (character == ' ') "key down space\n" else "key down " ++ [_]u8{character} ++ "\n");
-    return events ++ "key down enter\n";
+    return drafted(line) ++ "key down enter\n";
 }
 
 const sample_installed = [_]apps.App{
@@ -162,7 +175,11 @@ const snapshots = [_]Snapshot{
     .{ .name = "colours-orange", .events = "theme orange\n", .subject = .colors },
     .{ .name = "full-battery", .events = "clock 00:00\nbattery 100\ncharging on\nwifi 0\n", .in_documents = false },
     .{ .name = "home-installed", .events = device ++ installed_page, .installed = true },
-    .{ .name = "calculator", .events = device ++ calculator_lines, .subject = .calculator },
+    .{ .name = "calculator", .events = device ++ calculator_lines ++ drafted("plot(square(x))"), .subject = .calculator },
+    .{ .name = "calculator-orange", .events = device ++ "theme orange\n" ++ calculator_lines, .subject = .calculator, .in_documents = false },
+    .{ .name = "calculator-tools", .events = device ++ calculator_lines ++ "key down tab\n", .subject = .calculator },
+    .{ .name = "calculator-graph", .events = device ++ calculator_lines ++ calculator_graph, .subject = .calculator },
+    .{ .name = "calculator-graph-orange", .events = device ++ "theme orange\n" ++ calculator_lines ++ calculator_graph, .subject = .calculator, .in_documents = false },
     .{ .name = "network", .events = device, .subject = .network },
     .{ .name = "gps", .events = device ++ "key down enter\n" ++ seconds(75), .subject = .gps },
     .{ .name = "gps-trip", .events = device ++ "key down enter\n" ++ seconds(75) ++ "key down c\nkey down c\n", .subject = .gps, .in_documents = false },

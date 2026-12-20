@@ -29,7 +29,8 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setCwd(b.tmpPath());
     run.setEnvironmentVariable("QUBIX_FRAMEBUFFER", "smoke-test.frame");
     run.setStdIn(.{ .bytes = "key down 1\nkey down +\nkey down 2\nkey down enter\nkey down up\nkey down enter\n" ++
-        "key down enter\nkey down esc\n" });
+        "key down enter\nkey down tab\nkey down p\nkey down l\nkey down o\nkey down t\nkey down enter\n" ++
+        "key down enter\nkey down c\nkey down f\nkey down esc\nkey down esc\n" });
     run.expectExitCode(0);
     return run;
 }

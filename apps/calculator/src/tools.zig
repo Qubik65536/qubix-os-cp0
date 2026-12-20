@@ -1,0 +1,79 @@
+//! Tools: what the calculator can do, each with an example to insert at the prompt, and the
+//! search over them by name or example.
+
+const std = @import("std");
+
+pub const Tool = struct { name: []const u8, example: []const u8 };
+
+/// One tool of each kind first, so an empty search shows the range of the calculator.
+pub const all = [_]Tool{
+    .{ .name = "Plot graph", .example = "plot(square(x))" },
+    .{ .name = "Hexadecimal", .example = "hex(144)" },
+    .{ .name = "Convert units", .example = "2 MiB to MB" },
+    .{ .name = "Scientific", .example = "sqrt(144)" },
+    .{ .name = "Complex", .example = "abs(3+4i)" },
+    .{ .name = "Define a function", .example = "square(x) = x^2" },
+    .{ .name = "Store a variable", .example = "r = 2" },
+    .{ .name = "Plot a range", .example = "plot(sin(x), -pi, pi)" },
+    .{ .name = "Binary", .example = "bin(10)" },
+    .{ .name = "Octal", .example = "oct(64)" },
+    .{ .name = "Bitwise and", .example = "0xFF & 0x0F" },
+    .{ .name = "Bitwise or", .example = "0xF0 | 0x0F" },
+    .{ .name = "Exclusive or", .example = "5 xor 3" },
+    .{ .name = "Bitwise not", .example = "~5" },
+    .{ .name = "Shift left", .example = "1 << 4" },
+    .{ .name = "Shift right", .example = "256 >> 2" },
+    .{ .name = "Data size", .example = "32 MiB to KiB" },
+    .{ .name = "Distance", .example = "5 km to mi" },
+    .{ .name = "Speed", .example = "100 km/h to mi/h" },
+    .{ .name = "Temperature", .example = "20 degC to degF" },
+    .{ .name = "Energy", .example = "1 kWh to J" },
+    .{ .name = "Polar form", .example = "polar(3+4i)" },
+    .{ .name = "From polar", .example = "2 ang 90" },
+    .{ .name = "Angle of complex", .example = "arg(1+i)" },
+    .{ .name = "Conjugate", .example = "conj(3+4i)" },
+    .{ .name = "Power", .example = "2^10" },
+    .{ .name = "Logarithm", .example = "log(1000)" },
+    .{ .name = "Natural log", .example = "ln(e^2)" },
+    .{ .name = "Trigonometry", .example = "sin(30)" },
+    .{ .name = "Degrees", .example = "deg" },
+    .{ .name = "Radians", .example = "rad" },
+    .{ .name = "Round", .example = "round(2.5)" },
+    .{ .name = "Last result", .example = "ans * 2" },
+};
+
+fn contains(text: []const u8, query: []const u8) bool {
+    return std.ascii.findIgnoreCase(text, query) != null;
+}
+
+/// The tools whose name or example has the query, in the order of the list. An empty query
+/// matches every tool.
+pub fn search(query: []const u8, found: *[all.len]u8) []const u8 {
+    const wanted = std.mem.trim(u8, query, " ");
+    var count: usize = 0;
+    for (all, 0..) |tool, index| if (contains(tool.name, wanted) or contains(tool.example, wanted)) {
+        found[count] = @intCast(index);
+        count += 1;
+    };
+    return found[0..count];
+}
+
+test "tools are found by name or by example, ignoring case" {
+    var found: [all.len]u8 = undefined;
+    try std.testing.expectEqual(all.len, search("", &found).len);
+    try std.testing.expectEqualStrings("Plot graph", all[search("plot", &found)[0]].name);
+    try std.testing.expectEqualStrings("Hexadecimal", all[search("HEX", &found)[0]].name);
+    try std.testing.expectEqualStrings("Data size", all[search("KiB", &found)[0]].name);
+    try std.testing.expectEqualStrings("Exclusive or", all[search(" xor", &found)[0]].name);
+    try std.testing.expectEqual(0, search("nothing like it", &found).len);
+}
+
+test "every example runs" {
+    const Session = @import("expression.zig").Session;
+    var session: Session = .{};
+    _ = try session.run("square(x) = x^2");
+    for (all) |tool| _ = session.run(tool.example) catch |err| {
+        std.debug.print("{s}: {t}\n", .{ tool.example, err });
+        return err;
+    };
+}

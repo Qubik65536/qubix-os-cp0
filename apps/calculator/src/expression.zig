@@ -1,31 +1,29 @@
-//! Calculator expressions: numbers, + - * / ^, brackets, functions and names. A line can also
-//! store a variable (`r = 2`), define a function (`square(x) = x^2`) or switch the angle unit
-//! (`deg` or `rad`).
+//! Calculator expressions: numbers, operators, brackets, functions, names, complex numbers
+//! and units. A line can also store a variable (`r = 2`), define a function
+//! (`square(x) = x^2`), switch the angle unit (`deg` or `rad`), convert (`5 km to mi`) or
+//! plot (`plot(square(x))`).
+//!
+//! From loosest to tightest: `|`, `xor`, `&`, `<< >>`, `+ -`, `* / ang`, a sign or `~`, `^`,
+//! and a unit or i right after a number. So 1 << 2 + 1 is 8, as in C, and 2 km^2 is 2 square
+//! kilometres.
 
 const std = @import("std");
+const number = @import("number.zig");
+const units = @import("units.zig");
 
-pub const Error = error{ Syntax, UnknownName, DivisionByZero, NotReal, TooDeep, Full, BuiltIn, TooLong };
-
-/// What to show for an error.
-pub fn describe(err: Error) []const u8 {
-    return switch (err) {
-        error.Syntax => "not an expression",
-        error.UnknownName => "unknown name",
-        error.DivisionByZero => "division by zero",
-        error.NotReal => "no real result",
-        error.TooDeep => "nested too deeply",
-        error.Full => "no room for more names",
-        error.BuiltIn => "that name is built in",
-        error.TooLong => "too long",
-    };
-}
-
-pub const Angle = enum { radians, degrees };
+pub const Error = number.Error;
+pub const Angle = number.Angle;
+pub const Value = number.Value;
+pub const Target = number.Target;
+pub const describe = number.describe;
 
 const max_name = 12;
-const max_body = 64;
+/// The longest body of a function or plot.
+pub const max_body = 64;
 /// How deep brackets and calls may nest, so that a function that calls itself stops.
 const max_depth = 32;
+/// The x range of a plot that gives none.
+pub const default_range = [2]f64{ -5, 5 };
 
 const Name = struct {
     bytes: [max_name]u8 = undefined,
@@ -43,45 +41,23 @@ const Name = struct {
     }
 };
 
-const Variable = struct { name: Name, value: f64 };
+const Variable = struct { name: Name, value: Value };
 const Function = struct { name: Name, parameter: Name, body: [max_body]u8, body_len: u8 };
 
-fn toRadians(value: f64, angle: Angle) f64 {
-    return if (angle == .degrees) value * std.math.pi / 180 else value;
-}
+/// Words of the calculator's own, which can't name a variable or a function.
+const reserved = [_][]const u8{ "ans", "pi", "e", "i", "j", "to", "xor", "ang", "plot", "deg", "rad" };
 
-fn fromRadians(value: f64, angle: Angle) f64 {
-    return if (angle == .degrees) value * 180 / std.math.pi else value;
-}
-
-/// The functions that come with the calculator. Each takes one argument.
-fn builtIn(name: []const u8, x: f64, angle: Angle) Error!?f64 {
+fn constant(name: []const u8) ?Value {
     const eql = std.mem.eql;
-    if (eql(u8, name, "sqrt")) return if (x < 0) error.NotReal else @sqrt(x);
-    if (eql(u8, name, "abs")) return @abs(x);
-    if (eql(u8, name, "sin")) return @sin(toRadians(x, angle));
-    if (eql(u8, name, "cos")) return @cos(toRadians(x, angle));
-    if (eql(u8, name, "tan")) return @tan(toRadians(x, angle));
-    if (eql(u8, name, "asin")) return if (@abs(x) > 1) error.NotReal else fromRadians(std.math.asin(x), angle);
-    if (eql(u8, name, "acos")) return if (@abs(x) > 1) error.NotReal else fromRadians(std.math.acos(x), angle);
-    if (eql(u8, name, "atan")) return fromRadians(std.math.atan(x), angle);
-    if (eql(u8, name, "ln")) return if (x <= 0) error.NotReal else @log(x);
-    if (eql(u8, name, "log")) return if (x <= 0) error.NotReal else @log10(x);
-    if (eql(u8, name, "exp")) return @exp(x);
-    if (eql(u8, name, "round")) return @round(x);
-    if (eql(u8, name, "floor")) return @floor(x);
-    if (eql(u8, name, "ceil")) return @ceil(x);
-    return null;
-}
-
-fn constant(name: []const u8) ?f64 {
-    if (std.mem.eql(u8, name, "pi")) return std.math.pi;
-    if (std.mem.eql(u8, name, "e")) return std.math.e;
+    if (eql(u8, name, "pi")) return .real(std.math.pi);
+    if (eql(u8, name, "e")) return .real(std.math.e);
+    if (eql(u8, name, "i") or eql(u8, name, "j")) return Value.i;
     return null;
 }
 
 fn isBuiltIn(name: []const u8) bool {
-    return constant(name) != null or (builtIn(name, 1, .radians) catch null) != null or std.mem.eql(u8, name, "ans");
+    for (reserved) |word| if (std.mem.eql(u8, word, name)) return true;
+    return number.isFunction(name);
 }
 
 fn isNameStart(character: u8) bool {
@@ -92,13 +68,51 @@ fn isNamePart(character: u8) bool {
     return std.ascii.isAlphanumeric(character) or character == '_';
 }
 
+/// A value, and the unit it was converted to with `to`, which only changes how it is shown.
+pub const Result = struct { value: Value, target: ?Target = null };
+
+/// A plot: its body, an expression in x, and the ranges it gives.
+pub const Plot = struct { body: []const u8, x: [2]f64 = default_range, y: ?[2]f64 = null };
+
 /// The result of a line.
 pub const Outcome = union(enum) {
-    value: f64,
+    value: Result,
     /// A function was defined; its name.
     defined: []const u8,
     angle: Angle,
+    plot: Plot,
 };
+
+/// Units after a number: their scale and powers, or the degC or degF that it is in.
+const Scaled = struct { scale: f64, dims: units.Dims, offset_unit: ?u8 = null };
+
+fn applyUnits(value: Value, scaled: Scaled) Error!Value {
+    if (value.offset_unit != null) return error.Offset;
+    if (value.complex) return error.NotPlain;
+    if (scaled.offset_unit) |index| {
+        if (!units.isPlain(value.dims)) return error.Offset;
+        return .{ .re = value.re, .offset_unit = index };
+    }
+    return number.multiply(value, .{ .re = scaled.scale, .dims = scaled.dims });
+}
+
+/// Converts a value to the units after `to`. Only the way it is shown changes, except for degC
+/// and degF, which become a temperature in that unit.
+fn convert(value: Value, scaled: Scaled, text: []const u8) Error!Result {
+    if (value.complex) return error.NotPlain;
+    var base = value;
+    if (value.offset_unit) |index| {
+        const unit = units.table[index];
+        base = .{ .re = value.re * unit.scale + unit.offset, .dims = unit.dims };
+    }
+    if (!std.mem.eql(i8, &base.dims, &scaled.dims)) return error.Mismatch;
+    if (scaled.offset_unit) |index| {
+        const unit = units.table[index];
+        return .{ .value = .{ .re = (base.re - unit.offset) / unit.scale, .offset_unit = index } };
+    }
+    base.show = .plain;
+    return .{ .value = base, .target = .{ .text = text, .scale = scaled.scale } };
+}
 
 pub const Session = struct {
     variables: [16]Variable = undefined,
@@ -107,9 +121,9 @@ pub const Session = struct {
     function_count: usize = 0,
     angle: Angle = .radians,
     /// The last result, as `ans`.
-    answer: f64 = 0,
+    answer: Value = .real(0),
 
-    fn variable(self: *const Session, name: []const u8) ?f64 {
+    fn variable(self: *const Session, name: []const u8) ?Value {
         for (self.variables[0..self.variable_count]) |*entry| if (std.mem.eql(u8, entry.name.slice(), name)) return entry.value;
         return null;
     }
@@ -119,7 +133,7 @@ pub const Session = struct {
         return null;
     }
 
-    fn store(self: *Session, name: []const u8, value: f64) Error!void {
+    fn store(self: *Session, name: []const u8, value: Value) Error!void {
         for (self.variables[0..self.variable_count]) |*entry| if (std.mem.eql(u8, entry.name.slice(), name)) {
             entry.value = value;
             return;
@@ -142,13 +156,69 @@ pub const Session = struct {
         self.function_count += 1;
     }
 
-    pub fn evaluate(self: *const Session, text: []const u8) Error!f64 {
+    pub fn evaluate(self: *const Session, text: []const u8) Error!Result {
         var parser: Parser = .{ .session = self, .text = text };
+        const result = try parser.conversion();
+        try parser.finish();
+        if (std.math.isNan(result.value.re) or std.math.isNan(result.value.im)) return error.NotReal;
+        return result;
+    }
+
+    /// The value of a plot's body at x.
+    pub fn evaluateAt(self: *const Session, body: []const u8, x: f64) Error!Value {
+        var parser: Parser = .{ .session = self, .text = body, .local = .{ .name = "x", .value = .real(x) } };
         const value = try parser.expression();
-        parser.skipSpace();
-        if (parser.at != text.len) return error.Syntax;
-        if (std.math.isNan(value)) return error.NotReal;
+        try parser.finish();
         return value;
+    }
+
+    /// Checks that a body is an expression. Its names may come later, so they count as 1.
+    fn checkShape(self: *const Session, body: []const u8, parameter: []const u8) Error!void {
+        var check: Parser = .{ .session = self, .text = body, .local = .{ .name = parameter, .value = .real(1) }, .checking = true };
+        // Another mistake, such as units that don't match a 1, shows when the body runs.
+        if (check.expression()) |_| try check.finish() else |err| if (err == error.Syntax) return err;
+    }
+
+    /// A range of a plot: two plain numbers, the first below the second.
+    fn range(self: *const Session, low: []const u8, high: []const u8) Error![2]f64 {
+        const from = try (try self.evaluate(low)).value.plainReal();
+        const to = try (try self.evaluate(high)).value.plainReal();
+        if (!(from < to) or std.math.isInf(from) or std.math.isInf(to)) return error.Range;
+        return .{ from, to };
+    }
+
+    /// plot(body), plot(body, x from, x to) or plot(body, x from, x to, y from, y to).
+    fn plot(self: *const Session, text: []const u8) Error!Plot {
+        const open = std.mem.indexOfScalar(u8, text, '(').?;
+        if (text[text.len - 1] != ')') return error.Syntax;
+        const inside = text[open + 1 .. text.len - 1];
+        var parts: [5][]const u8 = undefined;
+        var count: usize = 0;
+        var depth: usize = 0;
+        var start: usize = 0;
+        for (inside, 0..) |character, index| switch (character) {
+            '(' => depth += 1,
+            ')' => depth = std.math.sub(usize, depth, 1) catch return error.Syntax,
+            ',' => if (depth == 0) {
+                if (count == parts.len - 1) return error.Syntax;
+                parts[count] = inside[start..index];
+                count += 1;
+                start = index + 1;
+            },
+            else => {},
+        };
+        if (depth != 0) return error.Syntax;
+        parts[count] = inside[start..];
+        count += 1;
+        if (count != 1 and count != 3 and count != 5) return error.Syntax;
+        const body = std.mem.trim(u8, parts[0], " ");
+        if (body.len == 0) return error.Syntax;
+        if (body.len > max_body) return error.TooLong;
+        try self.checkShape(body, "x");
+        var result: Plot = .{ .body = body };
+        if (count >= 3) result.x = try self.range(parts[1], parts[2]);
+        if (count == 5) result.y = try self.range(parts[3], parts[4]);
+        return result;
     }
 
     /// Runs one line. A value becomes `ans`.
@@ -162,6 +232,8 @@ pub const Session = struct {
             self.angle = .radians;
             return .{ .angle = .radians };
         }
+        var start: Parser = .{ .session = self, .text = text };
+        if (start.name()) |first| if (std.mem.eql(u8, first, "plot") and start.take('(')) return .{ .plot = try self.plot(text) };
         if (std.mem.indexOfScalar(u8, text, '=')) |equals| {
             const left = std.mem.trim(u8, text[0..equals], " ");
             const right = std.mem.trim(u8, text[equals + 1 ..], " ");
@@ -170,27 +242,24 @@ pub const Session = struct {
             if (isBuiltIn(name)) return error.BuiltIn;
             cursor.skipSpace();
             if (cursor.at == left.len) {
-                const value = try self.evaluate(right);
-                try self.store(name, value);
-                self.answer = value;
-                return .{ .value = value };
+                const result = try self.evaluate(right);
+                try self.store(name, result.value);
+                self.answer = result.value;
+                return .{ .value = result };
             }
             if (!cursor.take('(')) return error.Syntax;
             const parameter = cursor.name() orelse return error.Syntax;
+            if (isBuiltIn(parameter)) return error.BuiltIn;
             if (!cursor.take(')')) return error.Syntax;
             cursor.skipSpace();
             if (cursor.at != left.len or right.len == 0) return error.Syntax;
-            // The body must at least be an expression; its names may come later.
-            var check: Parser = .{ .session = self, .text = right, .local = .{ .name = parameter, .value = 1 }, .checking = true };
-            _ = check.expression() catch |err| if (err == error.Syntax) return err;
-            check.skipSpace();
-            if (check.at != right.len) return error.Syntax;
+            try self.checkShape(right, parameter);
             try self.define(name, parameter, right);
             return .{ .defined = self.function(name).?.name.slice() };
         }
-        const value = try self.evaluate(text);
-        self.answer = value;
-        return .{ .value = value };
+        const result = try self.evaluate(text);
+        self.answer = result.value;
+        return .{ .value = result };
     }
 };
 
@@ -199,13 +268,18 @@ const Parser = struct {
     text: []const u8,
     at: usize = 0,
     depth: u8 = 0,
-    /// The parameter of a function while its body is evaluated.
-    local: ?struct { name: []const u8, value: f64 } = null,
+    /// The parameter of a function, or the x of a plot, while its body is evaluated.
+    local: ?struct { name: []const u8, value: Value } = null,
     /// Only the shape is checked: unknown names count as 1.
     checking: bool = false,
 
     fn skipSpace(self: *Parser) void {
         while (self.at < self.text.len and self.text[self.at] == ' ') self.at += 1;
+    }
+
+    fn finish(self: *Parser) Error!void {
+        self.skipSpace();
+        if (self.at != self.text.len) return error.Syntax;
     }
 
     fn take(self: *Parser, character: u8) bool {
@@ -217,6 +291,14 @@ const Parser = struct {
         return false;
     }
 
+    /// An operator of two characters, such as <<.
+    fn takePair(self: *Parser, pair: *const [2]u8) bool {
+        self.skipSpace();
+        if (!std.mem.startsWith(u8, self.text[self.at..], pair)) return false;
+        self.at += 2;
+        return true;
+    }
+
     fn name(self: *Parser) ?[]const u8 {
         self.skipSpace();
         if (self.at >= self.text.len or !isNameStart(self.text[self.at])) return null;
@@ -225,75 +307,216 @@ const Parser = struct {
         return self.text[start..self.at];
     }
 
+    /// A word such as xor, only when it is the whole next name.
+    fn takeWord(self: *Parser, word: []const u8) bool {
+        const start = self.at;
+        if (self.name()) |found| if (std.mem.eql(u8, found, word)) return true;
+        self.at = start;
+        return false;
+    }
+
     fn deeper(self: *Parser) Error!void {
         self.depth += 1;
         if (self.depth > max_depth) return error.TooDeep;
     }
 
-    /// Sums and differences, from left to right.
-    fn expression(self: *Parser) Error!f64 {
-        var value = try self.term();
+    /// An expression, then perhaps `to` and units.
+    fn conversion(self: *Parser) Error!Result {
+        const value = try self.expression();
+        if (!self.takeWord("to")) return .{ .value = value };
+        self.skipSpace();
+        const start = self.at;
+        const scaled = try self.unitList() orelse return if (self.name() != null) error.UnknownUnit else error.Syntax;
+        return convert(value, scaled, self.text[start..self.at]);
+    }
+
+    fn expression(self: *Parser) Error!Value {
+        var value = try self.bitXor();
+        while (self.take('|')) value = try number.bits(value, try self.bitXor(), .@"or");
+        return value;
+    }
+
+    fn bitXor(self: *Parser) Error!Value {
+        var value = try self.bitAnd();
+        while (self.takeWord("xor")) value = try number.bits(value, try self.bitAnd(), .xor);
+        return value;
+    }
+
+    fn bitAnd(self: *Parser) Error!Value {
+        var value = try self.shift();
+        while (self.take('&')) value = try number.bits(value, try self.shift(), .@"and");
+        return value;
+    }
+
+    fn shift(self: *Parser) Error!Value {
+        var value = try self.sum();
         while (true) {
-            if (self.take('+')) value += try self.term() else if (self.take('-')) value -= try self.term() else return value;
+            if (self.takePair("<<")) {
+                value = try number.bits(value, try self.sum(), .left);
+            } else if (self.takePair(">>")) {
+                value = try number.bits(value, try self.sum(), .right);
+            } else return value;
         }
     }
 
-    /// Products and quotients, from left to right.
-    fn term(self: *Parser) Error!f64 {
+    /// Sums and differences, from left to right.
+    fn sum(self: *Parser) Error!Value {
+        var value = try self.term();
+        while (true) {
+            if (self.take('+')) {
+                value = try number.add(value, try self.term(), 1);
+            } else if (self.take('-')) {
+                value = try number.add(value, try self.term(), -1);
+            } else return value;
+        }
+    }
+
+    /// Products, quotients and magnitudes with an angle, from left to right.
+    fn term(self: *Parser) Error!Value {
         var value = try self.unary();
         while (true) {
             if (self.take('*')) {
-                value *= try self.unary();
+                value = try number.multiply(value, try self.unary());
             } else if (self.take('/')) {
                 const divisor = try self.unary();
-                if (divisor == 0 and !self.checking) return error.DivisionByZero;
-                value = if (divisor == 0) 1 else value / divisor;
+                value = if (self.checking and divisor.re == 0 and divisor.im == 0) value else try number.divide(value, divisor);
+            } else if (self.takeWord("ang")) {
+                value = try number.fromPolar(value, try self.unary(), self.session.angle);
             } else return value;
         }
     }
 
     /// A minus sign binds more loosely than a power, so -2^2 is -4.
-    fn unary(self: *Parser) Error!f64 {
-        if (self.take('-')) return -(try self.unary());
+    fn unary(self: *Parser) Error!Value {
+        if (self.take('-')) return number.negate(try self.unary());
         if (self.take('+')) return self.unary();
+        if (self.take('~')) return number.bitNot(try self.unary());
         return self.power();
     }
 
     /// Powers, from right to left: 2^3^2 is 2^9.
-    fn power(self: *Parser) Error!f64 {
-        const base = try self.primary();
+    fn power(self: *Parser) Error!Value {
+        const base = try self.postfix();
         if (!self.take('^')) return base;
         try self.deeper();
         defer self.depth -= 1;
-        const exponent = try self.unary();
-        const value = std.math.pow(f64, base, exponent);
-        if (std.math.isNan(value) and !self.checking) return error.NotReal;
-        return value;
+        return number.power(base, try self.unary());
     }
 
-    fn number(self: *Parser) Error!f64 {
+    /// A whole power after a unit, as in m^2 or s^-1.
+    fn integer(self: *Parser) Error!i8 {
+        self.skipSpace();
         const start = self.at;
-        while (self.at < self.text.len and (std.ascii.isDigit(self.text[self.at]) or self.text[self.at] == '.')) self.at += 1;
-        // An exponent, as in 1.5e3.
-        if (self.at + 1 < self.text.len and (self.text[self.at] == 'e' or self.text[self.at] == 'E')) {
-            var end = self.at + 1;
-            if (self.text[end] == '-' or self.text[end] == '+') end += 1;
-            if (end < self.text.len and std.ascii.isDigit(self.text[end])) {
-                self.at = end;
-                while (self.at < self.text.len and std.ascii.isDigit(self.text[self.at])) self.at += 1;
+        if (self.at < self.text.len and self.text[self.at] == '-') self.at += 1;
+        while (self.at < self.text.len and std.ascii.isDigit(self.text[self.at])) self.at += 1;
+        return std.fmt.parseInt(i8, self.text[start..self.at], 10) catch error.UnitPower;
+    }
+
+    /// One unit, perhaps to a power, or null when the next name isn't a unit.
+    fn unitFactor(self: *Parser) Error!?Scaled {
+        const start = self.at;
+        const found_name = self.name() orelse return null;
+        const found = units.lookup(found_name) orelse {
+            self.at = start;
+            return null;
+        };
+        var result: Scaled = .{ .scale = found.unit.scale, .dims = found.unit.dims };
+        if (found.unit.offset != 0) result.offset_unit = found.index;
+        if (self.take('^')) {
+            const exponent = try self.integer();
+            if (result.offset_unit != null) return error.Offset;
+            result.scale = std.math.pow(f64, result.scale, @floatFromInt(exponent));
+            for (&result.dims) |*dim| dim.* = std.math.mul(i8, dim.*, exponent) catch return error.UnitPower;
+        }
+        return result;
+    }
+
+    /// Units written together, such as km/h, m/s^2 or N m. A * or / that isn't followed by a
+    /// unit belongs to the expression: 5 m * 2.
+    fn unitList(self: *Parser) Error!?Scaled {
+        var result = try self.unitFactor() orelse return null;
+        while (true) {
+            const before = self.at;
+            const dividing = self.take('/');
+            if (!dividing) _ = self.take('*');
+            const next = try self.unitFactor() orelse {
+                self.at = before;
+                return result;
+            };
+            if (result.offset_unit != null or next.offset_unit != null) return error.Offset;
+            const sign: i8 = if (dividing) -1 else 1;
+            result.scale = if (dividing) result.scale / next.scale else result.scale * next.scale;
+            for (&result.dims, next.dims) |*dim, other| {
+                dim.* = std.math.add(i8, dim.*, sign * other) catch return error.UnitPower;
             }
         }
-        return std.fmt.parseFloat(f64, self.text[start..self.at]) catch error.Syntax;
     }
 
-    fn call(self: *Parser, called: []const u8) Error!f64 {
+    /// A value, and the units or i that follow a number or a bracket: 5 km, 4i, (1 + 2) m.
+    fn postfix(self: *Parser) Error!Value {
+        self.skipSpace();
+        const can_have_units = self.at < self.text.len and (std.ascii.isDigit(self.text[self.at]) or self.text[self.at] == '.' or self.text[self.at] == '(');
+        const value = try self.primary();
+        if (!can_have_units) return value;
+        const before = self.at;
+        if (self.name()) |found| {
+            if (std.mem.eql(u8, found, "i") or std.mem.eql(u8, found, "j")) {
+                // 4i^2 is 4 times i^2, as 2 km^2 is 2 square kilometres.
+                var imaginary = Value.i;
+                if (self.take('^')) imaginary = try number.power(imaginary, try self.unary());
+                return number.multiply(value, imaginary);
+            }
+            self.at = before;
+        }
+        const scaled = try self.unitList() orelse return value;
+        return applyUnits(value, scaled);
+    }
+
+    fn number_(self: *Parser) Error!Value {
+        const start = self.at;
+        const text = self.text;
+        // 0x1F, 0b1010 and 0o17: whole numbers in another base.
+        if (start + 2 < text.len and text[start] == '0') {
+            const base: ?u8 = switch (text[start + 1]) {
+                'x' => 16,
+                'b' => 2,
+                'o' => 8,
+                else => null,
+            };
+            if (base) |radix| if (std.fmt.charToDigit(text[start + 2], radix)) |_| {
+                self.at = start + 2;
+                while (self.at < text.len and std.ascii.isAlphanumeric(text[self.at])) self.at += 1;
+                const whole = std.fmt.parseInt(u64, text[start + 2 .. self.at], radix) catch |err| return switch (err) {
+                    error.Overflow => error.TooLarge,
+                    error.InvalidCharacter => error.Syntax,
+                };
+                if (whole >= @as(u64, @intFromFloat(number.max_exact))) return error.TooLarge;
+                return .real(@floatFromInt(whole));
+            } else |_| {};
+        }
+        while (self.at < text.len and (std.ascii.isDigit(text[self.at]) or text[self.at] == '.')) self.at += 1;
+        // An exponent, as in 1.5e3.
+        if (self.at + 1 < text.len and (text[self.at] == 'e' or text[self.at] == 'E')) {
+            var end = self.at + 1;
+            if (text[end] == '-' or text[end] == '+') end += 1;
+            if (end < text.len and std.ascii.isDigit(text[end])) {
+                self.at = end;
+                while (self.at < text.len and std.ascii.isDigit(text[self.at])) self.at += 1;
+            }
+        }
+        return .real(std.fmt.parseFloat(f64, text[start..self.at]) catch return error.Syntax);
+    }
+
+    fn call(self: *Parser, called: []const u8) Error!Value {
         try self.deeper();
         defer self.depth -= 1;
+        // A plot is a line of its own.
+        if (std.mem.eql(u8, called, "plot")) return error.Syntax;
         const argument = try self.expression();
         if (!self.take(')')) return error.Syntax;
-        if (try builtIn(called, argument, self.session.angle)) |value| return value;
-        const function = self.session.function(called) orelse return if (self.checking) 1 else error.UnknownName;
-        if (self.checking) return 1;
+        if (try number.function(called, argument, self.session.angle)) |value| return value;
+        const function = self.session.function(called) orelse return if (self.checking) .real(1) else error.UnknownName;
+        if (self.checking) return .real(1);
         var body: Parser = .{
             .session = self.session,
             .text = function.body[0..function.body_len],
@@ -301,16 +524,15 @@ const Parser = struct {
             .local = .{ .name = function.parameter.slice(), .value = argument },
         };
         const value = try body.expression();
-        body.skipSpace();
-        if (body.at != body.text.len) return error.Syntax;
+        try body.finish();
         return value;
     }
 
-    fn primary(self: *Parser) Error!f64 {
+    fn primary(self: *Parser) Error!Value {
         self.skipSpace();
         if (self.at >= self.text.len) return error.Syntax;
         const character = self.text[self.at];
-        if (std.ascii.isDigit(character) or character == '.') return self.number();
+        if (std.ascii.isDigit(character) or character == '.') return self.number_();
         if (self.take('(')) {
             try self.deeper();
             defer self.depth -= 1;
@@ -324,33 +546,25 @@ const Parser = struct {
         if (std.mem.eql(u8, found, "ans")) return self.session.answer;
         if (constant(found)) |value| return value;
         if (self.session.variable(found)) |value| return value;
-        return if (self.checking) 1 else error.UnknownName;
+        return if (self.checking) .real(1) else error.UnknownName;
     }
 };
 
-/// Writes a result with up to ten significant digits, and in scientific notation when it is
-/// very large or very small.
-pub fn format(value: f64, buffer: *[32]u8) []const u8 {
-    if (std.math.isInf(value)) return if (value > 0) "too large" else "too small";
-    const plain = if (value == 0) 0 else value; // no -0
-    const size = @abs(plain);
-    if (size != 0 and (size >= 1e12 or size < 1e-6)) {
-        return std.fmt.bufPrint(buffer, "{e:.6}", .{plain}) catch unreachable;
-    }
-    const whole_digits: usize = if (size < 1) 1 else @as(usize, @intFromFloat(@floor(@log10(size)))) + 1;
-    const decimals = 10 -| whole_digits;
-    var text: []const u8 = std.fmt.bufPrint(buffer, "{d:.[1]}", .{ plain, decimals }) catch unreachable;
-    if (std.mem.indexOfScalar(u8, text, '.') != null) {
-        text = std.mem.trimEnd(u8, text, "0");
-        text = std.mem.trimEnd(u8, text, ".");
-    }
-    if (std.mem.eql(u8, text, "-0")) return "0";
-    return text;
+/// Runs a line and writes its result, as the history shows it.
+fn expectShown(session: *Session, line: []const u8, expected: []const u8) !void {
+    const outcome = try session.run(line);
+    var buffer: [48]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try number.write(&writer, outcome.value.value, outcome.value.target, session.angle);
+    std.testing.expectEqualStrings(expected, writer.buffered()) catch |err| {
+        std.debug.print("for {s}\n", .{line});
+        return err;
+    };
 }
 
 fn expectValue(session: *Session, line: []const u8, expected: f64) !void {
     const outcome = try session.run(line);
-    try std.testing.expectApproxEqRel(expected, outcome.value, 1e-12);
+    try std.testing.expectApproxEqRel(expected, outcome.value.value.re, 1e-12);
 }
 
 test "precedence, brackets and powers" {
@@ -390,6 +604,100 @@ test "variables and your own functions" {
     try std.testing.expectError(error.UnknownName, session.run("area(2)"));
     try expectValue(&session, "k = 3", 3);
     try expectValue(&session, "area(2)", 6);
+    // Units in a body are checked when it runs.
+    _ = try session.run("walk(x) = x + 1 km");
+    try expectShown(&session, "walk(500 m)", "1500 m");
+    try std.testing.expectError(error.Mismatch, session.run("walk(2)"));
+}
+
+test "complex numbers with i or j, in rectangular and polar form" {
+    var session: Session = .{};
+    try expectShown(&session, "(3 + 4i) * (1 - 2j)", "11 - 2i");
+    try expectShown(&session, "abs(3+4i)", "5");
+    try expectShown(&session, "4i^2", "-4");
+    try expectShown(&session, "i^2", "-1");
+    try expectShown(&session, "sqrt(-4 + 0i)", "2i");
+    try expectShown(&session, "conj(ans)", "-2i");
+    try expectShown(&session, "e^(i * pi)", "-1");
+    try expectShown(&session, "re(3+4i) + im(3+4i)", "7");
+    _ = try session.run("deg");
+    try expectShown(&session, "polar(3+4i)", "5 ang 53.13010235");
+    try expectShown(&session, "2 ang 90", "2i");
+    try expectShown(&session, "arg(1 + i)", "45");
+    try expectShown(&session, "polar(-2)", "2 ang 180");
+    _ = try session.run("rad");
+    try expectShown(&session, "polar(1 + i)", "1.414213562 ang 0.785398163");
+    try std.testing.expectError(error.NotReal, session.run("sqrt(-4)"));
+    try std.testing.expectError(error.NotPlain, session.run("floor(1 + i)"));
+}
+
+test "integers in four bases, bits and shifts" {
+    var session: Session = .{};
+    try expectShown(&session, "0xFF & 0x0F", "15");
+    try expectShown(&session, "hex(144)", "0x90");
+    try expectShown(&session, "bin(10)", "0b1010");
+    try expectShown(&session, "oct(64)", "0o100");
+    try expectShown(&session, "0b1010 | 0o5", "15");
+    try expectShown(&session, "5 xor 3", "6");
+    try expectShown(&session, "~5", "-6");
+    try expectShown(&session, "1 << 2 + 1", "8");
+    try expectShown(&session, "256 >> 2", "64");
+    try expectShown(&session, "hex(-1 & 0xFFFF)", "0xFFFF");
+    try expectShown(&session, "0x10 + 1", "17");
+    try std.testing.expectError(error.NotWhole, session.run("hex(1.5)"));
+    try std.testing.expectError(error.TooLarge, session.run("0xFFFFFFFFFFFFFFFFF"));
+    try std.testing.expectError(error.TooLarge, session.run("0x20000000000000"));
+    try std.testing.expectError(error.Shift, session.run("1 << -1"));
+    try std.testing.expectError(error.Syntax, session.run("0xZZ"));
+}
+
+test "units convert, with prefixes, decimal and binary data and temperatures" {
+    var session: Session = .{};
+    try expectShown(&session, "32 MiB to KiB", "32768 KiB");
+    try expectShown(&session, "2 MiB to MB", "2.097152 MB");
+    try expectShown(&session, "1 GB to MiB", "953.6743164 MiB");
+    try expectShown(&session, "8 bit", "1 B");
+    try expectShown(&session, "5 km to mi", "3.106855961 mi");
+    try expectShown(&session, "100 km/h to mi/h", "62.13711922 mi/h");
+    try expectShown(&session, "2 km + 300 m", "2300 m");
+    try expectShown(&session, "9.81 m/s^2 * 2 kg", "19.62 N");
+    try expectShown(&session, "2 km^2 to m^2", "2000000 m^2");
+    try expectShown(&session, "1 kWh to J", "3600000 J");
+    try expectShown(&session, "60 / 1 min", "1 Hz");
+    try expectShown(&session, "20 degC to degF", "68 degF");
+    try expectShown(&session, "-40 degF to degC", "-40 degC");
+    try expectShown(&session, "300 K to degC", "26.85 degC");
+    try expectShown(&session, "20 degC", "20 degC");
+    try expectShown(&session, "ans to K", "293.15 K");
+    try expectShown(&session, "(1 + 2) m", "3 m");
+    try expectShown(&session, "5 m * 2", "10 m");
+    try expectShown(&session, "d = 5 km", "5000 m");
+    try expectShown(&session, "d to ft", "16404.19948 ft");
+    try std.testing.expectError(error.Mismatch, session.run("5 km to kg"));
+    try std.testing.expectError(error.Mismatch, session.run("1 m + 1 s"));
+    try std.testing.expectError(error.UnknownUnit, session.run("5 km to parsec"));
+    try std.testing.expectError(error.Offset, session.run("20 degC + 5 degC"));
+    try std.testing.expectError(error.Offset, session.run("2 degC/s"));
+    try std.testing.expectError(error.UnitPower, session.run("sqrt(2 m)"));
+    try std.testing.expectError(error.NotPlain, session.run("(1 + i) m"));
+    try std.testing.expectError(error.Syntax, session.run("2 x"));
+}
+
+test "a plot line gives its body and ranges" {
+    var session: Session = .{};
+    const plot = (try session.run("plot(square(x))")).plot;
+    try std.testing.expectEqualStrings("square(x)", plot.body);
+    try std.testing.expectEqual(default_range, plot.x);
+    const ranged = (try session.run("plot(sin(x), -pi, pi, -1, 1)")).plot;
+    try std.testing.expectApproxEqRel(std.math.pi, ranged.x[1], 1e-12);
+    try std.testing.expectEqual([2]f64{ -1, 1 }, ranged.y.?);
+    try std.testing.expectError(error.Range, session.run("plot(x, 2, 1)"));
+    try std.testing.expectError(error.Syntax, session.run("plot(x, 2)"));
+    try std.testing.expectError(error.Syntax, session.run("plot(x +)"));
+    try std.testing.expectError(error.Syntax, session.run("1 + plot(x)"));
+    try std.testing.expectError(error.BuiltIn, session.run("plot = 2"));
+    _ = try session.run("square(x) = x^2");
+    try std.testing.expectEqual(9, (try session.evaluateAt("square(x)", -3)).re);
 }
 
 test "mistakes are named, not guessed" {
@@ -403,6 +711,7 @@ test "mistakes are named, not guessed" {
         .{ "sqrt(-1)", error.NotReal },
         .{ "(-8)^(1/3)", error.NotReal },
         .{ "pi = 3", error.BuiltIn },
+        .{ "i = 3", error.BuiltIn },
         .{ "f(x) = x +", error.Syntax },
         .{ "", error.Syntax },
     };
@@ -411,27 +720,19 @@ test "mistakes are named, not guessed" {
     try std.testing.expectError(error.TooDeep, session.run("loop(1)"));
 }
 
-test "results are written plainly" {
-    var buffer: [32]u8 = undefined;
-    try std.testing.expectEqualStrings("144", format(144, &buffer));
-    try std.testing.expectEqualStrings("0.3", format(0.1 + 0.2, &buffer));
-    try std.testing.expectEqualStrings("2.25", format(2.25, &buffer));
-    try std.testing.expectEqualStrings("-4", format(-4, &buffer));
-    try std.testing.expectEqualStrings("0", format(-0.0, &buffer));
-    try std.testing.expectEqualStrings("3.141592654", format(std.math.pi, &buffer));
-    try std.testing.expectEqualStrings("1.000000e12", format(1e12, &buffer));
-    try std.testing.expectEqualStrings("too large", format(std.math.inf(f64), &buffer));
-}
-
 test "random lines never crash" {
     var prng: std.Random.DefaultPrng = .init(0xca1c);
     const random = prng.random();
-    const pieces = [_][]const u8{ "1", "2.5", "pi", "x", "f", "(", ")", "+", "-", "*", "/", "^", "=", "sqrt", "sin", "e", " ", "9e9", "ans", "0" };
+    const pieces = [_][]const u8{
+        "1",   "2.5", "pi",    "x",    "f",     "(", ")",    "+",      "-",    "*",   "/",  "^",  "=", "sqrt", "sin",
+        "e",   " ",   "9e9",   "ans",  "0",     "i", "km",   "MiB",    " to ", "m",   "<<", ">>", "&", "|",    "~",
+        "0xF", "xor", " ang ", "degC", "plot(", ",", "hex(", "polar(", "s^2",  "deg",
+    };
     var session: Session = .{};
-    var line: [40]u8 = undefined;
-    for (0..20000) |_| {
+    var line: [48]u8 = undefined;
+    for (0..30000) |_| {
         var length: usize = 0;
-        for (0..random.uintLessThan(usize, 10)) |_| {
+        for (0..random.uintLessThan(usize, 12)) |_| {
             const piece = pieces[random.uintLessThan(usize, pieces.len)];
             if (length + piece.len > line.len) break;
             @memcpy(line[length..][0..piece.len], piece);

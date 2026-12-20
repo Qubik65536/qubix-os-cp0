@@ -1,4 +1,5 @@
-//! The calculator's screen: a history of results above a prompt.
+//! The calculator's screens: the history of results above the prompt, the searchable tools
+//! that Tab opens, and the graph of a plot.
 //!
 //! Letters type, so the history moves with Fn+F and Fn+X. Enter on an older line puts it back
 //! in the prompt to edit and run again.
@@ -6,18 +7,24 @@
 const std = @import("std");
 const kit = @import("kit");
 const expression = @import("expression.zig");
+const graphs = @import("graph.zig");
+const number = @import("number.zig");
+const tools = @import("tools.zig");
 
-const max_input = 38;
+/// As long as the body of a function may be.
+const max_input = expression.max_body;
+const max_output = 48;
 const max_history = 32;
-const visible_rows = 5;
-const row_height = 20;
-const history_top = 24;
-const prompt_rect: kit.Rect = .{ .x = 4, .y = 128, .w = 312, .h = 23 };
+const max_query = 24;
+/// The room between the bars, less the prompt below the history and the gap above it.
+const room_above_prompt = kit.widgets.content.h - kit.ui.screen_padding.top - kit.ui.screen_padding.bottom - kit.ui.field_height - kit.ui.screen_gap;
+const history_rows = @divTrunc(room_above_prompt, kit.ui.row_height);
+const tool_rows = @divTrunc(room_above_prompt, kit.ui.compact_height);
 
 const Entry = struct {
     input: [max_input]u8 = undefined,
     input_len: usize = 0,
-    output: [40]u8 = undefined,
+    output: [max_output]u8 = undefined,
     output_len: usize = 0,
     is_error: bool = false,
 
@@ -30,27 +37,42 @@ const Entry = struct {
     }
 };
 
-/// A line cut to fit `room` pixels, ending in ~ when it was cut.
-fn fitted(text: []const u8, room: i32, buffer: []u8) []const u8 {
-    const characters: usize = @intCast(@max(1, @divTrunc(room, kit.mono.advance)));
-    if (text.len <= characters) return text;
-    @memcpy(buffer[0 .. characters - 1], text[0 .. characters - 1]);
-    buffer[characters - 1] = '~';
-    return buffer[0..characters];
+const Screen = enum { history, tools, graph };
+
+/// The key as the graph reads it: Shift doesn't change what a letter does.
+fn lowered(event: kit.KeyEvent) kit.KeyEvent {
+    var plain = event;
+    if (event.key == .character) plain.key = .{ .character = std.ascii.toLower(event.key.character) };
+    return plain;
+}
+
+/// A history row. Its input is cut with "..." where it would reach the result.
+fn historyRow(ui: *kit.Ui, line: *const Entry, selected: bool) *kit.ui.Element {
+    const row = ui.listRow(.{
+        .label = line.inputText(),
+        .value = line.outputText(),
+        .value_color = if (line.is_error) kit.Role.highlight else null,
+    }, selected);
+    // The row is the label, a spacer and the value. The label takes the spacer's room instead,
+    // so a long one shortens itself and the value stays whole.
+    var parts = row.iterator();
+    const label = parts.next().?;
+    parts.next().?.style.grow = 0;
+    _ = label.ellipsis().grow();
+    return row;
 }
 
 pub const Calculator = struct {
     session: expression.Session = .{},
     history: [max_history]Entry = undefined,
     count: usize = 0,
-    prompt: [max_input]u8 = undefined,
-    length: usize = 0,
+    prompt: kit.TextField = .init(max_input),
     /// A history line chosen with Fn+F/X, counted from the newest.
     selected: ?usize = null,
-
-    fn text(self: *const Calculator) []const u8 {
-        return self.prompt[0..self.length];
-    }
+    screen: Screen = .history,
+    query: kit.TextField = .init(max_query),
+    tool_list: kit.ListState = .{ .rows = tool_rows, .typing = true },
+    graph: graphs.Graph = .{},
 
     fn add(self: *Calculator, line: Entry) void {
         if (self.count == max_history) {
@@ -66,117 +88,252 @@ pub const Calculator = struct {
         return &self.history[self.count - 1 - back];
     }
 
+    fn describeOutcome(self: *Calculator, outcome: expression.Outcome, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        switch (outcome) {
+            .value => |result| try number.write(writer, result.value, result.target, self.session.angle),
+            .defined => |name| try writer.print("defined {s}", .{name}),
+            .angle => |angle| try writer.print("angles in {t}", .{angle}),
+            .plot => |plot| {
+                self.graph = .open(&self.session, plot);
+                self.screen = .graph;
+                try writer.writeAll("graph");
+            },
+        }
+    }
+
     fn runPrompt(self: *Calculator) void {
-        const line = std.mem.trim(u8, self.text(), " ");
+        const line = std.mem.trim(u8, self.prompt.text(), " ");
         if (line.len == 0) return;
         var result: Entry = .{ .input_len = line.len };
         @memcpy(result.input[0..line.len], line);
-        var number: [32]u8 = undefined;
-        const output = if (self.session.run(line)) |outcome| switch (outcome) {
-            .value => |value| std.fmt.bufPrint(&result.output, "= {s}", .{expression.format(value, &number)}),
-            .defined => |name| std.fmt.bufPrint(&result.output, "defined {s}", .{name}),
-            .angle => |angle| std.fmt.bufPrint(&result.output, "angles in {t}", .{angle}),
-        } else |err| blk: {
+        var writer: std.Io.Writer = .fixed(&result.output);
+        if (self.session.run(line)) |outcome| {
+            self.describeOutcome(outcome, &writer) catch {
+                writer.end = 0;
+                writer.writeAll("? too long to show") catch unreachable;
+                result.is_error = true;
+            };
+        } else |err| {
             result.is_error = true;
-            break :blk std.fmt.bufPrint(&result.output, "? {s}", .{expression.describe(err)});
-        };
-        result.output_len = (output catch unreachable).len;
+            writer.print("? {s}", .{expression.describe(err)}) catch unreachable;
+        }
+        result.output_len = writer.end;
         self.add(result);
-        self.length = 0;
+        self.prompt.setText("");
     }
 
-    fn typeCharacter(self: *Calculator, character: u8) void {
-        self.selected = null;
-        if (self.length == self.prompt.len) return;
-        self.prompt[self.length] = character;
-        self.length += 1;
+    fn openTools(self: *Calculator) void {
+        self.prompt.leave();
+        self.query.setText("");
+        self.tool_list = .{ .rows = tool_rows, .typing = true };
+        self.screen = .tools;
+    }
+
+    /// Puts a tool's example into the prompt at the cursor, to edit or run. One that doesn't
+    /// fit beside the draft is left out, and the list stays open.
+    fn insertExample(self: *Calculator, example: []const u8) void {
+        const draft = self.prompt.text();
+        if (draft.len + example.len > self.prompt.limit) return;
+        var joined: [max_input]u8 = undefined;
+        const cursor = self.prompt.cursor;
+        @memcpy(joined[0..cursor], draft[0..cursor]);
+        @memcpy(joined[cursor..][0..example.len], example);
+        @memcpy(joined[cursor + example.len ..][0 .. draft.len - cursor], draft[cursor..]);
+        self.prompt.setText(joined[0 .. draft.len + example.len]);
+        self.prompt.cursor = cursor + example.len;
+        self.closeTools();
+    }
+
+    fn closeTools(self: *Calculator) void {
+        self.query.leave();
+        self.screen = .history;
+    }
+
+    fn handleToolKey(self: *Calculator, event: kit.KeyEvent) void {
+        switch (self.query.handleKey(event)) {
+            .changed => {
+                // A new search starts at its first match.
+                self.tool_list.selected = 0;
+                self.tool_list.top = 0;
+                return;
+            },
+            .used => return,
+            .ignored => {},
+        }
+        if (event.key == .named and event.key.named == .tab) return self.closeTools();
+        var found: [tools.all.len]u8 = undefined;
+        const matches = tools.search(self.query.text(), &found);
+        switch (self.tool_list.handleKey(event, matches.len) orelse return) {
+            .select => {},
+            .confirm => |index| self.insertExample(tools.all[matches[index]].example),
+            .cancel => self.closeTools(),
+        }
+    }
+
+    /// Z and C trace the curve, F and X zoom in and out, the arrows pan and Esc goes back.
+    fn handleGraphKey(self: *Calculator, event: kit.KeyEvent) void {
+        if (event.ctrl or event.alt) return;
+        switch (lowered(event).key) {
+            .character => |character| switch (character) {
+                'z' => self.graph.trace(-1),
+                'c' => self.graph.trace(1),
+                'f' => self.graph.zoom(&self.session, true),
+                'x' => self.graph.zoom(&self.session, false),
+                else => {},
+            },
+            .named => |named| switch (named) {
+                .left => self.graph.pan(-1, 0),
+                .right => self.graph.pan(1, 0),
+                .up => self.graph.pan(0, 1),
+                .down => self.graph.pan(0, -1),
+                .esc => self.screen = .history,
+                else => {},
+            },
+        }
+    }
+
+    /// Keys while a history line is chosen. Returns false for a key that types instead.
+    fn handleSelectionKey(self: *Calculator, back: usize, event: kit.KeyEvent) bool {
+        if (event.key != .named) return false;
+        switch (event.key.named) {
+            .up => self.selected = @min(back + 1, self.count - 1),
+            .down => self.selected = if (back == 0) null else back - 1,
+            .esc => self.selected = null,
+            .enter => {
+                self.prompt.setText(self.entry(back).inputText());
+                self.selected = null;
+            },
+            else => return false,
+        }
+        return true;
     }
 
     pub fn handleKey(self: *Calculator, event: kit.KeyEvent) kit.Action {
         if (!event.down) return .none;
-        switch (event.key) {
-            .character => |character| {
-                if (event.ctrl and character == 'u') {
-                    self.length = 0;
-                } else if (!event.ctrl and !event.alt) self.typeCharacter(character);
+        switch (self.screen) {
+            .tools => {
+                self.handleToolKey(event);
+                return .none;
             },
-            .named => |named| switch (named) {
-                .esc => {
-                    if (self.selected == null) return .quit;
-                    self.selected = null;
-                },
-                .space => self.typeCharacter(' '),
-                .backspace => self.length -|= 1,
-                .up => if (self.count > 0) {
-                    self.selected = if (self.selected) |back| @min(back + 1, self.count - 1) else 0;
-                },
-                .down => if (self.selected) |back| {
-                    self.selected = if (back == 0) null else back - 1;
-                },
-                .enter => if (self.selected) |back| {
-                    const chosen = self.entry(back).inputText();
-                    @memcpy(self.prompt[0..chosen.len], chosen);
-                    self.length = chosen.len;
-                    self.selected = null;
-                } else self.runPrompt(),
-                else => {},
+            .graph => {
+                self.handleGraphKey(event);
+                return .none;
             },
+            .history => {},
+        }
+        if (self.selected) |back| {
+            if (self.handleSelectionKey(back, event)) return .none;
+            self.selected = null;
+        }
+        if (event.ctrl and event.key == .character and event.key.character == 'u') {
+            self.prompt.setText("");
+            return .none;
+        }
+        // The prompt first: while it spells a word, Enter and Esc are its own.
+        if (self.prompt.handleKey(event) != .ignored) return .none;
+        if (event.key != .named) return .none;
+        switch (event.key.named) {
+            .enter => self.runPrompt(),
+            .tab => self.openTools(),
+            .up => if (self.count > 0) {
+                self.selected = 0;
+            },
+            .esc => return .quit,
+            else => {},
         }
         return .none;
     }
 
-    fn renderHistory(self: *const Calculator, canvas: *kit.Canvas, theme: *const kit.Theme) void {
-        const newest_shown = if (self.selected) |back| back -| (visible_rows - 1) else 0;
-        const shown = @min(self.count - newest_shown, visible_rows);
+    fn historyList(self: *const Calculator, ui: *kit.Ui) *kit.ui.Element {
+        if (self.count == 0) return ui.emptyState("Type 1 + 2 and press Enter.", .{
+            .detail = "Tab finds tools: graphs, units, bases and complex numbers.",
+        });
+        const newest_shown = if (self.selected) |back| back -| (history_rows - 1) else 0;
+        const shown = @min(self.count - newest_shown, history_rows);
+        const column = ui.column();
         for (0..shown) |row| {
             const back = newest_shown + shown - 1 - row;
-            const line = self.entry(back);
-            const y = history_top + @as(i32, @intCast(row)) * row_height;
-            const is_selected = self.selected == back;
-            if (is_selected) canvas.fill(.{ .x = 4, .y = y - 5, .w = 312, .h = row_height - 1 }, theme.selected_tile);
-            const output_width = kit.mono.measure(line.outputText());
-            var buffer: [max_input]u8 = undefined;
-            const input = fitted(line.inputText(), 312 - 24 - output_width, &buffer);
-            const filled = is_selected and theme.selected == .fill;
-            kit.mono.draw(canvas, 10, y, input, if (filled) theme.text_on_main else theme.text);
-            kit.mono.drawRightAligned(canvas, 310, y, line.outputText(), if (line.is_error) theme.highlight else if (filled) theme.text_on_main else theme.name);
+            _ = column.child(historyRow(ui, self.entry(back), self.selected == back));
+        }
+        return column;
+    }
+
+    fn historyView(self: *const Calculator, ui: *kit.Ui) void {
+        const angle = if (self.session.angle == .degrees) " deg" else "";
+        ui.title(ui.print("calc{s} {s}", .{ angle, self.prompt.language().label() }));
+        if (self.selected == null) {
+            ui.hints(&.{ .{ .key = "ent", .action = "run" }, .{ .key = "fn+f/x", .action = "history" }, .{ .key = "tab", .action = "tools" } });
+        } else ui.hints(&.{ .{ .key = "ent", .action = "edit" }, .{ .key = "fn+f/x", .action = "history" }, .{ .key = "esc", .action = "back" } });
+        ui.add(.{ self.historyList(ui), ui.spacer(), ui.input(&self.prompt, ">") });
+    }
+
+    fn toolsView(self: *const Calculator, ui: *kit.Ui) void {
+        ui.title(ui.print("calc / tools {s}", .{self.query.language().label()}));
+        ui.hints(&.{ .{ .key = "ent", .action = "insert" }, .{ .key = "esc", .action = "back" } });
+        var found: [tools.all.len]u8 = undefined;
+        const matches = tools.search(self.query.text(), &found);
+        const field = ui.input(&self.query, "find");
+        if (matches.len == 0) return ui.add(.{ field, ui.emptyState("No tool matches.", .{ .detail = "Esc returns to the prompt." }) });
+        var items: [tools.all.len]kit.ui.ListItem = undefined;
+        for (items[0..matches.len], matches) |*item, index| {
+            item.* = .{ .label = tools.all[index].name, .value = tools.all[index].example };
+        }
+        ui.add(.{ field, ui.list(&self.tool_list, items[0..matches.len], .{ .compact = true }) });
+    }
+
+    fn graphView(self: *const Calculator, ui: *kit.Ui) void {
+        ui.title(if (self.session.angle == .degrees) "calc / graph deg" else "calc / graph");
+        ui.hints(&.{
+            .{ .key = "z/c", .action = "trace" },
+            .{ .key = "f/x", .action = "zoom" },
+            .{ .key = "fn", .action = "pan" },
+            .{ .key = "esc", .action = "back" },
+        });
+        var x_text: [32]u8 = undefined;
+        var y_text: [32]u8 = undefined;
+        const y = self.graph.at(&self.session, self.graph.cursor);
+        ui.add(.{
+            ui.row().gap(.large).paddingX(.small).children(.{
+                ui.text(self.graph.bodyText()).ellipsis().grow().color(.name),
+                ui.textf("x = {s}", .{number.format(self.graph.cursor, &x_text)}).color(.highlight),
+                if (y) |value| ui.textf("y = {s}", .{number.format(value, &y_text)}).color(.highlight) else ui.text("no real y").color(.highlight),
+            }),
+            ui.paint(graphs.Drawing{ .graph = &self.graph, .session = &self.session }, graphs.draw).grow(),
+        });
+    }
+
+    pub fn view(self: *const Calculator, ui: *kit.Ui) void {
+        switch (self.screen) {
+            .history => self.historyView(ui),
+            .tools => self.toolsView(ui),
+            .graph => self.graphView(ui),
         }
     }
 
+    /// The whole frame, for the snapshots, which draw Calculator outside the runtime.
     pub fn render(self: *const Calculator, canvas: *kit.Canvas, context: kit.Context) void {
-        const theme = context.theme;
-        canvas.clear(theme.background);
-        kit.wallpaper.drawDots(canvas, theme);
-        if (self.count == 0) {
-            kit.mono.draw(canvas, 10, 34, "Type 1 + 2 and press Enter.", theme.name);
-            kit.mono.draw(canvas, 10, 56, "square(x) = x^2 defines a function,", theme.text);
-            kit.mono.draw(canvas, 10, 72, "r = 2 a variable, ans the last result.", theme.text);
-            kit.mono.draw(canvas, 10, 94, "deg and rad switch the angle unit.", theme.text);
-        } else self.renderHistory(canvas, theme);
-        kit.widgets.drawTextField(canvas, theme, prompt_rect, ">", self.text());
-        kit.widgets.drawTitleBar(canvas, theme, if (self.session.angle == .degrees) "calculator  deg" else "calculator", context.status);
-        kit.widgets.drawHintBar(canvas, theme, if (self.selected == null) &.{
-            .{ .key = "ent", .action = "run" },
-            .{ .key = "fn+f/x", .action = "history" },
-            .{ .key = "esc", .action = "quit" },
-        } else &.{
-            .{ .key = "ent", .action = "edit" },
-            .{ .key = "fn+f/x", .action = "history" },
-            .{ .key = "esc", .action = "back" },
-        }, null);
+        kit.ui.draw(self, canvas, context);
     }
 };
 
-fn typeLine(calculator: *Calculator, line: []const u8) void {
-    for (line) |character| _ = calculator.handleKey(if (character == ' ')
+fn typeText(calculator: *Calculator, text: []const u8) void {
+    for (text) |character| _ = calculator.handleKey(if (character == ' ')
         .{ .key = .{ .named = .space }, .down = true }
     else
         .{ .key = .{ .character = character }, .down = true });
+}
+
+fn typeLine(calculator: *Calculator, line: []const u8) void {
+    typeText(calculator, line);
     _ = press(calculator, .enter);
 }
 
 fn press(calculator: *Calculator, named: kit.NamedKey) kit.Action {
     return calculator.handleKey(.{ .key = .{ .named = named }, .down = true });
+}
+
+fn pressCharacter(calculator: *Calculator, character: u8) void {
+    _ = calculator.handleKey(.{ .key = .{ .character = character }, .down = true });
 }
 
 test "lines run and land in the history" {
@@ -186,9 +343,9 @@ test "lines run and land in the history" {
     typeLine(&calculator, "1 / 0");
     try std.testing.expectEqual(3, calculator.count);
     try std.testing.expectEqualStrings("defined square", calculator.entry(2).outputText());
-    try std.testing.expectEqualStrings("= 144", calculator.entry(1).outputText());
+    try std.testing.expectEqualStrings("144", calculator.entry(1).outputText());
     try std.testing.expectEqualStrings("? division by zero", calculator.entry(0).outputText());
-    try std.testing.expectEqual(0, calculator.length);
+    try std.testing.expectEqualStrings("", calculator.prompt.text());
 }
 
 test "an older line comes back to edit" {
@@ -199,11 +356,11 @@ test "an older line comes back to edit" {
     _ = press(&calculator, .up);
     try std.testing.expectEqual(1, calculator.selected.?);
     _ = press(&calculator, .enter);
-    try std.testing.expectEqualStrings("2 * 3", calculator.text());
+    try std.testing.expectEqualStrings("2 * 3", calculator.prompt.text());
     _ = press(&calculator, .backspace);
-    _ = calculator.handleKey(.{ .key = .{ .character = '4' }, .down = true });
+    pressCharacter(&calculator, '4');
     _ = press(&calculator, .enter);
-    try std.testing.expectEqualStrings("= 8", calculator.entry(0).outputText());
+    try std.testing.expectEqualStrings("8", calculator.entry(0).outputText());
 }
 
 test "Esc leaves a selection first, then quits" {
@@ -221,23 +378,140 @@ test "the history keeps the newest lines" {
     try std.testing.expectEqual(max_history, calculator.count);
 }
 
+test "Tab finds a tool, Enter inserts its example to edit, and Esc keeps the draft" {
+    var calculator: Calculator = .{};
+    typeText(&calculator, "1 + ");
+    _ = press(&calculator, .tab);
+    try std.testing.expectEqual(.tools, calculator.screen);
+    typeText(&calculator, "sci");
+    _ = press(&calculator, .enter);
+    try std.testing.expectEqual(.history, calculator.screen);
+    try std.testing.expectEqualStrings("1 + sqrt(144)", calculator.prompt.text());
+    // The example is a draft to edit: typing goes on after it.
+    _ = press(&calculator, .backspace);
+    _ = press(&calculator, .backspace);
+    _ = press(&calculator, .backspace);
+    _ = press(&calculator, .backspace);
+    typeText(&calculator, "16)");
+    // Esc closes the list and keeps the draft, and the search starts afresh.
+    _ = press(&calculator, .tab);
+    typeText(&calculator, "zzz");
+    _ = press(&calculator, .esc);
+    try std.testing.expectEqual(.history, calculator.screen);
+    try std.testing.expectEqualStrings("1 + sqrt(16)", calculator.prompt.text());
+    _ = press(&calculator, .enter);
+    // Typed and inserted lines share one history.
+    typeLine(&calculator, "2 + 3");
+    try std.testing.expectEqualStrings("1 + sqrt(16)", calculator.entry(1).inputText());
+    try std.testing.expectEqualStrings("5", calculator.entry(1).outputText());
+    try std.testing.expectEqualStrings("5", calculator.entry(0).outputText());
+}
+
+test "the arrows choose a tool; Tab also closes the list" {
+    var calculator: Calculator = .{};
+    _ = press(&calculator, .tab);
+    _ = press(&calculator, .down);
+    _ = press(&calculator, .down);
+    try std.testing.expectEqual(2, calculator.tool_list.selected);
+    _ = press(&calculator, .enter);
+    try std.testing.expectEqualStrings(tools.all[2].example, calculator.prompt.text());
+    _ = press(&calculator, .tab);
+    _ = press(&calculator, .tab);
+    try std.testing.expectEqual(.history, calculator.screen);
+}
+
+test "a plot opens the graph; z/c trace, f/x zoom, the arrows pan and Esc goes back" {
+    var calculator: Calculator = .{};
+    typeLine(&calculator, "square(x) = x^2");
+    _ = press(&calculator, .tab);
+    typeText(&calculator, "plot");
+    _ = press(&calculator, .enter);
+    _ = press(&calculator, .enter);
+    try std.testing.expectEqual(.graph, calculator.screen);
+    try std.testing.expectEqualStrings("graph", calculator.entry(0).outputText());
+    for (0..10) |_| pressCharacter(&calculator, 'c');
+    _ = press(&calculator, .right);
+    pressCharacter(&calculator, 'F');
+    pressCharacter(&calculator, 'c');
+    try std.testing.expectApproxEqAbs(2.1, calculator.graph.cursor, 1e-12);
+    try std.testing.expectApproxEqAbs(4.41, calculator.graph.at(&calculator.session, calculator.graph.cursor).?, 1e-12);
+    pressCharacter(&calculator, 'z');
+    try std.testing.expectApproxEqAbs(2, calculator.graph.cursor, 1e-12);
+    _ = press(&calculator, .esc);
+    try std.testing.expectEqual(.history, calculator.screen);
+    try std.testing.expectEqual(kit.Action.quit, press(&calculator, .esc));
+}
+
+test "Ctrl+Space switches the prompt to Pinyin, as in every text field" {
+    var calculator: Calculator = .{};
+    _ = calculator.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    try std.testing.expectEqual(kit.InputLanguage.chinese, calculator.prompt.language());
+    typeText(&calculator, "ni");
+    // Enter keeps the spelling and doesn't run it.
+    _ = press(&calculator, .enter);
+    try std.testing.expectEqual(0, calculator.count);
+    try std.testing.expectEqualStrings("ni", calculator.prompt.text());
+}
+
 var test_canvas: kit.Canvas = .{};
+
+fn renderBoth(calculator: *const Calculator) void {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        calculator.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    }
+}
+
+test "every screen draws in both themes, with a long line cut before its result" {
+    var calculator: Calculator = .{};
+    renderBoth(&calculator);
+    typeLine(&calculator, "1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13");
+    typeLine(&calculator, "polar(3+4i)");
+    renderBoth(&calculator);
+    _ = press(&calculator, .up);
+    renderBoth(&calculator);
+    _ = press(&calculator, .esc);
+    _ = press(&calculator, .tab);
+    renderBoth(&calculator);
+    typeText(&calculator, "zzz");
+    renderBoth(&calculator);
+    _ = press(&calculator, .esc);
+    typeLine(&calculator, "plot(1/x)");
+    renderBoth(&calculator);
+    for (0..30) |_| pressCharacter(&calculator, 'z');
+    renderBoth(&calculator);
+
+    // The long input ends in dots before its result, which stays whole.
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    calculator.screen = .history;
+    calculator.view(&ui);
+    ui.end();
+    var screen_parts = ui.root().iterator();
+    var rows = screen_parts.next().?.iterator();
+    var parts = rows.next().?.iterator();
+    const label = parts.next().?;
+    _ = parts.next();
+    const value = parts.next().?;
+    try std.testing.expect(label.rect.x + label.rect.w <= value.rect.x);
+    try std.testing.expectEqual(kit.mono.measure("91"), value.rect.w);
+}
 
 test "random keys keep the selection in the history and never crash" {
     const theme = kit.BuiltInTheme.orange.load();
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
     var prng: std.Random.DefaultPrng = .init(0xc41c);
     const random = prng.random();
-    const keys = [_]kit.NamedKey{ .enter, .space, .backspace, .up, .down, .up, .enter };
+    const keys = [_]kit.NamedKey{ .enter, .space, .backspace, .up, .down, .up, .enter, .tab, .esc, .left, .right };
     var calculator: Calculator = .{};
-    for (0..5000) |step| {
+    for (0..8000) |step| {
         const event: kit.KeyEvent = if (random.boolean())
-            .{ .key = .{ .character = "0123456789+-*/^().=xsqrtpie"[random.uintLessThan(usize, 27)] }, .down = true }
+            .{ .key = .{ .character = "0123456789+-*/^().=xsqrtpiezcf<>&|~ikm,"[random.uintLessThan(usize, 39)] }, .down = true }
         else
             .{ .key = .{ .named = keys[random.uintLessThan(usize, keys.len)] }, .down = true };
-        _ = calculator.handleKey(event);
+        if (calculator.handleKey(event) == .quit) calculator.screen = .history;
         if (calculator.selected) |back| try std.testing.expect(back < calculator.count);
-        try std.testing.expect(calculator.length <= max_input);
+        try std.testing.expect(calculator.prompt.text().len <= max_input);
         if (step % 20 == 0) calculator.render(&test_canvas, context);
     }
 }

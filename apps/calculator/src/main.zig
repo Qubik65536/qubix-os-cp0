@@ -1,4 +1,5 @@
-//! Calculator: expressions, variables and your own functions, with a history to reuse.
+//! Calculator: expressions, variables, functions, complex numbers, bases, units and graphs,
+//! with a history to reuse.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -14,4 +15,8 @@ pub fn main(init: std.process.Init) !void {
 test {
     _ = @import("calculator.zig");
     _ = @import("expression.zig");
+    _ = @import("number.zig");
+    _ = @import("units.zig");
+    _ = @import("graph.zig");
+    _ = @import("tools.zig");
 }

@@ -726,19 +726,17 @@ Tab for completions. Enter runs the command.
 
 ### Calculator
 
-| Sketch · History | Sketch · Searchable tools | Sketch · Graph |
+| History | Searchable tools | Graph |
 | --- | --- | --- |
-| ![History with a function, a bitwise operation and a unit conversion](pictures/sketch-calc.png) | ![Search field and editable examples with Plot graph selected](pictures/sketch-calc-tools.png) | ![Tracing square at x = 2, y = 4](pictures/sketch-graph.png) |
+| ![A defined function, a bitwise and, a data size conversion and an error, with a plot typed at the prompt](pictures/calculator.png) | ![The search field and the first five tools with their examples](pictures/calculator-tools.png) | ![The square function traced at x = 2, y = 4](pictures/calculator-graph.png) |
 
-![Calculator with a defined function, results and an error in its history](pictures/calculator.png)
-
-**Built: the first version.** The `calculator` tile at the end of Home's second page opens
-it. Type an expression and press Enter: `+ - * / ^`, brackets, `sqrt abs sin cos tan asin
-acos atan ln log exp round floor ceil`, `pi`, `e` and `ans`. `r = 2` stores a variable,
-`square(x) = x^2` defines a function, and `deg` and `rad` switch the angle unit. A mistake
-is named, such as `? division by zero`, never guessed. Fn+F and Fn+X choose an earlier
-line, and Enter puts it back in the prompt to edit. Esc quits. Tested in the emulator and
-headless. Tools, graphs, complex numbers, programming and units are still planned.
+**Built.** The `calculator` tile at the end of Home's second page opens it. Expressions,
+functions, variables, your own functions, degrees and radians, the editable history, the
+searchable tools, complex numbers, graphs, programming and units all work as described
+below. The screens use the kit's layout: the prompt and the tools' search are the kit's
+text field, so Ctrl+Space switches them to Pinyin as in every other field. Tested headless:
+unit tests of the parser, the units table, complex arithmetic, bits and the graph's cursor
+after tracing, panning and zooming, and screen tests in both themes. Not tried on a device.
 
 Type an expression and press Enter. Continue with the result or recall an earlier calculation
 from the history, edit it and run it again. Store values in variables and define functions
@@ -759,6 +757,41 @@ the list share one history.
   Use bitwise operations and shifts to work with individual bits.
 - **Units.** Convert physical quantities and data sizes. Support engineering prefixes such as
   kilo and mega, and distinguish decimal and binary units such as MB and MiB.
+
+#### How Calculator writes things
+
+These details follow from the design and the sketches. A result can always be typed again.
+
+- **History.** Four rows of the kit's list, each with the line on the left and its result
+  on the right, such as `32768 KiB` or `defined square`. A mistake is named in the
+  highlight colour, such as `? units don't match`. A long line ends in `...` before its
+  result. The title says `calc`, then `deg` in degrees, then the input language.
+- **Tools.** Tab opens a search field over five compact rows. The search ignores case and
+  matches names and examples. Fn+F and Fn+X choose, because letters type. Enter puts the
+  example into the prompt at the cursor; Tab or Esc closes the list. The empty search lists
+  one tool of each kind first.
+- **Complex numbers.** `3 + 4i`, `2j` and `4i^2` (which is -4). A result is written `3 + 4i`;
+  a part ten digits smaller than the other shows as 0, so `e^(i*pi)` is `-1`. `polar(3+4i)`
+  writes `5 ang 53.13010235`, and `r ang a` enters that form, with the angle in the current
+  unit. `abs`, `arg`, `re`, `im` and `conj` take a number apart. Complex results come only
+  from a number written with i or j: `sqrt(-4)` has no real result, `sqrt(-4 + 0i)` is `2i`.
+- **Graphs.** `plot(f(x))` draws x from -5 to 5 and fits y to the curve, with a tenth more
+  above and below. `plot(f(x), -2, 2)` sets the x range and `plot(f(x), -2, 2, 0, 4)` both.
+  Z and C move the cursor a fifth of a grid square, so x stays round; past an edge the
+  view follows. F and X zoom in and out by two around the cursor. Fn with Z, C, F and X
+  pans a quarter of the view. The line above shows the function and the cursor's `x` and
+  `y`, or `no real y`. Grid lines are 1, 2 or 5 times a power of ten apart.
+- **Programming.** `0xFF`, `0b1010` and `0o17` are whole numbers; `hex(144)`, `bin(10)` and
+  `oct(64)` write one in that base. `&`, `|`, `xor`, `~`, `<<` and `>>` bind as in C, so
+  `1 << 2 + 1` is 8. Bits work on whole numbers below 2^53, which are exact; a negative
+  result keeps its sign, as `-0x1`, because the calculator has no word size.
+- **Units.** A unit follows a number or a bracket: `5 km`, `9.81 m/s^2`, `(1 + 2) m`. `to`
+  converts: `5 km to mi`. Without it a result is in base units (`m kg s A K mol B`) or the
+  named unit that matches (`N J W Pa Hz C V ohm`). The prefixes are `P T G M k c m u n p`,
+  with `u` for micro. Data has `bit` and `B`, with `kB` and `MB` in thousands and `KiB` and
+  `MiB` in 1024s. Also `in ft yd mi`, `t lb oz`, `min h d`, `L`, `eV Wh cal`, `bar atm
+  psi`. `degC` and `degF` start from their own zero, so they only convert: `20 degC to
+  degF` is `68 degF`, and `20 degC + 5 degC` is refused.
 
 ### Files
 
