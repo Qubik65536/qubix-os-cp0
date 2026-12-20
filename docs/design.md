@@ -566,6 +566,16 @@ Tab for completions. Enter runs the command.
 | --- | --- | --- |
 | ![History with a function, a bitwise operation and a unit conversion](pictures/sketch-calc.png) | ![Search field and editable examples with Plot graph selected](pictures/sketch-calc-tools.png) | ![Tracing square at x = 2, y = 4](pictures/sketch-graph.png) |
 
+![Calculator with a defined function, results and an error in its history](pictures/calculator.png)
+
+**Built: the first version.** The `calculator` tile at the end of Home's second page opens
+it. Type an expression and press Enter: `+ - * / ^`, brackets, `sqrt abs sin cos tan asin
+acos atan ln log exp round floor ceil`, `pi`, `e` and `ans`. `r = 2` stores a variable,
+`square(x) = x^2` defines a function, and `deg` and `rad` switch the angle unit. A mistake
+is named, such as `? division by zero`, never guessed. Fn+F and Fn+X choose an earlier
+line, and Enter puts it back in the prompt to edit. Esc quits. Tested in the emulator and
+headless. Tools, graphs, complex numbers, programming and units are still planned.
+
 Type an expression and press Enter. Continue with the result or recall an earlier calculation
 from the history, edit it and run it again. Store values in variables and define functions
 to reuse a formula. For example, define `square(x) = x^2` and enter `square(12)` to get `144`.

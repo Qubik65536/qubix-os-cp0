@@ -115,6 +115,10 @@ fn catalogue(b: *std.Build) void {
     }
 }
 
+/// The apps that come with the system. Each lives in apps/<name> and can be built there on
+/// its own; here each becomes qubix-<name> beside the system, which looks for it there.
+const built_in_apps = [_][]const u8{"calculator"};
+
 pub fn build(b: *std.Build) void {
     catalogue(b);
     const target = b.standardTargetOptions(.{});
@@ -138,14 +142,21 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(system);
 
-    // One program renders the snapshots: it either saves them or compares them.
+    // One program renders the snapshots: it either saves them or compares them. It renders the
+    // built-in apps' screens too.
+    const calculator = b.createModule(.{
+        .root_source_file = b.path("apps/calculator/src/calculator.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &imports,
+    });
     const snapshots = b.addExecutable(.{
         .name = "snapshots",
         .root_module = b.createModule(.{
             .root_source_file = b.path("system/snapshots.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &imports,
+            .imports = &.{ .{ .name = "kit", .module = kit }, .{ .name = "calculator", .module = calculator } },
         }),
     });
     const save = b.addRunArtifact(snapshots);
@@ -161,6 +172,19 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run every test");
     test_step.dependOn(&compare.step);
+    for (built_in_apps) |name| {
+        const app = b.addExecutable(.{
+            .name = b.fmt("qubix-{s}", .{name}),
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(b.fmt("apps/{s}/src/main.zig", .{name})),
+                .target = target,
+                .optimize = optimize,
+                .imports = &imports,
+            }),
+        });
+        b.installArtifact(app);
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = app.root_module })).step);
+    }
     const kit_tests = b.addTest(.{ .root_module = kit });
     const system_tests = b.addTest(.{ .root_module = system.root_module });
     test_step.dependOn(&b.addRunArtifact(kit_tests).step);

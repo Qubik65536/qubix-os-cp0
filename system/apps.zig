@@ -24,7 +24,8 @@ pub const App = struct {
 /// Home's pages, one for each group of apps.
 pub const Pages = []const []const App;
 
-/// The built-in groups. These are placeholders until the real apps exist.
+/// The built-in groups. An app whose program qubix-<name> lies beside the system runs; the
+/// others are placeholders until they exist.
 pub const built_in = [_][]const App{
     &.{
         .{ .icon = .settings, .name = "settings" },
@@ -39,6 +40,7 @@ pub const built_in = [_][]const App{
         .{ .icon = .messages, .name = "messages" },
         .{ .icon = .listener, .name = "listener" },
         .{ .icon = .nfc, .name = "nfc" },
+        .{ .icon = .calculator, .name = "calculator" },
     },
 };
 
@@ -46,6 +48,11 @@ pub const per_page = 6;
 /// Home shows this many installed apps, on five pages of their own.
 pub const max_installed = 30;
 pub const max_pages = built_in.len + max_installed / per_page;
+pub const built_in_count = count: {
+    var total: usize = 0;
+    for (built_in) |group| total += group.len;
+    break :count total;
+};
 pub const max_apps = count: {
     var total: usize = max_installed;
     for (built_in) |group| total += group.len;

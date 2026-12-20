@@ -9,7 +9,11 @@ const System = @import("system.zig").System;
 var installed: Installed = .{};
 
 pub fn main(init: std.process.Init) !void {
-    installed.load(init.arena.allocator(), init.io, init.environ_map);
+    const arena = init.arena.allocator();
+    // The built-in apps lie beside the system.
+    const folder = std.process.executableDirPathAlloc(init.io, arena) catch null;
+    installed.findBuiltIn(arena, init.io, folder);
+    installed.load(arena, init.io, init.environ_map);
     var system: System = .{ .home = .{ .pages = installed.pages() }, .open_at_start = init.environ_map.get("QUBIX_OPEN") };
     try kit.run(init, &system);
 }

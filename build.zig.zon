@@ -6,5 +6,5 @@
     .dependencies = .{
         .kit = .{ .path = "kit" },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "kit", "system", "catalogue", "LICENSE" },
+    .paths = .{ "build.zig", "build.zig.zon", "kit", "system", "apps", "catalogue", "LICENSE" },
 }

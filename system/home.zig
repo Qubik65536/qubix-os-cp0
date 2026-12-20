@@ -135,9 +135,10 @@ test "the edge leads to the next page and back" {
     pressKeys(&home, "xccc"); // down, then right past the last tile
     try std.testing.expectEqual(1, home.group);
     try std.testing.expectEqual(3, home.selected); // the second row again
-    pressKeys(&home, "c"); // the last page: stay
+    pressKeys(&home, "cc"); // on to the last tile, then stay: it is the last page
     try std.testing.expectEqual(1, home.group);
-    pressKeys(&home, "z");
+    try std.testing.expectEqual(4, home.selected);
+    pressKeys(&home, "zz");
     try std.testing.expectEqual(0, home.group);
     try std.testing.expectEqual(5, home.selected);
 }

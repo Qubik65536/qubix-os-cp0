@@ -32,7 +32,7 @@ These parts are built: **the home screen, search, the lock screen, and the emula
 > **Qubix OS has not been tested on a physical CardputerZero yet.**
 > Tests so far use the emulator and simulated Linux files.
 
-The apps behind the tiles are placeholders.
+Calculator works in its first version; the other apps behind the tiles are placeholders.
 The emulator is built and tested on macOS, Linux and Windows, but used only on macOS so far.
 
 ### Offline demos

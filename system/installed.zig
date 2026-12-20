@@ -1,5 +1,7 @@
-//! Installed apps. Each is a folder in the apps folder with its app.conf, icon.txt and program,
-//! which ./qubix install puts there. The apps folder is QUBIX_APPS, or ~/.local/share/qubix/apps.
+//! The apps Home shows. The built-in ones run when their program, qubix-<name>, lies beside the
+//! system. Installed apps each have a folder in the apps folder with their app.conf, icon.txt and
+//! program, which ./qubix install puts there. The apps folder is QUBIX_APPS, or else
+//! ~/.local/share/qubix/apps.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -36,6 +38,8 @@ fn appsFolder(gpa: std.mem.Allocator, environment: *const std.process.Environ.Ma
 }
 
 pub const Installed = struct {
+    /// The built-in apps, with the programs that were found.
+    built_in: [apps.built_in_count]App = undefined,
     apps: [apps.max_installed]App = undefined,
     count: usize = 0,
     page_list: [apps.max_pages][]const App = undefined,
@@ -53,6 +57,7 @@ pub const Installed = struct {
     }
 
     /// Finds the installed apps. One that can't be read is left out, and the log says why.
+    /// Call findBuiltIn first.
     pub fn load(self: *Installed, gpa: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
         defer self.arrange();
         const path = appsFolder(gpa, environment) orelse return;
@@ -72,11 +77,35 @@ pub const Installed = struct {
         }
     }
 
+    /// Gives each built-in app its program, if one lies in `folder`.
+    pub fn findBuiltIn(self: *Installed, gpa: std.mem.Allocator, io: std.Io, folder: ?[]const u8) void {
+        var index: usize = 0;
+        for (apps.built_in) |group| for (group) |app| {
+            self.built_in[index] = app;
+            if (folder) |path| {
+                const suffix = if (builtin.os.tag == .windows) ".exe" else "";
+                const name = std.fmt.allocPrint(gpa, "qubix-{s}{s}", .{ app.name, suffix }) catch null;
+                if (name) |file| if (std.Io.Dir.cwd().openDir(io, path, .{})) |dir| {
+                    var opened = dir;
+                    defer opened.close(io);
+                    if (opened.statFile(io, file, .{})) |_| {
+                        self.built_in[index].program = std.fs.path.join(gpa, &.{ path, file }) catch null;
+                    } else |_| {}
+                } else |_| {};
+            }
+            index += 1;
+        };
+    }
+
     /// The built-in pages, then the installed apps by name, six to a page.
     fn arrange(self: *Installed) void {
         const installed = self.apps[0..self.count];
         std.mem.sort(App, installed, {}, byName);
-        for (apps.built_in, 0..) |group, index| self.page_list[index] = group;
+        var start_of_group: usize = 0;
+        for (apps.built_in, 0..) |group, index| {
+            self.page_list[index] = self.built_in[start_of_group..][0..group.len];
+            start_of_group += group.len;
+        }
         self.page_count = apps.built_in.len;
         var start: usize = 0;
         while (start < installed.len) : (start += apps.per_page) {
@@ -89,6 +118,27 @@ pub const Installed = struct {
         return self.page_list[0..self.page_count];
     }
 };
+
+test "a built-in app runs when its program lies beside the system" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const suffix = if (builtin.os.tag == .windows) ".exe" else "";
+    try directory.dir.writeFile(io, .{ .sub_path = "qubix-calculator" ++ suffix, .data = "" });
+    const path = try directory.dir.realPathFileAlloc(io, ".", arena.allocator());
+    var installed: Installed = .{};
+    installed.findBuiltIn(arena.allocator(), io, path);
+    var environment: std.process.Environ.Map = .init(arena.allocator());
+    try environment.put("QUBIX_APPS", "/no/such/folder");
+    installed.load(arena.allocator(), io, &environment);
+    for (installed.pages()) |page| for (page) |app| {
+        if (std.mem.eql(u8, app.name, "calculator")) {
+            try std.testing.expect(std.mem.endsWith(u8, app.program.?, "qubix-calculator" ++ suffix));
+        } else try std.testing.expect(app.program == null);
+    };
+}
 
 test "the name comes from app.conf" {
     try std.testing.expectEqualStrings("christmas-tree", nameIn("# an app\nname = christmas-tree\nlanguage = rust\n").?);
@@ -115,6 +165,7 @@ test "installed apps come after the built-in pages, six to a page" {
     try environment.put("QUBIX_APPS", path);
 
     var installed: Installed = .{};
+    installed.findBuiltIn(arena.allocator(), io, null);
     installed.load(arena.allocator(), io, &environment);
     const pages = installed.pages();
     try std.testing.expectEqual(apps.built_in.len + 2, pages.len);

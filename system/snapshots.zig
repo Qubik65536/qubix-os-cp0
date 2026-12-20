@@ -11,6 +11,7 @@
 const std = @import("std");
 const kit = @import("kit");
 const apps = @import("apps.zig");
+const Calculator = @import("calculator").Calculator;
 const System = @import("system.zig").System;
 
 const differing = "zig-out/snapshots";
@@ -25,7 +26,7 @@ const Snapshot = struct {
     name: []const u8,
     /// The events that lead to this screen, in the text protocol. "wait 600" lets time pass.
     events: []const u8,
-    subject: enum { system, colors } = .system,
+    subject: enum { system, colors, calculator } = .system,
     /// With two installed apps after the built-in pages.
     installed: bool = false,
     in_documents: bool = true,
@@ -36,6 +37,16 @@ const lock = "key down tab\nwait 600\nkey up tab\n";
 const scrambled = "wait 6240\n";
 const second_page = "key down right\nkey down right\nkey down right\n";
 const installed_page = second_page ++ second_page;
+
+/// Typed into Calculator, a line at a time.
+const calculator_lines = typed("square(x) = x^2") ++ typed("square(12)") ++ typed("r = 2") ++ typed("pi * r^2") ++ typed("1 / 0");
+
+/// The events that type a line and press Enter.
+fn typed(comptime line: []const u8) []const u8 {
+    comptime var events: []const u8 = "";
+    inline for (line) |character| events = events ++ (if (character == ' ') "key down space\n" else "key down " ++ [_]u8{character} ++ "\n");
+    return events ++ "key down enter\n";
+}
 
 const sample_installed = [_]apps.App{
     .{ .icon = .apps, .name = "christmas-tree", .program = "app" },
@@ -60,9 +71,11 @@ const snapshots = [_]Snapshot{
     .{ .name = "colours-orange", .events = "theme orange\n", .subject = .colors },
     .{ .name = "full-battery", .events = "clock 00:00\nbattery 100\ncharging on\nwifi 0\n", .in_documents = false },
     .{ .name = "home-installed", .events = device ++ installed_page, .installed = true },
+    .{ .name = "calculator", .events = device ++ calculator_lines, .subject = .calculator },
 };
 
 var canvas: kit.Canvas = .{};
+var calculator: Calculator = .{};
 var frame_buffer: [kit.max_frame_size]u8 = undefined;
 
 /// The name of a role as theme files write it.
@@ -95,6 +108,7 @@ fn renderColors(context: kit.Context) void {
 fn render(snapshot: Snapshot, scale: usize) ![]const u8 {
     var system: System = .{};
     if (snapshot.installed) system.home.pages = &with_installed;
+    calculator = .{};
     var environment: kit.Environment = .init();
     var lines = std.mem.tokenizeScalar(u8, snapshot.events, '\n');
     while (lines.next()) |line| {
@@ -104,12 +118,15 @@ fn render(snapshot: Snapshot, scale: usize) ![]const u8 {
         }
         const event = try kit.Event.parse(line);
         environment.apply(event);
-        if (event == .key) _ = system.handleKey(event.key);
+        if (event == .key) {
+            if (snapshot.subject == .calculator) _ = calculator.handleKey(event.key) else _ = system.handleKey(event.key);
+        }
     }
     canvas.setScale(scale);
     switch (snapshot.subject) {
         .system => system.render(&canvas, environment.context()),
         .colors => renderColors(environment.context()),
+        .calculator => calculator.render(&canvas, environment.context()),
     }
     const frame = frame_buffer[0..canvas.frameSize()];
     canvas.encodeRgb565(frame);
