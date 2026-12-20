@@ -181,6 +181,7 @@ tested on Linux and Windows, and the system is built for the device.
 | the Pinyin dictionary in `kit/assets/pinyin` | the dictionary of the Pinyin input method of the Android Open Source Project | [Apache-2.0](kit/assets/pinyin/LICENSE.txt) |
 | the font of the side panel in `emulator/assets/fonts` | Monaspace Krypton, by GitHub | [OFL 1.1](emulator/assets/fonts/LICENSE.txt) |
 | the key legends in `emulator/assets` | glyphs of Montserrat, by the Montserrat project | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
+| `yaegi-linux-arm64.tar.gz` in the release downloads, Go's prompt in the language apps | yaegi v2, an interpreter of Go, built unchanged; the archive holds its licences | Apache-2.0 and the licences in its `LICENSES` folder |
 | the Christmas tree app in `apps/christmas-tree` | © 2026 Qian Qian "Qubik", the author of Qubix OS, also under MIT | [MIT](apps/christmas-tree/LICENSE) |
 
 This is a personal project, not made or supported by M5Stack. CardputerZero and M5Stack are

@@ -62,9 +62,38 @@ jobs:
           name: qubix-emulator-${{ matrix.name }}
           path: qubix-emulator-${{ matrix.name }}.zip
 
+  # Go's prompt in the language apps on the device: yaegi, an interpreter of Go, as one static
+  # binary. It is built here because the device is too small to build it. Its licences go with it.
+  yaegi:
+    name: yaegi for the device
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      YAEGI: github.com/traefik/yaegi/v2
+      YAEGI_VERSION: v2.0.2
+    steps:
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26"
+          cache: false
+      - name: Build yaegi for arm64 Linux
+        run: |
+          GOBIN= GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go install -trimpath -ldflags="-s -w" "$YAEGI/cmd/yaegi@$YAEGI_VERSION"
+          folder=yaegi-linux-arm64
+          mkdir "$folder"
+          cp "$(go env GOPATH)/bin/linux_arm64/yaegi" "$folder"/
+          source="$(go env GOMODCACHE)/$YAEGI@$YAEGI_VERSION"
+          cp "$source/LICENSE" "$folder"/
+          cp -r "$source/LICENSES" "$folder"/
+          tar czf "$folder.tar.gz" "$folder"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yaegi-linux-arm64
+          path: yaegi-linux-arm64.tar.gz
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, yaegi]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -75,4 +104,4 @@ jobs:
       - name: Attach the downloads to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --generate-notes qubix-emulator-*.zip
+        run: gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --generate-notes qubix-emulator-*.zip yaegi-linux-arm64.tar.gz

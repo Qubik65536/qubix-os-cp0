@@ -26,10 +26,11 @@ over apps and apps that keep running in the background. The kit has Pinyin input
 [layout of elements and components](design.md#layout-and-components). All 72 catalogue
 demos use that layout in Zig, C++, Rust and OCaml and draw the same pixels.
 
-**Open decision.** A third REPL language for the language apps, unlike OCaml. The
-measured candidate is Go through `yaegi` v2: about 66 MB at the prompt, types checked
-before running, one static binary built off the device and attached to releases. Rust's
-REPLs need more memory than the device has, so Rust only runs files.
+**Decided (Dec 20, 2026): Go as the third REPL language**, through `yaegi` v2, an
+interpreter of Go that checks types before it runs. Its prompt uses about 69 MB. It is one
+static binary, built off the device by the release workflow and attached to each release
+with its licences. Rust's REPLs need more memory than the device has, so Rust only runs
+files. Ctrl+C ends yaegi instead of stopping the entry, so the screen says the session ended.
 
 **Next.** Work on several of these at once, in parallel where the work splits by folder,
 and keep going: the apps matter most.
