@@ -810,7 +810,11 @@ These details follow from the design and the sketches. A result can always be ty
 - **Programming.** `0xFF`, `0b1010` and `0o17` are whole numbers; `hex(144)`, `bin(10)` and
   `oct(64)` write one in that base. `&`, `|`, `xor`, `~`, `<<` and `>>` bind as in C, so
   `1 << 2 + 1` is 8. Bits work on whole numbers below 2^53, which are exact; a negative
-  result keeps its sign, as `-0x1`, because the calculator has no word size.
+  result keeps its sign, as `hex(-1)` is `-0x1`. A width of 1 to 53 bits writes a number
+  as a program stores it, in two's complement and with every digit: `hex(-1, 32)` is
+  `0xFFFFFFFF` and `bin(5, 8)` is `0b00000101`. A width takes -128 to 255 in 8 bits and
+  says `? doesn't fit the width` beyond. It stops at 53 bits so the result can be typed
+  again.
 - **Units.** A unit follows a number or a bracket: `5 km`, `9.81 m/s^2`, `(1 + 2) m`. `to`
   converts: `5 km to mi`. Without it a result is in base units (`m kg s A K mol B`) or the
   named unit that matches (`N J W Pa Hz C V ohm`). The prefixes are `P T G M k c m u n p`,

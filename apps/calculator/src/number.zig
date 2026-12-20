@@ -25,6 +25,8 @@ pub const Error = error{
     Full,
     BuiltIn,
     TooLong,
+    Width,
+    Fit,
 };
 
 /// What to show for an error.
@@ -47,6 +49,8 @@ pub fn describe(err: Error) []const u8 {
         error.Full => "no room for more names",
         error.BuiltIn => "that name is built in",
         error.TooLong => "too long",
+        error.Width => "a width is 1 to 53 bits",
+        error.Fit => "doesn't fit the width",
     };
 }
 
@@ -72,6 +76,8 @@ pub const Value = struct {
     /// converts, because 20 degC + 5 degC has no single meaning.
     offset_unit: ?u8 = null,
     show: Show = .plain,
+    /// The bits a base is written in, padded with zeros, or 0 for no width.
+    width: u8 = 0,
 
     pub fn real(value: f64) Value {
         return .{ .re = value };
@@ -313,6 +319,22 @@ pub fn function(name: []const u8, x: Value, angle: Angle) Error!?Value {
     return .real(value);
 }
 
+/// A whole number in a base and a width, as a program stores it: a negative number
+/// becomes its two's complement, so hex(-1, 32) is 0xFFFFFFFF. A width stops at 53 bits,
+/// where whole numbers stop being exact, so the result can be typed again.
+pub fn inWidth(name: []const u8, x: Value, width: Value) Error!Value {
+    const show = std.meta.stringToEnum(Show, name) orelse return error.Syntax;
+    if (show == .plain or show == .polar) return error.Syntax;
+    const size = try width.whole();
+    if (size < 1 or size > 53) return error.Width;
+    const whole_value = try x.whole();
+    const limit = @as(i64, 1) << @intCast(size);
+    // Both readings of the bits fit: -128 to 255 in 8 bits.
+    if (whole_value >= limit or whole_value < -@divExact(limit, 2)) return error.Fit;
+    const stored = if (whole_value < 0) whole_value + limit else whole_value;
+    return .{ .re = @floatFromInt(stored), .show = show, .width = @intCast(size) };
+}
+
 pub const Bits = enum { @"and", @"or", xor, left, right };
 
 pub fn bits(a: Value, b: Value, operation: Bits) Error!Value {
@@ -379,14 +401,16 @@ fn writeComplex(writer: *std.Io.Writer, re: f64, im: f64) std.Io.Writer.Error!vo
     try writer.writeByte('i');
 }
 
-fn writeBase(writer: *std.Io.Writer, value: f64, show: Show) std.Io.Writer.Error!void {
+fn writeBase(writer: *std.Io.Writer, value: f64, show: Show, width: u8) std.Io.Writer.Error!void {
     const whole: i64 = @intFromFloat(value);
     if (whole < 0) try writer.writeByte('-');
     const magnitude = @abs(whole);
+    // A width writes every digit it holds; a negated one has no width left to show.
+    const size: usize = if (whole < 0) 0 else width;
     switch (show) {
-        .hex => try writer.print("0x{X}", .{magnitude}),
-        .bin => try writer.print("0b{b}", .{magnitude}),
-        .oct => try writer.print("0o{o}", .{magnitude}),
+        .hex => try writer.print("0x{[value]X:0>[digits]}", .{ .value = magnitude, .digits = (size + 3) / 4 }),
+        .bin => try writer.print("0b{[value]b:0>[digits]}", .{ .value = magnitude, .digits = size }),
+        .oct => try writer.print("0o{[value]o:0>[digits]}", .{ .value = magnitude, .digits = (size + 2) / 3 }),
         else => unreachable,
     }
 }
@@ -400,7 +424,7 @@ pub fn write(writer: *std.Io.Writer, value: Value, target: ?Target, angle: Angle
     if (target) |unit| return writer.print("{s} {s}", .{ format(value.re / unit.scale, &buffer), unit.text });
     if (value.offset_unit) |index| return writer.print("{s} {s}", .{ format(value.re, &buffer), units.table[index].name });
     switch (value.show) {
-        .hex, .bin, .oct => return writeBase(writer, value.re, value.show),
+        .hex, .bin, .oct => return writeBase(writer, value.re, value.show, value.width),
         .polar => {
             const magnitude = cmath.abs(value.asComplex());
             var second: [32]u8 = undefined;

@@ -17,6 +17,7 @@ pub const all = [_]Tool{
     .{ .name = "Plot a range", .example = "plot(sin(x), -pi, pi)" },
     .{ .name = "Binary", .example = "bin(10)" },
     .{ .name = "Octal", .example = "oct(64)" },
+    .{ .name = "Two's complement", .example = "hex(-1, 32)" },
     .{ .name = "Bitwise and", .example = "0xFF & 0x0F" },
     .{ .name = "Bitwise or", .example = "0xF0 | 0x0F" },
     .{ .name = "Exclusive or", .example = "5 xor 3" },

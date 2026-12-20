@@ -533,6 +533,11 @@ const Parser = struct {
         // A plot is a line of its own.
         if (std.mem.eql(u8, called, "plot")) return error.Syntax;
         const argument = try self.expression();
+        if (self.take(',')) {
+            const width = try self.expression();
+            if (!self.take(')')) return error.Syntax;
+            return number.inWidth(called, argument, width);
+        }
         if (!self.take(')')) return error.Syntax;
         const builtin = number.function(called, argument, self.session.angle) catch |err| blk: {
             if (err != error.NotReal or self.session.domain == .real) return err;
@@ -691,6 +696,24 @@ test "integers in four bases, bits and shifts" {
     try std.testing.expectError(error.TooLarge, session.run("0x20000000000000"));
     try std.testing.expectError(error.Shift, session.run("1 << -1"));
     try std.testing.expectError(error.Syntax, session.run("0xZZ"));
+}
+
+test "a width writes a number as a program stores it" {
+    var session: Session = .{};
+    try expectShown(&session, "hex(-1)", "-0x1");
+    try expectShown(&session, "hex(-1, 32)", "0xFFFFFFFF");
+    try expectValue(&session, "ans", 4294967295);
+    try expectShown(&session, "bin(-6, 8)", "0b11111010");
+    try expectShown(&session, "bin(5, 8)", "0b00000101");
+    try expectShown(&session, "oct(8, 6)", "0o10");
+    try expectShown(&session, "hex(255, 8)", "0xFF");
+    try expectShown(&session, "hex(-128, 8)", "0x80");
+    try expectShown(&session, "hex(-1, 53)", "0x1FFFFFFFFFFFFF");
+    try std.testing.expectError(error.Fit, session.run("hex(300, 8)"));
+    try std.testing.expectError(error.Fit, session.run("hex(-129, 8)"));
+    try std.testing.expectError(error.Width, session.run("hex(-1, 64)"));
+    try std.testing.expectError(error.Width, session.run("hex(1, 0)"));
+    try std.testing.expectError(error.Syntax, session.run("sqrt(4, 2)"));
 }
 
 test "units convert, with prefixes, decimal and binary data and temperatures" {
