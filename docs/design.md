@@ -1430,9 +1430,9 @@ and supported languages remain open pending [device tests](device.md#to-check).
 
 ### Audio scope
 
-| Tuner | Spectrum |
-| --- | --- |
-| ![446 Hz read as A4, 23 cents sharp](pictures/scope.png) | ![The spectrum of 446 Hz with its harmonics](pictures/scope-spectrum.png) |
+| Tuner | Waveform | Spectrum |
+| --- | --- | --- |
+| ![446 Hz read as A4, 23 cents sharp](pictures/scope.png) | ![A clipped 440 Hz tone with flat peaks](pictures/scope-wave.png) | ![The spectrum of 446 Hz with its harmonics](pictures/scope-spectrum.png) |
 
 **Built: the first version.** The tuner finds the pitch with the YIN method, the waveform
 triggers on a rising edge and shows clipping, and the spectrum comes from an FFT with a Hann
@@ -1440,8 +1440,9 @@ window and a one-second peak hold. Space freezes all three views on the same sam
 F/X move the gate, the noise threshold, in steps of 6 dB. Below it the frequency and the
 note show `--`, and the tuner says `Below the gate`. The line of readings ends with the state,
 `LIVE`, `HOLD` or `CLIP`, as the title bar keeps the device status; the spectrum shows the gate
-as a dashed line and its level under the plot. Tested headless with 440 Hz, 446 Hz, silence
-and a clipped tone.
+as a dashed line and its level under the plot. The three plots are the app's own drawing,
+as the kit's chart has no logarithmic frequency scale, grid or peak hold. Tested headless
+with 440 Hz, 446 Hz, silence and a clipped tone.
 
 Three full-screen views share the same microphone input. Press `Z` or `C`
 to change views. Space freezes the current samples so you can inspect the same instant
@@ -1500,8 +1501,12 @@ once, and airtime counts against the hourly limit of the region (`QUBIX_LORA_REG
 eu868 by default). Messages keeps receiving in the background while another app is in
 front. The cap's driver only listens, and voice sends silent frames until
 there is a codec. The draft is the kit's text field, so Ctrl+Space writes Pinyin, and
-Tab switches between Chat and Radio without losing it. The incoming banner is built.
-Tested headless.
+Tab switches between Chat and Radio without losing it. The incoming banner is built. A turn
+ends on release, at the talk limit, on Tab and when the app leaves the front. Settings too
+slow for live speech, where a voice frame takes longer on air than the 160 ms it carries,
+refuse to talk and say why, such as `SF9 125 kHz is too slow for voice`; Radio's status
+reads `Text only: too slow for voice`, and texts still go. The app always uses SF7 at 250
+kHz, so only the tests try slower settings. Tested headless.
 
 Small details:
 
@@ -1515,7 +1520,7 @@ Small details:
 - In Radio the banner takes the place of the readings below the status box, so the
   status stays whole. A thin bar under it shows the time left.
 
-Both views use the [LoRa cap](device.md#caps). Both use the [LoRa cap](device.md#caps).
+Both views use the [LoRa cap](device.md#caps).
 
 | Sketch · Chat | Sketch · Radio | Sketch · Incoming text in Radio |
 | --- | --- | --- |
@@ -1602,10 +1607,11 @@ Bursts show their local time. The CC1101 driver only tunes and reads the signal
 strength, and is untested. Tested headless.
 
 Small details: the screens are built from the kit's elements. Levels shows six dense rows,
-each with its bar drawn by the app. Bursts is a compact table of five rows with the
-trigger level and the number of hits below it. Scope is the app's own drawing: a bar per
-second, dotted lines at -40, -70 and -100 dBm, and bars above the trigger in the
-highlight colour.
+selected as the kit's rows are, each with its bar drawn by the app. Bursts is a compact
+table of five rows with the trigger level and the number of hits below it. Scope is the
+app's own drawing: a bar per second, 2 pixels apart, dotted lines at -40, -70 and -100 dBm,
+and bars above the trigger in the highlight colour. The kit's chart leaves 8 pixels between
+bars, too many for 30 of them.
 
 Use `Z` for the previous view and `C` for the next in this
 receive-only app. The views wrap around, so either other view is one key
@@ -1630,6 +1636,8 @@ views. Leave gaps in the chart where the receiver took no samples.
 | Read | Share | Note |
 | --- | --- | --- |
 | ![A calendar event: Open workshop at 18:00 for 90 minutes](pictures/nfc.png) | ![Write a tag or share by tap](pictures/nfc-share.png) | ![The note Doors open at 6, 15 of 252 bytes](pictures/nfc-note.png) |
+| **Web link** | **Contact card** | **Map pin** |
+| ![Workshop guide at example.org, path /events/open-day](pictures/nfc-link.png) | ![Workshop team of the Maker club, as Host](pictures/nfc-contact.png) | ![A map pin at the demo coordinates](pictures/nfc-pin.png) |
 
 **Built: the first version**, with simulated tags (`QUBIX_NFC_SIM`; `t` taps the next one).
 It reads notes, links, contact cards, map pins and calendar events. Writing checks the
@@ -1642,7 +1650,10 @@ through Ctrl+Space. Enter takes it to Share and Esc drops it; Esc in Share retur
 An empty note isn't shared: Enter says "Type a note first" where the label was. A note holds
 252 bytes, so that it fits one short NDEF text record; a key past that changes nothing and
 says "A note holds 252 bytes". The note's language is `zh` when it has a Chinese character,
-else `en`. Links, contacts, map pins and events are still shared only after reading them.
+else `en`. A web link shows its whole destination, host and path, and a long value continues on the
+lines below; nothing opens it. A message too large for the blank tag says so, and Enter
+shares it by tap instead. Links, contacts, map pins and events are still shared only after
+reading them.
 Tested headless, with "Doors open at 6" written to a blank tag and read back, and 你好 shared
 by tap.
 

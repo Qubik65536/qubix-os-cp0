@@ -93,6 +93,9 @@ const Picture = enum {
     nfc_write,
     nfc_tap,
     nfc_note,
+    nfc_link,
+    nfc_contact,
+    nfc_pin,
     listener,
     listener_scope,
     listener_bursts,
@@ -114,6 +117,7 @@ const Picture = enum {
     recorder,
     timed_notes,
     scope_tuner,
+    scope_wave,
     scope_spectrum,
     store,
     store_details,
@@ -256,6 +260,9 @@ const snapshots = [_]Snapshot{
     .{ .name = "nfc-write", .events = device, .picture = .nfc_write, .in_documents = false },
     .{ .name = "nfc-tap", .events = device, .picture = .nfc_tap, .in_documents = false },
     .{ .name = "nfc-note", .events = device, .picture = .nfc_note },
+    .{ .name = "nfc-link", .events = device, .picture = .nfc_link },
+    .{ .name = "nfc-contact", .events = device, .picture = .nfc_contact },
+    .{ .name = "nfc-pin", .events = device, .picture = .nfc_pin },
     .{ .name = "listener", .events = device, .picture = .listener },
     .{ .name = "listener-scope", .events = device, .picture = .listener_scope },
     .{ .name = "listener-bursts", .events = device, .picture = .listener_bursts },
@@ -277,6 +284,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "recorder", .events = device, .picture = .recorder },
     .{ .name = "timed-notes", .events = device, .picture = .timed_notes },
     .{ .name = "scope", .events = device, .picture = .scope_tuner },
+    .{ .name = "scope-wave", .events = device, .picture = .scope_wave },
     .{ .name = "scope-spectrum", .events = device, .picture = .scope_spectrum },
     .{ .name = "store", .events = device, .picture = .store },
     .{ .name = "store-details", .events = device, .picture = .store_details },
@@ -430,10 +438,16 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             });
             keyboard.render(&canvas, context);
         },
-        .nfc, .nfc_share, .nfc_music, .nfc_write, .nfc_tap, .nfc_note => {
-            tapSampleTag(io, if (picture == .nfc_music) "06-music-card.tag" else "05-event.tag");
+        .nfc, .nfc_share, .nfc_music, .nfc_write, .nfc_tap, .nfc_note, .nfc_link, .nfc_contact, .nfc_pin => {
+            tapSampleTag(io, switch (picture) {
+                .nfc_music => "06-music-card.tag",
+                .nfc_link => "02-link.tag",
+                .nfc_contact => "03-contact.tag",
+                .nfc_pin => "04-pin.tag",
+                else => "05-event.tag",
+            });
             nfc = .showing(io, .{ .simulated = &nfc_simulator }, "apps/nfc/sample/music", switch (picture) {
-                .nfc => .read,
+                .nfc, .nfc_link, .nfc_contact, .nfc_pin => .read,
                 .nfc_music => .music,
                 .nfc_write => .write,
                 .nfc_tap => .tap,
@@ -494,8 +508,12 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             recorder.showSample(io, if (picture == .recorder) .recording else .notes);
             recorder.render(&canvas, context);
         },
-        .scope_tuner, .scope_spectrum => {
-            scope.showSample(io, if (picture == .scope_tuner) .tuner else .spectrum);
+        .scope_tuner, .scope_wave, .scope_spectrum => {
+            scope.showSample(io, switch (picture) {
+                .scope_tuner => .tuner,
+                .scope_wave => .wave,
+                else => .spectrum,
+            });
             scope.render(&canvas, context);
         },
         .python_prompt, .go_prompt => {
