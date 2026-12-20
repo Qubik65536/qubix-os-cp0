@@ -702,7 +702,10 @@ so jobs go on while another app is in front. The screen handles the escape seque
 that shells, `less`, `top` and `vi` use, and maps their colours to theme roles. Alt+PgUp
 and Alt+PgDn scroll back through 500 lines. Terminal quits when the shell ends. Tested
 headless on macOS and Linux and with the device build in an arm64 Linux container; not yet
-on the device. Mouse modes and bracketed paste are still planned.
+on the device. A program may ask for mouse reports or bracketed paste, as `vi` and newer
+shells do: Terminal has no pointer and nothing to paste yet, so it sends plain keys, and a
+test drives such a program through the pseudoterminal. How a pointer and pasting would work
+is not decided yet.
 
 **Built: Chinese.** Wide characters, such as Chinese, take two cells and draw with the
 Chinese font. Ctrl+Space switches the [input method](#simplified-chinese-input) between

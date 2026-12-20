@@ -877,7 +877,6 @@ test "a command killed by a signal says which, and a missing one exits with 127"
     try std.testing.expectEqual(ptys.Exit{ .code = 127 }, test_terminal.ended.?);
 }
 
-/// Starts a command as Terminal does, without waiting for it.
 /// Starts a command. A test waits for it to print before typing: some systems drop input
 /// that reaches the terminal before the program has it.
 fn startCommand(arena: std.mem.Allocator, line: [:0]const u8) !*Terminal {
@@ -927,6 +926,20 @@ test "Fn+Ctrl+Space sends Ctrl+Space to the program and keeps the language" {
     typeEvents(terminal, &.{ .{ .key = .{ .named = .space }, .down = true, .ctrl = true, .function = true }, .{ .key = .{ .named = .enter }, .down = true } });
     try std.testing.expectEqual(kit.InputLanguage.english, terminal.input.language);
     try waitFor(terminal, " 00");
+}
+
+test "a program that asks for mouse reporting and bracketed paste gets plain keys" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    // Terminal has no pointer and nothing to paste yet, so it takes the requests and sends
+    // keys as before: no mouse reports and no paste brackets around typed text.
+    const terminal = try startCommand(arena.allocator(), "printf '\\033[?1000h\\033[?1006h\\033[?2004hready'; head -c 3 | od -An -tx1");
+    try waitFor(terminal, "ready");
+    var text: [256]u8 = undefined;
+    try std.testing.expect(std.mem.startsWith(u8, terminal.grid.rowText(0, &text), "ready"));
+    typeEvents(terminal, &.{ letterKey('a'), letterKey('b'), .{ .key = .{ .named = .enter }, .down = true } });
+    try waitFor(terminal, " 61 62 0a");
 }
 
 test "the shell, unlike a command, quits as soon as it ends" {
