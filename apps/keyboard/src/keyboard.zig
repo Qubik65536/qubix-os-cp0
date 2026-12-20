@@ -297,6 +297,11 @@ pub const Keyboard = struct {
 
     pub fn handleKey(self: *Keyboard, event: kit.KeyEvent) kit.Action {
         const press = self.tracker.filter(keys.fromKit(event)) orelse return .none;
+        // The form's text field has the keys first: while a word is spelled, Esc, Tab and Enter
+        // are its own. Nothing typed there can reach the computer.
+        if (self.screen == .session) if (self.editor) |*editor| {
+            if (editor.typeKey(.{ .key = press.key, .down = press.down, .ctrl = press.ctrl, .alt = press.alt, .function = press.function })) return .none;
+        };
         const action: kit.Action = if (press.isPlain() and press.is(.esc))
             self.handleEscOrTab(.esc, press)
         else if (press.isPlain() and press.is(.tab))
@@ -335,8 +340,13 @@ pub const Keyboard = struct {
         self.checkLink();
     }
 
+    pub fn view(self: *const Keyboard, ui: *kit.Ui) void {
+        draw.view(self, ui);
+    }
+
+    /// The whole frame, for the snapshots, which draw the app outside the runtime.
     pub fn render(self: *const Keyboard, canvas: *kit.Canvas, context: kit.Context) void {
-        draw.screen(self, canvas, context);
+        kit.ui.draw(self, canvas, context);
     }
 
     /// The app in a given state, for documentation pictures. The simulated computer answers
@@ -785,6 +795,115 @@ test "Esc discards a draft and the saved macro survives" {
     _ = hit(app, "ctrl+s");
     try std.testing.expectEqualStrings("Name needed", app.editor.?.problem.?);
     try std.testing.expectEqual(0, simulatedOf(app).sent);
+}
+
+/// Taps each character, as typing on the device does.
+fn hitText(app: *Keyboard, text: []const u8) void {
+    for (text) |character| _ = hit(app, if (character == ' ') "space" else &.{character});
+}
+
+test "the five modes work the same over USB and Bluetooth LE" {
+    for ([_]usize{ 0, 1 }) |line| {
+        const app = startApp(0);
+        app.selected = line;
+        _ = hit(app, "enter");
+        _ = send(app, "tick 5000");
+        try std.testing.expectEqual(Screen.session, app.screen);
+        hitText(app, "fxzc");
+        try std.testing.expectEqual(8, simulatedOf(app).sent);
+        openMode(app, "2");
+        _ = send(app, "key down space");
+        try std.testing.expect(simulatedOf(app).computer.buttons.left);
+        _ = send(app, "key up space");
+        openMode(app, "3");
+        _ = hit(app, "q");
+        try std.testing.expectEqual(@backingInt(hid.Media.play_pause), simulatedOf(app).recent(1).?.report.consumer.usage);
+        openMode(app, "4");
+        _ = hit(app, "c");
+        try std.testing.expectEqual(hid.usage.pgdn, keyboardReport(app, 1).keys[0]);
+        openMode(app, "5");
+        _ = hit(app, "x");
+        _ = hit(app, "enter");
+        try std.testing.expectEqual(hid.Modifiers{ .ctrl = true }, keyboardReport(app, 1).modifiers);
+        // Every report went to the computer of this session.
+        const connection = simulatedOf(app).connection;
+        for (0..8) |back| try std.testing.expectEqual(connection, simulatedOf(app).recent(back).?.connection);
+        try expectIdle(app);
+    }
+}
+
+test "a saved phrase is edited with Ctrl+Space, and no key of the form reaches the computer" {
+    const app = startApp(0);
+    connectByUsb(app);
+    openMode(app, "5");
+    _ = hit(app, "c");
+    _ = hit(app, "e");
+    _ = hit(app, "tab");
+    _ = hit(app, "ctrl+space");
+    hitText(app, "nihao");
+    // While a word is spelled, Ctrl+S, Tab and Enter are the word's.
+    _ = hit(app, "ctrl+s");
+    _ = hit(app, "tab");
+    try std.testing.expect(app.editor != null);
+    try std.testing.expectEqual(@import("editor.zig").Field.value, app.editor.?.field);
+    hitText(app, "1");
+    _ = hit(app, "ctrl+space");
+    _ = hit(app, "ctrl+s");
+    try std.testing.expectEqual(null, app.editor);
+    try std.testing.expectEqualStrings("Welcome\u{4f60}\u{597d}", app.library.get(.text, 0).?.text());
+
+    // Esc drops a word being spelled first, then the draft; the saved phrase survives.
+    _ = hit(app, "e");
+    _ = hit(app, "tab");
+    _ = hit(app, "backspace");
+    _ = hit(app, "ctrl+space");
+    hitText(app, "ni");
+    _ = hit(app, "esc");
+    try std.testing.expect(app.editor != null);
+    try std.testing.expect(!app.editor.?.text_field.isComposing());
+    _ = hit(app, "esc");
+    try std.testing.expectEqual(null, app.editor);
+    try std.testing.expectEqualStrings("Welcome\u{4f60}\u{597d}", app.library.get(.text, 0).?.text());
+    try std.testing.expectEqual(0, simulatedOf(app).sent);
+
+    // Sent from the list, the letters are typed and the characters a US layout lacks skipped.
+    _ = hit(app, "enter");
+    _ = send(app, "tick 1000");
+    try std.testing.expectEqual(2 * "Welcome".len, simulatedOf(app).sent);
+    try std.testing.expectEqualStrings("Typed 9 characters", app.session.status());
+}
+
+test "Ctrl+Shift+K is built, saved, reopened the same, and sent as Ctrl on a Mac" {
+    const app = startApp(0);
+    connectByUsb(app);
+    openMode(app, "5");
+    _ = hit(app, "n");
+    hitText(app, "Cut");
+    _ = hit(app, "tab");
+    hitText(app, "12K");
+    _ = hit(app, "ctrl+s");
+    try std.testing.expectEqual(null, app.editor);
+    const nth = app.session.selected();
+    _ = hit(app, "e");
+    const shortcut = app.editor.?.shortcut;
+    try std.testing.expectEqual(hid.Modifiers{ .ctrl = true, .shift = true }, shortcut.modifiers);
+    try std.testing.expectEqual(profiles.MainKey{ .character = 'k' }, shortcut.key);
+    // Esc, Tab and F5 are main keys too, chosen with 5 or with Fn.
+    _ = hit(app, "tab");
+    for (0..14) |_| _ = hit(app, "5");
+    var buffer: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("Ctrl+Shift+Tab", app.editor.?.shortcut.label(.linux, &buffer));
+    _ = hit(app, "5");
+    try std.testing.expectEqualStrings("Ctrl+Shift+Enter", app.editor.?.shortcut.label(.linux, &buffer));
+    _ = hit(app, "f5");
+    try std.testing.expectEqualStrings("Ctrl+Shift+F5", app.editor.?.shortcut.label(.linux, &buffer));
+    _ = hit(app, "esc");
+    try std.testing.expectEqual(0, simulatedOf(app).sent);
+    // On a Mac the label is the same and the keys are Ctrl and Shift, never Cmd.
+    app.session.profile = .macos;
+    try std.testing.expectEqual(nth, app.session.selected());
+    _ = hit(app, "enter");
+    try std.testing.expectEqual(hid.KeyboardReport{ .modifiers = .{ .ctrl = true, .shift = true }, .keys = .{ 0x0e, 0, 0, 0, 0, 0 } }, keyboardReport(app, 1));
 }
 
 test "only the computer of the session gets input" {

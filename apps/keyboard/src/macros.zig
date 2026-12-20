@@ -3,6 +3,7 @@
 //! a tab and a backslash.
 
 const std = @import("std");
+const kit = @import("kit");
 const profile = @import("profile.zig");
 
 const Shortcut = profile.Shortcut;
@@ -44,7 +45,8 @@ pub const Macro = struct {
     pub fn initText(name_text: []const u8, value: []const u8) Macro {
         var macro: Macro = .{ .kind = .text };
         macro.setName(name_text);
-        const kept = value[0..@min(value.len, max_text)];
+        // Cut on a character, so a long text in Chinese stays valid UTF-8.
+        const kept = kit.utf8.cut(value, max_text);
         @memcpy(macro.text_buffer[0..kept.len], kept);
         macro.text_len = kept.len;
         return macro;
@@ -57,7 +59,7 @@ pub const Macro = struct {
     }
 
     fn setName(self: *Macro, value: []const u8) void {
-        const kept = value[0..@min(value.len, max_name)];
+        const kept = kit.utf8.cut(value, max_name);
         @memcpy(self.name_buffer[0..kept.len], kept);
         self.name_len = kept.len;
     }
@@ -240,4 +242,14 @@ test "a full library refuses more" {
     for (0..max_macros) |_| _ = try library.put(null, .initText("A", "a"));
     try std.testing.expectError(error.TooManyMacros, library.put(null, .initText("B", "b")));
     try std.testing.expectError(error.NotFound, library.put(5, .initShortcut("C", .{})));
+}
+
+test "a name and text in Chinese are kept whole, and cut only between characters" {
+    var library: Library = .{};
+    // 你好, then one character too many for the name: 21 bytes.
+    _ = try library.put(null, .initText("\u{4f60}\u{597d}\u{4f60}\u{597d}\u{4f60}\u{597d}\u{4f60}", "\u{4f60}\u{597d}, Welcome"));
+    var buffer: [max_file_size]u8 = undefined;
+    const read = Library.parse(library.format(&buffer));
+    try std.testing.expectEqualStrings("\u{4f60}\u{597d}\u{4f60}\u{597d}\u{4f60}\u{597d}", read.get(.text, 0).?.name());
+    try std.testing.expectEqualStrings("\u{4f60}\u{597d}, Welcome", read.get(.text, 0).?.text());
 }

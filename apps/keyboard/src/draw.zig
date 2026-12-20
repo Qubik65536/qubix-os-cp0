@@ -1,5 +1,6 @@
-//! Drawing of every screen of Keyboard and mouse, after the sketches in the design. Colours come
-//! from the roles of the theme only.
+//! The screens of Keyboard and mouse, built with the kit's Ui after the sketches in the design.
+//! The kit draws the bars, lists, tabs and fields; this file draws only the media symbols. Colours
+//! come from the roles of the theme only.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -13,189 +14,152 @@ const Editor = @import("editor.zig").Editor;
 const Keyboard = @import("keyboard.zig").Keyboard;
 const rowAt = @import("keyboard.zig").rowAt;
 
-const Canvas = kit.Canvas;
-const Rect = kit.Rect;
-const Theme = kit.Theme;
+const Element = kit.ui.Element;
 const Hint = kit.widgets.Hint;
-const mono = kit.mono;
+const Ui = kit.Ui;
 
-const right_edge = 310;
+/// Devices shows three destinations at once, Macros five of a tab.
+const shown_devices = 3;
+const shown_macros = 5;
 
-/// Text that fits a width, cut with "~" at the end as tiles do.
-fn fit(text: []const u8, width: i32, buffer: []u8) []const u8 {
-    const room: usize = @intCast(@max(1, @divTrunc(width, mono.advance)));
-    if (text.len <= room) return text;
-    const kept = @min(room - 1, buffer.len - 1);
-    @memcpy(buffer[0..kept], text[0..kept]);
-    buffer[kept] = '~';
-    return buffer[0 .. kept + 1];
+/// A key of the device on the screen: filled while it is down or was the last one used.
+fn keyBox(ui: *Ui, is_active: bool) *Element {
+    return ui.row().alignment(.center).justify(.center).gap(.small)
+        .background(if (is_active) .main else .tile)
+        .color(if (is_active) .text_on_main else .name);
 }
 
-/// The end of a text that fits a width, for a field with the cursor after it.
-fn tail(text: []const u8, width: i32) []const u8 {
-    const room: usize = @intCast(@max(1, @divTrunc(width, mono.advance)));
-    return if (text.len <= room) text else text[text.len - room ..];
-}
-
-fn centerText(canvas: *Canvas, rect: Rect, y: i32, text: []const u8, color: kit.Color) void {
-    mono.draw(canvas, rect.x + @divTrunc(rect.w - mono.measure(text), 2), y, text, color);
-}
-
-fn middle(rect: Rect) i32 {
-    return rect.y + @divTrunc(rect.h - mono.cap_height, 2);
-}
-
-/// A list line with a name on the left and a value on the right.
-fn listRow(canvas: *Canvas, theme: *const Theme, rect: Rect, name: []const u8, value: []const u8, is_selected: bool) void {
-    kit.widgets.drawListItem(canvas, theme, rect, null, name, is_selected);
-    const filled = is_selected and theme.selected == .fill;
-    mono.drawRightAligned(canvas, rect.x + rect.w - 9, middle(rect), value, if (filled) theme.text_on_main else theme.text);
-}
-
-/// A box that is filled when it is active, as a key that is down.
-fn keyBox(canvas: *Canvas, theme: *const Theme, rect: Rect, is_active: bool) kit.Color {
-    canvas.fill(rect, if (is_active) theme.main else theme.tile);
-    return if (is_active) theme.text_on_main else theme.name;
+/// A line with a label on the left and its value on the right.
+fn spread(ui: *Ui, label: *Element, value: *Element) *Element {
+    return ui.row().paddingX(.small).alignment(.center).children(.{ label, ui.spacer(), value });
 }
 
 /// The computer's name and the transport, above a line.
-fn sessionHeader(canvas: *Canvas, theme: *const Theme, keyboard: *const Keyboard, emphasis: bool, with_line: bool) void {
-    mono.draw(canvas, 10, 26, keyboard.computerName(), theme.name);
-    const transport = keyboard.destination.kind().label();
-    mono.drawRightAligned(canvas, right_edge, 26, transport, if (emphasis) theme.highlight else theme.text);
-    if (with_line) canvas.fill(.{ .x = 8, .y = 44, .w = 304, .h = 1 }, theme.main);
+fn sessionHeader(ui: *Ui, keyboard: *const Keyboard, emphasis: bool, with_line: bool) *Element {
+    const header = spread(ui, ui.text(keyboard.computerName()).color(.name), ui.text(keyboard.destination.kind().label()).color(if (emphasis) .highlight else .text));
+    if (!with_line) return header;
+    return ui.column().paddingBottom(.small).borderBottom(.main).child(header);
 }
 
-fn devices(keyboard: *const Keyboard, canvas: *Canvas, theme: *const Theme) []const Hint {
-    mono.draw(canvas, 10, 27, "Destination", theme.text);
+/// The line at the bottom of a screen, with the room above it.
+fn footer(ui: *Ui, content: *Element) *Element {
+    return ui.column().grow().justify(.end).child(content);
+}
+
+fn devices(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     const notice = keyboard.notice orelse if (keyboard.save_problem != null) "Not saved" else "Choose one";
-    mono.drawRightAligned(canvas, right_edge, 27, notice, theme.highlight);
+    var items: [2 + @import("computers.zig").max_saved]kit.ui.ListItem = undefined;
     const count = keyboard.rowCount();
-    const visible: usize = @min(count, 3);
-    const first = @min(keyboard.selected -| (visible - 1), count - visible);
-    for (0..visible) |place| {
-        const index = first + place;
+    for (items[0..count], 0..) |*item, index| {
         const line = rowAt(index);
-        // Two lines as in the sketch; three move closer to leave room for the line below.
-        const rect: Rect = if (visible < 3)
-            .{ .x = 6, .y = 48 + @as(i32, @intCast(place)) * 31, .w = 308, .h = 27 }
-        else
-            .{ .x = 6, .y = 46 + @as(i32, @intCast(place)) * 29, .w = 308, .h = 26 };
-        const value = switch (line) {
+        item.* = .{ .label = keyboard.rowName(line), .value = switch (line) {
             .usb => "Unplugged",
             .pair => "Pair",
             .saved => "Reconnect",
-        };
-        listRow(canvas, theme, rect, keyboard.rowName(line), value, index == keyboard.selected);
+        } };
     }
-    const info_y: i32 = if (visible < 3) 128 else 138;
     const line = rowAt(keyboard.selected);
     const info = switch (line) {
         .usb => "Right USB-C / device mode",
         .pair => "Switch stays on Host",
         .saved => "Saved computer",
     };
-    mono.draw(canvas, 10, info_y, info, theme.text);
-    if (line != .pair) mono.drawRightAligned(canvas, right_edge, info_y, keyboard.profileOf(line).label(), theme.text);
+    ui.add(.{
+        spread(ui, ui.text("Destination"), ui.text(notice).color(.highlight)),
+        ui.list(&.{ .selected = keyboard.selected, .rows = shown_devices }, items[0..count], .{ .scroll_bar = true }),
+        footer(ui, spread(ui, ui.text(info), ui.text(if (line == .pair) "" else keyboard.profileOf(line).label()))),
+    });
     if (line == .pair) return &.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "pair" } };
     return &.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "open" }, .{ .key = "s", .action = "system" } };
 }
 
 /// Lines of instructions and a status line, for the screens that wait.
-fn waiting(canvas: *Canvas, theme: *const Theme, lines: []const []const u8, warning: ?[]const u8, status: []const u8) void {
-    for (lines, 0..) |line, index| mono.draw(canvas, 10, 30 + @as(i32, @intCast(index)) * 27, line, theme.name);
-    if (warning) |text| mono.draw(canvas, 10, 30 + @as(i32, @intCast(lines.len)) * 27, text, theme.highlight);
-    mono.draw(canvas, 10, 116, status, theme.text);
+fn waiting(ui: *Ui, lines: []const []const u8, warning: ?[]const u8, status: []const u8) void {
+    const column = ui.column().gap(.large).paddingX(.small).paddingTop(.small);
+    for (lines) |line| _ = column.child(ui.text(line).color(.name));
+    if (warning) |text| _ = column.child(ui.text(text).color(.highlight));
+    ui.add(.{ column, footer(ui, ui.row().paddingX(.small).child(ui.text(status))) });
 }
 
-fn typeMode(keyboard: *const Keyboard, canvas: *Canvas, theme: *const Theme) []const Hint {
+fn typeMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     const rows = [_]struct { []const u8, []const u8, bool }{
         .{ "Open mode list", "Fn+Space", true },
         .{ "Send Esc to computer", "Fn+Esc", false },
         .{ "Return to Devices", "Esc", false },
     };
-    for (rows, 0..) |line, index| {
-        const y = 57 + @as(i32, @intCast(index)) * 23;
-        mono.draw(canvas, 10, y, line[0], theme.text);
-        mono.drawRightAligned(canvas, right_edge, y, line[1], if (line[2]) theme.highlight else theme.name);
-    }
+    const guide = ui.column().gap(.medium).paddingTop(.small);
+    for (rows) |line| _ = guide.child(spread(ui, ui.text(line[0]), ui.text(line[1]).color(if (line[2]) .highlight else .name)));
     const status = keyboard.session.status();
-    mono.draw(canvas, 10, 131, if (status.len == 0) "Ready" else status, theme.highlight);
+    ui.add(.{ sessionHeader(ui, keyboard, true, true), guide, footer(ui, ui.row().paddingX(.small).child(ui.text(if (status.len == 0) "Ready" else status).ellipsis().color(.highlight))) });
     return &.{ .{ .key = "fn+space", .action = "modes" }, .{ .key = "fn+esc", .action = "send" }, .{ .key = "esc", .action = "back" } };
 }
 
-fn modesList(list: sessions.ModesList, canvas: *Canvas, theme: *const Theme) []const Hint {
-    for (std.enums.values(sessions.Mode), 0..) |mode, index| {
-        const rect: Rect = .{ .x = 6, .y = 23 + @as(i32, @intCast(index)) * 26, .w = 308, .h = 23 };
-        const is_selected = mode == list.selected;
-        listRow(canvas, theme, rect, "", mode.summary(), is_selected);
-        const filled = is_selected and theme.selected == .fill;
-        var number: [1]u8 = .{'1' + @as(u8, @intCast(index))};
-        mono.draw(canvas, rect.x + 6, middle(rect), &number, if (filled) theme.text_on_main else theme.name);
-        mono.draw(canvas, rect.x + 30, middle(rect), mode.label(), if (filled) theme.text_on_main else theme.name);
+fn modesList(list: sessions.ModesList, ui: *Ui) []const Hint {
+    var items: [std.enums.values(sessions.Mode).len]kit.ui.ListItem = undefined;
+    for (&items, std.enums.values(sessions.Mode), 1..) |*item, mode, number| {
+        item.* = .{ .label = ui.print("{d}  {s}", .{ number, mode.label() }), .value = mode.summary() };
     }
+    ui.add(ui.list(&.{ .selected = @backingInt(list.selected) }, &items, .{}));
     return &.{ .{ .key = "1-5", .action = "open" }, .{ .key = "esc", .action = "back" } };
 }
 
-fn mouseMode(keyboard: *const Keyboard, canvas: *Canvas, theme: *const Theme) []const Hint {
+fn mouseMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     const state = &keyboard.session.mouse;
-    const pad = [_]struct { mouse.Direction, Rect, []const u8 }{
-        .{ .up, .{ .x = 43, .y = 55, .w = 30, .h = 24 }, "F" },
-        .{ .left, .{ .x = 10, .y = 82, .w = 30, .h = 24 }, "Z" },
-        .{ .down, .{ .x = 43, .y = 82, .w = 30, .h = 24 }, "X" },
-        .{ .right, .{ .x = 76, .y = 82, .w = 30, .h = 24 }, "C" },
-    };
-    for (pad) |key| {
-        const color = keyBox(canvas, theme, key[1], state.isHeld(key[0]));
-        centerText(canvas, key[1], middle(key[1]), key[2], color);
-    }
-    const guide = [_]struct { []const u8, i32, []const u8 }{
-        .{ "Space / Enter", 249, "Left" },
-        .{ "Bksp / P", 209, "Right / Mid" },
-        .{ "R / V", 185, "Scroll up/down" },
-    };
-    for (guide, 0..) |line, index| {
-        const y = 56 + @as(i32, @intCast(index)) * 21;
-        const color = if (index == 0) theme.name else theme.text;
-        mono.draw(canvas, 121, y, line[0], color);
-        mono.draw(canvas, line[1], y, line[2], color);
-    }
-    const strip: Rect = .{ .x = 7, .y = 119, .w = 306, .h = 26 };
-    if (state.drag) |source| {
-        canvas.fill(strip, theme.main);
-        mono.draw(canvas, 13, middle(strip), "Dragging", theme.text_on_main);
-        const drop = switch (source) {
+    const key = struct {
+        fn of(inner: *Ui, held: bool, letter: []const u8) *Element {
+            return keyBox(inner, held).size(30, 24).child(inner.text(letter));
+        }
+    }.of;
+    // F above X, between Z and C, as they are printed on the keys.
+    const pad = ui.column().gap(.tiny).children(.{
+        ui.row().gap(.tiny).children(.{ ui.box().size(30, 24), key(ui, state.isHeld(.up), "F") }),
+        ui.row().gap(.tiny).children(.{ key(ui, state.isHeld(.left), "Z"), key(ui, state.isHeld(.down), "X"), key(ui, state.isHeld(.right), "C") }),
+    });
+    const guide = ui.column().grow().gap(.medium).children(.{
+        ui.row().color(.name).children(.{ ui.text("Space / Enter"), ui.spacer(), ui.text("Left") }),
+        ui.row().children(.{ ui.text("Bksp / P"), ui.spacer(), ui.text("Right / Mid") }),
+        ui.row().children(.{ ui.text("R / V"), ui.spacer(), ui.text("Scroll up/down") }),
+    });
+    const strip = if (state.drag) |source| keyBox(ui, true).justify(.start).children(.{
+        ui.text("Dragging"),
+        ui.text(switch (source) {
             .d => "D to drop",
             .space => "Release Space to drop",
             .enter => "Release Enter to drop",
-        };
-        mono.draw(canvas, 109, middle(strip), drop, theme.text_on_main);
-    } else {
-        canvas.fill(strip, theme.tile);
-        mono.draw(canvas, 13, middle(strip), "Drag", theme.highlight);
-        mono.draw(canvas, 77, middle(strip), "Hold Space or tap D", theme.highlight);
-    }
+        }),
+    }) else keyBox(ui, false).justify(.start).color(.highlight).children(.{ ui.text("Drag"), ui.text("Hold Space or tap D") });
+    ui.add(.{
+        sessionHeader(ui, keyboard, false, true),
+        ui.row().gap(.large).paddingX(.small).children(.{ pad, guide }),
+        footer(ui, strip.height(kit.ui.row_height).gap(.large).paddingX(.medium)),
+    });
     return &.{.{ .key = "fn+space", .action = "modes" }};
 }
 
-fn triangle(canvas: *Canvas, x: f32, y: f32, pointing_right: bool, color: kit.Color) void {
+fn triangle(canvas: *kit.Canvas, x: f32, y: f32, pointing_right: bool, color: kit.Color) void {
     const tip: f32 = if (pointing_right) x + 6 else x;
     const back: f32 = if (pointing_right) x else x + 6;
     canvas.fillPolygon(&.{ .{ back, y }, .{ tip, y + 5 }, .{ back, y + 10 } }, color);
 }
 
-fn speaker(canvas: *Canvas, x: i32, y: i32, color: kit.Color) void {
+fn speaker(canvas: *kit.Canvas, x: i32, y: i32, color: kit.Color) void {
     canvas.fill(.{ .x = x, .y = y + 3, .w = 3, .h = 4 }, color);
     const left: f32 = @floatFromInt(x + 3);
     const top: f32 = @floatFromInt(y);
     canvas.fillPolygon(&.{ .{ left, top + 3 }, .{ left + 4, top }, .{ left + 4, top + 10 }, .{ left, top + 7 } }, color);
 }
 
-/// The orange symbols printed on Q, W, E, A, S and D.
-fn mediaSymbol(canvas: *Canvas, media: hid.Media, x: i32, y: i32, color: kit.Color) void {
+/// A media symbol as the keys print it, in the highlight, or on the main colour when it was sent.
+const Symbol = struct { media: hid.Media, sent: bool };
+
+/// The orange symbols printed on Q, W, E, A, S and D, 15 by 10 pixels.
+fn drawSymbol(symbol: Symbol, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
+    const color = if (symbol.sent) theme.text_on_main else theme.highlight;
+    const x = rect.x;
+    const y = rect.y;
     const fx: f32 = @floatFromInt(x);
     const fy: f32 = @floatFromInt(y);
-    switch (media) {
+    switch (symbol.media) {
         .play_pause => {
             triangle(canvas, fx, fy, true, color);
             canvas.fill(.{ .x = x + 9, .y = y, .w = 2, .h = 10 }, color);
@@ -231,157 +195,150 @@ fn mediaSymbol(canvas: *Canvas, media: hid.Media, x: i32, y: i32, color: kit.Col
     }
 }
 
-fn mediaMode(keyboard: *const Keyboard, canvas: *Canvas, theme: *const Theme) []const Hint {
-    const layout = [_]struct { hid.Media, []const u8 }{
-        .{ .play_pause, "Q" }, .{ .previous, "W" }, .{ .next, "E" },
-        .{ .mute, "A" },       .{ .quieter, "S" },  .{ .louder, "D" },
+fn mediaMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
+    const layout = [2][3]struct { hid.Media, []const u8 }{
+        .{ .{ .play_pause, "Q" }, .{ .previous, "W" }, .{ .next, "E" } },
+        .{ .{ .mute, "A" }, .{ .quieter, "S" }, .{ .louder, "D" } },
     };
     const last = keyboard.session.media_last;
-    for (layout, 0..) |key, index| {
-        const column: i32 = @intCast(index % 3);
-        const line: i32 = @intCast(index / 3);
-        const rect: Rect = .{ .x = 7 + column * 103, .y = 45 + line * 39, .w = 99, .h = 35 };
-        const is_last = last == key[0];
-        const letter_color = keyBox(canvas, theme, rect, is_last);
-        mediaSymbol(canvas, key[0], rect.x + 31, rect.y + 12, if (is_last) theme.text_on_main else theme.highlight);
-        mono.draw(canvas, rect.x + 60, middle(rect), key[1], letter_color);
+    const keys = ui.column().gap(.small);
+    for (layout) |line| {
+        const row = ui.row().gap(.small);
+        for (line) |key| {
+            const sent = last == key[0];
+            _ = row.child(keyBox(ui, sent).grow().height(35).gap(.large).children(.{
+                ui.paint(Symbol{ .media = key[0], .sent = sent }, drawSymbol).size(15, 10),
+                ui.text(key[1]),
+            }));
+        }
+        _ = keys.child(row);
     }
-    if (last) |media| {
-        mono.draw(canvas, 10, 132, "Sent", theme.highlight);
-        mono.draw(canvas, 66, 132, media.label(), theme.highlight);
-    } else mono.draw(canvas, 10, 132, "Ready", theme.highlight);
+    const status = if (last) |media| ui.print("Sent {s}", .{media.label()}) else "Ready";
+    ui.add(.{ sessionHeader(ui, keyboard, false, false), keys, footer(ui, ui.row().paddingX(.small).child(ui.text(status).color(.highlight))) });
     return &.{.{ .key = "fn+space", .action = "modes" }};
 }
 
-fn slidesMode(keyboard: *const Keyboard, canvas: *Canvas, theme: *const Theme) []const Hint {
+fn slidesMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     const state = &keyboard.session.slides;
-    switch (state.view) {
-        .controls => {
+    const body: *Element = switch (state.view) {
+        .controls => body: {
             const tiles = [_]struct { []const u8, []const u8, slides.Command }{
                 .{ "Z", "Previous", .previous },
                 .{ "C", "Next", .next },
                 .{ "B", "Blank", .blank },
             };
-            for (tiles, 0..) |tile, index| {
-                const rect: Rect = .{ .x = 8 + @as(i32, @intCast(index)) * 103, .y = 52, .w = 98, .h = 63 };
+            const row = ui.row().gap(.px(kit.ui.screen_gap)).grow();
+            for (tiles) |tile| {
                 const is_last = state.last == tile[2];
-                const label_color = keyBox(canvas, theme, rect, is_last);
-                centerText(canvas, rect, rect.y + 16, tile[0], if (is_last) theme.text_on_main else theme.highlight);
-                centerText(canvas, rect, rect.y + 40, tile[1], label_color);
+                _ = row.child(keyBox(ui, is_last).grow().fillHeight().gap(.large).children(.{
+                    ui.text(tile[0]).color(if (is_last) .text_on_main else .highlight),
+                    ui.text(tile[1]),
+                }));
             }
+            break :body ui.column().grow().paddingY(.small).child(row);
         },
-        .elapsed, .countdown => {
+        .elapsed, .countdown => body: {
             const is_countdown = state.view == .countdown;
             const left = state.countdown();
             const is_over = is_countdown and left.overtime;
-            const label = if (is_countdown) state.countdownLabel() else "Elapsed";
-            mono.draw(canvas, 10, 55, label, if (is_over) theme.highlight else theme.text);
             var buffer: [12]u8 = undefined;
             const time = if (is_countdown) slides.formatClock(left.ms, !left.overtime, &buffer) else slides.formatClock(state.elapsed_ms, false, &buffer);
-            kit.clock.draw(canvas, 10, 84, time, if (is_over) theme.highlight else theme.name);
-            canvas.fill(.{ .x = 145, .y = 51, .w = 1, .h = 64 }, theme.main);
-            mono.draw(canvas, 159, 56, "T", theme.highlight);
-            mono.draw(canvas, 182, 56, state.timerAction(), theme.highlight);
-            mono.draw(canvas, 159, 78, "R", theme.name);
-            mono.draw(canvas, 182, 78, "Reset", theme.name);
-            if (is_countdown) {
-                var minutes: [12]u8 = undefined;
-                mono.draw(canvas, 159, 100, "F/X", theme.text);
-                mono.draw(canvas, 198, 100, std.fmt.bufPrint(&minutes, "{d} min", .{state.minutes}) catch "", theme.text);
-            } else mono.draw(canvas, 159, 100, "Count up", theme.text);
+            const length = if (is_countdown) ui.print("{d} min", .{state.minutes}) else "Count up";
+            break :body ui.row().grow().gap(.large).paddingX(.small).paddingY(.small).children(.{
+                ui.column().width(kit.clock.measure("00:00")).gap(.large).children(.{
+                    ui.text(if (is_countdown) state.countdownLabel() else "Elapsed").color(if (is_over) .highlight else .text),
+                    ui.text(ui.keepBytes(time)).font(.clock).color(if (is_over) .highlight else .name),
+                }),
+                ui.box().width(1).fillHeight().background(.main),
+                ui.column().gap(.medium).children(.{
+                    ui.row().gap(.large).color(.highlight).children(.{ ui.text("T").width(kit.mono.measure("F/X")), ui.text(state.timerAction()) }),
+                    ui.row().gap(.large).color(.name).children(.{ ui.text("R").width(kit.mono.measure("F/X")), ui.text("Reset") }),
+                    ui.row().gap(.large).children(.{ ui.text(if (is_countdown) "F/X" else "").width(kit.mono.measure("F/X")), ui.text(length) }),
+                }),
+            });
         },
-    }
-    const strip: Rect = .{ .x = 8, .y = 122, .w = 304, .h = 24 };
-    canvas.fill(strip, theme.tile);
-    mono.draw(canvas, 14, middle(strip), "V", theme.highlight);
-    mono.draw(canvas, 46, middle(strip), "Next view", theme.highlight);
-    mono.draw(canvas, 142, middle(strip), state.view.next().label(), theme.highlight);
+    };
+    const strip = ui.row().height(kit.ui.row_height).alignment(.center).gap(.large).paddingX(.medium).background(.tile).color(.highlight)
+        .children(.{ ui.text("V"), ui.text("Next view"), ui.spacer(), ui.text(state.view.next().label()) });
+    ui.add(.{ sessionHeader(ui, keyboard, false, true), body, strip });
     if (state.view == .controls) return &.{.{ .key = "fn+space", .action = "modes" }};
     return &.{ .{ .key = "z/c", .action = "move" }, .{ .key = "b", .action = "blank" }, .{ .key = "fn+space", .action = "modes" } };
 }
 
-fn macrosMode(keyboard: *const Keyboard, canvas: *Canvas, theme: *const Theme) []const Hint {
+/// The line under the list: progress while typing, a failed save, what was sent, or a preview of
+/// the selected macro.
+fn macroPreview(keyboard: *const Keyboard, ui: *Ui) *Element {
+    const session = &keyboard.session;
+    if (session.typing) |*typing| {
+        const done, const total = typing.progress();
+        return ui.textf("Typing {d}/{d}", .{ done, total });
+    }
+    if (keyboard.save_problem) |err| return ui.textf("Not saved: {t}", .{err});
+    if (session.show_status) return ui.text(session.status());
+    const macro = keyboard.library.get(session.tab, session.selected()) orelse return ui.text("");
+    switch (macro.kind) {
+        .shortcut => {
+            var buffer: [48]u8 = undefined;
+            return ui.row().gap(.large).children(.{ ui.text("Shortcut"), ui.text(ui.keepBytes(macro.shortcut.label(session.profile, &buffer))) });
+        },
+        .text => {
+            // A new line or tab shows as a space in the one-line preview.
+            var line: [macros.max_text]u8 = undefined;
+            const shown = line[0..macro.text().len];
+            for (shown, macro.text()) |*out, character| out.* = if (character < ' ') ' ' else character;
+            return ui.text(ui.keepBytes(shown));
+        },
+    }
+}
+
+fn macrosMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     const session = &keyboard.session;
     const library = &keyboard.library;
-    const profile = session.profile;
-    for ([_]macros.Kind{ .shortcut, .text }, 0..) |kind, index| {
-        const rect: Rect = .{ .x = 6 + @as(i32, @intCast(index)) * 154, .y = 23, .w = 152, .h = 20 };
-        const color = keyBox(canvas, theme, rect, session.tab == kind);
-        mono.draw(canvas, rect.x + 8, middle(rect), if (kind == .shortcut) "Z" else "C", color);
-        mono.draw(canvas, rect.x + 32, middle(rect), kind.label(), color);
-    }
+    var items: [macros.max_macros]kit.ui.ListItem = undefined;
     const count = library.countOf(session.tab);
-    const selected = session.selected();
-    const visible: usize = 4;
-    const first = if (count <= visible) 0 else @min(selected -| (visible - 1), count - visible);
-    for (0..@min(visible, count)) |place| {
-        const macro = library.get(session.tab, first + place).?;
-        const rect: Rect = .{ .x = 6, .y = 46 + @as(i32, @intCast(place)) * 20, .w = 308, .h = 19 };
+    for (items[0..count], 0..) |*item, nth| {
+        const macro = library.get(session.tab, nth).?;
         var buffer: [40]u8 = undefined;
-        const value = if (macro.kind == .shortcut) macro.shortcut.label(profile, &buffer) else "Text";
-        listRow(canvas, theme, rect, macro.name(), value, first + place == selected);
+        item.* = .{ .label = macro.name(), .value = if (macro.kind == .shortcut) ui.keepBytes(macro.shortcut.label(session.profile, &buffer)) else "Text" };
     }
-    if (count == 0) mono.draw(canvas, 12, 52, "Nothing saved yet", theme.text);
-    const preview_y = 133;
-    if (session.typing) |typing| {
-        var progress: [32]u8 = undefined;
-        const text = std.fmt.bufPrint(&progress, "Typing {d}/{d}", .{ typing.at, typing.len }) catch "";
-        mono.draw(canvas, 11, preview_y, text, theme.highlight);
-        return &.{.{ .key = "esc", .action = "stop" }};
-    }
-    if (keyboard.save_problem) |err| {
-        var message: [48]u8 = undefined;
-        mono.draw(canvas, 11, preview_y, std.fmt.bufPrint(&message, "Not saved: {t}", .{err}) catch "Not saved", theme.highlight);
-    } else if (session.show_status) {
-        mono.draw(canvas, 11, preview_y, session.status(), theme.highlight);
-    } else if (library.get(session.tab, selected)) |macro| {
-        var buffer: [48]u8 = undefined;
-        switch (macro.kind) {
-            .shortcut => {
-                mono.draw(canvas, 11, preview_y, "Shortcut", theme.highlight);
-                mono.draw(canvas, 99, preview_y, macro.shortcut.label(profile, &buffer), theme.highlight);
-            },
-            .text => {
-                var line: [macros.max_text]u8 = undefined;
-                const shown = line[0..macro.text().len];
-                // A new line or tab shows as a space in the one-line preview.
-                for (shown, macro.text()) |*out, character| out.* = if (character < ' ') ' ' else character;
-                mono.draw(canvas, 11, preview_y, fit(shown, 298, &buffer), theme.highlight);
-            },
-        }
-    }
+    const list = if (count == 0)
+        ui.emptyState("Nothing saved yet", .{ .detail = "N adds one." })
+    else
+        ui.list(&.{ .selected = session.selected(), .rows = shown_macros }, items[0..count], .{ .compact = true, .scroll_bar = true });
+    ui.add(.{
+        ui.tabs(&.{ .selected = @backingInt(session.tab) }, &.{ "Z  Shortcuts", "C  Text" }, .{ .style = .segmented }),
+        list,
+        footer(ui, ui.row().paddingX(.small).child(macroPreview(keyboard, ui).ellipsis().color(.highlight))),
+    });
+    if (session.typing != null) return &.{.{ .key = "esc", .action = "stop" }};
     if (count == 0) return &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "n", .action = "new" } };
     return &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "f/x", .action = "pick" }, .{ .key = "ent", .action = "send" }, .{ .key = "e", .action = "edit" } };
 }
 
-/// A field of the form. The active one has the prompt and the cursor; the other keeps its value
-/// in view.
-fn field(canvas: *Canvas, theme: *const Theme, rect: Rect, text: []const u8, is_active: bool) void {
-    if (is_active) {
-        kit.widgets.drawTextField(canvas, theme, rect, "~$", tail(text, rect.w - 48));
-        return;
-    }
-    canvas.fill(rect, theme.tile);
-    var buffer: [48]u8 = undefined;
-    mono.draw(canvas, rect.x + 9, middle(rect), fit(text, rect.w - 18, &buffer), theme.name);
+/// A field of the form. The active one is the kit's text field, with the cursor and the input
+/// language; the other keeps its value in view.
+fn formField(ui: *Ui, field: *const kit.TextField, is_active: bool) *Element {
+    if (is_active) return ui.input(field, "~$");
+    return ui.row().height(kit.ui.field_height).alignment(.center).paddingX(.medium).background(.tile)
+        .child(ui.text(field.text()).ellipsis().color(.name));
 }
 
-fn editorScreen(editor: *const Editor, profile: profiles.Profile, canvas: *Canvas, theme: *const Theme) []const Hint {
+/// A field's label, in the highlight while the field has the keys, with a note at its right.
+fn formLabel(ui: *Ui, label: []const u8, is_active: bool, note: []const u8) *Element {
+    return spread(ui, ui.text(label).color(if (is_active) .highlight else .text), ui.text(note));
+}
+
+fn editorScreen(editor: *const Editor, profile: profiles.Profile, ui: *Ui) []const Hint {
     const on_name = editor.field == .name;
     switch (editor.kind) {
-        .text => {
-            mono.draw(canvas, 12, 29, "Name", if (on_name) theme.highlight else theme.text);
-            field(canvas, theme, .{ .x = 4, .y = 46, .w = 312, .h = 23 }, editor.name(), on_name);
-            mono.draw(canvas, 12, 83, "Text", if (!on_name) theme.highlight else theme.text);
-            field(canvas, theme, .{ .x = 4, .y = 99, .w = 312, .h = 23 }, editor.text(), !on_name);
-            if (editor.problem) |problem| mono.draw(canvas, 12, 132, problem, theme.highlight);
-        },
+        .text => ui.add(.{
+            formLabel(ui, "Name", on_name, ""),
+            formField(ui, &editor.name_field, on_name),
+            formLabel(ui, "Text", !on_name, ""),
+            formField(ui, &editor.text_field, !on_name),
+            footer(ui, ui.row().paddingX(.small).child(ui.text(editor.problem orelse "").color(.highlight))),
+        }),
         .shortcut => {
-            mono.draw(canvas, 12, 26, "Name", if (on_name) theme.highlight else theme.text);
-            mono.drawRightAligned(canvas, 306, 26, profile.label(), theme.text);
-            field(canvas, theme, .{ .x = 4, .y = 42, .w = 312, .h = 22 }, editor.name(), on_name);
-            mono.draw(canvas, 12, 71, "Shortcut", if (!on_name) theme.highlight else theme.text);
-            mono.drawRightAligned(canvas, 306, 71, "Fixed keys", theme.text);
             const modifiers = editor.shortcut.modifiers;
             const buttons = [_]struct { []const u8, []const u8, bool }{
                 .{ "1", "Ctrl", modifiers.ctrl },
@@ -389,66 +346,67 @@ fn editorScreen(editor: *const Editor, profile: profiles.Profile, canvas: *Canva
                 .{ "3", "Alt", modifiers.alt },
                 .{ "4", profile.systemKey(), modifiers.system },
             };
-            for (buttons, 0..) |button, index| {
-                const rect: Rect = .{ .x = 5 + @as(i32, @intCast(index)) * 78, .y = 88, .w = 76, .h = 23 };
-                const color = keyBox(canvas, theme, rect, button[2]);
-                mono.draw(canvas, rect.x + 5, middle(rect), button[0], color);
-                mono.draw(canvas, rect.x + 21, middle(rect), button[1], color);
-            }
+            const row = ui.row().gap(.px(kit.ui.screen_gap));
+            for (buttons) |button| _ = row.child(keyBox(ui, button[2] and !on_name).grow().height(kit.ui.field_height).justify(.start).paddingX(.small).gap(.medium).children(.{ ui.text(button[0]), ui.text(button[1]) }));
             var buffer: [48]u8 = undefined;
             const preview = editor.problem orelse if (editor.shortcut.key == .none)
                 "Type a key, or 5 for F1 to Right"
             else
-                editor.shortcut.label(profile, &buffer);
-            mono.draw(canvas, 10, 126, preview, theme.highlight);
+                ui.keepBytes(editor.shortcut.label(profile, &buffer));
+            ui.add(.{
+                formLabel(ui, "Name", on_name, profile.label()),
+                formField(ui, &editor.name_field, on_name),
+                formLabel(ui, "Shortcut", !on_name, "Fixed keys"),
+                row,
+                // The combination right below the modifiers that make it.
+                ui.row().paddingX(.small).paddingTop(.small).child(ui.text(preview).color(.highlight)),
+            });
         },
     }
     return &.{ .{ .key = "tab", .action = "field" }, .{ .key = "^s", .action = "save" }, .{ .key = "esc", .action = "cancel" } };
 }
 
-pub fn screen(keyboard: *const Keyboard, canvas: *Canvas, context: kit.Context) void {
-    const theme = context.theme;
-    canvas.clear(theme.background);
-    kit.wallpaper.drawDots(canvas, theme);
+pub fn view(keyboard: *const Keyboard, ui: *Ui) void {
     var title: []const u8 = "keyboard / devices";
     const hints: []const Hint = switch (keyboard.screen) {
-        .devices => devices(keyboard, canvas, theme),
+        .devices => devices(keyboard, ui),
         .usb => blk: {
             title = "keyboard / usb";
-            waiting(canvas, theme, &.{ "Use the right USB-C port.", "Set the switch to Slave." }, "The hub and Ethernet turn off.", "Waiting for a data cable");
+            waiting(ui, &.{ "Use the right USB-C port.", "Set the switch to Slave." }, "The hub and Ethernet turn off.", "Waiting for a data cable");
             break :blk &.{.{ .key = "esc", .action = "back" }};
         },
         .pairing => blk: {
             title = "keyboard / pair";
-            waiting(canvas, theme, &.{ "Add a Bluetooth device on", "the computer: Qubix.", "The switch stays on Host." }, null, "Waiting for a computer");
+            waiting(ui, &.{ "Add a Bluetooth device on", "the computer: Qubix.", "The switch stays on Host." }, null, "Waiting for a computer");
             break :blk &.{.{ .key = "esc", .action = "cancel" }};
         },
         .connecting => blk: {
             title = "keyboard / connect";
-            waiting(canvas, theme, &.{ keyboard.computerName(), "Bluetooth LE" }, null, "Connecting");
+            waiting(ui, &.{ keyboard.computerName(), "Bluetooth LE" }, null, "Connecting");
             break :blk &.{.{ .key = "esc", .action = "cancel" }};
         },
         .session => blk: {
             if (keyboard.editor) |*editor| {
-                title = if (editor.kind == .text) "macros / text EN" else "macros / shortcut";
-                break :blk editorScreen(editor, keyboard.session.profile, canvas, theme);
+                // The language of the field that has the keys, as every text field shows it.
+                const kind = if (editor.kind == .text) "text" else "shortcut";
+                title = if (editor.shownField()) |field| ui.print("macros / {s} {s}", .{ kind, field.language().label() }) else ui.print("macros / {s}", .{kind});
+                break :blk editorScreen(editor, keyboard.session.profile, ui);
             }
             if (keyboard.session.modes) |list| {
                 title = "keyboard / modes";
-                break :blk modesList(list, canvas, theme);
+                break :blk modesList(list, ui);
             }
             const mode = keyboard.session.mode;
             title = mode.title();
-            if (mode != .macros) sessionHeader(canvas, theme, keyboard, mode == .type, mode != .media);
             break :blk switch (mode) {
-                .type => typeMode(keyboard, canvas, theme),
-                .mouse => mouseMode(keyboard, canvas, theme),
-                .media => mediaMode(keyboard, canvas, theme),
-                .slides => slidesMode(keyboard, canvas, theme),
-                .macros => macrosMode(keyboard, canvas, theme),
+                .type => typeMode(keyboard, ui),
+                .mouse => mouseMode(keyboard, ui),
+                .media => mediaMode(keyboard, ui),
+                .slides => slidesMode(keyboard, ui),
+                .macros => macrosMode(keyboard, ui),
             };
         },
     };
-    kit.widgets.drawTitleBar(canvas, theme, title, context.status);
-    kit.widgets.drawHintBar(canvas, theme, hints, null);
+    ui.title(title);
+    ui.hints(hints);
 }

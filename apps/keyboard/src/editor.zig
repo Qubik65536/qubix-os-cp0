@@ -1,7 +1,9 @@
 //! The macro form: a name, and the text or the shortcut. Tab changes fields, Ctrl+S saves and
-//! Esc discards the draft. Nothing typed here reaches the computer.
+//! Esc discards the draft. Name and Text are the kit's text fields, with Pinyin on Ctrl+Space:
+//! while a word is spelled, Esc drops the letters first. Nothing typed here reaches the computer.
 
 const std = @import("std");
+const kit = @import("kit");
 const keys = @import("keys.zig");
 const macros = @import("macros.zig");
 const profiles = @import("profile.zig");
@@ -14,28 +16,13 @@ pub const Field = enum { name, value };
 
 pub const Outcome = enum { none, save, cancel };
 
-/// Appends a typed character to a field, or takes the last one away with Backspace.
-fn editText(buffer: []u8, length: *usize, press: Press) void {
-    if (!press.down or press.ctrl or press.alt or press.function) return;
-    if (press.is(.backspace)) {
-        length.* -|= 1;
-        return;
-    }
-    const character: u8 = if (press.is(.space)) ' ' else press.character() orelse return;
-    if (length.* == buffer.len) return;
-    buffer[length.*] = character;
-    length.* += 1;
-}
-
 pub const Editor = struct {
     kind: macros.Kind,
     /// The macro's place among its kind, or null for a new one.
     nth: ?usize = null,
     field: Field = .name,
-    name_buffer: [macros.max_name]u8 = undefined,
-    name_len: usize = 0,
-    text_buffer: [macros.max_text]u8 = undefined,
-    text_len: usize = 0,
+    name_field: kit.TextField = .init(macros.max_name),
+    text_field: kit.TextField = .init(macros.max_text),
     shortcut: Shortcut = .{},
     /// Why the last Ctrl+S didn't save.
     problem: ?[]const u8 = null,
@@ -47,19 +34,39 @@ pub const Editor = struct {
     /// A draft of a saved macro. The saved one stays as it is until Ctrl+S.
     pub fn initEdit(macro: *const macros.Macro, nth: usize) Editor {
         var editor: Editor = .{ .kind = macro.kind, .nth = nth, .shortcut = macro.shortcut };
-        editor.name_len = macro.name().len;
-        @memcpy(editor.name_buffer[0..editor.name_len], macro.name());
-        editor.text_len = macro.text().len;
-        @memcpy(editor.text_buffer[0..editor.text_len], macro.text());
+        editor.name_field.setText(macro.name());
+        editor.text_field.setText(macro.text());
         return editor;
     }
 
     pub fn name(self: *const Editor) []const u8 {
-        return self.name_buffer[0..self.name_len];
+        return self.name_field.text();
     }
 
     pub fn text(self: *const Editor) []const u8 {
-        return self.text_buffer[0..self.text_len];
+        return self.text_field.text();
+    }
+
+    /// The text field that has the keys, or none while the Shortcut field has them.
+    pub fn activeField(self: *Editor) ?*kit.TextField {
+        return switch (self.field) {
+            .name => &self.name_field,
+            .value => if (self.kind == .text) &self.text_field else null,
+        };
+    }
+
+    pub fn shownField(self: *const Editor) ?*const kit.TextField {
+        return @constCast(self).activeField();
+    }
+
+    /// Gives a key to the text field that has the keys first. Keys with Fn, such as Fn+Space
+    /// for Modes, are never typed.
+    pub fn typeKey(self: *Editor, event: kit.KeyEvent) bool {
+        if (event.function) return false;
+        const field = self.activeField() orelse return false;
+        const outcome = field.handleKey(event);
+        if (outcome == .changed) self.problem = null;
+        return outcome != .ignored;
     }
 
     /// The macro the form describes, or why it can't be saved.
@@ -67,7 +74,7 @@ pub const Editor = struct {
         const trimmed = std.mem.trim(u8, self.name(), " ");
         if (trimmed.len == 0) return .{ .problem = "Name needed" };
         return switch (self.kind) {
-            .text => if (self.text_len == 0) .{ .problem = "Text needed" } else .{ .macro = .initText(trimmed, self.text()) },
+            .text => if (self.text().len == 0) .{ .problem = "Text needed" } else .{ .macro = .initText(trimmed, self.text()) },
             .shortcut => if (self.shortcut.press() == null) .{ .problem = "Choose a key" } else .{ .macro = .initShortcut(trimmed, self.shortcut) },
         };
     }
@@ -112,13 +119,9 @@ pub const Editor = struct {
             }
             return .none;
         }
-        if (press.down) self.problem = null;
-        switch (self.field) {
-            .name => editText(&self.name_buffer, &self.name_len, press),
-            .value => switch (self.kind) {
-                .text => editText(&self.text_buffer, &self.text_len, press),
-                .shortcut => self.editShortcut(press),
-            },
+        if (self.field == .value and self.kind == .shortcut) {
+            if (press.down) self.problem = null;
+            self.editShortcut(press);
         }
         return .none;
     }
@@ -126,17 +129,23 @@ pub const Editor = struct {
     pub fn tap(self: *Editor, which: Tap) Outcome {
         switch (which) {
             .esc => return .cancel,
-            .tab => self.field = if (self.field == .name) .value else .name,
+            .tab => {
+                // An unfinished word stays with its field, never in the next.
+                if (self.activeField()) |field| field.leave();
+                self.field = if (self.field == .name) .value else .name;
+            },
         }
         return .none;
     }
 };
 
+/// Types into the form as the app does: the text field first, then the form.
 fn typeInto(editor: *Editor, text: []const u8) void {
     for (text) |character| {
         const key: keys.Key = if (character == ' ') .{ .named = .space } else .{ .character = character };
-        _ = editor.handle(.{ .key = key, .down = true });
-        _ = editor.handle(.{ .key = key, .down = false });
+        for ([_]bool{ true, false }) |down| {
+            if (!editor.typeKey(.{ .key = key, .down = down })) _ = editor.handle(.{ .key = key, .down = down });
+        }
     }
 }
 
@@ -214,9 +223,39 @@ test "editing leaves the saved macro alone until it is saved" {
     const library = macros.Library.samples();
     var editor: Editor = .initEdit(library.get(.text, 2).?, 2);
     _ = editor.tap(.tab);
-    _ = editor.handle(.{ .key = .{ .named = .backspace }, .down = true });
+    _ = editor.typeKey(.{ .key = .{ .named = .backspace }, .down = true });
     typeInto(&editor, "4");
     try std.testing.expectEqualStrings("Back at 4", editor.text());
     try std.testing.expectEqualStrings("Back at 3", library.get(.text, 2).?.text());
     try std.testing.expectEqual(Outcome.cancel, editor.tap(.esc));
+}
+
+test "Ctrl+Space spells a name in Pinyin, Esc drops the letters, and Tab leaves none behind" {
+    var editor: Editor = .initNew(.text);
+    typeInto(&editor, "A");
+    try std.testing.expect(editor.typeKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true }));
+    typeInto(&editor, "nihao");
+    try std.testing.expect(editor.name_field.isComposing());
+    typeInto(&editor, "1");
+    try std.testing.expectEqualStrings("A\u{4f60}\u{597d}", editor.name());
+    typeInto(&editor, "ni");
+    // Esc belongs to the word being spelled: the form stays.
+    try std.testing.expect(editor.typeKey(.{ .key = .{ .named = .esc }, .down = true }));
+    try std.testing.expect(!editor.name_field.isComposing());
+    typeInto(&editor, "ma");
+    _ = editor.tap(.tab);
+    try std.testing.expect(!editor.name_field.isComposing());
+    try std.testing.expectEqualStrings("A\u{4f60}\u{597d}", editor.name());
+    // Fn+Space is never typed, and Ctrl+S is the form's.
+    try std.testing.expect(!editor.typeKey(.{ .key = .{ .named = .space }, .down = true, .function = true }));
+    try std.testing.expect(!editor.typeKey(.{ .key = .{ .character = 's' }, .down = true, .ctrl = true }));
+}
+
+test "the fields hold the bytes a macro keeps" {
+    var editor: Editor = .initNew(.text);
+    for (0..30) |_| typeInto(&editor, "x");
+    try std.testing.expectEqual(macros.max_name, editor.name().len);
+    _ = editor.tap(.tab);
+    for (0..130) |_| typeInto(&editor, "y");
+    try std.testing.expectEqual(macros.max_text, editor.text().len);
 }

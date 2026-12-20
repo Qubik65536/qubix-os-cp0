@@ -73,7 +73,18 @@ pub const Typing = struct {
     len: usize = 0,
     at: usize = 0,
     pending_ms: u32 = 0,
+
+    /// Characters typed and in all, not bytes, for the progress the screen shows.
+    pub fn progress(self: *const Typing) [2]usize {
+        return .{ characterCount(self.text[0..self.at]), characterCount(self.text[0..self.len]) };
+    }
 };
+
+fn characterCount(text: []const u8) usize {
+    var count: usize = 0;
+    for (text) |byte| count += @intFromBool(byte & 0xC0 != 0x80);
+    return count;
+}
 
 pub const ModesList = struct {
     selected: Mode,
@@ -324,7 +335,8 @@ pub const Session = struct {
         const typing = self.typing orelse return;
         self.typing = null;
         out.releaseAll();
-        self.setStatus("Stopped at {d}/{d}", .{ typing.at, typing.len });
+        const done, const total = typing.progress();
+        self.setStatus("Stopped at {d}/{d}", .{ done, total });
         self.show_status = true;
     }
 
@@ -376,7 +388,7 @@ pub const Session = struct {
                 typeNext(out, typing);
             }
             if (typing.at >= typing.len) {
-                const length = typing.len;
+                const length = characterCount(typing.text[0..typing.len]);
                 self.typing = null;
                 self.setStatus("Typed {d} characters", .{length});
                 self.show_status = true;
