@@ -220,7 +220,10 @@ mod tests {
 
     fn spawn_system() -> AppProcess {
         let path = find_system().expect("build the system first: run `zig build` in the folder above");
-        let mut app = AppProcess::spawn(&path).expect("the system starts");
+        // The lock screen's snapshots name the network that the sample scan is connected to.
+        let mut command = Command::new(&path);
+        command.env("QUBIX_WIFI_SCAN", "../apps/network/sample/iw-scan.txt");
+        let mut app = AppProcess::spawn_command(command).expect("the system starts");
         for event in ["clock 14:07", "date 2026-12-18", "uptime 192", "battery 82", "wifi 3"] {
             app.send(event);
         }
