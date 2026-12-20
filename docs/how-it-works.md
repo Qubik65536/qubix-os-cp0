@@ -204,7 +204,9 @@ app quits at the end of its input. An app that wants to act before the first eve
 The apps that come with the system live in `apps/<name>`, such as
 [Calculator](../apps/calculator), and build on their own there. The root build also makes
 each one as `qubix-<name>` beside `qubix-system`, which runs it from its Home tile in the
-same way. A built-in tile without its program still shows a placeholder.
+same way. A built-in tile without its program still shows a placeholder. Apps that read Linux
+files, such as [Network](../apps/network), take `QUBIX_LINUX_ROOT`: a folder that stands in for
+`/`, so the emulator can show simulated files such as `apps/network/sample`.
 
 Installed apps live in `QUBIX_APPS`, or else `~/.local/share/qubix/apps`, the same place on
 the device and on a computer. Each has its own folder with `app.conf`, `icon.txt` and the

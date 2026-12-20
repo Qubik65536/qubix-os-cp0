@@ -19,9 +19,11 @@ Build them in the emulator first, with simulated Linux files, as far as they go 
 device. The checks that need hardware wait for [step 8](#8-on-the-device). Start with the
 simplest app of each kind and grow it.
 
-**Progress (Dec 19, 2026).** [Calculator](design.md#calculator) is built in its first version:
-expressions, functions, variables, your own functions, angles and an editable history,
-opened from its Home tile. Next: Network and GPS in their first versions, then Settings.
+**Progress (Dec 19, 2026).** First versions, each opened from its Home tile:
+[Calculator](design.md#calculator) with expressions, functions, variables, your own
+functions, angles and an editable history, and [Network](design.md#network) with each
+connection, its netmask, gateway and signal, and the default route, tested with simulated
+files. Next: GPS in its first version, then Settings.
 
 Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](design.md#app-switcher).
 

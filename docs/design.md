@@ -656,7 +656,14 @@ Each will have its own tile on the first page of [Home](#home). [Keyboard and mo
 
 #### Network
 
-*Planned.* The IP panel in Network shows the CardputerZero's local Wi-Fi and
+![Network with Wi-Fi selected and Ethernet carrying the default route](pictures/network.png)
+
+**Built: the first version.** The `network` tile opens the IP panel below, read from
+`/sys/class/net` and `/proc/net` every two seconds. The link row shows the signal in dBm;
+the Wi-Fi channel comes with the channel chart. `QUBIX_LINUX_ROOT=apps/network/sample`
+shows simulated files in the emulator. Tested with simulated files; not yet on the device.
+
+The IP panel in Network shows the CardputerZero's local Wi-Fi and
 Ethernet addresses together. Use `F/X` to select a connection. Its network mask,
 gateway and link status appear below the list. Wi-Fi also shows the channel and
 signal strength. The list scrolls if there are more connections.

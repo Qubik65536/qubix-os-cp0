@@ -117,7 +117,7 @@ fn catalogue(b: *std.Build) void {
 
 /// The apps that come with the system. Each lives in apps/<name> and can be built there on
 /// its own; here each becomes qubix-<name> beside the system, which looks for it there.
-const built_in_apps = [_][]const u8{"calculator"};
+const built_in_apps = [_][]const u8{ "calculator", "network" };
 
 pub fn build(b: *std.Build) void {
     catalogue(b);
@@ -150,13 +150,23 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &imports,
     });
+    const network = b.createModule(.{
+        .root_source_file = b.path("apps/network/src/screen.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &imports,
+    });
     const snapshots = b.addExecutable(.{
         .name = "snapshots",
         .root_module = b.createModule(.{
             .root_source_file = b.path("system/snapshots.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{ .{ .name = "kit", .module = kit }, .{ .name = "calculator", .module = calculator } },
+            .imports = &.{
+                .{ .name = "kit", .module = kit },
+                .{ .name = "calculator", .module = calculator },
+                .{ .name = "network", .module = network },
+            },
         }),
     });
     const save = b.addRunArtifact(snapshots);

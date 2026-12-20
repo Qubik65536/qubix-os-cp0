@@ -12,6 +12,7 @@ const std = @import("std");
 const kit = @import("kit");
 const apps = @import("apps.zig");
 const Calculator = @import("calculator").Calculator;
+const Network = @import("network").Network;
 const System = @import("system.zig").System;
 
 const differing = "zig-out/snapshots";
@@ -26,7 +27,7 @@ const Snapshot = struct {
     name: []const u8,
     /// The events that lead to this screen, in the text protocol. "wait 600" lets time pass.
     events: []const u8,
-    subject: enum { system, colors, calculator } = .system,
+    subject: enum { system, colors, calculator, network } = .system,
     /// With two installed apps after the built-in pages.
     installed: bool = false,
     in_documents: bool = true,
@@ -72,10 +73,12 @@ const snapshots = [_]Snapshot{
     .{ .name = "full-battery", .events = "clock 00:00\nbattery 100\ncharging on\nwifi 0\n", .in_documents = false },
     .{ .name = "home-installed", .events = device ++ installed_page, .installed = true },
     .{ .name = "calculator", .events = device ++ calculator_lines, .subject = .calculator },
+    .{ .name = "network", .events = device, .subject = .network },
 };
 
 var canvas: kit.Canvas = .{};
 var calculator: Calculator = .{};
+var network: Network = undefined;
 var frame_buffer: [kit.max_frame_size]u8 = undefined;
 
 /// The name of a role as theme files write it.
@@ -105,10 +108,13 @@ fn renderColors(context: kit.Context) void {
 }
 
 /// Renders a snapshot and returns its frame in RGB565.
-fn render(snapshot: Snapshot, scale: usize) ![]const u8 {
+fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     var system: System = .{};
     if (snapshot.installed) system.home.pages = &with_installed;
     calculator = .{};
+    // The simulated files of the app, read from the root of the repository.
+    network = .{ .io = io, .root = "apps/network/sample" };
+    network.refresh();
     var environment: kit.Environment = .init();
     var lines = std.mem.tokenizeScalar(u8, snapshot.events, '\n');
     while (lines.next()) |line| {
@@ -127,6 +133,7 @@ fn render(snapshot: Snapshot, scale: usize) ![]const u8 {
         .system => system.render(&canvas, environment.context()),
         .colors => renderColors(environment.context()),
         .calculator => calculator.render(&canvas, environment.context()),
+        .network => network.render(&canvas, environment.context()),
     }
     const frame = frame_buffer[0..canvas.frameSize()];
     canvas.encodeRgb565(frame);
@@ -189,7 +196,7 @@ fn encodePng(gpa: std.mem.Allocator, frame: []const u8, scale: usize) ![]u8 {
 /// Saves a snapshot, or compares it with the saved one. Returns whether it matches.
 fn process(io: std.Io, gpa: std.mem.Allocator, snapshot: Snapshot, output: Output, save: bool) !bool {
     const here = std.Io.Dir.cwd();
-    const png = try encodePng(gpa, try render(snapshot, output.scale), output.scale);
+    const png = try encodePng(gpa, try render(io, snapshot, output.scale), output.scale);
     defer gpa.free(png);
 
     var path_buffer: [128]u8 = undefined;
