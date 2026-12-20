@@ -318,7 +318,7 @@ a time. The apps for hardware the emulator doesn't have use samples, chosen by v
 | `QUBIX_NFC_SIM` | NFC | a folder of tag images, such as `apps/nfc/sample/tags`; `t` taps |
 | `QUBIX_RADIO` | Listener | a recording of signal strengths, such as `apps/listener/src/sample.rec` |
 | `QUBIX_SSH_PINS` | SSH | the file of pinned hosts |
-| `QUBIX_LANGUAGE` | Python, OCaml, Rust | the language, which otherwise comes from the program's name |
+| `QUBIX_LANGUAGE` | Python, OCaml, Rust, Go | the language, which otherwise comes from the program's name |
 | `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared | recorded timings to learn from; a file that records what is sent |
 | `QUBIX_AUDIO_IN` | Recorder, Scope | a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts` or `silence` |
 | `QUBIX_AUDIO_OUT`, `QUBIX_AUDIO` | Recorder, Tracker | the player to use, or `none`/`off` |
@@ -331,12 +331,22 @@ Settings saves it, so apps can keep their own settings there. When an app quits,
 reads the installed apps again, so an app that the Store installed appears on Home at once.
 
 The language apps open their REPL on a pseudoterminal with echo off, and set prompts of their
-own where the interpreter allows, so the screen knows when an entry has finished. Python
-and OCaml have a REPL; Rust has none, so its list has no prompt row.
+own where the interpreter allows, so the screen knows when an entry has finished. Python,
+OCaml and Go have a REPL; Rust has none, so its list has no prompt row. yaegi, Go's
+interpreter, can't change its prompts, `> ` and `. `: the screen takes one as a prompt only
+when the output stops right after it, at the start of a line. Its errors are single lines
+that start with `eval:`, `vm eval:`, `panic:` or `runtime error:`. Ctrl+C ends yaegi, so the
+screen notes that the session has ended rather than waiting for the prompt. The entry line
+takes text from the kit's input method as Terminal does, and the transcript keeps wide
+characters as UTF-8, wrapped by cells.
 
 Terminal runs the shell, or the command it is given: one argument is run with `/bin/sh -c`,
 several are run as a program and its arguments. A command's screen stays with its exit
-status until a key. SSH, Tailscale and the language apps open Terminal this way.
+status until a key. SSH, Tailscale and the language apps open Terminal this way. The kit's
+input method has every key first, so a word spelled in Pinyin reaches the program only as
+the UTF-8 text of the chosen candidate; Fn+Ctrl+Space sends Ctrl+Space, a NUL byte. The
+grid keeps a wide character in two cells, the second one empty, and draws it from the
+first.
 
 **Apps in the background.** In the emulator the system sees every event before the app in
 front. It holds back Esc and Tab until it knows whether they are tapped or held. Holding

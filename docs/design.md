@@ -673,9 +673,9 @@ Brightness. Swapping rows leaves every setting's value unchanged.
 
 ### Terminal
 
-| 40 columns | Columns 26 to 65 of 80 |
-| --- | --- |
-| ![A shell with stty size and a pipeline that counts two lines](pictures/terminal.png) | ![The panned mix.txt table with the pan bar below](pictures/terminal-wide.png) |
+| 40 columns | Columns 26 to 65 of 80 | Pinyin |
+| --- | --- | --- |
+| ![A shell with stty size and a pipeline that counts two lines](pictures/terminal.png) | ![The panned mix.txt table with the pan bar below](pictures/terminal-wide.png) | ![echo 你好 with shijie being spelled and six candidates below it](pictures/terminal-pinyin.png) |
 
 **Built: the first version.** The `terminal` tile runs `$SHELL` (else `/bin/sh`) on a
 pseudoterminal in the home folder, with `TERM=xterm`. F6 switches between 40 columns with
@@ -685,9 +685,19 @@ a tap of Esc and Ctrl+letters go to the program. Terminal keeps running in the b
 so jobs go on while another app is in front. The screen handles the escape sequences
 that shells, `less`, `top` and `vi` use, and maps their colours to theme roles. Alt+PgUp
 and Alt+PgDn scroll back through 500 lines. Terminal quits when the shell ends. Tested
-headless on macOS and with the device build in an arm64 Linux container; not yet on the
-device. The Fish profile, mouse modes, bracketed paste and wide characters are still
-planned.
+headless on macOS and Linux and with the device build in an arm64 Linux container; not yet
+on the device. Mouse modes and bracketed paste are still planned.
+
+**Built: Chinese.** Wide characters, such as Chinese, take two cells and draw with the
+Chinese font. Ctrl+Space switches the [input method](#simplified-chinese-input) between
+`EN` and `CN`, and the title shows which, after the columns: `~/term 40 CN`. A word being
+spelled shows underlined at the cursor with six candidates; the program sees none of it
+until a candidate is chosen, and then gets the text as UTF-8. Esc drops the word first; the
+next Esc goes to the program. Fn+Ctrl+Space sends Ctrl+Space itself to the program. A word
+half spelled is dropped when Terminal leaves the front. The title is cut to 24 characters,
+so that the device status keeps its room, and the bell is a line in the highlight colour
+under the title bar. [SSH](#ssh) sessions run in Terminal, so they get the same. Tested
+headless with a shell that reads `A你好B` typed this way.
 
 Terminal opens the current user's configured interactive shell on the
 CardputerZero. Use installed Linux commands, scripts, pipes, redirection and job
@@ -959,7 +969,9 @@ Each will have its own tile on the first page of [Home](#home). [Keyboard and mo
 
 **Built: the first version.** The `network` tile opens the IP panel below, read from
 `/sys/class/net` and `/proc/net` every two seconds. The link row shows the signal in dBm;
-the Wi-Fi channel comes with the channel chart. `QUBIX_LINUX_ROOT=apps/network/sample`
+the Wi-Fi channel comes with the channel chart. The connections are a list of the kit with
+compact rows, so that two of them and the details below fit; page dots show where a longer
+list is. `QUBIX_LINUX_ROOT=apps/network/sample`
 shows simulated files in the emulator. Tested with simulated files; not yet on the device.
 
 The IP panel in Network shows the CardputerZero's local Wi-Fi and
@@ -1006,7 +1018,9 @@ Network counts alone do not measure traffic or interference.
 **Built.** The list comes from `~/.ssh/config`: pins first, in the order they were pinned,
 then the rest alphabetically. Pins are saved in `~/.config/qubix/ssh-pins`. Enter opens
 [Terminal](#terminal) with `ssh <host>`. Each row shows the user, the host and a port other
-than 22. Tested headless with a sample configuration; not yet with a real server.
+than 22. The title shows the place in the list, such as `2/8`, and a short message, such as
+a pin that couldn't be saved, shows as a notification over the top. Tested headless with a
+sample configuration; not yet with a real server.
 
 SSH is an outbound client. It opens a shell on another computer
 without enabling incoming SSH access to the CardputerZero.
@@ -1026,7 +1040,9 @@ is open, typing `p` sends it to the shell.
 | ![Four devices, three online, with their paths and times](pictures/tailscale.png) | ![nas went from relay at 42 ms to direct at 9 ms](pictures/tailscale-details.png) |
 
 **Built.** The app reads `tailscale status --json`, checks devices with `tailscale ping` and
-switches with `tailscale switch`, all in the background. S opens SSH in Terminal.
+switches with `tailscale switch`, all in the background. S opens SSH in Terminal. The
+question before a switch has two buttons, Cancel and Switch; Switch has the focus, and Z/C
+move it.
 `QUBIX_TAILSCALE_SAMPLE` shows a sample tailnet. Tested with samples in the commands'
 formats; not yet against a real tailnet on the device.
 
@@ -1622,8 +1638,9 @@ the title as text. The audio and the card-to-album link stay on the device.
 spell a word, six candidates appear beside the cursor, 1 to 6 or Space choose, Fn+Z/C turn
 pages, Enter keeps the letters and Esc cancels first. A word can cover the start of a
 longer spelling. Chinese text draws with a 12-pixel font. The dictionary and the font are
-listed in the [README](../README.md#licence). Other apps adopt the field next; Editor,
-Terminal and SSH still use English only. Tested headless.
+listed in the [README](../README.md#licence). [Terminal](#terminal), and so SSH, and the
+[language apps'](#python) prompts use it too. Other apps adopt the field next; Editor still
+uses English only. Tested headless.
 
 Press **Ctrl+Space** in any Qubix text input to switch directly
 between English (`EN`) and offline Simplified Chinese Pinyin (`CN`). Show
@@ -1675,21 +1692,33 @@ Test editing `A你好B`, wrapping and message byte limits. Do not save or sugges
 | --- | --- |
 | ![convert.py, the interactive prompt and New script](pictures/python.png) | ![A cargo project and hello.rs above New program](pictures/rust.png) |
 
-**Built: the first version, for Python, OCaml and Rust.** One app has three tiles,
-`python`, `ocaml` and `rust`, each with its own folder: `~/python`, `~/ocaml` and
-`~/rust`. Enter runs a file in Terminal with `python3`, `ocaml`, or `rustc` and then the
-program (`cargo run` for a Rust project). E opens it in Editor, and New creates a hello
-program. For Python and OCaml, **Interactive prompt** opens a Qubix REPL screen, as in the
-sketch below, over the real interpreter: `python3` or `ocaml` (entries end in `;;`). Up
-recalls, Ctrl+C interrupts, and Esc or Ctrl+D on an empty line leaves. Rust runs files but
-has no REPL: the REPLs available for Rust need more memory than the device has
+**Built: the first version, for Python, OCaml, Rust and Go.** One app has four tiles,
+`python`, `ocaml`, `rust` and `go`, each with its own folder: `~/python`, `~/ocaml`,
+`~/rust` and `~/golang`. Go's is not `~/go`, because Go's own tools keep their modules and
+programs there. Enter runs a file in Terminal with `python3`, `ocaml`, `rustc` and then
+the program (`cargo run` for a Rust project), or `yaegi`. E opens it in Editor, and New
+creates a hello program. For Python, OCaml and Go, **Interactive prompt** opens a Qubix
+REPL screen, as in the sketch below, over the real interpreter: `python3`, `ocaml`
+(entries end in `;;`) or `yaegi -i`. Up recalls, Ctrl+C interrupts, and Esc or Ctrl+D on an
+empty line leaves. Ctrl+Space switches the entry between English and
+[Pinyin](#simplified-chinese-input), and the title shows which. Rust runs files but has no
+REPL: the REPLs available for Rust need more memory than the device has
 ([device](device.md#to-check)), so its list shows its files and then New program. The tools
-come from the system; a missing one is named with how to get it. Tested on macOS and in an
-arm64 Linux container.
+come from the system; a missing one is named in a sheet over the list, with how to get it.
+Tested on macOS and Linux and in an arm64 Linux container.
 
-| Python REPL |
-| --- |
-| ![21 * 9 / 5 + 32 gives 69.8, with the next entry being edited](pictures/python-prompt.png) |
+**Built: Go.** Go runs in [yaegi](https://github.com/traefik/yaegi), a Go interpreter
+written in Go: one static program of about 65 MB, which uses about 70 MB of memory at the
+prompt. The `yaegi` package of Linux distributions is the older version 0, so Qubix builds
+version 2 for the device and attaches it to its releases; the sheet for a missing `yaegi`
+says so. Its types are checked before an
+entry runs. yaegi can't stop a running entry: Ctrl+C ends the whole session, the hint says
+`^c end` while an entry runs, and the screen says how to start a new one. Tested with yaegi
+2.0.2 on Linux, x86-64.
+
+| Python REPL | Go REPL |
+| --- | --- |
+| ![21 * 9 / 5 + 32 gives 69.8, with the next entry being edited](pictures/python-prompt.png) | ![21.0 * 9 / 5 + 32 gives 69.8 in yaegi](pictures/go-prompt.png) |
 
 The Python tile opens recent scripts, **Interactive prompt** and
 **New script**. Move with `F/X`. Selecting a script leaves it idle until you
