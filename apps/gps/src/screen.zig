@@ -32,6 +32,9 @@ pub const Source = union(enum) {
     device: std.Io.File,
 };
 
+/// The most reads from a device in one tick. A tick's worth of sentences takes far fewer.
+const max_reads = 64;
+
 /// How long the line about a saved track shows.
 const notice_ms = 3000;
 
@@ -144,17 +147,22 @@ pub const Gps = struct {
         }
     }
 
-    /// Reads what a device has sent so far, without waiting for more.
+    /// Reads what a device has sent so far, without waiting for more. A serial port gives a line
+    /// or a few bytes at a time, so one read isn't enough; the limit keeps the keys working when
+    /// a device never stops sending.
     fn readDevice(self: *Gps, file: std.Io.File) void {
-        const free = self.pending[self.pending_len..];
-        if (free.len == 0) self.pending_len = 0; // a line this long is no sentence
         const timeout: std.Io.Timeout = .{ .duration = .{ .raw = .fromMilliseconds(1), .clock = .awake } };
-        const result = self.io.operateTimeout(.{ .file_read_streaming = .{ .file = file, .data = &.{self.pending[self.pending_len..]} } }, timeout) catch return;
-        self.pending_len += result.file_read_streaming catch return;
-        while (std.mem.indexOfScalar(u8, self.pending[0..self.pending_len], '\n')) |end| {
-            self.take(self.pending[0..end]);
-            std.mem.copyForwards(u8, &self.pending, self.pending[end + 1 .. self.pending_len]);
-            self.pending_len -= end + 1;
+        for (0..max_reads) |_| {
+            if (self.pending_len == self.pending.len) self.pending_len = 0; // a line this long is no sentence
+            const result = self.io.operateTimeout(.{ .file_read_streaming = .{ .file = file, .data = &.{self.pending[self.pending_len..]} } }, timeout) catch return;
+            const length = result.file_read_streaming catch return;
+            if (length == 0) return;
+            self.pending_len += length;
+            while (std.mem.indexOfScalar(u8, self.pending[0..self.pending_len], '\n')) |end| {
+                self.take(self.pending[0..end]);
+                std.mem.copyForwards(u8, &self.pending, self.pending[end + 1 .. self.pending_len]);
+                self.pending_len -= end + 1;
+            }
         }
     }
 
@@ -391,6 +399,24 @@ test "a recorded walk has its distance, gap and statistics" {
     try std.testing.expect(!gps.recording);
     gps.tick(1000);
     try std.testing.expectEqual(118, gps.elapsed_ms / 1000); // stopped: the time holds
+}
+
+test "a device is read until nothing is left, however much waits" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    // The whole walk at once, many times what one read holds, and then a sentence cut short.
+    try directory.dir.writeFile(io, .{ .sub_path = "port", .data = sample ++ "$GPRMC,1" });
+    const port = try directory.dir.openFile(io, "port", .{});
+    defer port.close(io);
+    test_gps = .{ .io = io, .source = .{ .device = port } };
+    const gps = &test_gps;
+    gps.tick(250);
+    var last: nmea.Reading = .{};
+    var lines = std.mem.splitScalar(u8, sample, '\n');
+    while (lines.next()) |line| _ = nmea.apply(line, &last);
+    try std.testing.expectEqual(last, gps.reading);
+    try std.testing.expectEqual(8, gps.pending_len);
 }
 
 test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
