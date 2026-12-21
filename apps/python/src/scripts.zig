@@ -6,7 +6,8 @@ const std = @import("std");
 const language = @import("language.zig");
 
 pub const max_entries = 64;
-pub const max_name = 128;
+/// The longest file name of Linux and macOS.
+pub const max_name = 255;
 
 pub const Entry = struct {
     name: [max_name]u8 = undefined,
@@ -20,11 +21,14 @@ pub const Entry = struct {
     }
 };
 
+fn newerFirst(_: void, a: Entry, b: Entry) bool {
+    if (a.changed != b.changed) return a.changed > b.changed;
+    return std.mem.lessThan(u8, a.slice(), b.slice());
+}
+
 pub const Scripts = struct {
     entries: [max_entries]Entry = undefined,
     count: usize = 0,
-    /// Entries left out because the list was full.
-    left_out: usize = 0,
 
     pub fn find(self: *const Scripts, name: []const u8) ?usize {
         for (self.entries[0..self.count], 0..) |*entry, index| if (std.mem.eql(u8, entry.slice(), name)) return index;
@@ -33,21 +37,21 @@ pub const Scripts = struct {
 
     fn add(self: *Scripts, name: []const u8, kind: language.Kind, changed: i96) void {
         if (name.len > max_name) return;
-        if (self.count == max_entries) {
-            self.left_out += 1;
-            return;
-        }
         var entry: Entry = .{ .name_len = name.len, .kind = kind, .changed = changed };
         @memcpy(entry.name[0..name.len], name);
-        self.entries[self.count] = entry;
-        self.count += 1;
+        if (self.count < max_entries) {
+            self.entries[self.count] = entry;
+            self.count += 1;
+            return;
+        }
+        // The folder has more files than the list, in no order: the oldest makes room.
+        var oldest: usize = 0;
+        for (1..max_entries) |index| {
+            if (newerFirst({}, self.entries[oldest], self.entries[index])) oldest = index;
+        }
+        if (newerFirst({}, entry, self.entries[oldest])) self.entries[oldest] = entry;
     }
 };
-
-fn newerFirst(_: void, a: Entry, b: Entry) bool {
-    if (a.changed != b.changed) return a.changed > b.changed;
-    return std.mem.lessThan(u8, a.slice(), b.slice());
-}
 
 /// The time a project last changed: the newest of its Cargo.toml and src/main.rs.
 fn projectChanged(io: std.Io, folder: std.Io.Dir, name: []const u8) ?i96 {
@@ -130,6 +134,30 @@ test "the newest file comes first, and other files and hidden ones are left out"
     try std.testing.expectEqual(0, test_scripts.count);
     read(io, "/no/such/folder", .python, &test_scripts);
     try std.testing.expectEqual(0, test_scripts.count);
+}
+
+test "a folder with more files than the list keeps the newest, long names too" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var name_buffer: [64]u8 = undefined;
+    for (0..max_entries + 20) |number| {
+        const name = try std.fmt.bufPrint(&name_buffer, "s{d}.py", .{number});
+        try directory.dir.writeFile(io, .{ .sub_path = name, .data = "" });
+        try setChanged(directory.dir, name, @intCast(1000 + number));
+    }
+    // 60 Chinese characters take 180 bytes.
+    const characters: [60][3]u8 = @splat("\xe4\xbd\xa0".*);
+    const long = std.mem.asBytes(&characters) ++ ".py";
+    try directory.dir.writeFile(io, .{ .sub_path = long, .data = "" });
+    try setChanged(directory.dir, long, 9000);
+    var buffer: [1024]u8 = undefined;
+    const path = buffer[0..try directory.dir.realPathFile(io, ".", &buffer)];
+    read(io, path, .python, &test_scripts);
+    try std.testing.expectEqual(max_entries, test_scripts.count);
+    try std.testing.expectEqualStrings(long, test_scripts.entries[0].slice());
+    try std.testing.expectEqualStrings("s83.py", test_scripts.entries[1].slice());
+    try std.testing.expect(test_scripts.find("s21.py") != null and test_scripts.find("s20.py") == null);
 }
 
 test "Rust lists cargo projects beside its files, dated by their main file" {
