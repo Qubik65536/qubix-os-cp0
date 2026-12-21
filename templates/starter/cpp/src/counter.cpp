@@ -1,6 +1,8 @@
 // What Counter does with a key, and what it shows.
 #include "counter.hpp"
 
+#include <algorithm>
+
 namespace {
 
 enum class Command { less, more, reset, back };
@@ -28,10 +30,10 @@ qubix::Action Counter::handle_key(const qubix::Key &key) {
     if (!command) return qubix::Action::stay;
     switch (*command) {
     case Command::less:
-        if (value > 0) value--;
+        value = static_cast<uint16_t>(std::clamp(value - 1, 0, UINT16_MAX));
         break;
     case Command::more:
-        if (value < UINT16_MAX) value++;
+        value = static_cast<uint16_t>(std::clamp(value + 1, 0, UINT16_MAX));
         break;
     case Command::reset:
         // Keep starts selected, so a second Enter keeps the count.
