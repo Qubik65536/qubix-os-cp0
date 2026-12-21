@@ -469,11 +469,12 @@ and how it is checked, and what is left to check on the device.
     down the screen, Command's real query, Button's one timed save, Virtual list and Scroll
     view paging, Dialog's focus, Accordion's hint, clock-font characters, simulations labelled.
 - From the owner
-  - [ ] T1. Terminal leaves too little room for the command at 40 columns. The first answer, a
+  - [x] T1. Terminal leaves too little room for the command at 40 columns. The first answer, a
     short prompt, lost information. Decided instead (Dec 21): a two-line prompt, a strip of
-    filled blocks (user@host, the folder, a failure's status) above `$ ` and the command, in
-    bash, the Fish profile and starship. Being built. The title already shows "user@host:
-    path" as the path alone.
+    filled blocks (user@host, the folder, a venv, jobs, a failure's status) above `$ ` and
+    the command, in bash, the Fish profile and starship; blocks touch with a 1-pixel seam.
+    Live tests on macOS (bash, fish, starship); on the device (Dec 21), the strip, the
+    folder keeping its end with user@host dropped first, and the failure block.
   - [x] T2. The title gets a fixed share of 22 cells; a long title keeps a suffix whole or a
     path's end (decision B6), so Terminal keeps "40 EN" and Files a deep folder's last name.
     NFC's read screen beside a link leaves out `n note` so its hints fit (N still works).
