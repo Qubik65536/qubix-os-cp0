@@ -207,7 +207,10 @@ const Voice = struct {
                 self.noise = .{ .speed = if (drum == .hat) 1 else 0.3, .short = drum == .hat };
             },
         }
+        // From the level that the last note still has: a jump to silence would click.
+        const level = self.envelope.level;
         self.envelope = envelopeOf(part, self.drum);
+        self.envelope.level = level;
         self.envelope.press();
     }
 
@@ -388,6 +391,22 @@ test "steps follow the tempo" {
             try std.testing.expectApproxEqAbs(rate * 15.0 / @as(f64, @floatFromInt(tempo)), length, 1);
         }
     }
+}
+
+test "a note that cuts the last one short doesn't click" {
+    // C4 on each step of Bass: at 240 bpm the last note still sounds when the next one starts.
+    var pattern: Pattern = .{ .tempo = patterns.highest_tempo };
+    for (0..patterns.steps) |step| pattern.set(.bass, step, .{ .note = 60 });
+    var synth: Synth = .{};
+    var last = synth.mix(&pattern);
+    var steepest: f32 = 0;
+    for (0..rate) |_| {
+        const value = synth.mix(&pattern);
+        steepest = @max(steepest, @abs(value - last));
+        last = value;
+    }
+    // A triangle moves by 4 times its frequency a second, and the attack adds 1 in 3 ms.
+    try std.testing.expect(steepest < levels[2] * (4 * frequency(60) / rate + 1 / milliseconds(3)) * 1.01);
 }
 
 test "an empty pattern is silence" {
