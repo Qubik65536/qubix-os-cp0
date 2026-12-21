@@ -1,4 +1,6 @@
-; dune test runs these.
+; dune test runs these. They read the templates and docs/how-it-works.md, outside this project,
+; so they run every time rather than when this folder changes.
 (test
  (name test_qubix)
+ (deps (universe))
  (libraries qubix))

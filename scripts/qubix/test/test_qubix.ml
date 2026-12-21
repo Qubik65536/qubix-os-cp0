@@ -1,4 +1,5 @@
-(* Tests for the ./qubix command: names, app.conf, paths and Zig manifests. *)
+(* Tests for the ./qubix command: names, app.conf, paths, Zig manifests and new apps; and that the
+   code samples of docs/how-it-works.md match the files they come from. *)
 
 open Qubix
 
@@ -98,6 +99,74 @@ let new_apps () =
     [ ("zig", "src/demos.zig"); ("cpp", "src/demos.cpp"); ("rust", "src/demos.rs"); ("ocaml", "src/demos.ml") ];
   Files.remove base
 
+(* A line such as <!-- from ../kit/examples/tools/app.zig --> just before a code sample in
+   docs/how-it-works.md names the file it comes from, relative to docs. *)
+let marker line =
+  let line = String.trim line and prefix = "<!-- from " and suffix = " -->" in
+  if String.starts_with ~prefix line && String.ends_with ~suffix line then
+    Some (String.sub line (String.length prefix) (String.length line - String.length prefix - String.length suffix))
+  else None
+
+(* Runs of lines without a blank one. *)
+let paragraphs lines =
+  let finish current all = if current = [] then all else List.rev current :: all in
+  let rec go current all = function
+    | [] -> List.rev (finish current all)
+    | line :: rest -> if String.trim line = "" then go [] (finish current all) rest else go (line :: current) all rest
+  in
+  go [] [] lines
+
+(* Whether a sample is in a file: each of its paragraphs, in order, as whole lines that all have
+   the same indentation more. So a sample may leave out what is between its paragraphs, but no
+   line of it can differ from the file. *)
+let found_in file sample =
+  let file = Array.of_list file in
+  let fits indent at paragraph =
+    at + List.length paragraph <= Array.length file
+    && List.for_all Fun.id (List.mapi (fun i line -> file.(at + i) = indent ^ line) paragraph)
+  in
+  let rec place indent from paragraph =
+    if from >= Array.length file then None else if fits indent from paragraph then Some from else place indent (from + 1) paragraph
+  in
+  let rec rest indent from = function
+    | [] -> true
+    | paragraph :: others -> (
+        match place indent from paragraph with Some at -> rest indent (at + List.length paragraph) others | None -> false)
+  in
+  match paragraphs sample with
+  | ((first :: _) :: _) as all ->
+      let starts at line =
+        String.ends_with ~suffix:first line
+        &&
+        let indent = String.sub line 0 (String.length line - String.length first) in
+        String.trim indent = "" && rest indent at all
+      in
+      List.exists Fun.id (List.mapi starts (Array.to_list file))
+  | _ -> false
+
+(* The code samples of docs/how-it-works.md that name their file still match it, so the guide
+   can't drift from the examples and starters it shows. *)
+let samples () =
+  let docs = Filename.concat (repository ()) "docs" in
+  let lines = Array.of_list (String.split_on_char '\n' (Files.read (Filename.concat docs "how-it-works.md"))) in
+  let fence at = at < Array.length lines && String.starts_with ~prefix:"```" lines.(at) in
+  let rec body at taken = if at >= Array.length lines || fence at then List.rev taken else body (at + 1) (lines.(at) :: taken) in
+  let checked = ref 0 in
+  Array.iteri
+    (fun at line ->
+      match marker line with
+      | None -> ()
+      | Some path ->
+          let label = Printf.sprintf "the sample at how-it-works.md:%d matches %s" (at + 2) path in
+          let file = Filename.concat docs path in
+          check label (fence (at + 1) && Sys.file_exists file);
+          check label (found_in (String.split_on_char '\n' (Files.read file)) (body (at + 2) []));
+          incr checked)
+    lines;
+  check "how-it-works.md has samples that name their file" (!checked > 0);
+  check "a sample that differs is found" (not (found_in [ "a"; "  b"; "c" ] [ "a"; "b" ]));
+  check "a sample may leave lines out between paragraphs" (found_in [ "  a"; "  x"; "  b" ] [ "a"; ""; "b" ])
+
 let device () =
   check "where" (Device.parse_where "pi /home/pi\n" = Ok ("pi", "/home/pi"));
   check "where error" (Result.is_error (Device.parse_where "sh: runuser: not found"));
@@ -127,5 +196,6 @@ let () =
   package ();
   folders ();
   new_apps ();
+  samples ();
   device ();
   print_endline "qubix: all tests passed"

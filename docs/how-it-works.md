@@ -200,6 +200,7 @@ buffer. An app that shows a theme of its own, as Settings does with one just cho
 `kit.ui.draw` draws a whole frame of an app with `view`, as the runtime does; the snapshots
 use it to show an app outside the runtime.
 
+<!-- from ../kit/ui/tests.zig -->
 ```zig
 const keys = kit.Bindings(enum { open }).init(.{ .open = .press(.enter, "open") });
 
@@ -229,6 +230,7 @@ with `names` and the list's state kept by the app. The comment in each view says
 program sets it when it starts. The kit's tests build the Zig view and each template's tests
 build its own, so the code here keeps compiling:
 
+<!-- from ../templates/cpp/test/wrapper.cpp -->
 ```cpp
 qubix::ListState rows;
 constexpr std::string_view names[] = {"files", "gps", "ssh"};
@@ -241,6 +243,7 @@ void view(qubix::Ui &ui) {  // C++: qubix::use_view<view>();
 }
 ```
 
+<!-- from ../kit/bindings/rust/src/lib.rs -->
 ```rust
 static ROWS: ListState = ListState::new();
 static NAMES: [&str; 3] = ["files", "gps", "ssh"];
@@ -256,6 +259,7 @@ fn view(ui: &mut Ui) {
 }
 ```
 
+<!-- from ../templates/ocaml/test/test_catalogue.ml -->
 ```ocaml
 let rows = Qubix.List_state.make ()
 let names = [| "files"; "gps"; "ssh" |]
@@ -356,6 +360,7 @@ and the question says which answer was given by name. While open it takes every 
 Counter, from the [examples](../kit/examples/tools), with a stepper in its row and a reset
 question:
 
+<!-- from ../kit/examples/tools/screens/counter.zig -->
 ```zig
 pub fn handleKey(self: *Counter, event: kit.KeyEvent) kit.Action {
     if (self.question) |*question| {
@@ -397,6 +402,7 @@ do with the value. `b.form(&self.controls)` draws a row for each field, and
 `self.controls.textFocus()`, which the screen gives as its `.focus`. `reject(.city)` marks
 a field wrong and moves the focus there. From Preferences:
 
+<!-- from ../kit/examples/tools/screens/preferences.zig -->
 ```zig
 pub const Controls = kit.Form(.{
     .volume = kit.field("Volume", kit.SliderState.init(.{ .min = 0, .max = 100, .step = 10, .value = 70 })),
@@ -427,6 +433,7 @@ other action, such as `.quit`, goes on to the runtime. An app with a home of its
 itself when `handleKey` returns null. Work that goes on after a screen closes stays with the
 app. Tools:
 
+<!-- from ../kit/examples/tools/app.zig -->
 ```zig
 pub const App = kit.MenuApp("tools", .{
     .counter = kit.page("counter", Counter),
@@ -873,6 +880,7 @@ qubix::app!(Counter);
 The C++ view is a struct with designated initializers, and the question's starting answer is a
 field that doesn't compile when it is left out:
 
+<!-- from ../kit/bindings/cpp/app_tests.cpp -->
 ```cpp
 qubix::Screen view(qubix::Builder &b) const {
     return {
