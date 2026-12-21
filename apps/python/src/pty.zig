@@ -37,6 +37,13 @@ pub fn decodeStatus(status: u32) Exit {
 /// PATH, and that program's arguments, which it passes on without parsing them again.
 const exec_arguments = "exec \"$0\" \"$@\"";
 
+/// The signals of the system.
+const Signal = switch (builtin.os.tag) {
+    .linux => std.os.linux.SIG,
+    .macos => std.c.SIG,
+    else => enum { INT, KILL },
+};
+
 /// Variables that the interpreter must not see: a kit app started from it would draw into
 /// this app's frames, and the size comes from the PTY.
 const hidden_variables = [_][]const u8{ "QUBIX_FRAMEBUFFER", "QUBIX_CLOCK", "COLUMNS", "LINES" };
@@ -76,6 +83,14 @@ pub const Command = struct {
         };
     }
 };
+
+/// In the child: the signals that end a program do so again. A signal that was ignored when
+/// the system started, as SIGINT and SIGHUP are for a program that a script starts with nohup
+/// and &, would stay ignored across execve: Ctrl+C would do nothing.
+fn restoreSignals() void {
+    const default: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 };
+    for ([_]Signal{ .INT, .QUIT, .HUP, .PIPE }) |signal| std.posix.sigaction(signal, &default, null);
+}
 
 /// In the child, on its terminal: no echo, since the screen shows the entry itself. A
 /// program may turn echo back on, and then the screen removes it.
@@ -131,6 +146,7 @@ const linux_calls = struct {
         // Blocked signals stay blocked across execve, and the program expects none.
         const none = linux.sigemptyset();
         _ = linux.sigprocmask(linux.SIG.SETMASK, &none, null);
+        restoreSignals();
         _ = linux.execve(command.path, command.argv, command.envp);
         linux.exit_group(127);
     }
@@ -226,6 +242,7 @@ const macos_calls = struct {
         var none: c.sigset_t = undefined;
         _ = c.sigemptyset(&none);
         _ = c.sigprocmask(c.SIG.SETMASK, &none, null);
+        restoreSignals();
         _ = c.execve(command.path, command.argv, command.envp);
         c._exit(127);
     }
@@ -293,13 +310,6 @@ const calls = switch (builtin.os.tag) {
     .linux => linux_calls,
     .macos => macos_calls,
     else => unsupported_calls,
-};
-
-/// The signals the prompt sends.
-const Signal = switch (builtin.os.tag) {
-    .linux => std.os.linux.SIG,
-    .macos => std.c.SIG,
-    else => enum { INT, KILL },
 };
 
 pub const Pty = struct {
@@ -435,4 +445,27 @@ test "Ctrl+C reaches the program, and ending collects it" {
     pty.end();
     try std.testing.expect(sent);
     try std.testing.expectEqual(Exit{ .code = 3 }, pty.exit.?);
+}
+
+test "Ctrl+C ends a program although this one ignores it, as when a script started it" {
+    if (!supported) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var environment: std.process.Environ.Map = .init(arena);
+    try environment.put("PATH", "/usr/bin:/bin");
+    const ignore: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.IGN }, .mask = std.posix.sigemptyset(), .flags = 0 };
+    var before: std.posix.Sigaction = undefined;
+    std.posix.sigaction(.INT, &ignore, &before);
+    defer std.posix.sigaction(.INT, &before, null);
+    const command: Command = try .prepare(arena, &environment, &.{ "sleep", "30" }, &.{}, null);
+    var pty: Pty = try .start(command, .{ .columns = 39, .rows = 7 });
+    defer pty.end();
+    // More than once: the first may come before the program has its signals back.
+    var waited_ms: u32 = 0;
+    while (!pty.hasExited() and waited_ms < 5_000) : (waited_ms += 50) {
+        pty.interrupt();
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(50), .awake);
+    }
+    try std.testing.expectEqual(Exit{ .signal = 2 }, pty.exit.?);
 }
