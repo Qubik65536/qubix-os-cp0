@@ -316,7 +316,7 @@ pub const Ssh = struct {
     }
 
     fn hints(self: *const Ssh) []const kit.widgets.Hint {
-        if (self.count() == 0) return &.{.{ .key = "esc", .action = "quit" }};
+        if (self.count() == 0) return &.{.{ .key = "esc", .action = "back" }};
         return if (self.isPinned(self.selected)) &.{
             .{ .key = "f/x", .action = "move" },
             .{ .key = "ent", .action = "open" },
