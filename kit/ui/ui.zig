@@ -58,6 +58,7 @@ const none = elements.none;
 pub const bindings = @import("bindings.zig");
 pub const confirmations = @import("confirmation.zig");
 pub const controls = @import("controls.zig");
+pub const forms = @import("form.zig");
 pub const screens = @import("builder.zig");
 
 const Confirmation = confirmations.Confirmation;
@@ -519,7 +520,7 @@ pub const Ui = struct {
         painting.paint(self.canvas, self.theme, top, &deferred);
         for (deferred.items[0..deferred.count]) |waiting| {
             const field = waiting.content.input;
-            field.field.draw(self.canvas, self.theme, waiting.rect, field.prompt);
+            field.field.drawWith(self.canvas, self.theme, waiting.rect, field.prompt, field.look);
         }
     }
 
@@ -622,7 +623,7 @@ test {
     _ = @import("builder.zig");
     _ = @import("bindings.zig");
     _ = @import("tests.zig");
-    _ = .{ confirmations, controls };
+    _ = .{ confirmations, controls, forms };
     _ = @import("control_tests.zig");
     _ = @import("prompt.zig");
     _ = .{ charts, popovers, sheets, splits, tables };

@@ -188,11 +188,27 @@ pub const TextField = struct {
         }
     }
 
+    /// How a field shows besides its text.
+    pub const Look = struct {
+        /// It has the keys: the cursor shows, and so do the candidates of a word being spelled.
+        /// A form shows one active field at a time.
+        active: bool = true,
+        /// The screen found its text wrong: it is framed in the highlight colour. The screen says
+        /// why elsewhere, such as on a line under the form.
+        invalid: bool = false,
+    };
+
     /// Draws the field in `rect`, and the candidates of a word being spelled over what is
     /// below or above it, so draw it after what it may cover.
     pub fn draw(self: *const TextField, canvas: *Canvas, theme: *const Theme, rect: Rect, prompt: []const u8) void {
+        self.drawWith(canvas, theme, rect, prompt, .{});
+    }
+
+    /// Draws the field as draw does, active or not, valid or not.
+    pub fn drawWith(self: *const TextField, canvas: *Canvas, theme: *const Theme, rect: Rect, prompt: []const u8, look: Look) void {
         canvas.fill(rect, theme.tile);
-        canvas.strokeCorners(rect, 4, theme.main);
+        // A whole frame, not corners: the mark shows even where main and highlight look alike.
+        if (look.invalid) canvas.stroke(rect, 1, theme.highlight) else canvas.strokeCorners(rect, 4, theme.main);
         const single_top = rect.y + @divTrunc(rect.h - mono.cap_height, 2);
         const top = if (self.wrap) rect.y + 5 else single_top;
         var left = rect.x + 8;
@@ -244,6 +260,7 @@ pub const TextField = struct {
             first_column: usize,
             /// The character after the cursor, which the block cursor covers.
             is_under_cursor: bool = false,
+            active: bool,
 
             fn place(painter: *const @This(), element: Element) ?[2]i32 {
                 if (element.row < painter.first_row or element.row >= painter.first_row + painter.rows) return null;
@@ -275,7 +292,7 @@ pub const TextField = struct {
                         mono.draw(painter.canvas, x, y, element.bytes, roles.highlight);
                         painter.canvas.fill(.{ .x = x, .y = y + mono.cap_height + 2, .w = mono.advance, .h = 1 }, roles.highlight);
                     },
-                    .cursor => if (painter.field.isComposing()) {
+                    .cursor => if (!painter.active) {} else if (painter.field.isComposing()) {
                         painter.canvas.fill(.{ .x = x, .y = y - 2, .w = 2, .h = mono.cap_height + 4 }, roles.highlight);
                     } else if (painter.field.cursor == painter.field.length) {
                         painter.canvas.fill(.{ .x = x + 1, .y = y - 2, .w = mono.advance - 1, .h = mono.cap_height + 4 }, roles.highlight);
@@ -295,8 +312,10 @@ pub const TextField = struct {
             .rows = rows,
             .first_row = first_row,
             .first_column = first_column,
+            .active = look.active,
         };
         self.layOut(columns, &painter);
+        if (!look.active) return;
 
         const word = finder.spelling orelse return;
         const x, const y = painter.place(word) orelse .{ left, top };

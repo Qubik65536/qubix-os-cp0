@@ -172,7 +172,7 @@ pub const Content = union(enum) {
     paint: Paint,
     /// A text field and its prompt. It is drawn after everything else, because its
     /// candidates may cover what is below it.
-    input: struct { field: *const TextField, prompt: []const u8 },
+    input: struct { field: *const TextField, prompt: []const u8, look: TextField.Look = .{} },
 };
 
 pub const none: u16 = std.math.maxInt(u16);

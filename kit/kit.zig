@@ -62,6 +62,8 @@ pub const Density = ui.screens.Density;
 /// A handle to an element of the frame being built.
 pub const Element = ui.screens.Element;
 pub const Environment = app.Environment;
+/// Fields declared once, with the focus and the keys of a form. See ui/form.zig.
+pub const Form = ui.forms.Form;
 pub const Program = app.Program;
 pub const Event = event.Event;
 /// The hints of a screen, from bindings or written by hand.
@@ -114,6 +116,8 @@ pub const width = canvas.width;
 /// How many cells text or a code point takes: two for a Chinese character.
 pub const cells = font.cells;
 pub const cellsOf = font.cellsOf;
+/// A field of a kit.Form: its label and the control that holds its value.
+pub const field = ui.forms.field;
 pub const clock = font.clock;
 pub const large = font.large;
 pub const mono = font.mono;

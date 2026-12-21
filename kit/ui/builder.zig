@@ -224,7 +224,18 @@ pub const Builder = struct {
     /// A text field from the app's state. Building it gives it no keys: the screen's focus
     /// says which field has them.
     pub fn input(self: Builder, field: *const TextField, prompt_text: []const u8) Element {
-        return self.frame.new(.{ .input = .{ .field = field, .prompt = self.frame.keepBytes(prompt_text) } }).fillWidth();
+        return self.inputWith(field, prompt_text, .{});
+    }
+
+    /// A text field that may show without its cursor, where another field has the keys, or
+    /// marked wrong. A form draws its fields so.
+    pub fn inputWith(self: Builder, field: *const TextField, prompt_text: []const u8, look: TextField.Look) Element {
+        return self.frame.new(.{ .input = .{ .field = field, .prompt = self.frame.keepBytes(prompt_text), .look = look } }).fillWidth();
+    }
+
+    /// The rows of a kit.Form: each field's label, marked where the focus is, and its control.
+    pub fn form(self: Builder, fields: anytype) Element {
+        return fields.view(self);
     }
 
     fn legacyList(options: ListOptions) components.ListOptions {

@@ -1,9 +1,11 @@
-//! Behaviour checks of Counter and Tools: keys as the emulator sends them, and the hints the
-//! bar shows after them.
+//! Behaviour checks of Counter, Tools and the two forms: keys as the emulator sends them, and the
+//! hints the bar shows after them.
 const std = @import("std");
 const kit = @import("kit");
 const App = @import("app.zig").App;
+const Contact = @import("screens/contact.zig").Contact;
 const Counter = @import("screens/counter.zig").Counter;
+const Preferences = @import("screens/preferences.zig").Preferences;
 const expect = std.testing.expect;
 
 fn send(app: anytype, line: []const u8) !kit.Action {
@@ -14,6 +16,10 @@ fn send(app: anytype, line: []const u8) !kit.Action {
 fn tap(app: anytype, comptime key: []const u8) !void {
     try expect(try send(app, "key down " ++ key) == .none);
     try expect(try send(app, "key up " ++ key) == .none);
+}
+
+fn typeText(app: anytype, comptime text: []const u8) !void {
+    inline for (text) |character| try tap(app, &.{character});
 }
 
 // Too large for the stack.
@@ -162,6 +168,77 @@ test "a shorter label changes the hint and leaves the key" {
     try expectHints(&counter, "z - c + ent zero esc back");
     try tap(&counter, "enter");
     try expect(counter.question != null);
+}
+
+test "two sliders in one form: X moves the focus, C changes Brightness, and the hints follow" {
+    var preferences: Preferences = .{};
+    try expectHints(&preferences, "f/x field z - c + esc back");
+    try tap(&preferences, "x");
+    try tap(&preferences, "c");
+    try expect(preferences.controls.value(.brightness) == 45 and preferences.controls.value(.volume) == 70);
+    try expect(preferences.pending_brightness == 45 and preferences.pending_volume == null);
+    try tap(&preferences, "f");
+    try tap(&preferences, "z");
+    try tap(&preferences, "ctrl+c");
+    try expect(preferences.pending_volume == 60 and preferences.pending_brightness == 45);
+    try expect(try send(&preferences, "key down esc") == .back);
+}
+
+test "Brightness at 95: the first C reports one change to 100, the second none" {
+    var preferences: Preferences = .{};
+    preferences.controls.control(.brightness).value = 95;
+    try tap(&preferences, "x");
+    try tap(&preferences, "c");
+    try expect(preferences.pending_brightness == 100);
+    preferences.pending_brightness = null;
+    try tap(&preferences, "c");
+    try expect(preferences.pending_brightness == null and preferences.controls.value(.brightness) == 100);
+}
+
+test "a contact: a missing name and an unknown city are refused, then it is saved after the question" {
+    var contact: Contact = .{};
+    try expectHints(&contact, "fn+f/x field ent save esc back");
+    try tap(&contact, "enter");
+    try expect(contact.problem != null and contact.form.focus == .name and contact.form.invalid.contains(.name));
+    try typeText(&contact, "Ana");
+    try expect(contact.problem == null and !contact.form.invalid.contains(.name));
+    try tap(&contact, "down");
+    try typeText(&contact, "l");
+    try tap(&contact, "enter");
+    // Three cities start with L.
+    try expect(contact.form.focus == .city and contact.form.invalid.contains(.city));
+    try typeText(&contact, "is");
+    try tap(&contact, "enter");
+    try expect(contact.question != null and std.mem.eql(u8, contact.form.value(.city), "Lisbon"));
+    try expectHints(&contact, "z/c move ent choose esc edit");
+    // Save is selected first, but Esc keeps the form as it is.
+    try tap(&contact, "esc");
+    try expect(contact.question == null and contact.saved == 0 and std.mem.eql(u8, contact.form.value(.name), "Ana"));
+    try tap(&contact, "enter");
+    try tap(&contact, "enter");
+    try expect(contact.saved == 1 and contact.form.value(.name).len == 0);
+}
+
+test "a contact in Chinese: Pinyin spells the city, and Esc drops a word before it leaves" {
+    var contact: Contact = .{};
+    try typeText(&contact, "Li");
+    try tap(&contact, "down");
+    try tap(&contact, "ctrl+space");
+    try expectHints(&contact, "fn+f/x field ent save esc back");
+    try typeText(&contact, "beijing");
+    try expect(contact.form.controlConst(.city).isComposing());
+    // While a word is spelled its hints replace the screen's, and Esc only drops it.
+    var buffer: [128]u8 = undefined;
+    try expect(std.mem.indexOf(u8, try hintsOf(&contact, &buffer), "save") == null);
+    try tap(&contact, "esc");
+    try expect(contact.form.value(.city).len == 0);
+    try typeText(&contact, "beijing");
+    try tap(&contact, "space");
+    try expect(std.mem.eql(u8, contact.form.value(.city), "北京"));
+    try tap(&contact, "enter");
+    try expect(contact.question != null);
+    try tap(&contact, "enter");
+    try expect(contact.saved == 1);
 }
 
 test "every screen of Tools fits in a small part of the frame's storage" {
