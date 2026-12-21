@@ -2082,9 +2082,15 @@ statistics and the gap rules below are built and tested with that walk. GPS keep
 in the background: hold Esc, use another app, and come back with the
 [app switcher](#app-switcher). A test runs exactly that through the system, with Editor in
 front. On GPS's own screen, Esc while recording stops and saves it and shows the
-notification; the next Esc quits. Not yet tried with the cap. The screen is built from the kit's elements; the trail is the app's own drawing. A
-recording that stops, by Enter or Esc, is saved as described below; a test saves the walk and
-reads the file back.
+notification; the next Esc quits. Not yet tried with the cap. The screen is built from the
+kit's elements; the trail is the app's own drawing. A recording that stops, by Enter or Esc, is
+saved as described below; a test saves the walk and reads the file back.
+
+On a serial port, GPS only listens: it turns the port's echo off, writes nothing and keeps the
+speed the system has set. Only a sentence with a correct checksum counts, so one cut short
+changes nothing. Satellites in view are the sum of every system, such as GPS and BeiDou. After
+5 seconds without a sentence, GPS shows `NO DATA`, and what the receiver last said ends as
+with a lost fix.
 
 **Saving a track (decided Dec 20, 2026).** When recording stops, the track is saved as a
 [GPX 1.1](https://www.topografix.com/GPX/1/1/) file in `~/tracks`, named by the local time
