@@ -113,6 +113,18 @@ pub fn adjust(value: i32, amount: i32, low: i32, high: i32, event: kit.KeyEvent)
     return std.math.clamp(value + step(event) * amount, low, high);
 }
 
+test "Ctrl+C is a shortcut, not a step, and a held Enter acts once" {
+    try std.testing.expectEqual(0, step(.{ .key = .{ .character = 'c' }, .down = true, .ctrl = true }));
+    try std.testing.expectEqual(1, step(.{ .key = .{ .character = 'c' }, .down = true }));
+    var frame: Control(enum { normal, disabled }) = .{};
+    // The Enter is the control's own when pressed, and nobody's while it repeats.
+    try std.testing.expectEqual(null, frame.handleKey(.{ .key = .{ .named = .enter }, .down = true }));
+    try std.testing.expectEqual(Reply.stay, frame.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true }).?);
+    // Moving repeats.
+    try std.testing.expectEqual(Reply.stay, frame.handleKey(.{ .key = .{ .character = 'x' }, .down = true, .repeat = true }).?);
+    try std.testing.expect(frame.changed);
+}
+
 test "states are named from their enum" {
     const names = stateNames(enum { normal, long_value, disabled });
     try std.testing.expectEqualStrings("Normal", names[0]);
