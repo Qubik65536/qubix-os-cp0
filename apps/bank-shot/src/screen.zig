@@ -159,6 +159,9 @@ pub const BankShot = struct {
 
     pub fn handleKey(self: *BankShot, event: kit.KeyEvent) kit.Action {
         if (!event.down or event.ctrl or event.alt) return .none;
+        // Turning and driving repeat while a key is held. A shot doesn't: each repeat would
+        // start the beam again, so it would never be seen to travel.
+        if (event.repeat and (event.is(.space) or event.is(.enter) or event.is(.esc))) return .none;
         if (event.is(.esc)) return .quit;
         self.finishBeam();
         if (event.is(.enter)) {
@@ -262,6 +265,21 @@ test "the beam travels, then lights the receiver, and the app rests" {
     _ = press(bank_shot, .{ .character = 'c' });
     try std.testing.expectEqual(1, bank_shot.arena.litCount());
     try std.testing.expectEqual(null, bank_shot.beam);
+}
+
+test "a held Space fires once, and a held key drives on" {
+    const bank_shot = &test_bank_shot;
+    bank_shot.* = .{};
+    _ = press(bank_shot, .{ .named = .space });
+    bank_shot.tick(60);
+    const travelled = bank_shot.beam_ms;
+    _ = bank_shot.handleKey(.{ .key = .{ .named = .space }, .down = true, .repeat = true });
+    try std.testing.expectEqual(travelled, bank_shot.beam_ms);
+    try std.testing.expect(!bank_shot.landed);
+    bank_shot.* = .{};
+    _ = press(bank_shot, .{ .character = 'f' });
+    _ = bank_shot.handleKey(.{ .key = .{ .character = 'f' }, .down = true, .repeat = true });
+    try std.testing.expectEqual(arena.start.x + 2, bank_shot.arena.rover.x);
 }
 
 test "the keys of the design light both receivers, and Enter resets" {
