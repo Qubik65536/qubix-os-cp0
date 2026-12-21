@@ -155,11 +155,15 @@ let push ~root ~cwd app =
    reads the keyboard, as if the keys were pressed. *)
 let keyboard = "/dev/input/by-path/platform-3f804000.i2c-event"
 
-(* Linux's key codes for the names the kit uses. Fn and Sym are the keyboard's own. *)
+(* Linux's key codes for the names the kit uses. Fn and Sym are the keyboard's own, and so are the
+   symbols: the device sends each character of its Sym layer with a code of its own, the table
+   in kit/keyboard.zig, not the code of a PC keyboard. *)
 let codes =
   let row first keys = List.mapi (fun i key -> (String.make 1 key, first + i)) (List.of_seq (String.to_seq keys)) in
   row 16 "qwertyuiop" @ row 30 "asdfghjkl" @ row 44 "zxcvbnm" @ row 2 "1234567890"
-  @ [ ("-", 12); ("=", 13); ("[", 26); ("]", 27); (";", 39); ("'", 40); ("`", 41); ("\\", 43); (",", 51); (".", 52); ("/", 53) ]
+  @ [ ("!", 26); ("@", 27); ("#", 39); ("$", 40); ("%", 41); ("^", 43); ("&", 51); ("*", 52); ("(", 53); (")", 94) ]
+  @ [ ("~", 55); ("`", 69); ("_", 70); ("-", 71); ("+", 72); ("=", 73); ("[", 74); ("]", 75); ("{", 76); ("}", 77); (";", 79) ]
+  @ [ (":", 80); ("'", 81); ("\"", 82); ("<", 83); (">", 85); ("\\", 86); ("|", 89); (",", 90); (".", 91); ("/", 92); ("?", 93) ]
   @ [ ("esc", 1); ("backspace", 14); ("tab", 15); ("enter", 28); ("space", 57); ("ctrl", 29); ("shift", 42); ("alt", 56) ]
   @ [ ("home", 102); ("up", 103); ("pgup", 104); ("left", 105); ("right", 106); ("end", 107); ("down", 108); ("pgdn", 109) ]
   @ [ ("delete", 111); ("help", 138); ("sym", 383); ("fn", 389) ]
