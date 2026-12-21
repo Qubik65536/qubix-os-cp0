@@ -15,12 +15,14 @@
 
 const std = @import("std");
 const events = @import("../event.zig");
+const limits = @import("../limits.zig");
 const widgets = @import("../widgets.zig");
 
 const KeyEvent = events.KeyEvent;
 const NamedKey = events.NamedKey;
 
-/// The most hints a screen gives. The bar shows as many from the start as there is room for.
+/// The most hints a screen gives. When the bar has no room for all, the last stays and as many
+/// from the start as fit come before it.
 pub const max_hints = 8;
 
 /// A direction on the keyboard of the device: F, X, Z or C, or the arrow that Fn gives with it.
@@ -170,7 +172,7 @@ pub const Hints = struct {
     }
 
     fn push(self: *Hints, hint: Hint) void {
-        if (self.len == max_hints) return;
+        if (self.len == max_hints) return limits.reach(.hints, max_hints, hint.action);
         self.items[self.len] = hint;
         self.len += 1;
     }

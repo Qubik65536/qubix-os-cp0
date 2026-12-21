@@ -45,6 +45,11 @@ pub const DeviceStatus = struct {
 /// A key and its action, for the hint bar.
 pub const Hint = struct { key: []const u8, action: []const u8 };
 
+/// The room a hint takes in the hint bar: its badge, a gap, its action and a wider gap.
+pub fn hintWidth(hint: Hint) i32 {
+    return mono.measure(hint.key) + 8 + 5 + mono.measure(hint.action) + 10;
+}
+
 /// The page indicator at the right end of the hint bar.
 pub const PageIndicator = struct { count: usize, current: usize };
 

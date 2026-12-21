@@ -33,6 +33,7 @@ const widgets = @import("../widgets.zig");
 const components = @import("components.zig");
 const elements = @import("element.zig");
 const keys = @import("keys.zig");
+const limits = @import("../limits.zig");
 const builders = screens;
 const layout = @import("layout.zig");
 const painting = @import("paint.zig");
@@ -103,7 +104,8 @@ pub const max_elements = 256;
 /// Room for text that the Ui keeps or prints, and for the data of drawings, each frame.
 pub const max_bytes = 8192;
 pub const max_hints = bindings.max_hints;
-const max_overlays = 4;
+/// Sheets, popovers, open menus, a notification and a dialog. The last is kept for a dialog.
+const max_overlays = 6;
 
 /// A mistake in how a view builds its frame. The frame still draws what it can; a build with
 /// safety checks says once which call went wrong, and Ui.problem keeps the first for tests.
@@ -181,6 +183,10 @@ pub const Ui = struct {
     frame: u32 = 0,
     /// The first mistake in building this frame, if any.
     problem: ?Problem = null,
+    /// The limits this frame reached. The frame ends by saying which, and on which screen.
+    limits_reached: std.EnumSet(limits.Limit) = .{},
+    /// The hints the bar shows, as fittingHints chooses them.
+    shown_hints: [max_hints]widgets.Hint = undefined,
 
     /// Starts a frame. It draws over what is on the canvas: the runtime clears it first.
     pub fn begin(canvas: *Canvas, context: app.Context) Ui {
@@ -195,6 +201,23 @@ pub const Ui = struct {
         if (!std.debug.runtime_safety or builtin.is_test or logged.contains(problem)) return;
         logged.insert(problem);
         std.log.warn("kit: {s}", .{problem.message()});
+    }
+
+    /// Notes that the frame reached a limit; Ui.end says which in the log.
+    pub fn reached(self: *Ui, limit: limits.Limit) void {
+        self.limits_reached.insert(limit);
+    }
+
+    fn capacityOf(self: *const Ui, limit: limits.Limit) usize {
+        return switch (limit) {
+            .elements => max_elements,
+            .frame_text => max_bytes,
+            .hints => max_hints,
+            .hint_room => @intCast(self.hintRoom()),
+            .layers => max_overlays,
+            .fields => painting.max_fields,
+            .held_keys => @import("../held_keys.zig").HeldKeys.capacity,
+        };
     }
 
     /// The builder of this frame. Its text is copied into the frame from now on.
@@ -213,7 +236,10 @@ pub const Ui = struct {
     pub fn new(self: *Ui, content: elements.Content) *Element {
         if (self.frame != frames_begun) self.report(.nested_frame);
         const index: u16 = if (self.count < max_elements) self.count else max_elements;
-        if (index == max_elements) self.overflowed = true else self.count += 1;
+        if (index == max_elements) {
+            self.overflowed = true;
+            self.reached(.elements);
+        } else self.count += 1;
         storage[index] = .{ .ui = self, .index = index, .content = content, .frame = self.frame };
         return &storage[index];
     }
@@ -319,6 +345,7 @@ pub const Ui = struct {
     pub fn print(self: *Ui, comptime format: []const u8, arguments: anytype) []const u8 {
         const written = std.fmt.bufPrint(arena[self.used..], format, arguments) catch {
             self.overflowed = true;
+            self.reached(.frame_text);
             return "";
         };
         self.used += written.len;
@@ -345,6 +372,7 @@ pub const Ui = struct {
         if (bytes.len == 0 or inArena(bytes)) return bytes;
         if (self.used + bytes.len > arena.len) {
             self.overflowed = true;
+            self.reached(.frame_text);
             return "";
         }
         const kept = arena[self.used..][0..bytes.len];
@@ -359,6 +387,7 @@ pub const Ui = struct {
         const start = std.mem.alignForward(usize, self.used, @alignOf(T));
         if (start + @sizeOf(T) > arena.len) {
             self.overflowed = true;
+            self.reached(.frame_text);
             return null;
         }
         const kept: *T = @ptrCast(@alignCast(&arena[start]));
@@ -406,9 +435,10 @@ pub const Ui = struct {
         self.title_fit = how;
     }
 
-    /// A key and what it does, for the hint bar. Hints that don't fit are left out from the end.
+    /// A key and what it does, for the hint bar. When they don't all fit, the last stays,
+    /// usually Esc, and the others are left out from its left; the log says so.
     pub fn hint(self: *Ui, key: []const u8, action: []const u8) void {
-        if (self.hint_count == max_hints) return;
+        if (self.hint_count == max_hints) return self.reached(.hints);
         self.hint_buffer[self.hint_count] = .{ .key = key, .action = action };
         self.hint_count += 1;
     }
@@ -424,7 +454,10 @@ pub const Ui = struct {
 
     fn overlay(self: *Ui, top: *Element, place: Place, anchor: ?*const Element) void {
         if (!self.isCurrent(top) or (anchor != null and !self.isCurrent(anchor.?))) return self.report(.stale_element);
-        if (self.overlay_count == max_overlays or top.index == max_elements) return;
+        if (top.index == max_elements) return;
+        // The last place is kept for a dialog, so that a question is never hidden by others.
+        const room: usize = if (place == .center) max_overlays else max_overlays - 1;
+        if (self.overlay_count >= room) return self.reached(.layers);
         self.overlays[self.overlay_count] = .{ .index = top.index, .place = place, .anchor = if (anchor) |found| found.index else none };
         self.overlay_count += 1;
     }
@@ -512,17 +545,34 @@ pub const Ui = struct {
         return .{ .x = 0, .y = top, .w = canvases.width, .h = bottom - top };
     }
 
-    /// The hints the bar shows: as many from the start as there is room for, or those of a
-    /// word being spelled.
-    pub fn fittingHints(self: *const Ui) []const widgets.Hint {
+    /// The width of the hint bar left for hints: all of it but the page dots.
+    fn hintRoom(self: *const Ui) i32 {
+        const dots: i32 = if (self.page_indicator) |indicator| @intCast(indicator.count * 8 + 4) else 0;
+        return canvases.width - dots;
+    }
+
+    /// The hints the bar shows, or those of a word being spelled. When they don't all fit
+    /// beside the page dots, the last stays, as it is usually Esc, and as many as fit from the
+    /// start come before it.
+    pub fn fittingHints(self: *Ui) []const widgets.Hint {
         if (self.focus) |field| if (field.hints()) |spelling| return spelling;
+        const all = self.hint_buffer[0..self.hint_count];
+        const room = self.hintRoom();
         var width: i32 = 4;
-        for (self.hint_buffer[0..self.hint_count], 0..) |each, index| {
-            // The badge, a gap, the action and a wider gap, as drawHintBar spaces them.
-            width += mono.measure(each.key) + 8 + 5 + mono.measure(each.action) + 10;
-            if (width > canvases.width) return self.hint_buffer[0..index];
+        for (all) |each| width += widgets.hintWidth(each);
+        if (width <= room) return all;
+        self.reached(.hint_room);
+        const last = all[all.len - 1];
+        var used: i32 = 4 + widgets.hintWidth(last);
+        var count: usize = 0;
+        for (all[0 .. all.len - 1]) |each| {
+            used += widgets.hintWidth(each);
+            if (used > room) break;
+            self.shown_hints[count] = each;
+            count += 1;
         }
-        return self.hint_buffer[0..self.hint_count];
+        self.shown_hints[count] = last;
+        return self.shown_hints[0 .. count + 1];
     }
 
     fn layOutAndPaint(self: *Ui, top: *Element, rect: Rect) void {
@@ -574,6 +624,8 @@ pub const Ui = struct {
             self.layOutAndPaint(top, rect);
         }
         if (self.overflowed) self.canvas.fill(.{ .x = canvases.width - 6, .y = 0, .w = 6, .h = 6 }, self.theme.highlight);
+        var reached_limits = self.limits_reached.iterator();
+        while (reached_limits.next()) |limit| limits.reach(limit, self.capacityOf(limit), self.title_text orelse "");
     }
 
     pub const accordion = accordions.accordion;

@@ -46,9 +46,12 @@ fn drawText(canvas: *Canvas, element: *const Element, inner: Rect, text: []const
     }
 }
 
+/// The text fields a frame draws.
+pub const max_fields = 8;
+
 /// Text fields wait until the rest is drawn, so that their candidates cover it.
 pub const Deferred = struct {
-    items: [8]*const Element = undefined,
+    items: [max_fields]*const Element = undefined,
     count: usize = 0,
 };
 
@@ -87,7 +90,7 @@ pub fn paint(canvas: *Canvas, theme: *const Theme, element: *const Element, defe
         .input => if (deferred.count < deferred.items.len) {
             deferred.items[deferred.count] = element;
             deferred.count += 1;
-        },
+        } else element.ui.reached(.fields),
     }
     const saved = if (style.clip) canvas.setClip(rect.intersect(canvas.clip)) else canvas.clip;
     defer _ = canvas.setClip(saved);

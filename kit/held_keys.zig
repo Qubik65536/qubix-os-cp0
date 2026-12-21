@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const events = @import("event.zig");
+const limits = @import("limits.zig");
 
 const Key = events.Key;
 const KeyEvent = events.KeyEvent;
@@ -56,6 +57,7 @@ pub const HeldKeys = struct {
     /// was handed over makes room, or else the oldest key.
     fn free(self: *HeldKeys) *?Held {
         for (&self.held) |*slot| if (slot.* == null) return slot;
+        limits.reach(.held_keys, capacity, "HeldKeys");
         var oldest = &self.held[0];
         for (&self.held) |*slot| {
             const held = slot.*.?;

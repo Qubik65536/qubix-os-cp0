@@ -298,6 +298,17 @@ a second parent or a sheet beside an element that isn't shown, leaves that part 
 with safety checks says once in its log which mistake it was, and tests read it as
 `ui.problem`.
 
+The kit's buffers have fixed sizes, and `kit.limits` names each: the 256 elements and 8 KiB
+of a frame, 8 hints, the room of the hint bar, 6 layers (one kept for a dialog, so a question
+is never crowded out), 8 text fields a frame and the 8 keys `kit.HeldKeys` follows. When one
+is reached, the kit draws what fits and a build with safety checks writes one line in its
+log, once a limit, such as `kit: 256 elements in a frame are used up; build only the rows in
+view, such as with listWindow (in calc rad real EN)`: the limit, its size, what to do and the
+screen. Tests read the limits reached with `kit.limits.take()`. A hint bar without room for
+every hint keeps the last, usually Esc, and as many from the start as fit; it leaves room
+for the page dots. Elements are pointers that carry their frame's number, so an element from
+an earlier frame is found and reported without handles.
+
 **Keys and their hints.** A screen's `kit.Bindings` pair each action with its key and the
 hint that names it. `keys.match(event)` gives the action a key event stands for, and
 `keys.hints()` the hints, so the bar can't name a key that does something else. A

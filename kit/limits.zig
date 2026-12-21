@@ -1,0 +1,63 @@
+//! The limits of the kit's fixed buffers. When one is reached the kit goes on with what fits,
+//! and one line in the log says which limit, how large it is, where and what to do, once for
+//! each limit, in a build with safety checks. Tests read what was reached.
+
+const builtin = @import("builtin");
+const std = @import("std");
+
+pub const Limit = enum {
+    /// The elements of a frame.
+    elements,
+    /// The bytes of text and drawing data a frame keeps.
+    frame_text,
+    /// The hints of a screen or of a set of bindings.
+    hints,
+    /// The room of the hint bar: a hint that doesn't fit is left out.
+    hint_room,
+    /// The layers of a frame: sheets, popovers, menus, a dialog and a notification.
+    layers,
+    /// The text fields a frame draws.
+    fields,
+    /// The keys HeldKeys follows at once.
+    held_keys,
+
+    /// What was full, and what to do about it.
+    pub fn advice(self: Limit) []const u8 {
+        return switch (self) {
+            .elements => "elements in a frame are used up; build only the rows in view, such as with listWindow",
+            .frame_text => "bytes of frame text are used up; borrow text that stays put (b.borrowText) or show less",
+            .hints => "hints are the most a screen shows; move the others into help",
+            .hint_room => "pixels of the hint bar can't hold every hint, so the last stays and others are left out; shorten them",
+            .layers => "layers are the most a frame draws; the dialog keeps its room and others are left out",
+            .fields => "text fields are the most a frame draws; the others are left out",
+            .held_keys => "keys can be followed at once; the oldest is dropped, as a release must have gone missing",
+        };
+    }
+};
+
+/// The limits reached so far, logged once each.
+var logged: std.EnumSet(Limit) = .{};
+/// The limits reached since the last call to take, for tests.
+var recent: std.EnumSet(Limit) = .{};
+
+/// Notes that a limit of this capacity was reached, and where, such as the title of the screen.
+pub fn reach(limit: Limit, capacity: usize, where: []const u8) void {
+    recent.insert(limit);
+    if (!std.debug.runtime_safety or builtin.is_test or logged.contains(limit)) return;
+    logged.insert(limit);
+    std.log.warn("kit: {d} {s} (in {s})", .{ capacity, limit.advice(), if (where.len > 0) where else "a screen without a title" });
+}
+
+/// The limits reached since the last call, and forgets them: for tests.
+pub fn take() std.EnumSet(Limit) {
+    defer recent = .{};
+    return recent;
+}
+
+test "a limit reached is noted for tests and forgotten once taken" {
+    _ = take();
+    reach(.held_keys, 8, "a test");
+    reach(.held_keys, 8, "a test");
+    try std.testing.expect(take().contains(.held_keys));
+    try std.testing.expectEqual(0, take().count());
+}

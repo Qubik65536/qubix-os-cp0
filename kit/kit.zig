@@ -14,6 +14,8 @@ const icon = @import("icon.zig");
 const input = @import("input.zig");
 const input_method = @import("input_method.zig");
 const keyboard = @import("keyboard.zig");
+/// The limits of the kit's fixed buffers, and the log line that says one was reached.
+pub const limits = @import("limits.zig");
 const linux = @import("linux.zig");
 const pinyin = @import("pinyin.zig");
 const text_field = @import("text_field.zig");

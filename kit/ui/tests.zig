@@ -536,6 +536,106 @@ test "a title too long for the bar ends in ~ before the device status" {
     };
 }
 
+const limits = @import("../limits.zig");
+const HeldKeys = @import("../held_keys.zig").HeldKeys;
+
+/// Builds a frame of so many plain elements under a title, and says which limits it reached.
+fn frameOfElements(count: usize) std.EnumSet(limits.Limit) {
+    _ = limits.take();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    ui.title("many");
+    // The root is one element, so the frame holds count of them in all.
+    for (0..count - 1) |_| ui.add(ui.box());
+    ui.end();
+    return limits.take();
+}
+
+test "a frame just below, at and above its element limit says so only above it, and recovers" {
+    loadThemes();
+    try std.testing.expect(!frameOfElements(ui_module.max_elements - 1).contains(.elements));
+    try std.testing.expect(!frameOfElements(ui_module.max_elements).contains(.elements));
+    try std.testing.expect(frameOfElements(ui_module.max_elements + 1).contains(.elements));
+    // The next frame is whole again.
+    try std.testing.expectEqual(0, frameOfElements(10).count());
+}
+
+test "frame text, hints, layers and text fields each say when they are full" {
+    loadThemes();
+    _ = limits.take();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const b = ui.builder();
+    // 8 KiB of text in 64-byte lines; the last one doesn't fit.
+    const line = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    for (0..ui_module.max_bytes / line.len) |_| _ = b.text(line);
+    try std.testing.expect(!ui.limits_reached.contains(.frame_text));
+    _ = b.text(line);
+    try std.testing.expect(ui.limits_reached.contains(.frame_text));
+    for (0..ui_module.max_hints) |_| ui.hint("x", "y");
+    try std.testing.expect(!ui.limits_reached.contains(.hints));
+    ui.hint("x", "one too many");
+    try std.testing.expect(ui.limits_reached.contains(.hints));
+    ui.end();
+    try std.testing.expect(limits.take().contains(.frame_text));
+
+    var fields: [9]TextField = @splat(.init(4));
+    var layered: Ui = .begin(&canvas, context(&default_theme));
+    const lb = layered.builder();
+    const column = lb.column(.{});
+    for (&fields) |*field| _ = column.child(lb.input(field, ">"));
+    // Five notifications fill the layers a frame has but the dialog's.
+    for (0..5) |_| layered.notification("hello");
+    try std.testing.expect(!layered.limits_reached.contains(.layers));
+    layered.notification("one too many");
+    try std.testing.expect(layered.limits_reached.contains(.layers));
+    layered.submit(.{ .body = column, .modal = .{ .content = lb.text("Delete?") } });
+    // The dialog still has its place.
+    try std.testing.expectEqual(6, layered.overlay_count);
+    layered.end();
+    const reached = limits.take();
+    try std.testing.expect(reached.contains(.layers));
+    try std.testing.expect(reached.contains(.fields));
+}
+
+test "a hint bar that has no room for all keeps the last hint, and says so" {
+    loadThemes();
+    _ = limits.take();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    ui.hints(&.{
+        .{ .key = "ent", .action = "open" },
+        .{ .key = "fn+f/x", .action = "history" },
+        .{ .key = "tab", .action = "tools" },
+        .{ .key = "ctrl+u", .action = "clear" },
+        .{ .key = "esc", .action = "quit" },
+    });
+    ui.pages(3, 0);
+    const shown = ui.fittingHints();
+    try std.testing.expectEqualStrings("esc", shown[shown.len - 1].key);
+    try std.testing.expectEqualStrings("ent", shown[0].key);
+    // No badge reaches the page dots.
+    var right: i32 = 4;
+    for (shown) |each| right += widgets.hintWidth(each);
+    try std.testing.expect(right - 10 <= canvases.width - 3 * 8 - 2);
+    ui.end();
+    try std.testing.expect(limits.take().contains(.hint_room));
+    // Hints that fit are all shown, in order, and nothing is reported.
+    var fits: Ui = .begin(&canvas, context(&default_theme));
+    fits.hints(&.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } });
+    try std.testing.expectEqual(2, fits.fittingHints().len);
+    fits.end();
+    try std.testing.expectEqual(0, limits.take().count());
+}
+
+test "HeldKeys says when more keys are down than it follows, and makes room" {
+    _ = limits.take();
+    var held: HeldKeys = .{};
+    const letters = "abcdefghi";
+    for (letters[0..HeldKeys.capacity]) |letter| _ = held.filter(.{ .key = .{ .character = letter }, .down = true });
+    try std.testing.expect(!limits.take().contains(.held_keys));
+    _ = held.filter(.{ .key = .{ .character = letters[HeldKeys.capacity] }, .down = true });
+    try std.testing.expect(limits.take().contains(.held_keys));
+    try std.testing.expect(held.isDown(.{ .character = letters[HeldKeys.capacity] }));
+}
+
 test "every child form works at the root and inside a row, in order, without the absent ones" {
     loadThemes();
     var ui: Ui = .begin(&canvas, context(&default_theme));

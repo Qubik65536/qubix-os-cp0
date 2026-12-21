@@ -824,6 +824,14 @@ Keep storage bounded. Report the affected component and limit during
 development and in headless checks. If a question cannot be drawn, cancel
 it safely. A hidden question cannot accept a key.
 
+**Built in Zig: limits that say so.** Each fixed buffer of the kit, from
+the elements of a frame to the keys followed at once, writes one line in
+the log of a development build when it is full: which limit, its size, what
+to do and on which screen. The frame draws what fits. A dialog always keeps
+a layer of its own. A hint bar without room for every hint keeps the last,
+usually Esc, leaves room for the page dots and says so. Tested headless just
+below, at and above each limit.
+
 ## The emulator
 
 ![The gray skin with the orange theme, and the side panel in the same colours](pictures/panel-orange.png)
