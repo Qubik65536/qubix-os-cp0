@@ -10,7 +10,8 @@
 const std = @import("std");
 const kit = @import("kit");
 const drafts = @import("drafts.zig");
-const Editor = @import("editor.zig").Editor;
+const editors = @import("editor.zig");
+const Editor = editors.Editor;
 
 // Too large for the stack: each document holds up to 256 KiB and its history.
 var editor: Editor = undefined;
@@ -26,7 +27,10 @@ pub fn main(init: std.process.Init) !void {
         // The first file shows first.
         editor.current = 0;
     } else {
-        editor.openNotes(kit.paths.home(init.environ_map) orelse ".");
+        const home = kit.paths.home(init.environ_map) orelse ".";
+        // The kit reads the example's name only when it runs the app.
+        const example = init.environ_map.get("QUBIX_EXAMPLE") orelse "";
+        if (std.mem.eql(u8, example, editors.tour_example)) editor.openTourExample(home) else editor.openNotes(home);
     }
     // A draft to recover asks first.
     if (editor.firstOffer()) |index| editor.current = index;

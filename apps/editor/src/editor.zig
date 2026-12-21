@@ -49,7 +49,7 @@ const field_room = kit.ui.field_height + kit.ui.screen_gap;
 const message_cells: usize = @intCast(@divTrunc(content_width - 2 * kit.ui.Space.medium.pixels(), kit.mono.advance));
 
 /// The example of the tour, by the name that Editor is opened with for it.
-const tour_example = "editor-find";
+pub const tour_example = "editor-find";
 
 pub const Mode = enum { view, edit, find, replace, line };
 
@@ -411,6 +411,23 @@ pub const Editor = struct {
     pub fn openNotes(self: *Editor, home: []const u8) void {
         var buffer: [max_path]u8 = undefined;
         self.open(std.fmt.bufPrint(&buffer, "{s}/notes.md", .{home}) catch "notes.md");
+    }
+
+    /// Opens the files of the tour's example: code to copy from and to search, which is written
+    /// only by a save, and the notes. A file or a draft that is there already is kept.
+    pub fn openTourExample(self: *Editor, home: []const u8) void {
+        var buffer: [max_path]u8 = undefined;
+        const count = self.count;
+        self.open(std.fmt.bufPrint(&buffer, "{s}/square.zig", .{home}) catch "square.zig");
+        if (self.count > count) {
+            const opened = &self.documents[count];
+            if (opened.bytes().len == 0 and !opened.offer and opened.refusal == null) {
+                opened.buffer.set(example_code);
+                opened.drafted = opened.buffer.changes;
+            }
+        }
+        self.openNotes(home);
+        self.current = 0;
     }
 
     /// The first document with a draft to ask about, to show first.
@@ -2819,6 +2836,26 @@ test "the tour's example is done by a copied line and then square found, and onl
         typeKeys(editor, "s");
         try std.testing.expect(!editor.exampleIsDone());
     }
+}
+
+test "the tour's example has code to find beside the notes, and keeps a file that is there" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const home = try testPath(&directory, "", &buffer);
+    const editor = &test_editor;
+    editor.init(io);
+    editor.openTourExample(std.mem.trimEnd(u8, home, "/\\"));
+    try std.testing.expectEqual(2, editor.count);
+    try std.testing.expectEqualStrings(Editor.example_code, editor.document().?.bytes());
+    try std.testing.expect(!editor.anyModified());
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "square.zig", .{}));
+
+    try directory.dir.writeFile(io, .{ .sub_path = "square.zig", .data = "mine\n" });
+    editor.init(io);
+    editor.openTourExample(std.mem.trimEnd(u8, home, "/\\"));
+    try std.testing.expectEqualStrings("mine\n", editor.document().?.bytes());
 }
 
 /// Whether the help of the screen has the key beside the hints. Fails when a key is there
