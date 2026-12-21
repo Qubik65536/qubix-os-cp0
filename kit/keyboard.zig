@@ -121,6 +121,18 @@ fn character(layout: Layout, code: u16, shift: bool) ?u8 {
     return null;
 }
 
+/// Whether Fn is worth telling with a key. Fn+F already arrives as Up, with Fn still down: the
+/// key says it all, and a screen that leaves keys with Fn alone must take it as Up.
+fn keepsFunction(key: Key) bool {
+    return switch (key) {
+        .character => true,
+        .named => |named| switch (named) {
+            .enter, .esc, .tab, .space, .backspace => true,
+            else => false,
+        },
+    };
+}
+
 pub const Decoder = struct {
     layout: Layout,
     shift: bool = false,
@@ -170,7 +182,7 @@ pub const Decoder = struct {
                     .down = true,
                     .ctrl = self.ctrl,
                     .alt = self.alt,
-                    .function = self.function,
+                    .function = self.function and keepsFunction(key),
                     .shift = self.shift,
                     .sym = self.sym or isSymCode(self.layout, code),
                 };
@@ -229,6 +241,17 @@ test "fn with tab is the switch key" {
     try std.testing.expect(switch_key.function and switch_key.is(.tab));
     _ = decoder.decode(389, 0);
     try std.testing.expect(!decoder.decode(15, 1).?.function);
+}
+
+test "Fn+F is Up, although Fn is still down, and Fn+Space is a key of its own" {
+    var decoder: Decoder = .{ .layout = .device };
+    _ = decoder.decode(389, 1);
+    for ([_]struct { u16, events.NamedKey }{ .{ 103, .up }, .{ 108, .down }, .{ 104, .pgup }, .{ 111, .delete }, .{ 62, .f4 }, .{ 138, .help } }) |sent| {
+        const event = decoder.decode(sent[0], 1).?;
+        try std.testing.expect(event.is(sent[1]) and !event.function);
+        try std.testing.expect(!decoder.decode(sent[0], 0).?.function);
+    }
+    for ([_]u16{ 57, 1, 19 }) |code| try std.testing.expect(decoder.decode(code, 1).?.function);
 }
 
 test "shift is reported with the key, and its letter is a capital" {
