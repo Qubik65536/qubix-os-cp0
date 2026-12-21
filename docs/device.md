@@ -110,22 +110,24 @@ Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
 | Part | What the device has |
 | --- | --- |
 | System | Debian 13 (trixie), Linux 6.18 for the Raspberry Pi, arm64. 352 MB of memory for Linux and 351 MB of swap. A 29 GB root on `/dev/mmcblk0p2` |
-| Display | `/dev/fb_lcd`, a link to `/dev/fb0` (`panel-mipi-dbid`): 320 x 170, 16 bits per pixel, 640 bytes per row. Its device file is 110,592 bytes, the frame rounded up to whole 4 KB pages. The group `video` may open it |
+| Display | `/dev/fb_lcd`, a link to `/dev/fb0` (`panel-mipi-dbid`): 320 x 170, 16 bits per pixel, 640 bytes per row. Its device file is 110,592 bytes, the frame rounded up to whole 4 KB pages. The group `video` may open it. The panel is on SPI and the driver doesn't wait for it, so fast motion can show a seam |
 | Keyboard | `/dev/input/by-path/platform-3f804000.i2c-event` (`tca8418c`). The group `input` may open it. Writing input events into it, as root, reaches every program that reads it, as key presses do |
 | Key codes | Esc 1, Tab 15, Shift 42, Ctrl 29, Sym 383, Fn 389. The driver applies the Fn layer: Fn+F is 103 (up), Fn+L 104 and Fn+M 109 (Page Up and Down), Fn+Q, W and E 164, 165 and 163, Fn+A 113 (mute). Fn+Tab, Fn+Space and Fn+Esc arrive as 389 with 15, 57 and 1; Fn+Esc in the order Fn down, Esc down, Esc up, Fn up. Sym+1 is 383 with 26, the code of `[` |
 | Held Esc and Tab | Held over an app, Esc goes Home and keeps the app paused, and Tab locks; the app never sees a held one. A tap reaches the app once (Esc goes back one level; Tab completes once in Terminal). Checked with written key events and with real presses, Dec 21, 2026 |
 | Modifier flags | With real presses, the catalogue's Modifiers demo shows Sym and Fn for a held or a tapped Sym and for Fn with F, and Shift for Shift+A (Dec 21, 2026) |
 | Disabled colour | On the real display, the selected tab of disabled tabs reads clearly, marked with corners (Dec 21, 2026) |
 | Other input | the infrared receiver (`gpio_ir_recv`), HDMI and the headphone jack are input devices of their own |
-| Backlight | `/sys/class/backlight/backlight`, from 0 to 100 |
+| Backlight | `/sys/class/backlight/backlight`, from 0 to 100. The group `video` may write `brightness` |
 | Battery | `/sys/class/power_supply/bq27220-0` |
-| Cap power | `/sys/class/leds/ext_5v_out` and `grove_5v_out` exist |
+| Cap power | `/sys/class/leds/ext_5v_out` and `grove_5v_out`, with one `brightness` each: 0 on a device without a cap. The group `gpio` may write them; what they switch is to check |
 | User | the first user is in the groups `video`, `input`, `audio`, `spi`, `i2c`, `gpio`, `dialout` and `sudo`, so Qubix needs no root for the display, keys, sound, SPI or GPIO |
 | Stock launcher | a systemd user service of that user, holding `/dev/fb0`. Stopping the service frees the display; starting it brings the launcher back |
 | ADB and SSH | `adbd` runs as root and an SSH server runs |
 | Programs | `python3`, `iw`, `nmcli`, `ssh`, `aplay`, `arecord`, `wpctl`, `rpicam-still`, `xdg-open`, `rsync` and `curl` are there. `ocaml`, `utop`, `rustc`, `cargo`, `yaegi`, `tailscale`, `whisper-cli`, `evtest` and `libcamera-still` are not |
 | Sound | PipeWire runs for the user and owns the ES8389, card 1, while it is in use. ALSA's default card is card 0, HDMI, which has no input, and there is no PipeWire plugin for ALSA: so `arecord` and `aplay` fail without a device name. `parec` and `pacat` work: with a delay of 50 ms, samples come every 50 ms, the first after about 300 ms. The microphone starts with a click |
-| Camera | An IMX219. `rpicam-vid` gives the preview at 640 x 480 and 15 frames a second |
+| Camera | An IMX219, mounted upside down: `--rotation 180` puts it right. `rpicam-vid --mode 1640:1232:10:P` at 640 x 480 shows the same view as a photo. Its first frame comes after 2 seconds, then 12.7 a second. One program at a time can use the sensor |
+| Radio switches | `nmcli radio wifi` says whether Wi-Fi is on, and `/sys/class/rfkill` lists Bluetooth and Wi-Fi. Turning them off is to check |
+| Infrared, SPI | `/dev/lirc0` and `/dev/lirc1`, for the group `video`, and `/dev/spidev0.1`. `/dev/spidev0.2`, for the NFC cap, isn't there without its overlay |
 | Wi-Fi scan | A normal user can't start a scan with `iw`; `iw ... scan dump` then lists only the connected network |
 | Time zone | `/etc/localtime` can point to a fixed offset (`Etc/GMT±N`) while `/etc/timezone` names a city, so the two may disagree |
 
@@ -157,9 +159,8 @@ source or notes. Check it before relying on it.
   status, restart and recovery after interruption. Check how an existing
   configuration can be detected without changing it.
 
-- For [Camera](design.md#camera), check the available image formats, aspect
-  ratios and orientation. Compare the preview with the saved photo at 1×
-  and after zooming and panning. Check the missing-camera case on the Lite.
+- For [Camera](design.md#camera), compare the preview with the saved photo after zooming
+  and panning. Check the missing-camera case on the Lite.
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
 - Check the cap pin assignments against the Zero connector and Linux driver configuration,
