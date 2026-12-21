@@ -114,6 +114,8 @@ pub const Runner = struct {
     /// The first line in view.
     top: usize = 0,
     notice: ?Notice = null,
+    /// The keys that are down: a held key that opened a screen does nothing more there.
+    held: kit.HeldKeys = .{},
     notice_buffer: [48]u8 = undefined,
     /// The file that New made, to select when Editor quits.
     created: [scripts.max_name]u8 = undefined,
@@ -339,6 +341,7 @@ pub const Runner = struct {
     /// Starts the last command on the output screen: its first run, or F5 again.
     fn startOutput(self: *Runner) void {
         const line = self.command.text() orelse return;
+        _ = self.held.handOver();
         if (self.fake) |fake| {
             self.output.openFake(self.language, line, fake);
         } else {
@@ -364,6 +367,7 @@ pub const Runner = struct {
 
     /// The output screen has closed: what ran may have changed files.
     fn closeOutput(self: *Runner) void {
+        _ = self.held.handOver();
         self.output.close();
         self.output_open = false;
         self.read();
@@ -400,6 +404,7 @@ pub const Runner = struct {
         const tool = (self.about().prompt orelse return).tool;
         if (!self.tools.contains(tool)) return self.missingTool(tool);
         self.prompt_open = true;
+        _ = self.held.handOver();
         if (self.fake) |fake| return self.repl.openFake(self.language, fake);
         const environment = self.environment orelse {
             self.prompt_open = false;
@@ -462,19 +467,28 @@ pub const Runner = struct {
         self.showSelected();
     }
 
-    pub fn handleKey(self: *Runner, event: kit.KeyEvent) kit.Action {
+    pub fn handleKey(self: *Runner, key: kit.KeyEvent) kit.Action {
+        const event = self.held.filter(key) orelse return .none;
         if (self.output_open) return self.handleOutputKey(event);
         if (self.prompt_open) {
             if (self.repl.handleKey(event) == .leave) {
                 self.prompt_open = false;
+                _ = self.held.handOver();
                 // Something run at the prompt may have made or changed a file.
                 self.read();
             }
             return .none;
         }
         if (!event.down) return .none;
-        self.notice = null;
+        if (self.notice != null) {
+            self.notice = null;
+            // Esc closes the sheet, not the app behind it.
+            if (event.is(.esc)) return .none;
+        }
         if (event.ctrl or event.alt) return .none;
+        // Moving repeats while a key is held; the rest takes a fresh press.
+        const moves = event.is(.up) or event.is(.down) or (event.key == .character and (event.key.character == 'f' or event.key.character == 'x'));
+        if (event.repeat and !moves) return .none;
         switch (event.key) {
             .character => |character| switch (character) {
                 'f' => self.move(false),
@@ -627,6 +641,7 @@ pub const Runner = struct {
 
     /// The app has left the front, or come back: a word half spelled is dropped.
     pub fn focused(self: *Runner, on: bool) void {
+        if (!on) self.held.forget();
         if (self.prompt_open) self.repl.focused(on);
         if (self.output_open) self.output.focused(on);
     }
@@ -859,6 +874,40 @@ test "a folder that links to another disk still runs its files from home" {
     try std.testing.expectEqualStrings(scratch.home[0..scratch.home_len], runner.homePath());
 }
 
+fn heldKey(key: kit.NamedKey) kit.KeyEvent {
+    return .{ .key = .{ .named = key }, .down = true, .repeat = true };
+}
+
+test "a held Enter or F5 starts one run, and answers nothing in it" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var scratch: Scratch = undefined;
+    try scratch.init(.python, &.{.python3});
+    defer scratch.directory.cleanup();
+    const runner = &test_runner;
+    runner.init(std.testing.io, .python, scratch.places());
+    runner.fake = &test_fake;
+    _ = runner.handleKey(namedKey(.enter));
+    runner.tick(10);
+    for (0..5) |_| _ = runner.handleKey(heldKey(.enter));
+    runner.tick(10);
+    try std.testing.expect(runner.output.isRunning());
+    // Answered, it ends; F5 runs it again, and goes on being held.
+    typeLine(runner, "Ada");
+    runner.tick(10);
+    try std.testing.expect(!runner.output.isRunning());
+    _ = runner.handleKey(namedKey(.f5));
+    typeLine(runner, "Bo");
+    runner.tick(10);
+    try std.testing.expect(!runner.output.isRunning());
+    _ = runner.handleKey(heldKey(.f5));
+    try std.testing.expect(!runner.output.isRunning());
+    // The Esc that stops a run doesn't quit the app when it is held.
+    _ = runner.handleKey(namedKey(.esc));
+    _ = runner.handleKey(namedKey(.enter));
+    _ = runner.handleKey(namedKey(.esc));
+    try std.testing.expectEqual(kit.Action.none, runner.handleKey(heldKey(.esc)));
+}
+
 test "a missing tool is named with how to get it, instead of failing in Terminal" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     var scratch: Scratch = undefined;
@@ -869,6 +918,10 @@ test "a missing tool is named with how to get it, instead of failing in Terminal
     try std.testing.expectEqual(kit.Action.none, runner.handleKey(namedKey(.enter)));
     try std.testing.expectEqualStrings("ocaml isn't installed.", runner.notice.?.title);
     try std.testing.expectEqualStrings("sudo apt install ocaml", runner.notice.?.command.?);
+    // Esc closes the notice, and the app stays.
+    try std.testing.expectEqual(kit.Action.none, runner.handleKey(namedKey(.esc)));
+    try std.testing.expectEqual(null, runner.notice);
+    _ = runner.handleKey(namedKey(.enter));
     _ = runner.handleKey(letterKey('x'));
     try std.testing.expectEqual(null, runner.notice);
     _ = runner.handleKey(letterKey('x'));
