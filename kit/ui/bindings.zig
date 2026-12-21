@@ -233,6 +233,19 @@ pub fn Bindings(comptime Name: type) type {
             return copy;
         }
 
+        /// The same bindings, each direction on its arrow alone, for where the letters type, as
+        /// in a text field. Its hint names the arrow, such as "fn+f".
+        pub fn arrowsOnly(self: Self) Self {
+            var copy = self;
+            for (std.enums.values(Name)) |name| {
+                const binding = copy.table.getPtr(name);
+                if (binding.key != .direction) continue;
+                const direction = binding.key.direction;
+                binding.key = .{ .named = Trigger.arrow(direction) };
+            }
+            return copy;
+        }
+
         /// The same bindings, with one hint for two actions, such as "f/x select". The badge
         /// names both keys, so a remap of either shows.
         pub fn group(self: Self, first: Name, second: Name, label: []const u8) Self {
@@ -341,6 +354,15 @@ test "a group shows two keys in one hint, and both still act" {
     try std.testing.expectEqualStrings("f/fn+x", badge(grouped.remap(.down, .{ .named = .down }).hints().slice()[0].keys, &buffer));
     const pages: Hint.Keys = .{ .two = .{ .of(.pgup), .of(.pgdn) } };
     try std.testing.expectEqualStrings("fn+l/m", badge(pages, &buffer));
+}
+
+test "where letters type, directions take their arrows alone, and the hint says so" {
+    const typing = example.group(.up, .down, "select").arrowsOnly();
+    try std.testing.expectEqual(null, typing.match(press(.{ .character = 'x' })));
+    try std.testing.expectEqual(.down, typing.match(press(.{ .named = .down })).?);
+    var buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("fn+f/x", badge(typing.hints().slice()[0].keys, &buffer));
+    try std.testing.expectEqual(.reset, typing.match(press(.{ .named = .enter })).?);
 }
 
 test "hints combine in order, and stop at the most a bar takes" {

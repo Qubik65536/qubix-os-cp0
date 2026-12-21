@@ -5,13 +5,17 @@
 //! gives the arrows. So a screen without a text field moves with the plain letters, and one
 //! with a field moves only with the arrows, because there the letters type.
 //!
-//! Lists and tabs leave keys with Ctrl or Alt to the app's shortcuts. Moving repeats while a
-//! key is held; Enter and Esc act only on a fresh press, so a held Enter opens one row.
+//! Lists and tabs take their keys from bindings, which give their hints too, so an app can
+//! remap a key or change its hint. They leave keys with Ctrl, Alt, Shift, Sym or Fn to the
+//! app's shortcuts. Moving repeats while a key is held; Enter and Esc act only on a fresh
+//! press, so a held Enter opens one row.
 
 const std = @import("std");
 const events = @import("../event.zig");
+const bindings = @import("bindings.zig");
 
 const KeyEvent = events.KeyEvent;
+const Hints = bindings.Hints;
 
 pub const Nav = enum { up, down, left, right, enter, back };
 
@@ -58,6 +62,19 @@ pub const ListState = struct {
     wrap: bool = false,
     /// A text field takes the letters, so only the arrows move.
     typing: bool = false,
+    /// The keys of the list and their hints.
+    keys: Keys = default_keys,
+
+    pub const Keys = bindings.Bindings(enum { up, down, open, back });
+
+    /// F/X or the arrows move, Enter opens and Esc goes back: "f/x select", "ent open" and
+    /// "esc back".
+    pub const default_keys: Keys = Keys.init(.{
+        .up = .repeatable(.up, ""),
+        .down = .repeatable(.down, ""),
+        .open = .press(.enter, "open"),
+        .back = .press(.esc, "back"),
+    }).group(.up, .down, "select");
 
     pub const Scroll = enum {
         /// Once the list scrolls, the selection is on the last row in view, as on Home and in
@@ -98,12 +115,15 @@ pub const ListState = struct {
         return @min(top, count -| self.rows);
     }
 
+    /// The keys in use: where a text field has the letters, the arrows alone.
+    fn active(self: *const ListState) Keys {
+        return if (self.typing) self.keys.arrowsOnly() else self.keys;
+    }
+
     pub fn handleKey(self: *ListState, event: KeyEvent, count: usize) ?Event {
-        if (!event.down or event.ctrl or event.alt) return null;
         self.clamp(count);
         defer self.top = self.first(count);
-        const key = (if (self.typing) arrow(event) else nav(event)) orelse return null;
-        switch (key) {
+        switch (self.active().match(event) orelse return null) {
             .up => {
                 if (self.selected > 0) {
                     self.selected -= 1;
@@ -120,10 +140,18 @@ pub const ListState = struct {
                 } else return null;
                 return .{ .select = self.selected };
             },
-            .enter => return if (count > 0 and !event.repeat) .{ .confirm = self.selected } else null,
-            .back => return if (event.repeat) null else .cancel,
-            .left, .right => return null,
+            .open => return if (count > 0) .{ .confirm = self.selected } else null,
+            .back => return .cancel,
         }
+    }
+
+    /// The hints of the keys that do something in a list of count rows: none to move or open
+    /// in an empty one.
+    pub fn hints(self: *const ListState, count: usize) Hints {
+        var shown = self.active();
+        if (count < 2) shown = shown.relabel(.up, "");
+        if (count == 0) shown = shown.relabel(.open, "");
+        return shown.hints();
     }
 };
 
@@ -136,6 +164,15 @@ pub const TabsState = struct {
     vertical: bool = false,
     /// Shown muted. Keys don't change it, but say why.
     disabled: bool = false,
+    /// The keys that choose, Z/C or with vertical F/X, and their hint.
+    keys: Keys = default_keys,
+
+    pub const Keys = bindings.Bindings(enum { previous, next });
+
+    pub const default_keys: Keys = Keys.init(.{
+        .previous = .repeatable(.left, ""),
+        .next = .repeatable(.right, ""),
+    }).group(.previous, .next, "switch");
 
     pub const Event = union(enum) {
         select: usize,
@@ -159,14 +196,23 @@ pub const TabsState = struct {
         return self.move(true, count);
     }
 
+    /// The keys in use: options one above the other move with F/X.
+    fn active(self: *const TabsState) Keys {
+        return if (self.vertical) self.keys.remap(.previous, .up).remap(.next, .down) else self.keys;
+    }
+
     pub fn handleKey(self: *TabsState, event: KeyEvent, count: usize) ?Event {
-        if (!event.down or event.ctrl or event.alt) return null;
         self.selected = @min(self.selected, count -| 1);
-        const key = nav(event) orelse return null;
-        const back: Nav, const forward: Nav = if (self.vertical) .{ .up, .down } else .{ .left, .right };
-        if (key == back) return self.move(false, count);
-        if (key == forward) return self.move(true, count);
-        return null;
+        return switch (self.active().match(event) orelse return null) {
+            .previous => self.move(false, count),
+            .next => self.move(true, count),
+        };
+    }
+
+    /// The hint of the keys that choose, and none while they can't.
+    pub fn hints(self: *const TabsState, count: usize) Hints {
+        if (self.disabled or count < 2) return .{};
+        return self.active().hints();
     }
 };
 
@@ -262,6 +308,30 @@ test "keys with Ctrl or Alt are left to the app" {
     }
     try std.testing.expectEqual(0, list.selected);
     try std.testing.expectEqual(0, tabs.selected);
+}
+
+test "a list and tabs give the hints of their keys, and none for what can't happen" {
+    var buffer: [16]u8 = undefined;
+    var list: ListState = .{};
+    const all = list.hints(3);
+    try std.testing.expectEqual(3, all.len);
+    try std.testing.expectEqualStrings("f/x", bindings.badge(all.slice()[0].keys, &buffer));
+    try std.testing.expectEqualStrings("open", all.slice()[1].action);
+    try std.testing.expectEqual(1, list.hints(0).len);
+    list.typing = true;
+    try std.testing.expectEqualStrings("fn+f/x", bindings.badge(list.hints(3).slice()[0].keys, &buffer));
+    var tabs: TabsState = .{ .vertical = true };
+    try std.testing.expectEqualStrings("f/x", bindings.badge(tabs.hints(3).slice()[0].keys, &buffer));
+    tabs.disabled = true;
+    try std.testing.expectEqual(0, tabs.hints(3).len);
+}
+
+test "a list's keys can move, and the hint follows" {
+    var list: ListState = .{ .keys = ListState.default_keys.remap(.open, .space).relabel(.back, "quit") };
+    try std.testing.expectEqual(null, list.handleKey(press(.{ .named = .enter }), 3));
+    try std.testing.expectEqual(ListState.Event{ .confirm = 0 }, list.handleKey(press(.{ .named = .space }), 3).?);
+    try std.testing.expectEqualStrings("spc", list.hints(3).slice()[1].keys.one.badge());
+    try std.testing.expectEqualStrings("quit", list.hints(3).slice()[2].action);
 }
 
 test "tabs wrap, follow their axis, and refuse while disabled" {
