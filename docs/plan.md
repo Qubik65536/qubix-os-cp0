@@ -423,8 +423,8 @@ and how it is checked, and what is left to check on the device.
   - [x] B4. `kit.Confirmation` names the answer, needs an explicit starting answer and owns
     every key while open. Counter and OS setup use it (a held Enter no longer applies setup).
     Files, Infrared, Tailscale, NFC, Store and Recorder ask with it too, each keeping its
-    starting answer. Next: a kit option for which answer Esc gives, for Recorder's
-    "Esc again discards".
+    starting answer. `escape` says which answer Esc gives; Recorder uses it for "Esc again
+    discards", so the question handles every key itself.
   - [x] Hints generated from active bindings: `kit.Bindings` with `match`, `hints`, `remap`,
     `relabel` and `group`; a dialog's hints replace the screen's and come back; `.back`
     joins `kit.Action`.
@@ -459,7 +459,7 @@ and how it is checked, and what is left to check on the device.
     on the device (Dec 21), `home $` then `share $` after `cd /usr/share`.
   - [x] T2. The title gets a fixed share of 22 cells; a long title keeps a suffix whole or a
     path's end (decision B6), so Terminal keeps "40 EN" and Files a deep folder's last name.
-    Next: NFC's read screen has one hint more than the bar holds.
+    NFC's read screen beside a link leaves out `n note` so its hints fit (N still works).
 - End-to-end checks
   - [ ] Create, run, change and test a fresh Counter app
   - [ ] Two independent Counter screens in Tools, with navigation
