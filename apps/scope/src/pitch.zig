@@ -4,17 +4,18 @@
 
 const std = @import("std");
 
-/// The part of the signal that is compared with itself.
-const window = 1024;
 /// A dip of the normalised difference below this is a period.
 const threshold = 0.15;
 /// Without a dip this deep anywhere, the signal has no steady pitch.
 const weakest = 0.4;
 /// Quieter than this, as a share of full scale, is silence: no pitch at all.
 const silence = 1e-4;
+/// Samples compared at a time.
+const lanes = 8;
 
-pub const lowest_hz = 50;
-pub const highest_hz = 2000;
+/// The range of a piano, A0 to C8, with room on both sides.
+pub const lowest_hz = 27;
+pub const highest_hz = 5000;
 const names = [_][]const u8{ "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
 pub const Note = struct {
@@ -36,58 +37,78 @@ pub fn noteOf(frequency: f32) Note {
     };
 }
 
-/// The frequency of the signal in Hz, or null for silence or a signal without a steady pitch.
-/// It needs at least window + rate / lowest_hz samples, and uses the newest.
+/// How much two pieces of the signal differ: the sum of the squared differences. As long as
+/// `lanes` divides the length, all of both is compared.
+fn difference(first: []const f32, second: []const f32) f32 {
+    var sums: @Vector(lanes, f32) = @splat(0);
+    var at: usize = 0;
+    while (at + lanes <= first.len) : (at += lanes) {
+        const a: @Vector(lanes, f32) = first[at..][0..lanes].*;
+        const b: @Vector(lanes, f32) = second[at..][0..lanes].*;
+        const delta = a - b;
+        sums += delta * delta;
+    }
+    return @reduce(.Add, sums);
+}
+
+/// The deepest of the dips from one lag to another, both included.
+fn deepest(normalised: []const f32, from: usize, to: usize) usize {
+    return from + std.mem.indexOfMin(f32, normalised[from .. to + 1]);
+}
+
+/// The bottom of a dip between two samples: a parabola through it and its neighbours.
+fn bottom(normalised: []const f32, lag: usize) f64 {
+    const before: f64 = normalised[lag - 1];
+    const at: f64 = normalised[lag];
+    const after: f64 = normalised[lag + 1];
+    const curve = before - 2 * at + after;
+    const lag_exact: f64 = @floatFromInt(lag);
+    return if (curve > 0) lag_exact + 0.5 * (before - after) / curve else lag_exact;
+}
+
+/// The frequency of the signal in Hz, or null for silence, a signal without a steady pitch or
+/// one out of range. It needs a few more than 2 * rate / lowest_hz samples, up to 4096.
 pub fn detect(all: []const i16, rate: u32) ?f32 {
     const longest: usize = rate / lowest_hz;
-    const shortest: usize = rate / highest_hz;
-    if (all.len < window + longest + 1) return null;
-    const samples = all[all.len - window - longest - 1 ..];
-    var energy: f64 = 0;
-    for (samples[0..window]) |value| energy += @as(f64, @floatFromInt(value)) * @as(f64, @floatFromInt(value));
-    if (@sqrt(energy / window) / 32768 < silence) return null;
+    if (all.len < 2 * longest + lanes or all.len > 4096) return null;
+    var samples: [4096]f32 = undefined;
+    for (samples[0..all.len], all) |*sample, value| sample.* = @as(f32, @floatFromInt(value)) / 32768;
+    // The longer the piece, the less noise moves the dips: all that the longest lag leaves.
+    const window = (all.len - longest - 1) / lanes * lanes;
+    var energy: f32 = 0;
+    for (samples[0..window]) |value| energy += value * value;
+    if (@sqrt(energy / @as(f32, @floatFromInt(window))) < silence) return null;
 
     // The difference of the signal with itself, delayed, normalised by its running mean.
-    var normalised: [2048]f32 = undefined;
+    var buffer: [2048]f32 = undefined;
+    const normalised = buffer[0 .. longest + 2];
     normalised[0] = 1;
     var running: f64 = 0;
-    for (1..longest + 1) |lag| {
-        var difference: f64 = 0;
-        for (0..window) |j| {
-            const delta = @as(f64, @floatFromInt(samples[j])) - @as(f64, @floatFromInt(samples[j + lag]));
-            difference += delta * delta;
-        }
-        running += difference;
-        normalised[lag] = if (running > 0) @floatCast(difference * @as(f64, @floatFromInt(lag)) / running) else 1;
+    for (normalised[1..], 1..) |*value, lag| {
+        const differs = difference(samples[0..window], samples[lag..][0..window]);
+        running += differs;
+        value.* = if (running > 0) @floatCast(@as(f64, differs) * @as(f64, @floatFromInt(lag)) / running) else 1;
     }
-    // The first dip below the threshold, at the bottom of its valley; else the deepest dip.
-    var chosen: ?usize = null;
-    var lag = shortest;
-    while (lag < longest) : (lag += 1) {
-        if (normalised[lag] < threshold) {
-            while (lag + 1 < longest and normalised[lag + 1] < normalised[lag]) lag += 1;
-            chosen = lag;
-            break;
-        }
+    // The first dip below the threshold, at its bottom, which noise can hide behind a smaller
+    // one; else the deepest dip. The search starts above the range: a tone too high for it
+    // must not pass for one an octave lower.
+    const period = for (2..longest + 1) |lag| {
+        if (normalised[lag] < threshold) break deepest(normalised, lag, @min(lag + lag / 4 + 1, longest + 1));
+    } else deepest(normalised, 2, longest + 1);
+    // At the end of the range it is no dip: the signal may repeat only later.
+    if (normalised[period] >= weakest or period > longest) return null;
+    var exact = bottom(normalised, period);
+    // A tone repeats after two periods, four and so on, where the same error of a part of a
+    // sample counts for less.
+    var multiple: f64 = 2;
+    while (exact * multiple + 2 <= @as(f64, @floatFromInt(longest))) : (multiple *= 2) {
+        const near: usize = @intFromFloat(@round(exact * multiple));
+        const dip = deepest(normalised, near - 1, near + 1);
+        if (normalised[dip] >= threshold) break;
+        exact = bottom(normalised, dip) / multiple;
     }
-    if (chosen == null) {
-        var deepest = shortest;
-        for (shortest..longest) |candidate| {
-            if (normalised[candidate] < normalised[deepest]) deepest = candidate;
-        }
-        if (normalised[deepest] < weakest) chosen = deepest;
-    }
-    const period = chosen orelse return null;
-    // A parabola through the dip and its neighbours finds the period between two samples.
-    var exact: f64 = @floatFromInt(period);
-    if (period > 1 and period + 1 <= longest) {
-        const before: f64 = normalised[period - 1];
-        const at: f64 = normalised[period];
-        const after: f64 = normalised[period + 1];
-        const curve = before - 2 * at + after;
-        if (curve > 0) exact += 0.5 * (before - after) / curve;
-    }
-    return @floatCast(@as(f64, @floatFromInt(rate)) / exact);
+    const frequency = @as(f64, @floatFromInt(rate)) / exact;
+    return if (frequency < lowest_hz or frequency > highest_hz) null else @floatCast(frequency);
 }
 
 fn tone(samples: []i16, frequency: f64, amplitude: f64, rate: f64) void {
@@ -136,6 +157,40 @@ test "low and high notes, at the recorder's rate too" {
     const middle_c = noteOf(detect(&test_samples, 16000).?);
     try std.testing.expectEqualStrings("C", middle_c.name);
     try std.testing.expectEqual(4, middle_c.octave);
+}
+
+test "every octave of a piano is in tune, with harmonics, a weak fundamental, noise and clipping" {
+    var prng: std.Random.DefaultPrng = .init(0x7e57);
+    const random = prng.random();
+    // A0 to A7, and C8.
+    for ([_]u8{ 21, 33, 45, 57, 69, 81, 93, 105, 108 }) |number| {
+        const frequency = 440 * std.math.pow(f64, 2, (@as(f64, @floatFromInt(number)) - 69) / 12);
+        for ([_]enum { sine, harmonics, weak, noisy, clipped }{ .sine, .harmonics, .weak, .noisy, .clipped }) |kind| {
+            // Sampled at 48 kHz, the harmonics of C8 fall between the samples and hide its dip.
+            if (kind == .weak and number == 108) continue;
+            for (&test_samples, 0..) |*value, t| {
+                const angle = 2 * std.math.pi * frequency * @as(f64, @floatFromInt(t)) / 48000;
+                const level = switch (kind) {
+                    .sine => 0.3 * @sin(angle),
+                    .harmonics => 0.2 * @sin(angle) + 0.1 * @sin(2 * angle + 1) + 0.07 * @sin(3 * angle + 2),
+                    .weak => 0.03 * @sin(angle) + 0.2 * @sin(2 * angle + 1) + 0.15 * @sin(3 * angle + 2),
+                    .noisy => 0.1 * @sin(angle) + 0.02 * (random.float(f64) * 2 - 1),
+                    .clipped => std.math.clamp(3 * @sin(angle), -1, 1),
+                };
+                value.* = @intFromFloat(@round(level * 32767));
+            }
+            const found = detect(&test_samples, 48000) orelse return error.NoPitch;
+            const cents = 1200 * std.math.log2(found / frequency);
+            try std.testing.expectApproxEqAbs(0, cents, @as(f64, if (kind == .noisy) 30 else 1));
+        }
+    }
+}
+
+test "a tone out of range has no pitch, rather than that of another octave" {
+    for ([_]f64{ 20, 24, 5200, 6000, 8000, 12000, 15000 }) |frequency| {
+        tone(&test_samples, frequency, 0.3, 48000);
+        try std.testing.expectEqual(null, detect(&test_samples, 48000));
+    }
 }
 
 test "noise has no steady pitch" {

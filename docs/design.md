@@ -1965,7 +1965,8 @@ and supported languages remain open pending [device tests](device.md#to-check).
 | --- | --- | --- |
 | ![446 Hz read as A4, 23 cents sharp](pictures/scope.png) | ![A clipped 440 Hz tone with flat peaks](pictures/scope-wave.png) | ![The spectrum of 446 Hz with its harmonics](pictures/scope-spectrum.png) |
 
-**Built: the first version.** The tuner finds the pitch with the YIN method, the waveform
+**Built: the first version.** The tuner finds the pitch with the YIN method, from the lowest
+note of a piano to the highest, A0 to C8; outside that range it says `No steady pitch`. The waveform
 triggers on a rising edge and shows clipping, and the spectrum comes from an FFT with a Hann
 window and a one-second peak hold. Space freezes all three views on the same samples, and
 F/X move the gate, the noise threshold, in steps of 6 dB. Below it the frequency and the
