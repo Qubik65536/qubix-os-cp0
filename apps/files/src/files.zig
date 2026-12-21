@@ -27,8 +27,22 @@ const max_name = 256;
 /// The longest name Linux allows.
 const max_new_name = 255;
 
+/// The example of the system's tour that this app reports done; see kit/example.zig.
+const example_name = "files-rename";
+
 /// What a form does: create a file or a folder, rename the selected entry or delete it.
 pub const Form = enum { new_file, new_folder, rename, delete };
+
+/// Whether a name has a Chinese character, as Pinyin types them.
+fn hasChinese(name: []const u8) bool {
+    var at: usize = 0;
+    while (at < name.len) {
+        const decoded = kit.utf8.decode(name, at);
+        if (decoded.code >= 0x4E00 and decoded.code <= 0x9FFF) return true;
+        at += decoded.length;
+    }
+    return false;
+}
 
 /// The selection of a folder that was left, found again by name when the folder is entered.
 const Remembered = struct {
@@ -74,6 +88,8 @@ pub const Files = struct {
     held: kit.HeldKeys = .{},
     /// The hint bar shows the keys that change files instead of those that browse.
     more_keys: bool = false,
+    /// The result of the tour's example was seen, for the tests.
+    example_reached: bool = false,
 
     pub fn folder(self: *const Files) []const u8 {
         return self.path[0..self.path_len];
@@ -309,6 +325,14 @@ pub const Files = struct {
         }
     }
 
+    /// A folder was renamed to a name with a Chinese character. Only when the system's tour opened
+    /// the app for this example.
+    fn reachExample(self: *Files) void {
+        if (!std.mem.eql(u8, kit.example.name() orelse return, example_name)) return;
+        self.example_reached = true;
+        kit.example.done();
+    }
+
     /// Enter in a form that takes a name. On success the new entry is selected.
     fn submitName(self: *Files, form: Form) void {
         var kept: [max_new_name]u8 = undefined;
@@ -319,6 +343,7 @@ pub const Files = struct {
             return;
         }
         if (form == .rename and std.mem.eql(u8, name, self.selectedName().?)) return self.closeForm();
+        const is_renamed_folder = form == .rename and self.isSelectedFolder();
         self.applyName(form, name) catch |err| {
             self.message = describeError(err);
             return;
@@ -327,6 +352,7 @@ pub const Files = struct {
         // A new hidden entry shows, so that it can be selected.
         if (listing.isHidden(name)) self.show_hidden = true;
         self.read(name);
+        if (is_renamed_folder and hasChinese(name)) self.reachExample();
     }
 
     /// Deletes the selected entry. A link goes, not what it points to; a folder goes with
@@ -561,6 +587,7 @@ pub const Files = struct {
         }, &title_buffer)));
         ui.hint("ent", if (form == .rename) "rename" else "create");
         ui.hint("esc", "back");
+        ui.help(&.{.{ .key = "ctrl+spc", .action = "input language" }});
         ui.add(.{
             ui.column().paddingX(.small).paddingY(.medium).gap(.medium).children(.{
                 ui.text(heading).color(.name),
@@ -569,6 +596,21 @@ pub const Files = struct {
             ui.input(&self.name_field, "name"),
             if (self.message) |problem| ui.text(problem).color(.highlight).paddingX(.small).paddingY(.small) else null,
         });
+    }
+
+    /// The keys of the list that the hint bar doesn't show, for the help: also those that Tab
+    /// would bring there.
+    fn listHelp(self: *const Files, ui: *kit.Ui) void {
+        if (self.entries.count > 1) ui.help(&.{.{ .key = "f/x", .action = "select" }});
+        if (self.entries.count > visible_rows) ui.help(&.{.{ .key = "z/c", .action = "page" }});
+        if (self.path_len > self.home_len) ui.help(&.{.{ .key = "bksp", .action = "parent folder" }});
+        if (self.more_keys) {
+            if (self.entries.count > 0) ui.help(&.{.{ .key = "ent", .action = "open" }});
+            return ui.help(&.{.{ .key = ".", .action = if (self.show_hidden) "hide" else "hidden" }});
+        }
+        if (self.entries.failed) return;
+        ui.help(&.{ .{ .key = "n", .action = "new file" }, .{ .key = "m", .action = "new folder" } });
+        if (self.entries.count > 0) ui.help(&.{ .{ .key = "r", .action = "rename" }, .{ .key = "d", .action = "delete" } });
     }
 
     pub fn view(self: *const Files, ui: *kit.Ui) void {
@@ -594,6 +636,7 @@ pub const Files = struct {
             .{ .key = ".", .action = if (self.show_hidden) "hide" else "hidden" },
             .{ .key = "tab", .action = "more" },
         });
+        self.listHelp(ui);
     }
 
     /// The whole frame, for the snapshots, which draw Files outside the runtime.
@@ -626,6 +669,31 @@ fn titleOf(files: *const Files) []const u8 {
 fn startInSample(editor_folder: ?[]const u8) *Files {
     test_files.init(std.testing.io, listing.samplePath(&sample_path), editor_folder);
     return &test_files;
+}
+
+/// As if the system opened the app for this example of its tour, or for none with "".
+fn setExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
 }
 
 /// A temporary folder with an empty file named as Editor, and its absolute path.
@@ -1165,6 +1233,57 @@ test "a name typed with Ctrl+Space and Pinyin renames to exact UTF-8" {
     var buffer: [64]u8 = undefined;
     try std.testing.expectEqualStrings("A\u{4f60}\u{597d}B", kit.fit(files.selectedName().?, 6, .{}, &buffer));
     try std.testing.expectEqualStrings("A\u{4f60}~", kit.fit(files.selectedName().?, 5, .{}, &buffer));
+}
+
+/// Renames the entry with the keys of the tour: to 你好 when the word is chosen, or to nihao.
+fn renameInPinyin(files: *Files, entry: []const u8, is_chosen: bool) !void {
+    try files.goTo("", entry);
+    tap(files, letterKey('r'));
+    for (0..entry.len) |_| tap(files, namedKey(.backspace));
+    if (is_chosen) tap(files, ctrlSpace());
+    for ("nihao") |letter| tap(files, letterKey(letter));
+    if (is_chosen) {
+        tap(files, letterKey('1'));
+        tap(files, ctrlSpace());
+    }
+    try std.testing.expect(!files.example_reached);
+    tap(files, namedKey(.enter));
+    try std.testing.expectEqual(null, files.form);
+}
+
+test "the tour's example is done when a folder is renamed in Chinese, and only then" {
+    // As above, Windows refuses every change here.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    defer setExample("") catch {};
+    const Case = struct { example: []const u8, entry: []const u8, is_chosen: bool, done: bool };
+    for ([_]Case{
+        .{ .example = example_name, .entry = "photos", .is_chosen = true, .done = true },
+        .{ .example = example_name, .entry = "photos", .is_chosen = false, .done = false },
+        .{ .example = example_name, .entry = "todo.txt", .is_chosen = true, .done = false },
+        .{ .example = "store-code", .entry = "photos", .is_chosen = true, .done = false },
+        .{ .example = "", .entry = "photos", .is_chosen = true, .done = false },
+    }) |case| {
+        try setExample(case.example);
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        var home_buffer: [paths.max_path]u8 = undefined;
+        test_files.init(std.testing.io, try makeHome(&directory, &home_buffer), null);
+        try renameInPinyin(&test_files, case.entry, case.is_chosen);
+        try std.testing.expectEqual(case.done, test_files.example_reached);
+    }
+}
+
+test "the help on Fn+H has the keys that the hints leave out" {
+    const files = startInSample(null);
+    try expectHelp(files, "f/x");
+    try expectHelp(files, "r");
+    _ = files.handleKey(namedKey(.tab));
+    try expectHelp(files, ".");
+    try files.goTo("projects", null);
+    try expectHelp(files, "bksp");
+    if (builtin.os.tag == .windows) return;
+    files.showForm(.new_file, "");
+    try expectHelp(files, "ctrl+spc");
 }
 
 test "Esc cancels a word before it leaves the form, and the next form starts clean" {
