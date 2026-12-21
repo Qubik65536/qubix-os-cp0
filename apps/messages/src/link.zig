@@ -16,7 +16,7 @@ pub const max_attempts = 4;
 const ack_margin_ms = 400;
 /// The longest random pause before trying again, or after finding the channel busy.
 const backoff_ms = 300;
-const max_outgoing = 8;
+pub const max_outgoing = 8;
 
 pub const Failure = enum {
     /// No acknowledgement after every attempt.

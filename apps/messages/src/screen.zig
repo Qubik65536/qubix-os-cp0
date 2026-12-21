@@ -49,6 +49,12 @@ pub const voice_frame_ms = 160;
 const listen_timeout_ms = 600;
 const notice_ms = 4000;
 
+/// The notices. Each must fit beside the byte count of a full draft.
+const no_radio = "No radio: needs the LoRa cap";
+const not_verified = "Not sent: region unverified";
+const outbox_full = "Wait: 8 texts on their way";
+const airtime_failed = "Airtime spent: a text failed";
+
 const Talk = struct { session: u8, elapsed_ms: u32 = 0, next_frame_ms: u32 = 0 };
 const Banner = struct { message: usize, left_ms: u32 };
 const Notice = struct { bytes: [48]u8, len: usize, left_ms: u32 };
@@ -211,14 +217,14 @@ pub const Messages = struct {
     fn sendDraft(self: *Messages) void {
         const draft = self.draftText();
         if (draft.len == 0) return;
-        const link = if (self.link) |*link| link else return self.say("No radio: plug in the LoRa cap", .{});
+        const link = if (self.link) |*link| link else return self.say(no_radio, .{});
         const sequence = link.sendText(draft, self.now_ms) catch |err| return switch (err) {
             error.AirtimeSpent => self.sayAirtimeSpent(link, link.textAirtimeUs(draft.len)),
             error.PacketTooLong => {
                 var buffer: [24]u8 = undefined;
                 self.say("Too long at {s}", .{link.settings.describe(&buffer)});
             },
-            error.Full => self.say("Wait: earlier texts are on their way", .{}),
+            error.Full => self.say(outbox_full, .{}),
             error.Empty, error.TooLong, error.NotUtf8 => self.say("This text can't be sent", .{}),
         };
         var sent: Message = .{ .mine = true, .sender = link.id, .sequence = sequence, .status = .waiting, .bytes = undefined, .len = draft.len };
@@ -230,7 +236,7 @@ pub const Messages = struct {
 
     fn startTalking(self: *Messages) void {
         if (self.talk != null) return;
-        const link = if (self.link) |*link| link else return self.say("No radio: plug in the LoRa cap", .{});
+        const link = if (self.link) |*link| link else return self.say(no_radio, .{});
         if (!voiceFits(link)) {
             var buffer: [24]u8 = undefined;
             return self.say("{s} is too slow for voice", .{link.settings.describe(&buffer)});
@@ -264,7 +270,7 @@ pub const Messages = struct {
                 },
                 error.RegionNotVerified => {
                     self.stopTalking();
-                    return self.say("Sending waits for a verified region", .{});
+                    return self.say(not_verified, .{});
                 },
             };
         }
@@ -292,8 +298,8 @@ pub const Messages = struct {
                 if (found.status != .delivered) found.status = .failed;
                 switch (failed.failure) {
                     .no_ack => {},
-                    .airtime => self.say("Airtime spent: a text failed", .{}),
-                    .region => self.say("Sending waits for a verified region", .{}),
+                    .airtime => self.say(airtime_failed, .{}),
+                    .region => self.say(not_verified, .{}),
                 }
             },
             .voice => |voice| self.peer_talking_until_ms = if (voice.last) 0 else self.now_ms + listen_timeout_ms,
@@ -645,6 +651,15 @@ test "Tab keeps the draft, and Esc leads out" {
     _ = press(app, .{ .named = .enter });
     try std.testing.expectEqualStrings("Got i", app.draftText());
     try std.testing.expect(app.notice != null);
+}
+
+test "every notice fits beside the byte count of a full draft" {
+    // The width inside the margins, which the notice and the count share.
+    const width = 303 - kit.mono.measure("120/120 B");
+    for ([_][]const u8{ no_radio, not_verified, outbox_full, airtime_failed, "Airtime spent: wait 61 min", "A text holds 120 bytes", "Too long at SF12 125 kHz" }) |notice| {
+        try std.testing.expect(kit.mono.measure(notice) <= width);
+    }
+    try std.testing.expect(std.mem.indexOf(u8, outbox_full, std.fmt.comptimePrint(" {d} ", .{links.max_outgoing})) != null);
 }
 
 test "a draft holds 120 bytes" {
