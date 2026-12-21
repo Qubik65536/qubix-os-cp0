@@ -395,7 +395,8 @@ and how it is checked, and what is left to check on the device.
     injected keys): holding Esc over Terminal goes Home, Fn+Tab opens the switcher once, and
     an Enter held on a tile opens it once without reaching the shell. Still to check with
     real keys: Sym and Fn flags in the Modifiers demo, Esc and Tab held over an app.
-    Follow-ups in Tailscale, Recorder and Keyboard are under way.
+    Tailscale, Recorder and Keyboard follow the same rule: a fresh press always counts, and
+    a held key acts once.
   - [x] B2. One focus and text input contract (the input parts). Releases reach the text
     field; two Ctrl+Space taps restore English in Calculator; fields in Text entry, Form,
     List and Search get every key first.
