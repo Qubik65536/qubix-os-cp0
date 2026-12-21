@@ -155,7 +155,7 @@ pub const Calculator = struct {
             .used => return,
             .ignored => {},
         }
-        if (event.key == .named and event.key.named == .tab) return self.closeTools();
+        if (event.phase() == .press and event.is(.tab)) return self.closeTools();
         var found: [tools.all.len]u8 = undefined;
         const matches = tools.search(self.query.text(), &found);
         switch (self.tool_list.handleKey(event, matches.len) orelse return) {
@@ -181,7 +181,10 @@ pub const Calculator = struct {
                 .right => self.graph.pan(1, 0),
                 .up => self.graph.pan(0, 1),
                 .down => self.graph.pan(0, -1),
-                .esc => self.screen = .history,
+                // A held Esc goes back once, and doesn't quit the app after.
+                .esc => if (!event.repeat) {
+                    self.screen = .history;
+                },
                 else => {},
             },
         }
@@ -193,8 +196,10 @@ pub const Calculator = struct {
         switch (event.key.named) {
             .up => self.selected = @min(back + 1, self.count - 1),
             .down => self.selected = if (back == 0) null else back - 1,
-            .esc => self.selected = null,
-            .enter => {
+            .esc => if (!event.repeat) {
+                self.selected = null;
+            },
+            .enter => if (!event.repeat) {
                 self.prompt.setText(self.entry(back).inputText());
                 self.selected = null;
             },
@@ -203,18 +208,23 @@ pub const Calculator = struct {
         return true;
     }
 
+    /// The fields get releases too: their input method follows the keys it holds, such as the
+    /// Ctrl+Space that switched the language.
     pub fn handleKey(self: *Calculator, event: kit.KeyEvent) kit.Action {
-        if (!event.down) return .none;
         switch (self.screen) {
             .tools => {
                 self.handleToolKey(event);
                 return .none;
             },
             .graph => {
-                self.handleGraphKey(event);
+                if (event.down) self.handleGraphKey(event);
                 return .none;
             },
             .history => {},
+        }
+        if (!event.down) {
+            _ = self.prompt.handleKey(event);
+            return .none;
         }
         if (self.selected) |back| {
             if (self.handleSelectionKey(back, event)) return .none;
@@ -226,7 +236,8 @@ pub const Calculator = struct {
         }
         // The prompt first: while it spells a word, Enter and Esc are its own.
         if (self.prompt.handleKey(event) != .ignored) return .none;
-        if (event.key != .named) return .none;
+        // Running, opening the tools and quitting take a fresh press.
+        if (event.key != .named or (event.repeat and !event.is(.up))) return .none;
         switch (event.key.named) {
             .enter => self.runPrompt(),
             .tab => self.openTools(),
@@ -299,6 +310,13 @@ pub const Calculator = struct {
         });
     }
 
+    /// Out of the front, a held key comes up elsewhere: the fields let go of it.
+    pub fn focused(self: *Calculator, on: bool) void {
+        if (on) return;
+        self.prompt.leave();
+        self.query.leave();
+    }
+
     pub fn view(self: *const Calculator, ui: *kit.Ui) void {
         switch (self.screen) {
             .history => self.historyView(ui),
@@ -331,6 +349,60 @@ fn press(calculator: *Calculator, named: kit.NamedKey) kit.Action {
 
 fn pressCharacter(calculator: *Calculator, character: u8) void {
     _ = calculator.handleKey(.{ .key = .{ .character = character }, .down = true });
+}
+
+/// A press and its release, as the keyboard sends them.
+fn tap(calculator: *Calculator, event: kit.KeyEvent) kit.Action {
+    const action = calculator.handleKey(event);
+    var release = event;
+    release.down = false;
+    _ = calculator.handleKey(release);
+    return action;
+}
+
+const ctrl_space: kit.KeyEvent = .{ .key = .{ .named = .space }, .down = true, .ctrl = true };
+
+test "two taps of Ctrl+Space bring English back" {
+    var calculator: Calculator = .{};
+    _ = tap(&calculator, ctrl_space);
+    try std.testing.expectEqual(kit.InputLanguage.chinese, calculator.prompt.language());
+    _ = tap(&calculator, ctrl_space);
+    try std.testing.expectEqual(kit.InputLanguage.english, calculator.prompt.language());
+}
+
+test "after Enter keeps the Pinyin letters, the next Enter runs the line" {
+    var calculator: Calculator = .{};
+    _ = tap(&calculator, ctrl_space);
+    typeText(&calculator, "ni");
+    _ = tap(&calculator, .{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqualStrings("ni", calculator.prompt.text());
+    try std.testing.expectEqual(0, calculator.count);
+    _ = tap(&calculator, .{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqual(1, calculator.count);
+}
+
+test "a held Enter runs once, and a held Esc leaves the graph without quitting" {
+    var calculator: Calculator = .{};
+    typeText(&calculator, "plot(x)");
+    _ = calculator.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+    for (0..3) |_| _ = calculator.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true });
+    try std.testing.expectEqual(1, calculator.count);
+    try std.testing.expectEqual(.graph, calculator.screen);
+    _ = calculator.handleKey(.{ .key = .{ .named = .esc }, .down = true });
+    for (0..3) |_| try std.testing.expectEqual(kit.Action.none, calculator.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true }));
+    try std.testing.expectEqual(.history, calculator.screen);
+    // The release of the Tab that opened the tools leaves them open.
+    _ = tap(&calculator, .{ .key = .{ .named = .tab }, .down = true });
+    try std.testing.expectEqual(.tools, calculator.screen);
+}
+
+test "a field that leaves the front with Ctrl+Space down switches at the next press" {
+    var calculator: Calculator = .{};
+    _ = calculator.handleKey(ctrl_space);
+    calculator.focused(false);
+    calculator.focused(true);
+    _ = calculator.handleKey(ctrl_space);
+    try std.testing.expectEqual(kit.InputLanguage.english, calculator.prompt.language());
 }
 
 test "lines run and land in the history" {
