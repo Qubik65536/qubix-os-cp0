@@ -14,6 +14,7 @@ pub const Error = error{
     DivisionByZero,
     NotReal,
     NotPlain,
+    Overflow,
     NotWhole,
     TooLarge,
     Shift,
@@ -38,6 +39,7 @@ pub fn describe(err: Error) []const u8 {
         error.DivisionByZero => "division by zero",
         error.NotReal => "no real result",
         error.NotPlain => "needs a plain number",
+        error.Overflow => "too large",
         error.NotWhole => "needs a whole number",
         error.TooLarge => "too large to be exact",
         error.Shift => "shift by 0 to 63",
@@ -59,8 +61,9 @@ pub const Angle = enum { radians, degrees };
 /// Whether a real input with no real result, such as sqrt(-4), gives a complex one.
 pub const Domain = enum { real, complex };
 
-/// How a value is written: as a number, in another base, or as a magnitude and angle.
-pub const Show = enum { plain, hex, bin, oct, polar };
+/// How a value is written: as a number, with every digit of a whole number, in another base,
+/// or as a magnitude and angle.
+pub const Show = enum { plain, whole, hex, bin, oct, polar };
 
 /// Whole numbers are exact in a float up to 2^53, so bit operations stop there.
 pub const max_exact: f64 = 9007199254740992;
@@ -127,7 +130,7 @@ pub fn negate(a: Value) Value {
     var result = a;
     result.re = -a.re;
     result.im = -a.im;
-    result.show = .plain;
+    if (a.show != .whole) result.show = .plain;
     return result;
 }
 
@@ -231,12 +234,23 @@ fn angleOf(value: Value, angle: Angle) f64 {
     return fromRadians(std.math.atan2(im, value.re), angle);
 }
 
+/// The sine or cosine of an angle. The angle is rounded, as pi is, so a value smaller than that
+/// rounding is 0: sin(180) in degrees is 0, not 1.2e-16.
+fn settled(value: f64, turn: f64) f64 {
+    return if (@abs(value) < 1e-9 and @abs(value) <= std.math.floatEps(f64) * @abs(turn)) 0 else value;
+}
+
+fn tangent(turn: f64) Error!f64 {
+    if (settled(@cos(turn), turn) == 0) return error.DivisionByZero;
+    return settled(@tan(turn), turn);
+}
+
 fn realFunction(name: []const u8, x: f64, angle: Angle) Error!?f64 {
     const eql = std.mem.eql;
     if (eql(u8, name, "sqrt")) return if (x < 0) error.NotReal else @sqrt(x);
-    if (eql(u8, name, "sin")) return @sin(toRadians(x, angle));
-    if (eql(u8, name, "cos")) return @cos(toRadians(x, angle));
-    if (eql(u8, name, "tan")) return @tan(toRadians(x, angle));
+    if (eql(u8, name, "sin")) return settled(@sin(toRadians(x, angle)), toRadians(x, angle));
+    if (eql(u8, name, "cos")) return settled(@cos(toRadians(x, angle)), toRadians(x, angle));
+    if (eql(u8, name, "tan")) return try tangent(toRadians(x, angle));
     if (eql(u8, name, "asin")) return if (@abs(x) > 1) error.NotReal else fromRadians(std.math.asin(x), angle);
     if (eql(u8, name, "acos")) return if (@abs(x) > 1) error.NotReal else fromRadians(std.math.acos(x), angle);
     if (eql(u8, name, "atan")) return fromRadians(std.math.atan(x), angle);
@@ -324,7 +338,7 @@ pub fn function(name: []const u8, x: Value, angle: Angle) Error!?Value {
 /// where whole numbers stop being exact, so the result can be typed again.
 pub fn inWidth(name: []const u8, x: Value, width: Value) Error!Value {
     const show = std.meta.stringToEnum(Show, name) orelse return error.Syntax;
-    if (show == .plain or show == .polar) return error.Syntax;
+    if (show == .plain or show == .whole or show == .polar) return error.Syntax;
     const size = try width.whole();
     if (size < 1 or size > 53) return error.Width;
     const whole_value = try x.whole();
@@ -355,24 +369,27 @@ pub fn bits(a: Value, b: Value, operation: Bits) Error!Value {
     };
     const value: f64 = @floatFromInt(result);
     if (@abs(value) >= max_exact) return error.TooLarge;
-    return .real(value);
+    // Bits are exact, so every digit shows: 1 << 40 is 1099511627776.
+    return .{ .re = value, .show = .whole };
 }
 
 pub fn bitNot(a: Value) Error!Value {
-    return .real(@floatFromInt(~try a.whole()));
+    return .{ .re = @floatFromInt(~try a.whole()), .show = .whole };
 }
 
-/// Writes a number with up to ten significant digits, and in scientific notation when it is
-/// very large or very small.
+/// Writes a number with up to ten significant digits, or seven to nine below 1, and in
+/// scientific notation when it is very large or very small.
 pub fn format(value: f64, buffer: *[32]u8) []const u8 {
-    if (std.math.isInf(value)) return if (value > 0) "too large" else "too small";
+    if (std.math.isInf(value)) return "too large";
     const plain = if (value == 0) 0 else value; // no -0
     const size = @abs(plain);
     if (size != 0 and (size >= 1e12 or size < 1e-6)) {
         return std.fmt.bufPrint(buffer, "{e:.6}", .{plain}) catch unreachable;
     }
-    const whole_digits: usize = if (size < 1) 1 else @as(usize, @intFromFloat(@floor(@log10(size)))) + 1;
-    const decimals = 10 -| whole_digits;
+    const exponent: i32 = if (size == 0) -1 else @intFromFloat(@floor(@log10(size)));
+    // The zeros after the point of a small number aren't significant. Twelve decimals leave
+    // both parts of a complex number room in a row.
+    const decimals: usize = @intCast(if (exponent < 0) @min(8 - exponent, 12) else @max(9 - exponent, 0));
     var text: []const u8 = std.fmt.bufPrint(buffer, "{d:.[1]}", .{ plain, decimals }) catch unreachable;
     if (std.mem.indexOfScalar(u8, text, '.') != null) {
         text = std.mem.trimEnd(u8, text, "0");
@@ -430,6 +447,7 @@ pub fn write(writer: *std.Io.Writer, value: Value, target: ?Target, angle: Angle
             var second: [32]u8 = undefined;
             return writer.print("{s} ang {s}", .{ format(magnitude, &buffer), format(angleOf(value, angle), &second) });
         },
+        .whole => return writer.print("{d}", .{@as(i64, @intFromFloat(value.re))}),
         .plain => {},
     }
     if (value.complex) return writeComplex(writer, value.re, value.im);
@@ -478,6 +496,10 @@ test "results are written plainly" {
     try std.testing.expectEqualStrings("3.141592654", format(std.math.pi, &buffer));
     try std.testing.expectEqualStrings("1.000000e12", format(1e12, &buffer));
     try std.testing.expectEqualStrings("too large", format(std.math.inf(f64), &buffer));
+    try std.testing.expectEqualStrings("0.785398163", format(std.math.pi / 4.0, &buffer));
+    // A small number keeps its digits after the zeros.
+    try std.testing.expectEqualStrings("0.000001234568", format(1.23456789e-6, &buffer));
+    try std.testing.expectEqualStrings("0.001", format(0.001, &buffer));
     try expectWritten("3 + 4i", .{ .re = 3, .im = 4, .complex = true });
     try expectWritten("3 - i", .{ .re = 3, .im = -1, .complex = true });
     try expectWritten("-2.5i", .{ .re = 0, .im = -2.5, .complex = true });

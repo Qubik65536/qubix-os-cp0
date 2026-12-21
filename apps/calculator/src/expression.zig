@@ -177,6 +177,8 @@ pub const Session = struct {
         const result = try parser.conversion();
         try parser.finish();
         if (std.math.isNan(result.value.re) or std.math.isNan(result.value.im)) return error.NotReal;
+        const scale = if (result.target) |target| target.scale else 1;
+        if (std.math.isInf(result.value.re / scale) or std.math.isInf(result.value.im)) return error.Overflow;
         return result;
     }
 
@@ -626,6 +628,18 @@ test "functions, constants and angles" {
     try expectValue(&session, "atan(1) * 4", std.math.pi);
 }
 
+test "a sine or cosine that is 0 says 0, and a tangent there has no value" {
+    var session: Session = .{};
+    try expectShown(&session, "sin(pi)", "0");
+    try expectShown(&session, "cos(pi / 2)", "0");
+    try expectShown(&session, "sin(1e-20)", "1.000000e-20");
+    try std.testing.expectError(error.DivisionByZero, session.run("tan(pi / 2)"));
+    _ = try session.run("deg");
+    for ([_][]const u8{ "sin(180)", "cos(90)", "cos(270)", "tan(180)", "sin(-360)", "sin(360000)" }) |line| try expectShown(&session, line, "0");
+    try expectShown(&session, "tan(45)", "1");
+    try std.testing.expectError(error.DivisionByZero, session.run("tan(90)"));
+}
+
 test "the complex domain answers what has no real result" {
     var session: Session = .{};
     try std.testing.expectError(error.NotReal, session.run("sqrt(-4)"));
@@ -691,6 +705,9 @@ test "integers in four bases, bits and shifts" {
     try expectShown(&session, "oct(64)", "0o100");
     try expectShown(&session, "0b1010 | 0o5", "15");
     try expectShown(&session, "5 xor 3", "6");
+    try expectShown(&session, "1 << 40", "1099511627776");
+    try expectShown(&session, "-(1 << 52)", "-4503599627370496");
+    try expectShown(&session, "~(1 << 40)", "-1099511627777");
     try expectShown(&session, "~5", "-6");
     try expectShown(&session, "1 << 2 + 1", "8");
     try expectShown(&session, "256 >> 2", "64");
@@ -780,6 +797,9 @@ test "mistakes are named, not guessed" {
         .{ "q + 1", error.UnknownName },
         .{ "sqrt(-1)", error.NotReal },
         .{ "(-8)^(1/3)", error.NotReal },
+        .{ "2^2000", error.Overflow },
+        .{ "-(2^2000)", error.Overflow },
+        .{ "1e300 m to pm", error.Overflow },
         .{ "plot(x, 1e15, 1e15 + 1e-3)", error.Range },
         .{ "plot(x, -1e308, 1e308)", error.Range },
         .{ "pi = 3", error.BuiltIn },
