@@ -465,6 +465,8 @@ and how it is checked, and what is left to check on the device.
     the guide and in the browser.
   - [x] E2. The browser page runs the Zig catalogue app itself: the same demos, keys and frames,
     with each entry's details beside it; its checks pass (146 routes through 72 entries).
+  - [x] In place (decided Dec 21): Title bar, Key hints and Page dots keep the built form, the
+    real component at its place with a `live demo` label; the design text says so.
   - [x] E3. The lesson corrections: control demos pick their states in the guide, F/X for choices
     down the screen, Command's real query, Button's one timed save, Virtual list and Scroll
     view paging, Dialog's focus, Accordion's hint, clock-font characters, simulations labelled.

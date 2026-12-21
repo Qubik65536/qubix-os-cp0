@@ -443,24 +443,12 @@ demo. Use the same [Zig widgets](../kit/widgets.zig) and inputs as the
 original screen. Other languages call them through the kit bindings. Keep
 the size, font, colours and spacing. Put instructions outside the widget.
 
-**In place.** Show the component once at its original position. Point to
-it with a `LIVE DEMO` label and an arrow outside its bounds. Use this for
-Title bar, Key hints, Page dots, Text field, Empty state, Battery, Caps
-and Device status. Tab shows the original screen with the same inputs.
-*Not built*: the demos show the component on a screen of their own, and Tab
-has no job in them.
-
-| Sketch · Title bar | Sketch · Key hints | Sketch · Page dots |
-| --- | --- | --- |
-| ![Home title bar above its signal control](pictures/sketch-catalogue-title.png) | ![Home key badges and actions drawn by drawHintBar](pictures/sketch-catalogue-hints.png) | ![The same hint bar with the second page active](pictures/sketch-catalogue-dots.png) |
-
-Change the signal, clock, battery and charging state in **Title bar**.
-In **Key hints**, use `Z/C` to compare the shortcuts on [Home](#home),
-[Search](#search) and an app placeholder. Draw the key badges and actions
-with `drawHintBar`. **Page dots** changes its `PageIndicator` argument.
-These two demos share one renderer. Show **Battery** in the title bar and
-**Caps** and **Device status** in the [lock screen](#lock-screen) panel.
-Move the arrow to the reading affected by the simulated event.
+**In place.** *Built; decided Dec 21, 2026.* Title bar, Key hints and Page dots show the
+real component at its own place on the screen, with a small `live demo` label that points at
+it, and the demo's keys change it while you watch: the signal, battery, charging and clock in
+Title bar, the hints of Home, Search and an app in Key hints, and the number of pages in Page
+dots. The guide (Fn+H) carries the instructions, so the screen doesn't. Other entries show
+their component on a screen of their own.
 
 | Sketch · Icons | Sketch · Tiles | Sketch · List |
 | --- | --- | --- |
