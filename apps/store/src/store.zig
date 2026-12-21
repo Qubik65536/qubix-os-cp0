@@ -31,22 +31,12 @@ const title_room = 22;
 const line_room = 38;
 /// Lines of an app's summary that its details show.
 const summary_lines = 2;
-/// The answers of the question before removing. Remove has the focus first.
-const remove_answers = [_][]const u8{ "Keep", "Remove" };
-const remove_answer = 1;
 const nothing_changed = "Nothing changed.";
 
 const Screen = enum { list, find, details };
 
 /// Where the catalogue is.
 const Loading = enum { none, loading, ready, failed };
-
-/// The key as the lists read it: Shift doesn't change what a letter does.
-fn lowered(event: kit.KeyEvent) kit.KeyEvent {
-    var plain = event;
-    if (event.key == .character) plain.key = .{ .character = std.ascii.toLower(event.key.character) };
-    return plain;
-}
 
 /// Page up and page down move a screen of rows.
 fn pageStep(event: kit.KeyEvent) ?isize {
@@ -132,8 +122,10 @@ const Details = struct {
     /// Where Esc goes back to.
     from: Screen = .list,
     confirming: bool = false,
-    /// The focused answer of the question before removing. Z/C move it.
-    answer: kit.TabsState = .{ .selected = remove_answer },
+    /// The question before removing, while confirming. Remove starts selected.
+    question: kit.Confirmation = undefined,
+    /// The question's text, with the app's title: the question shows it from here.
+    question_text: [catalogues.max_title + 48]u8 = undefined,
     /// How the last action ended, and a second line for when nothing changed.
     message: Text(line_room) = .{},
     note: []const u8 = "",
@@ -368,14 +360,6 @@ pub const Store = struct {
             }
             return;
         }
-        if (self.details.confirming) {
-            // Enter gives the focused answer, Esc keeps the app, and Z/C move the focus.
-            if (event.is(.enter) or event.is(.esc)) {
-                self.details.confirming = false;
-                if (event.is(.enter) and self.details.answer.selected == remove_answer) self.remove();
-            } else _ = self.details.answer.handleKey(lowered(event), remove_answers.len);
-            return;
-        }
         if (event.is(.esc)) {
             self.screen = self.details.from;
         } else if (event.is(.enter)) {
@@ -383,13 +367,32 @@ pub const Store = struct {
         } else if (isRemoveKey(event)) {
             const item = self.detailsItem() orelse return;
             if (item.app == null) return;
+            // The text has room for the longest title.
+            const question = std.fmt.bufPrint(&self.details.question_text, "Remove {s}? Its folder and files go too.", .{self.apps().title(item)}) catch unreachable;
+            self.details.question = .init(.{ .message = question, .confirm_label = "Remove", .cancel_label = "Keep", .default_choice = .confirm });
             self.details.confirming = true;
-            self.details.answer = .{ .selected = remove_answer };
             self.details.message = .{};
         }
     }
 
+    /// Enter gives the selected answer, Esc keeps the app.
+    fn handleQuestionKey(self: *Store, event: kit.KeyEvent) void {
+        switch (self.details.question.handleKey(event)) {
+            .pending => {},
+            .cancelled => self.details.confirming = false,
+            .confirmed => {
+                self.details.confirming = false;
+                self.remove();
+            },
+        }
+    }
+
     pub fn handleKey(self: *Store, event: kit.KeyEvent) kit.Action {
+        // The question has every key, its repeats and releases too.
+        if (self.screen == .details and self.details.confirming) {
+            self.handleQuestionKey(event);
+            return .none;
+        }
         if (self.screen == .find) {
             self.handleFindKey(event);
             return .none;
@@ -547,18 +550,13 @@ pub const Store = struct {
             }),
         });
         _ = content.children(.{ ui.spacer(), self.result(ui) });
-        if (self.details.confirming) {
-            const question = ui.print("Remove {s}? Its folder and files go too.", .{apps_.title(item)});
-            ui.dialog(question, &remove_answers, &self.details.answer);
-        }
+        if (self.details.confirming) ui.confirmation(&self.details.question);
     }
 
     fn detailsHints(self: *const Store) []const kit.widgets.Hint {
         if (self.job.isBusy()) return &.{.{ .key = "esc", .action = "cancel" }};
-        if (self.details.confirming) return if (self.details.answer.selected == remove_answer)
-            &.{ .{ .key = "z/c", .action = "move" }, .{ .key = "ent", .action = "remove" }, .{ .key = "esc", .action = "keep" } }
-        else
-            &.{ .{ .key = "z/c", .action = "move" }, .{ .key = "ent", .action = "keep" }, .{ .key = "esc", .action = "keep" } };
+        // The question gives its own.
+        if (self.details.confirming) return &.{};
         const item = self.detailsItem() orelse return &.{.{ .key = "esc", .action = "back" }};
         return switch (self.apps().status(item)) {
             .install => &.{ .{ .key = "ent", .action = "install" }, .{ .key = "esc", .action = "back" } },
@@ -821,18 +819,43 @@ test "Z/C move the focus of the question before removing, and Enter gives the fo
     store.tab = .installed;
     _ = press(store, .{ .named = .enter });
     _ = press(store, .{ .character = 'd' });
-    try std.testing.expectEqual(remove_answer, store.details.answer.selected);
+    try std.testing.expectEqual(.confirm, store.details.question.selected);
     _ = press(store, .{ .character = 'z' });
     _ = press(store, .{ .named = .enter });
     try std.testing.expect(!store.details.confirming);
     try std.testing.expectEqual(3, onDisk(store).count);
-    // A new question has Remove focused again; C wraps back to it from Keep.
+    // A new question has Remove focused again; Z, then C, moves back to it.
     _ = press(store, .{ .character = 'd' });
+    try std.testing.expectEqual(.confirm, store.details.question.selected);
+    _ = press(store, .{ .character = 'z' });
     _ = press(store, .{ .character = 'c' });
-    _ = press(store, .{ .character = 'c' });
+    try std.testing.expectEqual(.confirm, store.details.question.selected);
     renderBoth(store);
     _ = press(store, .{ .named = .enter });
     try std.testing.expectEqual(2, onDisk(store).count);
+}
+
+test "the D that asks answers nothing, held or let go, and Esc keeps the app" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const store = try openStore(&directory, null, .none);
+    store.tab = .installed;
+    _ = press(store, .{ .named = .enter });
+    _ = press(store, .{ .character = 'd' });
+    try std.testing.expect(store.details.confirming);
+    // The D, held and let go, an Enter held from before, and keys of the screen behind.
+    _ = store.handleKey(.{ .key = .{ .character = 'd' }, .down = true, .repeat = true });
+    _ = store.handleKey(.{ .key = .{ .character = 'd' }, .down = false });
+    _ = store.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true });
+    _ = press(store, .{ .named = .tab });
+    try std.testing.expect(store.details.confirming);
+    try std.testing.expectEqual(Screen.details, store.screen);
+    try std.testing.expectEqual(3, onDisk(store).count);
+    // Esc keeps the app with Remove selected.
+    _ = press(store, .{ .named = .esc });
+    try std.testing.expect(!store.details.confirming);
+    try std.testing.expectEqual(Screen.details, store.screen);
+    try std.testing.expectEqual(3, onDisk(store).count);
 }
 
 /// The rules that hold after every key.

@@ -2227,8 +2227,9 @@ cancelled install changes nothing. Home shows a new app as soon as the Store qui
 Browse, Installed and Updates are tabs, with the count of updates as a badge on its tab, over
 four list rows that show each app's icon and status. Search has a text field with Pinyin
 input, as on Home, and finds apps by name or share code. The details show the app's icon,
-version, summary, size and share code, and a progress bar while a job runs. A dialog asks
-before an app is removed: `Z/C` move between Keep and Remove, Remove has the focus first.
+version, summary, size and share code, and a progress bar while a job runs. `kit.Confirmation`
+asks before an app is removed: Remove starts selected, `Z/C` move between Keep and Remove,
+and Esc keeps the app.
 `QUBIX_STORE` names a local catalogue, such as `apps/store/sample/store`; a web address
 can go in `QUBIX_STORE_URL` or a `store-url` line of the settings file. There is no Qubix
 server yet. Tested headless and with a local web server.
