@@ -50,7 +50,7 @@ pub const Found = enum { nothing, unreadable, tag };
 pub const Step = enum { waiting, used, read_only, too_small, unreadable, confirm, writing, done, failed, removed };
 
 /// The line at the bottom of Share, after a method has ended.
-pub const Note = enum { choose, written, write_cancelled, card_read, card_timeout, card_cancelled, card_failed };
+pub const Note = enum { choose, no_reader, not_built, written, write_cancelled, card_read, card_timeout, card_cancelled, card_failed };
 
 const months = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
@@ -525,7 +525,20 @@ pub const Nfc = struct {
         }
     }
 
+    /// Starts the chosen method, or says why nothing here can share. A tag held to a cap that
+    /// isn't there would never arrive.
     fn choose(self: *Nfc) void {
+        switch (self.reader) {
+            .none => {
+                self.note = .no_reader;
+                return;
+            },
+            .device => {
+                self.note = .not_built;
+                return;
+            },
+            .simulated => {},
+        }
         switch (self.method) {
             .write => {
                 self.view_kind = .write;
@@ -862,6 +875,8 @@ pub const Nfc = struct {
         const options = [_]kit.ui.ListItem{ .{ .label = "Write a tag", .value = "Persistent" }, .{ .label = "Share by tap", .value = "30 seconds" } };
         const note = switch (self.note) {
             .choose => "Choose how to share",
+            .no_reader => "No NFC reader: needs the CC1101 cap",
+            .not_built => "Sharing with this cap isn't built yet",
             .written => "Written and verified",
             .write_cancelled => "Cancelled. The tag is unchanged.",
             .card_read => "Read once. The card has ended.",
@@ -1192,6 +1207,25 @@ test "every kind is read, then shared by writing and by tap, record for record" 
         try std.testing.expectEqual(null, test_simulator.card());
         _ = pressNamed(screen, .esc);
         try std.testing.expectEqual(View.read, screen.view_kind);
+    }
+}
+
+test "without a reader that can share, a note says so instead of waiting for a tag" {
+    var device: @import("st25r3916.zig").Device = undefined;
+    for ([_]struct { Reader, Note }{ .{ .none, .no_reader }, .{ .{ .device = &device }, .not_built } }) |case| {
+        test_screen = .{ .io = std.testing.io, .reader = case[0] };
+        const screen = &test_screen;
+        _ = pressCharacter(screen, 'n');
+        screen.draft.setText("Doors open at 6");
+        _ = pressNamed(screen, .enter);
+        for ([_]Method{ .write, .tap }) |method| {
+            screen.note = .choose;
+            screen.method = method;
+            _ = pressNamed(screen, .enter);
+            try std.testing.expectEqual(View.share, screen.view_kind);
+            try std.testing.expectEqual(case[1], screen.note);
+            renderBoth(screen);
+        }
     }
 }
 
