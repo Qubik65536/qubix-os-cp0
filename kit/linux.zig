@@ -453,7 +453,12 @@ pub const Linux = struct {
 
         if (self.input.unread().len < record_size) {
             const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
-            if (self.repeater.take(awake_ms)) |repeat| return .{ .key = repeat };
+            // An app that was busy, such as while it saved a file, may find the release of the key
+            // it takes for held still waiting, or a line of the system, such as the end that
+            // quits it. Both go before a repeat, or a slow app would only ever see repeats.
+            const is_waiting = self.repeater.dueIn(awake_ms) == 0 and
+                (if (self.control) |control| try firstReady(&.{ control.file, self.input.file }, 0) else try firstReady(&.{self.input.file}, 0)) != null;
+            if (!is_waiting) if (self.repeater.take(awake_ms)) |repeat| return .{ .key = repeat };
             var wait = @min(timeout_ms orelse state_interval_ms, self.read_at - now_ms);
             // Only while a key is held: otherwise the wait is as long as before.
             if (self.repeater.dueIn(awake_ms)) |due| wait = @min(wait, due);
@@ -619,6 +624,64 @@ test "a release or another key stops a repeat, and Esc, Tab and the modifiers ne
     }
 }
 
+/// A key event as Linux writes it, at a time in milliseconds.
+fn keyRecord(ms: i64, code: u16, value: i32) [record_size]u8 {
+    var bytes: [record_size]u8 = undefined;
+    std.mem.writeInt(i64, bytes[0..8], @divTrunc(ms, 1000), .little);
+    std.mem.writeInt(i64, bytes[8..16], @mod(ms, 1000) * 1000, .little);
+    std.mem.writeInt(u16, bytes[16..18], key_type, .little);
+    std.mem.writeInt(u16, bytes[18..20], code, .little);
+    std.mem.writeInt(i32, bytes[20..24], value, .little);
+    return bytes;
+}
+
+/// The next key event, past the changes of the device's state that come first.
+fn nextKey(linux: *Linux, io: std.Io) !KeyEvent {
+    for (0..32) |_| if (try linux.next(io, 0)) |event| if (event == .key) return event.key;
+    return error.NoKey;
+}
+
+test "a key let go while the app was busy gets its release, not a repeat" {
+    if (!has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const press = keyRecord(1_700_000_000_000, 28, 1);
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &press });
+    const keys = try directory.dir.openFile(io, "keys", .{});
+    defer keys.close(io);
+    var linux = deviceKeyboard();
+    linux.input = .{ .file = keys };
+    try std.testing.expectEqual(.press, (try nextKey(&linux, io)).phase());
+    // Enter saves a photo for two seconds. The release waits in the keyboard's file meanwhile.
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &(press ++ keyRecord(1_700_000_000_030, 28, 0)) });
+    linux.repeater.held.?.due_ms = 0;
+    try std.testing.expectEqual(.release, (try nextKey(&linux, io)).phase());
+    try std.testing.expect(linux.repeater.held == null);
+}
+
+test "a line of the system comes before a repeat, so a slow app still hears it" {
+    if (!has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const press = keyRecord(1_700_000_000_000, 28, 1);
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &press });
+    const keys = try directory.dir.openFile(io, "keys", .{});
+    defer keys.close(io);
+    var linux = deviceKeyboard();
+    linux.input = .{ .file = keys };
+    try std.testing.expectEqual(.press, (try nextKey(&linux, io)).phase());
+    // Opened only now: a file is always ready, where the system's pipe waits for a line.
+    try directory.dir.writeFile(io, .{ .sub_path = "control", .data = "focus off\n" });
+    const control = try directory.dir.openFile(io, "control", .{});
+    defer control.close(io);
+    linux.control = .{ .file = control };
+    linux.repeater.held.?.due_ms = 0;
+    try std.testing.expectEqual(Event{ .focus = false }, (try linux.next(io, 0)).?);
+    try std.testing.expect(linux.repeater.held == null);
+}
+
 test "with key repeat off nothing repeats, not even the keyboard's own repeats" {
     var linux = deviceKeyboard();
     linux.repeater.setEnabled(false);
@@ -749,17 +812,6 @@ test "a held Esc is forgotten when the app leaves the front, and the system's li
     const release = heldBack(&linux, 1, 0, 100).?;
     try std.testing.expect(!release.down);
     try std.testing.expect(linux.hold_back.?.takeRelease() == null);
-}
-
-/// A key event as Linux writes it, at a time in milliseconds.
-fn keyRecord(ms: i64, code: u16, value: i32) [record_size]u8 {
-    var bytes: [record_size]u8 = undefined;
-    std.mem.writeInt(i64, bytes[0..8], @divTrunc(ms, 1000), .little);
-    std.mem.writeInt(i64, bytes[8..16], @mod(ms, 1000) * 1000, .little);
-    std.mem.writeInt(u16, bytes[16..18], key_type, .little);
-    std.mem.writeInt(u16, bytes[18..20], code, .little);
-    std.mem.writeInt(i32, bytes[20..24], value, .little);
-    return bytes;
 }
 
 test "a tap and a hold are told apart by the times Linux gave the keys" {
