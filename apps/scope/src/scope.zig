@@ -218,9 +218,12 @@ pub const Scope = struct {
 
     pub fn handleKey(self: *Scope, event: kit.KeyEvent) kit.Action {
         if (!event.down) return .none;
-        if (event.is(.esc)) return .quit;
         const character: u8 = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
-        if (event.is(.space) or character == ' ') self.frozen = !self.frozen;
+        // Held keys go on changing the view and the gate, but freeze and leave only once.
+        if (!event.repeat) {
+            if (event.is(.esc)) return .quit;
+            if (event.is(.space) or character == ' ') self.frozen = !self.frozen;
+        }
         const views = std.enums.values(View).len;
         if (character == 'z' or event.is(.left)) self.mode = @fromBackingInt(@intCast((@backingInt(self.mode) + views - 1) % views));
         if (character == 'c' or event.is(.right)) self.mode = @fromBackingInt(@intCast((@backingInt(self.mode) + 1) % views));
@@ -486,6 +489,32 @@ test "the gate hides the note of a quiet tone" {
     try std.testing.expectEqual(null, scope.analysis.frequency);
     for (0..20) |_| _ = press(scope, .{ .character = 'x' });
     try std.testing.expectEqual(min_gate, scope.gate_db);
+test "a held Space freezes once" {
+    const scope = listening("tone:446");
+    _ = press(scope, .{ .named = .space });
+    for (0..3) |_| _ = scope.handleKey(.{ .key = .{ .named = .space }, .down = true, .repeat = true });
+    try std.testing.expect(scope.frozen);
+}
+
+test "frozen, a tick takes all that the microphone has sent, so nothing shows late" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var script: [256]u8 = undefined;
+    // A stand-in for arecord: 24000 samples of silence, as after half a second, then one of 257.
+    const text = try std.fmt.bufPrint(&script, "head -c 48000 /dev/zero; printf '\\001\\001'; : > .zig-cache/tmp/{s}/sent; sleep 5", .{directory.sub_path});
+    test_scope.init(io, .{ .io = io, .rate = rate, .source = .{ .device = .{ .command = try .start(io, &.{ "sh", "-c", text }, .{}) } } });
+    defer test_scope.input.close();
+    for (0..1000) |_| {
+        if (directory.dir.access(io, "sent", .{})) break else |_| {}
+        io.sleep(.fromMilliseconds(5), .awake) catch {};
+    } else return error.NothingSent;
+    test_scope.frozen = true;
+    test_scope.tick(200);
+    try std.testing.expectEqual(0, test_scope.input.read(0, &test_scope.incoming));
+}
+
     try std.testing.expect(scope.analysis.frequency != null);
 }
 
