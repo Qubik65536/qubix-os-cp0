@@ -25,10 +25,8 @@ const Reader = readers.Reader;
 pub const card_ms = 30_000;
 /// Pages written each tick, so that a write takes a moment and can be cut short.
 const pages_per_tick = 4;
-/// Characters on one line between the margins.
+/// Cells on one line between the margins.
 const line_chars = 37;
-const left = 9;
-const right = 311;
 /// The longest note, in bytes: it fits one short NDEF text record, whose payload of at most
 /// 255 bytes also holds a status byte and the two letters of the language.
 pub const note_limit = 255 - 1 - 2;
@@ -67,6 +65,20 @@ fn languageOf(text: []const u8) []const u8 {
     return "en";
 }
 
+/// The bytes at the start of a text that fit in a width in cells. A Chinese character takes two
+/// cells, and none is cut in half.
+fn fitting(text: []const u8, width: usize) usize {
+    var at: usize = 0;
+    var used: usize = 0;
+    while (at < text.len) {
+        const decoded = kit.utf8.decode(text, at);
+        used += kit.cellsOf(decoded.code);
+        if (used > width) break;
+        at += decoded.length;
+    }
+    return at;
+}
+
 /// Lines of fields to show, with their text kept in a buffer of their own.
 const Lines = struct {
     const Line = struct { label: []const u8, value: []const u8 };
@@ -100,7 +112,7 @@ const Lines = struct {
         var rest = std.mem.trim(u8, text, " ");
         var first = true;
         while (rest.len > 0) : (first = false) {
-            var length = @min(rest.len, width);
+            var length = fitting(rest, width);
             if (std.mem.indexOfScalar(u8, rest[0..length], '\n')) |newline| {
                 length = newline;
             } else if (length < rest.len) {
@@ -116,7 +128,8 @@ const Lines = struct {
     /// A label and its value on one line, or the value on the lines below when it is long.
     fn field(self: *Lines, label: []const u8, value: []const u8) void {
         if (value.len == 0) return;
-        if (label.len + 2 + value.len <= line_chars and std.mem.indexOfScalar(u8, value, '\n') == null) return self.add(label, value);
+        const is_short = fitting(value, line_chars - @min(line_chars, label.len + 2)) == value.len;
+        if (is_short and std.mem.indexOfScalar(u8, value, '\n') == null) return self.add(label, value);
         self.add(label, "");
         self.wrap("", value, line_chars - 2);
     }
@@ -1090,6 +1103,28 @@ fn writeTo(screen: *Nfc, target: []const u8) void {
     if (screen.step != .confirm) return;
     _ = pressNamed(screen, .enter);
     while (screen.step == .writing) screen.tick(40);
+}
+
+test "long Chinese text wraps between characters, by the cells they take" {
+    // 30 characters of three bytes and two cells: 18 fit in 37 cells.
+    var text: [30 * 3]u8 = undefined;
+    for (0..30) |index| text[index * 3 ..][0..3].* = "\u{4f60}".*;
+    var lines: Lines = .{};
+    lines.wrap("", &text, line_chars);
+    try std.testing.expectEqual(2, lines.count);
+    try std.testing.expectEqual(18 * 3, lines.items[0].value.len);
+    try std.testing.expectEqual(12 * 3, lines.items[1].value.len);
+    for (lines.items[0..lines.count]) |each| {
+        try std.testing.expect(std.unicode.utf8ValidateSlice(each.value));
+        try std.testing.expect(kit.mono.measure(each.value) <= line_width);
+    }
+    // 14 characters take 42 bytes but only 28 cells, so they stay beside a label.
+    lines = .{};
+    lines.field("Name", text[0 .. 14 * 3]);
+    try std.testing.expectEqual(1, lines.count);
+    lines = .{};
+    lines.field("Name", text[0 .. 16 * 3]);
+    try std.testing.expectEqual(2, lines.count);
 }
 
 test "every kind is read, then shared by writing and by tap, record for record" {
