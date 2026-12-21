@@ -66,7 +66,8 @@ pub const built_in = [_][]const App{
         .{ .icon = .recorder, .name = "recorder", .background = true },
         .{ .icon = .scope, .name = "scope" },
         .{ .icon = .tracker, .name = "tracker", .background = true },
-        .{ .icon = .camera, .name = "camera" },
+        // It lets go of the camera out of the front, and finishes a photo. Paused, it couldn't.
+        .{ .icon = .camera, .name = "camera", .background = true },
         .{ .icon = .infrared, .name = "infrared" },
     },
     &.{

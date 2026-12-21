@@ -364,7 +364,8 @@ An app that works in the background has a line `background = yes` in its `app.co
 It keeps running when it leaves the front, but draws nothing and gets no keys until it
 comes back. Every other app is paused. Of the built-in apps, GPS keeps recording,
 Messages keeps receiving, Terminal keeps its jobs running, the recorder keeps recording
-and the tracker keeps playing. A Zig app can have `focused` to know when it leaves the
+and the tracker keeps playing. Camera finishes saving a photo and frees the camera for other
+programs. A Zig app can have `focused` to know when it leaves the
 front and comes back ([how it works](how-it-works.md#how-an-app-works)).
 
 `./qubix run` installs the app, starts Qubix OS in the emulator and opens the app at
