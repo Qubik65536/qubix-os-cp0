@@ -180,6 +180,12 @@ let parse_press text =
     | _ -> (text, -1)
   in
   let names = if name = "+" then [ "+" ] else String.split_on_char '+' name in
+  (* A capital letter is its key with Shift, as the device sends it. *)
+  let names =
+    List.concat_map
+      (fun key -> if String.length key = 1 && key.[0] >= 'A' && key.[0] <= 'Z' then [ "shift"; key ] else [ key ])
+      names
+  in
   let keys = List.map (fun key -> List.assoc_opt (String.lowercase_ascii key) codes) names in
   if hold_ms < 0 then Error ("bad hold time in " ^ text)
   else if List.mem None keys || names = [] then Error ("unknown key in " ^ text ^ ". Keys are letters, digits, esc, tab, enter, space, backspace, up, down, left, right, f1 to f10, ctrl, shift, alt, sym and fn.")

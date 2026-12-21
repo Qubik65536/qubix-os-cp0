@@ -50,6 +50,7 @@ let device () =
   check "hold" (Device.parse_press "esc:800" = Ok { Device.keys = [ 1 ]; hold_ms = 800 });
   check "slash" (Device.parse_press "/" = Ok { Device.keys = [ 92 ]; hold_ms = 30 });
   check "plus" (Device.parse_press "+" = Ok { Device.keys = [ 72 ]; hold_ms = 30 });
+  check "capital" (Device.parse_press "A" = Ok { Device.keys = [ 42; 30 ]; hold_ms = 30 });
   check "unknown key" (Result.is_error (Device.parse_press "ctrl+nope"));
   let press = Device.event 1 28 1 in
   check "event" (String.length press = 24 && press.[16] = '\001' && press.[18] = '\028' && press.[20] = '\001');
