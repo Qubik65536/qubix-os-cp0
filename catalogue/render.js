@@ -89,10 +89,9 @@ function startFrame() {
   z.start()
   send('theme ' + (orange ? 'orange' : 'default'))
 }
-function raster(mode, sel = 0, lines = [], scale = 4) {
-  const n = sendBuf(lines.join('\n')),
-    p = z.paint(scale, mode, sel, n)
-  const bytes = new Uint16Array(z.memory.buffer, p, 320 * 170 * scale * scale)
+// A frame of RGB565 pixels from the Zig side, at a render scale, as an image for the canvas.
+function image(pointer, scale) {
+  const bytes = new Uint16Array(z.memory.buffer, pointer, 320 * 170 * scale * scale)
   const img = ctx.createImageData(320 * scale, 170 * scale),
     out = img.data
   for (let i = 0, j = 0; i < bytes.length; i++) {
@@ -106,4 +105,8 @@ function raster(mode, sel = 0, lines = [], scale = 4) {
     out[j++] = 255
   }
   return img
+}
+function raster(mode, sel = 0, lines = [], scale = 4) {
+  const n = sendBuf(lines.join('\n'))
+  return image(z.paint(scale, mode, sel, n), scale)
 }

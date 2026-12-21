@@ -1,4 +1,4 @@
-<!-- Interactive browser preview of the Qubix kit and proposed controls. -->
+<!-- The catalogue app in the browser, with the details of each entry beside it. -->
 <!doctype html>
 <html lang="en">
   <head>
@@ -236,6 +236,16 @@
           min-height: auto;
         }
       }
+      button[aria-current='true'] {
+        border-color: #ff9b5d;
+      }
+      #about p {
+        margin: 4px 0;
+      }
+      #about strong {
+        font: 14px monospace;
+        color: #aac9de;
+      }
       [hidden] {
         display: none !important;
       }
@@ -262,48 +272,45 @@
     <header>
       <h1><b>Qubix</b> / UI Kit catalogue</h1>
       <nav>
-        <button id="live">Live launcher</button><button id="scale">Device pixels</button
-        ><label for="language">Example paths</label
+        <button id="live" aria-pressed="false">Live launcher</button><button id="scale">Device pixels</button
+        ><label for="language">Example in</label
         ><select id="language">
           <option value="zig">Zig</option>
-          <option value="rs">Rust</option>
           <option value="cpp">C++</option>
-          <option value="ml">OCaml</option></select
-        ><button id="theme">Orange theme</button><button id="reset">Reset all</button>
+          <option value="rust">Rust</option>
+          <option value="ocaml">OCaml</option></select
+        ><button id="theme">Orange theme</button><button id="reset">Reset demo</button>
       </nav>
     </header>
     <main>
-      <article id="screen"><canvas aria-label="Interactive Qubix catalogue sketch"></canvas></article>
+      <article id="screen"><canvas aria-label="The Qubix catalogue app"></canvas></article>
       <article>
-        <div class="row"><small id="badge">ZIG KIT</small><small id="seen"></small></div>
+        <div class="row"><small id="badge">ZIG CATALOGUE</small></div>
         <h2 id="status" aria-live="polite"></h2>
-        <p id="guide"></p>
+        <div id="about"></div>
         <nav id="keys"></nav>
-        <div id="about">
-          <code id="meta"></code>
-          <p id="lesson"></p>
-          <a id="source" target="_blank" rel="noopener">View kit source ↗</a>
-        </div>
       </article>
     </main>
     <div class="row gap">
-      <strong>Kit and recipes · 34</strong
+      <strong>Kit examples and recipes · 34</strong
       ><label
         >Find an example
-        <input id="lookup" type="search" placeholder="Choices, drawTile…" autocomplete="off" />
+        <input id="lookup" type="search" placeholder="ListState, list_window, Choices…" autocomplete="off" />
         <small id="result">72 found</small></label
       >
     </div>
     <div id="library"></div>
     <div class="row gap">
-      <strong>Proposed controls · 38</strong
-      ><span>F/X changes state. Fn+H shows usage and the example path.</span>
+      <strong>Components · 38</strong
+      ><span>A control's guide (F1) picks its state with Z/C, so its own keys stay free.</span>
     </div>
     <div id="controls"></div>
     <footer>
-      The catalogue is a design sketch. Tiles and List run the full Zig screens. Use F/X/Z/C or the arrow
-      keys. In text fields, use arrows for Fn + F/X. Esc goes back. Launcher examples run the Zig renderer
-      with simulated inputs. Proposed controls and module paths are sketches.
+      The screen runs the Zig catalogue itself, compiled to WebAssembly: the same demos, keys and
+      drawing as the app that <code>./qubix new zig &lt;app&gt; --catalogue</code> makes. What the page
+      adds: arrows stand in for Fn with F, X, Z and C, F1 for Fn+H, and the buttons send the device
+      events that the emulator's panel sends. The clock stays at 14:07, and nothing is saved between
+      visits. The C++, Rust and OCaml catalogues draw the same frames, which <code>./qubix compare</code> checks.
     </footer>
     <output id="resultChecks" hidden></output>
     <!-- FONT LICENCE -->

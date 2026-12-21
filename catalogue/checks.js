@@ -1,194 +1,122 @@
-// Verify reachability, aliases, state guides, and literal pixel parity in the browser.
+// Check the catalogue page in the browser: the index, its links, search, every entry and its
+// guide, a reset, a state picked in a guide, time, device events, both themes and the launcher.
 function runChecks() {
-  const check = (v, t) => {
-    if (!v) throw Error(t)
+  const check = (value, label) => {
+    if (!value) throw Error(label)
   }
-  const open = (n) => document.querySelector('[data-id="' + n + '"]').click()
-  let count = 0,
-    pairs = 0
-  check(
-    all.length === 72 && new Set(all).size === 72 && new Set(all.map((i) => names[i])).size === 72,
-    'unique',
-  )
-  for (const [q, i] of Object.entries({
-    choices: 42,
-    confirmation: 52,
-    'focus trap': 52,
-    toggle: 36,
-    kbd: 1,
-    drawTitleBar: 0,
-    'page dot': 24,
-    'data table': 56,
-  })) {
-    $('lookup').value = q
+  const frame = () => new Uint32Array(ctx.getImageData(0, 0, 320 * zoom, 170 * zoom).data.buffer).slice()
+  const same = (a, b) => a.length === b.length && a.every((value, at) => value === b[at])
+  const named = (name) => entries.find((entry) => entry.name === name).index
+  const typeText = (text) => [...text].forEach((character) => press(character === ' ' ? 'space' : character))
+  let routes = 0
+  const blank = new Uint32Array(320 * zoom * 170 * zoom)
+  z.appStart()
+  draw()
+  check(!same(frame(), blank) && new Set(frame()).size > 2, 'the grid draws in colour')
+
+  check(entries.length === 72, '72 entries')
+  check(new Set(entries.map((entry) => entry.name)).size === 72, 'unique names')
+  check(new Set(entries.map((entry) => entry.slug)).size === 72, 'unique links')
+  for (const entry of entries) {
+    check(['component', 'helper', 'recipe', 'simulation'].includes(entry.kind) && entry.kindLabel, 'kind of ' + entry.name)
+    check(entry.use && entry.keys && entry.result, 'guide of ' + entry.name)
+    check(!['component', 'helper'].includes(entry.kind) || entry.api.length > 0, 'public names of ' + entry.name)
+    check(entry.paths.length === 4 && entry.paths.every((path) => path.includes('/src/demos/')), 'sources of ' + entry.name)
+  }
+  check(entries[named('List')].paths[3].endsWith('/list_screen.ml'), "OCaml's List is list_screen.ml")
+
+  for (const [query, name] of [
+    ['ListState', 'List'],
+    ['kit.ListState', 'List'],
+    ['list_state', 'List'],
+    ['listWindow', 'Virtual list'],
+    ['list_window', 'Virtual list'],
+    ['drawTile', 'Tiles'],
+    ['confirmation', 'Dialog'],
+    ['focus trap', 'Dialog'],
+    ['Choices', 'Radio'],
+    ['Toggle', 'Button'],
+  ]) {
+    const [first] = find(query)
+    check(first !== undefined && entries[first].name === name, 'search ' + query)
+    $('lookup').value = query
     $('lookup').oninput()
-    check(matches({ q })[0] === i, 'alias ' + q + ' ' + matches({ q }))
+    const visible = [...document.querySelectorAll('[data-id]')].filter((button) => !button.hidden).length
+    check(visible === find(query).length, 'the list follows the search ' + query)
   }
   $('lookup').value = ''
   $('lookup').oninput()
-  const tabs = initWidget(8)
-  widgetAct(tabs,'right')
-  check(tabs.value===0,'plain C leaves the file selected')
-  widgetAct(tabs,'ctrl+tab')
-  check(tabs.value===1,'Ctrl+Tab selects the next file')
-  for (let t = 0; t < 2; t++) {
-    reset()
-    for (const zoomLevel of [1, 4]) {
-      zoom = zoomLevel
-      function pixels(x, y, w, h) {
-        return new Uint32Array(ctx.getImageData(x * 4, y * 4, w * 4, h * 4).data.buffer)
-      }
-      function match(rect, detail) {
-        const a = pixels(...rect)
-        act('tab')
-        const b = pixels(...rect)
-        check(
-          state().data[state().id].context && a.every((v, i) => v === b[i]),
-          detail + ' ' + zoomLevel + ' ' + orange,
-        )
-        act('tab')
-        pairs++
-      }
-      open(0)
-      match([0, 0, 320, 19], 'title')
-      for (const k of ['clock', 'charge', 'full', 'z']) {
-        act(k)
-        match([0, 0, 320, 19], k)
-      }
-      for (const i of [1, 24]) {
-        open(i)
-        for (let j = 0; j < (i === 1 ? 3 : 2); j++) {
-          match([0, 153, 320, 17], 'hint ' + i + ' ' + j)
-          act('c')
-        }
-      }
-      function frame(events, label) {
-        const current = pixels(0, 0, 320, 170)
-        startFrame()
-        events.forEach(keyToZig)
-        showNative(0)
-        const expected = pixels(0, 0, 320, 170)
-        check(
-          current.every((v, j) => v === expected[j]),
-          label,
-        )
-        pairs++
-      }
-      for (const id of [2, 3]) {
-        open(id)
-        const steps =
-          id === 2 ? ['c', 'c', 'c', 'x', 'z'] : ['down', 'down', 'down', 'down', 'down', 's', 's', 'h']
-        const events = id === 2 ? [] : [' ']
-        frame(events, 'initial ' + id)
-        for (const k of steps) {
-          act(k)
-          events.push(k)
-          frame(events, 'move ' + k)
-        }
-        act('enter')
-        frame([...events, 'enter'], 'placeholder')
-        act('escape')
-        frame(events, 'return')
-        act('guide')
-        act('escape')
-        frame(events, 'guide')
-        act('escape')
-      }
-      open(13)
-      const icon = pixels(148, 73, 24, 24)
-      act('tab')
-      check(
-        pixels(14, 34, 24, 24).every((v, j) => v === icon[j]),
-        'icon centred',
-      )
-      act('tab')
-      reset()
-    }
-    reset()
-    const grid = state()
-    for (const k of ['z', 'f']) act(k)
-    check(grid.group === 0, 'grid stops at the top left')
-    for (const k of ['c', 'c', 'c']) act(k)
-    check(grid.group === 6, 'C past the right edge turns the page')
-    act('z')
-    check(grid.group === 2, 'Z past the left edge comes back')
-    for (const k of ['x', 'c']) act(k)
-    check(grid.group === 9, 'turning keeps the row')
-    for (const k of ['c', 'c', 'c', 'x', 'tab']) act(k)
-    check(grid.group === 11, 'grid stops at the bottom right and ignores Tab')
-    for (const id of all) {
-      reset()
-      const s = state(),
-        g = groupOf(id)
-      if (g >= 6) for (let k = 0; k < 3; k++) act('c')
-      if (g % 6 >= 3) act('x')
-      for (let k = 0; k < g % 3; k++) act('c')
-      act('enter')
-      for (let k = 0; k < members(g).indexOf(id); k++) act('x')
-      act('enter')
-      check(s.id === id, 'categories ' + id)
-      count++
-      act('escape')
-      act(' ')
-      s.q = names[id]
-      act('enter')
-      check(s.id === id, 'search ' + id)
-      count++
-      open(id)
-      check(s.id === id, 'open ' + id)
-      count++
-      let d = s.data[id]
-      act('guide')
-      check(d.help, 'guide ' + id)
-      act('escape')
-      check(!d.help && s.id === id, 'back ' + id)
-      if (id >= 36) {
-        for (let j = 0; j < (id === 36 ? 4 : 3); j++) {
-          act('c')
-          act('enter')
-          act('x')
-        }
-      }
+
+  for (let theme = 0; theme < 2; theme++) {
+    for (const entry of entries) {
+      open(entry.index)
+      check(showing().index === entry.index && !showing().guide, 'open ' + entry.name)
+      check($('status').textContent === entry.name && location.hash === '#' + entry.slug, 'panel of ' + entry.name)
+      check($('about').textContent.includes(entry.keys), 'keys of ' + entry.name)
+      press('help')
+      check(showing().guide, 'guide of ' + entry.name)
+      press('help')
+      check(!showing().guide, 'back from the guide of ' + entry.name)
+      routes++
     }
     $('theme').click()
   }
 
-  // The labels must occupy three separate rows, including while an attachment is shown.
-  for (let theme = 0; theme < 2; theme++) {
-    reset()
-    open(69)
-    for (let variant = 0; variant < 3; variant++) {
-      for (let row = 0; row < 3; row++) {
-        const x = row === 1 ? 104 : 9
-        const y = 54 + 24 * row
-        const pixels = ctx.getImageData((x + 6) * 4, (y + 3) * 4, 190 * 4, 15 * 4).data
-        const background = ctx.getImageData((x + 4) * 4, (y + 9) * 4, 1, 1).data
-        let ink = 0
-        for (let p = 0; p < pixels.length; p += 4)
-          if (
-            Math.abs(pixels[p] - background[0]) +
-              Math.abs(pixels[p + 1] - background[1]) +
-              Math.abs(pixels[p + 2] - background[2]) >
-            60
-          )
-            ink++
-        check(ink > 160, 'empty message row ' + row + ' state ' + variant + ' theme ' + theme)
-      }
-      act('x')
-    }
-    $('theme').click()
-  }
-  open(36)
-  check($('source').href.endsWith('/docs/design.md#component-reference'), 'component guide')
-  liveButton()
-  act(' ')
-  const pageKeys = () => Array.from($('keys').children).filter((b) => b.textContent.includes('Page'))
-  check(pageKeys().length === 2, 'page keys in launcher search')
-  pageKeys()[1].click()
-  act('enter')
-  check(z.view() === 2 && !pageKeys().length, 'hide page keys inside an app')
-  liveButton()
-  return 'PASS ' + count + ' routes, ' + pairs + ' pixel pairs and 18 message rows'
+  // The keys of the device reach the same demo as a link does.
+  z.appStart()
+  press('enter')
+  press('x')
+  press('enter')
+  check(showing().index === named('Key hints'), 'Enter, X, Enter opens Key hints')
+  press('esc')
+  press('esc')
+  check(showing().index === -1, 'Esc goes back to the grid')
+  press('space')
+  typeText('drawTile')
+  press('enter')
+  check(showing().index === named('Tiles'), 'search opens Tiles')
+  routes += 2
+
+  // A reset gives the same first frame, and a state picked in the guide shows in the demo.
+  const slider = named('Slider')
+  open(slider)
+  z.appReset(slider)
+  draw()
+  const start = frame()
+  press('c')
+  check(!same(frame(), start), 'C moves the slider')
+  $('reset').click()
+  check(same(frame(), start), 'reset gives the first frame again')
+  press('help')
+  press('c')
+  press('help')
+  check(!same(frame(), start), 'the guide picks Fine')
+  $('reset').click()
+
+  // Time comes only while a demo asks for it, and device events reach the next frame.
+  open(named('Stopwatch'))
+  check(z.appInterval() === -1, 'a stopped stopwatch asks for no time')
+  press('space')
+  check(z.appInterval() === 100, 'a running one asks every 100 ms')
+  const before = frame()
+  appSend('tick 1000')
+  draw()
+  check(!same(frame(), before), 'a tick moves the time')
+  press('space')
+  open(named('Battery'))
+  const full = frame()
+  deliver('battery 15')
+  draw()
+  check(!same(frame(), full), 'the battery event shows')
+  deliver('battery 82')
+
+  $('live').click()
+  check(liveView && z.view() === 0, 'the live launcher shows Home')
+  $('live').click()
+  z.appStart()
+  history.replaceState(null, '', location.pathname + location.search)
+  draw()
+  return 'PASS ' + routes + ' routes through 72 entries in both themes'
 }
 if (new URLSearchParams(location.search).has('test')) {
   const result = $('resultChecks')
