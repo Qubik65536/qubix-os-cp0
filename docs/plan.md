@@ -42,7 +42,12 @@ where New opens Editor without writing a file. The kit and the C interface let a
 report its tour example done, and the system counts it, but no app reports one yet.
 `./qubix push` builds Qubix for the device, sends it over ADB and opens it in place of the
 stock launcher, which comes back when Qubix quits; `stop`, `log`, `screenshot` and `key`
-help with checks there. Tried on a CardputerZero on Dec 21, 2026.
+help with checks there. Tried on a CardputerZero on Dec 21, 2026. Every screen has a plain
+background (decided Dec 21, 2026). The welcome screen and the keyboard lessons centre their
+content as one block between the title and hint bars: the lesson's name, a large prompt in
+corner marks where typed letters are plain, the next one waits in the block cursor and the
+rest show dimly, then one sentence and the step; a combination shows its result in the cursor
+and its keys as small marked keys.
 
 **Decided (Dec 20, 2026): Go as the third REPL language**, through `yaegi` v2, an
 interpreter of Go that checks types before it runs. Its prompt uses about 69 MB. It is one
