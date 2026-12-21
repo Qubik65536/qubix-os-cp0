@@ -30,7 +30,7 @@ pub const Network = struct {
     showing: View = .ip,
     wifi: channels.Channels = .{},
     since_refresh_ms: u32 = 0,
-    buffer: [8192]u8 = undefined,
+    buffer: [connections.max_text]u8 = undefined,
 
     /// The Wi-Fi interface to scan with.
     fn interface(self: *const Network) []const u8 {

@@ -2,8 +2,12 @@
 //! link state, IPv4 address, netmask and gateway, which one carries the default route, and the
 //! Wi-Fi signal.
 //!
+//! /proc/net/fib_trie lists the addresses without their interface, so on the device each interface
+//! is also asked for its own: Wi-Fi and Ethernet are often on the same network.
+//!
 //! QUBIX_LINUX_ROOT names a folder that stands in for /, to try the app with simulated files.
 
+const builtin = @import("builtin");
 const std = @import("std");
 
 pub const max_connections = 8;
@@ -85,8 +89,9 @@ pub fn maskOf(prefix: u6) u32 {
     return if (prefix == 0) 0 else ~@as(u32, 0) << @intCast(32 - @as(u7, prefix));
 }
 
-fn kindOf(name: []const u8, is_wireless: bool) Kind {
-    if (is_wireless) return .wifi;
+/// From the start of the name, as Linux and systemd name interfaces.
+fn kindOf(name: []const u8) Kind {
+    if (std.mem.startsWith(u8, name, "wl")) return .wifi;
     if (std.mem.startsWith(u8, name, "eth") or std.mem.startsWith(u8, name, "en")) return .ethernet;
     return .other;
 }
@@ -156,8 +161,46 @@ pub fn parseAddresses(text: []const u8, snapshot: *Snapshot) void {
     }
 }
 
+/// Whether an interface can carry traffic. Tunnels, such as tailscale0, and some USB links never
+/// say "up": their state stays "unknown", and the carrier tells.
+fn isUp(operstate: []const u8, carrier: []const u8) bool {
+    const state = std.mem.trim(u8, operstate, " \n");
+    if (std.mem.eql(u8, state, "up")) return true;
+    return std.mem.eql(u8, state, "unknown") and std.mem.eql(u8, std.mem.trim(u8, carrier, " \n"), "1");
+}
+
+/// Asks Linux for an address of the interface: its own, or its netmask.
+fn askLinux(name: []const u8, question: enum { address, netmask }) ?u32 {
+    const linux = std.os.linux;
+    // struct ifreq, with a struct sockaddr_in as the answer.
+    var request: extern struct { name: [16]u8 = @splat(0), family: u16 = 0, port: u16 = 0, address: [4]u8 = @splat(0), rest: [16]u8 = @splat(0) } = .{};
+    if (name.len >= request.name.len) return null;
+    @memcpy(request.name[0..name.len], name);
+    const socket = linux.socket(linux.AF.INET, linux.SOCK.DGRAM | linux.SOCK.CLOEXEC, 0);
+    if (linux.errno(socket) != .SUCCESS) return null;
+    defer _ = linux.close(@intCast(socket));
+    const number: u32 = switch (question) {
+        .address => linux.SIOCGIFADDR,
+        .netmask => linux.SIOCGIFNETMASK,
+    };
+    if (linux.errno(linux.ioctl(@intCast(socket), number, @intFromPtr(&request))) != .SUCCESS) return null;
+    return std.mem.readInt(u32, &request.address, .big);
+}
+
+/// Gives each connection the address that its interface has.
+fn askAddresses(snapshot: *Snapshot) void {
+    for (snapshot.connections[0..snapshot.count]) |*connection| {
+        if (!connection.is_up) continue;
+        connection.address = askLinux(connection.name(), .address);
+        connection.prefix = if (askLinux(connection.name(), .netmask)) |mask| @intCast(@popCount(mask)) else null;
+    }
+}
+
+/// The largest routes or addresses file that is read whole.
+pub const max_text = 64 * 1024;
+
 /// Reads everything; the routes need to be read before the addresses.
-pub fn read(io: std.Io, root: []const u8, snapshot: *Snapshot, routes_text: *[8192]u8) void {
+pub fn read(io: std.Io, root: []const u8, snapshot: *Snapshot, routes_text: *[max_text]u8) void {
     snapshot.* = .{};
     var path_buffer: [256]u8 = undefined;
     const net = std.fmt.bufPrint(&path_buffer, "{s}/sys/class/net", .{root}) catch return;
@@ -166,13 +209,15 @@ pub fn read(io: std.Io, root: []const u8, snapshot: *Snapshot, routes_text: *[81
     var entries = folder.iterate();
     while (entries.next(io) catch null) |entry| {
         if (std.mem.eql(u8, entry.name, "lo") or snapshot.count == max_connections or entry.name.len > 16) continue;
-        var connection: Connection = .{ .name_len = entry.name.len, .kind = kindOf(entry.name, false) };
+        var connection: Connection = .{ .name_len = entry.name.len, .kind = kindOf(entry.name) };
         @memcpy(connection.name_buffer[0..entry.name.len], entry.name);
         var state_path: [64]u8 = undefined;
         var state: [16]u8 = undefined;
         const state_file = std.fmt.bufPrint(&state_path, "{s}/operstate", .{entry.name}) catch continue;
-        const text = folder.readFile(io, state_file, &state) catch "";
-        connection.is_up = std.mem.eql(u8, std.mem.trim(u8, text, " \n"), "up");
+        const operstate = folder.readFile(io, state_file, &state) catch "";
+        var carrier: [4]u8 = undefined;
+        const carrier_file = std.fmt.bufPrint(&state_path, "{s}/carrier", .{entry.name}) catch continue;
+        connection.is_up = isUp(operstate, folder.readFile(io, carrier_file, &carrier) catch "");
         snapshot.connections[snapshot.count] = connection;
         snapshot.count += 1;
     }
@@ -186,6 +231,7 @@ pub fn read(io: std.Io, root: []const u8, snapshot: *Snapshot, routes_text: *[81
     parseRoutes(cwd.readFile(io, route, routes_text) catch "", snapshot);
     const trie = std.fmt.bufPrint(&name_buffer, "{s}fib_trie", .{proc}) catch return;
     parseAddresses(cwd.readFile(io, trie, routes_text) catch "", snapshot);
+    if (builtin.os.tag == .linux and root.len == 0) askAddresses(snapshot);
 }
 
 test "addresses as Linux writes them" {
@@ -227,7 +273,7 @@ const sample_wireless =
 fn sample(states: []const struct { []const u8, bool }) Snapshot {
     var snapshot: Snapshot = .{};
     for (states) |state| {
-        var connection: Connection = .{ .name_len = state[0].len, .kind = kindOf(state[0], false), .is_up = state[1] };
+        var connection: Connection = .{ .name_len = state[0].len, .kind = kindOf(state[0]), .is_up = state[1] };
         @memcpy(connection.name_buffer[0..state[0].len], state[0]);
         snapshot.connections[snapshot.count] = connection;
         snapshot.count += 1;
@@ -269,9 +315,37 @@ test "no link up: no route" {
     try std.testing.expectEqual(null, snapshot.connections[0].signal);
 }
 
+test "a tunnel whose state stays unknown is up while it has a carrier" {
+    try std.testing.expect(isUp("up\n", "1\n"));
+    try std.testing.expect(isUp("unknown\n", "1\n"));
+    try std.testing.expect(!isUp("unknown\n", ""));
+    try std.testing.expect(!isUp("down\n", "0\n"));
+    try std.testing.expect(!isUp("dormant\n", "1\n"));
+}
+
+test "Wi-Fi is known by its name when Linux lists no signal" {
+    try std.testing.expectEqual(Kind.wifi, kindOf("wlan0"));
+    try std.testing.expectEqual(Kind.wifi, kindOf("wlx020000000001"));
+    try std.testing.expectEqual(Kind.ethernet, kindOf("enx020000000002"));
+    try std.testing.expectEqual(Kind.other, kindOf("tailscale0"));
+}
+
+test "Linux gives an interface its own address and netmask" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    try std.testing.expectEqual(parseDotted("127.0.0.1"), askLinux("lo", .address));
+    try std.testing.expectEqual(parseDotted("255.0.0.0"), askLinux("lo", .netmask));
+    try std.testing.expectEqual(null, askLinux("no-such-link", .address));
+    var snapshot: Snapshot = .{ .count = 1 };
+    snapshot.connections[0] = .{ .name_len = 2, .is_up = true };
+    snapshot.connections[0].name_buffer[0..2].* = "lo".*;
+    askAddresses(&snapshot);
+    try std.testing.expectEqual(parseDotted("127.0.0.1"), snapshot.connections[0].address);
+    try std.testing.expectEqual(8, snapshot.connections[0].prefix.?);
+}
+
 test "the simulated files in sample/ read as two connections" {
     var snapshot: Snapshot = .{};
-    var buffer: [8192]u8 = undefined;
+    var buffer: [max_text]u8 = undefined;
     // The tests run in the app's folder, or in the repository's when its build runs them.
     for ([_][]const u8{ "sample", "apps/network/sample" }) |root| {
         if (snapshot.count == 0) read(std.testing.io, root, &snapshot, &buffer);
