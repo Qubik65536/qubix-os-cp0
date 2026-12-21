@@ -187,6 +187,16 @@ fn moveIn(selected: *usize, event: kit.KeyEvent, count: usize) ?kit.ListState.Ev
     return outcome;
 }
 
+/// Why saving failed, in words, for the errors a card meets most often.
+fn saveFailure(err: anyerror) []const u8 {
+    return switch (err) {
+        error.AccessDenied, error.PermissionDenied => "Not saved: no permission",
+        error.NoSpaceLeft, error.DiskQuota => "Not saved: the disk is full",
+        error.ReadOnlyFileSystem => "Not saved: the disk is read-only",
+        else => "Not saved: the file can't be written",
+    };
+}
+
 /// Where the values are saved.
 pub const Storage = struct {
     io: std.Io,
@@ -403,7 +413,7 @@ pub const Settings = struct {
     /// A failed save, on the line under the rows.
     fn saveMessage(self: *const Settings, b: kit.Builder) ?kit.Element {
         const problem = self.save_error orelse return null;
-        return b.textf("Not saved: {t}", .{problem}).ellipsis().color(.highlight).paddingLeft(.small);
+        return b.text(saveFailure(problem)).ellipsis().color(.highlight).paddingLeft(.small);
     }
 
     fn title(self: *const Settings, b: kit.Builder) []const u8 {
@@ -576,6 +586,12 @@ test "Enter picks and swaps, and Esc cancels a pick" {
     _ = press(&screen, "22");
     try std.testing.expectEqual(Control.wifi, screen.values.quick_controls[1]);
     try std.testing.expectEqual(kit.Action.back, press(&screen, "qq"));
+}
+
+test "a failed save is told in words" {
+    try std.testing.expectEqualStrings("Not saved: the disk is full", saveFailure(error.NoSpaceLeft));
+    try std.testing.expectEqualStrings("Not saved: no permission", saveFailure(error.AccessDenied));
+    try std.testing.expectEqualStrings("Not saved: the file can't be written", saveFailure(error.IsDir));
 }
 
 test "a held number picks its row once" {
