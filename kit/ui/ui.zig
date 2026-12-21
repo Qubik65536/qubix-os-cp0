@@ -44,6 +44,8 @@ const Rect = canvases.Rect;
 const Theme = themes.Theme;
 const none = elements.none;
 
+pub const bindings = @import("bindings.zig");
+
 pub const Align = elements.Align;
 pub const ChartStyle = charts.ChartStyle;
 /// A sample of a chart that wasn't taken: its slot stays empty.
@@ -81,7 +83,7 @@ pub const screen_padding: elements.Sides = .{ .top = screen_gap, .right = Space.
 pub const max_elements = 256;
 /// Room for text that the Ui keeps or prints, and for the data of drawings, each frame.
 pub const max_bytes = 8192;
-pub const max_hints = 8;
+pub const max_hints = bindings.max_hints;
 const max_overlays = 4;
 
 /// Where a layer goes: in the middle, as a dialog; along the top, as a notification; over the
@@ -446,6 +448,7 @@ pub fn draw(subject: anytype, canvas: *Canvas, context: app.Context) void {
 
 test {
     _ = @import("example.zig");
+    _ = @import("bindings.zig");
     _ = @import("tests.zig");
     _ = @import("control_tests.zig");
     _ = @import("prompt.zig");

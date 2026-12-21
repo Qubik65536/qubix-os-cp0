@@ -37,6 +37,9 @@ pub const wav = @import("wav.zig");
 pub const widgets = @import("widgets.zig");
 
 pub const Action = app.Action;
+/// The bindings of a screen: for each action its key and the hint that names it.
+pub const Bindings = ui.bindings.Bindings;
+pub const Binding = ui.bindings.Binding;
 pub const BuiltInTheme = theme.BuiltIn;
 pub const Canvas = canvas.Canvas;
 pub const Color = canvas.Color;
@@ -47,6 +50,8 @@ pub const Date = date.Date;
 pub const Environment = app.Environment;
 pub const Program = app.Program;
 pub const Event = event.Event;
+/// The hints of a screen, from bindings or written by hand.
+pub const Hints = ui.bindings.Hints;
 pub const Icon = icon.Icon;
 pub const IconBitmap = icon.Bitmap;
 pub const InputMethod = input_method.InputMethod;
@@ -66,6 +71,8 @@ pub const Rect = canvas.Rect;
 pub const Role = ui.Role;
 pub const TabsState = ui.TabsState;
 pub const TextField = text_field.TextField;
+/// The key of a binding: a direction, a named key or a character.
+pub const Trigger = ui.bindings.Trigger;
 pub const Ui = ui.Ui;
 
 /// How long Esc or Tab must be down to count as held.
