@@ -229,7 +229,7 @@ pub const Messages = struct {
     }
 
     fn startTalking(self: *Messages) void {
-        if (self.talk != null) return; // a repeated key while held
+        if (self.talk != null) return;
         const link = if (self.link) |*link| link else return self.say("No radio: plug in the LoRa cap", .{});
         if (!voiceFits(link)) {
             var buffer: [24]u8 = undefined;
@@ -337,7 +337,7 @@ pub const Messages = struct {
                     else => {},
                 },
             },
-            .radio => if (event.is(.esc)) self.switchView(.chat) else if (event.is(.space)) self.startTalking(),
+            .radio => if (event.is(.esc)) self.switchView(.chat) else if (event.is(.space) and !event.repeat) self.startTalking(),
         }
         return .none;
     }
@@ -806,6 +806,12 @@ test "a turn ends at the talk limit" {
     // About one frame every 160 ms, each 38.5 ms on air.
     const used = app.link.?.budget.used(app.now_ms);
     try std.testing.expect(used > 35 * 38_000 and used < 40 * 39_000);
+    // Space is still held: its repeats don't start another turn, a new press does.
+    _ = app.handleKey(.{ .key = .{ .named = .space }, .down = true, .repeat = true });
+    try std.testing.expect(app.talk == null);
+    release(app, .{ .named = .space });
+    _ = press(app, .{ .named = .space });
+    try std.testing.expect(app.talk != null);
 }
 
 test "a turn ends when the app leaves the front" {
