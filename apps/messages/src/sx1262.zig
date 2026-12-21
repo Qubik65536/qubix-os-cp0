@@ -188,6 +188,12 @@ fn isStandby(status: u8) bool {
     return status & 0x71 == 0x20;
 }
 
+/// Whether a whole packet has arrived. A header error on its own comes without rx_done and may
+/// be from an earlier packet, so it says nothing about this one.
+fn hasGoodPacket(flags: u16) bool {
+    return flags & irq.rx_done != 0 and flags & irq.crc_error == 0;
+}
+
 /// Linux's struct gpio_v2_line_config: flags for every line, and up to ten exceptions.
 pub const GpioLineConfig = extern struct {
     flags: u64,
@@ -320,7 +326,7 @@ const LinuxDevice = struct {
         const flags = (@as(u16, status[2]) << 8) | status[3];
         if (flags & irq.rx_done == 0) return null;
         defer _ = self.command(commands.clearIrqStatus(irq.all)) catch {};
-        if (flags & (irq.crc_error | irq.header_error) != 0) return null;
+        if (!hasGoodPacket(flags)) return null;
         const info = self.command(commands.getRxBufferStatus()) catch return null;
         const length = info[2];
         if (length == 0 or length > frame.max_size) return null;
@@ -385,6 +391,14 @@ test "only an SX1262 in standby counts as the radio" {
     // As the datasheet lays the byte out, whatever the last command's result in bits 3 to 1.
     for ([_]u8{ 0x20, 0x22, 0x2A, 0xA2 }) |status| try std.testing.expect(isStandby(status));
     for ([_]u8{ 0x00, 0xFF, 0x29, 0x0F, 0x7F, 0x52 }) |status| try std.testing.expect(!isStandby(status));
+}
+
+test "a packet counts when it is whole, also after a header that failed" {
+    try std.testing.expect(hasGoodPacket(irq.rx_done));
+    try std.testing.expect(hasGoodPacket(irq.rx_done | irq.header_error));
+    try std.testing.expect(!hasGoodPacket(irq.rx_done | irq.crc_error));
+    try std.testing.expect(!hasGoodPacket(irq.header_error));
+    try std.testing.expect(!hasGoodPacket(0));
 }
 
 test "the Linux structures have the kernel's sizes" {
