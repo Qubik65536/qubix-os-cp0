@@ -87,8 +87,8 @@ launcher. See the [device test plan](plan.md#8-on-the-device).
 
 **Why tiles?** They are easy to read and to hit with four keys. For speed there is search.
 
-The tiles are placeholders today. See [the planned tools](#tools-in-the-first-version)
-for what each will do and [which network tools will be on the first page](#network-ssh-and-tailscale).
+Every tile opens a first version of its app. See [the tools](#tools-in-the-first-version) for
+what each does and [which network tools are on the first page](#network-ssh-and-tailscale).
 
 ### Number keys on Home
 
@@ -138,7 +138,8 @@ behind the lock screen. Holding Esc goes Home and keeps the app paused, so the
 works in the background, such as GPS while it records, keeps running instead of pausing
 (see [installed apps](#installed-apps)). Up to eight apps stay open; opening a ninth
 ends the one used longest ago. On the device the system takes the keyboard for itself
-while no app is in front. Tested headless.
+while no app is in front. Tested headless, and on the device with real presses on
+Dec 21, 2026.
 
 They do what the stickers on the device say:
 
@@ -181,9 +182,9 @@ A modified key must not trigger the plain tap or hold action.
 Help uses Fn+H because the H key prints **help** in orange, the Fn layer.
 It never types, so it works in text fields too. In a browser, F1 stands in.
 
-Opening Search, moving one result, locking, returning Home and the app switcher work in
-the launcher. Editor, Files and Terminal have their keys. The remaining shortcuts are planned.
-Check [modifier events](device.md#to-check) on hardware.
+Two of these are planned: the menu of a Home tile on a tap of Tab, and Fn+H on every screen.
+Today Fn+H works in the lessons, the tour and the catalogue. The others are built. The
+[modifiers](device.md#checked-on-a-device) are checked on the device.
 
 ## Search
 
@@ -306,9 +307,8 @@ The kit provides the canvas, text, widgets, themes and events. It also tells an 
 written in Zig; C++, Rust and OCaml use it through bindings to its C interface. An app may skip the kit. Command-line programs run in
 [Terminal](#terminal).
 
-*Planned.* All Qubix text inputs share [English and Pinyin input](#simplified-chinese-input).
-Expose the same text input events through the kit and its language bindings.
-Apps that draw their own fields can use the same events without using the widgets.
+**Built.** All Qubix text inputs share [English and Pinyin input](#simplified-chinese-input),
+through the kit's text field and its language bindings.
 
 Each app is one folder with an `app.conf`, an icon and the source. The commands work for
 Zig, C++, Rust and OCaml. OCaml apps have no device build yet. `new` creates a small Counter
@@ -378,7 +378,7 @@ tighten the cloud, S changes the snow and L turns the lights off. Each change sh
 value at the bottom for a moment, such as `Snow Heavy`. Fn+H opens a card with every key and
 its value; Esc closes it, and Esc again quits. Text over the scene uses the theme's colour
 roles. The palette and the other choices, except a pause, are kept in
-`~/.config/qubix/christmas-tree.conf`. Tested headless; not yet on the device. Try it with
+`~/.config/qubix/christmas-tree.conf`. Tested headless, and opened on the device on Dec 21, 2026. Try it with
 `./qubix run christmas-tree`.
 
 ### App templates
@@ -677,7 +677,7 @@ doesn't match.
 
 #### What a view returns
 
-**Built in Zig.** A screen's `view` takes a `kit.Builder` and
+**Built.** A screen's `view` takes a `kit.Builder` and
 returns a `kit.Screen` for the current frame. The result shows the title,
 body, key hints and any layers together. The builder constructs elements.
 The kit lays out and paints the returned screen. Search, Settings and the
@@ -726,7 +726,7 @@ element's own drawing too, and a text field in a clipped pane is cut with
 it while the candidates of a word show past the pane. Under a dialog, a
 field shows no cursor or candidates. Tested headless, pixels included.
 
-**Decided, not yet built.** Follow each press until release or cancellation.
+**The rules**, built as above. Follow each press until release or cancellation.
 After system shortcuts, give the top active layer and its focused control
 first use of the event. The input method handles composition keys and
 releases before screen shortcuts. Re-evaluate focus after each event.
@@ -741,7 +741,7 @@ it while that field owns focus.
 
 #### Keyboard hints
 
-**Built in Zig.** The kit generates the hints on a screen from
+**Built.** The kit generates the hints on a screen from
 the active key bindings by default. Search and the Counter and Tools
 examples use them. Tested headless. A binding pairs a key with its action
 and label. Changing the key updates the hint in the same place.
@@ -755,7 +755,7 @@ their actions unchanged. Search shows Page Up and Page Down as one
 
 #### Default keys for controls
 
-**Built in Zig.** Interactive controls supply their standard keys, repeat
+**Built.** Interactive controls supply their standard keys, repeat
 behaviour and hints: `kit.SliderState`, `kit.StepperState`,
 `kit.SwitchState`, `kit.CheckboxState`, `kit.ChoiceState`, text fields,
 and lists and tabs. The screen or form forwards input to the focused
@@ -774,7 +774,7 @@ Inventory adjust their counts with a stepper.
 
 #### Focus in forms
 
-**Built in Zig.** `kit.Form` declares its fields once, each a label and a
+**Built.** `kit.Form` declares its fields once, each a label and a
 control, and keeps track of focus. With Volume and Brightness sliders, F/X
 moves focus and Z/C adjusts only the focused slider. Focus stops at the
 first and last field, and Tab goes round. The highlight and key hints
@@ -795,7 +795,7 @@ manage focus and route events themselves.
 
 #### Reporting changes
 
-**Built in Zig.** Controls report changes by returning typed events. A
+**Built.** Controls report changes by returning typed events. A
 form updates the value and returns the identity of the field that changed.
 For example, a change to Brightness returns `.{ .changed = .brightness }`.
 The screen reads the new value and decides what to apply or save. Moving
@@ -804,7 +804,7 @@ still returns a `kit.Action` to its parent. Tested headless.
 
 #### Confirmation outcomes
 
-**Built in Zig.** `kit.Confirmation` handles selection, activation and
+**Built.** `kit.Confirmation` handles selection, activation and
 cancellation. It returns `.pending` while the question is open,
 `.cancelled` when the user cancels and `.confirmed` when the user
 confirms. Each answer keeps its meaning if the buttons change places.
@@ -831,7 +831,7 @@ and Recorder use it too, each with its earlier starting answer.
 
 #### Navigation within an app
 
-**Built in Zig.** Screens and apps return the same `kit.Action`.
+**Built.** Screens and apps return the same `kit.Action`.
 `.back` leaves one screen. A parent handles it by returning to the
 previous screen. At the root it exits the app. An explicit `.quit` exits the
 whole app from any screen. A dialog can take Esc to close itself and return
@@ -843,7 +843,7 @@ Stopwatch can pause on Back while an app keeps recording a GPS track.
 The app schedules any work that must continue and releases its resources.
 The existing rules for [switching apps](#app-switcher) still apply.
 
-**Built in Zig for a fixed menu.** A screen can run on its own or open from
+**Built for a fixed menu.** A screen can run on its own or open from
 a menu without changing the screen module. `kit.MenuApp` is a standard menu
 built on `kit.Navigation`, and an app with a home of its own uses
 `kit.Navigation` directly. Apps can still handle navigation themselves.
@@ -906,7 +906,7 @@ question can show an answer that can't be given: it keeps its place in the
 disabled colour, framed rather than filled when selected, and Enter on it
 keeps the question open with no `ent` hint. The C interface and the other
 languages have the role too. Tested headless in both
-themes; readability on the display is still to check.
+themes, and it reads clearly on the device's display.
 
 **Built in Zig: shared behaviour.** What several apps did each in their
 own way is in the kit, with a test for each part. `kit.fit` cuts text to
@@ -948,8 +948,9 @@ zoom, resolution, the simulated state of the device, the events, the latency and
 
 ## Tools in the first version
 
-These tools are planned. The [design review](plan.md#design-review) tracks other candidates.
-The sketches show possible layouts. The list follows the
+Each tool has a first version; its section says what works and what is still planned. The
+[design review](plan.md#design-review) tracks other candidates. The sketches show the design
+from before. The list follows the
 [core apps in step 6](plan.md#6-core-apps), then the
 [network and hardware tools in step 7](plan.md#7-network-and-hardware-tools).
 
@@ -993,8 +994,8 @@ six that Home shows, in the same order as [Home's panel](#quick-access-to-settin
 are only stored so far: the screen, sound, radios and power switches follow them once the
 device step connects them. Airplane mode leaves the stored Wi-Fi and Bluetooth values alone.
 Theme offers the two themes that come with Qubix; [your own themes](#themes) from a folder
-are still planned. Tested headless, through the system as the emulator runs it; not yet on
-the device.
+are still planned. Tested headless, through the system as the emulator runs it, and opened on
+the device on Dec 21, 2026.
 
 The Settings tile opens a list of categories. Each row summarizes
 current values, so you can check several settings without opening each category.
@@ -1069,7 +1070,7 @@ so jobs go on while another app is in front. The screen handles the escape seque
 that shells, `less`, `top` and `vi` use, and maps their colours to theme roles, as
 below. Alt+PgUp
 and Alt+PgDn scroll back through 500 lines. Terminal quits when the shell ends. Tested
-headless on macOS and Linux and with the device build in an arm64 Linux container; not yet
+headless on macOS and Linux, with the device build in an arm64 Linux container, and with bash
 on the device. While a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn its
 mouse wheel, as below. A program that asks for bracketed paste gets plain keys, as Terminal
 has nothing to paste yet. Tests drive both kinds of program through the pseudoterminal.
@@ -1124,7 +1125,8 @@ as shells set it, shows as the path alone, so it reads `~/projects 40 EN`; other
 as the program sets them, and a command that Terminal runs for another app keeps its own
 title. Tested headless on macOS with bash 3.2 and a `~/.bashrc` that sets a long prompt, a
 failing command, a narrow folder, a virtual environment and a background job, and with fish
-4.9 and starship 1.27; not yet on the device.
+4.9 and starship 1.27. On the device, bash showed the strip, a cut folder and a failure's
+block on Dec 21, 2026; zsh and starship aren't installed there.
 
 **Built: starship.** Beside the rc file Terminal writes a preset for
 [starship](https://starship.rs/), `~/.local/state/qubix/terminal/starship.toml`, from
@@ -1201,7 +1203,8 @@ searchable tools, complex numbers, graphs, programming and units all work as des
 below. The screens use the kit's layout: the prompt and the tools' search are the kit's
 text field, so Ctrl+Space switches them to Pinyin as in every other field. Tested headless:
 unit tests of the parser, the units table, complex arithmetic, bits and the graph's cursor
-after tracing, panning and zooming, and screen tests in both themes. Not tried on a device.
+after tracing, panning and zooming, and screen tests in both themes. Opened on the device on
+Dec 21, 2026.
 
 Type an expression and press Enter. Continue with the result or recall an earlier calculation
 from the history, edit it and run it again. Store values in variables and define functions
@@ -1469,8 +1472,8 @@ mask and gateway. If there is no default route, remove the star and show
 **Built.** Enter on the IP panel opens the chart. It reads `iw dev <interface> scan`,
 falling back to `scan dump`, every 10 s, or `QUBIX_WIFI_SCAN` and `iw-scan.txt` in the
 simulated root. 2.4 GHz shows channels 1 to 13 and 5 GHz 36 to 165. Tested with a sample
-scan. `iw` isn't on the stock image, and the Wi-Fi chip may be 2.4 GHz only
-([to check](device.md#to-check)).
+scan. The stock image has `iw`; the Wi-Fi is
+[2.4 GHz only](device.md#official), so the 5 GHz chart stays empty there.
 
 Keep a chart of the band visible above the selected channel's
 details. Use `Z/C` to change channel and `B` to switch bands. Each bar counts
@@ -2528,7 +2531,7 @@ open on the real screen: Home, the lock screen, Search, or the built-in app that
 the system opens as Home does. The summary's preferences row is planned. OS setup
 on a fresh image has its screens and checks, but applying only writes a summary
 and changes nothing in Linux yet; it waits for the device. Tested headless with
-simulated keys and a manual clock, not on the device. See
+simulated keys and a manual clock; the lessons also on the device. See
 [how it works](how-it-works.md#the-walkthrough-on-the-device).
 
 **The lesson screen.** *Built.* The greeting and every lesson centre a prompt

@@ -7,7 +7,8 @@ browser catalogues, the four app templates, and examples of kit use in bundled
 apps. It is intended for the developer reviewing the next design iteration.
 The assessment describes the reviewed revision. The [design](docs/design.md#app-templates)
 and [plan](docs/plan.md#design-review) record the intended behavior.
-The design round is complete. Implementation is pending.
+All findings A1–F2 were worked through on Dec 21, 2026; the checklist in the plan says
+what changed for each. The text below still describes the reviewed revision.
 
 **For the developer taking over.** Start with the
 [implementation sequence and acceptance checks](#implementation-sequence-and-acceptance-checks).

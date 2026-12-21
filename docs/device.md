@@ -138,7 +138,7 @@ source or notes. Check it before relying on it.
 | CC1101 cap | CC1101 on `/dev/spidev0.1`, mode 0, about 4 MHz, version register 0x14 or 0x04, GDO0 on GPIO15 (the official pin map lists 15 as serial in). 26 MHz crystal. |
 | CC1101 cap NFC | ST25R3916 on `/dev/spidev0.2`, with chip select on GPIO22 through an overlay loaded with `dtoverlay`. |
 | Cap 5 V | `/sys/class/leds/ext_5v_out/brightness`. |
-| Wi-Fi | A BCM43439, which is 2.4 GHz only. `iw` isn't installed on the stock image; `nmcli` can scan as the normal user, and `iw ... scan` needs root while `scan dump` doesn't. |
+| Wi-Fi | A BCM43439, which is 2.4 GHz only. `nmcli` can scan as the normal user, and `iw ... scan` needs root while `scan dump` doesn't. |
 | USB device mode | `dwc2` with `dtoverlay=dwc2`, a GL852G hub behind it. In Slave mode the hub and Ethernet drop; back in Host mode they return in about 2 s. |
 | Infrared | Receiver on GPIO 13 (`dtoverlay=gpio-ir,gpio_pin=13`) and transmitter on GPIO 12 (`dtoverlay=gpio-ir-tx,gpio_pin=12`), each a LIRC device. |
 | Audio | ES8389 codec at I2C 0x10 over I2S, AW8737A amplifier enabled on GPIO 24, headphone detection on GPIO 17. PipeWire runs for the user; `aplay` and `arecord` are used. The amplifier needs about 170 to 250 ms after a stream starts, and an open stream draws about 35 to 40 mA. |

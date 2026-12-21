@@ -11,21 +11,39 @@ device.
 
 > [!IMPORTANT]
 > Qubix OS first ran on a CardputerZero on Dec 21, 2026: `./qubix push` opens it there.
-> The apps are still tested with the emulator and simulated Linux files. Track
+> Most apps have only been tested with the emulator and simulated Linux files. Track
 > [hardware checks](device.md#to-check).
 
-### Where things stand (Dec 20, 2026)
+**Check every app that is built**, one after the other, in this order: the system and the
+kit; Settings, Files, Terminal, Editor, Calculator, Network, SSH, Tailscale and Keyboard; the
+language apps, Store, Recorder, Scope, Tracker, Camera and the games; then the apps that need
+a cap or an infrared remote.
+
+1. On the desk: compare the [design](design.md), the code, the tests and the pictures.
+2. On the device: open the app with `./qubix push`, do its main tasks and look at each screen.
+3. Fix each bug with a test that fails without the fix. A new function is a
+   [design round](../AGENTS.md#design-round) first.
+4. Move what was checked out of [To check](device.md#to-check).
+
+The lists under [Core apps](#6-core-apps) and
+[Network and hardware tools](#7-network-and-hardware-tools) say what to try in each app.
+
+### Where things stand (Dec 21, 2026)
 
 Read this first when picking up the work.
 
 **Built.** Every Home tile opens a first version of its app, all tested headless with
-simulated hardware: Settings, Files, Terminal, Network with Wi-Fi channels, SSH, Keyboard
+simulated hardware. On the device, the key codes, held Esc and Tab, the modifiers, the
+disabled colour, Terminal's prompt, the lessons, Search, Settings, Calculator, a starter app
+and the Christmas tree have been checked. The apps are Settings, Files, Terminal, Network with Wi-Fi channels, SSH, Keyboard
 and mouse, GPS, Messages, the Sub-GHz listener, NFC, Calculator, Editor, Tailscale, Python,
 OCaml, Rust, Go, Infrared, Store, Recorder, Scope, Tracker, Camera, Trace, Bank Shot and
 Key Lab. Home has Quick Controls, settings in Search, number keys, the app switcher, Tab
 lock over apps and apps that keep running in the background. The kit has Pinyin input, a
 [layout of elements and components](design.md#layout-and-components) with selectable rows
-and tiles, cut titles and list labels, and charts with gaps and a threshold. Key events
+and tiles, cut titles and list labels, and charts that show missing samples and a threshold.
+A view returns a `kit.Screen`, and controls, forms, questions, menus and key hints work the
+same way in Zig, C++, Rust and OCaml. The whole [UI kit review](#design-review) is built. Key events
 carry Shift, Sym and repeats. The kit's helpers for commands, paths, local time, audio, WAV
 and SPI replace the apps' own copies. Every built-in app except the three games, and the
 catalogue's own screens in all four languages, use the layout, and every text input takes
@@ -61,30 +79,27 @@ such as a zoomed photo in Camera, it tells the kit, which writes `example done` 
 standard output, where the system already reads `sync`. The C interface gets the same call.
 Without it, the guide still comes back as tried.
 
-**Decided (Dec 20, 2026), not built yet:** a clipboard shared by Editor and Terminal,
-where Ctrl+V pastes (bracketed when the program asks) and Fn+Ctrl+V sends Ctrl+V; Fn+H opens
-a help layer drawn by the kit. The kit's chart gets a bar gap, labelled guide lines and a
-colour for unlit bars, and its title cut can keep a suffix or the end, so Files shows a deep
-folder's last name again.
+**Decided (Dec 20, 2026), not built yet:**
+- the 13 apps that have to [report their tour example](design.md#first-boot-and-keyboard-guide)
+  done; the kit and the system are ready for it;
+- a clipboard shared by Editor and Terminal, where Ctrl+V pastes (bracketed when the program
+  asks) and Fn+Ctrl+V sends Ctrl+V;
+- a help layer on Fn+H, drawn by the kit. Today Fn+H works in the lessons, the tour and the
+  catalogue;
+- a bar gap, labelled guide lines and a colour for unlit bars in the kit's chart.
 
 **Decided (Dec 21, 2026), not built yet:** the [Store](design.md#store) offers every app
 of the official CardputerZero catalogue as well as Qubix's own, and a tap of Tab switches
 between the two. Official apps install with `apt` and open from Home, where Qubix hands
-them the screen and keyboard. Still open: more settings (time zone, device name, SSH
-server, key sounds) and the folder for themes.
+them the screen and keyboard.
 
-**Next.** Work on several of these at once, in parallel where the work splits by folder,
-and keep going: the apps matter most.
-1. Use the new kit pieces in the apps: `ui.selectable` in the listener, `ui.selectedRole`
-   in Recorder, `ui.selectableTile` in Infrared, the list row in Calculator's history, the
-   title cut in Files and Terminal, and Shift and Sym in the keyboard lessons.
-2. Make the apps of the 13 tried examples report them done with the kit's new call, then
-   build the other decisions above.
-3. Grow every app towards its full design, as each section of [design.md](design.md) says.
-   Build what the design already decides, test it with simulated hardware, and update the
-   Built paragraph. Where the design is silent, propose it as a design round.
-4. Before step 8: the [hardware checks](device.md#to-check), the release workflow (no
-   version tag has been pushed yet) and the device's memory with the language tools.
+**Not connected yet.** Settings and Quick Controls only store their values: nothing changes
+the backlight, the volume, the radios or the cap power. OS setup simulates its apply. There
+is no Debian package, no command to switch the default launcher and no published release.
+Bluetooth LE in Keyboard only shows its state, and Messages has no voice audio.
+
+**Not checked:** keys on real Windows, Terminal's zsh and starship prompts on the device
+(neither program is on it), and OCaml apps on the device (they have no device build).
 
 **Checks before each commit.** The list in [AGENTS.md](../AGENTS.md), plus
 `./qubix compare templates/zig templates/cpp templates/rust templates/ocaml` (it must say
@@ -97,9 +112,8 @@ browser checks.
 
 ### 6. Core apps
 
-Build them in the emulator first, with simulated Linux files, as far as they go without a
-device. The checks that need hardware wait for [step 8](#8-on-the-device). Start with the
-simplest app of each kind and grow it.
+They were built in the emulator with simulated Linux files. The device checks are part of
+[Now](#now).
 
 **Progress (Dec 19, 2026).** First versions, each opened from its Home tile:
 [Calculator](design.md#calculator) with expressions, functions, variables, your own
@@ -136,8 +150,6 @@ The language apps open a REPL screen of their own for Python and OCaml; Rust run
 only, because its REPLs need more memory than the device has. Holding Esc or Fn+Tab keeps
 apps open for the [app switcher](design.md#app-switcher), where Backspace closes one, and
 GPS, Messages, Terminal, the recorder and the tracker keep working in the background.
-Next: the kit's layout and components, a typed language to replace Rust's REPL, Pinyin
-in every app, and native first-time setup.
 
 **Progress (Dec 20, 2026, background apps).** [Apps that work in the background](design.md#installed-apps)
 keep running out of the front: GPS, Messages, Terminal, the recorder and the tracker, and any
@@ -147,7 +159,8 @@ draws nothing and passes no keys while it is away. Backspace in the
 Terminal are in the [shortcuts](design.md#shortcuts), and the tour teaches them. Tested
 headless, including GPS recording behind Editor through the system; not on the device.
 
-Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](design.md#app-switcher).
+Built: Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](design.md#app-switcher).
+What to try in each:
 
 - Test [Home number keys](design.md#number-keys-on-home) on full and partial
   pages. Check that `1` to `6` follow visible tiles and `7`, `8`, `9` and `0`
@@ -208,11 +221,12 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   a recorder take and a playing tracker loop. On the device, check that an app in the
   background never draws over the app in front and never acts on its keys.
 
-## Next
-
 ### 7. Network and hardware tools
 
-- Give [Network, SSH and Tailscale](design.md#network-ssh-and-tailscale) separate Home tiles.
+First versions of all of them are built, with simulated hardware.
+[Network, SSH and Tailscale](design.md#network-ssh-and-tailscale) have separate Home tiles.
+What to try in each:
+
 - Test the [IP panel](design.md#network) with simulated Wi-Fi and Ethernet.
   Select each with `F/X` and check the details below the list. Disconnect the
   selected connection. Check that its old values clear, the selection stays
@@ -233,7 +247,7 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
   reconnect to a saved computer. Switch destinations and drop a connection
   mid-drag. Verify that only the selected computer receives input and no
   held key or queued event carries over. Repeat the [hardware checks](device.md#to-check)
-  when a device is available.
+  on the device.
 - Try all five [session modes](design.md#session-modes) on both connections.
   Type `fxzc`, click a target in Mouse, advance a slide and pause music.
   Check that selecting a macro sends nothing until confirmed. Edit a saved
@@ -308,13 +322,27 @@ Build Settings, Terminal, Calculator, Files, Text Editor and the [app switcher](
 - Check that Tab preserves a Chat draft. Send two texts to Radio in quick succession.
   Verify the latest preview expires without interrupting speech and both texts stay in Chat.
 
+## Next
+
+In this order:
+
+1. **Build what is decided**, as listed under [Where things stand](#where-things-stand-dec-21-2026):
+   the 13 example reports, the shared clipboard, Fn+H help, the chart options, and the
+   official catalogue in the [Store](design.md#store), so that every official app installs and
+   can be used from Home. The Store's [open points](design.md#store) are design rounds.
+2. **Choose what is open**, one design round at a time: more settings (time zone, device
+   name, SSH server, key sounds and others), then the folder that [themes](design.md#themes)
+   come from.
+3. **Grow the apps** where the [design](design.md) still says planned: connect the settings to
+   the hardware, the menu of a Home tile, switching the default launcher, Bluetooth LE in
+   Keyboard, voice audio in Messages, and applying OS setup.
+4. **The Debian package and the first release**, [below](#8-on-the-device).
+
 ## Later
 
 ### 8. On the device
 
-*Waits for a CardputerZero.* Everything before it is built and tested in the emulator.
-
-Install the Debian package alongside the existing launcher.
+*Not built yet.* Install the Debian package alongside the existing launcher.
 
 - After installing, Qubix OS is a tile in the existing launcher. Nothing else changes.
 - Test [switching the default launcher](design.md#switching-the-default-launcher)
@@ -345,7 +373,8 @@ only when needed.
    Tried on macOS only.
 2. **The Linux connection** (Dec 18, 2026). The kit writes into the framebuffer of Linux, reads its key
    events, and gets battery, Wi-Fi and time from it. The emulator also supports the framebuffer and key pipe
-   interface. Tested with simulated files and a compatible app. Device tests are pending.
+   interface. Tested with simulated files and a compatible app. The framebuffer and the keys were
+   checked on the device on Dec 21, 2026.
 3. **Automatic builds** (Dec 18, 2026). Every change is built and tested on macOS, Linux and Windows.
    Nobody has used the emulator on Linux or Windows yet.
 4. **Search and lock screen** (Dec 18, 2026). Space searches, holding Tab locks, holding Esc goes home.
@@ -357,33 +386,20 @@ only when needed.
    a program has quit. The first sample app is the Christmas tree. A release workflow builds
    ready-made downloads; none is published yet. Tested in the emulator and headless. OCaml
    apps have no device build.
+6. **The UI kit review** (Dec 21, 2026). Every finding, listed in the
+   [checklist](#design-review), with `kit.Screen`, forms, controls, questions, menus, key hints from
+   bindings, the shared language bindings and the Counter starters. Tested headless in all four
+   languages; the disabled colour and the modifiers also on the device.
+7. **Debugging on the device** (Dec 21, 2026). `./qubix push`, `stop`, `log`, `screenshot` and
+   `key` work over ADB. The stock launcher comes back when Qubix quits.
 
 ## Design review
 
-**[UI kit review](../ui-kit-review.md) (Dec 21, 2026). Design complete.
-Implementation pending.** The [implementation sequence](../ui-kit-review.md#implementation-sequence-and-acceptance-checks)
-groups all findings A1–F2 and their checks. Track each group separately.
-Recheck each finding against the current tree. Keep the original examples
-as a comparison while the new contracts are introduced.
-
-1. Reproduce held-key, release and focus failures. Fix dispatch, Calculator
-   and the affected catalogue demos first. Exercise the real input method.
-2. Establish the screen, control, storage and navigation contracts below.
-   Migrate Search, Counter, Tools and a two-field form as examples.
-3. Apply the [layout and control refinements](design.md#layout-and-control-refinements).
-   Check narrow content, layers, both themes and storage limits. Share control
-   behaviour across apps, with a direct test for each extracted operation.
-4. [Share the bindings](design.md#sharing-language-bindings) and use the
-   registration helpers. Check one older app, one fresh app per language
-   and one deliberately mismatched interface. Preserve standalone builds.
-5. Deliver Counter as the default starter and keep all 72 demos with
-   `--catalogue`. Complete the [catalogue entries](design.md#catalogue-entries),
-   browser comparisons and individual demo corrections. Finish migration
-   and update the reference, guides and test coverage with each change.
-
-Keep the existing `Now` work separate. For the UI kit, start with the
-[press and release cases](../ui-kit-review.md#b1-define-who-owns-each-press-repeat-and-release).
-Record the checks run, outstanding device checks and the next group here.
+**[UI kit review](../ui-kit-review.md) (Dec 21, 2026). Built.** The review describes the
+kit as it was before; the checklist says what changed for each finding A1–F2 and how it is
+checked. The contracts are in the [design](design.md#layout-and-components), from
+[Starting an app](design.md#starting-an-app) to
+[Layout and control refinements](design.md#layout-and-control-refinements).
 
 **Checklist.** One line per finding: `[ ]` open, `[x]` done. A done line says what changed
 and how it is checked, and what is left to check on the device.
@@ -442,7 +458,7 @@ and how it is checked, and what is left to check on the device.
   - [x] C3. Layers paint in a fixed order; a select's menu is a layer; the screen behind a dialog
     is cleared; the full hint bar keeps its last hint and logs what it left out.
   - [x] C4. A `disabled` colour role (at least 3:1 on a tile in both themes), read-only fields, an
-    answer that can't be given. Still to check: its legibility on the device's display.
+    answer that can't be given. Its colour reads clearly on the device's display (Dec 21).
   - [x] C5. `kit.limits` writes one log line per limit reached (which, its size, what to do, which
     screen), tested below, at and above each limit.
   - [x] D2. `kit.fit` (8 places) and `ListState.moveBy`, `reset` and `clamp` (Store, Calculator);
@@ -454,7 +470,7 @@ and how it is checked, and what is left to check on the device.
     at the root; the four catalogues stay identical. On the device: Christmas tree on the
     shared Rust binding (Dec 21). Revision 3: a tick can end the app, the root hears when it
     leaves the front, and lists step through `qubix_list_move_by`, in every language.
-  - [x] F2. The bindings ship with the kit (`kit/bindings`); `QUBIX_INTERFACE 2` and the app's
+  - [x] F2. The bindings ship with the kit (`kit/bindings`); `QUBIX_INTERFACE`, now 3, and the app's
     `.interface` must agree, or the build stops before linking and names both revisions.
     Checked: Christmas tree as it was fails with that message, fresh apps in each language
     build, a wrong revision stops. Still to check: key passing on real Windows.
@@ -495,94 +511,7 @@ and how it is checked, and what is left to check on the device.
     note in English or Pinyin, a value rejected then accepted, a question whose cancel keeps the
     focus and the draft. Same frames in both; the Zig one is in `kit/examples/invite`.
 
-**[Screen results](design.md#what-a-view-returns) (Dec 21, 2026).
-Decided, not yet built.** A screen's `view` takes a `kit.Builder` and
-returns a `kit.Screen` with its title, body, hints and optional layers.
-Keep existing views working during migration. Compare the same screen
-before and after conversion, run it alone and inside a menu, and check
-that reusing a row leaves the enclosing title and hints intact.
-
-**[Keyboard hints](design.md#keyboard-hints) (Dec 21, 2026).
-Decided, not yet built.** Generate hints from active key bindings by default.
-Allow manual presentation overrides. Verify that remapping a key updates its
-hint, that the Stopwatch label follows its running state and that closing a
-dialog restores the underlying hints. Check that a compact label keeps the
-same keys working.
-
-**[Default keys for controls](design.md#default-keys-for-controls) (Dec 21, 2026).
-Decided, not yet built.** Give each interactive control standard bindings,
-repeat behaviour and hints. Let screens override the bindings and keep
-application effects such as saving settings in the app. Check a focused
-slider with Z/C, a held key, Ctrl+C and Esc. Verify that hitting a limit
-causes no extra save and that remapping a direction updates the hint.
-
-**[Focus in forms](design.md#focus-in-forms) (Dec 21, 2026).
-Decided, not yet built.** Provide a form helper that tracks focus, routes
-events and supplies matching hints. Keep explicit focus available to custom
-screens. Check X followed by C before a redraw, two independent forms and
-a text field that needs the same letters for typing.
-
-**[Reporting changes](design.md#reporting-changes) (Dec 21, 2026).
-Decided, not yet built.** Return typed events from controls and identify
-the changed field in a form. Check that a Brightness adjustment reports
-Brightness exactly once, that its new value is available immediately and
-that Volume is untouched. Moving focus and hitting a limit must produce
-no change event.
-
-**[Confirmation outcomes](design.md#confirmation-outcomes) (Dec 21, 2026).
-Decided, not yet built.** Provide a confirmation helper that interprets
-keys and returns `.pending`, `.cancelled` or `.confirmed`. Each caller must
-name the initially selected answer. Check that omitting it fails to compile.
-Test Cancel and Confirm as the initial choice with both button orders.
-Check that moving between answers keeps the question open, cancelling
-leaves the screen in place and confirming runs the action once. Preserve
-each existing app's initial choice during migration.
-
-**[App navigation](design.md#navigation-within-an-app) (Dec 21, 2026).
-Decided, not yet built.** Add `.back` to the shared `kit.Action`. A parent
-handles Back locally. Back at the root and Quit anywhere exit the app.
-The app explicitly manages any work that continues after leaving a screen.
-Update exhaustive switches over `kit.Action` and document the change for
-existing apps. Check dialog cancellation, Back and Quit separately.
-
-Limit the navigation helper and standard menu to a fixed set of entries.
-Try two independent instances of the same screen and one screen with a
-timer. Use the existing renderer and C interface. Retain manual routing
-for more complex apps.
-
-**[App starters](design.md#app-templates) (Dec 21, 2026).
-Decided, not yet built.** Make a small working app and a test the default
-for `./qubix new <language> <app>`. Keep the full catalogue available with
-`--catalogue`. For Zig, C++, Rust and OCaml, generate both projects in
-fresh folders. Test and run each with `./qubix`. Check that the small app
-works without the demo files and that all 72 catalogue entries still
-match across languages. Update the command help, guides and any scripts
-that rely on the old default.
-
-Use Counter in each small starter. Keep the entry point separate from the screen.
-Use Zig's `src/main.zig` for startup and put state, input, `view` and a
-test in the screen file. Follow the equivalent layout in each language.
-Check that the test can exercise the screen without launching the app.
-Open the same screen from a parent without editing the screen module or
-registering a second app.
-
-**[App startup](design.md#starting-an-app) (Dec 21, 2026).
-Decided, not yet built.** Have the C++, Rust and OCaml bindings register
-the root and supply the callbacks for the current C interface. Keep
-`kit.run` in Zig. Check that the small app needs no handwritten C callbacks
-or timer stubs. Run Counter alone and inside Tools. Verify one registration,
-state across redraws, Back at each level and Quit. Check that only the
-app requests and stops ticks for Stopwatch. Compare with the existing
-examples before migrating the catalogue.
-
-**[Shared bindings](design.md#sharing-language-bindings) (Dec 21, 2026).
-Decided, not yet built.** Resolve C++, Rust and OCaml bindings from the
-selected kit. Check the C interface revision and the layout of data passed
-across it. Offer an explicit migration for copied bindings. Test a custom
-project path, an offline build, a clean checkout and an upgrade with local
-edits. Verify that running an existing executable needs no binding install.
-
-**First-time setup design complete.** The [offline walkthrough](walkthrough.html)
+**First-time setup.** Built natively; applying OS setup is only simulated. The [offline walkthrough](walkthrough.html)
 uses [Light the cube](design.md#typing-in-the-tour) for all three typing
 breaks. The greeting leads to [five keyboard lessons](design.md#practise-the-keyboard),
 then [OS setup](design.md#set-up-a-fresh-image) on a fresh image. Home then
@@ -594,10 +523,9 @@ once. Enter continues, Esc resumes and Tab opens all topics.
 Enter for the next example; Fn+H for help; time zone by place; catalogue
 pages that turn as on Home; and catalogue and tour topics with their own icons.
 
-The next implementation step is [the app commands and templates](#now).
 The [UI Kit catalogue](catalogue.html) and the walkthrough are the two
-[offline demos](how-it-works.md#browser-catalogue). Native setup is still planned.
-Topics 24–32 remain for later design sessions. Some already have partial decisions.
+[offline demos](how-it-works.md#browser-catalogue).
+Topics 1–23 have a first version. Topics 24–32 remain for later design sessions. Some already have partial decisions.
 
 Check [launcher controls](design.md#explore-the-launcher) in both themes
 with `setup.html?test` when revising the tour.

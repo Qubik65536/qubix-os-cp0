@@ -13,9 +13,10 @@ Rust or OCaml.
 
 ## Current status
 
-These parts are built: **the home screen, search, the lock screen, and the emulator that runs them.**
+These parts are built: **the home screen, search, the lock screen, a first version of every app,
+and the emulator that runs them.**
 
-- Two pages of tiles that you move through with the keyboard, in two themes.
+- Five pages of tiles that you move through with the keyboard, in two themes.
 - Search, and a lock screen with a cube that solves itself.
 - A device skin with all 46 keys, including the Fn and Sym layers.
 - A side panel to change the skin, the theme and the simulated device state, with a live view of events
@@ -31,13 +32,13 @@ These parts are built: **the home screen, search, the lock screen, and the emula
 
 > [!IMPORTANT]
 > **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** `./qubix push` opens it there.
-> The apps are still tested with the emulator and simulated Linux files.
+> Most apps have only been tested with the emulator and simulated Linux files.
 
 Every Home tile opens a first version of its app: Settings, Files, Terminal, Network, SSH,
 Keyboard and mouse, GPS, Messages, the Sub-GHz listener, NFC, Calculator, Editor,
-Tailscale, Python, OCaml, Rust, Infrared, Store, Recorder, Scope, Tracker, Camera, Trace,
+Tailscale, Python, OCaml, Rust, Go, Infrared, Store, Recorder, Scope, Tracker, Camera, Trace,
 Bank Shot and Key Lab. Text fields take Pinyin with Ctrl+Space, starting with Search. Apps for the caps and the
-radios run on simulated hardware until we have a device.
+radios have only run on simulated hardware. Settings only stores its values so far.
 The emulator is built and tested on macOS, Linux and Windows, but used only on macOS so far.
 
 ### Offline demos
@@ -63,7 +64,7 @@ To [rebuild both demos](docs/how-it-works.md#browser-catalogue), run
 ## Where it's going
 
 The [plan](docs/plan.md) tracks each step. [Steps 1–5 are complete](docs/plan.md#done).
-The device steps wait for hardware; everything before them is built in the emulator.
+Steps 6 and 7 have first versions of every app. The apps are being checked on the device now.
 
 1. [Emulator](docs/design.md#the-emulator) and [home screen](docs/design.md#home).
 2. [The connection to Linux](docs/how-it-works.md#the-two-hosts), tested with simulated files.
@@ -78,7 +79,7 @@ The device steps wait for hardware; everything before them is built in the emula
    the [Sub-GHz listener](docs/design.md#sub-ghz-listener) and [NFC](docs/design.md#nfc).
 8. [Install alongside your current launcher](docs/plan.md#8-on-the-device).
    [Switch the default](docs/design.md#switching-the-default-launcher) in either
-   direction on the next boot or immediately with `--now`. Waits for a device.
+   direction on the next boot or immediately with `--now`. Not built yet.
 9. [An SD card image](docs/plan.md#9-sd-card-image) built from the same package.
 
 ## Try it
