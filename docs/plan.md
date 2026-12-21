@@ -398,7 +398,7 @@ and how it is checked, and what is left to check on the device.
     acted on a held Esc before the system took it, and the system also passed each tapped Esc
     or Tab to the app over its pipe, so a tap counted twice. Now a plain Esc or Tab is held
     back until it is known to be a tap; a hold is the system's alone. Checked with written
-    key events; still to check with your own presses.
+    key events and with real presses (Dec 21).
     Tailscale, Recorder and Keyboard follow the same rule: a fresh press always counts, and
     a held key acts once.
   - [x] B2. One focus and text input contract (the input parts). Releases reach the text
