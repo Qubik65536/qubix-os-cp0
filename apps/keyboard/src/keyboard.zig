@@ -321,8 +321,10 @@ pub const Keyboard = struct {
         return action;
     }
 
-    /// Focus went to another program: let go of everything, but keep the session.
-    pub fn focusLost(self: *Keyboard) void {
+    /// The kit says whether the app is in front. On the way out it lets go of everything, since
+    /// the releases go to another program, but it keeps the session.
+    pub fn focused(self: *Keyboard, on: bool) void {
+        if (on) return;
         if (self.screen == .session) self.session.interrupt(&self.out);
         self.changed();
     }
@@ -664,7 +666,7 @@ test "a drag ends with Modes, focus loss and a lost connection, and the next cli
 
     _ = hit(app, "d");
     try std.testing.expect(simulatedOf(app).computer.buttons.left);
-    app.focusLost();
+    app.focused(false);
     try expectIdle(app);
     _ = send(app, "key down enter");
     try std.testing.expect(simulatedOf(app).computer.buttons.left);
@@ -683,6 +685,19 @@ test "a drag ends with Modes, focus loss and a lost connection, and the next cli
     try std.testing.expect(simulatedOf(app).computer.buttons.left);
     _ = send(app, "key up space");
     try expectIdle(app);
+}
+
+test "the kit tells the app that it left the front, and a held key comes up" {
+    // The kit looks for this name. Under another one the computer would keep the key down.
+    try std.testing.expect(@hasDecl(Keyboard, "focused"));
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = send(app, "key down a");
+    try std.testing.expect(!simulatedOf(app).computer.isIdle());
+    app.focused(false);
+    try expectIdle(app);
+    app.focused(true);
+    try std.testing.expectEqual(Screen.session, app.screen);
 }
 
 test "media keys go out in order, and only quieter and louder repeat" {
@@ -1062,7 +1077,7 @@ test "random keys keep every rule" {
             simulatedOf(app).drop();
             app.tick(1);
         } else if (choice < 4) {
-            app.focusLost();
+            app.focused(false);
         } else if (choice < 15) {
             if (app.tickInterval() != null) app.tick(random.uintLessThan(u32, 700));
         } else if (choice < 40 and held_count > 0) {
