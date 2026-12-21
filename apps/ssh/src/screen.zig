@@ -269,16 +269,21 @@ pub const Ssh = struct {
         self.message = null;
         if (event.ctrl or event.alt) return .none;
         switch (event.key) {
-            .character => |character| switch (character) {
+            .character => switch (letter) {
                 'f' => self.move(false),
                 'x' => self.move(true),
-                'p', 'P' => self.togglePin(),
+                'p' => self.togglePin(),
                 else => {},
             },
             .named => |named| switch (named) {
                 .up => self.move(false),
                 .down => self.move(true),
                 .enter => return self.connect(),
+        // Shift doesn't change what a letter does.
+        const letter = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
+        const moves = letter == 'f' or letter == 'x' or event.is(.up) or event.is(.down);
+        // A held key moves, but pins, opens and leaves only once.
+        if (event.repeat and !moves) return .none;
                 .esc => return .quit,
                 else => {},
             },
