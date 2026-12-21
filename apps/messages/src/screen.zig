@@ -285,6 +285,8 @@ pub const Messages = struct {
             .received => |received| {
                 const index = self.add(.{ .mine = false, .sender = received.sender, .sequence = received.sequence, .status = .received, .bytes = received.bytes, .len = received.len });
                 self.received_total += 1;
+                // Someone reading older texts keeps them in view.
+                if (self.scroll > 0) self.scroll = @min(self.scroll + lineCount(received.text()), self.totalLines() -| message_lines);
                 // A newer text replaces the banner and restarts its timer.
                 if (self.current == .radio) self.banner = .{ .message = index, .left_ms = banner_ms };
             },
@@ -903,6 +905,25 @@ test "the default settings still talk" {
     try std.testing.expect(app.talk != null);
     runPair(500);
     try std.testing.expect(app.link.?.budget.used(app.now_ms) > 0);
+}
+
+test "older texts stay in view while new ones arrive" {
+    setUpPair(.{}, 0x5c07);
+    const app = &test_apps[0];
+    for (0..8) |index| {
+        typeText(&test_apps[1], &.{'a' + @as(u8, @intCast(index))});
+        _ = press(&test_apps[1], .{ .named = .enter });
+        runPair(500);
+    }
+    try std.testing.expectEqual(8, app.total);
+    _ = press(app, .{ .named = .up });
+    typeText(&test_apps[1], "Meet at the north gate after the rain stops");
+    _ = press(&test_apps[1], .{ .named = .enter });
+    runPair(500);
+    // Two lines more, so the same five lines are two further up.
+    try std.testing.expectEqual(3, app.scroll);
+    for (0..3) |_| _ = press(app, .{ .named = .down });
+    try std.testing.expectEqual(0, app.scroll);
 }
 
 test "a spent budget refuses a text and keeps the draft" {
