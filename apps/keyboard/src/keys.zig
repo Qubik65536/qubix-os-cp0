@@ -1,5 +1,4 @@
-//! Key presses as this app reads them: whether Fn came with them, and whether they belong to a
-//! screen that has gone.
+//! Key presses as this app reads them: whether Fn, Shift or a repeat came with them.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -70,79 +69,6 @@ pub fn fromKit(event: kit.KeyEvent) Press {
         press.function = true;
     }
     return press;
-}
-
-/// The named keys first, then the characters of the protocol.
-const key_count = 64 + 128;
-
-fn index(key: Key) usize {
-    return switch (key) {
-        .named => |named| @backingInt(named),
-        .character => |value| 64 + @as(usize, value & 0x7f),
-    };
-}
-
-/// Which keys are down. After a screen changes, the keys still down belong to the old screen:
-/// their repeats and their release are dropped, so that nothing reaches the computer by accident.
-pub const Tracker = struct {
-    down: std.StaticBitSet(key_count) = .empty,
-    stale: std.StaticBitSet(key_count) = .empty,
-
-    /// The press, or nothing when it belongs to an old screen, or repeats or comes up without
-    /// having gone down here.
-    pub fn filter(self: *Tracker, press: Press) ?Press {
-        const at = index(press.key);
-        if (self.stale.isSet(at)) {
-            if (!press.down) {
-                self.stale.unset(at);
-                self.down.unset(at);
-            }
-            return null;
-        }
-        if (press.down and !press.repeat) {
-            self.down.set(at);
-            return press;
-        }
-        if (!self.down.isSet(at)) return null;
-        if (!press.down) self.down.unset(at);
-        return press;
-    }
-
-    /// Hands every key that is down to the old screen.
-    pub fn forgetHeld(self: *Tracker) void {
-        self.stale.setUnion(self.down);
-    }
-
-    pub fn isDown(self: *const Tracker, key: Key) bool {
-        return self.down.isSet(index(key)) and !self.stale.isSet(index(key));
-    }
-};
-
-fn characterPress(value: u8, down: bool) Press {
-    return .{ .key = .{ .character = value }, .down = down };
-}
-
-test "repeats and releases without a press here are dropped" {
-    var tracker: Tracker = .{};
-    const repeat: Press = .{ .key = .{ .character = 'a' }, .down = true, .repeat = true };
-    try std.testing.expectEqual(null, tracker.filter(repeat));
-    try std.testing.expect(tracker.filter(characterPress('a', true)).?.isNew());
-    try std.testing.expect(!tracker.filter(repeat).?.isNew());
-    try std.testing.expect(tracker.isDown(.{ .character = 'a' }));
-    try std.testing.expect(tracker.filter(characterPress('a', false)) != null);
-    try std.testing.expectEqual(null, tracker.filter(characterPress('a', false)));
-    try std.testing.expectEqual(null, tracker.filter(characterPress('b', false)));
-    try std.testing.expectEqual(null, tracker.filter(repeat));
-}
-
-test "keys held through a change of screen stay with the old screen" {
-    var tracker: Tracker = .{};
-    _ = tracker.filter(.{ .key = .{ .named = .enter }, .down = true });
-    tracker.forgetHeld();
-    try std.testing.expectEqual(null, tracker.filter(.{ .key = .{ .named = .enter }, .down = true }));
-    try std.testing.expectEqual(null, tracker.filter(.{ .key = .{ .named = .enter }, .down = false }));
-    // Pressed again, it belongs to the new screen.
-    try std.testing.expect(tracker.filter(.{ .key = .{ .named = .enter }, .down = true }).?.isNew());
 }
 
 test "Ctrl+Alt+Space and Ctrl+Alt+Esc stand in for Fn" {

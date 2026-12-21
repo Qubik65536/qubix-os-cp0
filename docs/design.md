@@ -1401,6 +1401,8 @@ Small details:
 - In the Shortcut field, `1` to `5` do the same with Shift or without.
 - A key that the keyboard repeats while held never acts again here: the computer repeats a
   held key by itself. A repeat of a key pressed before the screen opened sends nothing.
+- A key held through a change of screen or mode sends nothing, not even its release. A fresh
+  press always goes out, even when the release of the last one never came.
 
 Use the CardputerZero as another computer's keyboard and mouse.
 Choose a USB cable or Bluetooth Low Energy (LE) from one list.

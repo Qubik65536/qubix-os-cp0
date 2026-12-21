@@ -80,7 +80,8 @@ pub const Keyboard = struct {
     editor: ?Editor = null,
     /// Why the last save of a file failed.
     save_problem: ?anyerror = null,
-    tracker: keys.Tracker = .{},
+    /// Which screen each key that is down belongs to: this one, or one that has gone.
+    held_keys: kit.HeldKeys = .{},
     held_tap: ?HeldTap = null,
 
     pub fn rowCount(self: *const Keyboard) usize {
@@ -131,7 +132,8 @@ pub const Keyboard = struct {
 
     /// A new screen: keys still down belong to the old one and never reach the computer.
     fn changed(self: *Keyboard) void {
-        self.tracker.forgetHeld();
+        // Their releases are not needed: what the old screen sent is let go of already.
+        _ = self.held_keys.handOver();
         self.held_tap = null;
     }
 
@@ -297,7 +299,10 @@ pub const Keyboard = struct {
     }
 
     pub fn handleKey(self: *Keyboard, event: kit.KeyEvent) kit.Action {
-        const press = self.tracker.filter(keys.fromKit(event)) orelse return .none;
+        // A key held through a change of screen never reaches the computer, but a fresh press
+        // always does, even when the release of the last one never came.
+        const owned = self.held_keys.filter(event) orelse return .none;
+        const press = keys.fromKit(owned);
         // The form's text field has the keys first: while a word is spelled, Esc, Tab and Enter
         // are its own. Nothing typed there can reach the computer.
         if (self.screen == .session) if (self.editor) |*editor| {
@@ -573,12 +578,29 @@ test "Modes opens with Fn+Space, and the computer gets no part of it" {
     try std.testing.expectEqual(sent, simulatedOf(app).sent);
 }
 
+test "a fresh press goes out even when the release of a key held into Modes never came" {
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = send(app, "key down a\nkey down ctrl+alt+space\nkey up ctrl+alt+space");
+    _ = hit(app, "esc");
+    try std.testing.expectEqual(null, app.session.modes);
+    try expectIdle(app);
+    // The release of A was lost: its next press is still a press.
+    const sent = simulatedOf(app).sent;
+    _ = send(app, "key down a");
+    try std.testing.expectEqual(sent + 1, simulatedOf(app).sent);
+    try std.testing.expectEqual(0x04, keyboardReport(app, 0).keys[0]);
+    _ = send(app, "key up a");
+    try expectIdle(app);
+}
+
 test "a number held in Modes doesn't reach the new mode" {
     const app = startApp(0);
     connectByUsb(app);
     _ = send(app, "key down ctrl+alt+space\nkey up ctrl+alt+space\nkey down enter\nkey repeat enter\nkey repeat enter");
     try std.testing.expectEqual(sessions.Mode.type, app.session.mode);
-    _ = send(app, "key down enter\nkey up enter");
+    // Its repeats and its release stay with Modes.
+    _ = send(app, "key up enter");
     try std.testing.expectEqual(0, simulatedOf(app).sent);
 }
 
@@ -982,8 +1004,13 @@ fn isBrowsing(app: *const Keyboard) bool {
     return app.screen != .session or app.editor != null or app.session.modes != null;
 }
 
-fn isKeyDown(app: *const Keyboard, key: keys.Key) bool {
-    return app.tracker.isDown(key);
+/// A key with its letter in lower case.
+fn lowered(key: keys.Key) keys.Key {
+    return if (key == .character) .{ .character = std.ascii.toLower(key.character) } else key;
+}
+
+fn isKeyDown(app: *Keyboard, key: keys.Key) bool {
+    return app.held_keys.isDown(key);
 }
 
 /// What the computer holds must be what the keys of the device hold, in a mode that holds keys.
@@ -1018,8 +1045,8 @@ test "random keys keep every rule" {
     const characters = "fxzcqweasdrvbtpnemk12345KS!";
     const named = [_]kit.NamedKey{ .enter, .esc, .tab, .space, .backspace, .up, .down, .left, .right, .f5, .play, .quieter, .louder };
     const themes = [_]kit.Theme{ kit.BuiltInTheme.default.load(), kit.BuiltInTheme.orange.load() };
-    // Keys that are down on the keyboard of the device.
-    var held: [16]kit.KeyEvent = undefined;
+    // Keys that are down on the keyboard of the device, as many as the kit passes on.
+    var held: [kit.HeldKeys.capacity]kit.KeyEvent = undefined;
     var held_count: usize = 0;
     var visits: [std.enums.values(sessions.Mode).len]usize = @splat(0);
     var editing: usize = 0;
@@ -1077,8 +1104,9 @@ test "random keys keep every rule" {
             // Some keys come with Shift, as Shift+Enter or Shift+1 on the device. The step decides,
             // so that the random keys stay the same; capitals with Shift have tests of their own.
             if (step % 7 == 0 and !(event.key == .character and std.ascii.isAlphabetic(event.key.character))) event.shift = true;
+            // A letter with Shift or without is the same key of the device.
             const is_held = for (held[0..held_count]) |other| {
-                if (std.meta.eql(other.key, event.key)) break true;
+                if (std.meta.eql(lowered(other.key), lowered(event.key))) break true;
             } else false;
             if (!is_held) {
                 held[held_count] = event;
