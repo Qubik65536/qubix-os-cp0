@@ -116,22 +116,29 @@ pub fn isRoot() bool {
     };
 }
 
-/// A short prompt for 40 columns: the current folder's last name, then $, or # for root, as
-/// in "projects $ ". Bash and zsh write the home folder as ~. A plain POSIX shell has no
-/// such escape, so it shows the folder's name, read from PWD by parameter expansion.
-pub const bash_prompt = "\\W \\$ ";
-const zsh_prompt = "%1~ %(!.#.$) ";
-const posix_prompt = "${PWD##*/} $ ";
-const posix_root_prompt = "${PWD##*/} # ";
+/// The prompt for zsh and other shells, which get it in the environment: two lines, blocks with
+/// the facts, then $ (# for root) and the command, which so has the whole width. Bash and the
+/// Fish profile draw theirs in their own files. zsh can't drop user@host as a block or show a
+/// virtual environment from PS1 alone, so its first line is cut at the start when it is too
+/// wide, keeping the folder's end. A plain POSIX shell shows the whole folder from PWD.
+const zsh_prompt = "%-1<...<%K{blue} %n@%m %K{8} %~ %(1j.%K{white} %j .)%(?..%K{red} %? )%<<%k\n%F{yellow}%(!.#.$)%f ";
+const bash_prompt = "\\[\\e[100m\\] \\w \\[\\e[m\\]\\n\\[\\e[33m\\]\\$\\[\\e[m\\] ";
+const posix_prompt = "\x1b[100m ${PWD} \x1b[m\n\x1b[33m$\x1b[m ";
+const posix_root_prompt = "\x1b[100m ${PWD} \x1b[m\n\x1b[33m#\x1b[m ";
 
 /// The prompt that goes into the environment of a shell of this kind.
 fn environmentPrompt(kind: ShellKind) []const u8 {
     return switch (kind) {
+        // Bash gets its prompt from Terminal's rc file; this one is for bash without it.
         .bash => bash_prompt,
         .zsh => zsh_prompt,
         .other => if (isRoot()) posix_root_prompt else posix_prompt,
     };
 }
+
+/// Carries the path of Terminal's starship preset to its bash rc file and the Fish profile,
+/// which point STARSHIP_CONFIG at it when starship is there, and then remove this variable.
+pub const starship_variable = "QUBIX_STARSHIP_CONFIG";
 
 /// The program to start. Everything is prepared before fork(), since the child may not
 /// allocate.
@@ -171,11 +178,12 @@ pub const Command = struct {
         return try arena.dupeSentinel(u8, home, 0);
     }
 
-    /// The user's shell, interactive and not a login shell, in their home folder, with a
-    /// short prompt. `bash_rc` is Terminal's rc file for bash, which runs the user's
+    /// The user's shell, interactive and not a login shell, in their home folder, with
+    /// Terminal's prompt. `bash_rc` is Terminal's rc file for bash, which runs the user's
     /// ~/.bashrc and then sets the prompt, so that a long PS1 there doesn't win. Without it,
     /// the prompt goes into the environment, where the shell's own start files may change it.
-    pub fn shell(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, bash_rc: ?[]const u8) !Command {
+    /// `starship` is Terminal's starship preset, which the rc file uses when starship is there.
+    pub fn shell(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, bash_rc: ?[]const u8, starship: ?[]const u8) !Command {
         const path = try arena.dupeSentinel(u8, shellPath(environment), 0);
         const kind = shellKind(shellPath(environment));
         const rc = if (kind == .bash) bash_rc else null;
@@ -186,11 +194,13 @@ pub const Command = struct {
             argv[2] = try arena.dupeSentinel(u8, rc_path, 0);
         }
         argv[argv.len - 1] = "-i";
-        const prompt = [_][2][]const u8{.{ "PS1", environmentPrompt(kind) }};
+        var set: [1][2][]const u8 = .{.{ "PS1", environmentPrompt(kind) }};
+        if (rc != null) set[0] = .{ starship_variable, starship orelse "" };
+        const count: usize = if (rc == null or starship != null) 1 else 0;
         return .{
             .path = path,
             .argv = argv.ptr,
-            .envp = try programEnvironment(arena, environment, if (rc == null) &prompt else &.{}, &.{}),
+            .envp = try programEnvironment(arena, environment, set[0..count], &.{starship_variable}),
             .folder = try startFolder(arena, environment),
         };
     }
@@ -198,7 +208,7 @@ pub const Command = struct {
     /// With arguments, /bin/sh runs them in the home folder, as commandArgv describes, and
     /// their environment stays this app's. Without, the user's shell runs, as `shell` says.
     pub fn prepare(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, arguments: []const [:0]const u8) !Command {
-        if (arguments.len == 0) return shell(arena, environment, null);
+        if (arguments.len == 0) return shell(arena, environment, null, null);
         return .{
             .path = "/bin/sh",
             .argv = try commandArgv(arena, arguments),
@@ -480,6 +490,15 @@ pub const Pty = struct {
     }
 };
 
+/// Whether an environment block holds the variable, as "NAME=value".
+fn hasVariable(envp: [*:null]const ?[*:0]const u8, pair: []const u8) bool {
+    var index: usize = 0;
+    while (envp[index]) |entry| : (index += 1) {
+        if (std.mem.eql(u8, std.mem.span(entry), pair)) return true;
+    }
+    return false;
+}
+
 // Too large for the stack.
 var test_grid: @import("grid.zig").Grid = .{};
 
@@ -546,7 +565,7 @@ test "a title shows the program's name without its folder, and home as ~" {
     try std.testing.expectEqualStrings("env", try commandTitle(allocator, &.{"/usr/bin/env"}, null));
 }
 
-test "each kind of shell gets a short prompt: bash through its rc file, others in PS1" {
+test "each kind of shell gets Terminal's prompt: bash through its rc file, others in PS1" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     try std.testing.expectEqual(ShellKind.bash, shellKind("/bin/bash"));
@@ -554,19 +573,24 @@ test "each kind of shell gets a short prompt: bash through its rc file, others i
     try std.testing.expectEqual(ShellKind.other, shellKind("/bin/dash"));
     var environment = std.process.Environ.Map.init(arena.allocator());
     try environment.put("SHELL", "/bin/bash");
-    const bash = try Command.shell(arena.allocator(), &environment, "/state/bashrc");
+    // A starship setting from outside doesn't reach the rc file as Terminal's preset.
+    try environment.put(starship_variable, "/elsewhere.toml");
+    const bash = try Command.shell(arena.allocator(), &environment, "/state/bashrc", "/state/starship.toml");
     try std.testing.expectEqualStrings("--rcfile", std.mem.span(bash.argv[1].?));
     try std.testing.expectEqualStrings("/state/bashrc", std.mem.span(bash.argv[2].?));
     try std.testing.expectEqualStrings("-i", std.mem.span(bash.argv[3].?));
     try std.testing.expectEqual(null, bash.argv[4]);
+    try std.testing.expect(hasVariable(bash.envp, starship_variable ++ "=/state/starship.toml"));
+    try std.testing.expect(!hasVariable(bash.envp, starship_variable ++ "=/elsewhere.toml"));
+    const plain_bash = try Command.shell(arena.allocator(), &environment, "/state/bashrc", null);
+    try std.testing.expect(!hasVariable(plain_bash.envp, starship_variable ++ "=/elsewhere.toml"));
     try environment.put("SHELL", "/bin/zsh");
-    const zsh = try Command.shell(arena.allocator(), &environment, "/state/bashrc");
+    const zsh = try Command.shell(arena.allocator(), &environment, "/state/bashrc", "/state/starship.toml");
     try std.testing.expectEqualStrings("-i", std.mem.span(zsh.argv[1].?));
     try std.testing.expectEqual(null, zsh.argv[2]);
-    var found = false;
-    var index: usize = 0;
-    while (zsh.envp[index]) |pair| : (index += 1) {
-        if (std.mem.eql(u8, std.mem.span(pair), "PS1=" ++ zsh_prompt)) found = true;
-    }
-    try std.testing.expect(found);
+    try std.testing.expect(hasVariable(zsh.envp, "PS1=" ++ zsh_prompt));
+    try std.testing.expect(!hasVariable(zsh.envp, starship_variable ++ "=/state/starship.toml"));
+    // Two lines: the blocks, then the mark; the first line keeps its end when it is cut.
+    try std.testing.expect(std.mem.startsWith(u8, zsh_prompt, "%-1<...<%K{blue} %n@%m %K{8} %~ "));
+    try std.testing.expect(std.mem.endsWith(u8, zsh_prompt, "%k\n%F{yellow}%(!.#.$)%f "));
 }

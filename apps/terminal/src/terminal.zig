@@ -453,16 +453,18 @@ pub const Terminal = struct {
     /// Puts the app in a state for a documentation snapshot, without a shell.
     pub fn showExample(self: *Terminal, example: Example) void {
         self.setUp(null);
-        const prompt = "\x1b[33mterm $ ";
+        // As Terminal's rc file for bash draws the prompt: the blocks, then $ and the command.
+        const blocks = "\x1b[44m qubix@cp0 \x1b[100m ~/term ";
+        const prompt = blocks ++ "\x1b[m\r\n\x1b[33m$\x1b[m ";
         self.grid.feed("\x1b]0;qubix@cp0:~/term\x07");
         switch (example) {
-            .shell => self.grid.feed(prompt ++ "stty size\x1b[m\r\n8 40\r\n" ++
-                prompt ++ "printf 'one\\ntwo\\n' | wc -l\x1b[m\r\n2\r\n" ++
-                prompt ++ "cat mix.txt"),
+            .shell => self.grid.feed(prompt ++ "stty size\r\n8 40\r\n" ++
+                prompt ++ "cat notes\r\ncat: notes: No such file or directory\r\n" ++
+                blocks ++ "\x1b[41m 1 \x1b[m\r\n\x1b[33m$\x1b[m printf 'one\\ntwo\\n' | wc -l"),
             .wide => {
                 self.setWide(true);
                 self.pan = 25;
-                self.grid.feed(prompt ++ "cat mix.txt\x1b[m\r\n" ++
+                self.grid.feed(prompt ++ "cat mix.txt\r\n" ++
                     "\x1b[2mTrack                    Part    Pan  RMS (dBFS)   Peak (dBFS)     Note\x1b[m\r\n" ++
                     "Harbour Lights           Lead    L12  -12          -6              solo in bar 9\r\n" ++
                     "Harbour Lights           Echo    R20  -18          -9              tape delay\r\n" ++
@@ -475,20 +477,21 @@ pub const Terminal = struct {
                 self.grid.feed("69.8\r\n");
                 self.showEnd(.{ .code = 0 });
             },
-            // As qubix.fish draws it: the prompt in yellow, the suggestion in bright black,
-            // and the cursor before the suggestion.
+            // As qubix.fish draws it: the same blocks, a failed status, the suggestion in
+            // bright black, and the cursor before the suggestion.
             .fish => {
                 self.fish = true;
-                self.grid.feed("\x1b]0;~/t/demo\x07");
-                self.grid.feed("\x1b[33mdemo >\x1b[m cat missing\r\n" ++
+                const fish_blocks = "\x1b[44m qubix@cp0 \x1b[100m ~/demo ";
+                self.grid.feed("\x1b]0;~/demo\x07");
+                self.grid.feed(fish_blocks ++ "\x1b[m\r\n\x1b[33m$\x1b[m cat missing\r\n" ++
                     "cat: missing: No such file or directory\r\n" ++
-                    "\x1b[33mdemo !\x1b[m git log\x1b[90m --oneline --max-count=3\x1b[m\x1b[24D");
+                    fish_blocks ++ "\x1b[41m 1 \x1b[m\r\n\x1b[33m$\x1b[m git log\x1b[90m --oneline --max-count=3\x1b[m\x1b[24D");
             },
             // Chinese output takes two cells a character, and the next word is spelled at the
             // cursor with its candidates.
             .pinyin => {
-                self.grid.feed(prompt ++ "echo \u{4f60}\u{597d} > hi.txt\x1b[m\r\n" ++
-                    prompt ++ "cat hi.txt\x1b[m\r\n\u{4f60}\u{597d}\r\n" ++
+                self.grid.feed(prompt ++ "echo \u{4f60}\u{597d} > hi.txt\r\n" ++
+                    prompt ++ "cat hi.txt\r\n\u{4f60}\u{597d}\r\n" ++
                     prompt ++ "echo \u{4f60}\u{597d}");
                 self.input.language = .chinese;
                 for ("shijie") |letter| _ = self.input.handleKey(.{ .key = .{ .character = letter }, .down = true }, commit_room);
@@ -820,8 +823,11 @@ test "the examples render, and show what the sketches show" {
     var text: [256]u8 = undefined;
     terminal.showExample(.shell);
     terminal.render(&test_canvas, context);
-    try std.testing.expectEqualStrings("8 40", terminal.grid.rowText(1, &text));
-    try std.testing.expectEqualStrings("term $ cat mix.txt", terminal.grid.rowText(4, &text));
+    try std.testing.expectEqualStrings(" qubix@cp0  ~/term", terminal.grid.rowText(0, &text));
+    try std.testing.expectEqualStrings("$ stty size", terminal.grid.rowText(1, &text));
+    try std.testing.expectEqualStrings("8 40", terminal.grid.rowText(2, &text));
+    try std.testing.expectEqualStrings(" qubix@cp0  ~/term  1", terminal.grid.rowText(6, &text));
+    try std.testing.expectEqualStrings("$ printf 'one\\ntwo\\n' | wc -l", terminal.grid.rowText(7, &text));
     var title: [64]u8 = undefined;
     try std.testing.expectEqualStrings("~/term", terminal.titleText(64, &title));
     terminal.showExample(.wide);
@@ -830,10 +836,10 @@ test "the examples render, and show what the sketches show" {
     try std.testing.expectEqualStrings("Part", terminal.grid.rowText(1, &text)[25..29]);
     terminal.showExample(.fish);
     terminal.render(&test_canvas, context);
-    try std.testing.expectEqualStrings("demo ! git log --oneline --max-count=3", terminal.grid.rowText(2, &text));
-    // "demo ! " leaves 33 of 40 columns, as the design says; the cursor is after "git log".
-    try std.testing.expectEqual(14, terminal.grid.cursor.x);
-    try std.testing.expectEqualStrings("~/t/demo", terminal.titleText(64, &title));
+    try std.testing.expectEqualStrings("$ git log --oneline --max-count=3", terminal.grid.rowText(4, &text));
+    // "$ " leaves 38 of 40 columns, as the design says; the cursor is after "git log".
+    try std.testing.expectEqual(9, terminal.grid.cursor.x);
+    try std.testing.expectEqualStrings("~/demo", terminal.titleText(64, &title));
 }
 
 test "the title shows the columns in view and the input language" {
@@ -847,7 +853,7 @@ test "the title shows the columns in view and the input language" {
     // While a word is spelled, the hints are the input method's.
     try std.testing.expectEqualStrings("pick", terminal.hints()[0].action);
     // Chinese output takes two cells a character.
-    const line = terminal.grid.viewLine(2, 0);
+    const line = terminal.grid.viewLine(4, 0);
     try std.testing.expectEqual(0x4f60, line[0].character);
     try std.testing.expectEqual(0, line[1].character);
     try std.testing.expectEqual(0x597d, line[2].character);
@@ -1236,7 +1242,43 @@ test "fish gets Terminal's own configuration folder, and its programs the user's
     try std.testing.expect(screenHas(terminal, "/mine/qubix/terminal|/mine"));
 }
 
-test "the Fish profile: prompt, failure marker, long folders, suggestions and a home left alone" {
+/// Lets the shell run until it shows a prompt of two lines whose first ends in `ending`, with
+/// the cursor after "$ " on the second. Returns the row of the first line.
+fn waitForPrompt(terminal: *Terminal, ending: []const u8) !usize {
+    var text: [256]u8 = undefined;
+    var waited_ms: u32 = 0;
+    while (waited_ms < 10_000) : (waited_ms += 10) {
+        _ = terminal.tick(10);
+        const row = terminal.grid.cursor.y;
+        if (row > 0 and terminal.grid.cursor.x == 2) {
+            const mark = terminal.grid.rowText(row, &text);
+            if (std.mem.eql(u8, mark, "$") or std.mem.eql(u8, mark, "#")) {
+                if (std.mem.endsWith(u8, terminal.grid.rowText(row - 1, &text), ending)) return row - 1;
+            }
+        }
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    }
+    std.debug.print("waited for a prompt ending in \"{s}\":\n", .{ending});
+    for (0..terminal.grid.rows) |row| std.debug.print("{s}\n", .{terminal.grid.rowText(row, &text)});
+    return error.Timeout;
+}
+
+/// The background of each block of a prompt's first line, from left to right.
+fn blockInks(terminal: *const Terminal, row: usize, inks: []grids.Ink) []const grids.Ink {
+    var count: usize = 0;
+    var last: grids.Ink = grids.default_ink;
+    for (terminal.grid.viewLine(row, 0)[0..terminal.grid.columns]) |cell| {
+        const ink = cell.style.background;
+        if (ink != last and ink != grids.default_ink and count < inks.len) {
+            inks[count] = ink;
+            count += 1;
+        }
+        last = ink;
+    }
+    return inks[0..count];
+}
+
+test "the Fish profile: the blocks, a failed status, long folders, suggestions and a home left alone" {
     if (!ptys.supported) return error.SkipZigTest;
     const io = std.testing.io;
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
@@ -1252,14 +1294,25 @@ test "the Fish profile: prompt, failure marker, long folders, suggestions and a 
     const home = home_buffer[0..try directory.dir.realPathFile(io, ".", &home_buffer)];
     try system.put("HOME", home);
     const terminal = &test_terminal;
-    terminal.setUp(try profiles.fishCommand(arena.allocator(), &system, fish));
+    // Without Terminal's starship preset, so that fish draws its own prompt.
+    terminal.setUp(try profiles.fishCommand(arena.allocator(), &system, fish, null));
     _ = terminal.start();
-    // Rows end without their trailing spaces.
-    try waitFor(terminal, "~ >");
+    // user@host on blue, then home on bright black. Rows end without their trailing spaces.
+    var row = try waitForPrompt(terminal, "  ~");
+    var text: [256]u8 = undefined;
+    try std.testing.expect(std.mem.find(u8, terminal.grid.rowText(row, &text), "@") != null);
+    var inks: [8]grids.Ink = undefined;
+    try std.testing.expectEqualSlices(grids.Ink, &.{ 4, 8 }, blockInks(terminal, row, &inks));
+    // A failure adds its status on red, and a success takes it away.
     typeLine(terminal, "false\n");
-    try waitFor(terminal, "~ !");
-    typeLine(terminal, "mkdir a-folder-with-a-long-name; cd a-folder-with-a-long-name\n");
-    try waitFor(terminal, "a-folder-with-.. >");
+    row = try waitForPrompt(terminal, "~  1");
+    try std.testing.expectEqualSlices(grids.Ink, &.{ 4, 8, 1 }, blockInks(terminal, row, &inks));
+    typeLine(terminal, "true\n");
+    _ = try waitForPrompt(terminal, "  ~");
+    // Too wide for 40 columns: user@host goes, and the folder keeps its end.
+    typeLine(terminal, "mkdir -p a-folder-with-a-long-name/another-folder-with-a-long-name; cd a-folder-with-a-long-name/another-folder-with-a-long-name\n");
+    row = try waitForPrompt(terminal, "/another-folder-with-a-long-name");
+    try std.testing.expectEqualStrings(" ~/.../another-folder-with-a-long-name", terminal.grid.rowText(row, &text));
     // The programs see the user's configuration folder again.
     typeLine(terminal, "set -q XDG_CONFIG_HOME; or echo restored\n");
     try waitFor(terminal, "restored");
@@ -1276,7 +1329,6 @@ test "the Fish profile: prompt, failure marker, long folders, suggestions and a 
     } else return error.Timeout;
     _ = press(terminal, .right, false);
     typeLine(terminal, "\n");
-    var text: [256]u8 = undefined;
     waited_ms = 0;
     // A second "restored" shows that Enter ran the whole suggestion.
     while (waited_ms < 10_000) : (waited_ms += 10) {
@@ -1297,7 +1349,23 @@ test "the Fish profile: prompt, failure marker, long folders, suggestions and a 
     try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, ".config/fish", .{}));
 }
 
-test "bash starts with the short prompt, after a ~/.bashrc that sets a long one" {
+/// A home folder with a ~/.bashrc that sets a long prompt, and an environment for bash in it.
+fn bashHome(arena: std.mem.Allocator, directory: std.testing.TmpDir, path: []const u8) !std.process.Environ.Map {
+    try directory.dir.writeFile(std.testing.io, .{ .sub_path = ".bashrc", .data = long_prompt_rc });
+    var home_buffer: [1024]u8 = undefined;
+    const home = try arena.dupe(u8, home_buffer[0..try directory.dir.realPathFile(std.testing.io, ".", &home_buffer)]);
+    var environment = std.process.Environ.Map.init(arena);
+    try environment.put("PATH", path);
+    try environment.put("HOME", home);
+    try environment.put("SHELL", "/bin/bash");
+    // macOS's bash would print a notice about zsh first.
+    try environment.put("BASH_SILENCE_DEPRECATION_WARNING", "1");
+    return environment;
+}
+
+const long_prompt_rc = "PS1='qubix@cp0:/a/long/folder/for/the/prompt \\$ '\nalias greet='echo from-bashrc'\n";
+
+test "bash shows the prompt of two lines, after a ~/.bashrc that sets a long one" {
     if (!ptys.supported) return error.SkipZigTest;
     const io = std.testing.io;
     std.Io.Dir.cwd().access(io, "/bin/bash", .{ .execute = true }) catch return error.SkipZigTest;
@@ -1305,31 +1373,110 @@ test "bash starts with the short prompt, after a ~/.bashrc that sets a long one"
     defer directory.cleanup();
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    var home_buffer: [1024]u8 = undefined;
-    const home = home_buffer[0..try directory.dir.realPathFile(io, ".", &home_buffer)];
-    const user_rc = "PS1='qubix@cp0:/a/long/folder/for/the/prompt \\$ '\nalias greet='echo from-bashrc'\n";
-    try directory.dir.writeFile(io, .{ .sub_path = ".bashrc", .data = user_rc });
-    var environment = std.process.Environ.Map.init(arena.allocator());
-    try environment.put("PATH", "/usr/bin:/bin");
-    try environment.put("HOME", home);
-    try environment.put("SHELL", "/bin/bash");
-    // macOS's bash would print a notice about zsh first.
-    try environment.put("BASH_SILENCE_DEPRECATION_WARNING", "1");
+    var environment = try bashHome(arena.allocator(), directory, "/usr/bin:/bin");
+    // Terminal writes its rc file and the starship preset; without the preset's variable, bash
+    // draws Terminal's own prompt even where starship is installed.
+    const prepared = try profiles.prepare(arena.allocator(), io, &environment, &.{});
+    const rc = std.mem.span(prepared.argv[2].?);
     const terminal = &test_terminal;
-    terminal.setUp(try profiles.prepare(arena.allocator(), io, &environment, &.{}));
+    terminal.setUp(try ptys.Command.shell(arena.allocator(), &environment, rc, null));
     _ = terminal.start();
-    const mark = if (ptys.isRoot()) "#" else "$";
-    // Rows end without their trailing spaces.
-    try waitFor(terminal, "~ " ++ mark);
-    try std.testing.expect(!screenHas(terminal, "qubix@cp0"));
+    var row = try waitForPrompt(terminal, " ~");
+    try std.testing.expect(!screenHas(terminal, "qubix@cp0:/a/long"));
+    // Keys typed before the shell reads them may be lost on macOS, so a first command shows
+    // that it does.
+    typeLine(terminal, "echo ready\n");
+    try waitFor(terminal, "ready");
+    row = try waitForPrompt(terminal, "  ~");
+    var text: [256]u8 = undefined;
+    const first = terminal.grid.rowText(row, &text);
+    try std.testing.expect(first[0] == ' ' and std.mem.find(u8, first, "@") != null);
+    var inks: [8]grids.Ink = undefined;
+    try std.testing.expectEqualSlices(grids.Ink, &.{ 4, 8 }, blockInks(terminal, row, &inks));
     // The user's ~/.bashrc still ran.
     typeLine(terminal, "greet\n");
     try waitFor(terminal, "from-bashrc");
-    typeLine(terminal, "mkdir projects; cd projects\n");
-    try waitFor(terminal, "projects " ++ mark);
+    // A failure adds its status on red, and a success takes it away.
+    typeLine(terminal, "false\n");
+    row = try waitForPrompt(terminal, "~  1");
+    try std.testing.expectEqualSlices(grids.Ink, &.{ 4, 8, 1 }, blockInks(terminal, row, &inks));
+    typeLine(terminal, "true\n");
+    _ = try waitForPrompt(terminal, "  ~");
+    // Too wide for 40 columns: user@host goes, and the folder keeps its end.
+    typeLine(terminal, "mkdir -p a-folder-with-a-long-name/another-folder-with-a-long-name; cd a-folder-with-a-long-name/another-folder-with-a-long-name\n");
+    row = try waitForPrompt(terminal, "/another-folder-with-a-long-name");
+    try std.testing.expectEqualStrings(" ~/.../another-folder-with-a-long-name", terminal.grid.rowText(row, &text));
+    // A virtual environment and a background job get blocks of their own.
+    typeLine(terminal, "cd; VIRTUAL_ENV=/srv/demo-env; sleep 30 & false\n");
+    row = try waitForPrompt(terminal, "~  demo-env  1  1");
+    try std.testing.expectEqualSlices(grids.Ink, &.{ 8, 2, 7, 1 }, blockInks(terminal, row, &inks));
+    typeLine(terminal, "kill %1; exit\n");
+    try waitForQuit(terminal);
+    var buffer: [4096]u8 = undefined;
+    try std.testing.expectEqualStrings(long_prompt_rc, try directory.dir.readFile(io, ".bashrc", &buffer));
+    try std.testing.expectEqualStrings(profiles.bash_rc, try directory.dir.readFile(io, ".local/state/qubix/terminal/bashrc", &buffer));
+    try std.testing.expectEqualStrings(profiles.starship_preset, try directory.dir.readFile(io, ".local/state/qubix/terminal/starship.toml", &buffer));
+}
+
+/// The folder of starship, when it is installed.
+fn findStarship(buffer: []u8) ?[]const u8 {
+    var system = std.process.Environ.Map.init(std.testing.allocator);
+    defer system.deinit();
+    system.put("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin") catch return null;
+    const path = profiles.findProgram(std.testing.io, &system, "starship", buffer) orelse return null;
+    return std.fs.path.dirnamePosix(path);
+}
+
+/// Checks that starship draws Terminal's blocks: user@host and home, then a failed status.
+fn expectStarshipBlocks(terminal: *Terminal) !void {
+    var row = try waitForPrompt(terminal, "  ~");
+    var text: [256]u8 = undefined;
+    const first = terminal.grid.rowText(row, &text);
+    try std.testing.expect(first[0] == ' ' and std.mem.find(u8, first, "@") != null);
+    var inks: [8]grids.Ink = undefined;
+    try std.testing.expectEqualSlices(grids.Ink, &.{ 4, 8 }, blockInks(terminal, row, &inks));
+    typeLine(terminal, "false\n");
+    row = try waitForPrompt(terminal, "~  1");
+    try std.testing.expectEqualSlices(grids.Ink, &.{ 4, 8, 1 }, blockInks(terminal, row, &inks));
     typeLine(terminal, "exit\n");
     try waitForQuit(terminal);
-    var buffer: [256]u8 = undefined;
-    try std.testing.expectEqualStrings(user_rc, try directory.dir.readFile(io, ".bashrc", &buffer));
-    try std.testing.expectEqualStrings(profiles.bash_rc, try directory.dir.readFile(io, ".local/state/qubix/terminal/bashrc", &buffer));
+}
+
+test "with starship installed, bash draws the same blocks from Terminal's preset" {
+    if (!ptys.supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    std.Io.Dir.cwd().access(io, "/bin/bash", .{ .execute = true }) catch return error.SkipZigTest;
+    var starship_buffer: [1024]u8 = undefined;
+    const folder = findStarship(&starship_buffer) orelse return error.SkipZigTest;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var environment = try bashHome(arena.allocator(), directory, try std.fmt.allocPrint(arena.allocator(), "{s}:/usr/bin:/bin", .{folder}));
+    const terminal = &test_terminal;
+    terminal.setUp(try profiles.prepare(arena.allocator(), io, &environment, &.{}));
+    _ = terminal.start();
+    try expectStarshipBlocks(terminal);
+}
+
+test "with starship installed, the Fish profile draws the same blocks from Terminal's preset" {
+    if (!ptys.supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    var starship_buffer: [1024]u8 = undefined;
+    const folder = findStarship(&starship_buffer) orelse return error.SkipZigTest;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var home_buffer: [1024]u8 = undefined;
+    const home = home_buffer[0..try directory.dir.realPathFile(io, ".", &home_buffer)];
+    var environment = std.process.Environ.Map.init(arena.allocator());
+    try environment.put("PATH", try std.fmt.allocPrint(arena.allocator(), "{s}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", .{folder}));
+    try environment.put("HOME", home);
+    var fish_buffer: [1024]u8 = undefined;
+    _ = profiles.findProgram(io, &environment, "fish", &fish_buffer) orelse return error.SkipZigTest;
+    const terminal = &test_terminal;
+    terminal.setUp(try profiles.prepareFish(arena.allocator(), io, &environment));
+    _ = terminal.start();
+    try expectStarshipBlocks(terminal);
 }

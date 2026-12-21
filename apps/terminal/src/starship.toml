@@ -1,0 +1,131 @@
+# Terminal's preset for starship, written to Terminal's state folder at each start. It draws
+# the same two lines as Terminal's own prompt: blocks with the facts, then $ and the command.
+# Each block is a background colour with a space on each side; Terminal draws each colour
+# from the theme and keeps the text on it readable. Symbols are ASCII, which the font draws.
+
+add_newline = false
+format = """
+$username\
+$hostname\
+$directory\
+$python\
+$c\
+$cpp\
+$golang\
+$java\
+$lua\
+$nodejs\
+$ocaml\
+$ruby\
+$rust\
+$zig\
+$all\
+$jobs\
+$status\
+$line_break\
+$character"""
+
+[username]
+show_always = true
+format = "[ $user]($style)"
+style_user = "bg:blue"
+style_root = "bg:blue"
+
+[hostname]
+ssh_only = false
+format = "[@$hostname ]($style)"
+style = "bg:blue"
+
+[directory]
+format = "[ $path$read_only ]($style)"
+style = "bg:bright-black"
+read_only = " ro"
+read_only_style = "bg:bright-black"
+truncation_length = 3
+truncation_symbol = ".../"
+truncate_to_repo = false
+
+# Only a virtual environment, as Terminal's own prompt shows it.
+[python]
+format = "[ $virtualenv ]($style)"
+style = "bg:green"
+detect_extensions = []
+detect_files = []
+detect_folders = []
+
+[c]
+format = "[ $symbol($version) ]($style)"
+symbol = "C "
+style = "bg:green"
+
+[cpp]
+format = "[ $symbol($version) ]($style)"
+symbol = "C++ "
+style = "bg:green"
+
+[golang]
+format = "[ $symbol($version) ]($style)"
+symbol = "go "
+style = "bg:green"
+
+[java]
+format = "[ $symbol($version) ]($style)"
+symbol = "java "
+style = "bg:green"
+
+[lua]
+format = "[ $symbol($version) ]($style)"
+symbol = "lua "
+style = "bg:green"
+
+[nodejs]
+format = "[ $symbol($version) ]($style)"
+symbol = "node "
+style = "bg:green"
+
+[ocaml]
+format = "[ $symbol($version) ]($style)"
+symbol = "ml "
+style = "bg:green"
+
+[ruby]
+format = "[ $symbol($version) ]($style)"
+symbol = "rb "
+style = "bg:green"
+
+[rust]
+format = "[ $symbol($version) ]($style)"
+symbol = "rs "
+style = "bg:green"
+
+[zig]
+format = "[ $symbol($version) ]($style)"
+symbol = "zig "
+style = "bg:green"
+
+[jobs]
+format = "[ $number ]($style)"
+number_threshold = 1
+style = "bg:white"
+
+[status]
+disabled = false
+format = "[ $status ]($style)"
+style = "bg:red"
+
+[character]
+success_symbol = "[\\$](yellow)"
+error_symbol = "[\\$](yellow)"
+
+# No git branch, as in Terminal's own prompt.
+[git_branch]
+disabled = true
+
+[git_commit]
+disabled = true
+
+[git_state]
+disabled = true
+
+[git_status]
+disabled = true

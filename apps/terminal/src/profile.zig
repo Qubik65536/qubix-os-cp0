@@ -6,8 +6,10 @@
 //! fish history and login shell stay as they are. Without fish, Terminal runs the user's
 //! shell and says why once.
 //!
-//! Bash gets an rc file of Terminal's own, in the state folder, which runs the user's
-//! ~/.bashrc and then sets the short prompt. The user's files are never changed.
+//! Bash gets an rc file of Terminal's own, qubix.bash, in the state folder, which runs the
+//! user's ~/.bashrc and then sets Terminal's prompt of two lines. Beside it lies a preset for
+//! starship with the same look, which bash and fish use when starship is in PATH. The user's
+//! files are never changed.
 //!
 //! terminal.conf lies beside the system's settings, in the folder that kit.paths.config finds:
 //! $XDG_CONFIG_HOME/qubix, else ~/.config/qubix, or the one in QUBIX_HOME when that is set.
@@ -24,6 +26,10 @@ pub const Profile = enum { shell, fish };
 
 /// What fish runs after its own configuration and before the first prompt.
 pub const fish_init = @embedFile("qubix.fish");
+/// Terminal's rc file for bash. bash reads it instead of ~/.bashrc, so it runs that first.
+pub const bash_rc = @embedFile("qubix.bash");
+/// Terminal's preset for starship.
+pub const starship_preset = @embedFile("starship.toml");
 
 const max_path = 1024;
 const max_file_size = 1024;
@@ -65,39 +71,44 @@ pub fn findProgram(io: std.Io, environment: *const std.process.Environ.Map, name
     return null;
 }
 
-/// Terminal's rc file for bash. bash reads it instead of ~/.bashrc, so it runs that first.
-pub const bash_rc = "# Terminal writes this file at each start. It runs your ~/.bashrc, then sets a\n" ++
-    "# short prompt for 40 columns: the folder's name and $.\n" ++
-    "if [ -f ~/.bashrc ]; then . ~/.bashrc; fi\n" ++
-    "PS1='" ++ ptys.bash_prompt ++ "'\n";
-
-/// Writes bash_rc into Terminal's state folder and gives its path, or null when it can't be
-/// written, so that bash still starts.
-fn writeBashRc(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) ?[]const u8 {
+/// Writes one of Terminal's files into its state folder and gives its path, or null when it
+/// can't be written, so that the shell still starts, with a plainer prompt.
+fn writeStateFile(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map, name: []const u8, data: []const u8) ?[]const u8 {
     var path_buffer: [max_path]u8 = undefined;
-    const path = kit.paths.state(environment, "terminal/bashrc", &path_buffer) orelse return null;
+    const path = kit.paths.state(environment, name, &path_buffer) orelse return null;
     kit.paths.makeParent(io, path) catch return null;
-    std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = bash_rc }) catch return null;
+    std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = data }) catch return null;
     return arena.dupe(u8, path) catch null;
 }
 
-/// The user's shell with the short prompt, through Terminal's rc file when it is bash.
+fn writeStarshipPreset(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) ?[]const u8 {
+    return writeStateFile(arena, io, environment, "terminal/starship.toml", starship_preset);
+}
+
+/// The user's shell with Terminal's prompt, through Terminal's rc file when it is bash.
 pub fn prepareShell(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) !ptys.Command {
     const bash = ptys.shellKind(ptys.Command.shellPath(environment)) == .bash;
-    return ptys.Command.shell(arena, environment, if (bash) writeBashRc(arena, io, environment) else null);
+    if (!bash) return ptys.Command.shell(arena, environment, null, null);
+    const rc = writeStateFile(arena, io, environment, "terminal/bashrc", bash_rc);
+    return ptys.Command.shell(arena, environment, rc, writeStarshipPreset(arena, io, environment));
 }
 
 /// fish with the Qubix profile. Its configuration folder is Terminal's own; qubix.fish gives
 /// programs started from fish the user's folder back, which QUBIX_XDG_CONFIG_HOME carries.
-pub fn fishCommand(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, fish: []const u8) !ptys.Command {
+/// `starship` is the path of Terminal's starship preset, for when starship is there.
+pub fn fishCommand(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, fish: []const u8, starship: ?[]const u8) !ptys.Command {
     var folder_buffer: [max_path]u8 = undefined;
     const folder = kit.paths.config(environment, "terminal", &folder_buffer) orelse return error.NoHomeFolder;
-    var set: [2][2][]const u8 = undefined;
+    var set: [3][2][]const u8 = undefined;
     var count: usize = 0;
     set[count] = .{ "XDG_CONFIG_HOME", try arena.dupe(u8, folder) };
     count += 1;
     if (environment.get("XDG_CONFIG_HOME")) |original| {
         set[count] = .{ "QUBIX_XDG_CONFIG_HOME", original };
+        count += 1;
+    }
+    if (starship) |path| {
+        set[count] = .{ ptys.starship_variable, path };
         count += 1;
     }
     const path = try arena.dupeSentinel(u8, fish, 0);
@@ -109,7 +120,7 @@ pub fn fishCommand(arena: std.mem.Allocator, environment: *const std.process.Env
     return .{
         .path = path,
         .argv = argv.ptr,
-        .envp = try ptys.programEnvironment(arena, environment, set[0..count], &.{"QUBIX_XDG_CONFIG_HOME"}),
+        .envp = try ptys.programEnvironment(arena, environment, set[0..count], &.{ "QUBIX_XDG_CONFIG_HOME", ptys.starship_variable }),
         .folder = try ptys.Command.startFolder(arena, environment),
         .fish = true,
     };
@@ -119,7 +130,7 @@ pub fn fishCommand(arena: std.mem.Allocator, environment: *const std.process.Env
 pub fn prepareFish(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) !ptys.Command {
     var fish_buffer: [max_path]u8 = undefined;
     if (findProgram(io, environment, "fish", &fish_buffer)) |fish| {
-        if (fishCommand(arena, environment, fish)) |command| return command else |_| {}
+        if (fishCommand(arena, environment, fish, writeStarshipPreset(arena, io, environment))) |command| return command else |_| {}
     }
     var command = try prepareShell(arena, io, environment);
     const shell = std.fs.path.basenamePosix(ptys.Command.shellPath(environment));
@@ -128,7 +139,7 @@ pub fn prepareFish(arena: std.mem.Allocator, io: std.Io, environment: *const std
 }
 
 /// What Terminal runs: the arguments as a command; else fish with the Qubix profile, when
-/// terminal.conf chooses it and fish is installed; else the user's shell with a short prompt.
+/// terminal.conf chooses it and fish is installed; else the user's shell with Terminal's prompt.
 pub fn prepare(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map, arguments: []const [:0]const u8) !ptys.Command {
     if (arguments.len > 0) return ptys.Command.prepare(arena, environment, arguments);
     if (load(io, environment) == .fish) return prepareFish(arena, io, environment);
@@ -179,9 +190,76 @@ test "the fish configuration uses named colours only, globally, and draws its ow
         }
     }
     try std.testing.expect(colours > 20);
-    for ([_][]const u8{ "function fish_prompt", "set mark '!'", "fish_color_autosuggestion brblack", "set -g fish_history qubix" }) |part| {
+    for ([_][]const u8{ "function fish_prompt", "fish_color_autosuggestion brblack", "set -g fish_history qubix" }) |part| {
         try std.testing.expect(std.mem.find(u8, fish_init, part) != null);
     }
+}
+
+/// Where `part` first lies in `text`; the test fails without it.
+fn findPart(text: []const u8, part: []const u8) !usize {
+    return std.mem.find(u8, text, part) orelse {
+        std.debug.print("missing: {s}\n", .{part});
+        return error.TestUnexpectedResult;
+    };
+}
+
+test "the Fish prompt draws the blocks of bash's, in the same order and colours" {
+    // user@host, the folder, a virtual environment, jobs and a failed status, then $.
+    var at: usize = try findPart(fish_init, "function fish_prompt");
+    for ([_][]const u8{ "--background blue", "--background brblack", "--background green", "--background white", "--background red", "set_color normal", "printf '\\n'", "set_color yellow" }) |part| {
+        at += try findPart(fish_init[at..], part) + part.len;
+    }
+    var lines = std.mem.tokenizeScalar(u8, bash_rc, '\n');
+    var codes: [5][]const u8 = undefined;
+    var count: usize = 0;
+    while (lines.next()) |line| {
+        const start = std.mem.find(u8, line, "\\[\\e[") orelse continue;
+        const code = line[start + 5 ..][0..2];
+        if (code[1] == 'm' or count == codes.len) continue;
+        codes[count] = code;
+        count += 1;
+    }
+    // Blue, bright black, green, white and red, as background codes.
+    try std.testing.expectEqual(5, count);
+    for ([_][]const u8{ "44", "10", "42", "47", "41" }, codes) |wanted, code| try std.testing.expectEqualStrings(wanted, code);
+    // With starship, its own prompt from Terminal's preset; the variable goes either way.
+    const starship = try findPart(fish_init, "starship init fish | source");
+    try std.testing.expect(try findPart(fish_init, "set -e QUBIX_STARSHIP_CONFIG") > starship);
+    // The profile's last command succeeds, so that the first prompt shows no failed status.
+    try std.testing.expect(std.mem.endsWith(u8, fish_init, "    set -e QUBIX_STARSHIP_CONFIG\nend\n"));
+}
+
+test "the bash rc file runs the user's first and keeps their PROMPT_COMMAND" {
+    const user = try findPart(bash_rc, ". ~/.bashrc");
+    try std.testing.expect(try findPart(bash_rc, "__qubix_starship=${QUBIX_STARSHIP_CONFIG-}") < user);
+    try std.testing.expect(try findPart(bash_rc, "eval \"$(starship init bash)\"") > user);
+    try std.testing.expect(try findPart(bash_rc, "PROMPT_COMMAND=$'__qubix_keep\\n'\"${PROMPT_COMMAND-}\"$'\\n__qubix_prompt'") > user);
+    // A folder's name is text in a variable, never prompt code.
+    _ = try findPart(bash_rc, "PS1+='\\[\\e[100m\\] ${__qubix_shown_folder} '");
+}
+
+test "the starship preset has the same blocks, ASCII symbols and no git branch" {
+    for (starship_preset) |byte| try std.testing.expect(byte < 0x80);
+    _ = try findPart(starship_preset, "format = \"\"\"\n$username\\\n$hostname\\\n$directory\\\n$python\\\n");
+    _ = try findPart(starship_preset, "$all\\\n$jobs\\\n$status\\\n$line_break\\\n$character\"\"\"");
+    _ = try findPart(starship_preset, "add_newline = false");
+    for ([_][]const u8{ "git_branch", "git_commit", "git_state", "git_status" }) |module| {
+        var buffer: [64]u8 = undefined;
+        _ = try findPart(starship_preset, try std.fmt.bufPrint(&buffer, "[{s}]\ndisabled = true", .{module}));
+    }
+    // Only backgrounds that Terminal maps to theme roles; the text colour is Terminal's choice.
+    const backgrounds = [_][]const u8{ "bg:blue", "bg:bright-black", "bg:green", "bg:white", "bg:red" };
+    var lines = std.mem.tokenizeScalar(u8, starship_preset, '\n');
+    var styles: usize = 0;
+    while (lines.next()) |line| {
+        if (!std.mem.startsWith(u8, line, "style") and !std.mem.startsWith(u8, line, "read_only_style")) continue;
+        styles += 1;
+        const value = std.mem.trim(u8, line[std.mem.findScalar(u8, line, '=').? + 1 ..], " \"");
+        for (backgrounds) |background| {
+            if (std.mem.eql(u8, value, background)) break;
+        } else return error.NotATerminalBackground;
+    }
+    try std.testing.expect(styles > 10);
 }
 
 test "fish is found in PATH; without it the shell runs and says why" {

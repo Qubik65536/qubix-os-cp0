@@ -1065,7 +1065,7 @@ Brightness. Swapping rows leaves every setting's value unchanged.
 
 | 40 columns | Columns 26 to 65 of 80 | Pinyin |
 | --- | --- | --- |
-| ![A shell with stty size and a pipeline that counts two lines](pictures/terminal.png) | ![The panned mix.txt table with the pan bar below](pictures/terminal-wide.png) | ![echo 你好 with shijie being spelled and six candidates below it](pictures/terminal-pinyin.png) |
+| ![Two-line prompts: qubix@cp0 and ~/term as blocks above each $, stty size, a failed cat with a status block of 1, and a pipeline being typed](pictures/terminal.png) | ![The panned mix.txt table with the pan bar below](pictures/terminal-wide.png) | ![echo 你好 with shijie being spelled and six candidates below it](pictures/terminal-pinyin.png) |
 
 **Built: the first version.** The `terminal` tile runs `$SHELL` (else `/bin/sh`) on a
 pseudoterminal in the home folder, with `TERM=xterm`. F6 switches between 40 columns with
@@ -1073,7 +1073,8 @@ wrapping and 80 columns, and F4 and F5 pan by five columns; the program is told 
 size. Ctrl+F4, Ctrl+F5 and Ctrl+F6 send those keys to the program instead. The other keys,
 a tap of Esc and Ctrl+letters go to the program. Terminal keeps running in the background,
 so jobs go on while another app is in front. The screen handles the escape sequences
-that shells, `less`, `top` and `vi` use, and maps their colours to theme roles. Alt+PgUp
+that shells, `less`, `top` and `vi` use, and maps their colours to theme roles, as
+below. Alt+PgUp
 and Alt+PgDn scroll back through 500 lines. Terminal quits when the shell ends. Tested
 headless on macOS and Linux and with the device build in an arm64 Linux container; not yet
 on the device. While a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn its
@@ -1101,19 +1102,56 @@ and ends in `~`. The bell is a line in the highlight colour
 under the title bar. [SSH](#ssh) sessions run in Terminal, so they get the same. Tested
 headless with a shell that reads `A你好B` typed this way.
 
-**Built (Dec 21, 2026): a short prompt and title at 40 columns.** A prompt such as
-`user@host:~/a/long/folder $ ` leaves little room for the command, so Terminal starts the
-shell with a short one: the current folder's last name and `$ `, such as `projects $ `, or
-`~ $ ` in the home folder, and `#` for root. Bash reads an rc file of Terminal's own,
-`~/.local/state/qubix/terminal/bashrc` (`kit.paths.state`), written at each start: it runs
-the user's `~/.bashrc` when there is one, then sets `PS1`, so a long prompt there doesn't
-win. Other shells get `PS1` in the environment: zsh's form for zsh, and for other POSIX
-shells the folder's name from `PWD`, without `~` for home; their own start files may set
-another. The user's files are never changed. A title of the form `user@host: path` or
-`user@host:path`, as shells set it, shows as the path alone, so it reads `~/projects 40 EN`;
-other titles stay as the program sets them, and a command that Terminal runs for another
-app keeps its own title. Tested headless on macOS with bash and a `~/.bashrc` that sets a
-long prompt; not yet on the device.
+**Decided (Dec 21, 2026): a prompt of two lines, in blocks.** It replaces the short prompt
+of the same day, the folder's name and `$`, which left room for the command but dropped the
+facts. Line 1 is a strip of filled blocks, each with a space on each side and no cell
+between them: `user@host` on the main colour, the folder with `~` for home on the darker
+block, then, only when they apply, a Python virtual environment's name, the number of
+background jobs, and the last command's exit status when it is not 0, on the highlight
+colour. Line 2 is `$ ` in the highlight colour, `#` for root, and the command, which so has
+the whole width. There is no git branch. When line 1 is wider than the columns, `user@host`
+goes first, then the folder keeps its end after `...`, from the last whole folder name that
+fits, as in `~/.../qubix`; this is worked out at each prompt from `COLUMNS`, so it follows
+F6. Every shell that Terminal starts looks the same: bash, the Fish profile, and starship
+when it is installed.
+
+**Built (Dec 21, 2026): the prompt of two lines.** Bash reads an rc file of Terminal's own,
+`~/.local/state/qubix/terminal/bashrc` (`kit.paths.state`), written at each start from
+[qubix.bash](../apps/terminal/src/qubix.bash): it runs the user's `~/.bashrc` when there is
+one, then sets a `PROMPT_COMMAND` that builds `PS1` for the width, after the user's own
+`PROMPT_COMMAND`, which it keeps and which still sees the last status. The text of the
+blocks sits in variables that `PS1` names, so a folder's name is never read as prompt code.
+The [Fish profile](#optional-fish-profile) draws the same blocks. zsh gets the prompt in
+`PS1` in the environment, where its start files, such as macOS's `/etc/zshrc`, may set
+another: from `PS1` alone zsh can't drop a block or see a virtual environment, so its line 1
+is cut at the start when it is too wide, which drops `user@host` first and keeps the
+folder's end. Other POSIX shells show the whole folder on the darker block above `$`. The
+user's files are never changed. A title of the form `user@host: path` or `user@host:path`,
+as shells set it, shows as the path alone, so it reads `~/projects 40 EN`; other titles stay
+as the program sets them, and a command that Terminal runs for another app keeps its own
+title. Tested headless on macOS with bash 3.2 and a `~/.bashrc` that sets a long prompt, a
+failing command, a narrow folder, a virtual environment and a background job, and with fish
+4.9 and starship 1.27; not yet on the device.
+
+**Built: starship.** Beside the rc file Terminal writes a preset for
+[starship](https://starship.rs/), `~/.local/state/qubix/terminal/starship.toml`, from
+[starship.toml](../apps/terminal/src/starship.toml). When `starship` is in `PATH`, after the
+user's `~/.bashrc` for bash, Terminal's bash and Fish profile point `STARSHIP_CONFIG` at it
+and start starship, which then draws the same two lines and colours. Ten common
+languages, such as C, Rust, Node.js, OCaml and Zig, get blocks of their own on the
+virtual environment's colour, with ASCII symbols, since the font draws ASCII; starship's
+other modules follow in its own style. starship cuts the folder by its number of names, not
+by the width, and keeps `user@host`.
+
+**Built: background colours and the seam.** Background colours follow the text colours'
+roles: red, yellow and magenta, and their bright forms, the highlight colour; green and cyan
+the icon colour; blue the main colour; bright black the wallpaper colour; white the name
+colour. Black stays the screen's own. Default text on them stays readable: text-on-main on
+main, the name colour on the wallpaper colour, and the background colour on the others,
+each at a contrast of at least 4.5 in both themes. Where two different background colours
+meet, the last pixel of the left cell stays the screen's own, so coloured blocks side by
+side, as in the prompt, read as separate blocks without a cell between them. This helps
+every program's coloured runs.
 
 Terminal opens the current user's configured interactive shell on the
 CardputerZero. Use installed Linux commands, scripts, pipes, redirection and job
@@ -1143,20 +1181,18 @@ Programs must also be able to receive the function keys used for the view.
 
 **Built.** A line `profile fish` in `~/.config/qubix/terminal.conf` starts fish with a
 Qubix configuration of its own; the user's fish configuration and login shell stay
-untouched. Its prompt is already short, so it stays as below. Without fish, Terminal says so once and starts the usual shell. Tested with
-fish 4.9 on macOS.
+untouched. Its prompt has the two lines of [Terminal's prompt](#terminal), with the same
+blocks, colours and cutting; with starship installed, starship draws them from Terminal's
+preset. Without fish, Terminal says so once and starts the usual shell. Tested with fish
+4.9 on macOS.
 
 Terminal will use the user's configured shell by default. Choose the Qubix
 profile to start an interactive [Fish](https://fishshell.com/docs/current/interactive.html)
 session. Keep the profile local to Terminal. Leave the login shell and the
-user's existing shell configuration untouched. Fish draws the prompt itself
-without Starship.
+user's existing shell configuration untouched.
 
-![Sketch of the Fish prompt after a failed command with a suggested continuation for git log](pictures/sketch-terminal-fish.png)
-
-The single-line prompt shows the current folder, abbreviated when needed.
-Use `>` after success and `!` after failure. In the sketch, `demo ! ` leaves
-33 of 40 columns for input. Use the active theme for syntax highlighting
+A failed command shows its status in a block on the prompt's first line, and `$ ` leaves 38
+of 40 columns for input. Use the active theme for syntax highlighting
 and dim the suggested continuation. Press Right to accept a suggestion or
 Tab for completions. Enter runs the command.
 

@@ -49,32 +49,73 @@ set -g fish_pager_color_selected_prefix white
 set -g fish_pager_color_selected_completion white
 set -g fish_pager_color_selected_description white
 
-# The current folder's name for the prompt: ~ at home, / at the root, and a long name cut to
-# 16 characters, so that at least 21 of 40 columns are left to type in.
+# The folder as the prompt shows it: ~ for home, and when it is longer than $argv[1]
+# characters, its end after ..., from the last whole folder name that fits, as in ~/.../qubix.
 function qubix_folder
-    switch $PWD
-        case $HOME
-            echo '~'
-        case /
-            echo /
-        case '*'
-            set -l name (path basename -- $PWD)
-            if test (string length -- $name) -gt 16
-                set name (string sub --length 14 -- $name)..
-            end
-            echo $name
+    set -l folder $PWD
+    if test "$PWD" = "$HOME"
+        set folder '~'
+    else if string match -q -- "$HOME/*" $PWD
+        set folder '~'(string sub --start (math (string length -- $HOME) + 1) -- $PWD)
     end
+    if test (string length -- $folder) -gt $argv[1]
+        set -l head (string match -r -- '^~/|^/' $folder)
+        set -l keep (math "max(1, $argv[1] - $(string length -- "$head") - 3)")
+        set -l tail (string sub --start -$keep -- $folder)
+        if string match -rq -- '^[^/]+/' $tail
+            set tail /(string split --max 1 / -- $tail)[2]
+        end
+        set folder "$head...$tail"
+    end
+    echo $folder
 end
 
-# One line: the folder, then > after success or ! after a failure.
+# The virtual environment has a block of its own.
+set -g VIRTUAL_ENV_DISABLE_PROMPT 1
+set -g qubix_owner (id -un)@(prompt_hostname)
+
+# Two lines, as in Terminal's prompt for bash: blocks with the facts, then $ and the command,
+# which so has the whole width. Each block is a background colour with a space on each side;
+# Terminal draws each colour from the theme and keeps the text on it readable. user@host goes
+# first when the line is wider than the terminal, then the folder keeps its end.
 function fish_prompt
     set -l last $status
-    set -l mark '>'
-    if test $last -ne 0
-        set mark '!'
+    set -l venv
+    set -q VIRTUAL_ENV; and set venv (path basename -- $VIRTUAL_ENV)
+    set -l jobs (count (jobs -p))
+    set -l rest 0
+    test -n "$venv"; and set rest (math $rest + (string length -- $venv) + 2)
+    test $jobs -gt 0; and set rest (math $rest + (string length -- $jobs) + 2)
+    test $last -ne 0; and set rest (math $rest + (string length -- $last) + 2)
+    # The line stays a column short of the edge, so that it never wraps.
+    set -l room (math $COLUMNS - 1 - $rest)
+    set -l folder (qubix_folder (math $room - 2))
+    if test (math (string length -- $qubix_owner) + (string length -- $folder) + 4) -le $room
+        set_color --background blue
+        printf ' %s ' $qubix_owner
     end
+    set_color --background brblack
+    printf ' %s ' $folder
+    if test -n "$venv"
+        set_color --background green
+        printf ' %s ' $venv
+    end
+    if test $jobs -gt 0
+        set_color --background white
+        printf ' %s ' $jobs
+    end
+    if test $last -ne 0
+        set_color --background red
+        printf ' %s ' $last
+    end
+    set_color normal
+    printf '\n'
     set_color yellow
-    printf '%s %s' (qubix_folder) $mark
+    if fish_is_root_user
+        printf '#'
+    else
+        printf '$'
+    end
     set_color normal
     printf ' '
 end
@@ -93,4 +134,13 @@ function fish_title
     else
         prompt_pwd
     end
+end
+
+# With starship there, it draws the prompt from Terminal's preset, which has the same blocks.
+if set -q QUBIX_STARSHIP_CONFIG
+    if command -q starship
+        set -gx STARSHIP_CONFIG $QUBIX_STARSHIP_CONFIG
+        starship init fish | source
+    end
+    set -e QUBIX_STARSHIP_CONFIG
 end
