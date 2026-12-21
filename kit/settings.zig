@@ -8,8 +8,10 @@ const std = @import("std");
 const BuiltInTheme = @import("theme.zig").BuiltIn;
 const paths = @import("paths.zig");
 
-/// The largest settings file that is read. A complete one is under 500 bytes.
+/// Room for every setting. A complete file of them is under 500 bytes.
 pub const max_file_size = 1024;
+/// The largest file: the settings, then the lines of other apps that saving keeps.
+const max_saved_size = 2 * max_file_size;
 
 /// How many Quick Controls the panel on Home shows. The others are spares.
 pub const panel_rows = 6;
@@ -389,7 +391,7 @@ fn keptLines(old: []const u8, out: []u8) []const u8 {
 
 /// Reads the settings. A missing or unreadable file gives the defaults.
 pub fn load(io: std.Io, file_path: []const u8) Values {
-    var buffer: [max_file_size]u8 = undefined;
+    var buffer: [max_saved_size]u8 = undefined;
     const text = std.Io.Dir.cwd().readFile(io, file_path, &buffer) catch return .{};
     return .parse(text);
 }
@@ -401,9 +403,9 @@ pub fn save(io: std.Io, file_path: []const u8, values: *const Values) !void {
     if (std.fs.path.dirname(file_path)) |folder| try cwd.createDirPath(io, folder);
     var temporary_buffer: [1024]u8 = undefined;
     const temporary = try std.fmt.bufPrint(&temporary_buffer, "{s}.new", .{file_path});
-    var old_buffer: [max_file_size]u8 = undefined;
+    var old_buffer: [max_saved_size]u8 = undefined;
     const old = cwd.readFile(io, file_path, &old_buffer) catch "";
-    var text: [2 * max_file_size]u8 = undefined;
+    var text: [max_saved_size]u8 = undefined;
     const known = values.format(text[0..max_file_size]);
     const length = known.len + keptLines(old, text[known.len..]).len;
     cwd.writeFile(io, .{ .sub_path = temporary, .data = text[0..length] }) catch |err| {
@@ -547,6 +549,23 @@ test "settings are saved and loaded again" {
     try save(io, file_path, &Values{});
     try std.testing.expectEqual(Values{}, load(io, file_path));
     try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "qubix/settings.conf.new", .{}));
+}
+
+test "long lines of other apps are read and kept, and hide no setting after them" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const file_path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/settings.conf", .{directory.sub_path});
+    const long: [700]u8 = @splat('a');
+    try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = "one " ++ long ++ "\ntwo " ++ long ++ "\nbrightness 40\n" });
+    const values = load(io, file_path);
+    try std.testing.expectEqual(40, values.brightness);
+    for (0..2) |_| try save(io, file_path, &values);
+    var buffer: [4096]u8 = undefined;
+    const saved = try directory.dir.readFile(io, "settings.conf", &buffer);
+    try std.testing.expect(std.mem.indexOf(u8, saved, "two " ++ long ++ "\n") != null);
+    try std.testing.expectEqual(40, load(io, file_path).brightness);
 }
 
 test "saving keeps the lines of other apps" {
