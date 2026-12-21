@@ -45,6 +45,8 @@ const content_width = kit.widgets.content.w - kit.ui.screen_padding.left - kit.u
 const content_height = kit.widgets.content.h - kit.ui.screen_padding.top - kit.ui.screen_padding.bottom;
 const text_height = content_height - kit.ui.compact_height - kit.ui.screen_gap;
 const field_room = kit.ui.field_height + kit.ui.screen_gap;
+/// The cells of a message over the tabs.
+const message_cells: usize = @intCast(@divTrunc(content_width - 2 * kit.ui.Space.medium.pixels(), kit.mono.advance));
 
 pub const Mode = enum { view, edit, find, replace, line };
 
@@ -184,19 +186,6 @@ fn columnsFor(line_count: usize) usize {
     return @intCast(@divTrunc(content_width - textLeft(line_count), kit.mono.advance));
 }
 
-/// Words for the errors that a save meets most often.
-fn describeError(err: anyerror) []const u8 {
-    return switch (err) {
-        error.AccessDenied, error.PermissionDenied => "no permission",
-        error.NoSpaceLeft, error.DiskQuota => "the disk is full",
-        error.FileNotFound => "no such folder",
-        error.ReadOnlyFileSystem => "read-only storage",
-        error.NameTooLong => "the name is too long",
-        error.PathAlreadyExists, error.IsDir => "a folder is in the way",
-        else => @errorName(err),
-    };
-}
-
 /// The bracket that pairs with the one at an offset, counting the brackets of the same kind
 /// in between. Brackets in strings and comments count too.
 fn partner(all: []const u8, at: usize) ?usize {
@@ -241,8 +230,9 @@ const Mark = enum(u8) { none, bracket, match, selected, current };
 // Room for the classes and the marks of one line, as long as the longest file.
 var line_classes: [text.max_bytes]syntax.Class = undefined;
 var line_marks: [text.max_bytes]Mark = undefined;
-// The draft that is being recovered.
-var draft_buffer: [drafts.max_draft]u8 = undefined;
+// Room for a whole document: a draft that is being read, or the new text of a change of many
+// places, which goes in as one step for undo.
+var large_buffer: [drafts.max_draft]u8 = undefined;
 
 /// Pictures for the documentation besides the modes, each on the example.
 pub const Scene = enum { selection, brackets, recovery };
@@ -368,7 +358,7 @@ pub const Editor = struct {
         opened.drafted = opened.buffer.changes;
         const folder = self.draftFolder() orelse return;
         if (opened.refusal != null) return;
-        const draft = drafts.readNewer(self.io, folder, opened.path(), &draft_buffer) orelse return;
+        const draft = drafts.readNewer(self.io, folder, opened.path(), &large_buffer) orelse return;
         if (std.mem.eql(u8, draft, opened.bytes())) return drafts.remove(self.io, folder, opened.path());
         opened.offer = true;
     }
@@ -427,7 +417,7 @@ pub const Editor = struct {
                 continue;
             }
             drafts.write(self.io, folder, each.path(), each.bytes()) catch |err| {
-                self.say("can't keep a draft: {s}", .{describeError(err)}, true);
+                self.say("can't keep a draft: {s}", .{files.describeError(err)}, true);
             };
         }
     }
@@ -444,7 +434,11 @@ pub const Editor = struct {
     fn save(self: *Editor, saved: *Document) bool {
         if (saved.refusal != null) return true;
         files.save(self.io, saved.path(), saved.bytes(), saved.crlf) catch |err| {
-            self.say("can't save {s}: {s}", .{ saved.name(), describeError(err) }, true);
+            const reason = files.describeError(err);
+            // A long name is cut, so that the reason shows whole.
+            var name_buffer: [64]u8 = undefined;
+            const room = message_cells -| ("can't save : ".len + reason.len);
+            self.say("can't save {s}: {s}", .{ kit.fit(saved.name(), @max(room, 1), .{}, &name_buffer), reason }, true);
             // The draft keeps the changes. A new one may not fit either, and then the old
             // one stays whole.
             if (self.draftFolder()) |folder| {
@@ -457,7 +451,8 @@ pub const Editor = struct {
         saved.buffer.markSaved();
         if (self.draftFolder()) |folder| drafts.remove(self.io, folder, saved.path());
         saved.drafted = saved.buffer.changes;
-        self.say("saved {s}", .{saved.name()}, false);
+        var name_buffer: [64]u8 = undefined;
+        self.say("saved {s}", .{kit.fit(saved.name(), message_cells - "saved ".len, .{}, &name_buffer)}, false);
         return true;
     }
 
@@ -583,17 +578,20 @@ pub const Editor = struct {
         const all = target.bytes();
         // A selection that ends at the start of a line leaves that line alone.
         const last = if (range.to > range.from and all[range.to - 1] == '\n') range.to - 1 else range.to;
-        var starts: usize = 1 + std.mem.count(u8, all[range.from..last], "\n");
+        const starts: usize = 1 + std.mem.count(u8, all[range.from..last], "\n");
         if (all.len + starts * 4 > text.max_bytes) return self.say("a file can't grow past 256 KiB", .{}, true);
         const mark = target.mark.?;
         const cursor = target.cursor;
-        var start = text.lineStart(all, range.from);
-        var added: usize = 0;
-        while (starts > 0) : (starts -= 1) {
-            target.buffer.replace(.{ .offset = start, .inserted = "    ", .cursor_before = cursor, .cursor_after = cursor, .joined = added > 0 }) catch unreachable;
-            added += 4;
-            start = text.lineEnd(target.bytes(), start) + 1;
+        const start = text.lineStart(all, range.from);
+        const end = text.lineEnd(all, last);
+        const added = starts * indent_step.len;
+        var writer: std.Io.Writer = .fixed(&large_buffer);
+        var lines = std.mem.splitScalar(u8, all[start..end], '\n');
+        while (lines.next()) |line| {
+            if (writer.end > 0) writer.writeByte('\n') catch unreachable;
+            writer.print("{s}{s}", .{ indent_step, line }) catch unreachable;
         }
+        target.buffer.replace(.{ .offset = start, .removed = end - start, .inserted = writer.buffered(), .cursor_before = cursor, .cursor_after = cursor }) catch unreachable;
         // The first line's spaces go before the selection's start, and all of them before its end.
         target.mark = if (mark == range.from) range.from + 4 else range.to + added;
         target.cursor = if (cursor == range.from) range.from + 4 else range.to + added;
@@ -729,22 +727,28 @@ pub const Editor = struct {
         const before = target.cursor;
         // Where the cursor's text is now, as the matches before it change length.
         var cursor = before;
-        var from: usize = 0;
+        const all = target.bytes();
+        const first = current_query.after(all, 0).?;
+        // The text from the first match to the last, with the new words in it.
+        var writer: std.Io.Writer = .fixed(&large_buffer);
+        var from = first;
         var replaced: usize = 0;
-        while (current_query.after(target.bytes(), from)) |found| : (replaced += 1) {
-            target.buffer.replace(.{
-                .offset = found,
-                .removed = current_query.text.len,
-                .inserted = with,
-                .cursor_before = before,
-                .cursor_after = found + with.len,
-                .joined = replaced > 0,
-            }) catch unreachable;
-            if (found + current_query.text.len <= cursor) {
-                cursor = cursor - current_query.text.len + with.len;
-            } else if (found < cursor) cursor = found;
-            from = found + with.len;
+        while (current_query.after(all, from)) |found| : (replaced += 1) {
+            writer.writeAll(all[from..found]) catch unreachable;
+            const now = first + writer.end;
+            writer.writeAll(with) catch unreachable;
+            from = found + current_query.text.len;
+            if (from <= before) {
+                cursor = before - from + now + with.len;
+            } else if (found < before) cursor = now;
         }
+        target.buffer.replace(.{
+            .offset = first,
+            .removed = from - first,
+            .inserted = writer.buffered(),
+            .cursor_before = before,
+            .cursor_after = first + writer.end,
+        }) catch unreachable;
         target.moveTo(cursor);
         target.mark = null;
         self.setOrigin(target);
@@ -924,7 +928,7 @@ pub const Editor = struct {
     /// to the first line that differs.
     fn recover(self: *Editor, target: *Document) void {
         const folder = self.draftFolder() orelse return;
-        const draft = drafts.readNewer(self.io, folder, target.path(), &draft_buffer) orelse {
+        const draft = drafts.readNewer(self.io, folder, target.path(), &large_buffer) orelse {
             return self.say("the draft is gone", .{}, true);
         };
         const same = std.mem.findDiff(u8, target.bytes(), draft) orelse draft.len;
@@ -969,6 +973,8 @@ pub const Editor = struct {
             if (!waits) _ = self.typeKey(event);
             return .none;
         }
+        // A held Esc does one thing: it doesn't go on to discard unsaved changes.
+        if (event.repeat and event.is(.esc)) return .none;
         self.message_len = 0;
         if (self.document()) |shown| if (shown.offer) {
             self.answerOffer(shown, event);
@@ -1057,7 +1063,7 @@ pub const Editor = struct {
         return ui.column().padding(.medium).gap(.medium).children(.{
             ui.text("This file isn't open.").color(.highlight),
             ui.text(ui.keepBytes(refused.refusal.?.describe(&reason_buffer))).color(.name),
-            ui.text(ui.keepBytes(kit.fit(refused.path(), room, .{}, &path_buffer))),
+            ui.text(ui.keepBytes(kit.fit(refused.path(), room, .{ .keep = .end, .marker = "..." }, &path_buffer))),
         });
     }
 
@@ -1904,6 +1910,61 @@ test "Ctrl+A replaces every match as one step, and the cursor keeps its text" {
     _ = pressCtrl(editor, 'h');
     _ = pressCtrl(editor, 'a');
     try std.testing.expectEqualStrings("no matches", editor.message_buffer[0..editor.message_len]);
+}
+
+fn repeated(comptime part: []const u8, comptime count: usize) []const u8 {
+    const parts: [count][part.len]u8 = comptime @splat(part[0..part.len].*);
+    return std.mem.sliceAsBytes(&parts);
+}
+
+test "Replace all and Tab over more lines than the history has steps are one step each" {
+    const editor = &test_editor;
+    editor.init(std.testing.io);
+    const original = comptime repeated("ab\n", 2000);
+    editor.openText("many.txt", original);
+    _ = pressCtrl(editor, 'f');
+    typeKeys(editor, "a");
+    _ = pressCtrl(editor, 'h');
+    typeKeys(editor, "xyz");
+    _ = pressCtrl(editor, 'a');
+    try std.testing.expectEqualStrings(comptime repeated("xyzb\n", 2000), editor.document().?.bytes());
+    _ = press(editor, .esc);
+    _ = pressCtrl(editor, 'z');
+    try std.testing.expectEqualStrings(original, editor.document().?.bytes());
+    try std.testing.expect(!editor.document().?.isModified());
+    // The whole text selected, from its end to its start.
+    editor.document().?.moveTo(original.len);
+    _ = pressCtrl(editor, 'm');
+    editor.document().?.moveTo(0);
+    _ = press(editor, .enter);
+    _ = press(editor, .tab);
+    try std.testing.expectEqualStrings(comptime repeated("    ab\n", 2000), editor.document().?.bytes());
+    _ = pressCtrl(editor, 'z');
+    try std.testing.expectEqualStrings(original, editor.document().?.bytes());
+}
+
+test "a held Esc warns about unsaved changes and doesn't discard them" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = try startExample(&directory);
+    _ = press(editor, .enter);
+    typeKeys(editor, "a");
+    _ = press(editor, .esc);
+    _ = press(editor, .esc);
+    for (0..3) |_| try std.testing.expectEqual(kit.Action.none, editor.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true }));
+    try std.testing.expect(editor.warned);
+}
+
+test "a long name in a message leaves room for the reason" {
+    const editor = &test_editor;
+    for ([_][]const u8{ "missing/" ++ comptime repeated("long-name-", 8), "missing/" ++ comptime repeated("\u{957f}\u{540d}\u{5b57}", 12) }) |path| {
+        editor.init(std.testing.io);
+        editor.openText(path, "x");
+        _ = pressCtrl(editor, 's');
+        const message = editor.message_buffer[0..editor.message_len];
+        try std.testing.expect(std.mem.endsWith(u8, message, "~: no such folder"));
+        try std.testing.expect(kit.cells(message) <= message_cells);
+    }
 }
 
 test "Ctrl+M marks, moving selects, and the clipboard works between documents" {

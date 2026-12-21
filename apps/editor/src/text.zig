@@ -11,7 +11,9 @@ pub const max_bytes = 256 * 1024;
 pub const tab_width = 4;
 
 const max_steps = 1000;
-const history_bytes = 64 * 1024;
+/// Room for one change of the largest document, which removes and inserts up to all of it, so
+/// that any change can be undone.
+const history_bytes = 2 * max_bytes;
 
 /// What a change is. Changes of the same kind next to each other merge into one step, so that
 /// undo takes back a word and not a letter.
@@ -24,8 +26,6 @@ pub const Change = struct {
     cursor_before: usize,
     cursor_after: usize,
     kind: Kind = .other,
-    /// Undone and redone together with the step before it, as the changes of Replace all are.
-    joined: bool = false,
 };
 
 const Step = struct {
@@ -37,7 +37,6 @@ const Step = struct {
     cursor_before: u32,
     cursor_after: u32,
     kind: Kind,
-    joined: bool,
 };
 
 pub const Buffer = struct {
@@ -128,8 +127,6 @@ pub const Buffer = struct {
         std.mem.copyForwards(Step, self.steps[0 .. self.step_count - 1], self.steps[1..self.step_count]);
         self.step_count -= 1;
         for (self.steps[0..self.step_count]) |*step| step.start -= size;
-        // Half a group can't be undone together with a step that is gone.
-        if (self.step_count > 0) self.steps[0].joined = false;
         self.position -= 1;
         self.saved_at = if (self.saved_at) |saved| (if (saved == 0) null else saved - 1) else null;
         self.dropped = true;
@@ -173,16 +170,8 @@ pub const Buffer = struct {
         // A space or a line break ends a word, and with it the step.
         const ends_word = std.mem.findAny(u8, change.inserted, " \n") != null;
         defer self.merging = change.kind != .other and !ends_word;
-        if (!change.joined and self.merge(change, removed)) return;
+        if (self.merge(change, removed)) return;
         const size = removed.len + change.inserted.len;
-        if (size > history_bytes) {
-            self.step_count = 0;
-            self.position = 0;
-            self.history_len = 0;
-            self.saved_at = null;
-            self.dropped = true;
-            return;
-        }
         while (self.step_count == max_steps or self.history_len + size > history_bytes) self.dropOldest();
         const start = self.history_len;
         @memcpy(self.history[start..][0..removed.len], removed);
@@ -196,7 +185,6 @@ pub const Buffer = struct {
             .cursor_before = @intCast(change.cursor_before),
             .cursor_after = @intCast(change.cursor_after),
             .kind = change.kind,
-            .joined = change.joined and self.step_count > 0,
         };
         self.step_count += 1;
         self.position = self.step_count;
@@ -211,38 +199,28 @@ pub const Buffer = struct {
         self.changes += 1;
     }
 
-    /// Takes back the last step, with the steps joined to it. Returns where the cursor was
-    /// before them, or null with nothing to undo.
+    /// Takes back the last step. Returns where the cursor was before it, or null with nothing
+    /// to undo.
     pub fn undo(self: *Buffer) ?usize {
         if (self.position == 0) return null;
-        var cursor: usize = 0;
-        while (self.position > 0) {
-            self.position -= 1;
-            const step = self.steps[self.position];
-            const bytes = self.stepBytes(step);
-            self.splice(step.offset, step.inserted, bytes[0..step.removed]);
-            cursor = step.cursor_before;
-            if (!step.joined) break;
-        }
+        self.position -= 1;
+        const step = self.steps[self.position];
+        const bytes = self.stepBytes(step);
+        self.splice(step.offset, step.inserted, bytes[0..step.removed]);
         self.merging = false;
         self.changes += 1;
-        return cursor;
+        return step.cursor_before;
     }
 
     pub fn redo(self: *Buffer) ?usize {
         if (self.position == self.step_count) return null;
-        var cursor: usize = 0;
-        while (true) {
-            const step = self.steps[self.position];
-            self.position += 1;
-            const bytes = self.stepBytes(step);
-            self.splice(step.offset, step.removed, bytes[step.removed..]);
-            cursor = step.cursor_after;
-            if (self.position == self.step_count or !self.steps[self.position].joined) break;
-        }
+        const step = self.steps[self.position];
+        self.position += 1;
+        const bytes = self.stepBytes(step);
+        self.splice(step.offset, step.removed, bytes[step.removed..]);
         self.merging = false;
         self.changes += 1;
-        return cursor;
+        return step.cursor_after;
     }
 };
 
@@ -477,25 +455,19 @@ test "a Chinese character takes two columns, and moving by columns keeps it whol
     try std.testing.expectEqual(1, width("\xFF", 0, 0));
 }
 
-test "joined steps are undone and redone together" {
+test "a change of the whole of the largest document can be undone" {
     const buffer = &test_buffer;
-    buffer.set("a-b-c");
-    var cursor: usize = 5;
-    try typeText(buffer, &cursor, "!");
-    // Replace each - with +, as Replace all does: one group of steps.
-    try buffer.replace(.{ .offset = 1, .removed = 1, .inserted = "+", .cursor_before = 6, .cursor_after = 2 });
-    try buffer.replace(.{ .offset = 3, .removed = 1, .inserted = "+", .cursor_before = 6, .cursor_after = 4, .joined = true });
-    try std.testing.expectEqualStrings("a+b+c!", buffer.text());
-    try std.testing.expectEqual(6, buffer.undo().?);
-    try std.testing.expectEqualStrings("a-b-c!", buffer.text());
-    try std.testing.expectEqual(4, buffer.redo().?);
-    try std.testing.expectEqualStrings("a+b+c!", buffer.text());
-    _ = buffer.undo();
-    _ = buffer.undo();
-    try std.testing.expectEqualStrings("a-b-c", buffer.text());
-    try std.testing.expectEqual(null, buffer.undo());
-    // Every change counts, so that a draft can tell it is out of date.
+    @memset(&buffer.bytes, 'a');
+    buffer.reset(max_bytes);
+    var cursor: usize = 0;
+    try buffer.replace(.{ .offset = 0, .removed = max_bytes, .cursor_before = 0, .cursor_after = 0 });
+    try typeText(buffer, &cursor, "b");
+    // Every change counts, undo too, so that a draft can tell it is out of date.
     const before = buffer.changes;
-    _ = buffer.redo();
+    _ = buffer.undo();
     try std.testing.expect(buffer.changes > before);
+    try std.testing.expectEqual(0, buffer.undo().?);
+    try std.testing.expectEqual(max_bytes, buffer.len);
+    try std.testing.expect(std.mem.allEqual(u8, buffer.text(), 'a'));
+    try std.testing.expect(!buffer.isModified());
 }
