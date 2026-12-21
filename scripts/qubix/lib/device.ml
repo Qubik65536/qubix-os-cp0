@@ -169,6 +169,13 @@ let codes =
   @ [ ("delete", 111); ("help", 138); ("sym", 383); ("fn", 389) ]
   @ List.init 10 (fun i -> (Printf.sprintf "f%d" (i + 1), 59 + i))
 
+(* What the keyboard's driver sends in place of a key while Fn is down, as in kit/keyboard.zig:
+   Fn+F is Up. The other keys, such as Tab, keep their own code. *)
+let fn_codes =
+  [ ("q", 164); ("w", 165); ("e", 163); ("u", 224); ("i", 225); ("o", 87); ("p", 88); ("a", 113); ("s", 114); ("d", 115); ("f", 103) ]
+  @ [ ("h", 138); ("j", 99); ("k", 102); ("l", 104); ("z", 105); ("x", 108); ("c", 106); ("b", 110); ("n", 107); ("m", 109); ("backspace", 111) ]
+  @ List.init 10 (fun i -> (string_of_int ((i + 1) mod 10), 59 + i))
+
 (* A key as the user writes it: modifiers joined with +, and :ms to hold it, as ctrl+c or esc:3200. *)
 type press = { keys : int list; hold_ms : int }
 
@@ -186,7 +193,8 @@ let parse_press text =
       (fun key -> if String.length key = 1 && key.[0] >= 'A' && key.[0] <= 'Z' then [ "shift"; key ] else [ key ])
       names
   in
-  let keys = List.map (fun key -> List.assoc_opt (String.lowercase_ascii key) codes) names in
+  let table = if List.mem "fn" names then fn_codes @ codes else codes in
+  let keys = List.map (fun key -> List.assoc_opt (String.lowercase_ascii key) table) names in
   if hold_ms < 0 then Error ("bad hold time in " ^ text)
   else if List.mem None keys || names = [] then Error ("unknown key in " ^ text ^ ". Keys are letters, digits, esc, tab, enter, space, backspace, up, down, left, right, f1 to f10, ctrl, shift, alt, sym and fn.")
   else Ok { keys = List.filter_map Fun.id keys; hold_ms }

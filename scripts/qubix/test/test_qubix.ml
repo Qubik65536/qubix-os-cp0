@@ -269,6 +269,9 @@ let device () =
   check "held colon" (Device.parse_press "::800" = Ok { Device.keys = [ 80 ]; hold_ms = 800 });
   check "no hold time" (Result.is_error (Device.parse_press "esc:"));
   check "capital" (Device.parse_press "A" = Ok { Device.keys = [ 42; 30 ]; hold_ms = 30 });
+  check "page up" (Device.parse_press "fn+l" = Ok { Device.keys = [ 389; 104 ]; hold_ms = 30 });
+  check "delete" (Device.parse_press "ctrl+fn+backspace" = Ok { Device.keys = [ 29; 389; 111 ]; hold_ms = 30 });
+  check "switch key" (Device.parse_press "fn+tab" = Ok { Device.keys = [ 389; 15 ]; hold_ms = 30 });
   check "unknown key" (Result.is_error (Device.parse_press "ctrl+nope"));
   let press = Device.event 1 28 1 in
   check "event" (String.length press = 24 && press.[16] = '\001' && press.[18] = '\028' && press.[20] = '\001');
