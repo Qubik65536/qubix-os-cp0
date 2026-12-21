@@ -10,9 +10,9 @@ const shell = @import("shell.zig");
 
 /// List rows that fit between the bars.
 const visible_rows: usize = @divTrunc(kit.widgets.content.h - kit.ui.screen_padding.top - kit.ui.screen_padding.bottom, kit.ui.row_height);
-/// Characters of a row beside the pin marker: the row's width less its padding and the gap
-/// before the value.
-const row_room: usize = @divTrunc(kit.width - 2 * kit.ui.Space.small.pixels() - 3 * kit.ui.Space.medium.pixels(), kit.mono.advance) - pin_marker.len;
+/// Characters of a row beside the pin marker: the row's width less its padding and the gaps
+/// around the value.
+const row_room: usize = @divTrunc(kit.width - 2 * kit.ui.Space.small.pixels() - 2 * kit.ui.Space.medium.pixels() - 2 * kit.ui.Space.large.pixels(), kit.mono.advance) - pin_marker.len;
 const pin_marker = "* ";
 const max_path = 1024;
 const max_config_size = 64 * 1024;
@@ -323,7 +323,7 @@ pub const Ssh = struct {
         var destination_buffer: [256]u8 = undefined;
         var detail_buffer: [40]u8 = undefined;
         // The name keeps up to half the room, and the destination gets the rest.
-        const name_room = @min(host.name.len, row_room / 2);
+        const name_room = @min(kit.cells(host.name.slice()), row_room / 2);
         const detail = kit.fit(config.destination(host, &destination_buffer), row_room - name_room - 1, .{}, &detail_buffer);
         var name_buffer: [64]u8 = undefined;
         const name = kit.fit(host.name.slice(), row_room - kit.cells(detail) - 1, .{}, &name_buffer);
@@ -617,6 +617,30 @@ test "the place in the list stays when a long title is cut" {
     try std.testing.expectEqualStrings("qubix@cp0:~/ssh 2/8", shownTitle(ssh, &shown));
     ssh.title_len = writeTitle(.{ .home = "", .user = "sampleuser", .device = "cardputerzero" }, &ssh.title);
     try std.testing.expectEqualStrings("sampleuser@cardpu~ 2/8", shownTitle(ssh, &shown));
+}
+
+test "a long name and a long destination share the row, each cut with the same mark" {
+    const ssh = &test_ssh;
+    ssh.* = .{ .io = std.testing.io };
+    config.parse(
+        \\Host a-connection-with-a-very-long-name
+        \\    HostName a-very-long-host-name.example.org
+        \\    User demo
+        \\Host 工作室
+        \\    HostName a-very-long-host-name.example.org
+        \\
+    , &ssh.hosts);
+    ssh.rearrange(null);
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    const long = ssh.item(&ui, 0);
+    try std.testing.expectEqualStrings("  a-connection-wi~", long.label);
+    try std.testing.expectEqualStrings("demo@a-very-lo~", long.value.?);
+    // A Chinese character is two cells wide, not three.
+    const chinese = ssh.item(&ui, 1);
+    try std.testing.expectEqualStrings("  工作室", chinese.label);
+    try std.testing.expectEqualStrings("a-very-long-host-name.ex~", chinese.value.?);
+    ui.end();
 }
 
 test "the title names the user and the device when both are known" {
