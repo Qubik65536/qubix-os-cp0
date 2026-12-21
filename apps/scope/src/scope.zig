@@ -252,7 +252,6 @@ pub const Scope = struct {
             elapsed = 0;
         }
         if (self.frozen) return;
-        self.push(self.incoming[0..count]);
         self.shown = self.ring;
         self.analyse();
         self.updateHolds(elapsed_ms);
@@ -405,8 +404,9 @@ pub const Scope = struct {
         ui.hint("z/c", "view");
         ui.hint("f/x", "gate");
         ui.pages(std.enums.values(View).len, @backingInt(self.mode));
-        if (self.input.source == .none and self.input.problem != null) {
-            const detail = ui.print("{s} QUBIX_AUDIO_IN=tone:440 plays a tone.", .{self.input.problem.?});
+        // Frozen samples stay in view even when the microphone has gone.
+        if (self.input.source == .none and self.input.problem != null and !self.frozen) {
+            const detail = ui.print("{s} Open Scope again to retry.", .{self.input.problem.?});
             return ui.add(ui.emptyState("No sound to show.", .{ .detail = detail }));
         }
         ui.add(self.readings(ui));
@@ -489,14 +489,6 @@ test "frozen, every view shows the same samples while audio flows" {
     try std.testing.expect(!std.mem.eql(i16, &frozen, &scope.shown));
 }
 
-test "the gate hides the note of a quiet tone" {
-    const scope = listening("tone:440");
-    try std.testing.expect(scope.analysis.frequency != null);
-    for (0..8) |_| _ = press(scope, .{ .character = 'f' });
-    try std.testing.expectEqual(max_gate, scope.gate_db);
-    try std.testing.expectEqual(null, scope.analysis.frequency);
-    for (0..20) |_| _ = press(scope, .{ .character = 'x' });
-    try std.testing.expectEqual(min_gate, scope.gate_db);
 test "a held Space freezes once" {
     const scope = listening("tone:446");
     _ = press(scope, .{ .named = .space });
@@ -515,14 +507,6 @@ test "frozen, a tick takes all that the microphone has sent, so nothing shows la
     test_scope.init(io, .{ .io = io, .rate = rate, .source = .{ .device = .{ .command = try .start(io, &.{ "sh", "-c", text }, .{}) } } });
     defer test_scope.input.close();
     for (0..1000) |_| {
-test "the gate hides the note of a quiet tone" {
-    const scope = listening("tone:440");
-    try std.testing.expect(scope.analysis.frequency != null);
-    for (0..8) |_| _ = press(scope, .{ .character = 'f' });
-    try std.testing.expectEqual(max_gate, scope.gate_db);
-    try std.testing.expectEqual(null, scope.analysis.frequency);
-    for (0..20) |_| _ = press(scope, .{ .character = 'x' });
-    try std.testing.expectEqual(min_gate, scope.gate_db);
         if (directory.dir.access(io, "sent", .{})) break else |_| {}
         io.sleep(.fromMilliseconds(5), .awake) catch {};
     } else return error.NothingSent;
@@ -531,6 +515,14 @@ test "the gate hides the note of a quiet tone" {
     try std.testing.expectEqual(0, test_scope.input.read(0, &test_scope.incoming));
 }
 
+test "the gate hides the note of a quiet tone" {
+    const scope = listening("tone:440");
+    try std.testing.expect(scope.analysis.frequency != null);
+    for (0..8) |_| _ = press(scope, .{ .character = 'f' });
+    try std.testing.expectEqual(max_gate, scope.gate_db);
+    try std.testing.expectEqual(null, scope.analysis.frequency);
+    for (0..20) |_| _ = press(scope, .{ .character = 'x' });
+    try std.testing.expectEqual(min_gate, scope.gate_db);
     try std.testing.expect(scope.analysis.frequency != null);
 }
 
