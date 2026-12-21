@@ -10,8 +10,9 @@ device.
 ## Now
 
 > [!IMPORTANT]
-> Qubix OS has not been tested on a physical CardputerZero yet.
-> Use the emulator and simulated Linux files for now. Track [hardware checks](device.md#to-check).
+> Qubix OS first ran on a CardputerZero on Dec 21, 2026: `./qubix push` opens it there.
+> The apps are still tested with the emulator and simulated Linux files. Track
+> [hardware checks](device.md#to-check).
 
 ### Where things stand (Dec 20, 2026)
 
@@ -39,6 +40,9 @@ GPX, NFC opens a link after a dialog, `QUBIX_LORA_SETTINGS` sets Messages' radio
 sends wheel events, and Python, OCaml, Rust and Go show a run on their own output screen,
 where New opens Editor without writing a file. The kit and the C interface let an app
 report its tour example done, and the system counts it, but no app reports one yet.
+`./qubix push` builds Qubix for the device, sends it over ADB and opens it in place of the
+stock launcher, which comes back when Qubix quits; `stop`, `log`, `screenshot` and `key`
+help with checks there. Tried on a CardputerZero on Dec 21, 2026.
 
 **Decided (Dec 20, 2026): Go as the third REPL language**, through `yaegi` v2, an
 interpreter of Go that checks types before it runs. Its prompt uses about 69 MB. It is one

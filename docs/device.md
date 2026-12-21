@@ -5,8 +5,9 @@
 *The gray skin of the emulator. The Qubix cube stands in for the maker's logo.*
 
 > [!IMPORTANT]
-> **Qubix OS has not been tested on a physical CardputerZero yet.**
-> Tests so far use the emulator and simulated Linux files.
+> **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** It starts, draws, takes key
+> events and gives the display back to the stock launcher. The apps and most of the hardware
+> are still tested only with the emulator and simulated Linux files.
 
 [Official](#official) covers the device and [caps](#caps) as described in M5Stack's
 documents or product photos. See [Keyboard](#keyboard) for the key layers and
@@ -100,6 +101,25 @@ Each key has up to three legends:
   sends, such as that of `!`. To check: that the driver sends 383, and whether a tapped Sym
   is still down when the key after it arrives.
 
+## Checked on a device
+
+Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
+
+| Part | What the device has |
+| --- | --- |
+| System | Debian 13 (trixie), Linux 6.18 for the Raspberry Pi, arm64. 352 MB of memory for Linux and 351 MB of swap. A 29 GB root on `/dev/mmcblk0p2` |
+| Display | `/dev/fb_lcd`, a link to `/dev/fb0` (`panel-mipi-dbid`): 320 x 170, 16 bits per pixel, 640 bytes per row. Its device file is 110,592 bytes, the frame rounded up to whole 4 KB pages. The group `video` may open it |
+| Keyboard | `/dev/input/by-path/platform-3f804000.i2c-event` (`tca8418c`). The group `input` may open it. Writing input events into it, as root, reaches every program that reads it, as key presses do |
+| Other input | the infrared receiver (`gpio_ir_recv`), HDMI and the headphone jack are input devices of their own |
+| Backlight | `/sys/class/backlight/backlight`, from 0 to 100 |
+| Battery | `/sys/class/power_supply/bq27220-0` |
+| Cap power | `/sys/class/leds/ext_5v_out` and `grove_5v_out` exist |
+| User | the first user is in the groups `video`, `input`, `audio`, `spi`, `i2c`, `gpio`, `dialout` and `sudo`, so Qubix needs no root for the display, keys, sound, SPI or GPIO |
+| Stock launcher | a systemd user service of that user, holding `/dev/fb0`. Stopping the service frees the display; starting it brings the launcher back |
+| ADB and SSH | `adbd` runs as root and an SSH server runs |
+| Programs | `python3`, `iw`, `nmcli`, `ssh`, `aplay`, `arecord`, `wpctl`, `rpicam-still`, `xdg-open`, `rsync` and `curl` are there. `ocaml`, `utop`, `rustc`, `cargo`, `yaegi`, `tailscale`, `whisper-cli`, `evtest` and `libcamera-still` are not |
+| Time zone | `/etc/localtime` can point to a fixed offset (`Etc/GMT±N`) while `/etc/timezone` names a city, so the two may disagree |
+
 ## Found in other CardputerZero software
 
 Not official and not yet checked on a device: each fact comes from another project's
@@ -135,9 +155,8 @@ source or notes. Check it before relying on it.
   [Quick Controls](design.md#quick-access-to-settings).
 - Check the cap pin assignments against the Zero connector and Linux driver configuration,
   starting with the [facts found in other software](#found-in-other-cardputerzero-software).
-- Check which of `python3`, `ocaml`, `utop`, `rustc`, `cargo`, `iw`, `tailscale` and `ssh`
-  the stock image has, and whether `tailscale ping` and `tailscale switch` need operator
-  rights.
+- Check whether `tailscale ping` and `tailscale switch` need operator rights once
+  Tailscale is installed; the stock image doesn't have it.
 - Check that pausing an app with SIGSTOP and grabbing the keyboard (EVIOCGRAB) works for the
   [app switcher](design.md#app-switcher) and the lock screen, and that the saved frame comes
   back on the framebuffer.
@@ -182,10 +201,10 @@ source or notes. Check it before relying on it.
   a clipped input. Check that switching views while frozen keeps the same samples.
 - Measure [push-to-talk](design.md#lora-text-and-voice) delay, intelligibility and packet
   loss on two devices. Check the permitted radio settings and airtime for the intended region.
-- The display: `/dev/fb_lcd`, 320 x 170, 16 bits per pixel, 640 bytes per row.
-- The keyboard: `/dev/input/by-path/platform-3f804000.i2c-event`. Its driver should handle the Fn layer
-  itself, so that Fn with F arrives as "up".
-- The battery in `/sys/class/power_supply`, and the Wi-Fi signal in `/proc/net/wireless`.
+- The keyboard's driver should handle the Fn layer itself, so that Fn with F arrives as "up".
+  Check the codes of Fn (389) and Sym (383) with real key presses.
+- The Wi-Fi signal in `/proc/net/wireless`, and the battery's files in
+  `/sys/class/power_supply/bq27220-0`.
 - The time zone: which one the stock image sets in `/etc/localtime`, and whether its zone
   files list the changes up to 2037 or end early with a rule. [time.zig](../kit/time.zig)
   reads both.

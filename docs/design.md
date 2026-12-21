@@ -306,7 +306,7 @@ Expose the same text input events through the kit and its language bindings.
 Apps that draw their own fields can use the same events without using the widgets.
 
 Each app is one folder with an `app.conf`, an icon and the source. One command does the rest.
-It works for Zig, C++, Rust and OCaml. `push` is planned.
+It works for Zig, C++, Rust and OCaml; OCaml apps have no build for the device yet.
 
 ```
 ./qubix new rust pixel-pet     create apps/pixel-pet with the demo catalogue
@@ -314,7 +314,21 @@ It works for Zig, C++, Rust and OCaml. `push` is planned.
 ./qubix install pixel-pet      build it and put it on Home
 ./qubix uninstall pixel-pet    take it off Home
 ./qubix test pixel-pet         run its tests
-./qubix push pixel-pet         planned: build it, send it to the device, open it
+./qubix push pixel-pet         build Qubix OS and the app for the device, send them, open the app
+```
+
+`push` reaches the device over ADB, through USB-C. It puts Qubix OS in `~/qubix-dev` on the
+device, stops the stock launcher, opens Qubix OS with the app in front and the greeting
+skipped, and starts the stock launcher again when Qubix OS quits, also after a crash. Without
+an app, it opens Home, with the greeting the first time. Everything Qubix OS writes there
+stays in `~/qubix-dev/home`, so deleting `~/qubix-dev` removes every trace. Four more
+commands help with checks on the device:
+
+```
+./qubix stop                   quit Qubix OS on the device; the stock launcher comes back
+./qubix log                    show what Qubix OS wrote to its standard error
+./qubix screenshot             save the screen as a PNG in the temporary folder
+./qubix key h i enter          press keys on the device: ctrl+c, or esc:800 to hold Esc
 ```
 
 ### Installed apps

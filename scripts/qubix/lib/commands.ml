@@ -1,4 +1,4 @@
-(* The commands: new, install, uninstall, run, test, compare and push. *)
+(* The commands: new, install, uninstall, run, test and compare. device.ml has push and the other device commands. *)
 
 type language = {
   (* Fills in the app's name and the path to the kit, given a file's path in the template and its text. *)

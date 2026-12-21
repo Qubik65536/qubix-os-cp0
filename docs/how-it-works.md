@@ -13,7 +13,7 @@ Qubix OS has three parts:
 [the framebuffer](#the-framebuffer) · [the event protocol](#the-event-protocol) ·
 [the render scale](#the-render-scale) · [font rendering](#font-rendering-at-this-size) ·
 [how an app works](#how-an-app-works) · [the side panel](#the-side-panel) ·
-[browser catalogue](#browser-catalogue) · [tests](#tests)
+[browser catalogue](#browser-catalogue) · [on the device](#on-the-device) · [tests](#tests)
 
 ## What is emulated
 
@@ -780,6 +780,30 @@ using the same app sketches as the design document. The
 [setup simulation](../catalogue/setup.js) keeps OS configuration separate
 from the tour and skips it on an existing system. State lasts only in the
 open page. No Linux settings or network connections change.
+
+## On the device
+
+`./qubix push` ([device.ml](../scripts/qubix/lib/device.ml)) builds the root for arm64 Linux at
+render scale 1 into `zig-out/device`, and reaches the device over ADB, which runs as root
+there. A small shell script, `device.sh`, does the work on the device:
+
+1. It finds the process that holds the display, `/dev/fb0`. That process's user is the user
+   Qubix runs as, and its systemd user service is the stock launcher. No user or service name
+   is written in the repository.
+2. `push` copies the programs to `~/qubix-dev/bin` with `adb push --sync`, which skips
+   unchanged files. An app of one's own is built with its `zig build device` step and goes
+   into the apps folder under `~/qubix-dev/home`.
+3. `start` saves the service's name, stops it, and starts `qubix-system` as that user in a
+   session of its own, so it keeps running when ADB disconnects. `QUBIX_HOME`,
+   `QUBIX_APPS` and `QUBIX_SETUP` point into `~/qubix-dev`, and standard error goes to
+   `~/qubix-dev/qubix.log`.
+4. When `qubix-system` ends, by `./qubix stop`, a crash or a signal, a trap in the script
+   starts the stock launcher again.
+
+`./qubix screenshot` reads one frame from `/dev/fb_lcd` and writes it as a PNG. `./qubix key`
+writes Linux input events into the keyboard's event file. Every program that reads the
+keyboard gets them as key presses, so a check on the device can run without anyone at the
+keys.
 
 ## Tests
 

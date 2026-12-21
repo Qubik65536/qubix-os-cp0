@@ -29,8 +29,8 @@ These parts are built: **the home screen, search, the lock screen, and the emula
   needs OCaml 5 with dune.
 
 > [!IMPORTANT]
-> **Qubix OS has not been tested on a physical CardputerZero yet.**
-> Tests so far use the emulator and simulated Linux files.
+> **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** `./qubix push` opens it there.
+> The apps are still tested with the emulator and simulated Linux files.
 
 Every Home tile opens a first version of its app: Settings, Files, Terminal, Network, SSH,
 Keyboard and mouse, GPS, Messages, the Sub-GHz listener, NFC, Calculator, Editor,

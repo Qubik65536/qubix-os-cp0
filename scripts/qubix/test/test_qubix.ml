@@ -42,6 +42,23 @@ let folders () =
   Files.make_folder (Filename.concat base "kit");
   check "relative" (Files.relative ~from:(Filename.concat base "a/b") (Filename.concat base "kit") = "../../kit")
 
+let device () =
+  check "where" (Device.parse_where "pi /home/pi\n" = Ok ("pi", "/home/pi"));
+  check "where error" (Result.is_error (Device.parse_where "sh: runuser: not found"));
+  check "frame" (Result.is_ok (Device.screenshot_png (String.make Device.frame_size '\000')));
+  check "ctrl+c" (Device.parse_press "ctrl+c" = Ok { Device.keys = [ 29; 46 ]; hold_ms = 30 });
+  check "hold" (Device.parse_press "esc:800" = Ok { Device.keys = [ 1 ]; hold_ms = 800 });
+  check "unknown key" (Result.is_error (Device.parse_press "ctrl+nope"));
+  let press = Device.event 1 28 1 in
+  check "event" (String.length press = 24 && press.[16] = '\001' && press.[18] = '\028' && press.[20] = '\001');
+  check "short frame" (Result.is_error (Device.screenshot_png (String.make 100 '\000')));
+  (* The script runs on the device, where nothing checks it before it runs. *)
+  let path = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-device-test-%d.sh" (Unix.getpid ())) in
+  Files.write path Device.script;
+  let status = Sys.command (Filename.quote_command "sh" [ "-n"; path ]) in
+  Sys.remove path;
+  check "script syntax" (status = 0)
+
 let () =
   names ();
   conf ();
@@ -49,4 +66,5 @@ let () =
   manifest ();
   package ();
   folders ();
+  device ();
   print_endline "qubix: all tests passed"
