@@ -324,9 +324,9 @@ pub const Ssh = struct {
         var detail_buffer: [40]u8 = undefined;
         // The name keeps up to half the room, and the destination gets the rest.
         const name_room = @min(kit.cells(host.name.slice()), row_room / 2);
-        const detail = kit.fit(config.destination(host, &destination_buffer), row_room - name_room - 1, .{}, &detail_buffer);
+        const detail = kit.fit(config.destination(host, &destination_buffer), row_room - name_room, .{}, &detail_buffer);
         var name_buffer: [64]u8 = undefined;
-        const name = kit.fit(host.name.slice(), row_room - kit.cells(detail) - 1, .{}, &name_buffer);
+        const name = kit.fit(host.name.slice(), row_room - kit.cells(detail), .{}, &name_buffer);
         return .{
             .label = ui.print("{s}{s}", .{ if (self.isPinned(row)) pin_marker else "  ", name }),
             .value = ui.keepBytes(detail),
@@ -635,11 +635,11 @@ test "a long name and a long destination share the row, each cut with the same m
     var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
     const long = ssh.item(&ui, 0);
     try std.testing.expectEqualStrings("  a-connection-wi~", long.label);
-    try std.testing.expectEqualStrings("demo@a-very-lo~", long.value.?);
+    try std.testing.expectEqualStrings("demo@a-very-lon~", long.value.?);
     // A Chinese character is two cells wide, not three.
     const chinese = ssh.item(&ui, 1);
     try std.testing.expectEqualStrings("  工作室", chinese.label);
-    try std.testing.expectEqualStrings("a-very-long-host-name.ex~", chinese.value.?);
+    try std.testing.expectEqualStrings("a-very-long-host-name.exa~", chinese.value.?);
     ui.end();
 }
 
