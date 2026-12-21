@@ -42,6 +42,9 @@ var thumbnail_shrink: image.Shrink(thumbnail_box) = .{};
 var example_camera: sources.Simulated = undefined;
 var example_frame: [scene_preview.w * scene_preview.h * 3]u8 = undefined;
 
+/// How near to the marker's middle a label of the scale would touch the marker.
+const marker_reach = 14;
+
 /// The height of the scale's mark for a zoom in tenths: 1x low, 3x high, 5 pixels a tenth.
 fn markY(zoom: u8) i32 {
     return 136 - (@as(i32, zoom) - image.min_zoom) * 5;
@@ -337,8 +340,11 @@ pub const Camera = struct {
             const y = markY(zoom);
             if (zoom % 10 == 0) {
                 canvas.fill(.{ .x = x + 21, .y = y - 1, .w = 13, .h = 2 }, theme.name);
-                var buffer: [8]u8 = undefined;
-                kit.mono.draw(canvas, x + 3, y - 5, zoomLabel(zoom, &buffer), theme.text);
+                // Half a label beside the marker reads as another number, so it is whole or absent.
+                if (@abs(y - markY(self.framing.zoom)) > marker_reach) {
+                    var buffer: [8]u8 = undefined;
+                    kit.mono.draw(canvas, x + 3, y - 5, zoomLabel(zoom, &buffer), theme.text);
+                }
             } else {
                 const left: i32 = if (zoom % 5 == 0) 25 else 29;
                 canvas.fill(.{ .x = x + left, .y = y, .w = 34 - left, .h = 1 }, theme.icon);
@@ -658,6 +664,100 @@ test "Gallery browses the photos, and Esc returns to the same framing" {
     const camera = startCamera(home.path);
     const theme = kit.BuiltInTheme.orange.load();
     _ = press(camera, .{ .character = '4' });
+test "Fn with F, X, Z and C pans, as the device sends them" {
+    test_camera = .{ .io = std.testing.io, .home = "/no/such/home" };
+    test_camera.framing.zoomBy(10);
+    // The driver sends Fn down first, then the arrow.
+    _ = test_camera.handleKey(.{ .key = .{ .named = .right }, .down = true, .function = true });
+    try std.testing.expectEqual(image.Crop{ .x = 240, .y = 120, .w = 320, .h = 240 }, test_camera.framing.crop(640, 480));
+}
+
+test "a held key zooms on, but takes one photo and leaves one screen" {
+    var home: TestHome = undefined;
+    try makeHome(&home);
+    defer home.dir.cleanup();
+    const camera = startCamera(home.path);
+    for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .named = .enter }, .{ .character = '6' }, .{ .character = '4' }, .{ .named = .esc }, .{ .character = 'c' } }) |key| {
+        for ([_]bool{ false, true, true }) |repeat| {
+            try std.testing.expectEqual(.none, camera.handleKey(.{ .key = key, .down = true, .repeat = repeat }));
+            settle(camera);
+        }
+    }
+    try std.testing.expectEqual(2, camera.list.total);
+    try std.testing.expectEqual(null, camera.gallery);
+    try std.testing.expectEqual(13, camera.framing.zoom);
+}
+
+test "presses while a photo is saved take no other, and the app ends with it saved" {
+    var home: TestHome = undefined;
+    try makeHome(&home);
+    defer home.dir.cleanup();
+    const camera = startCamera(home.path);
+    const enter: kit.KeyEvent = .{ .key = .{ .named = .enter }, .down = true };
+    _ = camera.handleKey(enter);
+    // The key returned before the photo was saved, and the screen goes on: it zooms meanwhile.
+    try std.testing.expectEqual(Step.saving, camera.step);
+    try std.testing.expectEqual(50, camera.tickInterval().?);
+    _ = camera.handleKey(enter);
+    _ = camera.handleKey(.{ .key = .{ .character = 'c' }, .down = true });
+    try std.testing.expectEqual(11, camera.framing.zoom);
+    try std.testing.expectEqual(0, camera.list.total);
+    settle(camera);
+    try std.testing.expectEqual(1, camera.list.total);
+    try std.testing.expectEqual(320, (try readPhoto(camera, 0)).width); // framed as at the press
+    // Gallery on the latest photo goes on to the new one.
+    camera.now_ms.? += 1000;
+    _ = camera.handleKey(enter);
+    _ = camera.handleKey(.{ .key = .{ .character = '4' }, .down = true });
+    settle(camera);
+    try std.testing.expectEqual(1, camera.gallery.?);
+    try std.testing.expectEqual(2, camera.list.total);
+    _ = press(camera, .{ .named = .esc });
+    // Esc at once after Enter.
+    camera.now_ms.? += 1000;
+    _ = camera.handleKey(enter);
+    camera.close();
+    test_camera.readFolder();
+    try std.testing.expectEqual(3, test_camera.list.total);
+}
+
+test "a label of the scale is whole or absent beside the marker" {
+    test_camera = .{ .io = std.testing.io, .home = "" };
+    test_camera.showExample(.full);
+    const theme = kit.BuiltInTheme.default.load();
+    // The box of "1x", with the marker far above it.
+    const top = 131;
+    const left = 3;
+    const Box = [9][16]kit.Color;
+    const read = struct {
+        fn read() Box {
+            var box: Box = undefined;
+            for (&box, top..) |*row, y| for (row, left..) |*colour, x| {
+                colour.* = pixel(x, y);
+            };
+            return box;
+        }
+    }.read;
+    test_camera.framing.zoomBy(10);
+    renderTest(&test_camera, &theme);
+    const whole = read();
+    var seen_whole: usize = 0;
+    for (11..20) |zoom| {
+        test_camera.framing.zoom = @intCast(zoom);
+        renderTest(&test_camera, &theme);
+        const box = read();
+        if (std.meta.eql(box, whole)) {
+            seen_whole += 1;
+            continue;
+        }
+        // Nothing of the label is left below the marker.
+        for (box, top..) |row, y| if (y > markY(@intCast(zoom)) + 9) for (row) |colour| {
+            try std.testing.expectEqual(theme.background, colour);
+        };
+    }
+    try std.testing.expect(seen_whole >= 6);
+}
+
     renderTest(camera, &theme); // no photos yet
     _ = press(camera, .{ .character = 'c' });
     _ = press(camera, .{ .named = .esc });
