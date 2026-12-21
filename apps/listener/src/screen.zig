@@ -39,8 +39,13 @@ pub const View = enum { levels, scope, bursts };
 const shown_channels = 6;
 const shown_bursts = 5;
 const bar_height = 13;
-/// Where the scope's bars start, right of the labels of its lines.
-const scope_left = 42;
+/// The levels at the bottom and the top of the scope, and the weakest one it draws: a sample
+/// below still shows as a stub, as it was received.
+const scope_floor = -110;
+const scope_ceiling = -30;
+const scope_stub = scope_floor + 3;
+/// What the lines of the scope mark. The kit puts the labels left of the bars.
+const scope_lines = [_]kit.ui.ChartGuide{ .{ .value = -40, .label = "-40" }, .{ .value = -70, .label = "-70" }, .{ .value = -100, .label = "-100" } };
 
 fn isCharacter(event: kit.KeyEvent, character: u8) bool {
     return event.key == .character and event.key.character == character;
@@ -71,37 +76,6 @@ fn drawBar(bar: Bar, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Them
     if (bar.filled) canvas.fill(track, theme.background);
     if (bar.level) |dbm| canvas.fill(.{ .x = track.x, .y = track.y, .w = barAt(dbm, track.w), .h = track.h }, if (bar.selected) theme.highlight else theme.icon);
     if (bar.peak) |dbm| canvas.fill(.{ .x = track.x + barAt(dbm, track.w), .y = rect.y, .w = 2, .h = rect.h }, bar.mark.of(theme));
-}
-
-/// The strongest sample of each of the last 30 seconds, as Scope draws them.
-const Trace = struct { seconds: [scope_seconds]?i16 };
-
-/// The scope: the level of each second as a bar over -40, -70 and -100 dBm, with a gap where the
-/// receiver took no sample and the bars over the trigger in the highlight.
-fn drawTrace(trace: Trace, canvas: *kit.Canvas, box: kit.Rect, theme: *const kit.Theme) void {
-    canvas.fill(box, theme.tile);
-    const top = box.y + 10;
-    const bottom = box.y + box.h - 9;
-    const lines = [_]struct { []const u8, i16 }{ .{ "-40", -40 }, .{ "-70", -70 }, .{ "-100", -100 } };
-    const yOf = struct {
-        fn at(dbm: i32, high: i32, low: i32) i32 {
-            return low - @divTrunc((dbm + 100) * (low - high), 60);
-        }
-    }.at;
-    for (lines) |line| {
-        const y = yOf(line[1], top, bottom);
-        kit.mono.draw(canvas, box.x + 4, y - 4, line[0], theme.text);
-        var x: i32 = box.x + scope_left - 2;
-        while (x < box.x + box.w - 4) : (x += 6) canvas.fill(.{ .x = x, .y = y, .w = 2, .h = 1 }, theme.main);
-    }
-    const slot = @divTrunc(box.w - scope_left - 4, scope_seconds);
-    for (trace.seconds, 0..) |second, index| {
-        const dbm = second orelse continue;
-        // Weaker than -100 dBm still shows a stub.
-        const y = std.math.clamp(yOf(dbm, top, bottom), box.y + 2, box.y + box.h - 4);
-        const x = box.x + scope_left - 1 + @as(i32, @intCast(index)) * slot;
-        canvas.fill(.{ .x = x, .y = y, .w = slot - 2, .h = box.y + box.h - y }, if (dbm >= bursts.trigger_dbm) theme.highlight else theme.icon);
-    }
 }
 
 pub const Listener = struct {
@@ -323,16 +297,29 @@ pub const Listener = struct {
 
     fn scope(self: *const Listener, ui: *kit.Ui) void {
         var mhz: [16]u8 = undefined;
-        var trace: Trace = .{ .seconds = undefined };
-        self.seconds(self.channel, &trace.seconds);
+        var strongest: [scope_seconds]?i16 = undefined;
+        self.seconds(self.channel, &strongest);
+        // A bar for each second, with a gap where the receiver took no sample.
+        var bars: [scope_seconds]i32 = undefined;
+        for (strongest, &bars) |second, *bar| bar.* = if (second) |dbm| @max(dbm, scope_stub) else kit.ui.missing_sample;
+        const chart = ui.chart(&bars, .{
+            .low = scope_floor,
+            .high = scope_ceiling,
+            .threshold = bursts.trigger_dbm,
+            .gap = .tiny,
+            .guides = &scope_lines,
+            .unlit = .icon,
+        });
+        // The times stand under the bars, right of the widest label.
+        const bars_left = kit.mono.measure("-100") + kit.ui.Space.small.pixels();
         ui.add(.{
             ui.row().gap(.large).paddingX(.small).children(.{
                 ui.textf("{s} MHz", .{writeMhz(self.channels()[self.channel], &mhz)}).color(.name),
                 ui.text(if (self.level[self.channel]) |dbm| ui.print("{d} dBm", .{dbm}) else "-- dBm").color(.highlight),
                 ui.text(self.peakText(ui)).color(.name),
             }),
-            ui.paint(trace, drawTrace).grow().fillWidth(),
-            ui.row().paddingLeft(.px(scope_left)).paddingRight(.medium).children(.{ ui.text("-30 s"), ui.spacer(), ui.text("now").color(.name) }),
+            ui.column().grow().fillWidth().paddingX(.small).background(.tile).child(chart),
+            ui.row().paddingLeft(.px(bars_left + kit.ui.Space.small.pixels())).paddingRight(.medium).children(.{ ui.text("-30 s"), ui.spacer(), ui.text("now").color(.name) }),
         });
     }
 

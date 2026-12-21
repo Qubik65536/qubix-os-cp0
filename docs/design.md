@@ -2205,9 +2205,9 @@ off, shows `The radio doesn't answer.` in Levels and Scope. Tested headless.
 Small details: the screens are built from the kit's elements. Levels shows six dense rows,
 selected as the kit's rows are, each with its bar drawn by the app. Bursts is a compact
 table of five rows with the trigger level and the number of hits below it. Scope is the
-app's own drawing: a bar per second, 2 pixels apart, dotted lines at -40, -70 and -100 dBm,
-and bars above the trigger in the highlight colour. The kit's chart leaves 8 pixels between
-bars, too many for 30 of them.
+kit's chart: a bar per second, 2 pixels apart, with the newest over "now", guide lines at
+-40, -70 and -100 dBm, and bars that reach the trigger in the highlight colour. A sample too
+weak for the scale still shows as a stub.
 
 Use `Z` for the previous view and `C` for the next in this
 receive-only app. The views wrap around, so either other view is one key
