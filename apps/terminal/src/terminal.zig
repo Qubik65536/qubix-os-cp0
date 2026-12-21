@@ -43,7 +43,7 @@ const commit_room = 128;
 /// Screens for the documentation, shown without a shell. `finished` is a command that has
 /// ended, as Python runs a script, `fish` the Fish profile after a failed command, with
 /// a suggestion, and `pinyin` a Chinese word being spelled after Chinese output.
-pub const Example = enum { shell, wide, finished, fish, pinyin };
+pub const Example = enum { shell, wide, finished, fish, pinyin, scrolled };
 
 /// The line that replaces the cursor when a command has ended.
 fn endText(exit: ptys.Exit, buffer: *[48]u8) []const u8 {
@@ -307,11 +307,27 @@ pub const Terminal = struct {
     /// The device has no mouse, so Alt+PgUp and Alt+PgDn stand for its wheel while the program
     /// asks for mouse reports, such as less or vi with the mouse on. The wheel turns at the
     /// cursor's cell.
-    fn turnWheel(self: *Terminal, up: bool) kit.Action {
+    fn turnWheel(self: *Terminal, up: bool) void {
         var buffer: [keys.max_length]u8 = undefined;
         const column = @min(self.grid.cursor.x, self.grid.columns - 1);
         self.send(keys.wheel(up, column, self.grid.cursor.y, self.grid.mouse_sgr, &buffer));
-        return .none;
+    }
+
+    /// PgUp and PgDn (Fn+L and Fn+M on the device) look back through the scrollback, a page less
+    /// one row, so that a line stays to read on from. On the alternate screen they are the
+    /// program's, which has no scrollback. With Alt they turn the mouse wheel for a program that
+    /// asks for it, and else look back a whole page. Returns whether Terminal took the key.
+    fn pageKey(self: *Terminal, event: kit.KeyEvent) bool {
+        const up = event.is(.pgup);
+        if (event.ctrl or !(up or event.is(.pgdn))) return false;
+        if (event.alt and self.ended == null and self.grid.reportsMouse()) {
+            self.turnWheel(up);
+            return true;
+        }
+        if (!event.alt and self.grid.using_alternate) return false;
+        const page: isize = @intCast(if (event.alt) self.grid.rows else self.grid.rows - 1);
+        self.scrollBack(if (up) page else -page);
+        return true;
     }
 
     /// The input method has the keys first: Ctrl+Space, and every key while a word is spelled.
@@ -332,7 +348,11 @@ pub const Terminal = struct {
     }
 
     pub fn handleKey(self: *Terminal, event: kit.KeyEvent) kit.Action {
-        if (self.problem == null and self.ended == null and self.typeText(event)) return .none;
+        if (self.problem == null and self.ended == null and self.typeText(event)) {
+            // A word being spelled shows at the cursor, on the newest lines.
+            if (self.input.isComposing()) self.back = 0;
+            return .none;
+        }
         if (event.is(.esc) and !event.down) {
             // Qubix OS ends an app when Esc is held. Started on its own, Terminal does that itself.
             const held = self.esc_held_ms;
@@ -342,9 +362,17 @@ pub const Terminal = struct {
         }
         if (!event.down) return .none;
         if (self.problem != null) return if (event.is(.esc)) .quit else .none;
-        if (self.ended != null) return .quit;
+        if (self.pageKey(event)) return .none;
         // With a modifier, such as Fn+Esc, it is another key, which never goes Home.
-        if (kit.holdKey(event) == .esc) self.esc_held_ms = 0;
+        const plain_esc = kit.holdKey(event) == .esc;
+        // Held, Esc still does one thing.
+        if (event.repeat and (plain_esc or self.ended != null)) return .none;
+        if (self.lookingBack() > 0 and (plain_esc or self.ended != null)) {
+            self.back = 0;
+            return .none;
+        }
+        if (self.ended != null) return .quit;
+        if (plain_esc) self.esc_held_ms = 0;
         if (event.key == .named and !event.ctrl) switch (event.key.named) {
             .f4 => {
                 self.panBy(-pan_step);
@@ -356,16 +384,6 @@ pub const Terminal = struct {
             },
             .f6 => {
                 self.setWide(!self.wide);
-                return .none;
-            },
-            .pgup => if (event.alt) {
-                if (self.grid.reportsMouse()) return self.turnWheel(true);
-                self.scrollBack(@intCast(self.grid.rows));
-                return .none;
-            },
-            .pgdn => if (event.alt) {
-                if (self.grid.reportsMouse()) return self.turnWheel(false);
-                self.scrollBack(-@as(isize, @intCast(self.grid.rows)));
                 return .none;
             },
             else => {},
@@ -517,6 +535,16 @@ pub const Terminal = struct {
                 self.input.language = .chinese;
                 for ("shijie") |letter| _ = self.input.handleKey(.{ .key = .{ .character = letter }, .down = true }, commit_room);
             },
+            // Looking back a page through output that is longer than the screen.
+            .scrolled => {
+                self.grid.feed(prompt ++ "ls projects\r\n");
+                for ([_][]const u8{ "backup.sh", "convert.py", "levels.csv", "mix.txt", "notes.md", "photos", "readme.md", "songs", "tide.ml", "track.gpx", "voice.wav", "weather.py" }) |name| {
+                    self.grid.feed(name);
+                    self.grid.feed("\r\n");
+                }
+                self.grid.feed(prompt);
+                self.scrollBack(@intCast(self.grid.rows - 1));
+            },
         }
     }
 
@@ -525,11 +553,12 @@ pub const Terminal = struct {
         return if (self.grid.using_alternate) 0 else @min(self.back, self.grid.history_count);
     }
 
-    /// The command, or else the title that the program set, or else "terminal", in `room` cells.
+    /// While looking back, how many lines of how many, as in "back 7/120". Else the command, or
+    /// the title that the program set, or "terminal", in `room` cells.
     /// A shell's "user@host: path" shows as the path alone.
     fn titleText(self: *const Terminal, room: usize, buffer: []u8) []const u8 {
         const back = self.lookingBack();
-        if (back > 0) return std.fmt.bufPrint(buffer, "scrollback -{d}", .{back}) catch unreachable;
+        if (back > 0) return std.fmt.bufPrint(buffer, "back {d}/{d}", .{ back, self.grid.history_count }) catch unreachable;
         if (self.title_command) |command| return drawable(command, room, buffer);
         if (self.grid.title_length > 0) return drawable(shellTitlePath(self.grid.titleText()), room, buffer);
         return "terminal";
@@ -554,26 +583,30 @@ pub const Terminal = struct {
     }
 
     fn hints(self: *const Terminal) []const kit.widgets.Hint {
-        if (self.ended != null) return &.{.{ .key = "any key", .action = "close" }};
+        const scroll: kit.widgets.Hint = .{ .key = "fn+l", .action = "scroll" };
         if (self.input.hints()) |spelling| return spelling;
         if (self.lookingBack() > 0) return &.{
-            .{ .key = "alt+pgup", .action = "older" },
-            .{ .key = "alt+pgdn", .action = "newer" },
+            .{ .key = "fn+l/m", .action = "scroll" },
+            .{ .key = "esc", .action = "newest" },
         };
-        if (self.wide) return &.{
-            .{ .key = "f6", .action = "wrap" },
-            .{ .key = "f4/f5", .action = "pan" },
-        };
+        // Page Up is Terminal's only on the main screen, once a line has left it.
+        const scrolls = !self.grid.using_alternate and self.grid.history_count > 0;
+        if (self.ended != null) {
+            const all = &[_]kit.widgets.Hint{ .{ .key = "any key", .action = "close" }, scroll };
+            return if (scrolls) all else all[0..1];
+        }
+        if (self.wide) {
+            const all = &[_]kit.widgets.Hint{ .{ .key = "f6", .action = "wrap" }, .{ .key = "f4/f5", .action = "pan" }, scroll };
+            return if (scrolls) all else all[0..2];
+        }
         // A full-screen program gives Up, Right and Tab a meaning of its own.
         if (self.grid.using_alternate) return &.{.{ .key = "f6", .action = "wide" }};
-        if (self.fish) return &.{
-            .{ .key = "right", .action = "accept" },
-            .{ .key = "tab", .action = "complete" },
-        };
-        return &.{
-            .{ .key = "f6", .action = "wide" },
-            .{ .key = "up", .action = "recall" },
-        };
+        if (self.fish) {
+            const all = &[_]kit.widgets.Hint{ .{ .key = "right", .action = "accept" }, .{ .key = "tab", .action = "list" }, scroll };
+            return if (scrolls) all else all[0..2];
+        }
+        const all = &[_]kit.widgets.Hint{ .{ .key = "f6", .action = "wide" }, .{ .key = "up", .action = "recall" }, scroll };
+        return if (scrolls) all else all[0..2];
     }
 
     /// Where a cell's text goes: its left edge, and the top of its capitals.
@@ -717,7 +750,7 @@ test "a full-screen program gets no hints for the prompt's keys" {
     terminal.fish = true;
     try std.testing.expectEqual(1, terminal.hints().len);
     terminal.grid.feed("\x1b[?1049l");
-    try std.testing.expectEqualStrings("complete", terminal.hints()[1].action);
+    try std.testing.expectEqualStrings("list", terminal.hints()[1].action);
 }
 
 test "with Ctrl, F4, F5 and F6 go to the program instead" {
@@ -754,6 +787,132 @@ test "Alt+PgUp looks back into the scrollback, and a key returns" {
     try std.testing.expectEqual(terminal.grid.history_count, terminal.back);
     _ = terminal.handleKey(.{ .key = .{ .character = 'a' }, .down = true });
     try std.testing.expectEqual(0, terminal.back);
+}
+
+/// Presses Page Up or Page Down, which are Fn+L and Fn+M on the device.
+fn turnPage(terminal: *Terminal, key: kit.NamedKey) void {
+    _ = press(terminal, key, false);
+}
+
+fn feedNumbers(terminal: *Terminal, count: usize) void {
+    var buffer: [16]u8 = undefined;
+    for (1..count + 1) |number| terminal.grid.feed(std.fmt.bufPrint(&buffer, "line{d}\r\n", .{number}) catch unreachable);
+}
+
+fn expectTopLine(terminal: *const Terminal, expected: []const u8) !void {
+    var text: [256]u8 = undefined;
+    try std.testing.expectEqualStrings(expected, terminal.grid.lineText(terminal.grid.viewLine(0, terminal.lookingBack()), &text));
+}
+
+test "PgUp and PgDn look back a page less one row, and Esc or a key returns" {
+    const terminal = &test_terminal;
+    terminal.setUp(null);
+    // Nothing has left the screen yet, so nothing scrolls and no hint says so.
+    turnPage(terminal, .pgup);
+    try std.testing.expectEqual(0, terminal.lookingBack());
+    try std.testing.expectEqual(2, terminal.hints().len);
+    feedNumbers(terminal, 30);
+    try std.testing.expectEqualStrings("fn+l", terminal.hints()[2].key);
+    // 30 lines and the empty one with the cursor: the screen starts at line 24.
+    try expectTopLine(terminal, "line24");
+    turnPage(terminal, .pgup);
+    try expectTopLine(terminal, "line17");
+    var title: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("back 7/23", terminal.titleText(title.len, &title));
+    try std.testing.expectEqualStrings("fn+l/m", terminal.hints()[0].key);
+    try std.testing.expectEqualStrings("newest", terminal.hints()[1].action);
+    turnPage(terminal, .pgup);
+    turnPage(terminal, .pgdn);
+    try expectTopLine(terminal, "line17");
+    for (0..5) |_| turnPage(terminal, .pgup);
+    try expectTopLine(terminal, "line1");
+    // Esc returns and does only that: it is no held Esc, and a repeat of it is nothing.
+    _ = press(terminal, .esc, false);
+    try std.testing.expectEqual(0, terminal.back);
+    try std.testing.expectEqual(null, terminal.esc_held_ms);
+    _ = terminal.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true });
+    try std.testing.expectEqual(null, terminal.esc_held_ms);
+    // So does a letter, and the first letter of a word being spelled.
+    turnPage(terminal, .pgup);
+    _ = terminal.handleKey(.{ .key = .{ .character = 'a' }, .down = true });
+    try std.testing.expectEqual(0, terminal.back);
+    turnPage(terminal, .pgup);
+    terminal.input.language = .chinese;
+    _ = terminal.handleKey(.{ .key = .{ .character = 'n' }, .down = true });
+    try std.testing.expect(terminal.input.isComposing());
+    try std.testing.expectEqual(0, terminal.back);
+}
+
+test "lines go into the scrollback at 40 and 80 columns, after F6 and after clear" {
+    const terminal = &test_terminal;
+    terminal.setUp(null);
+    feedNumbers(terminal, 20);
+    turnPage(terminal, .pgup);
+    // The view stays on its lines when the width changes.
+    try expectTopLine(terminal, "line7");
+    _ = press(terminal, .f6, false);
+    try expectTopLine(terminal, "line7");
+    _ = press(terminal, .esc, false);
+    const narrow = terminal.grid.history_count;
+    try std.testing.expectEqual(13, narrow);
+    feedNumbers(terminal, 20);
+    try std.testing.expectEqual(narrow + 20, terminal.grid.history_count);
+    turnPage(terminal, .pgup);
+    try expectTopLine(terminal, "line7");
+    _ = press(terminal, .f6, false);
+    feedNumbers(terminal, 20);
+    try std.testing.expectEqual(narrow + 40, terminal.grid.history_count);
+    // "clear" also empties the scrollback, as in xterm. What comes after it scrolls again.
+    terminal.back = 0;
+    terminal.grid.feed("\x1b[H\x1b[2J\x1b[3J");
+    try std.testing.expectEqual(0, terminal.grid.history_count);
+    feedNumbers(terminal, 20);
+    turnPage(terminal, .pgup);
+    try expectTopLine(terminal, "line7");
+    // Ctrl+L clears the screen alone, and keeps the scrollback.
+    terminal.grid.feed("\x1b[H\x1b[2J");
+    try std.testing.expectEqual(13, terminal.grid.history_count);
+}
+
+test "how far back fits the title at 80 columns" {
+    const terminal = &test_terminal;
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    var shown: [4 * kit.ui.title_room]u8 = undefined;
+    terminal.setUp(null);
+    _ = press(terminal, .f6, false);
+    feedNumbers(terminal, 600);
+    for (0..80) |_| turnPage(terminal, .pgup);
+    terminal.pan = 25;
+    try std.testing.expectEqualStrings("back 500/500 26-65 EN", shownTitle(terminal, &ui, &shown));
+}
+
+test "the hint bar holds the scroll key beside every prompt's hints" {
+    const terminal = &test_terminal;
+    const theme = kit.BuiltInTheme.default.load();
+    for ([_]bool{ false, true }) |fish| for ([_]bool{ false, true }) |wide| {
+        terminal.setUp(null);
+        terminal.fish = fish;
+        if (wide) _ = press(terminal, .f6, false);
+        feedNumbers(terminal, 30);
+        var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+        ui.hints(terminal.hints());
+        try std.testing.expectEqual(3, ui.fittingHints().len);
+    };
+}
+
+test "a finished command's output scrolls, and then a key closes it" {
+    const terminal = &test_terminal;
+    terminal.setUp(null);
+    terminal.title_command = "seq 30";
+    feedNumbers(terminal, 30);
+    terminal.showEnd(.{ .code = 0 });
+    try std.testing.expectEqualStrings("scroll", terminal.hints()[1].action);
+    try std.testing.expectEqual(kit.Action.none, press(terminal, .pgup, false));
+    try std.testing.expectEqual(7, terminal.lookingBack());
+    try std.testing.expectEqual(kit.Action.none, press(terminal, .enter, false));
+    try std.testing.expectEqual(0, terminal.lookingBack());
+    try std.testing.expectEqual(kit.Action.quit, press(terminal, .enter, false));
 }
 
 test "colours come from theme roles" {
@@ -1220,6 +1379,12 @@ test "while a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn the whe
     typeEvents(terminal, &.{ alt_page_up, alt_page_down });
     try waitFor(terminal, "readyE[<64;6;1ME[<65;6;1M");
     try std.testing.expectEqual(0, terminal.back);
+    // On the alternate screen PgUp and PgDn alone are the program's.
+    terminal = try startCommand(arena.allocator(), "stty -icanon -echo min 1; printf '\\033[?1049hready'; head -c 8 | tr '\\033' E");
+    try waitFor(terminal, "ready");
+    _ = press(terminal, .pgup, false);
+    _ = press(terminal, .pgdn, false);
+    try waitFor(terminal, "readyE[5~E[6~");
     // Drags without SGR: the button, column and row as bytes.
     terminal = try startCommand(arena.allocator(), "stty -icanon -echo min 1; printf '\\033[?1002hready'; head -c 12 | tr '\\033' E");
     try waitFor(terminal, "ready");

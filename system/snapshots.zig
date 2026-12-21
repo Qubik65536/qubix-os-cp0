@@ -107,6 +107,7 @@ const Picture = enum {
     terminal_finished,
     terminal_fish,
     terminal_pinyin,
+    terminal_scroll,
     editor_replace,
     files_rename,
     tracker,
@@ -283,6 +284,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "terminal-finished", .events = device, .picture = .terminal_finished, .in_documents = false },
     .{ .name = "terminal-fish", .events = device, .picture = .terminal_fish },
     .{ .name = "terminal-pinyin", .events = device, .picture = .terminal_pinyin },
+    .{ .name = "terminal-scroll", .events = device, .picture = .terminal_scroll },
     .{ .name = "editor-replace", .events = device, .picture = .editor_replace, .in_documents = false },
     .{ .name = "files-rename", .events = device, .picture = .files_rename },
     .{ .name = "tracker", .events = device, .picture = .tracker },
@@ -487,10 +489,11 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
         .trace => Trace.sketched().render(&canvas, context),
         .bank_shot => BankShot.firstShot().render(&canvas, context),
         .key_lab => KeyLab.sketched().render(&canvas, context),
-        .terminal_finished, .terminal_fish, .terminal_pinyin => {
+        .terminal_finished, .terminal_fish, .terminal_pinyin, .terminal_scroll => {
             terminal.showExample(switch (picture) {
                 .terminal_fish => .fish,
                 .terminal_pinyin => .pinyin,
+                .terminal_scroll => .scrolled,
                 else => .finished,
             });
             terminal.render(&canvas, context);
