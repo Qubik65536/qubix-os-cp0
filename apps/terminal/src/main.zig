@@ -16,14 +16,16 @@ const profiles = @import("profile.zig");
 const ptys = @import("pty.zig");
 const Terminal = @import("terminal.zig").Terminal;
 
-// Too large for the stack, with its scrollback.
-var terminal: Terminal = .{};
+// Too large for the stack, with its scrollback. setUp gives it its values, so that the program
+// file doesn't hold a megabyte of nothing.
+var terminal: Terminal = undefined;
 
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const arguments = try init.minimal.args.toSlice(arena);
     const command = if (ptys.supported) try profiles.prepare(arena, init.io, init.environ_map, arguments[1..]) else null;
     terminal.setUp(command);
+    terminal.shareClipboard(init.io, init.environ_map);
     try kit.run(init, &terminal);
 }
 

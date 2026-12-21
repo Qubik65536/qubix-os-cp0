@@ -3,6 +3,7 @@
 //! sequences that shells, pagers and full-screen editors use.
 
 const std = @import("std");
+const kit = @import("kit");
 
 pub const max_columns = 80;
 pub const max_rows = 24;
@@ -49,6 +50,9 @@ const Cursor = struct {
     /// SO chose G1; SI goes back to G0.
     shifted: bool = false,
 };
+
+/// What OSC 52 gave: a text to copy, or more than the clipboard holds.
+pub const Copy = union(enum) { text: []const u8, too_long };
 
 const State = enum { ground, escape, escape_intermediate, csi, osc, string };
 
@@ -137,6 +141,8 @@ pub const Grid = struct {
     main: [max_rows]Line = undefined,
     alternate: [max_rows]Line = undefined,
     history: [scrollback_lines]Line = undefined,
+    /// The text of an OSC 52, by which a program copies, decoded from base64 as it comes.
+    copied: [kit.clipboard.max_bytes]u8 = undefined,
     history_start: usize = 0,
     history_count: usize = 0,
     /// Counts the lines that went into the scrollback, so that a view of it can stay on its
@@ -162,6 +168,9 @@ pub const Grid = struct {
     /// The mouse reports a program asked for, one bit each: 1000 clicks, 1002 drags and 1003
     /// all motion. Any of them gets the wheel.
     mouse_modes: u3 = 0,
+    /// The program wants to know a paste from typing (2004): ESC [ 200 ~ and ESC [ 201 ~ go
+    /// around it.
+    bracketed_paste: bool = false,
     /// Mouse reports in SGR form (1006), ESC [ < b ; x ; y M, instead of bytes after ESC [ M.
     mouse_sgr: bool = false,
     last_printed: u21 = ' ',
@@ -188,6 +197,15 @@ pub const Grid = struct {
     ignored: bool = false,
     osc: [max_title + 8]u8 = undefined,
     osc_length: usize = 0,
+    /// The rest of the OSC is the base64 of a text to copy: its bits so far, how many of them
+    /// don't fill a byte yet, and what became of it.
+    copying: bool = false,
+    copy_bits: u32 = 0,
+    copy_bit_count: u5 = 0,
+    copied_length: usize = 0,
+    copy_result: enum { good, invalid, too_long } = .good,
+    /// The copy is whole, and waits for the app to take it.
+    copy_waits: bool = false,
     string_escape: bool = false,
     utf8: [4]u8 = undefined,
     utf8_length: u3 = 0,
@@ -198,7 +216,7 @@ pub const Grid = struct {
     pub fn reset(self: *Grid, columns: usize, rows: usize) void {
         const info = @typeInfo(Grid).@"struct";
         inline for (info.field_names, info.field_types, info.field_attrs) |name, Field, attributes| {
-            const kept = comptime for ([_][]const u8{ "main", "alternate", "history", "history_start", "history_count", "scrolled" }) |big| {
+            const kept = comptime for ([_][]const u8{ "main", "alternate", "history", "copied", "history_start", "history_count", "scrolled" }) |big| {
                 if (std.mem.eql(u8, name, big)) break true;
             } else false;
             if (!kept) @field(self, name) = attributes.defaultValue(Field).?;
@@ -215,6 +233,7 @@ pub const Grid = struct {
     pub fn init(self: *Grid, columns: usize, rows: usize) void {
         self.history_start = 0;
         self.history_count = 0;
+        self.scrolled = 0;
         self.reset(columns, rows);
     }
 
@@ -285,6 +304,13 @@ pub const Grid = struct {
     pub fn takeResponse(self: *Grid) []const u8 {
         defer self.response_length = 0;
         return self.response[0..self.response_length];
+    }
+
+    /// What the program copied since the last call. The text is good until the next feed.
+    pub fn takeCopy(self: *Grid) ?Copy {
+        if (!self.copy_waits) return null;
+        self.copy_waits = false;
+        return if (self.copy_result == .too_long) .too_long else .{ .text = self.copied[0..self.copied_length] };
     }
 
     fn respond(self: *Grid, bytes: []const u8) void {
@@ -713,6 +739,7 @@ pub const Grid = struct {
                 if (on) self.mouse_modes |= bit else self.mouse_modes &= ~bit;
             },
             1006 => self.mouse_sgr = on,
+            2004 => self.bracketed_paste = on,
             47 => self.useAlternate(on, false),
             1047 => self.useAlternate(on, true),
             1048 => if (on) self.saveCursor() else self.restoreCursor(),
@@ -809,7 +836,52 @@ pub const Grid = struct {
         }
     }
 
+    /// Once "52;c;" has come, what follows is the text to copy. The part between the semicolons
+    /// names a selection of the desktop; there is one clipboard here, so any will do.
+    fn startCopy(self: *Grid) void {
+        const command = self.osc[0..self.osc_length];
+        if (command.len <= "52;".len or command[command.len - 1] != ';' or !std.mem.startsWith(u8, command, "52;")) return;
+        self.copying = true;
+        self.copy_bits = 0;
+        self.copy_bit_count = 0;
+        self.copied_length = 0;
+        self.copy_result = .good;
+        self.copy_waits = false;
+    }
+
+    /// One character of the base64. A ? asks for the clipboard's text, which no program gets: like
+    /// everything that isn't base64, it makes the command invalid, and nothing answers.
+    fn decodeCopy(self: *Grid, byte: u8) void {
+        const value = switch (byte) {
+            'A'...'Z' => byte - 'A',
+            'a'...'z' => byte - 'a' + 26,
+            '0'...'9' => byte - '0' + 52,
+            '+' => 62,
+            '/' => 63,
+            '=', '\r', '\n' => return,
+            else => {
+                self.copy_result = .invalid;
+                return;
+            },
+        };
+        self.copy_bits = self.copy_bits << 6 | value;
+        self.copy_bit_count += 6;
+        if (self.copy_bit_count < 8) return;
+        self.copy_bit_count -= 8;
+        if (self.copied_length == self.copied.len) {
+            if (self.copy_result == .good) self.copy_result = .too_long;
+            return;
+        }
+        self.copied[self.copied_length] = @truncate(self.copy_bits >> self.copy_bit_count);
+        self.copied_length += 1;
+    }
+
     fn finishOperatingSystemCommand(self: *Grid) void {
+        if (self.copying) {
+            self.copying = false;
+            self.copy_waits = self.copied_length > 0 and self.copy_result != .invalid;
+            return;
+        }
         const command = self.osc[0..self.osc_length];
         if (command.len < 2 or command[1] != ';' or (command[0] != '0' and command[0] != '2')) return;
         const title = command[2..];
@@ -863,6 +935,7 @@ pub const Grid = struct {
             ']' => {
                 self.state = .osc;
                 self.osc_length = 0;
+                self.copying = false;
                 self.string_escape = false;
             },
             'P', 'X', '^', '_' => {
@@ -938,9 +1011,10 @@ pub const Grid = struct {
             },
             0x1b => self.string_escape = true,
             0x18, 0x1a => self.state = .ground,
-            else => if (self.osc_length < self.osc.len) {
+            else => if (self.copying) self.decodeCopy(byte) else if (self.osc_length < self.osc.len) {
                 self.osc[self.osc_length] = byte;
                 self.osc_length += 1;
+                if (byte == ';') self.startCopy();
             },
         }
     }
@@ -1262,6 +1336,43 @@ test "operating system commands set the title and are never printed" {
     grid.feed("\x1b\\ok\x1bPq#0;2;0;0;0\x1b\\\x1b_hidden\x1b\\!");
     try std.testing.expectEqualStrings("long title", grid.titleText());
     try expectRows(grid, &.{"ok!"});
+}
+
+test "OSC 52 gives a text to copy, never the clipboard's, and nothing that isn't base64" {
+    const grid = fresh(40, 8);
+    try std.testing.expectEqual(null, grid.takeCopy());
+    // In parts, with ESC \ or BEL at the end, for any selection or none.
+    grid.feed("\x1b]52;c;aGVsbG8");
+    try std.testing.expectEqual(null, grid.takeCopy());
+    grid.feed("gd29ybGQ=\x07");
+    try std.testing.expectEqualStrings("hello world", grid.takeCopy().?.text);
+    try std.testing.expectEqual(null, grid.takeCopy());
+    grid.feed("\x1b]52;;5L2g5aW9\x1b\\");
+    try std.testing.expectEqualStrings("\u{4f60}\u{597d}", grid.takeCopy().?.text);
+    for ([_][]const u8{ "\x1b]52;c;?\x07", "\x1b]52;c;\x07", "\x1b]52;c;aGV*sbG8=\x07", "\x1b]52;c;aGVsbG8=\x18" }) |refused| {
+        grid.feed(refused);
+        try std.testing.expectEqual(null, grid.takeCopy());
+        try std.testing.expectEqualStrings("", grid.takeResponse());
+    }
+    // The title is still the title, and nothing of a copy is printed.
+    grid.feed("\x1b]2;52;c;x\x07");
+    try std.testing.expectEqualStrings("52;c;x", grid.titleText());
+    try expectRows(grid, &.{""});
+}
+
+test "a text of the clipboard's size is copied whole, and a longer one is refused" {
+    const grid = fresh(40, 8);
+    // Three bytes to four characters: 256 KiB is one byte more than a multiple of three.
+    grid.feed("\x1b]52;c;");
+    for (0..kit.clipboard.max_bytes / 3) |_| grid.feed("YWJj");
+    grid.feed("ZA==\x07");
+    const text = grid.takeCopy().?.text;
+    try std.testing.expectEqual(kit.clipboard.max_bytes, text.len);
+    try std.testing.expectEqualStrings("abcabcd", text[text.len - 7 ..]);
+    grid.feed("\x1b]52;c;");
+    for (0..kit.clipboard.max_bytes / 3 + 1) |_| grid.feed("YWJj");
+    grid.feed("\x07");
+    try std.testing.expectEqual(Copy.too_long, grid.takeCopy().?);
 }
 
 test "UTF-8, also split between reads, and invalid bytes" {

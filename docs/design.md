@@ -174,11 +174,13 @@ A modified key must not trigger the plain tap or hold action.
 | [App switcher](#app-switcher) | Backspace (Del) | Close the selected app |
 | [Editor](#text-editor) | Ctrl+Tab | Next file |
 | [Editor](#text-editor) | Ctrl+M, then move | Select from the mark to the cursor |
-| [Editor](#text-editor) | Ctrl+X / Ctrl+C / Ctrl+V | Cut / copy / paste |
+| [Editor](#text-editor) | Ctrl+X / Ctrl+C / Ctrl+V | Cut / copy / paste, with the clipboard that all apps share |
 | [Files](#files) | Tab | Show N, M, R and D in the hint bar |
 | [Files](#files) | N / M / R / D | New file / new folder / rename / delete |
 | [Terminal](#terminal) | F4 / F5 · F6 | Pan left / right · 40 or 80 columns |
 | [Terminal](#terminal) | Ctrl+F4 / Ctrl+F5 / Ctrl+F6 | Send F4, F5 or F6 to the program |
+| [Terminal](#terminal) | Ctrl+V | Paste from the clipboard that all apps share |
+| [Terminal](#terminal) | Fn+Ctrl+V | Send Ctrl+V to the program |
 | [Terminal](#terminal) | Fn+L / Fn+M (PgUp / PgDn) · Esc | Scroll back / forward · return to the newest line |
 | [Terminal](#terminal) | Alt+PgUp / Alt+PgDn | The same by a whole page, or the wheel when the program asks for the mouse |
 | [Keyboard](#session-modes) | Fn+Space | Choose a mode |
@@ -1109,9 +1111,8 @@ and PgDn look back through 500 lines, as below. Shift+Tab goes to the program as
 When `SHELL` names a program that can't run, `/bin/sh` runs with a prompt of its own and a
 line above it says so. Terminal quits when the shell ends. Tested headless on macOS and
 Linux, with the device build in an arm64 Linux container, and with bash on the device. While
-a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn its mouse wheel, as below. A
-program that asks for bracketed paste gets plain keys, as Terminal has nothing to paste yet.
-Tests drive both kinds of program through the pseudoterminal.
+a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn its mouse wheel, as below. Tests
+drive such programs through the pseudoterminal.
 
 | Looking back |
 | --- |
@@ -1134,6 +1135,23 @@ with the mouse on, Alt+PgUp sends a wheel turn up and Alt+PgDn one down, at the 
 cell. The report is in the SGR form when the program asks for it (mode 1006), else in
 xterm's first form. When the program stops asking, the keys look back through the
 scrollback again, a whole page at a time.
+
+**Built (Dec 21, 2026): paste.** Ctrl+V pastes the text of the clipboard that all apps share,
+such as a line copied in [Editor](#text-editor). Each line end goes to the program as Enter does
+(CR), so a pasted line runs in the shell, and control characters other than tabs are left out.
+A program that asks for bracketed paste (mode 2004), as bash and `vi` do, gets the text between
+`ESC[200~` and `ESC[201~` instead, with its line ends unchanged: it knows then that the text
+wasn't typed, and bash waits for Enter before it runs any of it. An `ESC[201~` inside the text is
+taken out, so a paste can't end early and run as typed commands. A program that reads slowly
+gets a long paste in parts, without a pause in the app, and the next keys go after it. While a
+long one waits, another that doesn't fit is refused: `the last paste isn't done yet`. An empty
+clipboard, or one that can't be read, says so in a notification until the next key. Fn+Ctrl+V
+sends Ctrl+V itself to the program.
+
+A program copies to the clipboard with the escape sequence OSC 52, also one on another computer
+over [SSH](#ssh), up to the clipboard's 256 KiB. It can never read the clipboard: a request for
+its text gets no answer. Tested headless on macOS and in an arm64 Linux container with programs
+that ask for both kinds of paste and one that reads all 256 KiB late; not yet on the device.
 
 **Built: Chinese.** Wide characters, such as Chinese, take two cells and draw with the
 Chinese font. Emoji take two cells as well, as programs count them, and show as `?`.
@@ -1386,7 +1404,8 @@ Ctrl+F finds, ignoring case unless the query has a capital, and Ctrl+G jumps to 
 C, C++, Rust, OCaml, Python, shell, Markdown, JSON, TOML and YAML are highlighted. Esc in
 View warns once about unsaved changes. Files over 256 KiB and binary files are refused.
 Ctrl+H in Find replaces one match or, with Ctrl+A, all of them. Ctrl+M sets a mark for a
-selection, and Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste. The bracket at the cursor and
+selection, and Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste, with the clipboard that all apps
+share, as below. The bracket at the cursor and
 its partner are highlighted. Unsaved documents are kept as drafts in
 `~/.local/state/qubix/editor`, and after a crash Editor offers to recover them; a save that
 fails because the disk is full keeps both the file and the draft. Closing Editor in the
@@ -1443,6 +1462,12 @@ The details of the screens:
   replacement. The count of matches, or `of 7` for the lines, stands beside the field.
 - Messages, the warning about unsaved changes and the question about a draft show as a
   notification over the tabs, and the hint bar shows the keys that answer.
+- What Editor cuts or copies goes on the clipboard that all apps share, so it pastes in
+  [Terminal](#terminal) too. Without a selection it is the whole line, and pasted in Editor that
+  goes above the cursor's line. Text that another app copied goes in at the cursor: its line ends
+  become the file's, and control characters other than tabs are left out. What the clipboard
+  refuses, such as text that isn't UTF-8, says `copied here only` with the reason, and still
+  pastes in Editor.
 - In Edit, the word being spelled is underlined at the cursor and the rest of the line moves
   right to make room; the candidates show beside it, above the line when there is no room
   below. Esc cancels the word first, and while a word is spelled no shortcut acts.

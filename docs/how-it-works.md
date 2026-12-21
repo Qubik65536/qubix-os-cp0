@@ -564,7 +564,7 @@ read and which is gone after a restart. Without `XDG_RUNTIME_DIR` it is in `kit.
 and stays there. `QUBIX_HOME` moves it there too, so a test or a try never touches the real one.
 It is written whole and renamed into place, with mode 0600. It holds UTF-8 text of at most
 256 KiB, the size of Editor's documents; anything else is refused, never cut, and the last text
-stays. In the browser build it does nothing. No app uses it yet.
+stays. In the browser build it does nothing. Editor and Terminal use it.
 
 The system puts `~/.local/bin` in front of `PATH` for the programs it opens, so that a program
 which the user puts there, such as `yaegi`, is found. A program on a pseudoterminal, in

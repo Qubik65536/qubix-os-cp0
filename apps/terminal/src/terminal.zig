@@ -45,6 +45,23 @@ const commit_room = 128;
 /// a suggestion, and `pinyin` a Chinese word being spelled after Chinese output.
 pub const Example = enum { shell, wide, finished, fish, pinyin, scrolled };
 
+/// The example of the tour, by the name that Terminal is opened with for it.
+const tour_example = "terminal-columns";
+
+/// Words for the errors of the clipboard.
+fn describeError(err: anyerror) []const u8 {
+    return switch (err) {
+        error.AccessDenied, error.PermissionDenied => "no permission",
+        error.NoSpaceLeft, error.DiskQuota => "the disk is full",
+        error.ReadOnlyFileSystem => "read-only storage",
+        error.InvalidUtf8 => "not UTF-8",
+        error.TooLong => "too long",
+        error.NoFolder => "no home folder",
+        error.ReadFailed => "reading failed",
+        else => @errorName(err),
+    };
+}
+
 /// The line that replaces the cursor when a command has ended.
 fn endText(exit: ptys.Exit, buffer: *[48]u8) []const u8 {
     return switch (exit) {
@@ -192,8 +209,17 @@ fn isReservedSpace(event: kit.KeyEvent) bool {
     return event.down and event.function and event.ctrl and event.is(.space);
 }
 
+/// Ctrl+V, which pastes. With Fn it is the program's, as every other Ctrl+letter is.
+fn isPaste(event: kit.KeyEvent) bool {
+    return event.key == .character and event.key.character == 'v' and event.ctrl and !event.alt and !event.function;
+}
+
+/// The clipboard that all apps share.
+const Clipboard = struct { io: std.Io, environment: *const std.process.Environ.Map };
+
 // Too large for the stack.
 var read_buffer: [4096]u8 = undefined;
+var paste_buffer: [kit.clipboard.max_bytes]u8 = undefined;
 
 pub const Terminal = struct {
     grid: grids.Grid = .{},
@@ -212,6 +238,16 @@ pub const Terminal = struct {
     /// The Fish profile runs, whose keys the hint bar shows.
     fish: bool = false,
     pty: ?ptys.Pty = null,
+    /// What goes to the program: a paste goes in parts, as the program reads it.
+    outbox: ptys.Outbox = .{},
+    /// For Ctrl+V, and for programs that copy with OSC 52. Without it, as in a picture, the
+    /// clipboard is empty.
+    clipboard: ?Clipboard = null,
+    /// What a paste or a copy has to say, until the next key.
+    message_buffer: [64]u8 = undefined,
+    message_length: usize = 0,
+    /// F6 has gone to 80 columns and back, for the example of the tour.
+    width_was_compared: bool = false,
     /// Why there is no shell, shown instead of it.
     problem: ?[]const u8 = null,
     problem_buffer: [64]u8 = undefined,
@@ -242,6 +278,11 @@ pub const Terminal = struct {
         self.closed_ms = 0;
         self.hung_up = false;
         self.pty = null;
+        self.outbox.start = 0;
+        self.outbox.end = 0;
+        self.clipboard = null;
+        self.message_length = 0;
+        self.width_was_compared = false;
         self.problem = null;
         self.wide = false;
         self.pan = 0;
@@ -251,6 +292,18 @@ pub const Terminal = struct {
         self.seen_bells = 0;
         self.ringing_ms = 0;
         self.input = .{};
+    }
+
+    /// Pastes from the clipboard that all apps share, and lets programs copy to it. Call it after
+    /// setUp.
+    pub fn shareClipboard(self: *Terminal, io: std.Io, environment: *const std.process.Environ.Map) void {
+        self.clipboard = .{ .io = io, .environment = environment };
+    }
+
+    fn say(self: *Terminal, comptime format: []const u8, arguments: anytype) void {
+        var writer: std.Io.Writer = .fixed(&self.message_buffer);
+        writer.print(format, arguments) catch {};
+        self.message_length = writer.end;
     }
 
     fn size(self: *const Terminal) ptys.Size {
@@ -296,12 +349,44 @@ pub const Terminal = struct {
         self.back = @intCast(std.math.clamp(@as(isize, @intCast(self.back)) + lines, 0, most));
     }
 
+    /// Gives the program bytes, after those that it hasn't taken yet.
+    fn post(self: *Terminal, pty: *const ptys.Pty, bytes: []const u8) void {
+        self.outbox.add(bytes);
+        _ = self.outbox.flush(pty);
+    }
+
     /// Sends bytes to the program, as typed: the view returns to the newest lines.
     fn send(self: *Terminal, bytes: []const u8) void {
         if (bytes.len == 0) return;
-        if (self.pty) |pty| pty.write(bytes);
+        if (self.pty) |*pty| self.post(pty, bytes);
         self.back = 0;
         self.quiet_ms = 0;
+    }
+
+    /// Ctrl+V: the text of the clipboard goes to the program, between marks when it asked for
+    /// them. What the program doesn't read at once waits in the outbox.
+    fn paste(self: *Terminal) void {
+        const shared = self.clipboard orelse return self.say("the clipboard is empty", .{});
+        const read = kit.clipboard.read(shared.io, shared.environment, &paste_buffer) catch |err|
+            return self.say("clipboard error: {s}", .{describeError(err)});
+        const bracketed = self.grid.bracketed_paste;
+        const text = keys.cleanPaste(paste_buffer[0..read.len], bracketed);
+        if (text.len == 0) return self.say("the clipboard is empty", .{});
+        if (!self.outbox.hasRoom(text.len + keys.paste_start.len + keys.paste_end.len))
+            return self.say("the last paste isn't done yet", .{});
+        if (bracketed) self.send(keys.paste_start);
+        self.send(text);
+        if (bracketed) self.send(keys.paste_end);
+    }
+
+    /// Puts what the program copied with OSC 52 on the clipboard.
+    fn keepCopy(self: *Terminal, copy: grids.Copy) void {
+        const shared = self.clipboard orelse return;
+        const result: anyerror!void = switch (copy) {
+            .text => |text| kit.clipboard.write(shared.io, shared.environment, text),
+            .too_long => error.TooLong,
+        };
+        result catch |err| self.say("copy refused: {s}", .{describeError(err)});
     }
 
     /// The device has no mouse, so Alt+PgUp and Alt+PgDn stand for its wheel while the program
@@ -347,7 +432,14 @@ pub const Terminal = struct {
         }
     }
 
+    /// Whether Terminal was opened for its example of the tour, and its task is done.
+    fn exampleIsDone(self: *const Terminal) bool {
+        const example = kit.example.name() orelse return false;
+        return std.mem.eql(u8, example, tour_example) and self.width_was_compared;
+    }
+
     pub fn handleKey(self: *Terminal, event: kit.KeyEvent) kit.Action {
+        if (event.down) self.message_length = 0;
         if (self.problem == null and self.ended == null and self.typeText(event)) {
             // A word being spelled shows at the cursor, on the newest lines.
             if (self.input.isComposing()) self.back = 0;
@@ -384,10 +476,17 @@ pub const Terminal = struct {
             },
             .f6 => {
                 self.setWide(!self.wide);
+                if (!self.wide) self.width_was_compared = true;
+                if (self.exampleIsDone()) kit.example.done();
                 return .none;
             },
             else => {},
         };
+        if (isPaste(event)) {
+            // Held, it pastes once.
+            if (!event.repeat) self.paste();
+            return .none;
+        }
         var buffer: [keys.max_length]u8 = undefined;
         self.send(keys.encode(event, self.grid.application_cursor, &buffer));
         return .none;
@@ -405,32 +504,40 @@ pub const Terminal = struct {
     }
 
     /// Feeds the shell's output to the grid and answers its questions, such as for the
-    /// cursor position. Returns whether the output has closed.
+    /// cursor position. Between the reads the program gets more of a paste. Returns whether the
+    /// output has closed.
     fn readOutput(self: *Terminal, pty: *const ptys.Pty) bool {
         var ended = false;
         var waits: usize = 0;
         var any = false;
         const scrolled = self.grid.scrolled;
         // A limit, so that a flood of output can't keep the app from drawing.
-        for (0..2 * most_waits) |_| switch (pty.read(&read_buffer)) {
-            .data => |length| {
-                self.grid.feed(read_buffer[0..length]);
+        for (0..2 * most_waits) |_| {
+            if (!self.outbox.isEmpty() and self.outbox.flush(pty)) {
                 self.quiet_ms = 0;
                 any = true;
-            },
-            .empty => {
-                if (!any or waits == most_waits or !pty.waitToRead(more_output_ms)) break;
-                waits += 1;
-            },
-            .closed => {
-                ended = true;
-                break;
-            },
-        };
+            }
+            switch (pty.read(&read_buffer)) {
+                .data => |length| {
+                    self.grid.feed(read_buffer[0..length]);
+                    if (self.grid.takeCopy()) |copy| self.keepCopy(copy);
+                    self.quiet_ms = 0;
+                    any = true;
+                },
+                .empty => {
+                    if (!any or waits == most_waits or !pty.wait(more_output_ms, !self.outbox.isEmpty())) break;
+                    waits += 1;
+                },
+                .closed => {
+                    ended = true;
+                    break;
+                },
+            }
+        }
         // Looking back, the view stays on its lines while new ones arrive below.
         if (self.back > 0) self.back = @min(self.back + (self.grid.scrolled -% scrolled), self.grid.history_count);
         const response = self.grid.takeResponse();
-        if (response.len > 0) pty.write(response);
+        if (response.len > 0) self.post(pty, response);
         if (self.grid.bells != self.seen_bells) {
             self.seen_bells = self.grid.bells;
             self.ringing_ms = bell_ms;
@@ -609,6 +716,33 @@ pub const Terminal = struct {
         return if (scrolls) all else all[0..2];
     }
 
+    /// The keys that work besides those of the hint bar, for the help.
+    fn otherKeys(self: *const Terminal, ui: *kit.Ui) void {
+        // A word being spelled, and the end of a command, have only their own keys.
+        if (self.input.isComposing() or self.ended != null) return;
+        const Hint = kit.widgets.Hint;
+        const main_screen = !self.grid.using_alternate;
+        const wheel = self.grid.reportsMouse();
+        const all = [_]struct { Hint, bool }{
+            .{ .{ .key = "ctrl+v", .action = "paste" }, true },
+            .{ .{ .key = "f6", .action = if (self.wide) "wrap" else "wide" }, true },
+            .{ .{ .key = "f4/f5", .action = "pan" }, self.wide },
+            .{ .{ .key = "up", .action = "recall" }, main_screen },
+            .{ .{ .key = "ctrl+spc", .action = "input language" }, true },
+            .{ .{ .key = "fn+alt+l/m", .action = if (wheel) "mouse wheel" else "scroll by a screen" }, wheel or (main_screen and self.grid.history_count > 0) },
+            .{ .{ .key = "ctrl+f4-f6", .action = "send f4 to f6" }, true },
+            .{ .{ .key = "fn+ctrl+v", .action = "send ctrl+v" }, true },
+            .{ .{ .key = "fn+ctrl+spc", .action = "send ctrl+space" }, true },
+        };
+        for (all) |each| {
+            const key, const works = each;
+            const is_hint = for (self.hints()) |hint| {
+                if (std.mem.eql(u8, hint.key, key.key)) break true;
+            } else false;
+            if (works and !is_hint) ui.help(&.{key});
+        }
+    }
+
     /// Where a cell's text goes: its left edge, and the top of its capitals.
     fn cellPlace(rect: kit.Rect, column: usize, row: usize) [2]i32 {
         return .{
@@ -702,6 +836,8 @@ pub const Terminal = struct {
         }
         self.setTitle(ui);
         ui.hints(self.hints());
+        self.otherKeys(ui);
+        if (self.message_length > 0) ui.notification(self.message_buffer[0..self.message_length]);
         // The grid takes the whole width: 40 columns of the system font fill it exactly.
         const root = ui.root();
         root.style.padding = .{};
@@ -1225,7 +1361,8 @@ test "long output takes a few KiB in each tick, not one read" {
         if (terminal.grid.scrolled != scrolled) with_output += 1;
         try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
     }
-    try std.testing.expect(terminal.grid.scrolled >= 5000);
+    // All of it came, and the last lines are still on the screen.
+    try std.testing.expect(terminal.grid.scrolled >= 5000 - terminal.grid.rows);
     // macOS holds 1 KiB, so one read in a tick would take 200 of them.
     try std.testing.expect(with_output < 100);
 }
@@ -1349,13 +1486,12 @@ test "Fn+Ctrl+Space sends Ctrl+Space to the program and keeps the language" {
     try waitFor(terminal, " 00");
 }
 
-test "a program that asks for mouse reporting and bracketed paste gets plain keys" {
+test "a program that asks for mouse reporting and bracketed paste gets typed keys plain" {
     if (!ptys.supported) return error.SkipZigTest;
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    // Terminal has no pointer and nothing to paste yet, so it takes the requests and typed keys
-    // stay plain: no mouse reports and no paste brackets around them. Only Alt+PgUp and
-    // Alt+PgDn send wheel reports, as the next test shows.
+    // Terminal has no pointer, and typing isn't a paste: no mouse reports and no marks around the
+    // keys. Only Alt+PgUp and Alt+PgDn send wheel reports, as the next test shows.
     // macOS's od puts two spaces between bytes, so tr makes it one, as on Linux.
     const terminal = try startCommand(arena.allocator(), "printf '\\033[?1000h\\033[?1006h\\033[?2004hready'; head -c 3 | od -An -tx1 | tr -s ' '");
     try waitFor(terminal, "ready");
@@ -1363,6 +1499,227 @@ test "a program that asks for mouse reporting and bracketed paste gets plain key
     try std.testing.expect(std.mem.startsWith(u8, terminal.grid.rowText(0, &text), "ready"));
     typeEvents(terminal, &.{ letterKey('a'), letterKey('b'), .{ .key = .{ .named = .enter }, .down = true } });
     try waitFor(terminal, " 61 62 0a");
+}
+
+const ctrl_v: kit.KeyEvent = .{ .key = .{ .character = 'v' }, .down = true, .ctrl = true };
+
+fn said(terminal: *const Terminal) []const u8 {
+    return terminal.message_buffer[0..terminal.message_length];
+}
+
+/// A clipboard in a folder of the test, as QUBIX_HOME moves it there.
+const TestClipboard = struct {
+    directory: std.testing.TmpDir,
+    folder: [1024]u8 = undefined,
+    environment: std.process.Environ.Map,
+
+    fn init(self: *TestClipboard) !void {
+        self.directory = std.testing.tmpDir(.{});
+        self.environment = .init(std.testing.allocator);
+        const length = try self.directory.dir.realPathFile(std.testing.io, ".", &self.folder);
+        try self.environment.put("QUBIX_HOME", self.folder[0..length]);
+    }
+
+    fn deinit(self: *TestClipboard) void {
+        self.environment.deinit();
+        self.directory.cleanup();
+    }
+
+    fn put(self: *const TestClipboard, text: []const u8) !void {
+        try kit.clipboard.write(std.testing.io, &self.environment, text);
+    }
+
+    fn share(self: *const TestClipboard, terminal: *Terminal) void {
+        terminal.shareClipboard(std.testing.io, &self.environment);
+    }
+};
+
+/// Shows the bytes that a program gets, after the word ready. Raw, so that none of them is
+/// changed or acted on. macOS's od puts two spaces between bytes, so tr makes it one.
+fn startByteReader(arena: std.mem.Allocator, before: []const u8, count: usize) !*Terminal {
+    const line = try std.fmt.allocPrintSentinel(arena, "stty raw -echo; printf '{s}ready'; head -c {d} | od -An -tx1 | tr -s ' '", .{ before, count }, 0);
+    const terminal = try startCommand(arena, line);
+    try waitFor(terminal, "ready");
+    return terminal;
+}
+
+test "Ctrl+V pastes what another app copied, with line ends as Enter sends them" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var clipboard: TestClipboard = undefined;
+    try clipboard.init();
+    defer clipboard.deinit();
+    const terminal = try startByteReader(arena.allocator(), "", 8);
+    clipboard.share(terminal);
+    _ = terminal.handleKey(ctrl_v);
+    try std.testing.expectEqualStrings("the clipboard is empty", said(terminal));
+    // As Editor copies a line. The next key takes the message away.
+    try clipboard.put("ls \x03\u{4f60}\n");
+    _ = terminal.handleKey(ctrl_v);
+    try std.testing.expectEqualStrings("", said(terminal));
+    // Held, it doesn't paste again; Fn+Ctrl+V is the program's Ctrl+V.
+    var held = ctrl_v;
+    held.repeat = true;
+    _ = terminal.handleKey(held);
+    var real = ctrl_v;
+    real.function = true;
+    _ = terminal.handleKey(real);
+    try waitFor(terminal, " 6c 73 20 e4 bd a0 0d 16");
+}
+
+test "a program that asked for bracketed paste gets marks, and the text can't end them" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var clipboard: TestClipboard = undefined;
+    try clipboard.init();
+    defer clipboard.deinit();
+    try clipboard.put("a\n\x1b[201~b\r");
+    var terminal = try startByteReader(arena.allocator(), "\\033[?2004h", 6 + 4 + 6);
+    clipboard.share(terminal);
+    _ = terminal.handleKey(ctrl_v);
+    // The line of 16 bytes wraps after 40 columns.
+    try waitFor(terminal, " 1b 5b 32 30 30 7e 61 0a 62 0d 1b 5");
+    try waitFor(terminal, "b 32 30 31 7e");
+    // Once it stops asking, a paste is plain again.
+    terminal = try startByteReader(arena.allocator(), "\\033[?2004h\\033[?2004l", 4);
+    clipboard.share(terminal);
+    _ = terminal.handleKey(ctrl_v);
+    try waitFor(terminal, " 61 0d 62 0d");
+}
+
+// Too large for the stack.
+var long_text: [kit.clipboard.max_bytes]u8 = undefined;
+var long_received: [kit.clipboard.max_bytes + 1]u8 = undefined;
+
+test "a paste of all of the clipboard reaches a program that reads late, and the next key comes after it" {
+    if (!ptys.supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var clipboard: TestClipboard = undefined;
+    try clipboard.init();
+    defer clipboard.deinit();
+    for (&long_text, 0..) |*byte, index| byte.* = 'a' + @as(u8, @intCast(index % 23));
+    try clipboard.put(&long_text);
+    const line = try std.fmt.allocPrintSentinel(arena.allocator(), "stty raw -echo; printf ready; until [ -f '{s}/go' ]; do sleep 0.02; done; head -c {d} > '{s}/received'; printf done", .{ clipboard.environment.get("QUBIX_HOME").?, long_received.len, clipboard.environment.get("QUBIX_HOME").? }, 0);
+    const terminal = try startCommand(arena.allocator(), line);
+    try waitFor(terminal, "ready");
+    clipboard.share(terminal);
+    _ = terminal.handleKey(ctrl_v);
+    _ = terminal.handleKey(letterKey('!'));
+    // It waits, and the app goes on. There is no room for another one.
+    for (0..5) |_| _ = terminal.tick(30);
+    try std.testing.expect(!terminal.outbox.isEmpty());
+    _ = terminal.handleKey(ctrl_v);
+    try std.testing.expectEqualStrings("the last paste isn't done yet", said(terminal));
+    try clipboard.directory.dir.writeFile(io, .{ .sub_path = "go", .data = "" });
+    try waitFor(terminal, "done");
+    try std.testing.expect(terminal.outbox.isEmpty());
+    const received = try clipboard.directory.dir.readFile(io, "received", &long_received);
+    try std.testing.expectEqual(long_received.len, received.len);
+    try std.testing.expect(std.mem.eql(u8, &long_text, received[0..long_text.len]));
+    try std.testing.expectEqual('!', received[long_text.len]);
+}
+
+test "a program copies with OSC 52, and a clipboard that can't be used says so" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var clipboard: TestClipboard = undefined;
+    try clipboard.init();
+    defer clipboard.deinit();
+    const copy = "read line; printf '\\033]52;c;aGVsbG8gd29ybGQ=\\007done'";
+    var terminal = try startCommand(arena.allocator(), "printf ready; " ++ copy);
+    try waitFor(terminal, "ready");
+    clipboard.share(terminal);
+    _ = press(terminal, .enter, false);
+    try waitFor(terminal, "done");
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("hello world", try kit.clipboard.read(std.testing.io, &clipboard.environment, &buffer));
+    // A folder stands where the clipboard should be.
+    try clipboard.directory.dir.deleteTree(std.testing.io, ".local");
+    try clipboard.directory.dir.createDirPath(std.testing.io, ".local/state/qubix/clipboard/folder");
+    terminal = try startCommand(arena.allocator(), "printf ready; " ++ copy ++ "; read line");
+    try waitFor(terminal, "ready");
+    clipboard.share(terminal);
+    _ = terminal.handleKey(ctrl_v);
+    try std.testing.expectEqualStrings("clipboard error: reading failed", said(terminal));
+    const theme = kit.BuiltInTheme.default.load();
+    terminal.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    _ = press(terminal, .enter, false);
+    try waitFor(terminal, "done");
+    try std.testing.expect(std.mem.startsWith(u8, said(terminal), "copy refused: "));
+}
+
+/// Opens the app for an example of the tour, or for none. Nothing is written.
+fn loadExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+test "the tour's example is done by F6 to 80 columns and back, and only in the example" {
+    defer loadExample("") catch unreachable;
+    const terminal = &test_terminal;
+    for ([_][]const u8{ tour_example, "", "camera-zoom" }) |name| {
+        try loadExample(name);
+        terminal.setUp(null);
+        // With Ctrl it is the program's F6.
+        for (0..2) |_| _ = press(terminal, .f6, true);
+        try std.testing.expect(!terminal.exampleIsDone());
+        _ = press(terminal, .f6, false);
+        try std.testing.expect(terminal.wide);
+        try std.testing.expect(!terminal.exampleIsDone());
+        _ = press(terminal, .f6, false);
+        try std.testing.expectEqual(std.mem.eql(u8, name, tour_example), terminal.exampleIsDone());
+    }
+}
+
+/// Whether the help of the screen has the key beside the hints. Fails when a key is there twice.
+fn helpHas(terminal: *const Terminal, key: []const u8) !bool {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    terminal.view(&ui);
+    ui.end();
+    const others = ui.help_buffer[0..ui.help_count];
+    var found = false;
+    for (others, 0..) |each, index| {
+        for (ui.hint_buffer[0..ui.hint_count]) |hint| try std.testing.expect(!std.mem.eql(u8, hint.key, each.key));
+        for (others[0..index]) |before| try std.testing.expect(!std.mem.eql(u8, before.key, each.key));
+        if (std.mem.eql(u8, each.key, key)) found = true;
+    }
+    return found;
+}
+
+test "the help lists the keys that no hint names, each once" {
+    const terminal = &test_terminal;
+    for ([_]bool{ false, true }) |fish| for ([_]bool{ false, true }) |wide| {
+        terminal.setUp(null);
+        terminal.fish = fish;
+        if (wide) _ = press(terminal, .f6, false);
+        try std.testing.expect(try helpHas(terminal, "ctrl+v"));
+        // Nothing has left the screen yet.
+        try std.testing.expect(!try helpHas(terminal, "fn+alt+l/m"));
+        feedNumbers(terminal, 30);
+        try std.testing.expect(try helpHas(terminal, "fn+alt+l/m"));
+    };
+    terminal.setUp(null);
+    try std.testing.expect(!try helpHas(terminal, "f6"));
+    terminal.fish = true;
+    try std.testing.expect(try helpHas(terminal, "f6"));
+    // A full-screen program has a meaning of its own for Up.
+    terminal.grid.feed("\x1b[?1049h");
+    try std.testing.expect(!try helpHas(terminal, "up"));
+    // A word being spelled, and the end of a command, have only their own keys.
+    terminal.input.language = .chinese;
+    _ = terminal.handleKey(letterKey('n'));
+    try std.testing.expect(!try helpHas(terminal, "ctrl+v"));
+    terminal.setUp(null);
+    terminal.showEnd(.{ .code = 0 });
+    try std.testing.expect(!try helpHas(terminal, "ctrl+v"));
 }
 
 test "while a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn the wheel at the cursor" {
@@ -1707,7 +2064,8 @@ test "bash shows the prompt of two lines, after a ~/.bashrc that sets a long one
     // A virtual environment and a background job get blocks of their own.
     typeLine(terminal, "cd; VIRTUAL_ENV=/srv/demo-env; sleep 30 & false\n");
     row = try waitForPrompt(terminal, "~  demo-env  1  1");
-    try std.testing.expectEqualSlices(grids.Ink, &.{ 8, 2, 7, 1 }, blockInks(terminal, row, &inks));
+    // A short user@host, which has room, comes first.
+    try std.testing.expect(std.mem.endsWith(grids.Ink, blockInks(terminal, row, &inks), &.{ 8, 2, 7, 1 }));
     typeLine(terminal, "kill %1; exit\n");
     try waitForQuit(terminal);
     var buffer: [4096]u8 = undefined;

@@ -304,8 +304,9 @@ const linux_calls = struct {
         return if (succeeded(result)) result else 0;
     }
 
-    fn waitToRead(master: i32, timeout_ms: i32) bool {
-        var waiting = [_]linux.pollfd{.{ .fd = master, .events = linux.POLL.IN, .revents = 0 }};
+    fn wait(master: i32, timeout_ms: i32, to_write: bool) bool {
+        const events: i16 = if (to_write) linux.POLL.IN | linux.POLL.OUT else linux.POLL.IN;
+        var waiting = [_]linux.pollfd{.{ .fd = master, .events = events, .revents = 0 }};
         const result = linux.poll(&waiting, 1, timeout_ms);
         return succeeded(result) and result > 0;
     }
@@ -405,8 +406,9 @@ const macos_calls = struct {
         return if (result > 0) @intCast(result) else 0;
     }
 
-    fn waitToRead(master: i32, timeout_ms: i32) bool {
-        var waiting = [_]c.pollfd{.{ .fd = master, .events = c.POLL.IN, .revents = 0 }};
+    fn wait(master: i32, timeout_ms: i32, to_write: bool) bool {
+        const events: i16 = if (to_write) c.POLL.IN | c.POLL.OUT else c.POLL.IN;
+        var waiting = [_]c.pollfd{.{ .fd = master, .events = events, .revents = 0 }};
         return c.poll(&waiting, 1, timeout_ms) > 0;
     }
 
@@ -446,7 +448,7 @@ const unsupported_calls = struct {
     fn write(_: i32, bytes: []const u8) usize {
         return bytes.len;
     }
-    fn waitToRead(_: i32, _: i32) bool {
+    fn wait(_: i32, _: i32, _: bool) bool {
         return false;
     }
     fn exitOf(_: i32) ?Exit {
@@ -485,19 +487,23 @@ pub const Pty = struct {
         return calls.read(self.master, buffer);
     }
 
-    /// Waits a short time for more output. Returns whether there is some, or the end.
-    pub fn waitToRead(self: *const Pty, timeout_ms: i32) bool {
-        return calls.waitToRead(self.master, timeout_ms);
+    /// Waits a short time for more output, or, to write, for room for more input. Returns whether
+    /// there is some, or the end.
+    pub fn wait(self: *const Pty, timeout_ms: i32, to_write: bool) bool {
+        return calls.wait(self.master, timeout_ms, to_write);
     }
 
-    /// Writes keys to the shell. When the shell reads none for a long time, the kernel's
-    /// buffer fills, and the rest is dropped instead of freezing the app.
-    pub fn write(self: *const Pty, bytes: []const u8) void {
+    /// Writes to the shell without waiting, and returns how many bytes went. When the shell reads
+    /// none, the kernel's buffer of a few KiB fills, and the rest is the caller's to keep: see
+    /// Outbox.
+    pub fn write(self: *const Pty, bytes: []const u8) usize {
         var written: usize = 0;
-        var attempts: usize = 0;
-        while (written < bytes.len and attempts < 100) : (attempts += 1) {
-            written += calls.write(self.master, bytes[written..]);
+        while (written < bytes.len) {
+            const count = calls.write(self.master, bytes[written..]);
+            if (count == 0) break;
+            written += count;
         }
+        return written;
     }
 
     /// Tells the program its new size. The kernel sends it SIGWINCH.
@@ -523,6 +529,48 @@ pub const Pty = struct {
         self.hangUp();
         calls.close(self.master);
         _ = self.hasExited();
+    }
+};
+
+/// What the program hasn't taken yet, in order: the rest of a long paste, and the keys after it.
+pub const Outbox = struct {
+    /// Room for a paste of all of the clipboard, and many keys after it.
+    const capacity = kit.clipboard.max_bytes + 4096;
+
+    bytes: [capacity]u8 = undefined,
+    start: usize = 0,
+    end: usize = 0,
+
+    pub fn isEmpty(self: *const Outbox) bool {
+        return self.start == self.end;
+    }
+
+    /// Whether so many bytes more fit.
+    pub fn hasRoom(self: *const Outbox, count: usize) bool {
+        return count <= capacity - (self.end - self.start);
+    }
+
+    /// Adds bytes at the end. Those that don't fit are dropped whole, never in part.
+    pub fn add(self: *Outbox, bytes: []const u8) void {
+        if (!self.hasRoom(bytes.len)) return;
+        if (bytes.len > capacity - self.end) {
+            std.mem.copyForwards(u8, &self.bytes, self.bytes[self.start..self.end]);
+            self.end -= self.start;
+            self.start = 0;
+        }
+        @memcpy(self.bytes[self.end..][0..bytes.len], bytes);
+        self.end += bytes.len;
+    }
+
+    /// Writes as much as the program takes now. Returns whether it took any.
+    pub fn flush(self: *Outbox, pty: *const Pty) bool {
+        const written = pty.write(self.bytes[self.start..self.end]);
+        self.start += written;
+        if (self.isEmpty()) {
+            self.start = 0;
+            self.end = 0;
+        }
+        return written > 0;
     }
 };
 
@@ -557,7 +605,7 @@ test "a shell on a PTY runs commands and knows the size of its terminal" {
             .data => |length| {
                 test_grid.feed(buffer[0..length]);
                 if (typed < commands.len and std.mem.endsWith(u8, buffer[0..length], "$ ")) {
-                    pty.write(commands[typed]);
+                    _ = pty.write(commands[typed]);
                     typed += 1;
                 }
             },
@@ -608,7 +656,7 @@ test "Ctrl+C ends a program although this one ignores it, as when a script start
     // More than once: the first may come before the program has its terminal.
     var waited_ms: u32 = 0;
     while (!pty.hasExited() and waited_ms < 5_000) : (waited_ms += 50) {
-        pty.write("\x03");
+        _ = pty.write("\x03");
         // The terminal echoes ^C, and macOS lets a program end only once its output is read.
         var echoed: [256]u8 = undefined;
         _ = pty.read(&echoed);

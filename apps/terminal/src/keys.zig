@@ -108,6 +108,45 @@ pub fn wheel(up: bool, column: usize, row: usize, sgr: bool, buffer: *[max_lengt
     return buffer[0..bytes.len];
 }
 
+/// The marks around a paste for a program that asked for them (mode 2004).
+pub const paste_start = "\x1b[200~";
+pub const paste_end = "\x1b[201~";
+
+/// Makes the text of the clipboard safe to send, in place. A mark that ends a paste goes, so that
+/// the text can't end it early and run as typed commands, and so do all control characters but
+/// tabs and line ends. Without marks around it a line ends as Enter does, with a CR.
+pub fn cleanPaste(text: []u8, bracketed: bool) []u8 {
+    var length: usize = 0;
+    var index: usize = 0;
+    var after_return = false;
+    while (index < text.len) {
+        const rest = text[index..];
+        if (std.mem.startsWith(u8, rest, paste_end)) {
+            index += paste_end.len;
+            continue;
+        }
+        // The control characters from 0x80 to 0x9F, one of which is ESC [ in one, are C2 and a
+        // byte in UTF-8.
+        if (rest.len > 1 and rest[0] == 0xc2 and rest[1] < 0xa0) {
+            index += 2;
+            continue;
+        }
+        index += 1;
+        var byte = rest[0];
+        // CR LF is one line end.
+        const ends_twice = byte == '\n' and after_return;
+        after_return = byte == '\r';
+        if (byte == '\n' and !bracketed) {
+            if (ends_twice) continue;
+            byte = '\r';
+        }
+        if (std.ascii.isControl(byte) and byte != '\t' and byte != '\r' and byte != '\n') continue;
+        text[length] = byte;
+        length += 1;
+    }
+    return text[0..length];
+}
+
 fn expectKey(expected: []const u8, event: kit.KeyEvent, application_cursor: bool) !void {
     var buffer: [max_length]u8 = undefined;
     try std.testing.expectEqualStrings(expected, encode(event, application_cursor, &buffer));
@@ -192,4 +231,20 @@ test "the wheel reports its cell, in SGR form or in bytes" {
     try std.testing.expectEqualStrings("\x1b[<65;80;8M", wheel(false, 79, 7, true, &buffer));
     try std.testing.expectEqualStrings("\x1b[M`&!", wheel(true, 5, 0, false, &buffer));
     try std.testing.expectEqualStrings("\x1b[Ma&!", wheel(false, 5, 0, false, &buffer));
+}
+
+test "a paste keeps text and tabs, and can't hold a mark or another control character" {
+    const pasted = "a\tb\r\nc\n\nd\re\x1b[201~\x03rm\x1b[20\x1b[201~1~\u{9b}201~\x7f\u{4f60}";
+    var bytes = pasted.*;
+    try std.testing.expectEqualStrings("a\tb\rc\r\rd\rerm[201~201~\u{4f60}", cleanPaste(&bytes, false));
+    // Between marks the line ends stay as they are.
+    bytes = pasted.*;
+    try std.testing.expectEqualStrings("a\tb\r\nc\n\nd\rerm[201~201~\u{4f60}", cleanPaste(&bytes, true));
+}
+
+test "Fn+Ctrl+V is the Ctrl+V of the program" {
+    var real = typed('v');
+    real.ctrl = true;
+    real.function = true;
+    try expectKey("\x16", real, false);
 }
