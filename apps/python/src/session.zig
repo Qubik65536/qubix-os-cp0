@@ -30,7 +30,8 @@ pub const State = enum {
 /// with the marks of dialect.zig, or as yaegi would with its plain prompts. "loop" runs until
 /// Ctrl+C, which ends the interpreter as it ends yaegi, "bad" fails, a line ending in : or {
 /// starts a block that an empty line or } ends, "ask Name? " asks that and waits for a line,
-/// "quit" ends, and anything else is echoed back after "= ".
+/// "print" prints hi without a newline, "quit" ends, and anything else is echoed back after
+/// "= ".
 ///
 /// As a program run from a file, it asks "Name? ", greets the line it gets and ends with
 /// status 0; Ctrl+C ends it with status 130, as SIGINT ends a shell's program.
@@ -97,6 +98,10 @@ pub const Fake = struct {
             self.say(std.mem.trimStart(u8, line["ask".len..], " "));
         } else if (std.mem.eql(u8, line, "quit")) {
             self.exited = true;
+        } else if (std.mem.eql(u8, line, "print")) {
+            // No newline after it.
+            self.say("hi");
+            self.ready();
         } else if (std.mem.eql(u8, line, "bad")) {
             self.say(if (self.plain) "eval:1:1: bad\r\n" else "\x0eError: bad\r\n\x0f");
             self.ready();
@@ -385,12 +390,17 @@ pub const Session = struct {
     fn findPlainPrompt(self: *Session, sink: Sink) void {
         const prompts = self.dialect.plain_prompts orelse return;
         const partial = self.reader.partialText();
-        const found: transcript.Event = if (std.mem.eql(u8, partial, prompts.ready))
-            .ready
-        else if (std.mem.eql(u8, partial, prompts.more))
+        const found: transcript.Event = if (std.mem.eql(u8, partial, prompts.more))
             .more
+        else if (std.mem.endsWith(u8, partial, prompts.ready))
+            .ready
         else
             return;
+        // What the entry printed without ending its line stands before the prompt.
+        if (found == .ready and partial.len > prompts.ready.len) {
+            self.reader.partial_len -= prompts.ready.len;
+            self.reader.feed("\n", sink);
+        }
         self.reader.partial_len = 0;
         self.reader.echo_len = null;
         sink.event(found);
@@ -515,6 +525,12 @@ test "yaegi's plain prompts count where the output stops, and Ctrl+C ends its se
     session.send("bad");
     _ = session.poll(lines);
     try expectLast(lines, .failure, "eval:1:1: bad");
+
+    // The prompt comes right after output without a newline.
+    session.send("print");
+    _ = session.poll(lines);
+    try expectLast(lines, .output, "hi");
+    try std.testing.expectEqual(State.ready, session.state);
 
     session.send("func square(x int) int {");
     _ = session.poll(lines);

@@ -454,8 +454,10 @@ pub const Repl = struct {
         if (self.input.hints()) |spelling| return spelling;
         if (self.scroll > 0) return &.{ .{ .key = "pgup", .action = "older" }, .{ .key = "pgdn", .action = "newer" } };
         return switch (self.session.state) {
+            // There is nothing to stop yet.
+            .starting => &.{.{ .key = "^d", .action = "exit" }},
             // Where the interpreter can't stop an entry, Ctrl+C ends it, and the hint says so.
-            .busy, .starting => if (self.dialect.interrupt_ends)
+            .busy => if (self.dialect.interrupt_ends)
                 &.{ .{ .key = "^c", .action = "end" }, .{ .key = "^d", .action = "exit" } }
             else
                 &.{ .{ .key = "^c", .action = "stop" }, .{ .key = "^d", .action = "exit" } },
@@ -529,6 +531,7 @@ test "an entry runs, shows its answer, and goes into the history" {
     repl.* = .{};
     repl.openFake(.python, &test_fake);
     try std.testing.expectEqual(sessions.State.starting, repl.session.state);
+    for (repl.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, "stop", hint.action));
     // Enter waits until the interpreter is ready.
     _ = repl.handleKey(namedKey(.enter));
     repl.tick(10);

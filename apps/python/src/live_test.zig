@@ -196,6 +196,10 @@ test "yaegi at the prompt: values, an error, a function, Chinese, and Ctrl+C end
     try std.testing.expectEqual(sessions.State.ready, repl.session.state);
     try enter(repl, "square(12)", 10_000);
     try expectLast(repl, .output, "144");
+    // What a program prints without a newline doesn't hide the prompt after it.
+    try enter(repl, "func hi() { print(\"hi\") }", 10_000);
+    try enter(repl, "hi()", 10_000);
+    try expectLast(repl, .output, "hi");
     // A word spelled in Pinyin goes into the entry as UTF-8, and comes back whole.
     try enter(repl, "import \"fmt\"", 10_000);
     typeText(repl, "fmt.Println(\"");
