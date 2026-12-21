@@ -665,9 +665,16 @@ pub const Recorder = struct {
             else if (self.hasLines())
                 &.{ .{ .key = "f/x", .action = "line" }, .{ .key = "ent", .action = play }, .{ .key = "r/spc", .action = "rec" }, .{ .key = "b", .action = "list" } }
             else
-                // The message on the screen names T.
+                // The message on the screen names T, and the help has it.
                 &.{ .{ .key = "z/c", .action = "seek" }, .{ .key = "ent", .action = play }, .{ .key = "r", .action = "rec" }, .{ .key = "b", .action = "list" } },
         });
+    }
+
+    /// The keys that the hint bar doesn't show, for the help.
+    fn help(self: *const Recorder, ui: *kit.Ui) void {
+        if (self.screen != .notes or self.name() == null) return;
+        if (self.transcription != .running) ui.help(&.{.{ .key = "t", .action = "transcribe" }});
+        ui.help(if (self.hasLines()) &.{.{ .key = "z/c", .action = "seek" }} else &.{.{ .key = "spc", .action = "record" }});
     }
 
     pub fn view(self: *const Recorder, ui: *kit.Ui) void {
@@ -682,6 +689,7 @@ pub const Recorder = struct {
             .recording => self.recordingScreen(ui),
             .list => self.listScreen(ui),
         }
+        self.help(ui);
         // A short message, such as "Saved.", shows over the top for a few seconds.
         if (self.message) |message| ui.notification(message);
     }
@@ -712,6 +720,23 @@ fn tap(recorder: *Recorder, character: u8) void {
 
 fn ticks(recorder: *Recorder, count: usize, ms: u32) void {
     for (0..count) |_| recorder.tick(ms);
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
 }
 
 /// A recorder on an empty folder, recording a tone that comes and goes, silent, and with no
@@ -772,6 +797,8 @@ test "a take is recorded, saved and played by sentence" {
     const hints_shown = test_frame.fittingHints();
     try std.testing.expectEqual(4, hints_shown.len);
     try std.testing.expectEqualStrings("rec", hints_shown[2].action);
+    try expectHelp(recorder, "t");
+    try expectHelp(recorder, "spc");
 
     // A transcript arrives: here, written by hand.
     recorder.transcript.parse(transcripts.sample);
@@ -781,6 +808,7 @@ test "a take is recorded, saved and played by sentence" {
     try std.testing.expect(recorder.list.entries[0].has_transcript);
     _ = press(recorder, .{ .named = .enter });
     try std.testing.expect(recorder.hasLines());
+    try expectHelp(recorder, "z/c");
     _ = press(recorder, .{ .character = 'x' });
     _ = press(recorder, .{ .named = .enter });
     try std.testing.expect(recorder.playing);
