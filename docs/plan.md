@@ -15,9 +15,9 @@ device.
 > [hardware checks](device.md#to-check).
 
 **Build what is decided**, as listed under [Where things stand](#where-things-stand-dec-21-2026):
-the chart options, Fn+H help, the shared clipboard, the 13 example reports, and the official
-catalogue in the [Store](design.md#store), so that every official app installs and can be used
-from Home. The Store's [open points](design.md#store) are design rounds.
+the official catalogue in the [Store](design.md#store), so that every official app installs and
+can be used from Home. The Store's [open points](design.md#store) are design rounds. The chart
+options, Fn+H help, the shared clipboard and the 13 example reports are built (Dec 21, 2026).
 
 Before it, on Dec 21, 2026, every app was compared with its design, code, tests and pictures,
 and every bug found got a fix with a test. On the device, all that need no cap were opened and
@@ -51,7 +51,10 @@ goes dark after the screen timeout. Infrared has its edit menu on M, GPS saves e
 GPX, NFC opens a link after a dialog, `QUBIX_LORA_SETTINGS` sets Messages' radio, Terminal
 sends wheel events, and Python, OCaml, Rust and Go show a run on their own output screen,
 where New opens Editor without writing a file. The kit and the C interface let an app
-report its tour example done, and the system counts it, but no app reports one yet.
+report its tour example done; the 13 apps with one do, and the system marks the other 11.
+Fn+H opens a help with all keys of the screen, in Home and in every app. Editor and Terminal
+share a clipboard, also with programs that copy over SSH. Charts can have gaps between their
+bars, labelled guide lines and a colour for unlit bars.
 `./qubix push` builds Qubix for the device, sends it over ADB and opens it in place of the
 stock launcher, which comes back when Qubix quits; `stop`, `log`, `screenshot` and `key`
 help with checks there. Tried on a CardputerZero on Dec 21, 2026. Every screen has a plain
@@ -72,15 +75,6 @@ for an example with `QUBIX_EXAMPLE` set to the example's name. When the app sees
 such as a zoomed photo in Camera, it tells the kit, which writes `example done` on its
 standard output, where the system already reads `sync`. The C interface gets the same call.
 Without it, the guide still comes back as tried.
-
-**Decided (Dec 20, 2026), not built yet:**
-- the 13 apps that have to [report their tour example](design.md#first-boot-and-keyboard-guide)
-  done; the kit and the system are ready for it;
-- a clipboard shared by Editor and Terminal, where Ctrl+V pastes (bracketed when the program
-  asks) and Fn+Ctrl+V sends Ctrl+V;
-- a help layer on Fn+H, drawn by the kit. Today Fn+H works in the lessons, the tour and the
-  catalogue;
-- a bar gap, labelled guide lines and a colour for unlit bars in the kit's chart.
 
 **Decided (Dec 21, 2026), not built yet:** the [Store](design.md#store) offers every app
 of the official CardputerZero catalogue as well as Qubix's own, and a tap of Tab switches
@@ -460,7 +454,7 @@ and how it is checked, and what is left to check on the device.
     at the root; the four catalogues stay identical. On the device: Christmas tree on the
     shared Rust binding (Dec 21). Revision 3: a tick can end the app, the root hears when it
     leaves the front, and lists step through `qubix_list_move_by`, in every language.
-  - [x] F2. The bindings ship with the kit (`kit/bindings`); `QUBIX_INTERFACE`, now 3, and the app's
+  - [x] F2. The bindings ship with the kit (`kit/bindings`); `QUBIX_INTERFACE`, now 4, and the app's
     `.interface` must agree, or the build stops before linking and names both revisions.
     Checked: Christmas tree as it was fails with that message, fresh apps in each language
     build, a wrong revision stops. Still to check: key passing on real Windows.
