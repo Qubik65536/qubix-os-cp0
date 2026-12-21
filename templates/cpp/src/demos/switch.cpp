@@ -14,25 +14,32 @@ constexpr std::string_view states[] = {"Normal", "Compact", "Disabled"};
 
 struct Switch {
     Control<State> control{states};
-    bool on = false;
+    // The kit's state turns it over once for each press and gives the hint.
+    qubix::SwitchState mute{{.keys = qubix::ToggleState::default_keys.relabel(qubix::ToggleState::Command::toggle, "switch")}};
+
+    /// The guide picked another state.
+    void state_changed() { mute.disabled = control.disabled(); }
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;
-        on = !on;
-        control.result = on ? "Sound muted" : "Sound on";
+        switch (mute.handle_key(key)) {
+        case qubix::Outcome::ignored: break;
+        case qubix::Outcome::used: control.result = control::disabled_result; break;
+        case qubix::Outcome::changed: control.result = mute.value ? "Sound muted" : "Sound on"; break;
+        }
         return Reply::stay;
     }
 
     void view(qubix::Ui &ui) const {
-        control.view(ui, {{"ent", "switch"}}, ui.toggle_switch(on, {
+        ui.add_hints(mute.hints());
+        control.view(ui, {}, ui.toggle_switch(mute.value, {
             .label = control.state() == State::compact ? "" : "Mute sound",
-            .disabled = control.disabled(),
+            .disabled = mute.disabled,
         }));
     }
 };
 
-constexpr std::string_view api[] = {"ui.toggleSwitch"};
+constexpr std::string_view api[] = {"ui.toggleSwitch", "SwitchState"};
 constexpr std::string_view terms[] = {"on off", "setting"};
 } // namespace
 

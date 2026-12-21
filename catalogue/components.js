@@ -7,6 +7,7 @@ const languages = { zig: 0, cpp: 1, rust: 2, ocaml: 3 }
 const kitFiles = [
   [/^ui\.|^Ui\b/, 'kit/ui/ui.zig'],
   [/^(ListState|TabsState)/, 'kit/ui/keys.zig'],
+  [/^(SliderState|StepperState|SwitchState|CheckboxState|ChoiceState)/, 'kit/ui/controls.zig'],
   [/^(TableColumn)/, 'kit/ui/table.zig'],
   [/^(Justify|Align)/, 'kit/ui/element.zig'],
   [/^TextField/, 'kit/text_field.zig'],

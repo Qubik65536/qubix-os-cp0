@@ -3,28 +3,33 @@
 type state = Normal | Three_stars | Disabled
 
 let control = Control.make [| (Normal, "Normal"); (Three_stars, "Three stars"); (Disabled, "Disabled") |]
-let stars = ref 3
-let most () = if Control.state control = Three_stars then 3 else 5
+(* The kit's state counts the stars, stays within zero and the most, and gives the hint. *)
+let stars = ref { (Qubix.Range.make ~max:5 3) with keys = Qubix.Bindings.group Qubix.Range.default_keys Less More "-/+" }
 
 (* The guide picked another state. *)
-let state_changed () = stars := min !stars (most ())
+let state_changed () =
+  let max = if Control.state control = Three_stars then 3 else 5 in
+  stars := { !stars with max; value = min !stars.value max; disabled = Control.disabled control }
 
 let handle_key key : Demo.reply =
   match Control.handle_key key with
   | Some reply -> reply
   | None ->
-      if Control.step key <> 0 && not (Control.refused control) then begin
-        stars := Control.adjust !stars 1 0 (most ()) key;
-        control.result <- (if !stars = 0 then "Rating cleared" else "")
-      end;
+      let next, outcome = Qubix.Range.update !stars key in
+      stars := next;
+      (match outcome with
+      | Qubix.Ignored -> ()
+      | Used when next.disabled -> control.result <- Control.disabled_result
+      | Used | Changed -> control.result <- (if next.value = 0 then "Rating cleared" else ""));
       Stay
 
 let view () =
   let open Qubix.Ui in
+  let { Qubix.Range.value; max; disabled = off; _ } = !stars in
+  Qubix.Hint.add (Qubix.Range.hints !stars);
   column () |> alignment Center |> gap Medium
-  |> children
-       [ rating !stars (most ()) ~disabled:(Control.disabled control); text (Printf.sprintf "%d of %d" !stars (most ())) |> color Name ]
-  |> Control.view control ~hints:[ ("z/c", "-/+") ]
+  |> children [ rating value max ~disabled:off; text (Printf.sprintf "%d of %d" value max) |> color Name ]
+  |> Control.view control ~hints:[]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)
@@ -33,7 +38,7 @@ let demo =
       category = Actions;
       kind = Component;
       file = "rating";
-      api = [ "ui.rating" ];
+      api = [ "ui.rating"; "StepperState" ];
       terms = [ "stars"; "favourite"; "score" ];
       use_case = "A quick score, such as for a track.";
       keys = "Z/C removes or adds a star.";

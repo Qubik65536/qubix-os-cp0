@@ -1,14 +1,14 @@
 //! Rating: a few stars that Z and C add or remove. Zero clears it.
 
-use crate::control::{self, guide_picks_states, states, Control};
+use crate::control::{guide_picks_states, states, Control, DISABLED_RESULT};
 use crate::demo::{Category, Demo, Info, Kind, Reply};
-use qubix::{Align, Hint, Key, RatingOptions, Role, Space, Ui};
+use qubix::{Align, FieldOutcome, Key, RangeKey, RangeState, RatingOptions, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Rating",
     category: Category::Actions,
     kind: Kind::Component,
-    api: &["ui.rating"],
+    api: &["ui.rating", "StepperState"],
     terms: &["stars", "favourite", "score"],
     use_case: "A quick score, such as for a track.",
     keys: "Z/C removes or adds a star.",
@@ -19,22 +19,14 @@ states!(State: Normal, ThreeStars, Disabled);
 
 pub struct Rating {
     control: Control<State>,
-    stars: i32,
+    /// The kit's state counts the stars, stays within zero and the most, and gives the hint.
+    stars: RangeState,
 }
 
 impl Default for Rating {
     fn default() -> Self {
-        Rating { control: Control::default(), stars: 3 }
-    }
-}
-
-impl Rating {
-    fn most(&self) -> i32 {
-        if self.control.state() == State::ThreeStars {
-            3
-        } else {
-            5
-        }
+        let keys = RangeState::DEFAULT_KEYS.group(RangeKey::Less, RangeKey::More, "-/+");
+        Rating { control: Control::default(), stars: RangeState { keys, ..RangeState::new(0, 5, 1, 3) } }
     }
 }
 
@@ -42,28 +34,33 @@ impl Demo for Rating {
     guide_picks_states!();
 
     fn state_changed(&mut self) {
-        self.stars = self.stars.min(self.most());
+        self.stars.max = if self.control.state() == State::ThreeStars { 3 } else { 5 };
+        self.stars.value = self.stars.value.min(self.stars.max);
+        self.stars.disabled = self.control.disabled();
     }
 
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        if control::step(key) == 0 || self.control.refused() {
-            return Reply::Stay;
+        let outcome = self.stars.handle_key(key);
+        let cleared = if self.stars.value == 0 { "Rating cleared" } else { "" };
+        match outcome {
+            FieldOutcome::Ignored => {}
+            FieldOutcome::Used if self.stars.disabled => self.control.result = DISABLED_RESULT.into(),
+            FieldOutcome::Used | FieldOutcome::Changed => self.control.result = cleared.into(),
         }
-        self.stars = control::adjust(self.stars, 1, 0, self.most(), key);
-        self.control.result = if self.stars == 0 { "Rating cleared" } else { "" }.into();
         Reply::Stay
     }
 
     fn view(&self, ui: &mut Ui) {
-        let (stars, most) = (self.stars, self.most());
+        let (stars, most) = (self.stars.value, self.stars.max);
+        ui.add_hints(&self.stars.hints());
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "-/+" }],
+            &[],
             ui.column().alignment(Align::Center).gap(Space::Medium).children([
-                ui.rating(stars as usize, most as usize, RatingOptions { disabled: self.control.disabled() }),
+                ui.rating(stars as usize, most as usize, RatingOptions { disabled: self.stars.disabled }),
                 ui.textf(format_args!("{stars} of {most}")).color(Role::Name),
             ]),
         );

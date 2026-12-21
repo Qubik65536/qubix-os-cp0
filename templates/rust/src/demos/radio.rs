@@ -1,8 +1,8 @@
 //! Radio: exactly one of a few choices. A new choice clears the old one.
 
-use crate::control::{self, guide_picks_states, states, Control};
+use crate::control::{guide_picks_states, states, Control, DISABLED_RESULT};
 use crate::demo::{Category, Demo, Info, Kind, Reply};
-use qubix::{Hint, Key, RadioOptions, Space, TabsState, Ui};
+use qubix::{Hint, Key, RadioOptions, Space, TabsEvent, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Radio",
@@ -21,6 +21,7 @@ states!(State: Normal, TwoChoices, Disabled);
 
 pub struct Radio {
     control: Control<State>,
+    /// The kit's state moves the choice with F/X, and refuses while it is disabled.
     chosen: TabsState,
 }
 
@@ -46,17 +47,18 @@ impl Demo for Radio {
     fn state_changed(&mut self) {
         // Fewer choices keep a valid one.
         self.chosen.selected = self.chosen.selected.min(self.count() as u32 - 1);
+        self.chosen.disabled = self.control.disabled();
     }
 
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        if control::row_step(key) == 0 || self.control.refused() {
-            return Reply::Stay;
+        match self.chosen.handle_key(key, self.count()) {
+            Some(TabsEvent::Select(index)) => self.control.result = UNITS[index].into(),
+            Some(TabsEvent::Disabled) => self.control.result = DISABLED_RESULT.into(),
+            None => {}
         }
-        self.chosen.handle_key(key, self.count());
-        self.control.result = UNITS[self.chosen.selected as usize].into();
         Reply::Stay
     }
 
@@ -64,7 +66,7 @@ impl Demo for Radio {
         let choices = ui.column().gap(Space::Medium);
         for (index, unit) in UNITS[..self.count()].iter().enumerate() {
             let chosen = index == self.chosen.selected as usize;
-            choices.child(ui.radio(unit, RadioOptions { chosen, disabled: self.control.disabled() }));
+            choices.child(ui.radio(unit, RadioOptions { chosen, disabled: self.chosen.disabled }));
         }
         self.control.view(ui, &[Hint { key: "f/x", action: "choose" }], choices);
     }

@@ -16,6 +16,7 @@ constexpr std::string_view units[] = {"Degrees", "Radians", "Gradians"};
 
 struct Radio {
     Control<State> control{states};
+    // The kit's state moves the choice with F/X, and refuses while it is disabled.
     qubix::TabsState chosen{.vertical = true};
 
     size_t count() const { return control.state() == State::two_choices ? 2 : std::size(units); }
@@ -24,20 +25,21 @@ struct Radio {
     void state_changed() {
         // Fewer choices keep a valid one.
         chosen.selected = std::min(chosen.selected, count() - 1);
+        chosen.disabled = control.disabled();
     }
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (control::row_step(key) == 0 || control.refused()) return Reply::stay;
-        chosen.handle_key(key, count());
-        control.result = units[chosen.selected];
+        std::optional<qubix::TabsEvent> event = chosen.handle_key(key, count());
+        if (!event) return Reply::stay;
+        control.result = event->kind == qubix::TabsEvent::disabled ? control::disabled_result : units[event->index];
         return Reply::stay;
     }
 
     void view(qubix::Ui &ui) const {
         auto choices = ui.column().gap(Space::medium);
         for (size_t index = 0; index < count(); index++)
-            choices.child(ui.radio(units[index], {.chosen = index == chosen.selected, .disabled = control.disabled()}));
+            choices.child(ui.radio(units[index], {.chosen = index == chosen.selected, .disabled = chosen.disabled}));
         control.view(ui, {{"f/x", "choose"}}, choices);
     }
 };

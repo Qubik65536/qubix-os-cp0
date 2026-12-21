@@ -13,35 +13,43 @@ constexpr std::string_view states[] = {"Normal", "Mixed", "Disabled"};
 
 struct Checkbox {
     Control<State> control{states};
-    bool checked = false;
+    // The kit's state turns it over once for each press and gives the hint.
+    qubix::CheckboxState labels{{.keys = qubix::ToggleState::default_keys.relabel(qubix::ToggleState::Command::toggle, "check")}};
     /// Only the Mixed state starts with some of the group on.
     bool mixed = false;
 
     /// The guide picked another state.
     void state_changed() {
         mixed = control.state() == State::mixed;
+        labels.disabled = control.disabled();
     }
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;
-        // From mixed, Enter checks everything first.
-        checked = mixed || !checked;
-        mixed = false;
-        control.result = checked ? "Labels included" : "Labels left out";
+        switch (labels.handle_key(key)) {
+        case qubix::Outcome::ignored: break;
+        case qubix::Outcome::used: control.result = control::disabled_result; break;
+        case qubix::Outcome::changed:
+            // From mixed, Enter checks everything first.
+            if (mixed) labels.value = true;
+            mixed = false;
+            control.result = labels.value ? "Labels included" : "Labels left out";
+            break;
+        }
         return Reply::stay;
     }
 
     void view(qubix::Ui &ui) const {
-        control.view(ui, {{"ent", "check"}}, ui.checkbox("Include labels", {
-            .checked = checked,
+        ui.add_hints(labels.hints());
+        control.view(ui, {}, ui.checkbox("Include labels", {
+            .checked = labels.value,
             .mixed = mixed,
-            .disabled = control.disabled(),
+            .disabled = labels.disabled,
         }));
     }
 };
 
-constexpr std::string_view api[] = {"ui.checkbox"};
+constexpr std::string_view api[] = {"ui.checkbox", "CheckboxState"};
 constexpr std::string_view terms[] = {"tick", "mixed", "indeterminate", "include"};
 } // namespace
 

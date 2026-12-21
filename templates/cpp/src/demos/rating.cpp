@@ -17,31 +17,40 @@ constexpr std::string_view states[] = {"Normal", "Three stars", "Disabled"};
 
 struct Rating {
     Control<State> control{states};
-    int stars = 3;
+    // The kit's state counts the stars, stays within zero and the most, and gives the hint.
+    qubix::StepperState stars = with_keys(qubix::RangeState::of(0, 5, 1, 3));
 
-    int most() const { return control.state() == State::three_stars ? 3 : 5; }
+    static qubix::StepperState with_keys(qubix::RangeState range) {
+        range.keys = qubix::RangeState::default_keys.group(qubix::RangeState::Command::less, qubix::RangeState::Command::more, "-/+");
+        return {range};
+    }
 
     /// The guide picked another state.
     void state_changed() {
-        stars = std::min(stars, most());
+        stars.max = control.state() == State::three_stars ? 3 : 5;
+        stars.value = std::min(stars.value, stars.max);
+        stars.disabled = control.disabled();
     }
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (control::step(key) == 0 || control.refused()) return Reply::stay;
-        stars = control::adjust(stars, 1, 0, most(), key);
-        control.result = stars == 0 ? "Rating cleared" : "";
+        switch (stars.handle_key(key)) {
+        case qubix::Outcome::ignored: break;
+        case qubix::Outcome::used: control.result = stars.disabled ? control::disabled_result : stars.value == 0 ? "Rating cleared" : ""; break;
+        case qubix::Outcome::changed: control.result = stars.value == 0 ? "Rating cleared" : ""; break;
+        }
         return Reply::stay;
     }
 
     void view(qubix::Ui &ui) const {
-        control.view(ui, {{"z/c", "-/+"}}, ui.column().alignment(qubix::Align::center).gap(Space::medium).children(
-            ui.rating(static_cast<uint32_t>(stars), static_cast<uint32_t>(most()), {.disabled = control.disabled()}),
-            ui.textf("{} of {}", stars, most()).color(Role::name)));
+        ui.add_hints(stars.hints());
+        control.view(ui, {}, ui.column().alignment(qubix::Align::center).gap(Space::medium).children(
+            ui.rating(static_cast<uint32_t>(stars.value), static_cast<uint32_t>(stars.max), {.disabled = stars.disabled}),
+            ui.textf("{} of {}", stars.value, stars.max).color(Role::name)));
     }
 };
 
-constexpr std::string_view api[] = {"ui.rating"};
+constexpr std::string_view api[] = {"ui.rating", "StepperState"};
 constexpr std::string_view terms[] = {"stars", "favourite", "score"};
 } // namespace
 

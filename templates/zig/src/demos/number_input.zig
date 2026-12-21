@@ -5,27 +5,33 @@ const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 const control = @import("../control.zig");
 
-const lowest = 1;
-const highest = 99;
-
 const NumberInput = struct {
     control: control.Control(enum { normal, step_5, disabled }) = .{},
-    value: i32 = 1,
+    // The kit's state steps it, stays within its limits and gives the hint.
+    copies: kit.StepperState = .init(.{ .min = 1, .max = 99, .value = 1, .keys = kit.StepperState.default_keys.group(.less, .more, "-/+") }),
+
+    /// The guide picked another state.
+    pub fn stateChanged(self: *NumberInput) void {
+        self.copies.step = if (self.control.state() == .step_5) 5 else 1;
+        self.copies.disabled = self.control.disabled();
+    }
 
     pub fn handleKey(self: *NumberInput, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        if (control.step(event) == 0 or self.control.refused()) return .stay;
-        const before = self.value;
-        self.value = control.adjust(self.value, if (self.control.state() == .step_5) 5 else 1, lowest, highest, event);
-        self.control.result = if (self.value == before) "Stays within 1 to 99" else "";
+        switch (self.copies.handleKey(event)) {
+            .ignored => {},
+            .used => self.control.result = if (self.copies.disabled) control.disabled_result else "Stays within 1 to 99",
+            .changed => self.control.result = "",
+        }
         return .stay;
     }
 
     pub fn view(self: *const NumberInput, ui: *kit.Ui) void {
         const disabled = self.control.disabled();
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "-/+" }}, ui.row().gap(.large).alignment(.center).disabled(disabled).children(.{
+        ui.addHints(self.copies.hints());
+        self.control.view(ui, &.{}, ui.row().gap(.large).alignment(.center).disabled(disabled).children(.{
             ui.text("Copies").color(.name),
-            ui.button(ui.print("- {d} +", .{self.value}), .{ .disabled = disabled }),
+            ui.button(ui.print("- {d} +", .{self.copies.value}), .{ .disabled = disabled }),
         }));
     }
 };
@@ -34,8 +40,8 @@ pub const demo = Demo.of(NumberInput, .{
     .info = .{
         .name = "Number input",
         .category = .fields,
-        .kind = .recipe,
-        .api = &.{"ui.button"},
+        .kind = .helper,
+        .api = &.{ "StepperState", "ui.button" },
         .terms = &.{ "stepper", "quantity", "spin box", "count" },
         .use = "A small quantity, such as the number of copies.",
         .keys = "Z/C changes it.",

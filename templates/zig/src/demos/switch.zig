@@ -3,24 +3,33 @@
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
-const Control = @import("../control.zig").Control;
+const control = @import("../control.zig");
 
 const Switch = struct {
-    control: Control(enum { normal, compact, disabled }) = .{},
-    on: bool = false,
+    control: control.Control(enum { normal, compact, disabled }) = .{},
+    // The kit's state turns it over once for each press and gives the hint.
+    mute: kit.SwitchState = .{ .keys = kit.SwitchState.default_keys.relabel(.toggle, "switch") },
+
+    /// The guide picked another state.
+    pub fn stateChanged(self: *Switch) void {
+        self.mute.disabled = self.control.disabled();
+    }
 
     pub fn handleKey(self: *Switch, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        if (!event.is(.enter) or self.control.refused()) return .stay;
-        self.on = !self.on;
-        self.control.result = if (self.on) "Sound muted" else "Sound on";
+        switch (self.mute.handleKey(event)) {
+            .ignored => {},
+            .used => self.control.result = control.disabled_result,
+            .changed => self.control.result = if (self.mute.value) "Sound muted" else "Sound on",
+        }
         return .stay;
     }
 
     pub fn view(self: *const Switch, ui: *kit.Ui) void {
-        self.control.view(ui, &.{.{ .key = "ent", .action = "switch" }}, ui.toggleSwitch(self.on, .{
+        ui.addHints(self.mute.hints());
+        self.control.view(ui, &.{}, ui.toggleSwitch(self.mute.value, .{
             .label = if (self.control.state() == .compact) "" else "Mute sound",
-            .disabled = self.control.disabled(),
+            .disabled = self.mute.disabled,
         }));
     }
 };
@@ -30,7 +39,7 @@ pub const demo = Demo.of(Switch, .{
         .name = "Switch",
         .category = .actions,
         .kind = .component,
-        .api = &.{"ui.toggleSwitch"},
+        .api = &.{ "ui.toggleSwitch", "SwitchState" },
         .terms = &.{ "on off", "setting" },
         .use = "A setting that applies at once, such as Mute in Quick Controls.",
         .keys = "Enter switches.",

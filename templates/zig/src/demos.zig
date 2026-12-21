@@ -118,6 +118,7 @@ test {
     _ = @import("demos/notification.zig");
     _ = @import("demos/search.zig");
     _ = @import("demos/select.zig");
+    _ = @import("demos/slider.zig");
     _ = @import("demos/text_entry.zig");
     _ = @import("demos/virtual_list.zig");
 }

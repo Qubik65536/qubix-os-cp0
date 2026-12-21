@@ -9,6 +9,7 @@ const units = [_][]const u8{ "Degrees", "Radians", "Gradians" };
 
 const Radio = struct {
     control: control.Control(enum { normal, two_choices, disabled }) = .{},
+    // The kit's state moves the choice with F/X, and refuses while it is disabled.
     chosen: kit.TabsState = .{ .vertical = true },
 
     fn count(self: *const Radio) usize {
@@ -19,20 +20,22 @@ const Radio = struct {
     pub fn stateChanged(self: *Radio) void {
         // Fewer choices keep a valid one.
         self.chosen.selected = @min(self.chosen.selected, self.count() - 1);
+        self.chosen.disabled = self.control.disabled();
     }
 
     pub fn handleKey(self: *Radio, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        if (control.rowStep(event) == 0 or self.control.refused()) return .stay;
-        _ = self.chosen.handleKey(event, self.count());
-        self.control.result = units[self.chosen.selected];
+        switch (self.chosen.handleKey(event, self.count()) orelse return .stay) {
+            .select => |index| self.control.result = units[index],
+            .disabled => self.control.result = control.disabled_result,
+        }
         return .stay;
     }
 
     pub fn view(self: *const Radio, ui: *kit.Ui) void {
         const choices = ui.column().gap(.medium);
         for (units[0..self.count()], 0..) |unit, index| {
-            _ = choices.child(ui.radio(unit, .{ .chosen = index == self.chosen.selected, .disabled = self.control.disabled() }));
+            _ = choices.child(ui.radio(unit, .{ .chosen = index == self.chosen.selected, .disabled = self.chosen.disabled }));
         }
         self.control.view(ui, &.{.{ .key = "f/x", .action = "choose" }}, choices);
     }

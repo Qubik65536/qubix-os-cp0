@@ -12,31 +12,42 @@ using qubix::Space;
 
 enum class State { normal, step_5, disabled };
 constexpr std::string_view states[] = {"Normal", "Step 5", "Disabled"};
-constexpr int lowest = 1;
-constexpr int highest = 99;
-
 struct NumberInput {
     Control<State> control{states};
-    int value = 1;
+    // The kit's state steps it, stays within its limits and gives the hint.
+    qubix::StepperState copies = with_keys(qubix::RangeState::of(1, 99, 1, 1));
+
+    static qubix::StepperState with_keys(qubix::RangeState range) {
+        range.keys = qubix::RangeState::default_keys.group(qubix::RangeState::Command::less, qubix::RangeState::Command::more, "-/+");
+        return {range};
+    }
+
+    /// The guide picked another state.
+    void state_changed() {
+        copies.step = control.state() == State::step_5 ? 5 : 1;
+        copies.disabled = control.disabled();
+    }
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (control::step(key) == 0 || control.refused()) return Reply::stay;
-        int before = value;
-        value = control::adjust(value, control.state() == State::step_5 ? 5 : 1, lowest, highest, key);
-        control.result = value == before ? "Stays within 1 to 99" : "";
+        switch (copies.handle_key(key)) {
+        case qubix::Outcome::ignored: break;
+        case qubix::Outcome::used: control.result = copies.disabled ? control::disabled_result : "Stays within 1 to 99"; break;
+        case qubix::Outcome::changed: control.result = ""; break;
+        }
         return Reply::stay;
     }
 
     void view(qubix::Ui &ui) const {
         bool disabled = control.disabled();
-        control.view(ui, {{"z/c", "-/+"}}, ui.row().gap(Space::large).alignment(qubix::Align::center).disabled(disabled).children(
+        ui.add_hints(copies.hints());
+        control.view(ui, {}, ui.row().gap(Space::large).alignment(qubix::Align::center).disabled(disabled).children(
             ui.text("Copies").color(Role::name),
-            ui.button(ui.print("- {} +", value), {.disabled = disabled})));
+            ui.button(ui.print("- {} +", copies.value), {.disabled = disabled})));
     }
 };
 
-constexpr std::string_view api[] = {"ui.button"};
+constexpr std::string_view api[] = {"StepperState", "ui.button"};
 constexpr std::string_view terms[] = {"stepper", "quantity", "spin box", "count"};
 } // namespace
 
@@ -44,7 +55,7 @@ extern constexpr Demo demo = Demo::of<NumberInput>({
     .info = {
         .name = "Number input",
         .category = Category::fields,
-        .kind = Kind::recipe,
+        .kind = Kind::helper,
         .api = api,
         .terms = terms,
         .use = "A small quantity, such as the number of copies.",

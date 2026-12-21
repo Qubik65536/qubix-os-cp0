@@ -16,28 +16,44 @@ constexpr std::string_view states[] = {"Normal", "Fine", "Disabled"};
 
 struct Slider {
     Control<State> control{states};
-    int value = 70;
+    // The kit's state steps it, stays at the ends and gives the hint.
+    qubix::SliderState volume = with_keys(qubix::RangeState::of(0, 100, 10, 70));
+
+    static qubix::SliderState with_keys(qubix::RangeState range) {
+        range.keys = qubix::RangeState::default_keys.group(qubix::RangeState::Command::less, qubix::RangeState::Command::more, "-/+");
+        return {range};
+    }
+
+    /// The guide picked another state.
+    void state_changed() {
+        volume.step = control.state() == State::fine ? 1 : 10;
+        volume.disabled = control.disabled();
+    }
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (control::step(key) == 0 || control.refused()) return Reply::stay;
-        value = control::adjust(value, control.state() == State::fine ? 1 : 10, 0, 100, key);
-        control.result = value == 0 || value == 100 ? "At the end" : "";
+        constexpr std::string_view at_end = "At the end";
+        switch (volume.handle_key(key)) {
+        case qubix::Outcome::ignored: break;
+        case qubix::Outcome::used: control.result = volume.disabled ? control::disabled_result : at_end; break;
+        case qubix::Outcome::changed: control.result = volume.value == volume.min || volume.value == volume.max ? at_end : ""; break;
+        }
         return Reply::stay;
     }
 
     void view(qubix::Ui &ui) const {
         bool disabled = control.disabled();
-        control.view(ui, {{"z/c", "-/+"}}, ui.column().fill_width().gap(Space::medium).disabled(disabled).children(
+        ui.add_hints(volume.hints());
+        control.view(ui, {}, ui.column().fill_width().gap(Space::medium).disabled(disabled).children(
             ui.text("Volume").color(Role::name),
             ui.row().gap(Space::medium).alignment(qubix::Align::center).children(
-                ui.slider(static_cast<uint8_t>(value), {.disabled = disabled}),
+                ui.slider(volume.percent(), {.disabled = disabled}),
                 // As wide as the widest value, so the track keeps its length.
-                ui.textf("{}%", value).width(qubix::text_width("100%")).color(Role::name))));
+                ui.textf("{}%", volume.value).width(qubix::text_width("100%")).color(Role::name))));
     }
 };
 
-constexpr std::string_view api[] = {"ui.slider"};
+constexpr std::string_view api[] = {"ui.slider", "SliderState"};
 constexpr std::string_view terms[] = {"range", "volume", "value"};
 } // namespace
 
