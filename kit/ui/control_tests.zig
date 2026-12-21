@@ -69,13 +69,38 @@ test "a select keeps its width whatever is saved, and opens over what is below i
         var ui = begin(theme);
         const open: ui_module.TabsState = .{ .selected = 1 };
         const select = ui.select(&.{ "Default", "Orange" }, 0, .{ .open = &open });
-        const below = ui.text("below");
+        // A later part of the screen, filled, where the menu opens.
+        const below = ui.box().height(40).background(.highlight);
         ui.add(.{ ui.row().child(select), below });
         ui.end();
         // The menu doesn't push what follows: it is as wide as the field, right under it.
         try std.testing.expectEqual(select.rect.y + ui_module.row_height + ui_module.screen_gap, below.rect.y);
-        const menu = ui.element(select.last);
+        const menu = ui.element(ui.overlays[0].index);
         try expectRect(menu.rect, select.rect.x, select.rect.y + ui_module.row_height, select.rect.w, 2 * ui_module.compact_height);
+        // Its rows show over the later part, which is covered where they are.
+        const selected_row = ui.element(menu.last).rect;
+        try std.testing.expectEqual(theme.selected_tile, pixel(selected_row.x + 2, selected_row.y + 2));
+        try std.testing.expectEqual(theme.tile, pixel(menu.rect.x + 2, menu.rect.y + 2));
+        try std.testing.expectEqual(theme.highlight, pixel(menu.rect.x + menu.rect.w + 2, below.rect.y + 2));
+    }
+}
+
+test "a select near the bottom opens over its field, and a long menu scrolls to its choice" {
+    const labels = [_][]const u8{ "1 min", "2 min", "5 min", "10 min", "30 min", "1 hour", "2 hours", "never" };
+    for (bothThemes()) |*theme| {
+        var ui = begin(theme);
+        const open: ui_module.TabsState = .{ .selected = 6 };
+        const select = ui.select(&labels, 0, .{ .open = &open });
+        ui.add(.{ ui.box().height(80), ui.row().child(select) });
+        ui.end();
+        const menu = ui.element(ui.overlays[0].index);
+        // More room above than below: it opens upwards and doesn't reach past the top.
+        const choice = ui.element(menu.first);
+        try std.testing.expect(choice.rect.y + choice.rect.h <= select.rect.y + 1);
+        // The menu is taller than the room, so it scrolls: the chosen row ends inside it.
+        var row = ui.element(menu.first);
+        for (0..6) |_| row = ui.element(row.next);
+        try std.testing.expect(row.rect.y >= 3 and row.rect.y + row.rect.h <= select.rect.y);
     }
 }
 

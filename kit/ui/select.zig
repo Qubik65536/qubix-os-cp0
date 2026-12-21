@@ -15,7 +15,9 @@ const Space = elements.Space;
 const mark = "v";
 
 /// The field, as wide as the longest choice so that it keeps its size, and while open the
-/// menu under it. The menu is out of the flow, so opening it moves nothing.
+/// menu of choices in a layer of its own: under the field, or over it where there is more
+/// room, scrolled to the selected choice. Opening it moves nothing, and nothing later on the
+/// screen can cover it.
 pub fn select(ui: *Ui, labels: []const []const u8, saved: usize, options: struct { open: ?*const keys.TabsState = null, disabled: bool = false }) *Element {
     var widest: i32 = 0;
     for (labels) |label| widest = @max(widest, mono.measure(label));
@@ -24,6 +26,6 @@ pub fn select(ui: *Ui, labels: []const []const u8, saved: usize, options: struct
         .width(padding + widest + Space.medium.pixels() + mono.measure(mark) + padding)
         .children(.{ ui.spacer(), ui.text(mark) });
     const column = ui.column().child(field);
-    if (options.open) |state| _ = column.child(menus.menu(ui, state, labels).fillWidth().at(.top_left, .none, .px(components.row_height)));
+    if (options.open) |state| ui.menuLayer(field, menus.menu(ui, state, labels), state.selected);
     return column;
 }

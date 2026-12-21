@@ -166,11 +166,29 @@ var frames_begun: u32 = 0;
 var logged: std.EnumSet(Problem) = .{};
 
 /// Where a layer goes: in the middle, as a dialog; along the top, as a notification; over the
-/// bottom of an element, as a sheet; or beside an element, as a popover.
-const Place = enum { center, top, bottom_of, beside };
+/// bottom of an element, as a sheet; beside an element, as a popover; or under or over an
+/// element, where there is more room, as the menu of a select.
+const Place = enum {
+    center,
+    top,
+    bottom_of,
+    beside,
+    menu,
 
-/// Something drawn over the screen. Sheets and popovers go where an element of the frame is.
-const Overlay = struct { index: u16, place: Place, anchor: u16 = none };
+    /// The order layers are painted in: those beside an element over the body, then a
+    /// dialog, then a notification, which waits while a dialog is open.
+    fn depth(self: Place) u2 {
+        return switch (self) {
+            .bottom_of, .beside, .menu => 0,
+            .center => 1,
+            .top => 2,
+        };
+    }
+};
+
+/// Something drawn over the screen. Sheets, popovers and menus go where an element of the
+/// frame is; a menu scrolls to its child at scroll_to.
+const Overlay = struct { index: u16, place: Place, anchor: u16 = none, scroll_to: u16 = none };
 
 // Too large for the stack. The last element is a spare that takes the calls made after the
 // buffer is full, so a screen with too many elements still draws, with a marker.
@@ -477,12 +495,16 @@ pub const Ui = struct {
     }
 
     fn overlay(self: *Ui, top: *Element, place: Place, anchor: ?*const Element) void {
+        self.overlayScrolled(top, place, anchor, none);
+    }
+
+    fn overlayScrolled(self: *Ui, top: *Element, place: Place, anchor: ?*const Element, scroll_to: u16) void {
         if (!self.isCurrent(top) or (anchor != null and !self.isCurrent(anchor.?))) return self.report(.stale_element);
         if (top.index == max_elements) return;
         // The last place is kept for a dialog, so that a question is never hidden by others.
         const room: usize = if (place == .center) max_overlays else max_overlays - 1;
         if (self.overlay_count >= room) return self.reached(.layers);
-        self.overlays[self.overlay_count] = .{ .index = top.index, .place = place, .anchor = if (anchor) |found| found.index else none };
+        self.overlays[self.overlay_count] = .{ .index = top.index, .place = place, .anchor = if (anchor) |found| found.index else none, .scroll_to = scroll_to };
         self.overlay_count += 1;
     }
 
@@ -506,6 +528,16 @@ pub const Ui = struct {
     /// A short explanation beside an element, such as the setting that has the focus.
     pub fn popover(self: *Ui, beside: *const Element, content: *Element) void {
         self.overlay(popovers.popoverBox(self, content), .beside, beside);
+    }
+
+    /// An open menu under an element, or over it when there is more room there, scrolled so
+    /// that its child number `shown` is in view. Later parts of the screen can't cover it.
+    pub fn menuLayer(self: *Ui, under: *const Element, content: *Element, shown: usize) void {
+        var at = content.first;
+        for (0..shown) |_| if (at != none) {
+            at = self.element(at).next;
+        };
+        self.overlayScrolled(content, .menu, under, at);
     }
 
     /// Hints from bindings, for the hint bar.
@@ -629,29 +661,60 @@ pub const Ui = struct {
         return self.shown_hints[0 .. count + 1];
     }
 
-    fn layOutAndPaint(self: *Ui, top: *Element, rect: Rect) void {
+    /// Lays out and paints a tree. Its text fields come last, each cut where its parents cut
+    /// it, with their candidates over the rest; under a dialog they show no cursor or
+    /// candidates, as the dialog has the keys.
+    fn layOutAndPaint(self: *Ui, top: *Element, rect: Rect, under_dialog: bool) void {
         layout.inherit(top, .mono, .text, false);
         layout.place(top, rect);
         var deferred: painting.Deferred = .{};
         painting.paint(self.canvas, self.theme, top, &deferred);
         for (deferred.items[0..deferred.count]) |waiting| {
-            const field = waiting.content.input;
-            field.field.drawWith(self.canvas, self.theme, waiting.rect, field.prompt, field.look);
+            const field = waiting.element.content.input;
+            var look = field.look;
+            look.active = look.active and !under_dialog;
+            look.clip = waiting.clip;
+            field.field.drawWith(self.canvas, self.theme, waiting.element.rect, field.prompt, look);
         }
+    }
+
+    /// Where a menu goes under or over an element: where it fits, or else on the side with
+    /// more room, as high as that room.
+    fn menuRect(anchor: Rect, size: [2]i32, area: Rect) Rect {
+        const below = area.y + area.h - (anchor.y + anchor.h);
+        const above = anchor.y - area.y;
+        const opens_below = size[1] <= below or below >= above;
+        const h = @max(0, @min(size[1], if (opens_below) below else above));
+        return .{ .x = anchor.x, .y = if (opens_below) anchor.y + anchor.h else anchor.y - h, .w = anchor.w, .h = h };
+    }
+
+    /// Paints a menu in its room, scrolled so that the child it shows is in view.
+    fn paintMenu(self: *Ui, top: *Element, shown: Overlay, room: Rect, height: i32) void {
+        var offset: i32 = 0;
+        if (height > room.h and shown.scroll_to != none) {
+            layout.place(top, .{ .x = room.x, .y = room.y, .w = room.w, .h = height });
+            const target = self.element(shown.scroll_to).rect;
+            offset = std.math.clamp(target.y + target.h - (room.y + room.h), 0, height - room.h);
+        }
+        const saved = self.canvas.setClip(room.intersect(self.canvas.clip));
+        defer _ = self.canvas.setClip(saved);
+        self.layOutAndPaint(top, .{ .x = room.x, .y = room.y - offset, .w = room.w, .h = height }, false);
     }
 
     /// Lays out and paints the frame: the elements, then the bars, then dialogs and
     /// notifications over everything.
     pub fn end(self: *Ui) void {
         const content = self.contentRect();
-        if (self.root_index != none) self.layOutAndPaint(self.element(self.root_index), content);
+        var has_dialog = false;
+        for (self.overlays[0..self.overlay_count]) |shown| has_dialog = has_dialog or shown.place == .center;
+        if (self.root_index != none) self.layOutAndPaint(self.element(self.root_index), content, has_dialog);
         // The standard padding once, around the body, as the root has it.
         if (self.body_index != none) self.layOutAndPaint(self.element(self.body_index), if (self.edge_to_edge) content else .{
             .x = content.x + screen_padding.left,
             .y = content.y + screen_padding.top,
             .w = content.w - screen_padding.left - screen_padding.right,
             .h = content.h - screen_padding.top - screen_padding.bottom,
-        });
+        }, has_dialog);
         for (self.overlays[0..self.overlay_count]) |shown| {
             if (shown.anchor != none and !self.isShown(self.element(shown.anchor))) self.report(.missing_anchor);
         }
@@ -660,12 +723,15 @@ pub const Ui = struct {
         if (shown_hints.len > 0 or self.page_indicator != null) widgets.drawHintBar(self.canvas, self.theme, shown_hints, self.page_indicator);
         const inner_width = content.w - screen_padding.left - screen_padding.right;
         const inner: Rect = .{ .x = screen_padding.left, .y = content.y + screen_padding.top, .w = inner_width, .h = content.h - screen_padding.top - screen_padding.bottom };
-        for (self.overlays[0..self.overlay_count]) |shown| {
+        for (0..3) |depth| for (self.overlays[0..self.overlay_count]) |shown| {
+            if (shown.place.depth() != depth) continue;
+            // A notification waits while a dialog is open.
+            if (shown.place == .top and has_dialog) continue;
             const top = self.element(shown.index);
             layout.inherit(top, .mono, .text, false);
             const anchor = if (shown.anchor == none) inner else self.element(shown.anchor).rect;
             const size = layout.measure(top, switch (shown.place) {
-                .bottom_of => anchor.w,
+                .bottom_of, .menu => anchor.w,
                 .beside => popovers.room(anchor, inner),
                 .center, .top => inner_width,
             });
@@ -674,9 +740,13 @@ pub const Ui = struct {
                 .top => .{ .x = inner.x, .y = inner.y, .w = inner_width, .h = size[1] },
                 .bottom_of => sheets.place(anchor, size[1]),
                 .beside => popovers.place(anchor, size, inner),
+                .menu => menuRect(anchor, size, inner),
             };
-            self.layOutAndPaint(top, rect);
-        }
+            // A dialog stands alone between the bars: rows cut off around it would only
+            // clutter it, and it names what it asks about.
+            if (shown.place == .center) self.canvas.fill(.{ .x = 0, .y = widgets.content.y, .w = canvases.width, .h = content.y + content.h - widgets.content.y }, self.theme.background);
+            if (shown.place == .menu) self.paintMenu(top, shown, rect, size[1]) else self.layOutAndPaint(top, rect, false);
+        };
         if (self.overflowed) self.canvas.fill(.{ .x = canvases.width - 6, .y = 0, .w = 6, .h = 6 }, self.theme.highlight);
         var reached_limits = self.limits_reached.iterator();
         while (reached_limits.next()) |limit| limits.reach(limit, self.capacityOf(limit), self.title_text orelse "");

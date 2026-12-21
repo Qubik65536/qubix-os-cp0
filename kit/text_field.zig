@@ -196,6 +196,8 @@ pub const TextField = struct {
         /// The screen found its text wrong: it is framed in the highlight colour. The screen says
         /// why elsewhere, such as on a line under the form.
         invalid: bool = false,
+        /// Where the field may draw, such as a pane that clips it. Its candidates may go past.
+        clip: ?Rect = null,
     };
 
     /// Draws the field in `rect`, and the candidates of a word being spelled over what is
@@ -206,6 +208,8 @@ pub const TextField = struct {
 
     /// Draws the field as draw does, active or not, valid or not.
     pub fn drawWith(self: *const TextField, canvas: *Canvas, theme: *const Theme, rect: Rect, prompt: []const u8, look: Look) void {
+        const outside = canvas.clip;
+        if (look.clip) |bounds| _ = canvas.setClip(bounds.intersect(outside));
         canvas.fill(rect, theme.tile);
         // A whole frame, not corners: the mark shows even where main and highlight look alike.
         if (look.invalid) canvas.stroke(rect, 1, theme.highlight) else canvas.strokeCorners(rect, 4, theme.main);
@@ -315,6 +319,7 @@ pub const TextField = struct {
             .active = look.active,
         };
         self.layOut(columns, &painter);
+        _ = canvas.setClip(outside);
         if (!look.active) return;
 
         const word = finder.spelling orelse return;

@@ -676,6 +676,18 @@ started. A fresh press always counts, even when a release was lost. Lists, tabs 
 switcher move while a key repeats, and open, close or go back only on a fresh press. They
 leave keys with Ctrl or Alt to the app. Tested headless.
 
+**Built in Zig: layers in order.** The body is painted first, then sheets,
+popovers and open menus, then a dialog, then a notification, which waits
+while a dialog is open. A dialog stands alone between the bars: the body
+behind it is cleared to the background, since rows cut off around it only
+clutter it and its question names what it asks about. The title bar and
+the dialog's hints stay. A select opens its menu in a layer of its own,
+under the field or over it where there is more room, scrolled to the
+selected choice, so nothing later on the screen covers it. A clip cuts an
+element's own drawing too, and a text field in a clipped pane is cut with
+it while the candidates of a word show past the pane. Under a dialog, a
+field shows no cursor or candidates. Tested headless, pixels included.
+
 **Decided, not yet built.** Follow each press until release or cancellation.
 After system shortcuts, give the top active layer and its focused control
 first use of the event. The input method handles composition keys and

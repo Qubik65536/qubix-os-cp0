@@ -49,9 +49,10 @@ fn drawText(canvas: *Canvas, element: *const Element, inner: Rect, text: []const
 /// The text fields a frame draws.
 pub const max_fields = 8;
 
-/// Text fields wait until the rest is drawn, so that their candidates cover it.
+/// Text fields wait until the rest is drawn, so that their candidates cover it. Each keeps
+/// the clip of its parents, which cuts the field but not its candidates.
 pub const Deferred = struct {
-    items: [max_fields]*const Element = undefined,
+    items: [max_fields]struct { element: *const Element, clip: Rect } = undefined,
     count: usize = 0,
 };
 
@@ -59,10 +60,13 @@ fn roleOf(element: *const Element, role: Role) Role {
     return if (element.resolved.muted) Role.muted else role;
 }
 
-/// Paints an element and then its children. Children of a clipping element are cut at its edge.
+/// Paints an element and then its children. A clipping element cuts what it draws itself, a
+/// drawing of the app's own too, and all its children at its edge.
 pub fn paint(canvas: *Canvas, theme: *const Theme, element: *const Element, deferred: *Deferred) void {
     const rect = element.rect;
     const style = element.style;
+    const saved = if (style.clip) canvas.setClip(rect.intersect(canvas.clip)) else canvas.clip;
+    defer _ = canvas.setClip(saved);
     if (style.background) |role| canvas.fill(rect, role.of(theme));
     if (style.border) |role| {
         const color = roleOf(element, role).of(theme);
@@ -88,12 +92,10 @@ pub fn paint(canvas: *Canvas, theme: *const Theme, element: *const Element, defe
         .bitmap => |bitmap| bitmap.draw(canvas, inner.x, inner.y, color),
         .paint => |custom| custom.function(custom.data, canvas, rect, theme),
         .input => if (deferred.count < deferred.items.len) {
-            deferred.items[deferred.count] = element;
+            deferred.items[deferred.count] = .{ .element = element, .clip = canvas.clip };
             deferred.count += 1;
         } else element.ui.reached(.fields),
     }
-    const saved = if (style.clip) canvas.setClip(rect.intersect(canvas.clip)) else canvas.clip;
-    defer _ = canvas.setClip(saved);
     var children = element.iterator();
     while (children.next()) |child| paint(canvas, theme, child, deferred);
 }

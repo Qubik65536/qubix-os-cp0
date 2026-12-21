@@ -293,13 +293,22 @@ test "a dialog is centred between the bars, and a notification sits at the top" 
     var ui: Ui = .begin(&canvas, context(&default_theme));
     ui.title("t");
     ui.hint("ent", "go");
+    const behind = ui.box().height(ui_module.row_height).background(.tile);
+    ui.add(behind);
     ui.dialog("Discard?", &.{ "Discard", "Keep" }, &focus);
     ui.notification("Ben: on my way");
     ui.end();
     const dialog = ui.element(ui.overlays[0].index);
     try std.testing.expectEqual(@divTrunc(320 - dialog.rect.w, 2), dialog.rect.x);
     try std.testing.expectEqual(19 + @divTrunc(134 - dialog.rect.h, 2), dialog.rect.y);
-    try expectRect(ui.element(ui.overlays[1].index), 4, 22, 312, ui_module.compact_height);
+    // The screen behind the dialog is cleared, and the notification waits for it to close.
+    try std.testing.expectEqual(default_theme.background, canvas.pixels[@intCast(behind.rect.y * canvases.width + 10)]);
+    try std.testing.expectEqual(0, ui.element(ui.overlays[1].index).rect.h);
+    var alone: Ui = .begin(&canvas, context(&default_theme));
+    alone.title("t");
+    alone.notification("Ben: on my way");
+    alone.end();
+    try expectRect(alone.element(alone.overlays[0].index), 4, 22, 312, ui_module.compact_height);
 }
 
 /// Builds a random tree under parent, sized so that it can fit, and returns how many
@@ -518,6 +527,64 @@ test "a long label ends in dots before its value, which stays whole" {
     // A label that fits starts where it always did, and its value ends the row all the same.
     try std.testing.expectEqual(label.rect.x, ui.element(short.first).rect.x);
     try std.testing.expectEqual(value.rect.x, ui.element(short.last).rect.x);
+}
+
+const PaneWithField = struct {
+    field: *const TextField,
+    question: ?ui_module.TabsState = null,
+
+    fn mark(_: u8, target: *Canvas, rect: Rect, theme: *const themes.Theme) void {
+        // A drawing that reaches past its box on both sides.
+        target.fill(.{ .x = rect.x - 20, .y = rect.y, .w = rect.w + 40, .h = 4 }, theme.highlight);
+    }
+
+    pub fn view(self: *const PaneWithField, b: ui_module.screens.Builder) ui_module.screens.Screen {
+        const pane = b.column(.{ b.paint(@as(u8, 0), mark).height(4), b.inputWith(self.field, ">", .{}).width(200) }).width(100).clip();
+        return .{
+            .title = "pane",
+            .focus = self.field,
+            .body = b.row(pane),
+            .modal = if (self.question) |*choice| .{ .content = b.dialogBox("Discard?", &.{ "Keep", "Discard" }, choice) } else null,
+        };
+    }
+};
+
+test "a clipped pane cuts its field and drawings, but not the candidates of a word, which a dialog hides" {
+    loadThemes();
+    var field: TextField = .init(16);
+    _ = field.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    for ("ni") |letter| _ = field.handleKey(.{ .key = .{ .character = letter }, .down = true });
+    try std.testing.expect(field.isComposing());
+    var pane: PaneWithField = .{ .field = &field };
+    canvas.clear(default_theme.background);
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    ui_module.build(&ui, &pane);
+    ui.end();
+    const box = ui.element(ui.element(ui.body_index).first);
+    const right = box.rect.x + box.rect.w;
+    // Right of the pane, the field's own box isn't drawn, nor the drawing past its edge.
+    const field_rect = ui.element(box.last).rect;
+    try std.testing.expectEqual(default_theme.background, canvas.pixels[@intCast((field_rect.y + 2) * canvases.width + right + 4)]);
+    const drawing = ui.element(box.first).rect;
+    try std.testing.expectEqual(default_theme.background, canvas.pixels[@intCast((drawing.y + 1) * canvases.width + right + 4)]);
+    try std.testing.expectEqual(default_theme.background, canvas.pixels[@intCast((drawing.y + 1) * canvases.width + drawing.x - 4)]);
+    // The candidates of the word show below the field, past the pane's edge.
+    var candidates: usize = 0;
+    const below = field_rect.y + field_rect.h + 6;
+    for (@intCast(right)..canvases.width) |x| {
+        if (!std.meta.eql(canvas.pixels[@as(usize, @intCast(below)) * canvases.width + x], default_theme.background)) candidates += 1;
+    }
+    try std.testing.expect(candidates > 0);
+    // With a dialog open, the dialog has the keys: no candidates, and nothing of the pane.
+    pane.question = .{};
+    canvas.clear(default_theme.background);
+    var asked: Ui = .begin(&canvas, context(&default_theme));
+    ui_module.build(&asked, &pane);
+    asked.end();
+    try std.testing.expectEqual(null, asked.focus);
+    for (@intCast(right)..canvases.width) |x| {
+        try std.testing.expectEqual(default_theme.background, canvas.pixels[@as(usize, @intCast(below)) * canvases.width + x]);
+    }
 }
 
 test "a test finds a row by its label, with its value, selection and place" {
