@@ -26,6 +26,11 @@ const bar_height = 3;
 const busy_ms = 2000;
 const busy_poll_ms = 30;
 const idle_poll_ms = 200;
+/// The kernel holds only a few KiB of output, so a program that writes more waits for each
+/// read. After the first output, a tick waits this long for more, at most this many times, so
+/// that long output is fast and a slow trickle of it never holds up the keys.
+const more_output_ms = 1;
+const most_waits = 64;
 const bell_ms = 150;
 /// How long a command's output may keep coming after it has ended, for a program it left
 /// running in the background that keeps the terminal open.
@@ -381,18 +386,27 @@ pub const Terminal = struct {
     /// cursor position. Returns whether the output has closed.
     fn readOutput(self: *Terminal, pty: *const ptys.Pty) bool {
         var ended = false;
+        var waits: usize = 0;
+        var any = false;
+        const scrolled = self.grid.scrolled;
         // A limit, so that a flood of output can't keep the app from drawing.
-        for (0..64) |_| switch (pty.read(&read_buffer)) {
+        for (0..2 * most_waits) |_| switch (pty.read(&read_buffer)) {
             .data => |length| {
                 self.grid.feed(read_buffer[0..length]);
                 self.quiet_ms = 0;
+                any = true;
             },
-            .empty => break,
+            .empty => {
+                if (!any or waits == most_waits or !pty.waitToRead(more_output_ms)) break;
+                waits += 1;
+            },
             .closed => {
                 ended = true;
                 break;
             },
         };
+        // Looking back, the view stays on its lines while new ones arrive below.
+        if (self.back > 0) self.back = @min(self.back + (self.grid.scrolled -% scrolled), self.grid.history_count);
         const response = self.grid.takeResponse();
         if (response.len > 0) pty.write(response);
         if (self.grid.bells != self.seen_bells) {
@@ -1006,6 +1020,62 @@ test "a command keeps its screen and exit status until a key" {
     // The key that ended the command may still come up: only a new key quits.
     try std.testing.expectEqual(kit.Action.none, terminal.handleKey(.{ .key = .{ .named = .enter }, .down = false }));
     try std.testing.expectEqual(kit.Action.quit, terminal.handleKey(.{ .key = .{ .character = 'q' }, .down = true }));
+}
+
+test "long output takes a few KiB in each tick, not one read" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var environment = std.process.Environ.Map.init(arena.allocator());
+    try environment.put("PATH", "/usr/bin:/bin");
+    const terminal = &test_terminal;
+    // 200 KB in 5,000 lines.
+    terminal.setUp(try ptys.Command.prepare(arena.allocator(), &environment, &.{"yes 'a line of output, as long as the screen' | head -n 5000"}));
+    _ = terminal.start();
+    var with_output: usize = 0;
+    var waited_ms: u32 = 0;
+    while (terminal.ended == null and waited_ms < 20_000) : (waited_ms += 10) {
+        const scrolled = terminal.grid.scrolled;
+        _ = terminal.tick(10);
+        if (terminal.grid.scrolled != scrolled) with_output += 1;
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    }
+    try std.testing.expect(terminal.grid.scrolled >= 5000);
+    // macOS holds 1 KiB, so one read in a tick would take 200 of them.
+    try std.testing.expect(with_output < 100);
+}
+
+test "a view into the scrollback stays on its lines while output arrives" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var environment = std.process.Environ.Map.init(arena.allocator());
+    try environment.put("PATH", "/usr/bin:/bin");
+    const terminal = &test_terminal;
+    // Lines keep coming until the file is there.
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [1024]u8 = undefined;
+    try environment.put("HOME", home_buffer[0..try directory.dir.realPathFile(std.testing.io, ".", &home_buffer)]);
+    terminal.setUp(try ptys.Command.prepare(arena.allocator(), &environment, &.{"i=0; until [ -f stop ]; do i=$((i+1)); echo line$i; sleep 0.02; done"}));
+    _ = terminal.start();
+    try waitFor(terminal, "line20");
+    _ = terminal.handleKey(.{ .key = .{ .named = .pgup }, .down = true, .alt = true });
+    const first = terminal.grid.viewLine(0, terminal.back)[0..8].*;
+    const scrolled = terminal.grid.scrolled;
+    var waited_ms: u32 = 0;
+    while (terminal.grid.scrolled < scrolled + 5 and waited_ms < 10_000) : (waited_ms += 10) {
+        _ = terminal.tick(10);
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    }
+    try std.testing.expect(terminal.grid.scrolled >= scrolled + 5);
+    try std.testing.expectEqualDeep(first, terminal.grid.viewLine(0, terminal.back)[0..8].*);
+    try directory.dir.writeFile(std.testing.io, .{ .sub_path = "stop", .data = "" });
+    while (terminal.ended == null and waited_ms < 20_000) : (waited_ms += 10) {
+        _ = terminal.tick(10);
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    }
+    try std.testing.expectEqual(ptys.Exit{ .code = 0 }, terminal.ended.?);
 }
 
 test "one argument is a command line, so its quotes group words" {

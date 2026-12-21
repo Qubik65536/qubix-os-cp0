@@ -288,6 +288,12 @@ const linux_calls = struct {
         return if (succeeded(result)) result else 0;
     }
 
+    fn waitToRead(master: i32, timeout_ms: i32) bool {
+        var waiting = [_]linux.pollfd{.{ .fd = master, .events = linux.POLL.IN, .revents = 0 }};
+        const result = linux.poll(&waiting, 1, timeout_ms);
+        return succeeded(result) and result > 0;
+    }
+
     /// How the program ended, or null while it runs.
     fn exitOf(pid: i32) ?Exit {
         var status: i32 = 0;
@@ -382,6 +388,11 @@ const macos_calls = struct {
         return if (result > 0) @intCast(result) else 0;
     }
 
+    fn waitToRead(master: i32, timeout_ms: i32) bool {
+        var waiting = [_]c.pollfd{.{ .fd = master, .events = c.POLL.IN, .revents = 0 }};
+        return c.poll(&waiting, 1, timeout_ms) > 0;
+    }
+
     /// How the program ended, or null while it runs.
     fn exitOf(pid: i32) ?Exit {
         var status: c_int = 0;
@@ -418,6 +429,9 @@ const unsupported_calls = struct {
     fn write(_: i32, bytes: []const u8) usize {
         return bytes.len;
     }
+    fn waitToRead(_: i32, _: i32) bool {
+        return false;
+    }
     fn exitOf(_: i32) ?Exit {
         return .unknown;
     }
@@ -452,6 +466,11 @@ pub const Pty = struct {
     /// Reads what the shell wrote, without waiting.
     pub fn read(self: *const Pty, buffer: []u8) Read {
         return calls.read(self.master, buffer);
+    }
+
+    /// Waits a short time for more output. Returns whether there is some, or the end.
+    pub fn waitToRead(self: *const Pty, timeout_ms: i32) bool {
+        return calls.waitToRead(self.master, timeout_ms);
     }
 
     /// Writes keys to the shell. When the shell reads none for a long time, the kernel's
