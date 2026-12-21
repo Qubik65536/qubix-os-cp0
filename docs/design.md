@@ -993,10 +993,11 @@ The Sub-GHz listener receives only. NFC sharing uses the cap's separate
 **Built: the first version.** The `settings` tile opens six groups: Display (brightness,
 screen timeout, theme), Sound (volume, mute), Radio (Wi-Fi, Bluetooth, airplane mode), Keys
 (key repeat), Power (EXT and Grove power) and Quick Controls (the order of the eight
-controls). Each change is saved at once, and a new theme shows at once. On the device the
-kit repeats a held key after 400 ms, 30 times a second, while Key repeat is on; Esc, Tab and
-the modifiers never repeat. Pressing two row
-numbers in Quick Controls swaps them. The groups are compact list rows, each with a summary on
+controls). Each change is saved at once, and a new theme shows at once. A change that can't be
+saved says why, such as `Not saved: the disk is full`. Back in front, Settings reads the values
+again, as Quick Controls on Home may have changed one. On the device the kit repeats a held key
+after 400 ms, 30 times a second, while Key repeat is on; Esc, Tab and the modifiers never
+repeat. Pressing two row numbers in Quick Controls swaps them. The groups are compact list rows, each with a summary on
 the right. In a group each setting is a list row with its value; under them, a setting with
 up to five choices shows them as a segmented control, and brightness and volume as a slider
 with the value beside it. Quick Controls shows all eight in dense rows, with a line under the
@@ -1290,7 +1291,9 @@ then files, each in alphabetical order, with sizes on the right. F/X move, Z/C m
 and Enter opens a folder or opens a file in [Editor](#text-editor). Esc goes up with the
 folder you came from selected, and quits in the home folder. `.` shows hidden entries. Each
 folder keeps its selection while you browse, and the folder is read again when Editor quits,
-so a saved file shows its new size. Tab shows a second set of keys: n makes a file, m a
+so a saved file shows its new size, and when Files is back in front. A held key moves, but opens,
+goes up and shows hidden entries only once, and the key that opened a form types nothing in it.
+Tab shows a second set of keys: n makes a file, m a
 folder, r renames and d deletes after asking. The name field is the kit's text field, so
 Ctrl+Space types names in [Pinyin](#simplified-chinese-input), such as `A你好B`. Nothing
 outside the home folder can be deleted. Tested headless with `apps/files/sample` and
@@ -1309,12 +1312,14 @@ The details of the screens:
   `Current name`, and ends a long one in `...`.
 - The list has compact rows, seven at a time, as many as the content box holds. A name too
   long for its row ends in `~`, and a folder keeps its `/`. An entry that can't be read says
-  `no access` where a file's size goes.
+  `no access` where a file's size goes. A folder with more than 2048 entries lists that many and
+  says so, such as `Only 2048 of 2050 entries fit here`.
 - Why a key did nothing, such as `Editor isn't installed`, shows as a notification over the
   top of the list until the next key. In a form, why a name can't be used shows under the
   field, and the form stays open.
 - Delete asks with `kit.Confirmation` over the list. Delete starts selected, so d and Enter
-  delete; Z/C move to Keep, and Esc always keeps the entry. A held d answers nothing.
+  delete; Z/C move to Keep, and Esc always keeps the entry. A held d answers nothing. For a
+  link the question says that only the link goes, and that what it points to stays.
 - The title of a form shows the input language, such as `files / rename EN`. The field keeps
   its language from one form to the next.
 
@@ -1456,7 +1461,8 @@ down clears its address, mask and gateway, and without a default route the detai
 `No route`. The link row shows the Wi-Fi channel, from the scan of the
 [channel chart](#wi-fi-channels), and the signal in dBm.
 `QUBIX_LINUX_ROOT=apps/network/sample` shows simulated files in the emulator. Tested
-headless with simulated files, with links going down and coming back; not yet on the device.
+headless with simulated files, with links going down and coming back, and in a Linux container
+with two links on one network and a tunnel, where each shows its own address; not yet on the device.
 
 The IP panel in Network shows the CardputerZero's local Wi-Fi and
 Ethernet addresses together. Use `F/X` to select a connection. Its network mask,
@@ -1479,15 +1485,19 @@ mask and gateway. If there is no default route, remove the star and show
 | --- |
 | ![Networks per channel with channel 6 selected: five networks, strongest at -52 dBm](pictures/wifi-channels.png) |
 
-**Built.** Enter on the IP panel opens the chart. It reads `iw dev <interface> scan`,
-falling back to `scan dump`, every 10 s, or `QUBIX_WIFI_SCAN` and `iw-scan.txt` in the
-simulated root. 2.4 GHz shows channels 1 to 13 and 5 GHz 36 to 165. Tested with a sample
-scan. The stock image has `iw`; the Wi-Fi is
+**Built.** Enter on the IP panel opens the chart. Every 10 s it asks `iw dev <interface> scan`,
+which may need root, then `nmcli`, which scans for a normal user, and last `iw … scan dump`,
+which only knows what was scanned before. `iw` gives the signal in dBm. `nmcli` gives a
+percentage, so the chart then shows `87%` and never converts it. When nothing can scan, a note
+says why in place of the chart. `QUBIX_WIFI_SCAN`, or `iw-scan.txt` in the simulated root, is
+read instead of scanning. 2.4 GHz shows channels 1 to 13 and 5 GHz 36 to 165. Tested with a
+sample scan and with simulated `iw` and `nmcli` commands; the `nmcli` scan is not yet tested on
+the device. The stock image has `iw`; the Wi-Fi is
 [2.4 GHz only](device.md#official), so the 5 GHz chart stays empty there.
 
 Keep a chart of the band visible above the selected channel's
 details. Use `Z/C` to change channel and `B` to switch bands. Each bar counts
-networks on that channel. The count and strongest signal in dBm update
+networks on that channel. The count and strongest signal update
 together below the chart. Show zero and a dash when the channel is empty.
 Network counts alone do not measure traffic or interference.
 
@@ -1503,8 +1513,10 @@ Network counts alone do not measure traffic or interference.
 then the rest alphabetically. Pins are saved in `~/.config/qubix/ssh-pins`. Enter opens
 [Terminal](#terminal) with `ssh <host>`. Each row shows the user, the host and a port other
 than 22. The title shows the place in the list, such as `2/8`, and a short message, such as
-a pin that couldn't be saved, shows as a notification over the top. Tested headless with a
-sample configuration; not yet with a real server.
+a pin that couldn't be saved, shows as a notification over the top. The configuration is read
+again when SSH is back in front. One that can't be read says so, apart from one that is missing.
+The list holds 128 connections and says when there are more. `Include` lines aren't followed
+yet. Tested headless with a sample configuration; not yet with a real server.
 
 SSH is an outbound client. It opens a shell on another computer
 without enabling incoming SSH access to the CardputerZero.
@@ -1529,8 +1541,12 @@ all in the background. Enter opens a device's details, where P checks it and the
 checks stay in the chart. S opens SSH in Terminal. An offline device shows no live readings,
 and P and S say that it is offline instead. T lists the saved networks with the active one
 marked. The question before a switch is a `kit.Confirmation` with Cancel and Switch;
-Switch starts selected, Z/C move and Esc cancels. `QUBIX_TAILSCALE_SAMPLE` shows a sample tailnet. Tested headless
-with samples in the commands' formats; not yet against a real tailnet on the device.
+Switch starts selected, Z/C move and Esc cancels. When the list is read again meanwhile, the
+question keeps its network, or closes if that network is gone. While a note stands in for the
+devices, only T and Esc act, and without the `tailscale` program only Esc. The list holds 128
+devices; in a larger tailnet the ones that are online go first. `QUBIX_TAILSCALE_SAMPLE` shows
+a sample tailnet. Tested headless with samples in the commands' formats; not yet against a real
+tailnet on the device.
 
 Tailscale opens on the devices in the active Tailscale network, called a *tailnet*.
 The [Linux client](https://tailscale.com/docs/features/client/fast-user-switching)
