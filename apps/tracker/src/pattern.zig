@@ -109,8 +109,9 @@ pub fn parseNote(text: []const u8) ?u7 {
         rest = rest[1..];
     }
     if (rest.len == 0 or !std.ascii.isDigit(rest[0])) return null;
-    const octave = std.fmt.parseInt(i32, rest, 10) catch return null;
-    const note = (octave + 1) * 12 + semitone;
+    // A u8, so that a number of any length in a broken file can't overflow below.
+    const octave = std.fmt.parseInt(u8, rest, 10) catch return null;
+    const note = (@as(i32, octave) + 1) * 12 + semitone;
     if (note < lowest_note or note > highest_note) return null;
     return @intCast(note);
 }
@@ -248,7 +249,7 @@ test "notes are named and read back" {
     try std.testing.expectEqual(70, parseNote("Bb4"));
     try std.testing.expectEqual(70, parseNote("A#4"));
     try std.testing.expectEqual(76, parseNote("e5"));
-    for ([_][]const u8{ "", "H4", "C", "C#", "C9", "B0", "C-1", " 4", "Cx4", "C#+4" }) |text| try std.testing.expectEqual(null, parseNote(text));
+    for ([_][]const u8{ "", "H4", "C", "C#", "C9", "B0", "C-1", " 4", "Cx4", "C#+4", "C255", "C999999999", "C99999999999999999999" }) |text| try std.testing.expectEqual(null, parseNote(text));
     for (lowest_note..highest_note + 1) |note| try std.testing.expectEqual(@as(?u7, @intCast(note)), parseNote(noteName(@intCast(note), &buffer)));
 }
 
