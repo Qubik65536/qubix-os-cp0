@@ -431,6 +431,8 @@ test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
 }
 
 test "a tracks folder that can't be written is named in plain words" {
+    // Windows has no Unix modes, and Zig's library can't set its permissions yet.
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var home = std.testing.tmpDir(.{});
     defer home.cleanup();
