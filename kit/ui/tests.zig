@@ -531,3 +531,69 @@ test "a title too long for the bar ends in ~ before the device status" {
         try std.testing.expectEqual(default_theme.background, canvas.pixels[y * canvases.width + x]);
     };
 }
+
+test "every child form works at the root and inside a row, in order, without the absent ones" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const shown = true;
+    const a = ui.text("a");
+    const b = ui.text("b");
+    const array = [_]*Element{ ui.text("c"), ui.text("d") };
+    const maybe: ?*Element = if (shown) ui.text("e") else null;
+    const nested = ui.row().child(.{ a, null, maybe, array, @as([]const *Element, &.{b}) });
+    const one = ui.text("f");
+    ui.add(nested);
+    ui.add(&[_]*Element{one});
+    ui.end();
+    var order: [5]u8 = undefined;
+    var children = nested.iterator();
+    var count: usize = 0;
+    while (children.next()) |each| : (count += 1) order[count] = each.content.text[0];
+    try std.testing.expectEqualStrings("aecdb", order[0..count]);
+    try std.testing.expectEqual(ui.root_index, one.parent);
+}
+
+test "a border's width and colour give the same lines in either order, and top and bottom add up" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const width_first = ui.box().borderWidth(2).border(.main);
+    const colour_first = ui.box().border(.main).borderWidth(2);
+    const both_edges = ui.box().borderTop(.main).borderBottom(.main);
+    ui.end();
+    try std.testing.expectEqual(width_first.style.border_width, colour_first.style.border_width);
+    try std.testing.expectEqual(2, colour_first.style.border_width.left);
+    try std.testing.expectEqual(1, both_edges.style.border_width.top);
+    try std.testing.expectEqual(1, both_edges.style.border_width.bottom);
+    try std.testing.expectEqual(0, both_edges.style.border_width.left);
+}
+
+test "text has one overflow: the last of wrap and ellipsis wins, measured as it is painted" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const long = "a line much too long to fit in the narrow box it is given here";
+    const cut = ui.text(long).wrap().ellipsis();
+    const wrapped = ui.text(long).ellipsis().wrap();
+    ui.add(.{ ui.column().width(80).child(cut), ui.column().width(80).child(wrapped) });
+    ui.end();
+    try std.testing.expect(cut.style.ellipsis and !cut.style.wrap);
+    try std.testing.expect(wrapped.style.wrap and !wrapped.style.ellipsis);
+    try std.testing.expectEqual(font.mono.lineHeight(), cut.rect.h);
+    try std.testing.expect(wrapped.rect.h > 3 * font.mono.lineHeight());
+}
+
+test "a text element puts its own text in the middle, apart from where its children go" {
+    loadThemes();
+    canvas.clear(default_theme.background);
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const label = ui.text("mid").color(.highlight).textAlign(.center);
+    ui.add(label);
+    ui.end();
+    // The element spans the content box, and its text sits at the middle of it.
+    try expectRect(label, 4, 3, 312, font.mono.lineHeight());
+    const middle = 4 + @divTrunc(312 - font.mono.measure("mid"), 2);
+    var leftmost: i32 = canvases.width;
+    for (0..@intCast(font.mono.lineHeight())) |dy| for (0..canvases.width) |x| {
+        if (std.meta.eql(canvas.pixels[(3 + dy) * canvases.width + x], default_theme.highlight)) leftmost = @min(leftmost, @as(i32, @intCast(x)));
+    };
+    try std.testing.expect(leftmost >= middle and leftmost < middle + font.mono.advance);
+}

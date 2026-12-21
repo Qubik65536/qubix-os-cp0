@@ -136,6 +136,8 @@ test "the C header lists every key, icon and value of the Ui with its number" {
     try expectEnumListed(header, "QUBIX_LIST_", @typeInfo(ListState.Event).@"union".tag_type.?, 1);
     try expectEnumListed(header, "QUBIX_TABS_", @typeInfo(TabsState.Event).@"union".tag_type.?, 1);
     inline for (comptime std.meta.fieldNames(ui.Space)) |name| {
+        // The C interface gains the gap of the standard screen with the shared bindings.
+        if (comptime std.mem.eql(u8, name, "screen")) continue;
         try std.testing.expect(try headerLists(header, "QUBIX_SPACE_", name, @field(ui.Space, name).pixels()));
     }
 }

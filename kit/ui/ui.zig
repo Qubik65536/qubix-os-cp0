@@ -150,21 +150,26 @@ pub const Ui = struct {
         parent.last = child.index;
     }
 
-    /// Adds an element, nothing for null, or each element of a slice. Element.child calls it.
-    pub fn attach(self: *Ui, parent: *Element, item: anytype) void {
-        const T = @TypeOf(item);
-        if (T == @TypeOf(null)) return;
-        if (T == *Element) return self.link(parent, item);
-        if (T == ?*Element) {
-            if (item) |found| self.link(parent, found);
-            return;
+    /// Adds children in order: an element, an optional one, null, or a tuple, array or slice
+    /// of these. Every place that takes children takes these forms.
+    pub fn attach(self: *Ui, parent: *Element, items: anytype) void {
+        const T = @TypeOf(items);
+        if (T == *Element) return self.link(parent, items);
+        switch (@typeInfo(T)) {
+            .null => return,
+            .optional => if (items) |found| self.attach(parent, found),
+            .array => for (items) |each| self.attach(parent, each),
+            .pointer => |pointer| if (pointer.size == .slice or @typeInfo(pointer.child) == .array) {
+                for (items) |each| self.attach(parent, each);
+            } else @compileError(accepted ++ @typeName(T)),
+            .@"struct" => |info| if (info.is_tuple) {
+                inline for (items) |each| self.attach(parent, each);
+            } else @compileError(accepted ++ @typeName(T)),
+            else => @compileError(accepted ++ @typeName(T)),
         }
-        if (@typeInfo(T) == .pointer) {
-            for (item) |each| self.attach(parent, each);
-            return;
-        }
-        @compileError("a child is an element, null or a slice of elements, not " ++ @typeName(T));
     }
+
+    const accepted = "a child is an element, an optional element, null, or a tuple, array or slice of them, not ";
 
     /// The column that fills the screen between the bars, with the standard padding and gap.
     /// Add puts elements into it; change it for a screen of another kind, such as a game.

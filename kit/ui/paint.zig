@@ -29,6 +29,15 @@ fn shortened(text: []const u8, columns: usize) struct { []const u8, bool } {
     return .{ text[0..index], true };
 }
 
+/// Where a line of this width starts in the element, as its text alignment says.
+fn lineStart(element: *const Element, inner: Rect, width: i32) i32 {
+    return inner.x + switch (element.style.text_align) {
+        .start => 0,
+        .center => @divTrunc(inner.w - width, 2),
+        .end => inner.w - width,
+    };
+}
+
 /// Draws text in its line boxes: the capitals start line_room below the top of each.
 fn drawText(canvas: *Canvas, element: *const Element, inner: Rect, text: []const u8, color: canvases.Color) void {
     const face = element.resolved.font.face();
@@ -36,16 +45,18 @@ fn drawText(canvas: *Canvas, element: *const Element, inner: Rect, text: []const
     const columns = layout.columnsIn(face, inner.w);
     if (element.style.ellipsis) {
         const shown, const cut = shortened(text, columns);
-        face.draw(canvas, inner.x, top, shown, color);
-        if (cut) face.draw(canvas, inner.x + face.measure(shown), top, "...", color);
+        const width = face.measure(shown) + if (cut) face.measure("...") else 0;
+        const x = lineStart(element, inner, width);
+        face.draw(canvas, x, top, shown, color);
+        if (cut) face.draw(canvas, x + face.measure(shown), top, "...", color);
         return;
     }
-    if (!element.style.wrap) return face.draw(canvas, inner.x, top, text, color);
+    if (!element.style.wrap) return face.draw(canvas, lineStart(element, inner, face.measure(text)), top, text, color);
     var y = top;
     var rest = text;
     while (rest.len > 0) : (y += face.lineHeight()) {
         const next = layout.nextLine(rest, columns);
-        face.draw(canvas, inner.x, y, next.line, color);
+        face.draw(canvas, lineStart(element, inner, face.measure(next.line)), y, next.line, color);
         rest = next.rest;
     }
 }

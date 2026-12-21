@@ -67,6 +67,9 @@ pub const Space = enum(i32) {
     medium = 8,
     /// Between groups, and inside dialogs.
     large = 12,
+    /// Between the parts of the standard screen, such as a field and the list under it, and
+    /// between tiles and segments.
+    screen = 3,
     _,
 
     pub fn px(amount: i32) Space {
@@ -83,6 +86,10 @@ pub const Direction = enum { row, column };
 /// Where children sit across the direction of their parent: at its start, centre or end, or
 /// stretched over the whole width of a column or height of a row.
 pub const Align = enum { stretch, start, center, end };
+
+/// Where text sits in the width of its element: a text element that is wider than its text,
+/// such as one that grows, puts its text at the start, the middle or the end.
+pub const TextAlign = enum { start, center, end };
 
 /// How children share the free room along the direction of their parent.
 pub const Justify = enum { start, center, end, between };
@@ -128,7 +135,11 @@ pub const Style = struct {
     justify: Justify = .start,
     background: ?Role = null,
     border: ?Role = null,
+    /// Each edge's line, 0 for none.
     border_width: Sides = .{},
+    /// The width of the lines that border, borderTop and borderBottom draw, so the width and
+    /// the colour can be given in either order.
+    border_thickness: i32 = 1,
     /// The four short corner lines that tiles and fields have.
     corners: ?Role = null,
     /// Text and icons: null takes the parent's.
@@ -139,10 +150,12 @@ pub const Style = struct {
     disabled: bool = false,
     clip: bool = false,
     anchor: ?Anchor = null,
-    /// Text: breaks lines at spaces to fit the width.
+    /// Text: breaks lines at spaces to fit the width. One overflow at a time: wrap clears
+    /// ellipsis and ellipsis clears wrap.
     wrap: bool = false,
     /// Text: a line that is too long ends in "...".
     ellipsis: bool = false,
+    text_align: TextAlign = .start,
 };
 
 /// A drawing of the app's own inside an element, such as a chart or a game.
@@ -186,16 +199,17 @@ pub const Element = struct {
     /// Layout's note that a growing element keeps the size of its content.
     frozen: bool = false,
 
-    /// Adds a child: an element, null (nothing, for a child that shows only sometimes), or a
-    /// slice of elements. An element that has a parent already stays where it is.
-    pub fn child(self: *Element, item: anytype) *Element {
-        self.ui.attach(self, item);
+    /// Adds children: an element, an optional one, null, or a tuple, array or slice of
+    /// these, in order. Absent ones are left out. An element that has a parent already stays
+    /// where it is.
+    pub fn child(self: *Element, items: anytype) *Element {
+        self.ui.attach(self, items);
         return self;
     }
 
-    /// Adds children from a tuple, such as .{ ui.text("a"), ui.text("b") }.
+    /// The same as child, for a tuple such as .{ ui.text("a"), ui.text("b") }.
     pub fn children(self: *Element, items: anytype) *Element {
-        inline for (items) |item| self.ui.attach(self, item);
+        self.ui.attach(self, items);
         return self;
     }
 
@@ -298,27 +312,34 @@ pub const Element = struct {
         return self;
     }
 
-    /// A line of one pixel around the inside edge.
+    /// A line around the inside edge, one pixel wide unless borderWidth says otherwise.
     pub fn border(self: *Element, role: Role) *Element {
         self.style.border = role;
-        self.style.border_width = .all(1);
+        self.style.border_width = .all(self.style.border_thickness);
         return self;
     }
 
+    /// The width of the border's lines, before or after its colour.
     pub fn borderWidth(self: *Element, amount: i32) *Element {
-        self.style.border_width = .all(amount);
+        const widths = &self.style.border_width;
+        const any = widths.top + widths.right + widths.bottom + widths.left > 0;
+        inline for (.{ "top", "right", "bottom", "left" }) |edge| {
+            if (!any or @field(widths, edge) > 0) @field(widths, edge) = amount;
+        }
+        self.style.border_thickness = amount;
         return self;
     }
 
+    /// A line along the top edge. With borderBottom, both edges have one.
     pub fn borderTop(self: *Element, role: Role) *Element {
         self.style.border = role;
-        self.style.border_width = .{ .top = 1 };
+        self.style.border_width.top = self.style.border_thickness;
         return self;
     }
 
     pub fn borderBottom(self: *Element, role: Role) *Element {
         self.style.border = role;
-        self.style.border_width = .{ .bottom = 1 };
+        self.style.border_width.bottom = self.style.border_thickness;
         return self;
     }
 
@@ -355,13 +376,24 @@ pub const Element = struct {
         return self;
     }
 
+    /// Text: breaks lines at spaces to fit the width, instead of ending in "...".
     pub fn wrap(self: *Element) *Element {
         self.style.wrap = true;
+        self.style.ellipsis = false;
         return self;
     }
 
+    /// Text: a line that is too long ends in "...", instead of wrapping.
     pub fn ellipsis(self: *Element) *Element {
         self.style.ellipsis = true;
+        self.style.wrap = false;
+        return self;
+    }
+
+    /// Where the text sits in the element's width. Alignment and center place children; this
+    /// places the text of a text element.
+    pub fn textAlign(self: *Element, value: TextAlign) *Element {
+        self.style.text_align = value;
         return self;
     }
 
