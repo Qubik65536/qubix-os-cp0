@@ -102,27 +102,31 @@ pub const Region = enum {
 pub const hour_ms: u64 = 60 * 60 * 1000;
 const minute_ms: u64 = 60 * 1000;
 
-/// The airtime used in the last hour, kept per minute. A transmission counts until its minute
-/// is a whole hour old, so the budget errs on the safe side by less than a minute.
+/// The airtime used in the last hour, kept per minute. A transmission counts until its whole
+/// minute is an hour old, so the budget errs on the safe side, by less than a minute.
 pub const Budget = struct {
     /// Microseconds the radio may send in any hour.
     limit_us: u64,
-    used_us: [60]u64 = @splat(0),
+    used_us: [slots]u64 = @splat(0),
     /// The minute since the start that each slot holds.
-    minute: [60]u64 = @splat(0),
+    minute: [slots]u64 = @splat(0),
+
+    /// The minute that is under way and the 60 before it: the first of those may have ended
+    /// less than an hour ago.
+    const slots = 61;
 
     pub fn init(region: Region) Budget {
         return .{ .limit_us = hour_ms * 1000 * region.dutyPermille() / 1000 };
     }
 
     fn isCurrent(self: *const Budget, slot: usize, now_minute: u64) bool {
-        return self.used_us[slot] > 0 and self.minute[slot] + 60 > now_minute;
+        return self.used_us[slot] > 0 and self.minute[slot] + slots > now_minute;
     }
 
     pub fn used(self: *const Budget, now_ms: u64) u64 {
         const now_minute = now_ms / minute_ms;
         var sum: u64 = 0;
-        for (0..60) |slot| if (self.isCurrent(slot, now_minute)) {
+        for (0..slots) |slot| if (self.isCurrent(slot, now_minute)) {
             sum += self.used_us[slot];
         };
         return sum;
@@ -139,7 +143,7 @@ pub const Budget = struct {
 
     pub fn spend(self: *Budget, now_ms: u64, airtime_us: u64) void {
         const now_minute = now_ms / minute_ms;
-        const slot: usize = @intCast(now_minute % 60);
+        const slot: usize = @intCast(now_minute % slots);
         if (self.minute[slot] != now_minute) {
             self.minute[slot] = now_minute;
             self.used_us[slot] = 0;
@@ -150,17 +154,17 @@ pub const Budget = struct {
     /// How long until `airtime_us` fits again, in milliseconds.
     pub fn waitMs(self: *const Budget, now_ms: u64, airtime_us: u64) u64 {
         if (self.allows(now_ms, airtime_us)) return 0;
-        if (airtime_us > self.limit_us) return hour_ms;
+        if (airtime_us > self.limit_us) return slots * minute_ms;
         const now_minute = now_ms / minute_ms;
         // The oldest minutes free their airtime first.
         var freed: u64 = 0;
-        var minute = now_minute -| 59;
+        var minute = now_minute -| (slots - 1);
         while (minute <= now_minute) : (minute += 1) {
-            const slot: usize = @intCast(minute % 60);
+            const slot: usize = @intCast(minute % slots);
             if (self.minute[slot] == minute and self.isCurrent(slot, now_minute)) freed += self.used_us[slot];
-            if (self.remaining(now_ms) + freed >= airtime_us) return (minute + 60) * minute_ms - now_ms;
+            if (self.remaining(now_ms) + freed >= airtime_us) return (minute + slots) * minute_ms - now_ms;
         }
-        return hour_ms;
+        return slots * minute_ms;
     }
 };
 
@@ -208,18 +212,31 @@ test "the budget allows 36 s an hour in Europe, and frees it an hour later" {
     }
     try std.testing.expectEqual(36, sent);
     try std.testing.expectEqual(0, budget.remaining(now));
-    // The first second frees when its minute is an hour old.
+    // The first second frees when the whole of its minute is an hour old.
     const wait = budget.waitMs(now, 1_000_000);
-    try std.testing.expectEqual(hour_ms - now, wait);
+    try std.testing.expectEqual(hour_ms + minute_ms - now, wait);
     try std.testing.expect(budget.allows(now + wait, 1_000_000));
     try std.testing.expect(!budget.allows(now + wait - 1, 1_000_000));
     try std.testing.expectEqual(0, budget.used(now + 2 * hour_ms));
+}
+
+test "no hour holds more than the limit, wherever in a minute the sending starts" {
+    // All of it in the last moment of a minute, and again as soon as the budget allows.
+    for ([_]u64{ 0, 1, minute_ms / 2, minute_ms - 1 }) |start| {
+        var budget: Budget = .init(.eu868);
+        budget.spend(start, budget.limit_us);
+        const next = start + budget.waitMs(start, 1);
+        try std.testing.expect(next - start >= hour_ms);
+        try std.testing.expect(next - start <= hour_ms + minute_ms);
+        try std.testing.expect(!budget.allows(start + hour_ms - 1, 1));
+        try std.testing.expect(budget.allows(next, budget.limit_us));
+    }
 }
 
 test "the budget never goes below zero" {
     var budget: Budget = .init(.eu868);
     budget.spend(0, 50_000_000);
     try std.testing.expectEqual(0, budget.remaining(0));
-    try std.testing.expectEqual(hour_ms, budget.waitMs(0, 40_000_000));
+    try std.testing.expectEqual(hour_ms + minute_ms, budget.waitMs(0, 40_000_000));
     try std.testing.expectEqual(hour_ms * 1000, Budget.init(.us915).limit_us);
 }

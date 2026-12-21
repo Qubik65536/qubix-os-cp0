@@ -864,7 +864,7 @@ test "a spent budget refuses a text and keeps the draft" {
     typeText(app, "Got it");
     _ = press(app, .{ .named = .enter });
     try std.testing.expectEqualStrings("Got it", app.draftText());
-    try std.testing.expectEqualStrings("Airtime spent: wait 60 min", app.notice.?.bytes[0..app.notice.?.len]);
+    try std.testing.expectEqualStrings("Airtime spent: wait 61 min", app.notice.?.bytes[0..app.notice.?.len]);
     _ = press(app, .{ .named = .tab });
     _ = press(app, .{ .named = .space });
     try std.testing.expect(app.talk == null);
