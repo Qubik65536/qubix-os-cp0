@@ -46,7 +46,8 @@ The agent proposes options. The user chooses or gives feedback. Take one decisio
 - The system is Zig, the emulator is Rust, scripts are OCaml (then Python, then sh).
 - Before you commit: `zig fmt`, `zig build test`, `zig build`, and in `emulator/`
   `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test`. Also run
-  `zig build test` in each folder of `templates/`, and `dune test` in `scripts/qubix`.
+  `zig build test` in each folder of `templates/` and of `templates/starter/`, and `dune test`
+  in `scripts/qubix`.
 - Never use a literal colour in an app. Use a colour role of the theme.
 - Copy code, fonts or art only if the licence allows it, and list it in the README.
 - A fact about the hardware goes into [docs/device.md](docs/device.md), marked as

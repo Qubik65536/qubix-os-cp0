@@ -56,6 +56,11 @@ jobs:
         if: matrix.name != 'windows'
         working-directory: templates/cpp
         run: zig build test --summary all
+      - name: Test the Zig and C++ starters
+        run: |
+          (cd templates/starter/zig && zig build test --summary all)
+          if [ "${{ matrix.name }}" != windows ]; then (cd templates/starter/cpp && zig build test --summary all); fi
+        shell: bash
       - name: Build the system for the device
         run: zig build -Dtarget=aarch64-linux --prefix zig-out/device
 
@@ -85,6 +90,10 @@ jobs:
       - name: Test the Christmas tree app
         if: matrix.name != 'windows'
         working-directory: apps/christmas-tree
+        run: zig build test --summary all
+      - name: Test the Rust starter
+        if: matrix.name != 'windows'
+        working-directory: templates/starter/rust
         run: zig build test --summary all
 
       - name: Collect the programs
