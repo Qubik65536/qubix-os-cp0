@@ -1,4 +1,5 @@
-(* Modifiers: which of Ctrl and Alt came with the last key. Shift arrives as capitals. *)
+(* Modifiers: which of Ctrl, Alt, Shift, Sym and Fn came with the last key, and whether it repeats
+   because it is held. *)
 
 let last = ref None
 
@@ -8,9 +9,10 @@ let lamp label on =
   let part = row () |> grow |> height row_height |> center |> child (text label) in
   if on then part |> background Main |> color Text_on_main else border Main part
 
+(* Presses and repeats show; a release would turn the lamps off before you could read them. *)
 let handle_key (key : Qubix.key) : Demo.reply =
   if not key.down then Stay
-  else if Qubix.is key Qubix.Key.esc then Leave
+  else if Qubix.is key Qubix.Key.esc && not key.repeat then Leave
   else begin
     last := Some key;
     Stay
@@ -19,20 +21,31 @@ let handle_key (key : Qubix.key) : Demo.reply =
 let view () =
   let open Qubix.Ui in
   hint "esc" "back";
-  let key, ctrl, alt, capital =
+  (* Before the first key every lamp is off. *)
+  let on flag = match !last with Some key -> flag key | None -> false in
+  let key =
     match !last with
-    | None -> ("press a key", false, false, false)
+    | None -> "press a key"
     | Some (key : Qubix.key) -> (
+        let held = if key.repeat then "  held" else "" in
         match Qubix.character key with
-        | Some character -> (Printf.sprintf "key: %c" character, key.ctrl, key.alt, character >= 'A' && character <= 'Z')
-        | None -> ("key: " ^ Qubix.Key.name key.named, key.ctrl, key.alt, false))
+        | Some character -> Printf.sprintf "key: %c%s" character held
+        | None -> "key: " ^ Qubix.Key.name key.named ^ held)
   in
   column () |> padding Small |> gap Large
   |> children
        [
-         row () |> gap (Px screen_gap) |> children [ lamp "ctrl" ctrl; lamp "alt" alt; lamp "capital" capital ];
+         row () |> gap (Px screen_gap)
+         |> children
+              [
+                lamp "ctrl" (on (fun key -> key.ctrl));
+                lamp "alt" (on (fun key -> key.alt));
+                lamp "shift" (on (fun key -> key.shift));
+                lamp "sym" (on (fun key -> key.sym));
+                lamp "fn" (on (fun key -> key.fn));
+              ];
          text key |> color Name;
-         text "Try Ctrl+C, Alt+X and Shift+A." |> wrap;
+         text "Try Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space. Hold one down." |> wrap;
        ]
   |> add
 
@@ -42,9 +55,9 @@ let demo =
       name = "Modifiers";
       category = Input;
       file = "modifiers";
-      terms = [ "ctrl"; "alt"; "shift"; "KeyEvent" ];
+      terms = [ "ctrl"; "alt"; "shift"; "sym"; "fn"; "KeyEvent" ];
       use_case = "Shortcuts such as Ctrl+S check the modifier flags of a key event.";
-      keys = "Press Ctrl+C, then Alt+X, then Shift+A.";
-      result = "Ctrl and Alt light up. Shift has no flag: the character is a capital.";
+      keys = "Press Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space, then hold a key.";
+      result = "Each modifier lights with its key. Shift+A is a capital A, Sym+1 is !. A held key says held.";
     }
     ~handle_key view

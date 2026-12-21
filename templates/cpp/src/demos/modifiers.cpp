@@ -1,4 +1,5 @@
-// Modifiers: which of Ctrl and Alt came with the last key. Shift arrives as capitals.
+// Modifiers: which of Ctrl, Alt, Shift, Sym and Fn came with the last key, and whether it
+// repeats because it is held.
 #include "../demo.hpp"
 
 #include <optional>
@@ -18,31 +19,29 @@ qubix::Element lamp(qubix::Ui &ui, std::string_view label, bool on) {
 struct Modifiers {
     std::optional<qubix::Key> last;
 
+    /// Presses and repeats show; a release would turn the lamps off before you could read them.
     Reply handle_key(const qubix::Key &key) {
         if (!key.down) return Reply::stay;
-        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        if (qubix::is(key, QUBIX_KEY_ESC) && !key.repeat) return Reply::leave;
         last = key;
         return Reply::stay;
     }
 
     void view(qubix::Ui &ui) const {
         ui.hint("esc", "back");
+        // Before the first key every lamp is off.
+        qubix::Key shown = last.value_or(qubix::Key{});
+        std::string_view held = shown.repeat ? "  held" : "";
         std::string_view key = "press a key";
-        bool ctrl = false, alt = false, capital = false;
-        if (last) {
-            key = qubix::is_character(*last) ? ui.print("key: {}", static_cast<char>(last->character)) : ui.print("key: {}", qubix::key_name(*last));
-            ctrl = last->ctrl;
-            alt = last->alt;
-            capital = qubix::is_character(*last) && last->character >= 'A' && last->character <= 'Z';
-        }
+        if (last) key = qubix::is_character(shown) ? ui.print("key: {}{}", static_cast<char>(shown.character), held) : ui.print("key: {}{}", qubix::key_name(shown), held);
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
-            ui.row().gap(qubix::px(qubix::screen_gap)).children(lamp(ui, "ctrl", ctrl), lamp(ui, "alt", alt), lamp(ui, "capital", capital)),
+            ui.row().gap(qubix::px(qubix::screen_gap)).children(lamp(ui, "ctrl", shown.ctrl), lamp(ui, "alt", shown.alt), lamp(ui, "shift", shown.shift), lamp(ui, "sym", shown.sym), lamp(ui, "fn", shown.function)),
             ui.text(key).color(Role::name),
-            ui.text("Try Ctrl+C, Alt+X and Shift+A.").wrap()));
+            ui.text("Try Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space. Hold one down.").wrap()));
     }
 };
 
-constexpr std::string_view terms[] = {"ctrl", "alt", "shift", "KeyEvent"};
+constexpr std::string_view terms[] = {"ctrl", "alt", "shift", "sym", "fn", "KeyEvent"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Modifiers>({
@@ -51,8 +50,8 @@ extern constexpr Demo demo = Demo::of<Modifiers>({
         .category = Category::input,
         .terms = terms,
         .use = "Shortcuts such as Ctrl+S check the modifier flags of a key event.",
-        .keys = "Press Ctrl+C, then Alt+X, then Shift+A.",
-        .result = "Ctrl and Alt light up. Shift has no flag: the character is a capital.",
+        .keys = "Press Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space, then hold a key.",
+        .result = "Each modifier lights with its key. Shift+A is a capital A, Sym+1 is !. A held key says held.",
     },
     .file = "modifiers",
 });

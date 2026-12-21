@@ -1,6 +1,6 @@
-//! Modifiers: which of Ctrl and Alt came with the last key. Shift arrives as capitals.
+//! Modifiers: which of Ctrl, Alt, Shift, Sym and Fn came with the last key, and whether it
+//! repeats because it is held.
 
-const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
@@ -14,28 +14,32 @@ fn lamp(ui: *kit.Ui, label: []const u8, on: bool) *kit.ui.Element {
 const Modifiers = struct {
     last: ?kit.KeyEvent = null,
 
+    /// Presses and repeats show; a release would turn the lamps off before you could read them.
     pub fn handleKey(self: *Modifiers, event: kit.KeyEvent) Reply {
         if (!event.down) return .stay;
-        if (event.is(.esc)) return .leave;
+        if (event.is(.esc) and !event.repeat) return .leave;
         self.last = event;
         return .stay;
     }
 
     pub fn view(self: *const Modifiers, ui: *kit.Ui) void {
         ui.hint("esc", "back");
-        const key, const ctrl, const alt, const capital = if (self.last) |event| .{
-            switch (event.key) {
-                .character => |character| ui.print("key: {c}", .{character}),
-                .named => |named| ui.print("key: {t}", .{named}),
-            },
-            event.ctrl,
-            event.alt,
-            event.key == .character and std.ascii.isUpper(event.key.character),
-        } else .{ "press a key", false, false, false };
+        const event: kit.KeyEvent = self.last orelse .{ .key = .{ .named = .esc }, .down = false };
+        const held = if (event.repeat) "  held" else "";
+        const key = if (self.last == null) "press a key" else switch (event.key) {
+            .character => |character| ui.print("key: {c}{s}", .{ character, held }),
+            .named => |named| ui.print("key: {t}{s}", .{ named, held }),
+        };
         ui.add(ui.column().padding(.small).gap(.large).children(.{
-            ui.row().gap(.px(kit.ui.screen_gap)).children(.{ lamp(ui, "ctrl", ctrl), lamp(ui, "alt", alt), lamp(ui, "capital", capital) }),
+            ui.row().gap(.px(kit.ui.screen_gap)).children(.{
+                lamp(ui, "ctrl", event.ctrl),
+                lamp(ui, "alt", event.alt),
+                lamp(ui, "shift", event.shift),
+                lamp(ui, "sym", event.sym),
+                lamp(ui, "fn", event.function),
+            }),
             ui.text(key).color(.name),
-            ui.text("Try Ctrl+C, Alt+X and Shift+A.").wrap(),
+            ui.text("Try Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space. Hold one down.").wrap(),
         }));
     }
 };
@@ -44,10 +48,10 @@ pub const demo = Demo.of(Modifiers, .{
     .info = .{
         .name = "Modifiers",
         .category = .input,
-        .terms = &.{ "ctrl", "alt", "shift", "KeyEvent" },
+        .terms = &.{ "ctrl", "alt", "shift", "sym", "fn", "KeyEvent" },
         .use = "Shortcuts such as Ctrl+S check the modifier flags of a key event.",
-        .keys = "Press Ctrl+C, then Alt+X, then Shift+A.",
-        .result = "Ctrl and Alt light up. Shift has no flag: the character is a capital.",
+        .keys = "Press Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space, then hold a key.",
+        .result = "Each modifier lights with its key. Shift+A is a capital A, Sym+1 is !. A held key says held.",
     },
     .file = "modifiers",
 });
