@@ -5,8 +5,8 @@
 //! type and the arrow keys (Fn+F/X/Z/C on the device) move. In both, Ctrl+S saves, Ctrl+Z and
 //! Ctrl+Y undo and redo, Ctrl+F finds, Ctrl+G goes to a line and Ctrl+Tab shows the next
 //! document. Ctrl+M sets a mark: the text between it and the cursor is selected. Ctrl+X,
-//! Ctrl+C and Ctrl+V cut, copy and paste it, or the whole line without a selection. In Find,
-//! Ctrl+H replaces.
+//! Ctrl+C and Ctrl+V cut, copy and paste it, or the whole line without a selection. What they
+//! take goes on the clipboard that all apps share. In Find, Ctrl+H replaces.
 //!
 //! Enter keeps the indentation of the line, one level deeper after { ( [ or :, and a closing
 //! bracket typed after only spaces moves its line back one level.
@@ -47,6 +47,9 @@ const text_height = content_height - kit.ui.compact_height - kit.ui.screen_gap;
 const field_room = kit.ui.field_height + kit.ui.screen_gap;
 /// The cells of a message over the tabs.
 const message_cells: usize = @intCast(@divTrunc(content_width - 2 * kit.ui.Space.medium.pixels(), kit.mono.advance));
+
+/// The example of the tour, by the name that Editor is opened with for it.
+const tour_example = "editor-find";
 
 pub const Mode = enum { view, edit, find, replace, line };
 
@@ -230,8 +233,8 @@ const Mark = enum(u8) { none, bracket, match, selected, current };
 // Room for the classes and the marks of one line, as long as the longest file.
 var line_classes: [text.max_bytes]syntax.Class = undefined;
 var line_marks: [text.max_bytes]Mark = undefined;
-// Room for a whole document: a draft that is being read, or the new text of a change of many
-// places, which goes in as one step for undo.
+// Room for a whole document: a draft that is being read, the clipboard, or the new text of a
+// change of many places, which goes in as one step for undo.
 var large_buffer: [drafts.max_draft]u8 = undefined;
 
 /// Pictures for the documentation besides the modes, each on the example.
@@ -258,11 +261,19 @@ pub const Editor = struct {
     input: kit.InputMethod = .{},
     /// Where Find or Go to line started, to return to.
     origin: Place = .{},
-    /// What Ctrl+X and Ctrl+C took, for Ctrl+V in any document.
-    clipboard: [text.max_bytes]u8 = undefined,
-    clipboard_len: usize = 0,
-    /// The clipboard holds whole lines, which paste above the cursor's line.
-    clipboard_lines: bool = false,
+    /// What Ctrl+X and Ctrl+C took last. It pastes in any document, also when the clipboard of
+    /// all apps didn't take it.
+    copied: [text.max_bytes]u8 = undefined,
+    copied_len: usize = 0,
+    /// It is whole lines, which paste above the cursor's line.
+    copied_lines: bool = false,
+    /// Where the clipboard that all apps share is, or null to do without, as in a picture.
+    environment: ?*const std.process.Environ.Map = null,
+    /// After the clipboard refused the last copy: the hash of what it held then. While it still
+    /// holds that, the copy is the newer one.
+    refused_over: ?u64 = null,
+    /// Ctrl+C has copied a line, for the example of the tour.
+    line_was_copied: bool = false,
     /// Where drafts are kept, or empty when they aren't.
     draft_folder: [max_path]u8 = undefined,
     draft_folder_len: usize = 0,
@@ -289,11 +300,19 @@ pub const Editor = struct {
         self.line_field = .init(max_line_digits);
         self.input = .{};
         self.origin = .{};
-        self.clipboard_len = 0;
-        self.clipboard_lines = false;
+        self.copied_len = 0;
+        self.copied_lines = false;
+        self.environment = null;
+        self.refused_over = null;
+        self.line_was_copied = false;
         self.draft_folder_len = 0;
         self.draft_wait_ms = null;
         self.seen_changes = 0;
+    }
+
+    /// Copies to and pastes from the clipboard that all apps share.
+    pub fn shareClipboard(self: *Editor, environment: *const std.process.Environ.Map) void {
+        self.environment = environment;
     }
 
     /// Keeps drafts in a folder. Call it before opening files, so that their drafts are found.
@@ -621,41 +640,84 @@ pub const Editor = struct {
         return .{ .from = target.lineStart(), .to = if (end < all.len) end + 1 else end };
     }
 
-    fn setClipboard(self: *Editor, content: []const u8, lines: bool) void {
-        @memcpy(self.clipboard[0..content.len], content);
-        self.clipboard_len = content.len;
-        self.clipboard_lines = lines;
+    fn keepCopy(self: *Editor, content: []const u8, lines: bool) void {
+        @memcpy(self.copied[0..content.len], content);
+        self.copied_len = content.len;
+        self.copied_lines = lines;
         // A last line without a line break gets one, so that it pastes as a line.
-        if (lines and (content.len == 0 or content[content.len - 1] != '\n') and content.len < self.clipboard.len) {
-            self.clipboard[content.len] = '\n';
-            self.clipboard_len += 1;
+        if (lines and (content.len == 0 or content[content.len - 1] != '\n') and content.len < self.copied.len) {
+            self.copied[content.len] = '\n';
+            self.copied_len += 1;
         }
+    }
+
+    /// The text on the clipboard that all apps share, in large_buffer.
+    fn readClipboard(self: *Editor) ![]u8 {
+        const environment = self.environment orelse return large_buffer[0..0];
+        const content = try kit.clipboard.read(self.io, environment, &large_buffer);
+        return large_buffer[0..content.len];
+    }
+
+    /// Puts Editor's copy on the clipboard that all apps share, and says what was done. One that
+    /// the clipboard refuses, such as text that isn't UTF-8, still pastes in Editor.
+    fn shareCopy(self: *Editor, done: []const u8, is_line: bool) void {
+        self.refused_over = null;
+        if (self.environment) |environment| {
+            kit.clipboard.write(self.io, environment, self.copied[0..self.copied_len]) catch |err| {
+                self.refused_over = std.hash.Wyhash.hash(0, self.readClipboard() catch "");
+                return self.say("{s} here only: {s}", .{ done, files.describeError(err) }, true);
+            };
+        }
+        self.say("{s}{s}", .{ done, if (is_line) " the line" else "" }, false);
+    }
+
+    /// Whether a text of the clipboard is Editor's own copy, or older than it. An empty clipboard
+    /// has nothing newer, as where it can't be kept.
+    fn isOwnCopy(self: *const Editor, content: []const u8) bool {
+        if (content.len == 0 or std.mem.eql(u8, content, self.copied[0..self.copied_len])) return true;
+        const refused_over = self.refused_over orelse return false;
+        return refused_over == std.hash.Wyhash.hash(0, content);
     }
 
     /// Ctrl+C and Ctrl+X: the selection, or the line at the cursor.
     fn copy(self: *Editor, target: *Document, cut: bool) void {
         const all = target.bytes();
         if (target.selection()) |range| {
-            self.setClipboard(all[range.from..range.to], false);
+            self.keepCopy(all[range.from..range.to], false);
+            const has_line = (range.from == target.lineStart() and range.to == target.lineEnd()) or
+                std.mem.findScalar(u8, all[range.from..range.to], '\n') != null;
+            if (!cut and has_line) self.line_was_copied = true;
             if (cut) remove(target, range.from, range.to, .other) else target.mark = null;
-            return self.say("{s}", .{if (cut) "cut" else "copied"}, false);
+            return self.shareCopy(if (cut) "cut" else "copied", false);
         }
         const line = wholeLine(target);
-        self.setClipboard(all[line.from..line.to], true);
+        self.keepCopy(all[line.from..line.to], true);
+        if (!cut) self.line_was_copied = true;
         if (cut) {
             // The last line takes the line break before it, so that no empty line stays.
             const from = if (line.to == all.len and line.from > 0) line.from - 1 else line.from;
             if (from < line.to) remove(target, from, line.to, .other);
             target.moveTo(target.lineStart());
         }
-        self.say("{s} the line", .{if (cut) "cut" else "copied"}, false);
+        self.shareCopy(if (cut) "cut" else "copied", true);
     }
 
-    /// Ctrl+V: over the selection, or at the cursor. Whole lines go above the cursor's line.
+    /// Ctrl+V: over the selection, or at the cursor. Whole lines that Editor copied go above the
+    /// cursor's line.
     fn paste(self: *Editor, target: *Document) void {
-        if (self.clipboard_len == 0) return self.say("the clipboard is empty", .{}, false);
-        const content = self.clipboard[0..self.clipboard_len];
-        if (self.clipboard_lines and target.selection() == null) {
+        var content: []const u8 = self.copied[0..self.copied_len];
+        var lines = self.copied_lines;
+        if (self.readClipboard()) |shared| {
+            if (!self.isOwnCopy(shared)) {
+                content = text.cleanPaste(shared);
+                lines = false;
+            }
+        } else |err| {
+            self.say("clipboard error: {s}", .{files.describeError(err)}, true);
+            if (content.len == 0) return;
+        }
+        if (content.len == 0) return self.say("the clipboard is empty", .{}, false);
+        if (lines and target.selection() == null) {
             const start = target.lineStart();
             const cursor = target.cursor;
             if (self.replaceRange(target, .{ .from = start, .to = start }, content, .other)) target.cursor = cursor + content.len;
@@ -966,6 +1028,15 @@ pub const Editor = struct {
         if (self.draftFolder() != null) self.draft_wait_ms = draft_delay_ms;
     }
 
+    /// Whether Editor was opened for its example of the tour, and the result shows: Ctrl+C copied
+    /// a line, and then Find found "square".
+    fn exampleIsDone(self: *const Editor) bool {
+        const example = kit.example.name() orelse return false;
+        if (!std.mem.eql(u8, example, tour_example) or self.mode != .find or !self.line_was_copied) return false;
+        const shown = &self.documents[self.current];
+        return std.ascii.eqlIgnoreCase(self.query_field.text(), "square") and self.query().matchesAt(shown.bytes(), shown.cursor);
+    }
+
     pub fn handleKey(self: *Editor, event: kit.KeyEvent) kit.Action {
         // What types takes releases too: its input method follows held keys.
         if (!event.down) {
@@ -1007,6 +1078,7 @@ pub const Editor = struct {
         }
         self.noteChanges();
         self.reveal();
+        if (self.exampleIsDone()) kit.example.done();
         if (action == .quit) self.leave();
         return action;
     }
@@ -1309,6 +1381,66 @@ pub const Editor = struct {
         };
     }
 
+    /// The keys that work besides those of the hint bar, for the help. A question, and a word
+    /// being spelled, leave only their own.
+    fn otherKeys(self: *const Editor, ui: *kit.Ui) void {
+        const composing = self.input.isComposing() or self.query_field.isComposing() or self.with_field.isComposing();
+        if (self.count == 0 or self.warned or composing) return;
+        const shown = &self.documents[self.current];
+        const next_file: kit.widgets.Hint = .{ .key = "ctrl+tab", .action = "next file" };
+        if (shown.offer and self.count > 1) ui.help(&.{next_file});
+        if (shown.offer or shown.refusal != null) return;
+        const is_marked = shown.mark != null;
+        switch (self.mode) {
+            .view => ui.help(if (is_marked) &.{
+                .{ .key = "ent", .action = "edit" },
+                .{ .key = "ctrl+m", .action = "unmark" },
+                .{ .key = "ctrl+x", .action = "cut" },
+                .{ .key = "ctrl+s", .action = "save" },
+                .{ .key = "ctrl+z", .action = "undo" },
+            } else &.{
+                .{ .key = "ctrl+m", .action = "mark" },
+                .{ .key = "ctrl+c", .action = "copy the line" },
+                .{ .key = "ctrl+x", .action = "cut the line" },
+                .{ .key = "ctrl+s", .action = "save" },
+                .{ .key = "ctrl+z", .action = "undo" },
+            }),
+            .edit => ui.help(if (is_marked) &.{
+                .{ .key = "fn+fxzc", .action = "select" },
+                .{ .key = "tab", .action = "indent" },
+                .{ .key = "ctrl+s", .action = "save" },
+                .{ .key = "ctrl+z", .action = "undo" },
+                .{ .key = "ctrl+spc", .action = "input language" },
+            } else &.{
+                .{ .key = "fn+fxzc", .action = "move" },
+                .{ .key = "tab", .action = "indent" },
+                .{ .key = "ctrl+c", .action = "copy the line" },
+                .{ .key = "ctrl+x", .action = "cut the line" },
+                .{ .key = "ctrl+spc", .action = "input language" },
+            }),
+            .find => ui.help(&.{
+                .{ .key = "ctrl+s", .action = "save" },
+                .{ .key = "ctrl+spc", .action = "input language" },
+            }),
+            .replace => ui.help(&.{
+                .{ .key = "fn+x", .action = "skip this match" },
+                .{ .key = "ctrl+h", .action = "back to find" },
+                .{ .key = "ctrl+s", .action = "save" },
+                .{ .key = "ctrl+spc", .action = "input language" },
+            }),
+            .line => ui.help(&.{.{ .key = "ctrl+s", .action = "save" }}),
+        }
+        if (self.mode != .view and self.mode != .edit) return;
+        ui.help(&.{
+            .{ .key = "ctrl+y", .action = "redo" },
+            .{ .key = "ctrl+v", .action = "paste" },
+            .{ .key = "ctrl+f", .action = "find" },
+            .{ .key = "ctrl+g", .action = "go to a line" },
+            .{ .key = "fn+l/m", .action = "page up or down" },
+        });
+        if (self.count > 1) ui.help(&.{next_file});
+    }
+
     /// What shows over the top: a question that waits, or how the last key went.
     fn notice(self: *const Editor, ui: *kit.Ui) ?[]const u8 {
         if (self.count > 0 and self.documents[self.current].offer) return ui.print("Unsaved draft of {s}", .{self.documents[self.current].name()});
@@ -1320,6 +1452,7 @@ pub const Editor = struct {
     pub fn view(self: *const Editor, ui: *kit.Ui) void {
         ui.title(self.title(ui));
         ui.hints(self.hints());
+        self.otherKeys(ui);
         if (self.notice(ui)) |message| ui.notification(message);
         if (self.count == 0) return ui.add(ui.emptyState("No file is open.", .{}));
         if (self.count > max_tabs_shown) ui.pages(self.count, self.current);
@@ -2037,7 +2170,7 @@ test "without a selection, Ctrl+X and Ctrl+C take the whole line, which pastes a
     _ = pressCtrl(editor, 'z');
     try std.testing.expectEqualStrings(Editor.example_code, editor.document().?.bytes());
     // An empty clipboard says so.
-    editor.clipboard_len = 0;
+    editor.copied_len = 0;
     _ = pressCtrl(editor, 'v');
     try std.testing.expectEqualStrings("the clipboard is empty", editor.message_buffer[0..editor.message_len]);
 }
@@ -2528,4 +2661,214 @@ test "a held Ctrl+Space switches once, and types no space" {
     try std.testing.expectEqual(cursor, editor.document().?.cursor);
     try std.testing.expectEqual(kit.InputLanguage.chinese, editor.query_field.language());
     try std.testing.expectEqualStrings("square", editor.query_field.text());
+}
+
+/// Shares the clipboard in a folder of the test with Editor, as QUBIX_HOME moves it there.
+fn shareIn(directory: *const std.testing.TmpDir, environment: *std.process.Environ.Map, editor: *Editor) !void {
+    var buffer: [256]u8 = undefined;
+    try environment.put("QUBIX_HOME", try testPath(directory, "home", &buffer));
+    editor.shareClipboard(environment);
+}
+
+fn said(editor: *const Editor) []const u8 {
+    return editor.message_buffer[0..editor.message_len];
+}
+
+test "Ctrl+C and Ctrl+X put the text on the clipboard of all apps, and Ctrl+V takes another app's" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    const editor = try startExample(&directory);
+    try shareIn(&directory, &environment, editor);
+    var buffer: [256]u8 = undefined;
+    _ = pressCtrl(editor, 'v');
+    try std.testing.expectEqualStrings("the clipboard is empty", said(editor));
+
+    typeKeys(editor, "x");
+    _ = pressCtrl(editor, 'c');
+    try std.testing.expectEqualStrings("    return x * x;\n", try kit.clipboard.read(io, &environment, &buffer));
+    // Still Editor's own line, so it goes above the cursor's.
+    typeKeys(editor, "xc");
+    _ = pressCtrl(editor, 'v');
+    try std.testing.expectEqualStrings("    return x * x;", lineText(editor, 2));
+    try std.testing.expectEqualStrings("}", lineText(editor, 3));
+    _ = pressCtrl(editor, 'x');
+    try std.testing.expectEqualStrings("cut the line", said(editor));
+    try std.testing.expectEqualStrings("}\n", try kit.clipboard.read(io, &environment, &buffer));
+
+    // Another app's line goes where the cursor is, without its control characters.
+    try kit.clipboard.write(io, &environment, "\x1b[1mone\r\ntwo\x07\n");
+    _ = pressCtrl(editor, 'g');
+    typeKeys(editor, "4");
+    _ = press(editor, .enter);
+    _ = press(editor, .home);
+    _ = press(editor, .enter);
+    typeKeys(editor, "a");
+    _ = pressCtrl(editor, 'v');
+    try std.testing.expectEqualStrings("a[1mone", lineText(editor, 3));
+    try std.testing.expectEqualStrings("two", lineText(editor, 4));
+    try expectCursor(editor, 5, 0);
+}
+
+test "a paste into a file with CRLF line ends gets them too" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try directory.dir.writeFile(io, .{ .sub_path = "dos.txt", .data = "one\r\n" });
+    const editor = &test_editor;
+    editor.init(io);
+    try shareIn(&directory, &environment, editor);
+    var buffer: [256]u8 = undefined;
+    editor.open(try testPath(&directory, "dos.txt", &buffer));
+    for ([_][]const u8{ "two\n", "three\r\n" }) |content| {
+        try kit.clipboard.write(io, &environment, content);
+        _ = pressCtrl(editor, 'v');
+    }
+    _ = pressCtrl(editor, 's');
+    try std.testing.expectEqualStrings("two\r\nthree\r\none\r\n", try directory.dir.readFile(io, "dos.txt", &buffer));
+}
+
+test "what the clipboard refuses still pastes in Editor, until another app copies" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    const editor = &test_editor;
+    editor.init(io);
+    try shareIn(&directory, &environment, editor);
+    try kit.clipboard.write(io, &environment, "older");
+    var buffer: [256]u8 = undefined;
+    editor.openText(try testPath(&directory, "latin.txt", &buffer), "caf\xe9\n");
+    _ = pressCtrl(editor, 'c');
+    try std.testing.expectEqualStrings("copied here only: not UTF-8", said(editor));
+    try std.testing.expect(editor.message_is_error);
+    _ = pressCtrl(editor, 'v');
+    try std.testing.expectEqualStrings("caf\xe9\ncaf\xe9\n", editor.document().?.bytes());
+    try kit.clipboard.write(io, &environment, "newer ");
+    _ = pressCtrl(editor, 'v');
+    try std.testing.expectEqualStrings("caf\xe9\nnewer caf\xe9\n", editor.document().?.bytes());
+}
+
+test "a clipboard that can't be read or written says so, and Editor's own copy works" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    const editor = try startExample(&directory);
+    try shareIn(&directory, &environment, editor);
+    // A folder with something in it stands where the clipboard should be.
+    try directory.dir.createDirPath(std.testing.io, "home/.local/state/qubix/clipboard/folder");
+    _ = pressCtrl(editor, 'v');
+    try std.testing.expectEqualStrings("clipboard error: reading failed", said(editor));
+    try std.testing.expectEqualStrings(Editor.example_code, editor.document().?.bytes());
+    _ = pressCtrl(editor, 'c');
+    try std.testing.expect(std.mem.startsWith(u8, said(editor), "copied here only: "));
+    _ = pressCtrl(editor, 'v');
+    try std.testing.expect(std.mem.startsWith(u8, said(editor), "clipboard error: "));
+    try std.testing.expectEqualStrings(lineText(editor, 0), lineText(editor, 1));
+}
+
+/// Opens the app for an example of the tour, or for none. Nothing is written.
+fn loadExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+test "the tour's example is done by a copied line and then square found, and only in the example" {
+    defer loadExample("") catch unreachable;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    for ([_][]const u8{ tour_example, "", "camera-zoom" }) |name| {
+        try loadExample(name);
+        const editor = try startExample(&directory);
+        // Find alone doesn't finish it, nor does a cut, nor a copy of less than a line.
+        _ = pressCtrl(editor, 'f');
+        typeKeys(editor, "square");
+        try std.testing.expect(!editor.exampleIsDone());
+        _ = press(editor, .esc);
+        _ = pressCtrl(editor, 'm');
+        typeKeys(editor, "c");
+        _ = pressCtrl(editor, 'c');
+        try std.testing.expect(!editor.line_was_copied);
+        // The steps of the tour: edit, mark, select down, copy, look at the other file, find.
+        _ = press(editor, .enter);
+        _ = pressCtrl(editor, 'm');
+        _ = press(editor, .down);
+        _ = pressCtrl(editor, 'x');
+        try std.testing.expect(!editor.line_was_copied);
+        _ = pressCtrl(editor, 'z');
+        _ = pressCtrl(editor, 'm');
+        _ = press(editor, .down);
+        _ = pressCtrl(editor, 'c');
+        for (0..2) |_| _ = editor.handleKey(.{ .key = .{ .named = .tab }, .down = true, .ctrl = true });
+        _ = pressCtrl(editor, 'f');
+        for (0..6) |_| _ = press(editor, .backspace);
+        typeKeys(editor, "squar");
+        try std.testing.expect(!editor.exampleIsDone());
+        typeKeys(editor, "e");
+        try std.testing.expectEqual(std.mem.eql(u8, name, tour_example), editor.exampleIsDone());
+        // A word that isn't there is not found.
+        typeKeys(editor, "s");
+        try std.testing.expect(!editor.exampleIsDone());
+    }
+}
+
+/// Whether the help of the screen has the key beside the hints. Fails when a key is there
+/// twice; the hint bar writes ctrl+s as ^s.
+fn helpHas(editor: *const Editor, key: []const u8) !bool {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    editor.view(&ui);
+    ui.end();
+    const others = ui.help_buffer[0..ui.help_count];
+    var found = false;
+    for (others, 0..) |each, index| {
+        for (ui.hint_buffer[0..ui.hint_count]) |hint| {
+            const same = if (hint.key[0] == '^') std.mem.eql(u8, hint.key[1..], std.mem.cutPrefix(u8, each.key, "ctrl+") orelse "") else std.mem.eql(u8, hint.key, each.key);
+            try std.testing.expect(!same);
+        }
+        for (others[0..index]) |before| try std.testing.expect(!std.mem.eql(u8, before.key, each.key));
+        if (std.mem.eql(u8, each.key, key)) found = true;
+    }
+    return found;
+}
+
+test "the help lists the keys that no hint names, each once, in every mode" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const editor = try startExample(&directory);
+    try std.testing.expect(try helpHas(editor, "ctrl+s"));
+    try std.testing.expect(try helpHas(editor, "ctrl+tab"));
+    _ = pressCtrl(editor, 'm');
+    try std.testing.expect(try helpHas(editor, "ctrl+x"));
+    _ = press(editor, .enter);
+    try std.testing.expect(!try helpHas(editor, "ctrl+x"));
+    _ = pressCtrl(editor, 'm');
+    try std.testing.expect(try helpHas(editor, "ctrl+spc"));
+    try std.testing.expect(!try helpHas(editor, "ctrl+s"));
+    _ = pressCtrl(editor, 'f');
+    try std.testing.expect(try helpHas(editor, "ctrl+s"));
+    _ = pressCtrl(editor, 'h');
+    try std.testing.expect(try helpHas(editor, "ctrl+h"));
+    _ = press(editor, .esc);
+    _ = pressCtrl(editor, 'g');
+    try std.testing.expect(try helpHas(editor, "ctrl+s"));
+    _ = press(editor, .esc);
+    // A word being spelled, and a question, have only their own keys.
+    _ = editor.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    _ = editor.handleKey(.{ .key = .{ .named = .space }, .down = false, .ctrl = true });
+    typeKeys(editor, "n");
+    try std.testing.expect(!try helpHas(editor, "ctrl+v"));
+    _ = press(editor, .esc);
+    editor.document().?.offer = true;
+    try std.testing.expect(!try helpHas(editor, "ctrl+v"));
+    try std.testing.expect(try helpHas(editor, "ctrl+tab"));
 }

@@ -315,6 +315,27 @@ pub fn offsetAt(line: []const u8, wanted: usize) usize {
     return index;
 }
 
+/// Makes text from another app fit a document, in place: its line ends become the document's,
+/// which are LF until a save writes them, and control characters go, tabs aside.
+pub fn cleanPaste(bytes: []u8) []u8 {
+    var length: usize = 0;
+    var index: usize = 0;
+    while (index < bytes.len) {
+        const size = next(bytes, index) - index;
+        const character = bytes[index..][0..size];
+        const code = codeAt(bytes, index) orelse 0;
+        defer index += size;
+        if (code == '\r') {
+            // Of a CRLF, only the LF stays. A CR alone ends a line too.
+            if (index + 1 < bytes.len and bytes[index + 1] == '\n') continue;
+            character[0] = '\n';
+        } else if (code != '\n' and code != '\t' and (code < ' ' or (code >= 0x7F and code < 0xA0))) continue;
+        std.mem.copyForwards(u8, bytes[length..][0..size], character);
+        length += size;
+    }
+    return bytes[0..length];
+}
+
 var test_buffer: Buffer = .{};
 
 fn typeText(buffer: *Buffer, cursor: *usize, typed: []const u8) !void {
@@ -470,4 +491,9 @@ test "a change of the whole of the largest document can be undone" {
     try std.testing.expectEqual(max_bytes, buffer.len);
     try std.testing.expect(std.mem.allEqual(u8, buffer.text(), 'a'));
     try std.testing.expect(!buffer.isModified());
+}
+
+test "a paste keeps text, tabs and line ends, and nothing else" {
+    var bytes = "a\tb\r\nc\rd\n\x1b[31me\x00\x7f\u{9b}\u{4f60}\r".*;
+    try std.testing.expectEqualStrings("a\tb\nc\nd\n[31me\u{4f60}\n", cleanPaste(&bytes));
 }

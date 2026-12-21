@@ -4,7 +4,7 @@
 const std = @import("std");
 const text = @import("text.zig");
 
-/// Words for the errors that opening and saving a file meet most often.
+/// Words for the errors that files and the clipboard meet most often.
 pub fn describeError(err: anyerror) []const u8 {
     return switch (err) {
         error.AccessDenied, error.PermissionDenied => "no permission",
@@ -13,6 +13,11 @@ pub fn describeError(err: anyerror) []const u8 {
         error.ReadOnlyFileSystem => "read-only storage",
         error.NameTooLong => "the name is too long",
         error.PathAlreadyExists, error.IsDir => "a folder is in the way",
+        // Of the clipboard, which takes less than a file.
+        error.InvalidUtf8 => "not UTF-8",
+        error.TooLong => "too long",
+        error.NoFolder => "no home folder",
+        error.ReadFailed => "reading failed",
         else => @errorName(err),
     };
 }

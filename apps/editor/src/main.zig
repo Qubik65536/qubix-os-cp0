@@ -17,6 +17,7 @@ var editor: Editor = undefined;
 
 pub fn main(init: std.process.Init) !void {
     editor.init(init.io);
+    editor.shareClipboard(init.environ_map);
     var folder_buffer: [drafts.max_path]u8 = undefined;
     if (kit.paths.state(init.environ_map, "editor", &folder_buffer)) |folder| editor.keepDrafts(folder);
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
