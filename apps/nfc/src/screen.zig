@@ -576,7 +576,10 @@ pub const Nfc = struct {
                 self.view_kind = .share;
                 self.note = .written;
             },
-            .failed, .removed => self.step = .waiting,
+            // After a failed check the tag is still there, and no new one arrives to start on.
+            .failed, .removed => if (self.reader.isPresent()) self.checkTarget() else {
+                self.step = .waiting;
+            },
             // A message too large for the tag can still go by tap, which has no size to fill.
             .too_small => {
                 self.view_kind = .share;
@@ -693,6 +696,8 @@ pub const Nfc = struct {
             return .none;
         }
         if (!event.down) return .none;
+        // Held from the step before, Enter would confirm a write that nobody has read about.
+        if (event.is(.enter) and event.repeat) return .none;
         const up = event.is(.up) or isCharacter(event, 'f');
         const down = event.is(.down) or isCharacter(event, 'x');
         if (isCharacter(event, 't')) if (self.reader == .simulated) {
@@ -1229,6 +1234,19 @@ test "without a reader that can share, a note says so instead of waiting for a t
     }
 }
 
+test "a held Enter doesn't confirm a write" {
+    const screen = startSamples();
+    tapSample(screen, "01-note.tag");
+    _ = pressCharacter(screen, 's');
+    _ = pressNamed(screen, .enter);
+    tapSample(screen, "09-blank-ntag216.tag");
+    try std.testing.expectEqual(Step.confirm, screen.step);
+    _ = screen.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true });
+    try std.testing.expectEqual(Step.confirm, screen.step);
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(Step.writing, screen.step);
+}
+
 test "a used, read-only, too small or unreadable tag stays unchanged" {
     const screen = startSamples();
     for ([_]struct { []const u8, []const u8, Step }{
@@ -1520,6 +1538,9 @@ test "a tag taken away while writing is left empty, and a failed check says so" 
     while (screen.step == .writing) screen.tick(40);
     try std.testing.expectEqual(Step.failed, screen.step);
     renderBoth(screen);
+    // Enter looks at the tag that is still there, and asks again: it still reads as blank.
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(Step.confirm, screen.step);
 }
 
 test "a temporary card ends after one complete read, 30 seconds, or Esc" {
