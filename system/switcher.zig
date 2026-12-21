@@ -119,8 +119,11 @@ pub const Switcher = struct {
         return @intCast(@mod(@as(isize, @intCast(self.selected)) + step, count));
     }
 
+    /// Moving repeats while a key is held. Opening, closing and leaving take a fresh press, so
+    /// that a held Backspace closes one app.
     pub fn handleKey(self: *Switcher, event: kit.KeyEvent) ?Choice {
         if (!event.down or event.ctrl or event.alt) return null;
+        if (event.repeat and !(event.is(.left) or event.is(.right) or event.key == .character)) return null;
         const step: isize = switch (event.key) {
             .named => |named| switch (named) {
                 .left => -1,

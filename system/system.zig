@@ -108,13 +108,14 @@ pub const System = struct {
     example_done_by: ?u32 = null,
 
     /// Follows how long Esc and Tab are down. Returns whether the event is only a repeat. With
-    /// a modifier they are other keys, such as Ctrl+Tab in Editor.
+    /// a modifier they are other keys, such as Ctrl+Tab in Editor. A fresh press starts over,
+    /// also when the release of the last one went to a program.
     fn trackHold(self: *System, event: kit.KeyEvent) bool {
         if (event.ctrl or event.alt or event.function) return false;
         const key: kit.NamedKey = if (event.is(.esc)) .esc else if (event.is(.tab)) .tab else return false;
         const is_held = if (self.held) |held| held.key == key else false;
         if (event.down) {
-            if (is_held) return true;
+            if (is_held and event.repeat) return true;
             self.held = .{ .key = key };
         } else if (is_held) self.held = null;
         return false;
@@ -375,7 +376,7 @@ pub const System = struct {
                 if (self.held) |*held| held.is_done = true;
                 return .none;
             }
-            if (event.down and event.is(.help)) {
+            if (event.phase() == .press and event.is(.help)) {
                 walkthrough.help();
                 return .none;
             }
@@ -399,7 +400,8 @@ pub const System = struct {
             return .none;
         }
         if (event.down and event.function and event.is(.tab)) {
-            self.switcher = .init(self.open[0..self.open_count], null);
+            // Held, it opens the switcher once, rather than start it over.
+            if (!event.repeat) self.switcher = .init(self.open[0..self.open_count], null);
             return .none;
         }
         if (self.switcher) |*shown| {
@@ -540,6 +542,11 @@ fn tap(system: *System, named: kit.NamedKey) void {
     send(system, named, false);
 }
 
+/// The keyboard sending a held key again.
+fn sendRepeat(system: *System, named: kit.NamedKey) void {
+    _ = system.handleKey(.{ .key = .{ .named = named }, .down = true, .repeat = true });
+}
+
 test "space opens search, and esc goes back" {
     var system: System = .{};
     tap(&system, .space);
@@ -561,16 +568,40 @@ test "a tap on tab does nothing, holding it locks" {
 
     send(&system, .tab, true);
     try std.testing.expectEqual(hold_ms, system.tickInterval().?);
-    send(&system, .tab, true); // the repeats of a held key don't start over
+    sendRepeat(&system, .tab); // the repeats of a held key don't start over
     system.tick(hold_ms);
     try std.testing.expect(system.lock != null);
+}
+
+test "a press after a release that went to a program is a press" {
+    var system: System = .{};
+    tap(&system, .space);
+    // Esc went Home over an app, and its release went to the app.
+    system.left(.home, 1, &open_programs);
+    tap(&system, .space);
+    send(&system, .esc, true);
+    try std.testing.expect(system.screen == .home);
+}
+
+test "a held Fn+Tab opens the switcher once, and a held Backspace closes one app" {
+    var system: System = .{};
+    system.left(.quit, 7, &open_programs);
+    const switch_key: kit.KeyEvent = .{ .key = .{ .named = .tab }, .down = true, .function = true };
+    _ = system.handleKey(switch_key);
+    _ = press(&system, 'c');
+    var held = switch_key;
+    held.repeat = true;
+    _ = system.handleKey(held);
+    try std.testing.expectEqual(1, system.switcher.?.selected);
+    try std.testing.expectEqual(4, system.handleKey(.{ .key = .{ .named = .backspace }, .down = true }).end);
+    try std.testing.expect(system.handleKey(.{ .key = .{ .named = .backspace }, .down = true, .repeat = true }) == .none);
 }
 
 test "the tab that locks doesn't unlock" {
     var system: System = .{};
     send(&system, .tab, true);
     system.tick(hold_ms);
-    send(&system, .tab, true); // still held
+    sendRepeat(&system, .tab); // still held
     tap(&system, .enter);
     try std.testing.expect(system.lock != null);
     send(&system, .tab, false);
@@ -697,7 +728,7 @@ test "holding tab over an app locks, and unlocking brings the app back" {
     var system: System = .{};
     system.left(.lock, 4, &open_programs);
     try std.testing.expect(system.lock != null);
-    send(&system, .tab, true); // the repeat of the held Tab doesn't count
+    sendRepeat(&system, .tab); // the repeat of the held Tab doesn't count
     tap(&system, .enter);
     try std.testing.expect(system.lock != null);
     send(&system, .tab, false);
@@ -713,7 +744,7 @@ test "holding esc over an app goes home and keeps it open" {
     tap(&system, .space);
     system.left(.home, 1, &open_programs);
     try std.testing.expect(system.screen == .home);
-    send(&system, .esc, true); // still held
+    sendRepeat(&system, .esc); // still held
     send(&system, .esc, false);
     try std.testing.expectEqual(2, system.open_count);
 }
@@ -920,7 +951,7 @@ fn tapShort(system: *System, named: kit.NamedKey) void {
 fn holdKey(system: *System, named: kit.NamedKey) void {
     send(system, named, true);
     system.tick(hold_ms);
-    send(system, named, true); // a repeat
+    sendRepeat(system, named);
     send(system, named, false);
 }
 
