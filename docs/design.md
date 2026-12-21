@@ -1352,6 +1352,8 @@ online device. Press `T` to list saved networks. The active one is marked.
 
 Choosing another network asks for confirmation because switching can interrupt existing
 connections. Enter confirms and shows the new network's devices. Esc cancels the switch.
+Only a fresh press of Enter answers: the Enter held to choose the network can't switch too.
+A held key moves the selection, but opens, answers and leaves only once.
 
 ![The question before switching to lab.example, with Switch focused](pictures/tailscale-switch.png)
 

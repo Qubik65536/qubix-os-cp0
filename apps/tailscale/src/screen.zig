@@ -101,6 +101,11 @@ fn isDown(event: kit.KeyEvent) bool {
     return event.is(.down) or isLetter(event, 'x');
 }
 
+/// Whether a key moves a selection or a focus, so that holding it may repeat.
+fn moves(event: kit.KeyEvent) bool {
+    return isUp(event) or isDown(event) or event.is(.left) or event.is(.right) or isLetter(event, 'z') or isLetter(event, 'c');
+}
+
 /// Text that fits "room" characters; a longer one is cut and ends in ~.
 fn fitted(text: []const u8, room: usize, buffer: []u8) []const u8 {
     if (text.len <= room) return text;
@@ -459,7 +464,13 @@ pub const Tailscale = struct {
     }
 
     pub fn handleKey(self: *Tailscale, event: kit.KeyEvent) kit.Action {
-        if (!event.down) return .none;
+        // A held key moves, but opens, answers, checks and leaves only once: a held Enter
+        // that asked whether to switch must not answer the question too.
+        switch (event.phase()) {
+            .release => return .none,
+            .repeat => if (!moves(event)) return .none,
+            .press => {},
+        }
         self.message = null;
         switch (self.screen) {
             .devices => return self.handleDevices(event),
@@ -681,6 +692,11 @@ fn namedKey(key: kit.NamedKey) kit.KeyEvent {
     return .{ .key = .{ .named = key }, .down = true };
 }
 
+/// A key held long enough that the keyboard sends it again.
+fn repeatedKey(key: kit.NamedKey) kit.KeyEvent {
+    return .{ .key = .{ .named = key }, .down = true, .repeat = true };
+}
+
 /// The recorded answers, from the app's folder or from the repository's.
 fn sampleFolder() []const u8 {
     std.Io.Dir.cwd().access(std.testing.io, "sample/switch.txt", .{}) catch return "apps/tailscale/sample";
@@ -822,6 +838,27 @@ test "T lists the saved networks; Esc cancels a switch and Enter confirms it" {
     _ = app.handleKey(namedKey(.enter));
     try std.testing.expectEqual(status.State.needs_login, app.tailnet.state);
     try std.testing.expectEqual(kit.Action.quit, app.handleKey(namedKey(.esc)));
+}
+
+test "a held Enter asks before switching but never answers, and a held Esc leaves once" {
+    const app = startInSample(null);
+    _ = app.handleKey(letterKey('t'));
+    _ = app.handleKey(repeatedKey(.down));
+    try std.testing.expectEqual(1, app.selected_profile);
+    _ = app.handleKey(namedKey(.enter));
+    try std.testing.expectEqual(Screen.confirm, app.screen);
+    for (0..3) |_| _ = app.handleKey(repeatedKey(.enter));
+    try std.testing.expectEqual(Screen.confirm, app.screen);
+    try std.testing.expect(!app.switching);
+    try std.testing.expectEqualStrings("home.example", app.tailnet.name());
+    // A fresh press answers.
+    _ = app.handleKey(namedKey(.enter));
+    try std.testing.expectEqualStrings("lab.example", app.tailnet.name());
+    _ = app.handleKey(namedKey(.enter));
+    try std.testing.expectEqual(Screen.details, app.screen);
+    _ = app.handleKey(namedKey(.esc));
+    try std.testing.expectEqual(kit.Action.none, app.handleKey(repeatedKey(.esc)));
+    try std.testing.expectEqual(Screen.devices, app.screen);
 }
 
 test "the question before switching: Z/C move to Cancel, and Enter then switches nothing" {
