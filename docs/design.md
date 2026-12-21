@@ -1370,8 +1370,8 @@ lists saved networks with `tailscale switch --list` and switches with `tailscale
 all in the background. Enter opens a device's details, where P checks it and the last six
 checks stay in the chart. S opens SSH in Terminal. An offline device shows no live readings,
 and P and S say that it is offline instead. T lists the saved networks with the active one
-marked. The question before a switch has two buttons, Cancel and Switch; Switch has the
-focus, and Z/C move it. `QUBIX_TAILSCALE_SAMPLE` shows a sample tailnet. Tested headless
+marked. The question before a switch is a `kit.Confirmation` with Cancel and Switch;
+Switch starts selected, Z/C move and Esc cancels. `QUBIX_TAILSCALE_SAMPLE` shows a sample tailnet. Tested headless
 with samples in the commands' formats; not yet against a real tailnet on the device.
 
 Tailscale opens on the devices in the active Tailscale network, called a *tailnet*.

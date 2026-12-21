@@ -25,8 +25,6 @@ const name_room = 12;
 const chart_pitch = 50;
 const chart_bar_width = 44;
 const chart_height = 60;
-const switch_answers = [_][]const u8{ "Cancel", "Switch" };
-const switch_answer = 1;
 const terminal_name = "qubix-terminal" ++ (if (builtin.os.tag == .windows) ".exe" else "");
 const max_path = 512;
 const max_queue = 40;
@@ -148,8 +146,10 @@ pub const Tailscale = struct {
     current: ?Request = null,
     queue: [max_queue]Request = undefined,
     queued: usize = 0,
-    /// The focused answer of the question before switching. Z/C move it.
-    switch_focus: kit.TabsState = .{ .selected = switch_answer },
+    /// The question before switching, on the confirm screen. Switch starts selected.
+    question: kit.Confirmation = undefined,
+    /// The question's text, with the network's name: the question shows it from here.
+    question_text: [128]u8 = undefined,
     /// Shown over the top of the screen until the next key.
     message: ?[]const u8 = null,
     message_buffer: [64]u8 = undefined,
@@ -437,35 +437,48 @@ pub const Tailscale = struct {
         return .none;
     }
 
+    /// Asks before switching to the selected network.
+    fn confirmSwitch(self: *Tailscale) void {
+        const name = self.profiles.profiles[self.selected_profile].name();
+        // The text has room for the longest name.
+        const message = std.fmt.bufPrint(&self.question_text, "Switch to {s}? Switching can interrupt existing connections.", .{name}) catch unreachable;
+        self.question = .init(.{ .message = message, .confirm_label = "Switch", .cancel_label = "Cancel", .default_choice = .confirm });
+        self.screen = .confirm;
+    }
+
     fn handleNetworks(self: *Tailscale, event: kit.KeyEvent) void {
         if (event.is(.esc)) self.screen = .devices;
         if (isUp(event)) self.selected_profile -|= 1;
         if (isDown(event) and self.selected_profile + 1 < self.profiles.count) self.selected_profile += 1;
         if (!event.is(.enter) or self.selected_profile >= self.profiles.count) return;
         // The active one needs no switch.
-        self.screen = if (self.profiles.profiles[self.selected_profile].active) .devices else .confirm;
-        self.switch_focus = .{ .selected = switch_answer };
+        if (self.profiles.profiles[self.selected_profile].active) {
+            self.screen = .devices;
+        } else self.confirmSwitch();
     }
 
-    /// Enter gives the focused answer, Switch unless Z/C moved it, and Esc cancels.
+    /// Enter gives the selected answer, Switch unless Z/C moved it, and Esc cancels. While the
+    /// switch runs, keys do nothing.
     fn handleConfirm(self: *Tailscale, event: kit.KeyEvent) void {
         if (self.switching) return;
-        if (event.is(.esc)) self.screen = .networks;
-        if (!event.is(.enter)) {
-            _ = self.switch_focus.handleKey(event, switch_answers.len);
-            return;
+        switch (self.question.handleKey(event)) {
+            .pending => {},
+            .cancelled => self.screen = .networks,
+            .confirmed => {
+                self.switching = true;
+                self.ask(.with(.switch_to, self.profiles.profiles[self.selected_profile].id()));
+            },
         }
-        if (self.switch_focus.selected != switch_answer) {
-            self.screen = .networks;
-            return;
-        }
-        self.switching = true;
-        self.ask(.with(.switch_to, self.profiles.profiles[self.selected_profile].id()));
     }
 
     pub fn handleKey(self: *Tailscale, event: kit.KeyEvent) kit.Action {
-        // A held key moves, but opens, answers, checks and leaves only once: a held Enter
-        // that asked whether to switch must not answer the question too.
+        // The question has every key, its repeats and releases too.
+        if (self.screen == .confirm) {
+            if (event.phase() == .press) self.message = null;
+            self.handleConfirm(event);
+            return .none;
+        }
+        // A held key moves, but opens, checks and leaves only once.
         switch (event.phase()) {
             .release => return .none,
             .repeat => if (!moves(event)) return .none,
@@ -476,7 +489,7 @@ pub const Tailscale = struct {
             .devices => return self.handleDevices(event),
             .details => return self.handleDetails(event),
             .networks => self.handleNetworks(event),
-            .confirm => self.handleConfirm(event),
+            .confirm => unreachable,
         }
         return .none;
     }
@@ -627,7 +640,8 @@ pub const Tailscale = struct {
             else
                 &.{.{ .key = "esc", .action = "back" }},
             .networks => &.{ .{ .key = "ent", .action = "open" }, .{ .key = "f/x", .action = "move" }, .{ .key = "esc", .action = "back" } },
-            .confirm => if (self.switching) &.{} else &.{ .{ .key = "ent", .action = "answer" }, .{ .key = "z/c", .action = "choose" }, .{ .key = "esc", .action = "cancel" } },
+            // The question gives its own.
+            .confirm => &.{},
         };
     }
 
@@ -647,8 +661,8 @@ pub const Tailscale = struct {
                 // The question stands over the list it came from.
                 self.networksView(ui);
                 const target = self.profiles.profiles[self.selected_profile].name();
-                if (self.switching) return ui.dialog(ui.print("Switching to {s}...", .{target}), &.{}, &self.switch_focus);
-                ui.dialog(ui.print("Switch to {s}? Switching can interrupt existing connections.", .{target}), &switch_answers, &self.switch_focus);
+                if (self.switching) return ui.dialog(ui.print("Switching to {s}...", .{target}), &.{}, &.{});
+                ui.confirmation(&self.question);
             },
         }
     }
@@ -673,7 +687,7 @@ pub const Tailscale = struct {
             .networks, .confirm => {
                 self.openNetworks();
                 if (self.selected_profile + 1 < self.profiles.count) self.selected_profile += 1;
-                if (screen == .confirm) self.screen = .confirm;
+                if (screen == .confirm) self.confirmSwitch();
             },
         }
     }
@@ -867,14 +881,34 @@ test "the question before switching: Z/C move to Cancel, and Enter then switches
     _ = app.handleKey(letterKey('x'));
     _ = app.handleKey(namedKey(.enter));
     try std.testing.expectEqual(Screen.confirm, app.screen);
-    try std.testing.expectEqual(switch_answer, app.switch_focus.selected);
+    try std.testing.expectEqual(.confirm, app.question.selected);
     _ = app.handleKey(letterKey('z'));
     _ = app.handleKey(namedKey(.enter));
     try std.testing.expectEqual(Screen.networks, app.screen);
     try std.testing.expectEqualStrings("home.example", app.tailnet.name());
     // Asked again, the focus is back on Switch.
     _ = app.handleKey(namedKey(.enter));
-    try std.testing.expectEqual(switch_answer, app.switch_focus.selected);
+    try std.testing.expectEqual(.confirm, app.question.selected);
+}
+
+test "keys held from before the question answer nothing, and keys that leave stay with it" {
+    const app = startInSample(null);
+    _ = app.handleKey(letterKey('t'));
+    _ = app.handleKey(letterKey('x'));
+    _ = app.handleKey(namedKey(.enter));
+    // The Enter that asked, held and let go, and a held Esc from before.
+    _ = app.handleKey(repeatedKey(.enter));
+    _ = app.handleKey(.{ .key = .{ .named = .enter }, .down = false });
+    _ = app.handleKey(repeatedKey(.esc));
+    _ = app.handleKey(letterKey('t'));
+    _ = app.handleKey(letterKey('p'));
+    try std.testing.expectEqual(Screen.confirm, app.screen);
+    try std.testing.expectEqualStrings("home.example", app.tailnet.name());
+    // A fresh Esc cancels, with Switch selected.
+    try std.testing.expectEqual(.confirm, app.question.selected);
+    _ = app.handleKey(namedKey(.esc));
+    try std.testing.expectEqual(Screen.networks, app.screen);
+    try std.testing.expectEqualStrings("home.example", app.tailnet.name());
 }
 
 test "a missing tailscale program, or a status that can't be read, is told" {
