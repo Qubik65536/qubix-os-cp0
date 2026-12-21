@@ -1730,8 +1730,9 @@ and never downloads anything; without them the recording still plays. On the dev
 microphone is read with `arecord` and played with `aplay`; in the emulator `QUBIX_AUDIO_IN`
 gives a WAV file or a tone. It keeps recording in the background while another app is in front. B lists the
 recordings, Z/C seek by five seconds and T starts the transcript again. Esc during a take asks
-in a dialog while it goes on recording: Keep has the focus, so Enter keeps recording, and Esc
-again or Discard drops the take. Short messages, such as `Saved.`, show as a notification for
+with `kit.Confirmation` while it goes on recording: Keep starts selected, so Enter keeps
+recording, and Esc again or Discard drops the take. Until it is answered, R and Space save
+nothing. Short messages, such as `Saved.`, show as a notification for
 three seconds. While a transcript is made, a spinner turns beside the time it has taken.
 Tested headless with tones and a stand-in for the speech program; no speech has been
 transcribed yet.

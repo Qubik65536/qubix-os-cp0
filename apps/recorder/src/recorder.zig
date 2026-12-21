@@ -32,10 +32,15 @@ const quiet_level = 40;
 /// transcript, and the most that leaves room for two lines under the take.
 const outline_height = 21;
 const live_height = 64;
-/// The answers of the question before a take is discarded. Keep has the focus first, so a
-/// stray Enter never loses a take; Esc again discards, as the first Esc asked.
-const discard_answers = [_][]const u8{ "Keep", "Discard" };
-const discard_answer = 1;
+/// The question before a take is discarded. Keep starts selected, so a stray Enter never loses
+/// a take. Esc again discards, as the first Esc asked, so its hint says so.
+const discard_question: kit.Confirmation = .init(.{
+    .message = "Discard this take?",
+    .confirm_label = "Discard",
+    .cancel_label = "Keep",
+    .default_choice = .cancel,
+    .keys = kit.Confirmation.default_keys.relabel(.cancel, "discard"),
+});
 
 /// The documentation's pictures: the two sketches of the design.
 pub const SampleView = enum { recording, notes };
@@ -134,8 +139,8 @@ pub const Recorder = struct {
 
     /// The selection of the list of recordings, which stays in view as it moves.
     browse: kit.ListState = .{ .rows = visible_entries, .scroll = .as_needed },
-    /// The focused answer while a discard is asked. Z/C move it.
-    answer: kit.TabsState = .{ .wrap = false },
+    /// The question while a discard is asked.
+    question: kit.Confirmation = discard_question,
     message: ?[]const u8 = null,
     message_left_ms: u32 = 0,
 
@@ -402,21 +407,24 @@ pub const Recorder = struct {
         return .none;
     }
 
-    /// While the question shows, the take goes on: Enter gives the focused answer, Esc
-    /// discards, and Z/C move the focus.
+    /// While the question shows, the take goes on: Enter gives the selected answer, and Z/C
+    /// move between them. A fresh Esc discards, as the first one asked; the Esc held from
+    /// before repeats into the question, which drops it.
     fn handleAskingKey(self: *Recorder, event: kit.KeyEvent) void {
-        if (event.is(.esc)) return self.discardTake();
-        if (event.is(.enter)) {
-            self.asking = false;
-            if (self.answer.selected == discard_answer) self.discardTake();
-            return;
+        if (event.phase() == .press and event.is(.esc)) return self.discardTake();
+        switch (self.question.handleKey(event)) {
+            .pending => {},
+            .cancelled => self.asking = false,
+            .confirmed => self.discardTake(),
         }
-        var plain = event;
-        if (event.key == .character) plain.key = .{ .character = std.ascii.toLower(event.key.character) };
-        _ = self.answer.handleKey(plain, discard_answers.len);
     }
 
     pub fn handleKey(self: *Recorder, event: kit.KeyEvent) kit.Action {
+        // The question has every key, its repeats and releases too.
+        if (self.screen == .recording and self.asking) {
+            self.handleAskingKey(event);
+            return .none;
+        }
         // A held key moves, but starts, saves, plays, answers and leaves only once. A press
         // always counts, even when the release of the one before never came.
         switch (event.phase()) {
@@ -430,11 +438,9 @@ pub const Recorder = struct {
         }
         switch (self.screen) {
             .recording => {
-                if (self.asking) {
-                    self.handleAskingKey(event);
-                } else if (event.is(.esc)) {
+                if (event.is(.esc)) {
                     self.asking = true;
-                    self.answer = .{ .wrap = false };
+                    self.question = discard_question;
                 }
                 return .none;
             },
@@ -587,7 +593,7 @@ pub const Recorder = struct {
                 ui.text(if (self.speech.model() == null) "Audio only: no speech model" else "Transcribe after saving"),
             }),
         });
-        if (self.asking) ui.dialog("Discard this take?", &discard_answers, &self.answer);
+        if (self.asking) ui.confirmation(&self.question);
     }
 
     fn listScreen(self: *const Recorder, ui: *kit.Ui) void {
@@ -606,11 +612,9 @@ pub const Recorder = struct {
     fn hints(self: *const Recorder, ui: *kit.Ui) void {
         const play = if (self.playing) "pause" else "play";
         ui.hints(switch (self.screen) {
+            // The question gives its own.
             .recording => if (self.asking)
-                if (self.answer.selected == discard_answer)
-                    &.{ .{ .key = "ent", .action = "discard" }, .{ .key = "esc", .action = "discard" }, .{ .key = "z/c", .action = "move" } }
-                else
-                    &.{ .{ .key = "ent", .action = "keep" }, .{ .key = "esc", .action = "discard" }, .{ .key = "z/c", .action = "move" } }
+                &.{}
             else
                 &.{ .{ .key = "r/spc", .action = "save" }, .{ .key = "esc", .action = "cancel" } },
             .list => &.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "open" }, .{ .key = "r/spc", .action = "rec" } },
@@ -772,7 +776,7 @@ test "a held key counts once, and Esc asks before discarding" {
     // C moves the focus to Discard, and Enter discards.
     _ = press(recorder, .{ .named = .esc });
     _ = press(recorder, .{ .character = 'c' });
-    try std.testing.expectEqual(discard_answer, recorder.answer.selected);
+    try std.testing.expectEqual(.confirm, recorder.question.selected);
     _ = press(recorder, .{ .named = .enter });
     try std.testing.expectEqual(null, recorder.take);
     try std.testing.expectEqual(1, recorder.discarded);
@@ -780,13 +784,41 @@ test "a held key counts once, and Esc asks before discarding" {
     tap(recorder, 'r');
     ticks(recorder, 5, 100);
     _ = press(recorder, .{ .named = .esc });
-    try std.testing.expectEqual(0, recorder.answer.selected);
+    try std.testing.expectEqual(.cancel, recorder.question.selected);
     _ = press(recorder, .{ .named = .esc });
     try std.testing.expectEqual(null, recorder.take);
     try std.testing.expectEqual(0, try expectWholeRecordings(recorder));
     try std.testing.expectEqual(2, recorder.discarded);
     // Nothing is open, so the list shows; Esc leaves.
     try std.testing.expectEqual(kit.Action.quit, press(recorder, .{ .named = .esc }));
+}
+
+test "the Esc that asks discards nothing while held, and the question keeps every other key" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    tap(recorder, 'r');
+    ticks(recorder, 5, 100);
+    _ = press(recorder, .{ .named = .esc });
+    try std.testing.expect(recorder.asking);
+    try std.testing.expectEqual(.cancel, recorder.question.selected);
+    for (0..3) |_| _ = recorder.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true });
+    release(recorder, .{ .named = .esc });
+    // R and Space save nothing while it asks, and B opens no list.
+    tap(recorder, 'r');
+    tap(recorder, 'b');
+    _ = press(recorder, .{ .named = .space });
+    try std.testing.expect(recorder.asking);
+    try std.testing.expect(recorder.take != null);
+    try std.testing.expectEqual(0, recorder.saved);
+    try std.testing.expectEqual(0, recorder.discarded);
+    // Keep goes on recording, and R then saves.
+    _ = press(recorder, .{ .named = .enter });
+    try std.testing.expect(!recorder.asking);
+    release(recorder, .{ .named = .space });
+    tap(recorder, 'r');
+    try std.testing.expectEqual(1, recorder.saved);
 }
 
 test "a press counts even when the release of the one before never came" {
