@@ -582,7 +582,6 @@ pub const Files = struct {
             return;
         }
         if (self.message) |message| ui.notification(message);
-        const at_start = self.path_len <= self.home_len;
         // Seven keys don't fit in one bar, so Tab swaps them.
         ui.hints(if (self.more_keys) &.{
             .{ .key = "n", .action = "file" },
@@ -591,7 +590,7 @@ pub const Files = struct {
             .{ .key = "d", .action = "delete" },
         } else &.{
             .{ .key = "ent", .action = "open" },
-            .{ .key = "esc", .action = if (at_start) "quit" else "back" },
+            .{ .key = "esc", .action = "back" },
             .{ .key = ".", .action = if (self.show_hidden) "hide" else "hidden" },
             .{ .key = "tab", .action = "more" },
         });

@@ -164,7 +164,7 @@ pub const KeyLab = struct {
         kit.widgets.drawTitleBar(canvas, theme, if (self.replay == null) "key lab / live" else "key lab / replay", context.status);
         kit.widgets.drawHintBar(canvas, theme, if (self.history.count == 0) &.{
             .{ .key = "a-z", .action = "type" },
-            .{ .key = "esc", .action = "quit" },
+            .{ .key = "esc", .action = "back" },
         } else &.{
             .{ .key = "a-z", .action = "type" },
             .{ .key = "spc", .action = "play" },

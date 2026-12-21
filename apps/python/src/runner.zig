@@ -621,7 +621,7 @@ pub const Runner = struct {
         } else &.{
             .{ .key = "f/x", .action = "move" },
             .{ .key = "ent", .action = "open" },
-            .{ .key = "esc", .action = "quit" },
+            .{ .key = "esc", .action = "back" },
         });
         var buffer: [max_lines]Line = undefined;
         const lines = buffer[0..self.layout(&buffer)];

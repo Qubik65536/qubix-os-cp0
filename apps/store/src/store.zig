@@ -564,7 +564,7 @@ pub const Store = struct {
         return switch (self.screen) {
             // An empty list has nothing to open.
             .list => if (self.lists.of(self.tab).len == 0)
-                &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "spc", .action = "find" }, .{ .key = "esc", .action = "quit" } }
+                &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "spc", .action = "find" }, .{ .key = "esc", .action = "back" } }
             else
                 &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "ent", .action = "details" }, .{ .key = "spc", .action = "find" } },
             .find => if (self.result_count == 0) &.{.{ .key = "esc", .action = "back" }} else &.{ .{ .key = "ent", .action = "details" }, .{ .key = "esc", .action = "back" } },

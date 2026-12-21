@@ -148,7 +148,7 @@ pub const Trace = struct {
         kit.widgets.drawHintBar(canvas, theme, if (self.board.isComplete()) &.{
             .{ .key = "spc", .action = "undo" },
             .{ .key = "ent", .action = "reset" },
-            .{ .key = "esc", .action = "quit" },
+            .{ .key = "esc", .action = "back" },
         } else &.{
             .{ .key = "fxzc", .action = "move" },
             .{ .key = "spc", .action = "undo" },

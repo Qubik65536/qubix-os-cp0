@@ -697,7 +697,7 @@ pub const Terminal = struct {
     pub fn view(self: *const Terminal, ui: *kit.Ui) void {
         if (self.problem) |problem| {
             ui.title("terminal");
-            ui.hint("esc", "quit");
+            ui.hint("esc", "back");
             return ui.add(ui.emptyState(problem, .{}));
         }
         self.setTitle(ui);

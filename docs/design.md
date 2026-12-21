@@ -151,6 +151,8 @@ They do what the stickers on the device say:
 | Esc | back | home |
 | Tab | Tab | lock |
 
+On an app's first screen, back leaves the app; its hint says `esc back` there too.
+
 **Decided (Dec 21, 2026): a hold takes 3 seconds and says so.** Up to 0.6 seconds is a tap.
 Held longer, a notice over the bottom of the screen names what comes, home or lock, with the
 seconds left and a bar that fills. Letting go before the 3 seconds does nothing: no tap, no
