@@ -429,12 +429,20 @@ and how it is checked, and what is left to check on the device.
     `relabel` and `group`; a dialog's hints replace the screen's and come back; `.back`
     joins `kit.Action`.
 - Group 3, layout, limits and shared controls
-  - [ ] C1. Predictable available space
-  - [ ] C2. Narrow, long and dense content
-  - [ ] C3. Layers and clipping
-  - [ ] C4. States legible in both themes
-  - [ ] C5. Diagnosable resource limits
-  - [ ] D2. Reusable behaviour found in several apps
+  - [x] C1. Predictable space: `kit.ui.roomLeft` and `rowsThatFit`; a development build reports
+    overflow. Calculator's prompt (3 px over) and Search (1 px) fixed; tests with zero to five
+    history entries. On the device, Calculator's prompt stays inside its body.
+  - [x] C2. Narrow, long and dense content: `kit.fit` cuts by cells and keeps characters whole
+    (six apps had their own, four cut bytes); dense charts group samples; long values end in
+    `...` inside their row.
+  - [x] C3. Layers paint in a fixed order; a select's menu is a layer; the screen behind a dialog
+    is cleared; the full hint bar keeps its last hint and logs what it left out.
+  - [x] C4. A `disabled` colour role (at least 3:1 on a tile in both themes), read-only fields, an
+    answer that can't be given. Still to check: its legibility on the device's display.
+  - [x] C5. `kit.limits` writes one log line per limit reached (which, its size, what to do, which
+    screen), tested below, at and above each limit.
+  - [x] D2. `kit.fit` (8 places) and `ListState.moveBy`, `reset` and `clamp` (Store, Calculator);
+    semantic row queries (`listedRows`, `findRow`) replace a test that walked past a spacer.
 - Group 4, bindings
   - [ ] F1. One idiomatic way to run the same app in each language
   - [ ] F2. The compatibility boundary for C and the copied wrappers
@@ -449,7 +457,9 @@ and how it is checked, and what is left to check on the device.
     the shell with a short prompt, the folder's last name and `$ `, also over a long PS1 in
     ~/.bashrc, and shows a "user@host: path" title as the path alone. Live bash test on macOS;
     on the device (Dec 21), `home $` then `share $` after `cd /usr/share`.
-  - [ ] T2. An app's title takes too much of the title bar
+  - [x] T2. The title gets a fixed share of 22 cells; a long title keeps a suffix whole or a
+    path's end (decision B6), so Terminal keeps "40 EN" and Files a deep folder's last name.
+    Next: NFC's read screen has one hint more than the bar holds.
 - End-to-end checks
   - [ ] Create, run, change and test a fresh Counter app
   - [ ] Two independent Counter screens in Tools, with navigation
