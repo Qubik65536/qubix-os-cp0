@@ -32,6 +32,11 @@ pub const Source = union(enum) {
     device: std.Io.File,
 };
 
+/// A receiver sends every second. After this long without a sentence it is gone, off or at
+/// another speed, and what it last said no longer holds.
+const silent_after_ms = 5000;
+const silent_text = "No data: is it on?";
+
 /// The most reads from a device in one tick. A tick's worth of sentences takes far fewer.
 const max_reads = 64;
 
@@ -103,6 +108,8 @@ pub const Gps = struct {
     /// Sentences from a device that have arrived only in part.
     pending: [1024]u8 = undefined,
     pending_len: usize = 0,
+    /// Time since the device last sent a whole sentence.
+    silent_ms: u32 = 0,
     /// The home folder, where tracks are saved.
     home: []const u8 = "",
     /// The time zone that names the tracks.
@@ -117,7 +124,9 @@ pub const Gps = struct {
 
     /// One sentence. GGA ends a second, so the point goes into the track then.
     fn take(self: *Gps, line: []const u8) void {
-        if (nmea.apply(line, &self.reading) != .gga or !self.recording) return;
+        const kind = nmea.apply(line, &self.reading);
+        if (kind != .invalid) self.silent_ms = 0;
+        if (kind != .gga or !self.recording) return;
         const reading = self.reading;
         if (!reading.has_fix or reading.latitude == null or reading.longitude == null) return self.track.lose();
         const time = reading.time orelse .{ 0, 0, 0 };
@@ -164,6 +173,19 @@ pub const Gps = struct {
                 self.pending_len -= end + 1;
             }
         }
+    }
+
+    fn isSilent(self: *const Gps) bool {
+        return self.source == .device and self.silent_ms >= silent_after_ms;
+    }
+
+    /// One tick of a device: what it sent, or the end of the fix once it has been silent.
+    fn listen(self: *Gps, file: std.Io.File, elapsed_ms: u32) void {
+        self.silent_ms +|= elapsed_ms;
+        self.readDevice(file);
+        if (!self.isSilent()) return;
+        self.reading = .{};
+        if (self.recording) self.track.lose();
     }
 
     fn now(self: *const Gps) i64 {
@@ -226,7 +248,7 @@ pub const Gps = struct {
         switch (self.source) {
             .none => {},
             .replay => self.replaySecond(),
-            .device => |file| self.readDevice(file),
+            .device => |file| self.listen(file, elapsed_ms),
         }
     }
 
@@ -243,7 +265,7 @@ pub const Gps = struct {
         return ui.row().gap(.large).paddingX(.small).children(.{
             ui.text(if (self.recording) "REC" else "READY").width(kit.mono.measure("READY")).color(if (self.recording) .highlight else .text),
             ui.text(self.elapsedText(ui)).width(kit.mono.measure("00:00:00")).color(.name),
-            ui.text(if (fix) "FIX" else "NO FIX").color(if (fix) .name else .highlight),
+            ui.text(if (fix) "FIX" else if (self.isSilent()) "NO DATA" else "NO FIX").color(if (fix) .name else .highlight),
             ui.spacer(),
             ui.text(satellites),
         });
@@ -332,7 +354,8 @@ fn drawTrail(self: *const Gps, canvas: *kit.Canvas, box: kit.Rect, theme: *const
     kit.mono.drawRightAligned(canvas, box.x + box.w - 6, box.y + 6, "N ^", theme.text);
     const points = self.track.points[0..self.track.count];
     if (points.len == 0) {
-        kit.small.draw(canvas, box.x + 6, box.y + @divTrunc(box.h, 2), if (self.recording) "Waiting for a fix" else "Enter records a track", theme.text);
+        const line = if (self.isSilent()) silent_text else if (self.recording) "Waiting for a fix" else "Enter records a track";
+        kit.small.draw(canvas, box.x + 6, box.y + @divTrunc(box.h, 2), line, theme.text);
         return;
     }
     // North up, the whole track in view, at least 40 m across.
@@ -417,6 +440,38 @@ test "a device is read until nothing is left, however much waits" {
     while (lines.next()) |line| _ = nmea.apply(line, &last);
     try std.testing.expectEqual(last, gps.reading);
     try std.testing.expectEqual(8, gps.pending_len);
+}
+
+test "a receiver that falls silent loses its fix, and the track gets a gap" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const first_second = sample[0..std.mem.indexOf(u8, sample, "$GPGSV").?];
+    try directory.dir.writeFile(io, .{ .sub_path = "port", .data = first_second });
+    const port = try directory.dir.openFile(io, "port", .{});
+    defer port.close(io);
+    test_gps = .{ .io = io, .source = .{ .device = port }, .recording = true };
+    const gps = &test_gps;
+    gps.tick(250);
+    try std.testing.expect(gps.reading.has_fix);
+    try std.testing.expectEqual(1, gps.track.count);
+    // A late second is no silence.
+    for (0..8) |_| gps.tick(250);
+    try std.testing.expect(gps.reading.has_fix);
+    try std.testing.expectEqual(0, gps.track.gaps);
+    for (0..40) |_| gps.tick(250);
+    try std.testing.expectEqual(nmea.Reading{}, gps.reading);
+    try std.testing.expectEqual(1, gps.track.gaps);
+    try std.testing.expect(gps.isSilent());
+    try std.testing.expect(kit.small.measure(silent_text) <= trail_width - 12);
+    // It is heard again with its next sentence.
+    try directory.dir.writeFile(io, .{ .sub_path = "again", .data = first_second });
+    const again = try directory.dir.openFile(io, "again", .{});
+    defer again.close(io);
+    gps.source = .{ .device = again };
+    gps.tick(250);
+    try std.testing.expect(!gps.isSilent() and gps.reading.has_fix);
+    try std.testing.expectEqual(2, gps.track.count);
 }
 
 test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
