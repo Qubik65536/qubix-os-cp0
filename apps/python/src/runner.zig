@@ -88,7 +88,7 @@ pub const Runner = struct {
     tools: language.Tools = .empty,
     path_variable: [4096]u8 = undefined,
     path_variable_len: usize = 0,
-    /// The language's folder, absolute when it exists.
+    /// The language's folder, absolute when the home folder exists.
     folder: [max_path]u8 = undefined,
     folder_len: usize = 0,
     terminal: [max_path]u8 = undefined,
@@ -248,13 +248,11 @@ pub const Runner = struct {
             @memcpy(self.path_variable[0..places.path.len], places.path);
             self.path_variable_len = places.path.len;
         }
+        // Editor gets a full path; it doesn't start in the home folder. Only the home folder is
+        // resolved: the language's own may be a link to another disk, and commands run from home.
         var buffer: [max_path]u8 = undefined;
-        const folder = joinPath(&buffer, &.{ places.home, chosen.info().folder });
-        // Editor gets a full path; it doesn't start in the home folder.
-        self.folder_len = std.Io.Dir.cwd().realPathFile(io, folder, &self.folder) catch blk: {
-            @memcpy(self.folder[0..folder.len], folder);
-            break :blk folder.len;
-        };
+        const home = if (std.Io.Dir.cwd().realPathFile(io, places.home, &buffer)) |length| buffer[0..length] else |_| places.home;
+        self.folder_len = joinPath(&self.folder, &.{ home, chosen.info().folder }).len;
         if (places.programs) |programs| {
             self.terminal_len = joinPath(&self.terminal, &.{ programs, terminal_name }).len;
             self.editor_len = joinPath(&self.editor, &.{ programs, editor_name }).len;
@@ -845,6 +843,20 @@ test "E opens a script in Editor, and a cargo project's main file" {
     try std.testing.expectEqualStrings("rustc rust/hello.rs -o .cache/qubix/rust/hello && .cache/qubix/rust/hello", runner.handleKey(letterKey('T')).open.argument.?);
     var cache: [max_path]u8 = undefined;
     try std.Io.Dir.cwd().access(std.testing.io, joinPath(&cache, &.{ scratch.home[0..scratch.home_len], language.rust_cache }), .{});
+}
+
+test "a folder that links to another disk still runs its files from home" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var scratch: Scratch = undefined;
+    try scratch.init(.python, &.{.python3});
+    defer scratch.directory.cleanup();
+    try scratch.directory.dir.rename("home/python", scratch.directory.dir, "disk", io);
+    try scratch.directory.dir.symLink(io, "../disk", "home/python", .{ .is_directory = true });
+    const runner = &test_runner;
+    runner.init(io, .python, scratch.places());
+    try std.testing.expectEqualStrings("convert.py", runner.list.entries[0].slice());
+    try std.testing.expectEqualStrings(scratch.home[0..scratch.home_len], runner.homePath());
 }
 
 test "a missing tool is named with how to get it, instead of failing in Terminal" {
