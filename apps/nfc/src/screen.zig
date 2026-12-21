@@ -43,6 +43,9 @@ const open_timeout_ms = 10_000;
 /// How long a line about an opened link shows.
 const notice_ms = 3000;
 
+/// The example of the system's tour that this app reports done; see kit/example.zig.
+const example_name = "nfc-share";
+
 pub const View = enum { read, info, music, share, write, tap, compose };
 pub const Method = enum { write, tap };
 pub const Found = enum { nothing, unreadable, tag };
@@ -347,6 +350,8 @@ pub const Nfc = struct {
     notice: [64]u8 = undefined,
     notice_len: usize = 0,
     notice_left_ms: u32 = 0,
+    /// The result of the tour's example was seen, for the tests.
+    example_reached: bool = false,
 
     fn layout(self: *const Nfc) ?type2.Layout {
         if (self.found != .tag) return null;
@@ -676,12 +681,32 @@ pub const Nfc = struct {
         return if (content.classify(parsed, &buffer) == .text) 2 else 3;
     }
 
-    fn scrollBy(self: *Nfc, down: bool) void {
+    /// How many lines Read can scroll down.
+    fn maxScroll(self: *const Nfc) usize {
         var lines: Lines = .{};
         var buffer: content.Buffer = undefined;
         self.readLines(&lines, &buffer);
-        const most = lines.count -| self.visibleLines();
+        return lines.count -| self.visibleLines();
+    }
+
+    fn scrollBy(self: *Nfc, down: bool) void {
+        const most = self.maxScroll();
         self.scroll = if (down) @min(self.scroll + 1, most) else self.scroll -| 1;
+    }
+
+    /// Whether the tag that was read holds a note: plain text.
+    fn holdsNote(self: *const Nfc) bool {
+        const parsed = ndef.parse(self.message()) catch return false;
+        var buffer: content.Buffer = undefined;
+        return content.classify(parsed, &buffer) == .text;
+    }
+
+    /// Share shows the note of a tag. Only when the system's tour opened
+    /// the app for this example.
+    fn reachExample(self: *Nfc) void {
+        if (!std.mem.eql(u8, kit.example.name() orelse return, example_name)) return;
+        self.example_reached = true;
+        kit.example.done();
     }
 
     pub fn handleKey(self: *Nfc, event: kit.KeyEvent) kit.Action {
@@ -712,7 +737,10 @@ pub const Nfc = struct {
             .read => {
                 if (event.is(.enter)) self.askOpen();
                 if (event.is(.esc)) return .quit;
-                if (isCharacter(event, 's')) self.startShare();
+                if (isCharacter(event, 's')) {
+                    self.startShare();
+                    if (self.view_kind == .share and self.holdsNote()) self.reachExample();
+                }
                 if (isCharacter(event, 'n') and !event.ctrl and !event.alt) {
                     self.view_kind = .compose;
                     self.draft_notice = null;
@@ -984,6 +1012,25 @@ pub const Nfc = struct {
         };
     }
 
+    /// The keys that the hint bar doesn't show, for the help.
+    fn help(self: *const Nfc, ui: *kit.Ui) void {
+        // A simulated tag comes on T, as the first hint says until one was read.
+        const taps = self.reader == .simulated and self.view_kind != .compose;
+        if (taps and (self.view_kind != .read or self.found == .tag)) ui.help(&.{.{ .key = "t", .action = "tap" }});
+        var buffer: content.Buffer = undefined;
+        switch (self.view_kind) {
+            .read => {
+                if (self.found != .tag) return;
+                if (self.maxScroll() > 0) ui.help(&.{.{ .key = "f/x", .action = "scroll" }});
+                if (self.message().len > 0 and self.link(&buffer) != null) ui.help(&.{.{ .key = "n", .action = "note" }});
+            },
+            .music => ui.help(&.{.{ .key = "tab", .action = "info" }}),
+            .info => ui.help(&.{.{ .key = "tab", .action = "back" }}),
+            .compose => ui.help(&.{.{ .key = "ctrl+spc", .action = "input language" }}),
+            .share, .write, .tap => {},
+        }
+    }
+
     pub fn view(self: *const Nfc, ui: *kit.Ui) void {
         ui.title(switch (self.view_kind) {
             .read => "nfc / read",
@@ -995,6 +1042,7 @@ pub const Nfc = struct {
             .compose => ui.print("nfc / note {s}", .{self.draft.language().label()}),
         });
         ui.hints(self.hints());
+        self.help(ui);
         switch (self.view_kind) {
             .read => self.read(ui),
             .info => self.info(ui),
@@ -1125,6 +1173,31 @@ fn renderBoth(screen: *const Nfc) void {
         const theme = name.load();
         screen.render(&test_canvas, .{ .theme = &theme, .status = .{} });
     }
+}
+
+/// As if the system opened the app for this example of its tour, or for none with "".
+fn setExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
 }
 
 /// Writes the message read from one sample to another, as the keys do.
@@ -1667,6 +1740,47 @@ test "a note is written, shared on a blank tag, and reads back" {
     const read_back = try noteOf(screen.message(), &buffer);
     try std.testing.expectEqualStrings("Doors open at 6", read_back.text);
     try std.testing.expectEqualStrings("en", read_back.language);
+}
+
+test "the tour's example is done when Share opens for the note of a tag, and only then" {
+    defer setExample("") catch {};
+    const Case = struct { example: []const u8, sample: []const u8, done: bool };
+    for ([_]Case{
+        .{ .example = example_name, .sample = "01-note.tag", .done = true },
+        .{ .example = example_name, .sample = "02-link.tag", .done = false },
+        .{ .example = "camera-zoom", .sample = "01-note.tag", .done = false },
+        .{ .example = "", .sample = "01-note.tag", .done = false },
+    }) |case| {
+        try setExample(case.example);
+        const screen = startSamples();
+        tapSample(screen, case.sample);
+        try std.testing.expect(!screen.example_reached);
+        _ = pressCharacter(screen, 's');
+        try std.testing.expectEqual(View.share, screen.view_kind);
+        try std.testing.expectEqual(case.done, screen.example_reached);
+    }
+    // A note typed here isn't the note of a tag.
+    try setExample(example_name);
+    const screen = startSamples();
+    _ = pressCharacter(screen, 'n');
+    typeKeys(screen, "Hello");
+    _ = pressNamed(screen, .enter);
+    try std.testing.expectEqual(View.share, screen.view_kind);
+    try std.testing.expect(!screen.example_reached);
+}
+
+test "the help on Fn+H has the keys that the hints leave out" {
+    const screen = startSamples();
+    tapSample(screen, "02-link.tag");
+    try expectHelp(screen, "n");
+    try expectHelp(screen, "t");
+    tapSample(screen, "03-contact.tag");
+    try expectHelp(screen, "f/x");
+    _ = pressNamed(screen, .tab);
+    try expectHelp(screen, "tab");
+    _ = pressNamed(screen, .esc);
+    _ = pressCharacter(screen, 'n');
+    try expectHelp(screen, "ctrl+spc");
 }
 
 test "a note in Pinyin is shared by tap" {
