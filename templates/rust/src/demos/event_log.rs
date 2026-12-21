@@ -1,7 +1,7 @@
 //! Event log: a scrolling record of what happened, newest at the bottom.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Hint, Key, Nav, Role, Space, Ui};
+use qubix::{key, nav, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Event log",

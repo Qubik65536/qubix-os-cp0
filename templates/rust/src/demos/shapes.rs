@@ -3,7 +3,7 @@
 use std::f32::consts::TAU;
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Canvas, Hint, Key, Nav, Rect, Space, Theme, Ui};
+use qubix::{key, nav, Canvas, Hint, Key, Nav, Rect, Space, Theme, Ui};
 
 pub static INFO: Info = Info {
     name: "Shapes",

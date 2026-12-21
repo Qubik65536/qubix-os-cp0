@@ -1,8 +1,8 @@
 //! Tiles: a full Home grid, six tiles a page, with the same movement as Home.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{icon, key, Element, Hint, Key, Role, Space, Ui, SCREEN_GAP};
 use crate::ui::{direction, turn_page, COLUMNS, PER_PAGE};
+use qubix::{icon, key, Element, Hint, Key, Role, Space, Ui, SCREEN_GAP};
 
 pub static INFO: Info = Info {
     name: "Tiles",

@@ -366,8 +366,10 @@ enum class Role : uint32_t {
     name = QUBIX_ROLE_NAME,
     text = QUBIX_ROLE_TEXT,
     wallpaper = QUBIX_ROLE_WALLPAPER,
+    /// Text, icons and lines of a disabled control.
+    disabled = QUBIX_ROLE_DISABLED,
     /// The role of disabled parts: their text, icons and lines.
-    muted = QUBIX_ROLE_WALLPAPER,
+    muted = QUBIX_ROLE_DISABLED,
 };
 
 /// The spacing scale: gaps and padding are one of these steps, so screens line up. A drawing

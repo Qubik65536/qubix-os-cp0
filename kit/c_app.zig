@@ -758,6 +758,7 @@ export fn qubix_limit_reached(limit: u32, capacity: usize) void {
     reachedHere(switch (limit) {
         0 => .formatted_text,
         1 => .paint_data,
+        2 => .hints,
         else => return,
     }, capacity);
 }

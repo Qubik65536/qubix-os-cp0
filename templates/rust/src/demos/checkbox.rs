@@ -2,7 +2,7 @@
 
 use crate::control::{states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, CheckboxOptions, Hint, Key, Ui};
+use qubix::{key, CheckboxOptions, Hint, Key, Ui};
 
 pub static INFO: Info = Info {
     name: "Checkbox",

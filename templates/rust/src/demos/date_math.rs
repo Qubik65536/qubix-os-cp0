@@ -1,7 +1,7 @@
 //! Date math: days since 1970 to a date and its weekday.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Date, Hint, Key, Nav, Role, Space, Ui};
+use qubix::{key, nav, Date, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Date math",

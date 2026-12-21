@@ -337,7 +337,7 @@ void a_table_sends_its_cells_row_by_row() {
     // The last cell has no row of its own, so it is left out.
     check(called("table", table.handle(), 20000 + 200 + 2), test, "the table");
     check(stand_ins::text() == "Bass|-8|Drum|-4", test, std::string(stand_ins::text()));
-    check(called("table_column", -1, QUBIX_JUSTIFY_START * 100 - 1) && called("table_column", -1, QUBIX_JUSTIFY_END * 100 + QUBIX_ROLE_WALLPAPER), test, "columns");
+    check(called("table_column", -1, QUBIX_JUSTIFY_START * 100 - 1) && called("table_column", -1, QUBIX_JUSTIFY_END * 100 + QUBIX_ROLE_DISABLED), test, "columns");
 }
 
 void a_view_gets_the_context_and_ends_its_frame() {

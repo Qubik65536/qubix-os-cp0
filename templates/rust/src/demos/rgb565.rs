@@ -1,7 +1,7 @@
 //! RGB565: the display has 32 steps of red and blue and 64 of green.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Color, Font, Hint, Key, Nav, Role, Space, Ui};
+use qubix::{key, nav, Color, Font, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "RGB565",

@@ -194,6 +194,7 @@ enum {
     QUBIX_SCREEN_HEIGHT = 170,
     QUBIX_CONTENT_Y = 19,      /* the area between the title bar and the hint bar, full width */
     QUBIX_CONTENT_HEIGHT = 134,
+    QUBIX_BODY_HEIGHT = 130,   /* the room of a screen's body inside the standard padding */
     QUBIX_ROW_HEIGHT = 26,     /* a row of a list: two line boxes */
     QUBIX_COMPACT_HEIGHT = 18, /* a compact control, such as a tab: as high as the title bar */
     QUBIX_DENSE_HEIGHT = 16,   /* a row of a dense list, which shows every row */
@@ -402,7 +403,7 @@ const char *qubix_ui_keep(const char *text, size_t length, size_t *kept);
 
 /* Limits of a binding's own, such as the room it formats text in. Reaching one writes a line in
  * the log of a development build, once, as the kit's own limits do. */
-enum { QUBIX_LIMIT_FORMATTED_TEXT = 0, QUBIX_LIMIT_PAINT_DATA = 1 };
+enum { QUBIX_LIMIT_FORMATTED_TEXT = 0, QUBIX_LIMIT_PAINT_DATA = 1, QUBIX_LIMIT_HINTS = 2 };
 void qubix_limit_reached(uint32_t limit, size_t capacity);
 
 /* Elements. */

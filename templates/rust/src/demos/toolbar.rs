@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Align, Element, Hint, Key, Role, Space, TabsState, Ui, ROW_HEIGHT};
+use qubix::{key, Align, Element, Hint, Key, Role, Space, TabsState, Ui, ROW_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Toolbar",

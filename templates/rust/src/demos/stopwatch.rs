@@ -1,7 +1,7 @@
 //! Stopwatch: start, stop, laps and reset, driven by ticks.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Font, Hint, Key, Printed, Role, Space, Ui};
+use qubix::{key, Font, Hint, Key, Printed, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Stopwatch",

@@ -503,10 +503,10 @@ value qubix_ml_tabs_next(value state, value count) {
 
 static qubix_element element_of(value element) { return (qubix_element)Long_val(element); }
 
-/* Muted comes after the ten roles: it is the wallpaper's colour. */
+/* Muted comes after the ten other roles: it is the disabled role. */
 static uint32_t role_of(value role) {
     long number = Long_val(role);
-    return number > QUBIX_ROLE_WALLPAPER ? QUBIX_ROLE_WALLPAPER : (uint32_t)number;
+    return number > QUBIX_ROLE_DISABLED ? QUBIX_ROLE_DISABLED : (uint32_t)number;
 }
 
 static qubix_string string_of(value text) { return (qubix_string){String_val(text), caml_string_length(text)}; }

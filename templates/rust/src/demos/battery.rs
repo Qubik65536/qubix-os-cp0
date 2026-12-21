@@ -1,7 +1,7 @@
 //! Battery: the charge and charging state, as the host reports them.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Align, Font, Key, Role, Space, Ui};
+use qubix::{key, Align, Font, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Battery",

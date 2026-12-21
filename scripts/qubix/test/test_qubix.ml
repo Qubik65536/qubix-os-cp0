@@ -30,6 +30,18 @@ let manifest () =
       check "fingerprint" (Str_find.contains text (".fingerprint = 0x" ^ Printf.sprintf "%08x" (Zig.crc32 "pixel_pet")))
   | Error message -> failwith message
 
+let kit_paths () =
+  let cargo = "qubix = { path = \"../../kit/bindings/rust\" }\nqubix = { path = \"../../kit/bindings/rust\", features = [] }\n" in
+  (match Zig.kit_paths ~kit:"../../../my kit" ~path:"Cargo.toml" cargo with
+  | Ok text ->
+      check "cargo" (Str_find.contains text "path = \"../../../my kit/bindings/rust\" }");
+      check "both" (not (Str_find.contains text "\"../../kit/"))
+  | Error message -> failwith message);
+  (match Zig.kit_paths ~kit:"../k" ~path:"src/dune" "(copy ../../../kit/bindings/ocaml/qubix.ml qubix.ml)" with
+  | Ok text -> check "dune" (text = "(copy ../../k/bindings/ocaml/qubix.ml qubix.ml)")
+  | Error message -> failwith message);
+  check "no kit" (Result.is_error (Zig.kit_paths ~kit:"../k" ~path:"Cargo.toml" "[package]\n"))
+
 let package () =
   check "package name" (Zig.package_name ".{\n    .name = .pixel_pet,\n" = Some "pixel_pet");
   check "no name" (Zig.package_name ".{}" = None)
@@ -67,6 +79,7 @@ let () =
   conf ();
   checksum ();
   manifest ();
+  kit_paths ();
   package ();
   folders ();
   device ();

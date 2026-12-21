@@ -1,7 +1,7 @@
 //! Caps: which add-on board is on the device, LoRa, CC1101 or none.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Font, Key, Role, Space, Ui};
+use qubix::{key, Font, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Caps",

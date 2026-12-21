@@ -1,7 +1,7 @@
 //! Page dots: which page of several is showing, at the right of the hint bar.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{nav, DescriptionListOptions, Hint, Justify, Key, Nav, Role, Space, Ui};
+use qubix::{nav, DescriptionListOptions, Hint, Justify, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Page dots",

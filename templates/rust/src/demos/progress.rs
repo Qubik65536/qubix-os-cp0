@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{Hint, Key, ProgressOptions, Role, Space, Ui};
+use qubix::{Hint, Key, ProgressOptions, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Progress",

@@ -1,10 +1,10 @@
 //! List: the full Search screen. Type to filter, move with Fn and the arrows, open with Enter.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{
+use crate::ui;
+use qubix::{
     key, EmptyStateOptions, Field, FieldOutcome, Hint, Key, ListEvent, ListOptions, ListState, Role, Space, Ui,
 };
-use crate::ui;
 
 pub static INFO: Info = Info {
     name: "List",

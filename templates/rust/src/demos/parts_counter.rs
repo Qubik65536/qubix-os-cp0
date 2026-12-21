@@ -1,7 +1,7 @@
 //! Parts counter: a small app. Count three kinds of parts and reset with a confirmation.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Hint, Key, ListItem, ListOptions, ListState, Nav, Space, TabsState, Ui};
+use qubix::{key, nav, Hint, Key, ListItem, ListOptions, ListState, Nav, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Parts counter",

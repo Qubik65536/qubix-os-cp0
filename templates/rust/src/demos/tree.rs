@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Hint, Key, ListOptions, ListState, Ui};
+use qubix::{key, Hint, Key, ListOptions, ListState, Ui};
 
 pub static INFO: Info = Info {
     name: "Tree",

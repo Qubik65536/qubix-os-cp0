@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{Align, Date, Hint, Key, Role, Space, Ui};
+use qubix::{Align, Date, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Date picker",

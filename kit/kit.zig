@@ -205,6 +205,7 @@ test "the C header gives the measures of the screen and the components" {
     try std.testing.expect(try headerLists(header, "QUBIX_", "screen_height", height));
     try std.testing.expect(try headerLists(header, "QUBIX_", "content_y", widgets.content.y));
     try std.testing.expect(try headerLists(header, "QUBIX_", "content_height", widgets.content.h));
+    try std.testing.expect(try headerLists(header, "QUBIX_", "body_height", ui.body_height));
     try std.testing.expectEqual(0, widgets.content.x);
     try std.testing.expectEqual(width, widgets.content.w);
     try std.testing.expect(try headerLists(header, "QUBIX_", "row_height", ui.row_height));

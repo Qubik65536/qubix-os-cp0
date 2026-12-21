@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{DescriptionListOptions, Hint, Key, TabsState, Ui};
+use qubix::{DescriptionListOptions, Hint, Key, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Description list",

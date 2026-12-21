@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{Font, Hint, Key, ListItem, ListState, Ui, COMPACT_HEIGHT};
+use qubix::{Font, Hint, Key, ListItem, ListState, Ui, COMPACT_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Virtual list",

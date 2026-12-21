@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{Align, Canvas, Color, Hint, Key, Rect, Role, Space, Theme, Ui};
+use qubix::{Align, Canvas, Color, Hint, Key, Rect, Role, Space, Theme, Ui};
 
 pub static INFO: Info = Info {
     name: "Image",

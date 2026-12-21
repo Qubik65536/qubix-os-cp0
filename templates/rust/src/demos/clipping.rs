@@ -1,7 +1,7 @@
 //! Clipping: drawing past the edge of the screen is safe. The canvas cuts it off.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Hint, Key, Nav, Rect, Space, Ui, HEIGHT, WIDTH};
+use qubix::{key, nav, Hint, Key, Nav, Rect, Space, Ui, HEIGHT, WIDTH};
 
 pub static INFO: Info = Info {
     name: "Clipping",

@@ -1,0 +1,13 @@
+# The Rust binding of the Qubix kit. A Rust app takes it from the kit that its build.zig.zon
+# names, by path: see templates/rust/Cargo.toml. build.rs reads the kit's C header.
+[package]
+name = "qubix"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# Stand-ins for the kit's C functions, so that an app's cargo test runs without the kit.
+stand-ins = []

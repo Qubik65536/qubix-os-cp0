@@ -2,7 +2,7 @@
 
 use crate::control::{states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Element, EmptyStateOptions, Hint, Key, Role, Space, Ui};
+use qubix::{key, Element, EmptyStateOptions, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Skeleton",

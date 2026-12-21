@@ -1,7 +1,7 @@
 //! Arithmetic: a tiny calculator. Type an expression, Enter evaluates it.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Field, Hint, Key, Role, Space, Ui};
+use qubix::{key, Field, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Arithmetic",

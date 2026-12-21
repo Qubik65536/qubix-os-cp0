@@ -1,7 +1,7 @@
 //! Theme files: one line per colour role. A missing or repeated role is an error.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, parse_theme, Font, Hint, Key, Nav, Role, Space, Ui};
+use qubix::{key, nav, parse_theme, Font, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Theme files",

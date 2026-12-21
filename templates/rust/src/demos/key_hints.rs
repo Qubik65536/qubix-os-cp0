@@ -1,7 +1,7 @@
 //! Key hints: the keys of a screen and what they do, at the bottom.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Hint, Key, Role, Space, TabsState, Ui};
+use qubix::{key, Hint, Key, Role, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Key hints",

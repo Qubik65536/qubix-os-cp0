@@ -2,7 +2,7 @@
 //! repeats because it is held.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Element, Key, Role, Space, Ui, ROW_HEIGHT, SCREEN_GAP};
+use qubix::{key, Element, Key, Role, Space, Ui, ROW_HEIGHT, SCREEN_GAP};
 
 pub static INFO: Info = Info {
     name: "Modifiers",

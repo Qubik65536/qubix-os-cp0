@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, EmptyStateOptions, Field, Hint, Key, Space, TabsState, Ui, SCREEN_GAP};
+use qubix::{key, EmptyStateOptions, Field, Hint, Key, Space, TabsState, Ui, SCREEN_GAP};
 
 pub static INFO: Info = Info {
     name: "Command",

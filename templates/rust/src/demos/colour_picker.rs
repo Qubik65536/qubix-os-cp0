@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{line_height, text_width, Element, Font, Hint, Key, Role, Space, TabsState, Ui};
+use qubix::{line_height, text_width, Element, Font, Hint, Key, Role, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Colour picker",

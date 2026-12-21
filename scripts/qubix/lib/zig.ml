@@ -1,4 +1,5 @@
-(* What a new Zig app changes in its build.zig.zon. *)
+(* What a new app changes in its build files: the name and the kit in build.zig.zon, and the path to
+   the kit wherever else a template names it, such as Cargo.toml. *)
 
 (* CRC-32, as Zig checks the fingerprint of a package against its name. *)
 let crc32 text =
@@ -56,3 +57,23 @@ let manifest ~name ~kit text =
   let result = String.split_on_char '\n' text |> List.map line |> String.concat "\n" in
   if List.sort compare !changed = [ "fingerprint"; "kit"; "name" ] then Ok result
   else Error "the template's build.zig.zon has changed: update scripts/qubix/lib/zig.ml"
+
+(* Where [pattern] is in [text] from [from] on. *)
+let rec find_from text pattern from =
+  if from + String.length pattern > String.length text then None
+  else if String.sub text from (String.length pattern) = pattern then Some from
+  else find_from text pattern (from + 1)
+
+(* A template names the kit as ../../kit from its folder, as an app in apps/ has it. A file in a
+   subfolder, such as src/dune, goes up once more for each level. Fails if the file names no kit. *)
+let kit_paths ~kit ~path text =
+  let up = String.concat "" (List.init (List.length (String.split_on_char '/' path) - 1) (fun _ -> "../")) in
+  let pattern = up ^ "../../kit/" and replacement = up ^ kit ^ "/" in
+  let rec replace from found =
+    match find_from text pattern from with
+    | Some at -> String.sub text from (at - from) ^ replacement ^ replace (at + String.length pattern) true
+    | None -> if found then String.sub text from (String.length text - from) else raise Not_found
+  in
+  match replace 0 false with
+  | result -> Ok result
+  | exception Not_found -> Error ("the template's " ^ path ^ " no longer names the kit: update scripts/qubix/lib/zig.ml")

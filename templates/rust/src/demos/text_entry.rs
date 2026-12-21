@@ -1,7 +1,7 @@
 //! Text entry: a field where plain letters type, with Backspace and a line to commit.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Field, FieldOutcome, Hint, Key, Role, Space, Ui};
+use qubix::{key, Field, FieldOutcome, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Text entry",

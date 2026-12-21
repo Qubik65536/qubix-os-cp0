@@ -2,7 +2,7 @@
 
 use crate::control::{states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, AlertOptions, Hint, Key, Ui};
+use qubix::{key, AlertOptions, Hint, Key, Ui};
 
 pub static INFO: Info = Info {
     name: "Alert",

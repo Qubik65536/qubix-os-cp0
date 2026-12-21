@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{icon, BadgeOptions, Corner, Hint, Key, Space, Ui};
+use qubix::{icon, BadgeOptions, Corner, Hint, Key, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Badge",

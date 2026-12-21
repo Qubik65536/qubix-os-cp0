@@ -1,7 +1,7 @@
 //! Title bar: the title on the left; signal, clock and battery on the right.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{nav, DescriptionListOptions, Hint, Key, Nav, Role, Space, Ui};
+use qubix::{nav, DescriptionListOptions, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Title bar",

@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{Align, Font, Hint, Key, Role, Space, Ui};
+use qubix::{Align, Font, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Time field",

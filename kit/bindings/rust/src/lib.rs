@@ -1,4 +1,9 @@
-//! Bindings to the kit's C interface (kit/include/qubix.h), and a small safe layer over them.
+//! The Rust binding of the Qubix kit, which every Rust app takes from its kit: the C interface of
+//! kit/include/qubix.h, a small safe layer over it, and in app.rs what an app is made of above
+//! it, from key bindings to the registration of its root with app!.
+
+mod app;
+pub use app::*;
 
 use std::cell::{Cell, UnsafeCell};
 use std::ffi::c_void;
@@ -115,7 +120,7 @@ impl Key {
         (self.named == key::CHARACTER).then_some(self.character as char)
     }
 
-    #[cfg(test)]
+    /// A named key going down, as tests press it.
     pub fn named(named: u32) -> Key {
         Key {
             named,
@@ -130,7 +135,7 @@ impl Key {
         }
     }
 
-    #[cfg(test)]
+    /// A character typed, as tests press it.
     pub fn typed(character: char) -> Key {
         Key { character: character as u8, ..Key::named(key::CHARACTER) }
     }
@@ -828,11 +833,13 @@ pub enum Role {
     Name,
     Text,
     Wallpaper,
+    /// Text, icons and lines of a disabled control.
+    Disabled,
 }
 
 impl Role {
     /// The role of disabled parts: their text, icons and lines.
-    pub const MUTED: Role = Role::Wallpaper;
+    pub const MUTED: Role = Role::Disabled;
 
     pub fn of(self, theme: &Theme) -> Color {
         match self {
@@ -846,6 +853,7 @@ impl Role {
             Role::Name => theme.name,
             Role::Text => theme.text,
             Role::Wallpaper => theme.wallpaper,
+            Role::Disabled => theme.disabled,
         }
     }
 }
@@ -857,6 +865,8 @@ pub enum Space {
     None,
     /// Between a frame and what it holds.
     Tiny,
+    /// Between the parts of a screen, as SCREEN_GAP.
+    Screen,
     /// Between small parts that belong together, such as a key and its action.
     Small,
     /// Inside a box, from its edge to its text; between the lines of a group.
@@ -871,6 +881,7 @@ impl Space {
         match self {
             Space::None => 0,
             Space::Tiny => 2,
+            Space::Screen => header::SPACE_SCREEN,
             Space::Small => 4,
             Space::Medium => 8,
             Space::Large => 12,
@@ -1107,6 +1118,7 @@ extern "C" {
     fn qubix_bitmap_parse(text: *const u8, length: usize, bitmap: *mut Bitmap) -> bool;
     fn qubix_ui_bitmap(bitmap: *const Bitmap) -> i32;
     fn qubix_ui_paint(paint: PaintFunction, data: *mut c_void) -> i32;
+    fn qubix_limit_reached(limit: u32, capacity: usize);
     fn qubix_use_view(view: Option<extern "C" fn(context: *const Context)>);
     fn qubix_element_child(parent: i32, child: i32) -> i32;
     fn qubix_element_gap(element: i32, space: i32) -> i32;
@@ -2081,8 +2093,10 @@ impl<'frame> Ui<'frame> {
     /// Text formatted on the stack, such as ui.print(format_args!("{}%", done)).
     pub fn print(&self, arguments: fmt::Arguments) -> Printed {
         let mut printed = Printed { bytes: [0; PRINTED_ROOM], length: 0 };
-        // Text that doesn't fit is cut, which is all an error here means.
-        let _ = fmt::write(&mut printed, arguments);
+        // Text that doesn't fit is cut, which is all an error here means, and the kit is told.
+        if fmt::write(&mut printed, arguments).is_err() {
+            unsafe { qubix_limit_reached(header::LIMIT_FORMATTED_TEXT as u32, PRINTED_ROOM) };
+        }
         printed
     }
 
@@ -2110,6 +2124,7 @@ impl<'frame> Ui<'frame> {
         let start = self.paint_used.get().next_multiple_of(std::mem::align_of::<F>());
         let end = start + std::mem::size_of::<F>();
         if std::mem::align_of::<F>() > 16 || end > PAINT_ROOM {
+            unsafe { qubix_limit_reached(header::LIMIT_PAINT_DATA as u32, PAINT_ROOM) };
             return self.box_();
         }
         // The room is aligned to 16 and start to F, and nothing else uses these bytes. F is
@@ -2372,8 +2387,9 @@ impl<'frame> Ui<'frame> {
     }
 }
 
-/// Stand-ins for the kit, so that cargo test runs without it. Text is 8 pixels a character.
-#[cfg(test)]
+/// Stand-ins for the kit, so that cargo test runs without it. Text is 8 pixels a character. An
+/// app's tests get them with the crate's stand-ins feature.
+#[cfg(any(test, feature = "stand-ins"))]
 pub mod stand_ins {
     use super::*;
     use std::cell::RefCell;
@@ -2692,6 +2708,8 @@ pub mod stand_ins {
         pub calls: Vec<String>,
         root: Option<usize>,
         paints: Vec<(PaintFunction, usize)>,
+        /// Text that qubix_ui_keep copied, which lasts until the next frame.
+        kept: Vec<Box<[u8]>>,
     }
 
     thread_local! {
@@ -2781,6 +2799,87 @@ pub mod stand_ins {
         _: *const TabsState,
     ) {
         call(format!("dialog {} {}", text_of(message, length), strings_of(answers, count)));
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_screen(screen: *const app::RawScreen) {
+        let screen = unsafe { &*screen };
+        if !screen.title.text.is_null() {
+            call(format!("title {}", text_of(screen.title.text, screen.title.length)));
+        }
+        // As in the kit, a question's hints replace the screen's.
+        let (hints, count) = if screen.modal >= 0 {
+            (screen.modal_hints, screen.modal_hint_count)
+        } else {
+            (screen.hints, screen.hint_count)
+        };
+        let all = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(hints, count) } };
+        for hint in all {
+            call(format!("hint {} {}", text_of(hint.key, hint.key_length), text_of(hint.action, hint.action_length)));
+        }
+        if screen.pages > 0 {
+            call(format!("pages {} {}", screen.pages, screen.page));
+        }
+        if screen.body >= 0 {
+            call(format!("body {}", screen.body));
+        }
+        if screen.modal >= 0 {
+            let text =
+                FRAME.with_borrow(|frame| frame.elements.get(screen.modal as usize).map(|found| found.text.clone()));
+            call(format!("modal {}", text.unwrap_or_default()));
+        }
+        if !screen.notification.text.is_null() {
+            call(format!("notification {}", text_of(screen.notification.text, screen.notification.length)));
+        }
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_keep(text: *const u8, length: usize, kept: *mut usize) -> *const u8 {
+        let copy: Box<[u8]> =
+            if length == 0 { Box::new([]) } else { unsafe { std::slice::from_raw_parts(text, length) }.into() };
+        let at = copy.as_ptr();
+        FRAME.with_borrow_mut(|frame| frame.kept.push(copy));
+        unsafe { *kept = length };
+        at
+    }
+    #[no_mangle]
+    extern "C" fn qubix_limit_reached(limit: u32, capacity: usize) {
+        call(format!("limit {limit} {capacity}"));
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_dialog_box(
+        message: *const u8,
+        length: usize,
+        answers: *const RawString,
+        count: usize,
+        _: *const TabsState,
+        _: i32,
+    ) -> i32 {
+        make("dialog", format!("{} {}", text_of(message, length), strings_of(answers, count)))
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_slider_value(range: *const app::RawRange) -> i32 {
+        make("slider value", unsafe { (*range).value }.to_string())
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_stepper(range: *const app::RawRange) -> i32 {
+        make("stepper", unsafe { (*range).value }.to_string())
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_choice(labels: *const RawString, count: usize, _: u32, _: bool) -> i32 {
+        make("choice", strings_of(labels, count))
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_input_with(_: i32, prompt: *const u8, length: usize, _: bool, _: bool, _: bool) -> i32 {
+        make("input", text_of(prompt, length))
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_form_field(label: *const u8, length: usize, _: i32, control: i32, _: bool, _: bool) -> i32 {
+        let field = make("form field", text_of(label, length));
+        FRAME.with_borrow_mut(|frame| {
+            if let Some(found) = frame.elements.get_mut(control as usize) {
+                found.parent = Some(field as usize);
+            }
+        });
+        field
     }
     #[no_mangle]
     extern "C" fn qubix_ui_column() -> i32 {

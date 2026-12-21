@@ -1,7 +1,7 @@
 //! Blending: a colour laid over another at a chosen opacity.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Canvas, Color, Hint, Key, Nav, Rect, Role, Space, Theme, Ui};
+use qubix::{key, nav, Canvas, Color, Hint, Key, Nav, Rect, Role, Space, Theme, Ui};
 
 pub static INFO: Info = Info {
     name: "Blending",

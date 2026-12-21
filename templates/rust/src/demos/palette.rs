@@ -1,7 +1,7 @@
 //! Palette: the colour roles of a theme. Apps ask for a role, never for a colour.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{builtin_theme, key, nav, theme_name, Align, Hint, Key, Nav, Role, Space, Ui, COMPACT_HEIGHT};
+use qubix::{builtin_theme, key, nav, theme_name, Align, Hint, Key, Nav, Role, Space, Ui, COMPACT_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Palette",

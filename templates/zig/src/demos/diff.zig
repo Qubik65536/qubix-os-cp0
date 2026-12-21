@@ -35,8 +35,7 @@ const Diff = struct {
         const columns: []const kit.ui.TableColumn = if (together)
             &.{ .{}, .{ .color = .name } }
         else
-            // The wallpaper role, as the other languages' muted role is until the shared bindings.
-            &.{ .{}, .{ .color = .wallpaper }, .{ .color = .highlight } };
+            &.{ .{}, .{ .color = .muted }, .{ .color = .highlight } };
         self.control.view(ui, &.{.{ .key = "z/c", .action = "line" }}, ui.table(columns, &rows, .{
             .selected = if (self.control.disabled()) null else self.selected,
             .disabled = self.control.disabled(),

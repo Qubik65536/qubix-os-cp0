@@ -1,7 +1,7 @@
 //! Alignment: text from the left, centred, or from the right.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Align, Hint, Justify, Key, Nav, Role, Space, Ui, ROW_HEIGHT};
+use qubix::{key, nav, Align, Hint, Justify, Key, Nav, Role, Space, Ui, ROW_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Alignment",

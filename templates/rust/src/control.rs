@@ -6,8 +6,8 @@ use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use crate::demo::Reply;
-use crate::qubix::{key, Element, Hint, Key, Role, Space, TabStyle, TabsOptions, TabsState, Ui};
 use crate::ui::{self, Direction};
+use qubix::{key, Element, Hint, Key, Role, Space, TabStyle, TabsOptions, TabsState, Ui};
 
 /// What a key does in the Disabled state, which every control has.
 pub const DISABLED_RESULT: &str = "Disabled: no change";

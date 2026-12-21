@@ -1,10 +1,8 @@
 //! Search: an inventory you narrow by typing, with counts and an empty state.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{
-    EmptyStateOptions, Field, FieldOutcome, Hint, Key, ListEvent, ListItem, ListOptions, ListState, Ui,
-};
 use crate::ui::find_ignore_case;
+use qubix::{EmptyStateOptions, Field, FieldOutcome, Hint, Key, ListEvent, ListItem, ListOptions, ListState, Ui};
 
 pub static INFO: Info = Info {
     name: "Search",

@@ -1,7 +1,7 @@
 //! Hit test: which rectangle a point is in, with Rect.contains.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Canvas, Hint, Key, Nav, Rect, Role, Space, Theme, Ui, WIDTH};
+use qubix::{key, nav, Canvas, Hint, Key, Nav, Rect, Role, Space, Theme, Ui, WIDTH};
 
 pub static INFO: Info = Info {
     name: "Hit test",

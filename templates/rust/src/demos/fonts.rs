@@ -1,7 +1,7 @@
 //! Fonts: the three sizes of the kit's monospaced font.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{advance, cap_height, key, nav, Font, Hint, Key, Nav, Role, Space, Ui, WIDTH};
+use qubix::{advance, cap_height, key, nav, Font, Hint, Key, Nav, Role, Space, Ui, WIDTH};
 
 pub static INFO: Info = Info {
     name: "Fonts",

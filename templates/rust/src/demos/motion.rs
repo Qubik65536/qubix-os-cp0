@@ -1,7 +1,7 @@
 //! Motion: a ball you push around, with live physics numbers. It animates with ticks.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Hint, Key, Nav, Rect, Space, Ui};
+use qubix::{key, nav, Hint, Key, Nav, Rect, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Motion",

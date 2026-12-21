@@ -1,7 +1,7 @@
 //! Icons: the kit's 24 by 24 icons, one at a time at its real size.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{icon_count, icon_name, key, nav, Align, Hint, Key, Nav, Role, Space, Ui};
+use qubix::{icon_count, icon_name, key, nav, Align, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Icons",

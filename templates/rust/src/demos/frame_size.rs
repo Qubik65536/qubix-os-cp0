@@ -1,7 +1,7 @@
 //! Frame size: the bytes of one frame at each render scale.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Hint, Key, Nav, Role, Space, Ui, HEIGHT, WIDTH};
+use qubix::{key, nav, Hint, Key, Nav, Role, Space, Ui, HEIGHT, WIDTH};
 
 pub static INFO: Info = Info {
     name: "Frame size",

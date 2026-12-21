@@ -1,7 +1,7 @@
 //! App lifecycle: what the runtime calls, and when.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, DescriptionListOptions, Hint, Key, Space, Ui};
+use qubix::{key, DescriptionListOptions, Hint, Key, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "App lifecycle",

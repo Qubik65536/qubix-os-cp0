@@ -1,7 +1,7 @@
 //! Hold key: telling a tap from a hold, as Esc and Tab do on the device.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Hint, Key, ProgressOptions, Role, Space, Ui};
+use qubix::{key, Hint, Key, ProgressOptions, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Hold key",

@@ -1,8 +1,8 @@
 //! Empty state: what a list says when nothing is in it, and how to get out of it.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, EmptyStateOptions, Field, Hint, Key, ListOptions, ListState, Ui};
 use crate::ui;
+use qubix::{key, EmptyStateOptions, Field, Hint, Key, ListOptions, ListState, Ui};
 
 pub static INFO: Info = Info {
     name: "Empty state",

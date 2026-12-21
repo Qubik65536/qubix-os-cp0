@@ -1,7 +1,7 @@
 //! Wallpaper: the Qubix cube, or a plain background, behind the content.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, nav, Hint, Key, Role, Space, Ui, CONTENT};
+use qubix::{key, nav, Hint, Key, Role, Space, Ui, CONTENT};
 
 pub static INFO: Info = Info {
     name: "Wallpaper",
@@ -48,10 +48,9 @@ impl Demo for Wallpaper {
             }
         });
         ui.add(
-            behind
-                .grow()
-                .padding(Space::Small)
-                .child(ui.text(if self.cube { "the wallpaper" } else { "the plain background" }).color(Role::Highlight)),
+            behind.grow().padding(Space::Small).child(
+                ui.text(if self.cube { "the wallpaper" } else { "the plain background" }).color(Role::Highlight),
+            ),
         );
     }
 }

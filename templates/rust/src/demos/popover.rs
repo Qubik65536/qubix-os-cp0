@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Font, Hint, Key, ListItem, Role, Ui};
+use qubix::{key, Font, Hint, Key, ListItem, Role, Ui};
 
 pub static INFO: Info = Info {
     name: "Popover",

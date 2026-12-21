@@ -22,6 +22,7 @@ let zig_built =
       (fun ~name ~kit path text ->
         match path with
         | "build.zig.zon" -> Zig.manifest ~name:(App.identifier name) ~kit text
+        | "Cargo.toml" -> Zig.kit_paths ~kit ~path text
         | "app.conf" -> Ok (conf_with_name name text)
         | _ -> Ok text);
     build = [ "zig"; "build" ];

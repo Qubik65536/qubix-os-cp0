@@ -1,47 +1,43 @@
 //! The app: the demo catalogue of the Qubix kit. Change it into your own app.
 //!
-//! The kit runs the program and calls the five qubix_app_ functions below.
+//! The catalogue draws its frames itself, so it registers as a Render; an app whose screens
+//! return a Screen registers with qubix::app! instead.
 
 mod catalogue;
 mod control;
 mod demo;
 mod demos;
-pub mod qubix;
 mod ui;
 
-use std::cell::RefCell;
-
 use catalogue::Catalogue;
-use qubix::{Canvas, Context, Key, RawCanvas};
+use qubix::{Action, Canvas, Context, Key, Render};
 
-thread_local! {
-    static CATALOGUE: RefCell<Catalogue> = RefCell::new(Catalogue::new());
+impl Default for Catalogue {
+    fn default() -> Self {
+        Catalogue::new()
+    }
 }
 
-#[no_mangle]
-pub extern "C" fn qubix_app_start() {}
+impl Render for Catalogue {
+    fn handle_key(&mut self, key: &Key) -> Action {
+        if Catalogue::handle_key(self, key) {
+            Action::Quit
+        } else {
+            Action::Stay
+        }
+    }
 
-#[no_mangle]
-pub extern "C" fn qubix_app_handle_key(key: Key) -> bool {
-    CATALOGUE.with_borrow_mut(|catalogue| catalogue.handle_key(&key))
+    fn render(&mut self, canvas: &mut Canvas, context: &Context) {
+        Catalogue::render(self, canvas, context);
+    }
+
+    fn tick_interval(&self) -> Option<u32> {
+        Catalogue::tick_interval(self)
+    }
+
+    fn tick(&mut self, elapsed_ms: u32) {
+        Catalogue::tick(self, elapsed_ms);
+    }
 }
 
-/// # Safety
-///
-/// The kit passes a canvas and a context that stay valid for this call.
-#[no_mangle]
-pub unsafe extern "C" fn qubix_app_render(canvas: *mut RawCanvas, context: *const Context) {
-    let context = unsafe { &*context };
-    let mut canvas = Canvas::new(canvas);
-    CATALOGUE.with_borrow(|catalogue| catalogue.render(&mut canvas, context));
-}
-
-#[no_mangle]
-pub extern "C" fn qubix_app_tick_interval() -> i32 {
-    CATALOGUE.with_borrow(|catalogue| catalogue.tick_interval().map_or(-1, |ms| ms as i32))
-}
-
-#[no_mangle]
-pub extern "C" fn qubix_app_tick(elapsed_ms: u32) {
-    CATALOGUE.with_borrow_mut(|catalogue| catalogue.tick(elapsed_ms));
-}
+qubix::render_app!(Catalogue);

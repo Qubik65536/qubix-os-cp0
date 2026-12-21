@@ -1,7 +1,7 @@
 //! Key events: every press, repeat and release as the app gets it, with its modifiers.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Key, Role, Space, Ui};
+use qubix::{key, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Key events",

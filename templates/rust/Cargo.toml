@@ -8,6 +8,14 @@ edition = "2021"
 # staticlib for the program, rlib for cargo test.
 crate-type = ["staticlib", "rlib"]
 
+# The Rust binding of the kit that build.zig.zon names. zig build checks that both name one kit.
+[dependencies]
+qubix = { path = "../../kit/bindings/rust" }
+
+# The tests run without the kit, with stand-ins for its C functions.
+[dev-dependencies]
+qubix = { path = "../../kit/bindings/rust", features = ["stand-ins"] }
+
 [profile.dev]
 panic = "abort"
 

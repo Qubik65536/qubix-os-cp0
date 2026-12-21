@@ -1,6 +1,6 @@
 //! What a demo gives the catalogue: a description for its list and guide, and its behaviour.
 
-use crate::qubix::{icon, Key, Ui};
+use qubix::{icon, Key, Ui};
 
 /// Where a demo is listed. The kit's examples fill the first page, the proposed controls the second.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

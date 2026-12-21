@@ -1,6 +1,6 @@
 //! Pieces that the catalogue and the demos share: movement keys, page turning and finding text.
 
-use crate::qubix::{key, Key};
+use qubix::{key, Key};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Direction {

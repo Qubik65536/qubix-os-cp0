@@ -4,11 +4,11 @@
 
 use crate::demo::{Category, Entry, Reply};
 use crate::demos;
-use crate::qubix::{
+use crate::ui::{self, COLUMNS, PER_PAGE};
+use qubix::{
     key, Canvas, Context, EmptyStateOptions, Field, FieldOutcome, HeldKeys, Hint, Key, ListEvent, ListOptions,
     ListState, Role, Space, Ui, SCREEN_GAP,
 };
-use crate::ui::{self, COLUMNS, PER_PAGE};
 
 /// Rows that fill the screen: a list alone, and a list under the search field.
 const LIST_ROWS: u32 = 5;
@@ -310,8 +310,8 @@ impl Catalogue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::qubix::stand_ins::{context, THEME};
-    use crate::qubix::Theme;
+    use qubix::stand_ins::{context, THEME};
+    use qubix::Theme;
 
     fn press(catalogue: &mut Catalogue, named: u32) -> bool {
         catalogue.handle_key(&Key::named(named))

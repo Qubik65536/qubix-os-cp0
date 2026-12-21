@@ -1,9 +1,7 @@
 //! Form: two fields and a save, with validation that keeps the last good value.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{
-    key, text_width, Align, Element, Field, FieldOutcome, Hint, Key, ListItem, Role, Space, Ui, FIELD_HEIGHT,
-};
+use qubix::{key, text_width, Align, Element, Field, FieldOutcome, Hint, Key, ListItem, Role, Space, Ui, FIELD_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Form",

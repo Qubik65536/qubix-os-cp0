@@ -447,8 +447,8 @@ module Ui = struct
   (* A number that the kit gives for an element of the frame being built. *)
   type element [@@immediate]
 
-  (* Colour roles, in the order of qubix_theme. Muted is the role of disabled parts, the
-     wallpaper's colour. *)
+  (* Colour roles, in the order of qubix_theme. Muted is the role of disabled parts: their text,
+     icons and lines. *)
   type role = Main | Text_on_main | Highlight | Background | Tile | Selected_tile | Icon | Name | Text | Wallpaper | Muted
 
   (* The spacing scale: Tiny 2 pixels, Small 4, Medium 8, Large 12, or any other distance. *)

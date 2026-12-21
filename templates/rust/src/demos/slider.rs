@@ -2,7 +2,7 @@
 
 use crate::control::{self, states, Control};
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{text_width, Align, Hint, Key, Role, SliderOptions, Space, Ui};
+use qubix::{text_width, Align, Hint, Key, Role, SliderOptions, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Slider",

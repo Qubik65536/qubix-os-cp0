@@ -1,7 +1,7 @@
 //! Device status: everything the host reports, in one readout.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Date, DescriptionListOptions, Key, Role, Space, Ui};
+use qubix::{key, Date, DescriptionListOptions, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Device status",
