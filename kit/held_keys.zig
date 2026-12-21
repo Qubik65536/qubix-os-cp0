@@ -37,11 +37,14 @@ pub const HeldKeys = struct {
     pub const capacity = 8;
 
     held: [capacity]?Held = @splat(null),
+    /// Counts presses, so that the oldest can make room.
+    presses: u32 = 0,
 
     const Held = struct {
         press: KeyEvent,
         /// It went down on a screen that has gone, so its repeats and release are dropped.
         handed_over: bool = false,
+        order: u32 = 0,
     };
 
     fn find(self: *HeldKeys, key: Key) ?*?Held {
@@ -49,10 +52,19 @@ pub const HeldKeys = struct {
         return null;
     }
 
+    /// Room for a press. When every key seems down, releases went missing: the oldest key that
+    /// was handed over makes room, or else the oldest key.
     fn free(self: *HeldKeys) *?Held {
         for (&self.held) |*slot| if (slot.* == null) return slot;
-        // A release went missing for each of them: the oldest one makes room.
-        return &self.held[0];
+        var oldest = &self.held[0];
+        for (&self.held) |*slot| {
+            const held = slot.*.?;
+            const current = oldest.*.?;
+            if (held.handed_over != current.handed_over) {
+                if (held.handed_over) oldest = slot;
+            } else if (held.order < current.order) oldest = slot;
+        }
+        return oldest;
     }
 
     /// The event, or null when it is a repeat or a release that doesn't belong here.
@@ -60,7 +72,8 @@ pub const HeldKeys = struct {
         switch (event.phase()) {
             .press => {
                 const slot = self.find(event.key) orelse self.free();
-                slot.* = .{ .press = event };
+                self.presses +%= 1;
+                slot.* = .{ .press = event, .order = self.presses };
                 return event;
             },
             .repeat => {
@@ -158,8 +171,14 @@ test "a letter that went down with Shift comes up without it" {
 
 test "forgetting drops every key, and more keys than fit keep the newest" {
     var held: HeldKeys = .{};
+    _ = held.filter(pressed(.enter, .press));
+    _ = held.handOver();
+    _ = held.filter(pressed(.space, .press));
     for ("abcdefghij") |character| _ = held.filter(typed(character, .press));
     try std.testing.expect(held.isDown(.{ .character = 'j' }));
+    // The keys handed over made room first, then the oldest.
+    try std.testing.expect(!held.isDown(.{ .named = .space }) and !held.isDown(.{ .character = 'a' }));
+    try std.testing.expect(held.isDown(.{ .character = 'c' }));
     held.forget();
     try std.testing.expectEqual(null, held.filter(typed('j', .release)));
     try std.testing.expectEqual(0, held.handOver().all().len);
