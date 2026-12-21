@@ -64,9 +64,13 @@ const Ui = @import("ui/ui.zig").Ui;
 const drawView = @import("ui/ui.zig").draw;
 const widgets = @import("widgets.zig");
 
-/// What the runtime does after a key event.
+/// What a key event asks for. Screens and apps return the same actions: a parent handles
+/// what concerns it, such as back, and returns the rest to the runtime.
 pub const Action = union(enum) {
     none,
+    /// Leaves this screen. A parent returns to its previous screen; at the root the app ends.
+    back,
+    /// Ends the whole app, from any screen.
     quit,
     /// Runs another program in front of this app until it quits, such as an installed app. In
     /// an app that keeps programs open, one that is open already comes back.
@@ -157,7 +161,8 @@ fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app:
     if (action == .open) _ = held.handOver();
     const outcome: ?child.Outcome = switch (action) {
         .none => return false,
-        .quit => return true,
+        // Back that reaches the runtime leaves the root: the app ends.
+        .back, .quit => return true,
         .end => |id| if (keeps_open and child.endProgram(io, id)) .{ .leave = .quit, .id = id } else return false,
         .open => |program| child.open(io, host, environment, program, keeps_open) catch |err| switch (err) {
             error.EndOfStream => return true,
@@ -358,6 +363,34 @@ test "out of the front the app runs on, draws nothing and gets no keys" {
     try std.testing.expectEqual(1000, counter.ticked_ms);
     try std.testing.expectEqual(40, environment.status.battery);
     try std.testing.expectEqualSlices(bool, &.{ false, true }, counter.focus[0..counter.focus_count]);
+}
+
+/// An app whose screen goes back on Esc, as a screen at the root does.
+const Leaver = struct {
+    keys: usize = 0,
+
+    pub fn handleKey(self: *Leaver, event: events.KeyEvent) Action {
+        self.keys += 1;
+        return if (event.is(.esc)) .back else .none;
+    }
+
+    pub fn render(_: *const Leaver, _: *canvases.Canvas, _: Context) void {}
+};
+
+test "back that reaches the runtime ends the app" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "events", .data = "key down a\nkey down esc\nkey down b\n" });
+    const input = try directory.dir.openFile(io, "events", .{});
+    defer input.close(io);
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    var leaver: Leaver = .{};
+    try loop(io, &host, &environment, &leaver, true);
+    try std.testing.expectEqual(2, leaver.keys);
 }
 
 /// An app for the tests of key ownership, which writes down each key it gets.
