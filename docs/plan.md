@@ -448,7 +448,8 @@ and how it is checked, and what is left to check on the device.
     (Rust), `Qubix.App.mount` (OCaml), `kit.run` (Zig), with screens, bindings, controls,
     forms, questions and navigation. Tested: a Counter root in each keeps its state and ends
     at the root; the four catalogues stay identical. On the device: Christmas tree on the
-    shared Rust binding (Dec 21). Focus loss and actions from ticks are still Zig-only.
+    shared Rust binding (Dec 21). Revision 3: a tick can end the app, the root hears when it
+    leaves the front, and lists step through `qubix_list_move_by`, in every language.
   - [x] F2. The bindings ship with the kit (`kit/bindings`); `QUBIX_INTERFACE 2` and the app's
     `.interface` must agree, or the build stops before linking and names both revisions.
     Checked: Christmas tree as it was fails with that message, fresh apps in each language
