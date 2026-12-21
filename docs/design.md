@@ -385,7 +385,9 @@ catalogue of the [Qubix kit](../kit/kit.zig): the 34 kit examples and the 38
 proposed controls, each in its own file. Run the app in the emulator, try a demo,
 then edit its source in the language you chose. All four draw the same frames, which
 `./qubix compare` checks. The [offline browser catalogue](how-it-works.md#browser-catalogue)
-(`zig build catalogue`) shows the same demos without building anything.
+(`zig build catalogue`) shows the same demos without building anything. The C++, Rust
+and OCaml apps take their binding from the kit, so a new app has no copy of
+its own ([Sharing language bindings](#sharing-language-bindings)).
 
 **Decided, not yet built.** In all four languages, `./qubix new` will create
 a small working app with a test by default. For example, after
@@ -615,14 +617,21 @@ screen free of numbers.
 
 #### Starting an app
 
-**Built.** Zig apps give their root to `kit.run`. The C++ and Rust templates
-define the callbacks that the kit calls through its C interface. The OCaml
-template registers functions by name for its C code to call.
+**Built.** Zig apps give their root to `kit.run`. Each C++, Rust and OCaml
+binding registers one root at the app's entry point. The binding keeps that
+state between calls and connects input, drawing and optional timers to the
+existing C interface. An app with no timer needs no timer code. Back or Quit
+at the root ends the app. Tested headless in each language's tests.
 
-**Decided, not yet built.** Each C++, Rust and OCaml binding will provide
-a helper to register one root. The binding keeps that state between calls
-and connects input, drawing and optional timers to the existing C interface.
-An app with no timer needs no timer code.
+| Language | Standalone Counter | Tools with Counter inside |
+| --- | --- | --- |
+| Zig | `try kit.run(init, &counter);` | `try kit.run(init, &tools);` |
+| C++ | `QUBIX_APP(Counter)` | `QUBIX_APP(Tools)` |
+| Rust | `qubix::app!(Counter);` | `qubix::app!(Tools);` |
+| OCaml | `Qubix.App.mount ~init:Counter.init ~update:Counter.update ~view:Counter.view ()` | the same with `Tools` |
+
+A root that draws its own frames, as the catalogue does, registers with
+`QUBIX_RENDER_APP`, `qubix::render_app!` or `Qubix.App.mount_render`.
 
 For example, a standalone app registers Counter. If Tools opens Counter,
 only Tools registers with the kit. Tools holds the counter, forwards input
@@ -630,15 +639,19 @@ and decides which work continues when the user leaves that screen.
 
 #### Sharing language bindings
 
-**Decided, not yet built.** Build each C++, Rust and OCaml app with the
-binding from the same kit revision as its C header and runtime. New apps
-have one kit dependency. The executable carries what it needs to run.
-Changing the kit and rebuilding picks up the matching binding.
+**Built.** Each C++, Rust and OCaml app is built with the binding from the
+same kit as its C header and runtime, the kit that its `build.zig.zon`
+names. New apps have one kit dependency and no copy of the binding. The
+executable carries what it needs to run. Changing the kit and rebuilding
+picks up the matching binding.
 
-Give the C interface a revision number. Catch mismatches before linking
-and identify the two revisions and the migration step. Older apps with
-copied bindings can keep their matching kit until migrated. Preserve any
-local changes and leave existing project files alone during a build.
+The C interface has a revision number, `QUBIX_INTERFACE`, now 2. An app's
+`build.zig` names the revision it was written for. A build for another
+revision, or one that names none, as an app with copied bindings does,
+stops before linking and says which revisions and what to do. Older apps
+with copied bindings can keep their matching kit until migrated. A build
+changes none of the app's files. Tested with the Christmas tree as it was,
+a new app in each language, and a revision that doesn't match.
 
 #### What a view returns
 
@@ -655,8 +668,9 @@ unchanged. The app keeps the count between frames.
 
 Existing views that use `ui.add` and return `void` can migrate gradually.
 Both forms use the same layout and drawing code during the transition.
-The C++, Rust and OCaml templates still use `ui.add` until their bindings
-take a screen.
+In C++, Rust and OCaml a view returns the binding's `Screen` in the same
+way, and the binding gives it to the kit. The templates' catalogues still
+draw their own frames.
 
 Use the standard body spacing once. A screen can opt into edge-to-edge
 layout. The builder exposes the current theme and status for reading. It
@@ -869,7 +883,7 @@ shows its text without a cursor, its corners in the disabled colour. A
 question can show an answer that can't be given: it keeps its place in the
 disabled colour, framed rather than filled when selected, and Enter on it
 keeps the question open with no `ent` hint. The C interface and the other
-languages gain the role with the shared bindings. Tested headless in both
+languages have the role too. Tested headless in both
 themes; readability on the display is still to check.
 
 **Built in Zig: shared behaviour.** What several apps did each in their

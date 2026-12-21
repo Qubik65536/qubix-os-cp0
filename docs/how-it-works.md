@@ -723,6 +723,7 @@ scripts/qubix/            the command, in OCaml (bin, lib, test)
 kit/                      the kit, a Zig package that apps depend on
 kit/ui/                   the Ui: elements, layout, components, list and tab states
 kit/include/qubix.h       the kit's C interface, for C++, Rust and OCaml
+kit/bindings/             the C++, Rust and OCaml bindings, their stand-ins and tests
 kit/c_app.zig             the main program of an app in those languages
 templates/zig/            what ./qubix new zig copies
   app.conf, icon.txt      the name, language and icon of the app
@@ -794,26 +795,139 @@ measure of the Ui with the number the kit gives it, that it declares every expor
 and no other, and that a screen built through the C functions has the pixels of the same
 screen built in Zig.
 
-Each template wraps the C interface in the style of its language, and copies no number of
-the kit:
+The bindings ship with the kit, in [kit/bindings](../kit/bindings): an app takes each from the
+kit that its `build.zig.zon` names and keeps no copy. Each wraps the C interface in the style of
+its language, and copies no number of the kit:
 
-- **C++** ([qubix.hpp](../templates/cpp/src/qubix.hpp)): a `qubix::Ui` is one frame, which
-  ends when it goes out of scope. Elements are values whose methods return the element, so
-  calls chain, and options are structs with designated initializers, such as
-  `{.scroll_bar = true}`. The measures are constants made from the header's.
-- **Rust** ([qubix.rs](../templates/rust/src/qubix.rs)): `Ui::frame` builds a frame with a
-  closure, and `use_view` sets a view. Options are structs that end in
-  `..Default::default()`. A build script, [build.rs](../templates/rust/build.rs), reads the
-  header's numbers from the kit that `build.zig.zon` names, so the constants come from there.
-- **OCaml** ([qubix.ml](../templates/ocaml/src/qubix.ml)): builders take the element last, so
-  they chain with `|>`, and options are optional arguments, such as `~scroll_bar:true`. The
-  C stubs in [qubix_stubs.c](../templates/ocaml/src/qubix_stubs.c) give the measures.
+- **C++** ([qubix.hpp](../kit/bindings/cpp/qubix.hpp)), through the kit's include path: a
+  `qubix::Ui` is one frame, which ends when it goes out of scope. Elements are values whose
+  methods return the element, so calls chain, and options are structs with designated
+  initializers, such as `{.scroll_bar = true}`. The measures are constants made from the
+  header's.
+- **Rust** (the `qubix` crate in [kit/bindings/rust](../kit/bindings/rust)), a path
+  dependency in the app's `Cargo.toml`: `Ui::frame` builds a frame with a closure. Options
+  are structs that end in `..Default::default()`. Its build script reads the header's numbers,
+  so the constants come from there. `zig build` passes the kit that `build.zig.zon` names in
+  `QUBIX_KIT`, and the build stops when `Cargo.toml` takes the crate from another kit. The
+  tests take the kit's stand-ins with the crate's `stand-ins` feature.
+- **OCaml** ([qubix.ml](../kit/bindings/ocaml/qubix.ml)), the `qubix` library: builders take
+  the element last, so they chain with `|>`, and options are optional arguments, such as
+  `~scroll_bar:true`. dune copies the module from the kit into `_build`, as the app's
+  `qubix/dune` says, and Zig compiles the C stubs in
+  [qubix_stubs.c](../kit/bindings/ocaml/qubix_stubs.c), which give the measures.
+
+Above the C interface each binding has what a Zig app has in the kit: the action a key asks
+for (stay, back or quit; Zig calls stay `.none`), key bindings whose hints follow a remap, the
+screen a view returns, sliders, steppers, switches, checkboxes and choices that take their own
+keys, a form that keeps the focus and names the field that changed, a question that starts on
+the answer its caller names, and screens that open from a menu, each with its own state.
+
+| | Zig | C++ | Rust | OCaml |
+| --- | --- | --- | --- | --- |
+| Register the root | `kit.run` | `QUBIX_APP` | `qubix::app!` | `Qubix.App.mount` |
+| A root that draws itself | `render` | `QUBIX_RENDER_APP` | `qubix::render_app!` | `App.mount_render` |
+| What a view returns | `kit.Screen` | `qubix::Screen` | `Screen<'f>` | `Screen.t` |
+| Bindings and hints | `kit.Bindings` | `qubix::Bindings` | `Bindings` | `Bindings` |
+| A question | `kit.Confirmation` | `qubix::Confirmation` | `Confirmation` | `Confirmation` |
+| A form | `kit.Form` | `qubix::Form` | `Form` | `Form` |
+| A menu of screens | `kit.MenuApp` | `qubix::MenuApp` | `MenuApp` | `Menu_app` |
+| Actions a tick returns, focus loss | yes | no | no | no |
+| Device build | yes | yes | yes, against glibc | not yet |
+
+The model of an OCaml screen is a value: `update` gives the next model and an action, so a test
+can keep the model from before a key. Rust and C++ screens change their own state. Counter in
+Rust, as the binding's tests have it:
+
+```rust
+impl Page for Counter {
+    fn handle_key(&mut self, key: &Key) -> Action {
+        if let Some(question) = &mut self.question {
+            match question.handle_key(key) {
+                Outcome::Pending => return Action::Stay,
+                Outcome::Confirmed => self.count = 0,
+                Outcome::Cancelled => {}
+            }
+            self.question = None;
+            return Action::Stay;
+        }
+        match KEYS.match_key(key) {
+            Some(Command::Less) => self.count -= 1,
+            Some(Command::More) => self.count += 1,
+            Some(Command::Reset) => self.question = Some(Confirmation::new("Reset?", "Keep", "Reset", Choice::Cancel)),
+            Some(Command::Leave) => return Action::Back,
+            None => {}
+        }
+        Action::Stay
+    }
+
+    fn view<'f>(&self, b: &Builder<'f>) -> Screen<'f> {
+        Screen::new(b.format(format_args!("count {}", self.count)), b.text("parts"))
+            .hints(KEYS.hints())
+            .modal(self.question.as_ref().map(|question| b.question(question)))
+    }
+}
+
+qubix::app!(Counter);
+```
+
+The C++ view is a struct with designated initializers, and the question's starting answer is a
+field that doesn't compile when it is left out:
+
+```cpp
+qubix::Screen view(qubix::Builder &b) const {
+    return {
+        .title = b.format("count {}", count),
+        .body = b.text("parts"),
+        .hints = keys.hints(),
+        .modal = question ? std::optional(b.question(*question)) : std::nullopt,
+    };
+}
+```
+
+In OCaml, `Counter.update` and `Counter.view` are ordinary functions, and only the entry point
+mounts the root:
+
+```ocaml
+let view b model =
+  Screen.make ~title:"parts"
+    ~body:(Builder.list_row b model.parts.label ~value:(string_of_int model.parts.value))
+    ~hints:(Bindings.hints keys)
+    ?modal:(Option.map (Builder.dialog b) model.question)
+    ()
+
+let () = Qubix.App.mount ~init:Counter.init ~update:Counter.update ~view:Counter.view ()
+```
+
+The binding keeps the root between calls. The kit calls it on one thread, one call at a time,
+and a root must not call back into those calls. Text made in a view comes from `b.format`, so
+it lasts as long as the frame. A binding's own room is limited, and says so in the log of a
+development build when it is full: Rust formats 128 bytes at a time and keeps 1,024 bytes of
+drawings a frame, C++ formats 1,024 bytes and keeps 256 bytes of drawings, and OCaml keeps 256
+drawings. A drawing that doesn't fit is an empty box.
+
+**The revision of the interface.** `QUBIX_INTERFACE` in the header is the revision of the C
+interface, now 2. It goes up when an app built against the older one could misread the kit: a
+struct passed by value or one the kit writes changes its layout, a callback its signature or an
+enum its numbers. The app's `build.zig` names the revision it was written for, as
+`.interface = 2` in `b.dependency("kit", ...)`, and [c_app.zig](../kit/c_app.zig) stops a build
+for another revision, or one that names none, with a message that says what to do, before
+anything links. Each binding checks the header's revision when it is built, and the kit's tests
+compare the header's structs, sizes, offsets and callbacks with c_app.zig's for this computer,
+64-bit Windows and 64-bit ARM Linux, as on the device.
+
+An app made before revision 2 has its own copy of a binding, such as `src/qubix.rs`, and its
+build names no revision. Keep it on the kit it was made with, by pointing `build.zig.zon` there,
+or migrate it: delete the copy (and `build.rs` in Rust), take the binding from the kit as the
+templates do (`Cargo.toml` in Rust, `qubix/dune` and `test/dune` in OCaml, the include path
+and stand-ins in `build.zig` in C++), register the root with the binding's helper instead of the
+five functions, and pass `.interface = 2`. Revision 2 also gave `qubix_theme` a `disabled` colour after
+`wallpaper`. The build never changes the app's files.
 
 `zig build` builds every template. Zig compiles C++ itself. For Rust it runs cargo,
 which builds the app as a static library. For OCaml it runs dune, which builds the
 program and the OCaml runtime into one object, and compiles the C stubs that connect
-OCaml to the kit. `zig build test` runs the language's own tests, with stand-ins for
-the kit in Rust and OCaml, then a smoke test: the app starts without a screen, gets
+OCaml to the kit. `zig build test` runs the language's own tests and the binding's, with the
+kit's stand-ins in place of the kit, then a smoke test: the app starts without a screen, gets
 keys on its standard input and must quit cleanly.
 
 Apps that compute every pixel themselves, such as the [Christmas tree](../apps/christmas-tree),
