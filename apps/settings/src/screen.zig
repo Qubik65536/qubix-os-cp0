@@ -211,7 +211,8 @@ pub const Settings = struct {
     /// The theme chosen here, shown at once. Until then the system's theme is used.
     theme: ?kit.Theme = null,
     save_error: ?anyerror = null,
-    /// Opened on one setting, as from Search: Esc there quits, back to Search.
+    /// Opened on one setting, as from Search: Esc there goes back, which ends Settings and
+    /// shows Search again.
     direct: bool = false,
 
     /// The app in a given state, such as for a picture in the documentation.
@@ -271,7 +272,7 @@ pub const Settings = struct {
         switch (outcome) {
             .select => {},
             .confirm => self.open = self.group,
-            .cancel => return .quit,
+            .cancel => return .back,
         }
         return .none;
     }
@@ -323,56 +324,56 @@ pub const Settings = struct {
         if (!event.down or event.ctrl or event.alt) return .none;
         const key = lowered(event);
         const group = self.open orelse return self.handleListKey(key);
-        if (kit.nav(key)) |direction| if (direction == .back and self.direct and self.picked == null) return .quit;
+        if (kit.nav(key)) |direction| if (direction == .back and self.direct and self.picked == null) return .back;
         if (group == .quick_controls) self.handleQuickKey(key) else self.handleGroupKey(group, key);
         return .none;
     }
 
     /// The groups, each with its values in a few words. The rows are compact, so all six show.
-    fn groupList(self: *const Settings, ui: *kit.Ui) *kit.ui.Element {
+    fn groupList(self: *const Settings, b: kit.Builder) kit.Element {
         var items: [group_count]kit.ui.ListItem = undefined;
         for (&items, std.enums.values(Group)) |*item, group| {
             var buffer: [24]u8 = undefined;
-            item.* = .{ .label = group.label(), .value = ui.print("{s} >", .{summary(&self.values, group, &buffer)}) };
+            item.* = .{ .label = group.label(), .value = b.format("{s} >", .{summary(&self.values, group, &buffer)}) };
         }
-        return ui.list(&.{ .selected = @backingInt(self.group) }, &items, .{ .compact = true });
+        return b.list(&.{ .selected = @backingInt(self.group) }, &items, .{ .density = .compact });
     }
 
-    /// The rows of a group, each with its value.
-    fn groupRows(self: *const Settings, ui: *kit.Ui, group: Group) *kit.ui.Element {
+    /// The rows of a group, each with its value. The list copies the values into the frame.
+    fn groupRows(self: *const Settings, b: kit.Builder, group: Group) kit.Element {
         var items: [std.meta.fieldNames(Row).len]kit.ui.ListItem = undefined;
+        var buffers: [items.len][8]u8 = undefined;
         const rows = group.rows();
-        for (items[0..rows.len], rows) |*item, row| {
-            var buffer: [8]u8 = undefined;
-            item.* = .{ .label = row.label(), .value = ui.keepBytes(valueText(&self.values, row, &buffer)) };
+        for (items[0..rows.len], rows, buffers[0..rows.len]) |*item, row, *buffer| {
+            item.* = .{ .label = row.label(), .value = valueText(&self.values, row, buffer) };
         }
-        return ui.list(&.{ .selected = self.selectedRow(group) }, items[0..rows.len], .{});
+        return b.list(&.{ .selected = self.selectedRow(group) }, items[0..rows.len], .{});
     }
 
     /// The choices of a row: up to five as the parts of a segmented control, the current one
     /// filled, and more on a slider with the value beside it.
-    fn choices(self: *const Settings, ui: *kit.Ui, row: Row) *kit.ui.Element {
+    fn choices(self: *const Settings, b: kit.Builder, row: Row) kit.Element {
         const count = choiceCount(row);
         if (count > max_segments) {
             var buffer: [8]u8 = undefined;
             // The value has the room of the widest, so the slider keeps its length.
-            const value = ui.row().width(kit.mono.measure("100%")).justify(.end).child(ui.text(ui.keepBytes(valueText(&self.values, row, &buffer))));
-            return ui.row().gap(.medium).alignment(.center).children(.{ ui.slider(sliderPercent(&self.values, row), .{}), value });
+            const value = b.row(b.text(valueText(&self.values, row, &buffer))).width(kit.mono.measure("100%")).justify(.end);
+            return b.row(.{ b.slider(sliderPercent(&self.values, row), .{}), value }).gap(.medium).alignment(.center);
         }
         var labels: [max_segments][]const u8 = undefined;
         for (labels[0..count], 0..) |*label, index| label.* = choiceLabel(row, index);
-        return ui.tabs(&.{ .selected = currentChoice(&self.values, row) }, labels[0..count], .{ .style = .segmented });
+        return b.tabs(&.{ .selected = currentChoice(&self.values, row) }, labels[0..count], .{ .style = .segmented });
     }
 
     /// All eight controls in dense rows, so that every one shows. A line under the rows that
     /// Home shows sets the spares apart, and the row picked for a swap says so in the highlight.
-    fn quickRows(self: *const Settings, ui: *kit.Ui) *kit.ui.Element {
+    fn quickRows(self: *const Settings, b: kit.Builder) kit.Element {
         var items: [order_size]kit.ui.ListItem = undefined;
         for (&items, self.values.quick_controls, 0..) |*item, control, index| {
             const is_picked = self.picked == index;
             item.* = .{
-                .label = ui.print("{d}  {s}", .{ index + 1, control.label() }),
-                .value = if (is_picked) "Picked" else if (index < settings.panel_rows) ui.print("Row {d}", .{index + 1}) else "Spare",
+                .label = b.format("{d}  {s}", .{ index + 1, control.label() }),
+                .value = if (is_picked) "Picked" else if (index < settings.panel_rows) b.format("Row {d}", .{index + 1}) else "Spare",
                 .value_color = if (is_picked) .highlight else null,
             };
         }
@@ -380,20 +381,20 @@ pub const Settings = struct {
         const selected = self.selectedRow(.quick_controls);
         const on_home: kit.ListState = .{ .selected = selected };
         const spares: kit.ListState = .{ .selected = if (selected >= settings.panel_rows) selected - settings.panel_rows else order_size };
-        return ui.column().children(.{
-            ui.column().paddingBottom(.tiny).borderBottom(.highlight).child(ui.list(&on_home, items[0..settings.panel_rows], .{ .dense = true })),
-            ui.list(&spares, items[settings.panel_rows..], .{ .dense = true }),
+        return b.column(.{
+            b.column(b.list(&on_home, items[0..settings.panel_rows], .{ .density = .dense })).paddingBottom(.tiny).borderBottom(.highlight),
+            b.list(&spares, items[settings.panel_rows..], .{ .density = .dense }),
         });
     }
 
     /// A failed save, on the line under the rows.
-    fn saveMessage(self: *const Settings, ui: *kit.Ui) ?*kit.ui.Element {
+    fn saveMessage(self: *const Settings, b: kit.Builder) ?kit.Element {
         const problem = self.save_error orelse return null;
-        return ui.textf("Not saved: {t}", .{problem}).ellipsis().color(.highlight).paddingLeft(.small);
+        return b.textf("Not saved: {t}", .{problem}).ellipsis().color(.highlight).paddingLeft(.small);
     }
 
-    fn title(self: *const Settings, ui: *kit.Ui) []const u8 {
-        if (self.picked) |row| return ui.print("swap row {d}", .{row + 1});
+    fn title(self: *const Settings, b: kit.Builder) []const u8 {
+        if (self.picked) |row| return b.format("swap row {d}", .{row + 1});
         const group = self.open orelse return "settings";
         // Quick Controls has no room for a failed save, and says so in the title.
         if (group == .quick_controls and self.save_error != null) return "settings / not saved";
@@ -423,23 +424,32 @@ pub const Settings = struct {
         };
     }
 
-    pub fn view(self: *const Settings, ui: *kit.Ui) void {
-        // A theme chosen here shows at once. The system applies it when Settings quits.
-        if (self.theme) |*own| ui.useTheme(own);
-        ui.title(self.title(ui));
-        ui.hints(self.hints());
-        const group = self.open orelse return ui.add(.{
-            self.groupList(ui),
-            ui.spacer(),
-            self.saveMessage(ui) orelse ui.text("Choose a group").paddingLeft(.small),
-        });
-        if (group == .quick_controls) return ui.add(self.quickRows(ui));
-        ui.add(.{
-            self.groupRows(ui, group),
-            ui.spacer(),
-            self.saveMessage(ui),
-            self.choices(ui, group.rows()[self.selectedRow(group)]),
-        });
+    /// The list of groups, a group's rows and the choices of the selected one, or the order of
+    /// Quick Controls.
+    fn body(self: *const Settings, b: kit.Builder) kit.Element {
+        const group = self.open orelse return b.column(.{
+            self.groupList(b),
+            b.spacer(),
+            self.saveMessage(b) orelse b.text("Choose a group").paddingLeft(.small),
+        }).gap(.screen);
+        if (group == .quick_controls) return self.quickRows(b);
+        return b.column(.{
+            self.groupRows(b, group),
+            b.spacer(),
+            self.saveMessage(b),
+            self.choices(b, group.rows()[self.selectedRow(group)]),
+        }).gap(.screen);
+    }
+
+    pub fn view(self: *const Settings, b: kit.Builder) kit.Screen {
+        // A theme chosen here shows at once, so it comes before the rows that take their look
+        // from it. The system applies it when Settings quits.
+        if (self.theme) |*own| b.useTheme(own);
+        return .{
+            .title = self.title(b),
+            .body = self.body(b),
+            .hints = .of(self.hints()),
+        };
     }
 
     /// The whole frame, for the snapshots, which draw Settings outside the runtime.
@@ -499,7 +509,7 @@ test "a value changes in place, and Esc returns to the same group" {
     _ = press(&screen, "x\nqf\n");
     try std.testing.expectEqual(Group.display, screen.open.?);
     try std.testing.expectEqual(1, screen.selectedRow(.display));
-    try std.testing.expectEqual(kit.Action.quit, press(&screen, "qq"));
+    try std.testing.expectEqual(kit.Action.back, press(&screen, "qq"));
 }
 
 test "values stop at the ends of their choices" {
@@ -552,7 +562,7 @@ test "Enter picks and swaps, and Esc cancels a pick" {
     // The same row twice is no swap.
     _ = press(&screen, "22");
     try std.testing.expectEqual(Control.wifi, screen.values.quick_controls[1]);
-    try std.testing.expectEqual(kit.Action.quit, press(&screen, "qq"));
+    try std.testing.expectEqual(kit.Action.back, press(&screen, "qq"));
 }
 
 test "every change is saved, and a failed save is shown" {
@@ -582,21 +592,21 @@ test "every change is saved, and a failed save is shown" {
     screen.render(&test_canvas, .{ .theme = &theme, .status = .{} });
 }
 
-test "a setting's name opens its row, and Esc there quits" {
+test "a setting's name opens its row, and Esc there goes back" {
     var screen: Settings = .{};
     try std.testing.expect(screen.openAt("screen-timeout"));
     try std.testing.expectEqual(Group.display, screen.open.?);
     try std.testing.expectEqual(1, screen.selectedRow(.display));
     _ = press(&screen, "c");
     try std.testing.expectEqual(settings.ScreenTimeout.@"5min", screen.values.screen_timeout);
-    try std.testing.expectEqual(kit.Action.quit, press(&screen, "q"));
+    try std.testing.expectEqual(kit.Action.back, press(&screen, "q"));
 
     var quick: Settings = .{};
     try std.testing.expect(quick.openAt("quick-controls"));
     try std.testing.expectEqual(Group.quick_controls, quick.open.?);
     // Esc cancels a pick first.
     try std.testing.expectEqual(kit.Action.none, press(&quick, "3q"));
-    try std.testing.expectEqual(kit.Action.quit, press(&quick, "q"));
+    try std.testing.expectEqual(kit.Action.back, press(&quick, "q"));
 
     var other: Settings = .{};
     try std.testing.expect(!other.openAt("lamp"));
@@ -639,7 +649,7 @@ test "random keys keep every rule" {
     for (0..5000) |step| {
         const before = screen.values;
         const was_quick = screen.open == .quick_controls;
-        if (press(&screen, &.{keys[random.uintLessThan(usize, keys.len)]}) == .quit) screen = .{ .values = screen.values };
+        if (press(&screen, &.{keys[random.uintLessThan(usize, keys.len)]}) == .back) screen = .{ .values = screen.values };
         try expectRules(&screen);
         if (was_quick) {
             var unchanged = screen.values;
@@ -650,7 +660,22 @@ test "random keys keep every rule" {
         // Esc leads out from anywhere: cancel a pick, close the group, leave the app.
         var leaving = screen;
         var presses: usize = 0;
-        while (press(&leaving, "q") != .quit) : (presses += 1) try std.testing.expect(presses < 3);
+        while (press(&leaving, "q") != .back) : (presses += 1) try std.testing.expect(presses < 3);
+    }
+}
+
+test "each screen is built without mistakes, in a small part of the frame's storage" {
+    const theme = kit.BuiltInTheme.default.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    for ([_]?Group{ null, .display, .sound, .radio, .keys, .power, .quick_controls }) |group| {
+        var screen = Settings.showing(.{}, group, 2, if (group == .quick_controls) 1 else null);
+        screen.save_error = error.AccessDenied;
+        screen.theme = kit.BuiltInTheme.orange.load();
+        var ui: kit.Ui = .begin(&test_canvas, context);
+        kit.ui.build(&ui, &screen);
+        ui.end();
+        try std.testing.expectEqual(null, ui.problem);
+        try std.testing.expect(ui.used <= 192 and ui.count <= 48);
     }
 }
 
