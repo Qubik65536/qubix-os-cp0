@@ -66,13 +66,14 @@ fn splitLine(raw: []const u8) ?Line {
     return .{ .keyword = line[0..end], .arguments = rest };
 }
 
-/// The words of the arguments. Double quotes keep spaces inside one word.
+/// The words of the arguments. Double quotes keep spaces inside one word, and a word that starts
+/// with # starts a comment.
 const Words = struct {
     rest: []const u8,
 
     fn next(self: *Words) ?[]const u8 {
         self.rest = std.mem.trimStart(u8, self.rest, " \t");
-        if (self.rest.len == 0) return null;
+        if (self.rest.len == 0 or self.rest[0] == '#') return null;
         if (self.rest[0] == '"') {
             const end = std.mem.indexOfScalarPos(u8, self.rest, 1, '"') orelse self.rest.len;
             const word = self.rest[1..end];
@@ -86,8 +87,8 @@ const Words = struct {
     }
 };
 
-/// Whether `text` matches a pattern with * for any characters and ? for one, ignoring case
-/// as ssh does for host names.
+/// Whether `text` matches a pattern with * for any characters and ? for one. Capitals matter,
+/// as they do to ssh when it reads Host lines.
 pub fn matches(pattern: []const u8, text: []const u8) bool {
     if (pattern.len == 0) return text.len == 0;
     if (pattern[0] == '*') {
@@ -95,7 +96,7 @@ pub fn matches(pattern: []const u8, text: []const u8) bool {
         return false;
     }
     if (text.len == 0) return false;
-    if (pattern[0] != '?' and std.ascii.toLower(pattern[0]) != std.ascii.toLower(text[0])) return false;
+    if (pattern[0] != '?' and pattern[0] != text[0]) return false;
     return matches(pattern[1..], text[1..]);
 }
 
@@ -258,14 +259,24 @@ test "hosts are listed once, without patterns, with the values ssh would use" {
     try std.testing.expectEqualStrings("build bot", build.user.slice());
 }
 
-test "patterns match with * and ?, ignoring case" {
+test "patterns match with * and ?, and capitals matter" {
     try std.testing.expect(matches("*", "anything"));
-    try std.testing.expect(matches("*.example.org", "Media.Example.org"));
+    try std.testing.expect(matches("*.example.org", "Media.example.org"));
+    try std.testing.expect(!matches("*.example.org", "media.Example.org"));
     try std.testing.expect(!matches("*.example.org", "example.org"));
     try std.testing.expect(matches("node-?", "node-1"));
     try std.testing.expect(!matches("node-?", "node-10"));
     try std.testing.expect(blockApplies("*.example.org !secret.example.org", "media.example.org"));
     try std.testing.expect(!blockApplies("*.example.org !secret.example.org", "secret.example.org"));
+}
+
+test "a comment after the values isn't a host, a user or an address" {
+    const hosts = &test_hosts;
+    parse("Host attic # the old server\n  HostName 192.0.2.40 # wired\n  User \"#1\"\nHost * # all\n", hosts);
+    try std.testing.expectEqual(1, hosts.count);
+    try std.testing.expectEqualStrings("attic", hosts.hosts[0].name.slice());
+    try std.testing.expectEqualStrings("192.0.2.40", hosts.hosts[0].address.slice());
+    try std.testing.expectEqualStrings("#1", hosts.hosts[0].user.slice());
 }
 
 test "an empty file, a file of patterns and a broken line list nothing and don't fail" {
