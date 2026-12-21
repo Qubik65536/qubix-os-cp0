@@ -33,6 +33,7 @@ pub fn main(init: std.process.Init) !void {
         keyboard.computers_file = .{ .io = io, .path = path };
         if (storage.load(io, path, file_buffer[0..computers.max_file_size])) |text| keyboard.computers = .parse(text);
     }
+    defer keyboard.close();
     try kit.run(init, &keyboard);
 }
 

@@ -329,6 +329,11 @@ pub const Keyboard = struct {
         self.changed();
     }
 
+    /// The app ends, also when the system closed it: the computer keeps no key and no keyboard.
+    pub fn close(self: *Keyboard) void {
+        if (self.screen != .devices) self.backToDevices(null);
+    }
+
     pub fn tickInterval(self: *const Keyboard) ?u32 {
         var interval: ?u32 = self.out.transport.pollInterval();
         const others = [_]?u32{
@@ -694,6 +699,15 @@ test "a drag ends with Modes, focus loss and a lost connection, and the next cli
     try std.testing.expect(simulatedOf(app).computer.buttons.left);
     _ = send(app, "key up space");
     try expectIdle(app);
+}
+
+test "closing the app lets go of a held key and ends the connection" {
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = send(app, "key down a");
+    app.close();
+    try expectIdle(app);
+    try std.testing.expectEqual(transports.State.idle, app.out.transport.state());
 }
 
 test "Bluetooth LE says that it isn't built, in the list" {
