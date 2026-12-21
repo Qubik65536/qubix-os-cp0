@@ -478,8 +478,10 @@ pub const Recorder = struct {
         if (self.playing) {
             self.position_ms = @min(self.position_ms + elapsed_ms, self.duration_ms);
             if (self.hasLines()) self.selected = self.transcript.sentenceAt(self.position_ms) orelse 0;
-            // The player keeps what it has buffered: it ends by itself and is ended at the next play.
-            if (self.position_ms >= self.duration_ms) self.playing = false;
+            if (self.position_ms >= self.duration_ms) {
+                self.playing = false;
+                self.player.finish();
+            }
         }
         if (self.speech.poll(elapsed_ms)) |outcome| self.finishTranscription(outcome);
     }
@@ -504,6 +506,9 @@ pub const Recorder = struct {
         // Three spoken sentences with pauses, as in the sketch.
         var noise: u32 = 7;
         for (&self.outline, 0..) |*bar, index| {
+            const had_sound = self.player.problem == null;
+            self.player.feed();
+            if (self.player.problem) |problem| if (had_sound) self.say(problem);
             noise = noise *% 1103515245 +% 12345;
             const at = index * 9000 / recordings.outline_bars % 3000;
             bar.* = if (at < 1300) @intCast(150 + (noise >> 16) % 100) else 0;
