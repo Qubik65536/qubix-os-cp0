@@ -347,6 +347,7 @@ pub const Pty = struct {
 
     /// Whether the terminal shows what is typed: the program has turned echo back on.
     pub fn echoes(self: *const Pty) bool {
+        if (!supported) return false;
         const settings = std.posix.tcgetattr(self.master) catch return false;
         return settings.lflag.ECHO;
     }
