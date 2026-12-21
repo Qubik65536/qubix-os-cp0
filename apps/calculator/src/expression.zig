@@ -23,6 +23,10 @@ const max_name = 12;
 pub const max_body = 64;
 /// How deep brackets and calls may nest, so that a function that calls itself stops.
 const max_depth = 32;
+/// A plot's range stays below this, and is no finer than this part of its numbers, so that its
+/// points stay apart.
+const largest_range = 1e300;
+const finest_range = 1e-12;
 /// The x range of a plot that gives none.
 pub const default_range = [2]f64{ -5, 5 };
 
@@ -195,7 +199,8 @@ pub const Session = struct {
     fn range(self: *const Session, low: []const u8, high: []const u8) Error![2]f64 {
         const from = try (try self.evaluate(low)).value.plainReal();
         const to = try (try self.evaluate(high)).value.plainReal();
-        if (!(from < to) or std.math.isInf(from) or std.math.isInf(to)) return error.Range;
+        const size = @max(@abs(from), @abs(to));
+        if (size > largest_range or to - from <= size * finest_range) return error.Range;
         return .{ from, to };
     }
 
@@ -775,6 +780,8 @@ test "mistakes are named, not guessed" {
         .{ "q + 1", error.UnknownName },
         .{ "sqrt(-1)", error.NotReal },
         .{ "(-8)^(1/3)", error.NotReal },
+        .{ "plot(x, 1e15, 1e15 + 1e-3)", error.Range },
+        .{ "plot(x, -1e308, 1e308)", error.Range },
         .{ "pi = 3", error.BuiltIn },
         .{ "i = 3", error.BuiltIn },
         .{ "f(x) = x +", error.Syntax },

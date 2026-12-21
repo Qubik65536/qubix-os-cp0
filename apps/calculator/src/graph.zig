@@ -17,6 +17,10 @@ const steps_per_line = 5;
 /// The view zooms by halves and doubles, and no further than this.
 const smallest_span = 1e-9;
 const largest_span = 1e12;
+/// Nor finer than this part of its numbers, where neighbouring points would become one.
+const finest_span = 1e-12;
+/// Values beyond this don't stretch the y range, so that its size stays a number.
+const largest_fit = 1e300;
 /// Labels keep at least this many pixels apart.
 const label_gap_x = 56;
 const label_gap_y = 28;
@@ -76,13 +80,24 @@ pub const Graph = struct {
         for (0..samples + 1) |index| {
             const x = self.x[0] + (self.x[1] - self.x[0]) * @as(f64, @floatFromInt(index)) / samples;
             const y = self.at(session, x) orelse continue;
-            low = @min(low, y);
-            high = @max(high, y);
+            low = @min(low, @max(y, -largest_fit));
+            high = @max(high, @min(y, largest_fit));
         }
         if (low > high) return .{ -1, 1 };
-        if (high - low < 1e-9) return .{ low - 1, high + 1 };
+        const size = @max(@abs(low), @abs(high));
+        if (high - low < 1e-9 * @max(1, size)) {
+            // A flat curve lies in the middle.
+            const room = @max(1, size / 10);
+            return .{ low - room, high + room };
+        }
         const margin = (high - low) / 10;
         return .{ low - margin, high + margin };
+    }
+
+    /// Whether a range of this size is as small, or as large, as the view may get.
+    fn atLimit(range: [2]f64, span: f64, in: bool) bool {
+        if (!in) return span > largest_span and span > range[1] - range[0];
+        return span < @max(@abs(range[0]), @abs(range[1])) * finest_span;
     }
 
     pub fn step(self: *const Graph) f64 {
@@ -115,10 +130,26 @@ pub const Graph = struct {
     pub fn zoom(self: *Graph, session: *const Session, in: bool) void {
         const factor: f64 = if (in) 0.5 else 2;
         const span = (self.x[1] - self.x[0]) * factor;
-        if (span < smallest_span or span > largest_span) return;
+        if (in and span < smallest_span) return;
+        if (atLimit(self.x, span, in) or (in and atLimit(self.y, (self.y[1] - self.y[0]) * factor, in))) return;
+        if (!in and self.y[1] - self.y[0] > largest_fit) return;
         const centre_y = if (self.at(session, self.cursor)) |y| std.math.clamp(y, self.y[0], self.y[1]) else (self.y[0] + self.y[1]) / 2;
         self.x = .{ self.cursor + (self.x[0] - self.cursor) * factor, self.cursor + (self.x[1] - self.cursor) * factor };
         self.y = .{ centre_y + (self.y[0] - centre_y) * factor, centre_y + (self.y[1] - centre_y) * factor };
+    }
+
+    /// Whether the curve runs on between two points far apart, rather than jumps, as at an
+    /// asymptote. The part where it moves most is halved again and again: that part of a steep
+    /// curve gets small, and a jump stays as high.
+    fn runsOn(self: *const Graph, session: *const Session, from: [2]f64, to: [2]f64) bool {
+        var a = from;
+        var b = to;
+        for (0..10) |_| {
+            const x = (a[0] + b[0]) / 2;
+            const y = self.at(session, x) orelse return false;
+            if (@abs(y - a[1]) > @abs(b[1] - y)) b = .{ x, y } else a = .{ x, y };
+        }
+        return @abs(b[1] - a[1]) < @abs(to[1] - from[1]) / 2;
     }
 
     /// Where a point of the plot is drawn in a rect, in pixels.
@@ -149,8 +180,22 @@ fn drawSegment(canvas: *kit.Canvas, from: [2]f32, to: [2]f32, color: kit.Color) 
     }, color);
 }
 
+/// A point far off the screen, such as the origin after zooming in, stays far off it, within
+/// what a pixel's number holds.
 fn pixel(value: f32) i32 {
-    return @intFromFloat(@round(value));
+    return @intFromFloat(@round(std.math.clamp(value, -10_000, 10_000)));
+}
+
+/// The part of a line between two heights, or null when none of it is.
+fn clipped(from: [2]f32, to: [2]f32, top: f32, bottom: f32) ?[2][2]f32 {
+    if (@max(from[1], to[1]) < top or @min(from[1], to[1]) > bottom) return null;
+    var ends = [2][2]f32{ from, to };
+    for (&ends) |*end| {
+        const y = std.math.clamp(end[1], top, bottom);
+        // Far ends are too large to divide by, and there the line is as good as upright.
+        if (y != end[1]) end.* = .{ from[0] + (to[0] - from[0]) * std.math.clamp((y - from[1]) / (to[1] - from[1]), 0, 1), y };
+    }
+    return ends;
 }
 
 /// Grid lines and their labels along one axis.
@@ -197,16 +242,22 @@ fn drawDotted(canvas: *kit.Canvas, from: [2]i32, to: [2]i32, color: kit.Color) v
 }
 
 fn drawCurve(graph: *const Graph, session: *const Session, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
-    var previous: ?[2]f32 = null;
+    // The last point, in the plot's coordinates.
+    var previous: ?[2]f64 = null;
     const height: f32 = @floatFromInt(rect.h);
+    const top: f32 = @floatFromInt(rect.y - 2);
     for (0..@intCast(rect.w)) |column| {
         const x = graph.x[0] + (graph.x[1] - graph.x[0]) * @as(f64, @floatFromInt(column)) / @as(f64, @floatFromInt(rect.w - 1));
-        const point: ?[2]f32 = if (graph.at(session, x)) |y| graph.toScreen(rect, x, y) else null;
-        // A jump of more than the height, as at an asymptote, isn't joined.
-        if (point != null and previous != null and @abs(point.?[1] - previous.?[1]) < height) {
-            drawSegment(canvas, previous.?, point.?, theme.name);
-        }
-        previous = point;
+        const point: ?[2]f64 = if (graph.at(session, x)) |y| .{ x, y } else null;
+        defer previous = point;
+        const to = point orelse continue;
+        const from = previous orelse continue;
+        const end = graph.toScreen(rect, to[0], to[1]);
+        const start = graph.toScreen(rect, from[0], from[1]);
+        const part = clipped(start, end, top, top + height + 4) orelse continue;
+        // A jump, as at an asymptote, isn't joined; a small step is.
+        if (@abs(end[1] - start[1]) >= height / 4 and !graph.runsOn(session, from, to)) continue;
+        drawSegment(canvas, part[0], part[1], theme.name);
     }
 }
 
@@ -318,9 +369,81 @@ test "a curve without a real value has no cursor value, and zoom has limits" {
     try std.testing.expect(graph.x[1] - graph.x[0] >= smallest_span);
     for (0..200) |_| graph.zoom(&session, false);
     try std.testing.expect(graph.x[1] - graph.x[0] <= largest_span);
+    // A range wider than the limit still zooms in.
+    var wide = try opened(&session, "plot(x, -1e13, 1e13)");
+    wide.zoom(&session, true);
+    try std.testing.expectEqual(1e13, wide.x[1] - wide.x[0]);
 }
 
 var test_canvas: kit.Canvas = .{};
+
+const test_rect: kit.Rect = .{ .x = 4, .y = 40, .w = 312, .h = 111 };
+
+fn drawTest(graph: *const Graph, session: *const Session) kit.Theme {
+    const theme = kit.BuiltInTheme.default.load();
+    test_canvas.setScale(1);
+    test_canvas.clear(theme.background);
+    draw(.{ .graph = graph, .session = session }, &test_canvas, test_rect, &theme);
+    return theme;
+}
+
+test "any plot draws, however far it zooms and pans" {
+    var session: Session = .{};
+    for ([_][]const u8{
+        "plot(1/x)",     "plot(tan(x))",                  "plot(1e20)",               "plot(1e17 + x)",
+        "plot(1e308*x)", "plot(-1e308*x)",                "plot(1/(x - 1)^30)",       "plot(x, 1e299, 1e300)",
+        "plot(1/0)",     "plot(1e-300*x)",                "plot(x, 0, 1, 0, 1e-300)", "plot(x, -5, 5, -1e300, 1e300)",
+        "plot(5 m)",     "plot(x^9, -5, 5, -1e-9, 1e-9)", "plot(1/x, -5, 5, -1, 1)",
+    }) |line| {
+        var graph = try opened(&session, line);
+        _ = drawTest(&graph, &session);
+        for (0..3) |_| graph.trace(1);
+        for (0..50) |_| graph.zoom(&session, true);
+        _ = drawTest(&graph, &session);
+        for (0..5) |_| graph.pan(1, 1);
+        _ = drawTest(&graph, &session);
+        for (0..200) |_| graph.zoom(&session, false);
+        _ = drawTest(&graph, &session);
+        for (0..5) |_| graph.pan(-1, -1);
+        graph.trace(-1);
+        _ = drawTest(&graph, &session);
+    }
+}
+
+/// How many pixels of a column show something over the tile and the grid, such as the curve.
+fn curvePixels(column: i32, theme: *const kit.Theme) usize {
+    var count: usize = 0;
+    for (@intCast(test_rect.y)..@intCast(test_rect.y + test_rect.h)) |y| {
+        const shown = test_canvas.pixels[y * kit.width + @as(usize, @intCast(column))];
+        if (!std.meta.eql(shown, theme.tile) and !std.meta.eql(shown, theme.wallpaper)) count += 1;
+    }
+    return count;
+}
+
+test "a steep curve is joined, and an asymptote or a jump isn't" {
+    var session: Session = .{};
+    // The line crosses the whole view within a pixel of x = 0.3.
+    var graph = try opened(&session, "plot(1000*(x - 0.3), -5, 5, -1, 1)");
+    graph.cursor = 5;
+    var theme = drawTest(&graph, &session);
+    const crossing = graph.toScreen(test_rect, 0.3, 0)[0];
+    var steep: usize = 0;
+    for (0..3) |near| steep += curvePixels(pixel(crossing) - 1 + @as(i32, @intCast(near)), &theme);
+    try std.testing.expect(steep > 80);
+    for ([_][]const u8{ "plot(1/(x - 0.3), -5, 5, -1, 1)", "plot(9*floor(x - 0.3), -5, 5, -1, 1)" }) |line| {
+        graph = try opened(&session, line);
+        graph.cursor = 5;
+        theme = drawTest(&graph, &session);
+        steep = 0;
+        for (0..3) |near| steep += curvePixels(pixel(crossing) - 1 + @as(i32, @intCast(near)), &theme);
+        try std.testing.expect(steep < 40);
+    }
+    // At pi/2 the points on both sides are in view, less than the height apart.
+    graph = try opened(&session, "plot(tan(x))");
+    theme = drawTest(&graph, &session);
+    const asymptote = graph.toScreen(test_rect, std.math.pi / 2.0, 0);
+    try std.testing.expect(curvePixels(pixel(asymptote[0]), &theme) < 60);
+}
 
 test "the drawing marks the cursor on the curve in both themes" {
     var session: Session = .{};
