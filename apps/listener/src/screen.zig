@@ -78,6 +78,9 @@ fn drawBar(bar: Bar, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Them
     if (bar.peak) |dbm| canvas.fill(.{ .x = track.x + barAt(dbm, track.w), .y = rect.y, .w = 2, .h = rect.h }, bar.mark.of(theme));
 }
 
+/// The example of the system's tour that this app reports done; see kit/example.zig.
+const example_name = "listener-bursts";
+
 pub const Listener = struct {
     io: std.Io,
     radio: Radio = .none,
@@ -103,6 +106,8 @@ pub const Listener = struct {
     saved_left_ms: u32 = 0,
     /// Ticks in a row in which the radio gave no sample.
     silent_ticks: u32 = 0,
+    /// The result of the tour's example was seen, for the tests.
+    example_reached: bool = false,
 
     pub fn init(io: std.Io, radio: Radio, home: []const u8) Listener {
         var listener: Listener = .{ .io = io, .radio = radio, .home = home };
@@ -239,12 +244,22 @@ pub const Listener = struct {
         }).len;
     }
 
+    /// A change of view brought the bursts. Only when the system's tour opened
+    /// the app for this example.
+    fn reachExample(self: *Listener) void {
+        if (!std.mem.eql(u8, kit.example.name() orelse return, example_name)) return;
+        self.example_reached = true;
+        kit.example.done();
+    }
+
     pub fn handleKey(self: *Listener, event: kit.KeyEvent) kit.Action {
         if (!event.down) return .none;
         if (event.is(.esc)) return .quit;
+        const before = self.current;
         const views = std.enums.values(View).len;
         if (event.is(.left) or isCharacter(event, 'z')) self.current = @fromBackingInt(@intCast((@backingInt(self.current) + views - 1) % views));
         if (event.is(.right) or isCharacter(event, 'c')) self.current = @fromBackingInt(@intCast((@backingInt(self.current) + 1) % views));
+        if (self.current != before and self.current == .bursts and self.channels().len > 0) self.reachExample();
         const up = event.is(.up) or isCharacter(event, 'f');
         const down = event.is(.down) or isCharacter(event, 'x');
         if (up or down) switch (self.current) {
@@ -374,15 +389,17 @@ pub const Listener = struct {
             .scope => "sub-ghz / scope",
             .bursts => "sub-ghz / bursts",
         });
+        const moves: [2]kit.widgets.Hint = .{ .{ .key = "z/c", .action = "view" }, .{ .key = "f/x", .action = switch (self.current) {
+            .levels => "channel",
+            .scope => "tune",
+            .bursts => "burst",
+        } } };
         if (self.saved_left_ms > 0) {
+            // What was saved takes the room of the other hints for a moment.
             ui.hint("ent", self.savedText(ui));
+            ui.help(&moves);
         } else {
-            ui.hint("z/c", "view");
-            ui.hint("f/x", switch (self.current) {
-                .levels => "channel",
-                .scope => "tune",
-                .bursts => "burst",
-            });
+            ui.hints(&moves);
             ui.hint("ent", "save");
         }
         // The log of bursts stays, whatever happened to the radio.
@@ -436,6 +453,31 @@ fn pressCharacter(listener: *Listener, character: u8) kit.Action {
     return press(listener, .{ .character = character });
 }
 
+/// As if the system opened the app for this example of its tour, or for none with "".
+fn setExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
+}
+
 fn renderBoth(listener: *const Listener) void {
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
         const theme = name.load();
@@ -486,6 +528,33 @@ test "Levels and Scope share the channel, Scope leaves gaps where it didn't list
     // Before the app started there was nothing either.
     try std.testing.expectEqual(null, list[0]);
     renderBoth(listener);
+}
+
+test "the tour's example is done when Bursts shows after a change of view, and only then" {
+    defer setExample("") catch {};
+    for ([_][]const u8{ example_name, "camera-zoom", "" }) |example| {
+        try setExample(example);
+        const listener = startSample();
+        play(listener, 4000);
+        _ = pressCharacter(listener, 'c');
+        try std.testing.expect(!listener.example_reached);
+        _ = pressCharacter(listener, 'c');
+        try std.testing.expectEqual(View.bursts, listener.current);
+        try std.testing.expectEqual(std.mem.eql(u8, example, example_name), listener.example_reached);
+    }
+    // Without a radio no view shows.
+    try setExample(example_name);
+    test_listener = .init(std.testing.io, .none, "");
+    _ = pressCharacter(&test_listener, 'z');
+    try std.testing.expect(!test_listener.example_reached);
+}
+
+test "while the hints say what was saved, the help on Fn+H keeps the other keys" {
+    const listener = startSample();
+    play(listener, 1000);
+    _ = press(listener, .{ .named = .enter });
+    try std.testing.expect(listener.saved_left_ms > 0);
+    try expectHelp(listener, "z/c");
 }
 
 test "an older burst stays selected across views, and Enter saves that one" {
