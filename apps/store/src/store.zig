@@ -33,6 +33,12 @@ const line_room = 38;
 const summary_lines = 2;
 const nothing_changed = "Nothing changed.";
 
+/// The example of the system's tour that this app reports done; see kit/example.zig.
+const example_name = "store-code";
+/// The share code that the example searches for, and the app that has it.
+const example_code = "N42";
+const example_title = "Field Notes";
+
 const Screen = enum { list, find, details };
 
 /// Where the catalogue is.
@@ -141,15 +147,29 @@ pub const Store = struct {
     job: jobs.Job = .{},
     /// How the last job ended: done, failed or cancelled.
     outcome: jobs.Phase = .idle,
+    /// The result of the tour's example was seen, for the tests.
+    example_reached: bool = false,
 
     /// The catalogue and the apps folder together, which every list reads.
     fn apps(self: *const Store) View {
         return .{ .catalogue = &self.catalogue, .installed = &self.installed };
     }
 
+    /// The app of the share code shows in the results. Only when the system's tour opened
+    /// the app for this example.
+    fn reachExample(self: *Store) void {
+        if (!std.mem.eql(u8, kit.example.name() orelse return, example_name)) return;
+        self.example_reached = true;
+        kit.example.done();
+    }
+
     fn search(self: *Store) void {
         self.result_count = lists.search(self.apps(), &self.lists, self.query.text(), &self.results);
         self.result_selection.clamp(self.result_count);
+        if (self.screen != .find or !std.ascii.eqlIgnoreCase(std.mem.trim(u8, self.query.text(), " "), example_code)) return;
+        for (self.results[0..@min(self.result_count, visible_rows)]) |item| {
+            if (std.mem.eql(u8, self.apps().title(item), example_title)) self.reachExample();
+        }
     }
 
     /// Reads the apps folder again and rebuilds the lists, keeping each selection in range.
@@ -572,8 +592,22 @@ pub const Store = struct {
         };
     }
 
+    /// The keys that the hint bar doesn't show, for the help.
+    fn help(self: *const Store, ui: *kit.Ui) void {
+        const count = switch (self.screen) {
+            .list => self.lists.of(self.tab).len,
+            .find => self.result_count,
+            .details => return,
+        };
+        // Letters type in search, so there the arrows take Fn.
+        if (count > 1) ui.help(&.{.{ .key = if (self.screen == .find) "fn+f/x" else "f/x", .action = "select" }});
+        if (count > visible_rows) ui.help(&.{.{ .key = "fn+l/m", .action = "page" }});
+        if (self.screen == .find) ui.help(&.{.{ .key = "ctrl+spc", .action = "input language" }});
+    }
+
     pub fn view(self: *const Store, ui: *kit.Ui) void {
         ui.hints(self.hints());
+        self.help(ui);
         switch (self.screen) {
             .list => {
                 ui.title("store");
@@ -608,6 +642,31 @@ fn press(store: *Store, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
 
 fn typeText(store: *Store, text: []const u8) void {
     for (text) |character| _ = press(store, .{ .character = character });
+}
+
+/// As if the system opened the app for this example of its tour, or for none with "".
+fn setExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
 }
 
 fn finishJob(store: *Store) void {
@@ -784,6 +843,35 @@ test "search from each tab returns to the same list, by name or share code" {
     renderBoth(store);
     _ = press(store, .{ .named = .enter });
     try std.testing.expectEqual(Screen.find, store.screen);
+}
+
+test "the tour's example is done when the code N42 finds Field Notes, and only then" {
+    defer setExample("") catch {};
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    for ([_][]const u8{ example_name, "files-rename", "" }) |example| {
+        try setExample(example);
+        const store = try openStore(&directory, null, .none);
+        // By its name the app shows too, but that isn't the example.
+        _ = press(store, .{ .named = .space });
+        typeText(store, "field");
+        try std.testing.expectEqual(1, store.result_count);
+        for (0..5) |_| _ = press(store, .{ .named = .backspace });
+        typeText(store, "n4");
+        try std.testing.expect(!store.example_reached);
+        typeText(store, "2");
+        try std.testing.expectEqual(std.mem.eql(u8, example, example_name), store.example_reached);
+    }
+}
+
+test "the help on Fn+H has the keys that the hints leave out" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const store = try openStore(&directory, null, .none);
+    try expectHelp(store, "f/x");
+    try expectHelp(store, "fn+l/m");
+    _ = press(store, .{ .named = .space });
+    try expectHelp(store, "ctrl+spc");
 }
 
 test "without a store, Browse says how to set one, and Installed still works" {
