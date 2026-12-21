@@ -33,9 +33,10 @@ pub const Reading = struct {
 
 pub const Kind = enum { rmc, gga, gsv, other, invalid };
 
-/// Whether the two hex digits after * match the XOR of the characters between $ and *.
+/// Whether the two hex digits after * match the XOR of the characters between $ and *. A
+/// sentence without them was cut short, and its last number may be a wrong one.
 fn checksumHolds(line: []const u8) bool {
-    const star = std.mem.lastIndexOfScalar(u8, line, '*') orelse return true; // no checksum given
+    const star = std.mem.lastIndexOfScalar(u8, line, '*') orelse return false;
     if (star + 3 > line.len) return false;
     const given = std.fmt.parseInt(u8, line[star + 1 .. star + 3], 16) catch return false;
     var sum: u8 = 0;
@@ -43,16 +44,30 @@ fn checksumHolds(line: []const u8) bool {
     return sum == given;
 }
 
+/// A number as sentences write it: digits, with a minus and decimals if needed. Never an
+/// exponent or "nan", which parseFloat also reads, nor a size that no reading has.
+fn number(text: []const u8) ?f64 {
+    if (std.mem.indexOfNone(u8, text, "0123456789.-") != null) return null;
+    const value = std.fmt.parseFloat(f64, text) catch return null;
+    return if (@abs(value) < 1_000_000) value else null;
+}
+
 /// "4807.038" with "N" is 48 degrees and 7.038 minutes north.
 pub fn parseCoordinate(value: []const u8, hemisphere: []const u8) ?f64 {
     const dot = std.mem.indexOfScalar(u8, value, '.') orelse value.len;
-    if (dot < 3) return null;
-    const degrees = std.fmt.parseFloat(f64, value[0 .. dot - 2]) catch return null;
-    const minutes = std.fmt.parseFloat(f64, value[dot - 2 ..]) catch return null;
+    if (dot < 3 or hemisphere.len != 1) return null;
+    const degrees = number(value[0 .. dot - 2]) orelse return null;
+    const minutes = number(value[dot - 2 ..]) orelse return null;
+    const sign: f64, const most: f64 = switch (hemisphere[0]) {
+        'N' => .{ 1, 90 },
+        'S' => .{ -1, 90 },
+        'E' => .{ 1, 180 },
+        'W' => .{ -1, 180 },
+        else => return null,
+    };
     const result = degrees + minutes / 60;
-    if (std.mem.eql(u8, hemisphere, "S") or std.mem.eql(u8, hemisphere, "W")) return -result;
-    if (std.mem.eql(u8, hemisphere, "N") or std.mem.eql(u8, hemisphere, "E")) return result;
-    return null;
+    if (degrees < 0 or minutes < 0 or minutes >= 60 or result > most) return null;
+    return sign * result;
 }
 
 fn parseTime(text: []const u8) ?[3]u8 {
@@ -72,11 +87,6 @@ fn parseDate(text: []const u8) ?[3]u16 {
     const year = std.fmt.parseInt(u16, text[4..6], 10) catch return null;
     if (day < 1 or day > 31 or month < 1 or month > 12) return null;
     return .{ 2000 + year, month, day };
-}
-
-fn number(text: []const u8) ?f64 {
-    if (text.len == 0) return null;
-    return std.fmt.parseFloat(f64, text) catch null;
 }
 
 /// Applies one sentence to the reading and says which it was.
@@ -161,6 +171,37 @@ test "coordinates and checksums" {
     var reading: Reading = .{};
     try std.testing.expectEqual(Kind.invalid, apply("$GPGSV,1,1,12*7B", &reading)); // wrong checksum
     try std.testing.expectEqual(Kind.invalid, apply("garbage", &reading));
+}
+
+/// A sentence with its checksum, for the tests.
+fn sentence(body: []const u8, buffer: []u8) []const u8 {
+    var sum: u8 = 0;
+    for (body) |character| sum ^= character;
+    return std.fmt.bufPrint(buffer, "${s}*{X:0>2}", .{ body, sum }) catch unreachable;
+}
+
+test "a sentence that was cut short changes nothing" {
+    const whole = "$GPRMC,120000.00,A,0000.0060,N,00000.0060,E,2.62,60.0,191226,,,A*52";
+    for (0..whole.len) |length| {
+        var reading: Reading = .{};
+        try std.testing.expectEqual(Kind.invalid, apply(whole[0..length], &reading));
+        try std.testing.expectEqual(Reading{}, reading);
+    }
+}
+
+test "numbers that no reading has are left out" {
+    for ([_][2][]const u8{ .{ "9100.000", "N" }, .{ "18100.000", "E" }, .{ "0060.000", "N" }, .{ "nan", "N" }, .{ "00inf", "N" }, .{ "001e3", "N" }, .{ "-100.0", "N" }, .{ "0100.0", "" }, .{ "0100.0", "NE" } }) |case| {
+        try std.testing.expectEqual(null, parseCoordinate(case[0], case[1]));
+    }
+    var buffer: [128]u8 = undefined;
+    var reading: Reading = .{};
+    _ = apply(sentence("GPRMC,120000.00,A,0000.0060,N,00000.0060,E,1e300,inf,191226,,,A", &buffer), &reading);
+    _ = apply(sentence("GPGGA,120000.00,0000.0060,N,00000.0060,E,1,08,nan,99999999999999999999.0,M,0.0,M,,", &buffer), &reading);
+    try std.testing.expect(reading.has_fix and reading.latitude != null);
+    try std.testing.expectEqual(null, reading.speed_kmh);
+    try std.testing.expectEqual(null, reading.course);
+    try std.testing.expectEqual(null, reading.hdop);
+    try std.testing.expectEqual(null, reading.altitude);
 }
 
 test "random lines never crash" {
