@@ -293,7 +293,7 @@ Children are attached during the call. Descriptors such as list items, and the d
 drawing, are taken by value; what they point to, such as a bitmap, a text field or a list
 state, must stay put until the frame is painted. A frame has 256 elements and 8 KiB for text
 and drawing data. Search uses about 140 bytes and 20 elements, Settings 140 bytes and 36
-elements. A mistake in building a frame, such as an element from an earlier frame, one given
+elements, and the screens of Tools at most 110 bytes and 29 elements. A mistake in building a frame, such as an element from an earlier frame, one given
 a second parent or a sheet beside an element that isn't shown, leaves that part out; a build
 with safety checks says once in its log which mistake it was, and tests read it as
 `ui.problem`.
@@ -310,6 +310,103 @@ and C or their arrows; where the letters type, `.{ .named = .up }` is the arrow 
 two keys in one hint, `f/x select`. A `.modal`, such as a question, brings its own hints,
 which replace the screen's until it closes. While a text field spells a word, its hints
 replace them too. `kit.Hints.of` takes hints written by hand.
+
+**Controls, forms, questions and menus.** A control keeps its value with its keys: a
+`kit.SliderState` or `kit.StepperState` moves by a step between two limits with Z and C,
+a `kit.SwitchState` or `kit.CheckboxState` turns over with Enter, and a
+`kit.ChoiceState` chooses one of a few options with Z and C. Each answers a key as a text
+field does: `.changed` when the value moved, `.used` when it took the key and nothing
+changed, such as at a limit, and `.ignored` for a key that is the screen's, such as Esc or
+Ctrl+C. Its `hints()` come from the same bindings, which `.keys` can remap or relabel.
+Lists and tabs give their hints the same way. A `kit.Confirmation` is a question with two
+answers. Each caller names the answer that starts selected, so a reader sees what Enter does,
+and the question says which answer was given by name. While open it takes every key.
+Counter, from the [examples](../kit/examples/tools), with a stepper in its row and a reset
+question:
+
+```zig
+pub fn handleKey(self: *Counter, event: kit.KeyEvent) kit.Action {
+    if (self.question) |*question| {
+        switch (question.handleKey(event)) {
+            .pending => return .none,
+            .cancelled => {},
+            .confirmed => self.parts.count.value = 0,
+        }
+        // The Esc that closes the question can't also leave the counter.
+        self.question = null;
+        return .none;
+    }
+    switch (self.parts.count.handleKey(event)) {
+        .changed, .used => return .none,
+        .ignored => {},
+    }
+    switch (self.keys.match(event) orelse return .none) {
+        .reset => self.question = .init(.{
+            .message = "Reset the count?",
+            .confirm_label = "Reset",
+            .cancel_label = "Keep",
+            // Keep is selected first, so a second Enter keeps the count.
+            .default_choice = .cancel,
+        }),
+        .back => return .back,
+    }
+    return .none;
+}
+```
+
+Its view gives `.modal = if (self.question) |*question| b.dialog(question) else null`,
+whose hints replace the screen's while it is open.
+
+A `kit.Form` declares its fields once, each a label and a control. It gives each key to
+the focused control first, then moves the focus with F/X, or with the arrows where a text
+field has the letters, and with Tab. A change names its field, and the screen decides what to
+do with the value. `b.form(&self.controls)` draws a row for each field, and
+`self.controls.hints()` gives the focused one's hints. A text field that has the focus is
+`self.controls.textFocus()`, which the screen gives as its `.focus`. `reject(.city)` marks
+a field wrong and moves the focus there. From Preferences:
+
+```zig
+pub const Controls = kit.Form(.{
+    .volume = kit.field("Volume", kit.SliderState.init(.{ .min = 0, .max = 100, .step = 10, .value = 70 })),
+    .brightness = kit.field("Brightness", kit.SliderState.init(.{ .min = 0, .max = 100, .step = 5, .value = 40 })),
+});
+
+pub fn handleKey(self: *Preferences, event: kit.KeyEvent) kit.Action {
+    switch (self.controls.handleKey(event)) {
+        .changed => |field| {
+            switch (field) {
+                .volume => self.pending_volume = self.controls.value(.volume),
+                .brightness => self.pending_brightness = self.controls.value(.brightness),
+            }
+            return .none;
+        },
+        .used => return .none,
+        .ignored => {},
+    }
+    if (keys.match(event) != null) return .back;
+    return .none;
+}
+```
+
+A menu of screens is one declaration. `kit.MenuApp` keeps one state for each entry, gives
+keys, frames and time to the open one only, and returns to the same row on its Back. Any
+other action, such as `.quit`, goes on to the runtime. An app with a home of its own keeps a
+`kit.Navigation` of the same entries, opens one with `open(.counter)` and handles a key
+itself when `handleKey` returns null. Work that goes on after a screen closes stays with the
+app. Tools:
+
+```zig
+pub const App = kit.MenuApp("tools", .{
+    .counter = kit.page("counter", Counter),
+    .second_counter = kit.page("counter 2", Counter),
+    .inventory = kit.page("inventory", Inventory),
+    .stopwatch = kit.page("stopwatch", Stopwatch),
+    .preferences = kit.page("preferences", Preferences),
+    .contact = kit.page("contact", Contact),
+});
+```
+
+These come from the files of the examples as they are, and the kit's tests build and run them.
 
 A box of the app's own can look selected as the kit's do: `b.selectable(box, selected)` gives
 it the look of a selected list row, filled or framed as the theme says, and

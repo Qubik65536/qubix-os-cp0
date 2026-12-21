@@ -601,9 +601,9 @@ screen free of numbers.
   notification; the kit draws them in their places and on top. A text field's
   candidates, and its hints while a word is spelled, take over by themselves. No app
   places a bar or a dialog by hand, so every screen agrees.
-- **Behaviour apart from looks.** `ListState` and `TabsState` take the keys and say
-  what happened. Components only draw what the state says, in the colour roles of the
-  theme.
+- **Behaviour apart from looks.** `ListState`, `TabsState` and the controls take the
+  keys and say what happened. Components only draw what the state says, in the colour
+  roles of the theme.
 - **Keyboard first.** F/X/Z/C or the arrows, Enter and Esc move through lists and
   tabs. Where a text field has the letters, only the arrows move.
 
@@ -701,55 +701,77 @@ their actions unchanged. Search shows Page Up and Page Down as one
 
 #### Default keys for controls
 
-**Decided, not yet built.** Interactive controls supply their standard
-keys, repeat behaviour and hints. The screen or form forwards input to the
-focused control. An app can override its bindings. A binding change updates
-both the key and its hint. A label override changes only the hint.
+**Built in Zig.** Interactive controls supply their standard keys, repeat
+behaviour and hints: `kit.SliderState`, `kit.StepperState`,
+`kit.SwitchState`, `kit.CheckboxState`, `kit.ChoiceState`, text fields,
+and lists and tabs. The screen or form forwards input to the focused
+control. An app can override its bindings. A binding change updates both
+the key and its hint. A label override changes only the hint. Tested
+headless.
 
-For example, a slider handles Z/C and the left and right arrows. It applies
-its step and stays within its limits. It reports a change only when the
-value moves. The screen handles other keys such as Esc. The app decides
-when to apply or save the value.
+For example, a slider handles Z/C and the left and right arrows, and both
+repeat while held. It applies its step and stays within its limits. It
+reports `.changed` only when the value moves, `.used` at a limit and
+`.ignored` for keys such as Esc or Ctrl+C, which the screen handles. The
+app decides when to apply or save the value. A switch or a checkbox turns
+over once for each press of Enter. A disabled control takes its keys,
+changes nothing and offers no hint; the screen says why. Counter and
+Inventory adjust their counts with a stepper.
 
 #### Focus in forms
 
-**Decided, not yet built.** The kit provides a form helper that keeps
-track of focus and routes keys. With Volume and Brightness sliders, F/X
-moves focus and Z/C adjusts only the focused slider. The highlight and
-key hints follow the same focus. If X and C arrive before the next redraw,
-C adjusts Brightness immediately after X moves focus there.
+**Built in Zig.** `kit.Form` declares its fields once, each a label and a
+control, and keeps track of focus. With Volume and Brightness sliders, F/X
+moves focus and Z/C adjusts only the focused slider. Focus stops at the
+first and last field, and Tab goes round. The highlight and key hints
+follow the same focus. If X and C arrive before the next redraw, C adjusts
+Brightness immediately after X moves focus there. Two instances of a form
+keep their own values and focus. Tested headless with the Preferences and
+Contact examples.
 
 The screen passes events to the form and handles any keys the form leaves
-unused. In text fields, plain letters still type. Custom screens can manage
-focus and route events themselves.
+unused. The focused control gets every event first, releases too. In text
+fields, plain letters still type and the arrows move focus. While a word
+is spelled in Pinyin every key is the word's, so Esc drops the word and
+only the next Esc is the screen's. Focus that moves drops a word half
+spelled. Only the focused field shows its cursor and candidates. A field
+the screen rejects gets focus and a frame in the highlight colour, and
+the screen says why below the form. Custom screens, such as Inventory,
+manage focus and route events themselves.
 
 #### Reporting changes
 
-**Decided, not yet built.** Controls report changes by returning typed
-events. A form updates the value and returns the identity of the field that
-changed. For example, a change to Brightness returns
-`.{ .changed = .brightness }`. The screen reads the new value and decides
-what to apply or save. Moving focus or pressing C at the maximum produces
-no value change. The screen still returns a `kit.Action` to its parent.
+**Built in Zig.** Controls report changes by returning typed events. A
+form updates the value and returns the identity of the field that changed.
+For example, a change to Brightness returns `.{ .changed = .brightness }`.
+The screen reads the new value and decides what to apply or save. Moving
+focus or pressing C at the maximum produces no value change. The screen
+still returns a `kit.Action` to its parent. Tested headless.
 
 #### Confirmation outcomes
 
-**Decided, not yet built.** A confirmation helper handles selection,
-activation and cancellation. It returns `.pending` while the question is
-open, `.cancelled` when the user cancels and `.confirmed` when the user
+**Built in Zig.** `kit.Confirmation` handles selection, activation and
+cancellation. It returns `.pending` while the question is open,
+`.cancelled` when the user cancels and `.confirmed` when the user
 confirms. Each answer keeps its meaning if the buttons change places.
+While open it takes every key, so nothing reaches the screen behind it. A
+key held from before it opened, such as the Enter that opened it, gives
+nothing until it is pressed again. Tested headless.
 
 Each caller must name the initially selected answer. In Zig, the required
 `default_choice` field takes `.cancel` or `.confirm`. Omitting it is a
 compile error. The choice stays with the answer when the labels or their
-order change.
+order change. The hints are `z/c move`, `ent choose` and Esc with the
+cancel answer, such as `esc keep`.
 
 For example, Counter keeps the question open while the user moves between
 Keep and Reset. Counter sets `.default_choice = .cancel`, so Keep starts
 selected. Keep or Esc closes the question without changing the count or
 leaving Counter. Reset closes it and Counter sets the count to zero. The
 screen owns that action. Existing apps keep their current initial selection
-and key behaviour unless changed in a separate design decision.
+and key behaviour unless changed in a separate design decision. OS setup
+uses it with Apply selected first. Files, Infrared, Tailscale, NFC and
+Store still draw their own questions.
 
 #### Navigation within an app
 
@@ -765,14 +787,17 @@ Stopwatch can pause on Back while an app keeps recording a GPS track.
 The app schedules any work that must continue and releases its resources.
 The existing rules for [switching apps](#app-switcher) still apply.
 
-**Decided for a fixed menu, not yet built.** A screen can run on its own or
-open from a menu without changing the screen module. A standard menu and an
-app's own menu can share the same navigation helper. Apps can still handle
-navigation themselves.
+**Built in Zig for a fixed menu.** A screen can run on its own or open from
+a menu without changing the screen module. `kit.MenuApp` is a standard menu
+built on `kit.Navigation`, and an app with a home of its own uses
+`kit.Navigation` directly. Apps can still handle navigation themselves.
+Tools in the examples is one declaration. Tested headless.
 
-For the first version, a menu opens one of a fixed set of screens. Back
-returns to the same menu selection. Each entry keeps its own state, even
-when two entries use the same screen type.
+A menu opens one of a fixed set of screens. Back returns to the same menu
+selection. Each entry keeps its own state, even when two entries use the
+same screen type. Only the open screen gets keys, frames and time, so the
+menu asks for no ticks. A key held across the change of screen gives the
+new one nothing until it is pressed again.
 
 Use the existing event loop, renderer and C callbacks. Keep deeper
 history and background work in the app. If a helper would require
