@@ -3,11 +3,13 @@
 //! An app is any struct with two functions:
 //!
 //!     pub fn handleKey(self: *App, event: kit.KeyEvent) kit.Action
-//!     pub fn view(self: *const App, ui: *kit.Ui) void
+//!     pub fn view(self: *const App, b: kit.Builder) kit.Screen
 //!
-//! view says what is on the screen with the Ui (see ui/ui.zig); the runtime clears the canvas
-//! with the theme's plain background before it, and lays out and paints after it. An app
-//! that draws every pixel itself has render instead:
+//! view builds the elements of a frame and returns the screen they make (see ui/builder.zig);
+//! the runtime clears the canvas with the theme's plain background before it, and lays out
+//! and paints after it. The older view(self, ui: *kit.Ui) void still works. A screen that
+//! another app opens, such as a counter inside a menu, has the same two functions, and its
+//! parent calls them. An app that draws every pixel itself has render instead:
 //!
 //!     pub fn render(self: *const App, canvas: *kit.Canvas, context: kit.Context) void
 //!

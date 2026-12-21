@@ -1,7 +1,15 @@
-//! The Ui: what an app builds a screen with. It keeps the elements of one frame in a fixed
+//! The Ui: the frame a screen is built in. It keeps the elements of one frame in a fixed
 //! buffer, lays them out and paints them when the frame ends, and draws on top what every
 //! screen shares: the title bar, the hint bar, dialogs, sheets, popovers and notifications. So
 //! an app says what is on the screen, and never where a layer goes.
+//!
+//! A view builds its elements with a kit.Builder and returns a kit.Screen (see builder.zig):
+//!
+//!     pub fn view(self: *const App, b: kit.Builder) kit.Screen {
+//!         return .{ .title = "find", .body = b.list(&self.results, names, .{}), .hints = keys.hints() };
+//!     }
+//!
+//! The older form takes the Ui itself and returns nothing; the kit draws both the same way:
 //!
 //!     pub fn view(self: *const App, ui: *kit.Ui) void {
 //!         ui.title("find");
@@ -10,8 +18,10 @@
 //!     }
 //!
 //! One Ui is open at a time. Elements live until the frame ends, and so must the text they
-//! show; ui.print keeps text that is made for one frame.
+//! show. A Builder copies text into the frame; with the Ui, ui.print keeps text that is made
+//! for one frame.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const app = @import("../app.zig");
 const canvases = @import("../canvas.zig");
@@ -23,6 +33,7 @@ const widgets = @import("../widgets.zig");
 const components = @import("components.zig");
 const elements = @import("element.zig");
 const keys = @import("keys.zig");
+const builders = screens;
 const layout = @import("layout.zig");
 const painting = @import("paint.zig");
 const charts = @import("chart.zig");
@@ -45,6 +56,7 @@ const Theme = themes.Theme;
 const none = elements.none;
 
 pub const bindings = @import("bindings.zig");
+pub const screens = @import("builder.zig");
 
 pub const Align = elements.Align;
 pub const ChartStyle = charts.ChartStyle;
@@ -86,6 +98,40 @@ pub const max_bytes = 8192;
 pub const max_hints = bindings.max_hints;
 const max_overlays = 4;
 
+/// A mistake in how a view builds its frame. The frame still draws what it can; a build with
+/// safety checks says once which call went wrong, and Ui.problem keeps the first for tests.
+pub const Problem = enum {
+    /// An element made in an earlier frame. Build a fresh one each frame: reuse the function
+    /// that makes it, and the state it shows.
+    stale_element,
+    /// An element given a second parent. It stays with its first; build one for each place.
+    attached_twice,
+    /// An element put inside itself.
+    cycle,
+    /// A frame begun while another was still being built: the first one's elements are gone.
+    nested_frame,
+    /// A sheet or popover beside an element that isn't on the screen.
+    missing_anchor,
+    /// A theme preview asked for after elements were built in the other theme.
+    late_theme,
+
+    pub fn message(self: Problem) []const u8 {
+        return switch (self) {
+            .stale_element => "an element of an earlier frame was used; build a fresh one each frame",
+            .attached_twice => "an element was given a second parent; build one for each place",
+            .cycle => "an element was put inside itself",
+            .nested_frame => "a frame was used after another one began",
+            .missing_anchor => "a sheet or popover is beside an element that isn't on the screen",
+            .late_theme => "useTheme came after elements were built; call it first",
+        };
+    }
+};
+
+/// The frames begun so far. Each element carries the number of its own.
+var frames_begun: u32 = 0;
+/// The problems already written to the log, so that a view that redraws doesn't repeat them.
+var logged: std.EnumSet(Problem) = .{};
+
 /// Where a layer goes: in the middle, as a dialog; along the top, as a notification; over the
 /// bottom of an element, as a sheet; or beside an element, as a popover.
 const Place = enum { center, top, bottom_of, beside };
@@ -116,10 +162,36 @@ pub const Ui = struct {
     focus: ?*const TextField = null,
     overlays: [max_overlays]Overlay = undefined,
     overlay_count: usize = 0,
+    /// The body of a kit.Screen, placed in the content box instead of the root.
+    body_index: u16 = none,
+    /// The body fills the whole room between the bars, without the standard padding.
+    edge_to_edge: bool = false,
+    /// Text given to text() is copied into the frame, as a Builder does.
+    copies_text: bool = false,
+    /// This frame's number; see Problem.
+    frame: u32 = 0,
+    /// The first mistake in building this frame, if any.
+    problem: ?Problem = null,
 
     /// Starts a frame. It draws over what is on the canvas: the runtime clears it first.
     pub fn begin(canvas: *Canvas, context: app.Context) Ui {
-        return .{ .canvas = canvas, .theme = context.theme, .status = context.status };
+        frames_begun +%= 1;
+        return .{ .canvas = canvas, .theme = context.theme, .status = context.status, .frame = frames_begun };
+    }
+
+    /// Notes a mistake in building the frame, and says what it was once, in a build with
+    /// safety checks.
+    pub fn report(self: *Ui, problem: Problem) void {
+        if (self.problem == null) self.problem = problem;
+        if (!std.debug.runtime_safety or builtin.is_test or logged.contains(problem)) return;
+        logged.insert(problem);
+        std.log.warn("kit: {s}", .{problem.message()});
+    }
+
+    /// The builder of this frame. Its text is copied into the frame from now on.
+    pub fn builder(self: *Ui) builders.Builder {
+        self.copies_text = true;
+        return .{ .frame = self };
     }
 
     /// The element at an index of this frame, for the parts of the kit that walk the tree.
@@ -130,10 +202,16 @@ pub const Ui = struct {
 
     /// An element that holds this content. The constructors below are the usual way.
     pub fn new(self: *Ui, content: elements.Content) *Element {
+        if (self.frame != frames_begun) self.report(.nested_frame);
         const index: u16 = if (self.count < max_elements) self.count else max_elements;
         if (index == max_elements) self.overflowed = true else self.count += 1;
-        storage[index] = .{ .ui = self, .index = index, .content = content };
+        storage[index] = .{ .ui = self, .index = index, .content = content, .frame = self.frame };
         return &storage[index];
+    }
+
+    /// Whether an element was made in this frame and is still in its buffer.
+    fn isCurrent(self: *const Ui, item: *const Element) bool {
+        return item.frame == self.frame and (item.index < self.count or item.index == max_elements);
     }
 
     fn isAncestor(self: *Ui, candidate: *const Element, of: *const Element) bool {
@@ -143,8 +221,10 @@ pub const Ui = struct {
     }
 
     fn link(self: *Ui, parent: *Element, child: *Element) void {
+        if (!self.isCurrent(parent) or !self.isCurrent(child)) return self.report(.stale_element);
         if (parent.index == max_elements or child.index == max_elements) return;
-        if (child.parent != none or child.index == self.root_index or self.isAncestor(child, parent)) return;
+        if (child.parent != none or child.index == self.root_index or child.index == self.body_index) return self.report(.attached_twice);
+        if (self.isAncestor(child, parent)) return self.report(.cycle);
         child.parent = parent.index;
         if (parent.last == none) parent.first = child.index else self.element(parent.last).next = child.index;
         parent.last = child.index;
@@ -214,9 +294,16 @@ pub const Ui = struct {
         return self.new(.none).grow();
     }
 
-    /// A line of text, one line box high (see Font.lineHeight), or several with wrap.
+    /// A line of text, one line box high (see Font.lineHeight), or several with wrap. In a
+    /// frame built with a Builder the text is copied, unless it is the frame's already.
     pub fn text(self: *Ui, value: []const u8) *Element {
-        return self.new(.{ .text = value });
+        return self.new(.{ .text = if (self.copies_text) self.keepBytes(value) else value });
+    }
+
+    /// Whether bytes are in the frame's buffer already, so they need no second copy.
+    fn inArena(bytes: []const u8) bool {
+        const start = @intFromPtr(bytes.ptr);
+        return start >= @intFromPtr(&arena) and start + bytes.len <= @intFromPtr(&arena) + arena.len;
     }
 
     /// Text printed into the frame's buffer, such as "60%".
@@ -244,7 +331,9 @@ pub const Ui = struct {
     }
 
     /// A copy of bytes that lives until the frame ends, such as text from another language.
+    /// Bytes that are the frame's already are not copied again.
     pub fn keepBytes(self: *Ui, bytes: []const u8) []const u8 {
+        if (bytes.len == 0 or inArena(bytes)) return bytes;
         if (self.used + bytes.len > arena.len) {
             self.overflowed = true;
             return "";
@@ -318,6 +407,7 @@ pub const Ui = struct {
     }
 
     fn overlay(self: *Ui, top: *Element, place: Place, anchor: ?*const Element) void {
+        if (!self.isCurrent(top) or (anchor != null and !self.isCurrent(anchor.?))) return self.report(.stale_element);
         if (self.overlay_count == max_overlays or top.index == max_elements) return;
         self.overlays[self.overlay_count] = .{ .index = top.index, .place = place, .anchor = if (anchor) |found| found.index else none };
         self.overlay_count += 1;
@@ -343,6 +433,44 @@ pub const Ui = struct {
     /// A short explanation beside an element, such as the setting that has the focus.
     pub fn popover(self: *Ui, beside: *const Element, content: *Element) void {
         self.overlay(popovers.popoverBox(self, content), .beside, beside);
+    }
+
+    /// Takes what a view returned: the title, the hints, the body and the layers. A dialog's
+    /// hints replace the screen's while it is open, and it covers a focused field.
+    pub fn submit(self: *Ui, screen: builders.Screen) void {
+        self.title_text = screen.title;
+        if (screen.status) |status| self.status = status;
+        self.page_indicator = screen.pages;
+        const shown = if (screen.modal) |modal| modal.hints else screen.hints;
+        for (shown.slice()) |each| {
+            var buffer: [24]u8 = undefined;
+            const named = bindings.badge(each.keys, &buffer);
+            // A badge of two keys is written into the buffer, which ends with this call.
+            const written = @intFromPtr(named.ptr) == @intFromPtr(&buffer);
+            self.hint(if (written) self.keepBytes(named) else named, each.action);
+        }
+        self.focus = if (screen.modal == null) screen.focus else null;
+        self.edge_to_edge = screen.layout == .edge_to_edge;
+        if (screen.body) |body| {
+            if (!self.isCurrent(body)) {
+                self.report(.stale_element);
+            } else if (body.parent != none) {
+                self.report(.attached_twice);
+            } else if (body.index != max_elements) self.body_index = body.index;
+        }
+        if (screen.notification) |message| self.notification(message);
+        if (screen.sheet) |sheet_layer| self.sheet(sheet_layer.over, sheet_layer.content);
+        if (screen.popover) |popover_layer| self.popover(popover_layer.beside, popover_layer.content);
+        if (screen.modal) |modal| self.overlay(modal.content, .center, null);
+    }
+
+    /// Whether an element is in what the frame shows: under the root, the body or a layer.
+    fn isShown(self: *Ui, item: *const Element) bool {
+        var at = item.index;
+        while (self.element(at).parent != none) at = self.element(at).parent;
+        if (at == self.root_index or at == self.body_index) return true;
+        for (self.overlays[0..self.overlay_count]) |shown| if (shown.index == at) return true;
+        return false;
     }
 
     /// The area between the bars that are shown.
@@ -382,6 +510,16 @@ pub const Ui = struct {
     pub fn end(self: *Ui) void {
         const content = self.contentRect();
         if (self.root_index != none) self.layOutAndPaint(self.element(self.root_index), content);
+        // The standard padding once, around the body, as the root has it.
+        if (self.body_index != none) self.layOutAndPaint(self.element(self.body_index), if (self.edge_to_edge) content else .{
+            .x = content.x + screen_padding.left,
+            .y = content.y + screen_padding.top,
+            .w = content.w - screen_padding.left - screen_padding.right,
+            .h = content.h - screen_padding.top - screen_padding.bottom,
+        });
+        for (self.overlays[0..self.overlay_count]) |shown| {
+            if (shown.anchor != none and !self.isShown(self.element(shown.anchor))) self.report(.missing_anchor);
+        }
         if (self.title_text) |shown| widgets.drawTitleBar(self.canvas, self.theme, shown, self.status);
         const shown_hints = self.fittingHints();
         if (shown_hints.len > 0 or self.page_indicator != null) widgets.drawHintBar(self.canvas, self.theme, shown_hints, self.page_indicator);
@@ -442,17 +580,28 @@ pub const Ui = struct {
     pub const toggleSwitch = components.toggleSwitch;
 };
 
+/// Whether a type's view takes a Builder and returns a Screen, rather than taking the Ui.
+pub fn returnsScreen(comptime T: type) bool {
+    return @typeInfo(@TypeOf(T.view)).@"fn".return_type.? == builders.Screen;
+}
+
+/// Builds a frame with a view: the screen it returns, or what it adds to the Ui.
+pub fn build(ui: *Ui, subject: anytype) void {
+    if (comptime returnsScreen(std.meta.Child(@TypeOf(subject)))) ui.submit(subject.view(ui.builder())) else subject.view(ui);
+}
+
 /// A whole frame of an app that has view: the theme's plain background, then what view
 /// builds. The runtime draws with it, and so can a snapshot that shows an app outside it.
 pub fn draw(subject: anytype, canvas: *Canvas, context: app.Context) void {
     canvas.clear(context.theme.background);
     var ui: Ui = .begin(canvas, context);
-    subject.view(&ui);
+    build(&ui, subject);
     ui.end();
 }
 
 test {
     _ = @import("example.zig");
+    _ = @import("builder.zig");
     _ = @import("bindings.zig");
     _ = @import("tests.zig");
     _ = @import("control_tests.zig");

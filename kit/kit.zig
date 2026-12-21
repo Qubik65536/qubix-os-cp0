@@ -40,6 +40,8 @@ pub const Action = app.Action;
 /// The bindings of a screen: for each action its key and the hint that names it.
 pub const Bindings = ui.bindings.Bindings;
 pub const Binding = ui.bindings.Binding;
+/// Builds the elements of a frame, in a view that returns a Screen.
+pub const Builder = ui.screens.Builder;
 pub const BuiltInTheme = theme.BuiltIn;
 pub const Canvas = canvas.Canvas;
 pub const Color = canvas.Color;
@@ -47,6 +49,12 @@ pub const Color = canvas.Color;
 pub const Command = command.Command;
 pub const Context = app.Context;
 pub const Date = date.Date;
+/// The state of a checkbox: off, on or mixed.
+pub const Check = ui.screens.Check;
+/// How many rows a list fits: standard, compact or dense.
+pub const Density = ui.screens.Density;
+/// A handle to an element of the frame being built.
+pub const Element = ui.screens.Element;
 pub const Environment = app.Environment;
 pub const Program = app.Program;
 pub const Event = event.Event;
@@ -62,10 +70,17 @@ pub const Job = command.Job;
 pub const HeldKeys = held_keys.HeldKeys;
 pub const KeyEvent = event.KeyEvent;
 pub const ListState = ui.ListState;
+pub const ListOptions = ui.screens.ListOptions;
+/// A layer that takes the keys while it is open, such as a question.
+pub const Modal = ui.screens.Modal;
 pub const Leave = child.Leave;
 pub const OpenProgram = child.OpenProgram;
 pub const NamedKey = event.NamedKey;
 pub const Nav = ui.Nav;
+/// A label and its value, for a description list.
+pub const Pair = ui.screens.Pair;
+/// What a view returns: the title, the body, the hints and any layers of a frame.
+pub const Screen = ui.screens.Screen;
 pub const Theme = theme.Theme;
 pub const Rect = canvas.Rect;
 pub const Role = ui.Role;

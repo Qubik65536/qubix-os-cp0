@@ -198,6 +198,8 @@ pub const Element = struct {
     resolved: Resolved = .{},
     /// Layout's note that a growing element keeps the size of its content.
     frozen: bool = false,
+    /// The frame that made it. An element lasts one frame; see Ui.Problem.
+    frame: u32 = 0,
 
     /// Adds children: an element, an optional one, null, or a tuple, array or slice of
     /// these, in order. Absent ones are left out. An element that has a parent already stays

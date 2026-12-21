@@ -551,6 +551,7 @@ test "every child form works at the root and inside a row, in order, without the
     while (children.next()) |each| : (count += 1) order[count] = each.content.text[0];
     try std.testing.expectEqualStrings("aecdb", order[0..count]);
     try std.testing.expectEqual(ui.root_index, one.parent);
+    try std.testing.expectEqual(null, ui.problem);
 }
 
 test "a border's width and colour give the same lines in either order, and top and bottom add up" {
