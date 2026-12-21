@@ -6,6 +6,9 @@
 //! fish history and login shell stay as they are. Without fish, Terminal runs the user's
 //! shell and says why once.
 //!
+//! Bash gets an rc file of Terminal's own, in the state folder, which runs the user's
+//! ~/.bashrc and then sets the short prompt. The user's files are never changed.
+//!
 //! terminal.conf lies beside the system's settings, in the folder that kit.paths.config finds:
 //! $XDG_CONFIG_HOME/qubix, else ~/.config/qubix, or the one in QUBIX_HOME when that is set.
 //! It has "key value" lines, as settings.conf has:
@@ -62,6 +65,28 @@ pub fn findProgram(io: std.Io, environment: *const std.process.Environ.Map, name
     return null;
 }
 
+/// Terminal's rc file for bash. bash reads it instead of ~/.bashrc, so it runs that first.
+pub const bash_rc = "# Terminal writes this file at each start. It runs your ~/.bashrc, then sets a\n" ++
+    "# short prompt for 40 columns: the folder's name and $.\n" ++
+    "if [ -f ~/.bashrc ]; then . ~/.bashrc; fi\n" ++
+    "PS1='" ++ ptys.bash_prompt ++ "'\n";
+
+/// Writes bash_rc into Terminal's state folder and gives its path, or null when it can't be
+/// written, so that bash still starts.
+fn writeBashRc(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) ?[]const u8 {
+    var path_buffer: [max_path]u8 = undefined;
+    const path = kit.paths.state(environment, "terminal/bashrc", &path_buffer) orelse return null;
+    kit.paths.makeParent(io, path) catch return null;
+    std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = bash_rc }) catch return null;
+    return arena.dupe(u8, path) catch null;
+}
+
+/// The user's shell with the short prompt, through Terminal's rc file when it is bash.
+pub fn prepareShell(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) !ptys.Command {
+    const bash = ptys.shellKind(ptys.Command.shellPath(environment)) == .bash;
+    return ptys.Command.shell(arena, environment, if (bash) writeBashRc(arena, io, environment) else null);
+}
+
 /// fish with the Qubix profile. Its configuration folder is Terminal's own; qubix.fish gives
 /// programs started from fish the user's folder back, which QUBIX_XDG_CONFIG_HOME carries.
 pub fn fishCommand(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, fish: []const u8) !ptys.Command {
@@ -96,17 +121,18 @@ pub fn prepareFish(arena: std.mem.Allocator, io: std.Io, environment: *const std
     if (findProgram(io, environment, "fish", &fish_buffer)) |fish| {
         if (fishCommand(arena, environment, fish)) |command| return command else |_| {}
     }
-    var command = try ptys.Command.prepare(arena, environment, &.{});
+    var command = try prepareShell(arena, io, environment);
     const shell = std.fs.path.basenamePosix(ptys.Command.shellPath(environment));
     command.notice = try std.fmt.allocPrint(arena, "fish isn't installed: using {s}.", .{shell});
     return command;
 }
 
 /// What Terminal runs: the arguments as a command; else fish with the Qubix profile, when
-/// terminal.conf chooses it and fish is installed; else the user's shell.
+/// terminal.conf chooses it and fish is installed; else the user's shell with a short prompt.
 pub fn prepare(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map, arguments: []const [:0]const u8) !ptys.Command {
-    if (arguments.len > 0 or load(io, environment) != .fish) return ptys.Command.prepare(arena, environment, arguments);
-    return prepareFish(arena, io, environment);
+    if (arguments.len > 0) return ptys.Command.prepare(arena, environment, arguments);
+    if (load(io, environment) == .fish) return prepareFish(arena, io, environment);
+    return prepareShell(arena, io, environment);
 }
 
 test "terminal.conf chooses the profile, and anything else is the shell" {

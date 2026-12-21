@@ -79,6 +79,17 @@ fn glyphBytes(character: u21, buffer: *[4]u8) []const u8 {
     return buffer[0..1];
 }
 
+/// The path in a title of the form "user@host: path" or "user@host:path", as shells set it,
+/// so that the title bar spends its room on the folder. Other titles stay whole.
+fn shellTitlePath(title: []const u8) []const u8 {
+    const colon = std.mem.findScalar(u8, title, ':') orelse return title;
+    const owner = title[0..colon];
+    const at = std.mem.findScalar(u8, owner, '@') orelse return title;
+    if (at == 0 or at + 1 == owner.len or std.mem.findScalar(u8, owner, ' ') != null) return title;
+    const path = std.mem.trimStart(u8, title[colon + 1 ..], " ");
+    return if (path.len == 0) title else path;
+}
+
 /// Text that the font can draw, from UTF-8 such as a title that a program set, in at most
 /// `room` cells. A longer one is cut and ends in ~.
 fn drawable(text: []const u8, room: usize, buffer: []u8) []const u8 {
@@ -429,7 +440,7 @@ pub const Terminal = struct {
     /// Puts the app in a state for a documentation snapshot, without a shell.
     pub fn showExample(self: *Terminal, example: Example) void {
         self.setUp(null);
-        const prompt = "\x1b[33m~ $ ";
+        const prompt = "\x1b[33mterm $ ";
         self.grid.feed("\x1b]0;qubix@cp0:~/term\x07");
         switch (example) {
             .shell => self.grid.feed(prompt ++ "stty size\x1b[m\r\n8 40\r\n" ++
@@ -478,11 +489,12 @@ pub const Terminal = struct {
     }
 
     /// The command, or else the title that the program set, or else "terminal", in `room` cells.
+    /// A shell's "user@host: path" shows as the path alone.
     fn titleText(self: *const Terminal, room: usize, buffer: *[64]u8) []const u8 {
         const back = self.lookingBack();
         if (back > 0) return std.fmt.bufPrint(buffer, "scrollback -{d}", .{back}) catch unreachable;
         if (self.title_command) |command| return drawable(command, room, buffer);
-        if (self.grid.title_length > 0) return drawable(self.grid.titleText(), room, buffer);
+        if (self.grid.title_length > 0) return drawable(shellTitlePath(self.grid.titleText()), room, buffer);
         return "terminal";
     }
 
@@ -493,7 +505,7 @@ pub const Terminal = struct {
     }
 
     /// The title bar: the program's title, the columns in view and the input language, as in
-    /// "qubix@cp0:~/term 26-65 EN". The title bar would cut the end of a long one, so the
+    /// "~/term 26-65 EN". The title bar would cut the end of a long one, so the
     /// program's part is cut in the middle instead, with the same ~, and the columns and the
     /// language stay.
     fn titleLine(self: *const Terminal, ui: *kit.Ui) []const u8 {
@@ -729,7 +741,9 @@ test "the examples render, and show what the sketches show" {
     terminal.showExample(.shell);
     terminal.render(&test_canvas, context);
     try std.testing.expectEqualStrings("8 40", terminal.grid.rowText(1, &text));
-    try std.testing.expectEqualStrings("~ $ cat mix.txt", terminal.grid.rowText(4, &text));
+    try std.testing.expectEqualStrings("term $ cat mix.txt", terminal.grid.rowText(4, &text));
+    var title: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("~/term", terminal.titleText(64, &title));
     terminal.showExample(.wide);
     terminal.render(&test_canvas, context);
     try std.testing.expectEqual(25, terminal.pan);
@@ -739,7 +753,6 @@ test "the examples render, and show what the sketches show" {
     try std.testing.expectEqualStrings("demo ! git log --oneline --max-count=3", terminal.grid.rowText(2, &text));
     // "demo ! " leaves 33 of 40 columns, as the design says; the cursor is after "git log".
     try std.testing.expectEqual(14, terminal.grid.cursor.x);
-    var title: [64]u8 = undefined;
     try std.testing.expectEqualStrings("~/t/demo", terminal.titleText(64, &title));
 }
 
@@ -765,14 +778,35 @@ test "the title shows the columns in view and the input language" {
 test "a long program title is cut with ~, and the columns and the language stay" {
     const terminal = &test_terminal;
     terminal.setUp(null);
-    terminal.grid.feed("\x1b]0;qubix@cp0:~/projects/qubix/apps/terminal\x07");
+    terminal.grid.feed("\x1b]0;vim ~/projects/qubix/apps/terminal\x07");
     const theme = kit.BuiltInTheme.default.load();
     var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
     const line = terminal.titleLine(&ui);
-    try std.testing.expectEqualStrings("qubix@cp0:~/proje~ 40 EN", line);
+    try std.testing.expectEqualStrings("vim ~/projects/qu~ 40 EN", line);
     // It fits the room of the title bar, which so draws it whole.
     var cut: [4 * kit.ui.title_room]u8 = undefined;
     try std.testing.expectEqualStrings(line, kit.widgets.fittedTitle(line, &cut));
+}
+
+test "a shell's user@host: path title shows the path alone; other titles stay whole" {
+    const terminal = &test_terminal;
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    const titles = [_][2][]const u8{
+        .{ "qubix@cp0: ~/projects", "~/projects 40 EN" },
+        .{ "qubix@cp0:~/projects/qubix/apps/terminal", "~/projects/qubix/~ 40 EN" },
+        .{ "htop", "htop 40 EN" },
+        .{ "notes: monday", "notes: monday 40 EN" },
+        .{ "mail to a@b: hello", "mail to a@b: hello 40 EN" },
+        .{ "qubix@cp0:", "qubix@cp0: 40 EN" },
+    };
+    for (titles) |pair| {
+        terminal.setUp(null);
+        terminal.grid.feed("\x1b]0;");
+        terminal.grid.feed(pair[0]);
+        terminal.grid.feed("\x07");
+        try std.testing.expectEqualStrings(pair[1], terminal.titleLine(&ui));
+    }
 }
 
 test "Esc drops a word being spelled first, and the next Esc is the program's" {
@@ -1068,8 +1102,6 @@ test "a notice says once why the shell runs instead of fish" {
     try environment.put("PATH", "/nowhere");
     try environment.put("SHELL", "/bin/sh");
     try environment.put("ENV", "");
-    // The same prompt for every user: sh gives root "# ".
-    try environment.put("PS1", "$ ");
     const terminal = &test_terminal;
     terminal.setUp(try profiles.prepareFish(arena.allocator(), std.testing.io, &environment));
     _ = terminal.start();
@@ -1077,7 +1109,7 @@ test "a notice says once why the shell runs instead of fish" {
     try std.testing.expectEqualStrings("fish isn't installed: using sh.", terminal.grid.rowText(0, &text));
     try std.testing.expectEqual(@as(grids.Ink, 3), terminal.grid.viewLine(0, 0)[0].style.foreground);
     // Keys typed before the shell reads them may be lost, so the test waits for its prompt.
-    try waitFor(terminal, "$");
+    try waitFor(terminal, if (ptys.isRoot()) "#" else "$");
     typeLine(terminal, "exit\n");
     try waitForQuit(terminal);
 }
@@ -1167,4 +1199,41 @@ test "the Fish profile: prompt, failure marker, long folders, suggestions and a 
     // fish's own folder is Terminal's; the user's fish folder was never made.
     _ = try directory.dir.statFile(io, ".config/qubix/terminal/fish", .{});
     try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, ".config/fish", .{}));
+}
+
+test "bash starts with the short prompt, after a ~/.bashrc that sets a long one" {
+    if (!ptys.supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    std.Io.Dir.cwd().access(io, "/bin/bash", .{ .execute = true }) catch return error.SkipZigTest;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var home_buffer: [1024]u8 = undefined;
+    const home = home_buffer[0..try directory.dir.realPathFile(io, ".", &home_buffer)];
+    const user_rc = "PS1='qubix@cp0:/a/long/folder/for/the/prompt \\$ '\nalias greet='echo from-bashrc'\n";
+    try directory.dir.writeFile(io, .{ .sub_path = ".bashrc", .data = user_rc });
+    var environment = std.process.Environ.Map.init(arena.allocator());
+    try environment.put("PATH", "/usr/bin:/bin");
+    try environment.put("HOME", home);
+    try environment.put("SHELL", "/bin/bash");
+    // macOS's bash would print a notice about zsh first.
+    try environment.put("BASH_SILENCE_DEPRECATION_WARNING", "1");
+    const terminal = &test_terminal;
+    terminal.setUp(try profiles.prepare(arena.allocator(), io, &environment, &.{}));
+    _ = terminal.start();
+    const mark = if (ptys.isRoot()) "#" else "$";
+    // Rows end without their trailing spaces.
+    try waitFor(terminal, "~ " ++ mark);
+    try std.testing.expect(!screenHas(terminal, "qubix@cp0"));
+    // The user's ~/.bashrc still ran.
+    typeLine(terminal, "greet\n");
+    try waitFor(terminal, "from-bashrc");
+    typeLine(terminal, "mkdir projects; cd projects\n");
+    try waitFor(terminal, "projects " ++ mark);
+    typeLine(terminal, "exit\n");
+    try waitForQuit(terminal);
+    var buffer: [256]u8 = undefined;
+    try std.testing.expectEqualStrings(user_rc, try directory.dir.readFile(io, ".bashrc", &buffer));
+    try std.testing.expectEqualStrings(profiles.bash_rc, try directory.dir.readFile(io, ".local/state/qubix/terminal/bashrc", &buffer));
 }

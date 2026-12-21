@@ -98,6 +98,41 @@ pub fn commandTitle(arena: std.mem.Allocator, arguments: []const [:0]const u8, h
     return title.written();
 }
 
+/// The shells whose prompt Terminal knows how to write. Others get a prompt that any POSIX
+/// shell reads.
+pub const ShellKind = enum { bash, zsh, other };
+
+/// What kind of shell the program at `path` is, by its file name.
+pub fn shellKind(path: []const u8) ShellKind {
+    return std.meta.stringToEnum(ShellKind, std.fs.path.basenamePosix(path)) orelse .other;
+}
+
+/// Whether this app runs as root, whose prompt ends in # instead of $.
+pub fn isRoot() bool {
+    return switch (builtin.os.tag) {
+        .linux => std.os.linux.geteuid() == 0,
+        .macos => std.c.geteuid() == 0,
+        else => false,
+    };
+}
+
+/// A short prompt for 40 columns: the current folder's last name, then $, or # for root, as
+/// in "projects $ ". Bash and zsh write the home folder as ~. A plain POSIX shell has no
+/// such escape, so it shows the folder's name, read from PWD by parameter expansion.
+pub const bash_prompt = "\\W \\$ ";
+const zsh_prompt = "%1~ %(!.#.$) ";
+const posix_prompt = "${PWD##*/} $ ";
+const posix_root_prompt = "${PWD##*/} # ";
+
+/// The prompt that goes into the environment of a shell of this kind.
+fn environmentPrompt(kind: ShellKind) []const u8 {
+    return switch (kind) {
+        .bash => bash_prompt,
+        .zsh => zsh_prompt,
+        .other => if (isRoot()) posix_root_prompt else posix_prompt,
+    };
+}
+
 /// The program to start. Everything is prepared before fork(), since the child may not
 /// allocate.
 pub const Command = struct {
@@ -136,28 +171,40 @@ pub const Command = struct {
         return try arena.dupeSentinel(u8, home, 0);
     }
 
-    /// The user's shell, interactive and not a login shell, in their home folder. With
-    /// arguments, /bin/sh runs them there instead, as commandArgv describes.
-    pub fn prepare(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, arguments: []const [:0]const u8) !Command {
-        const shell = shellPath(environment);
-        const envp = try programEnvironment(arena, environment, &.{}, &.{});
-        const folder_z = try startFolder(arena, environment);
-        if (arguments.len > 0) return .{
-            .path = "/bin/sh",
-            .argv = try commandArgv(arena, arguments),
-            .envp = envp,
-            .folder = folder_z,
-            .line = try commandTitle(arena, arguments, kit.paths.home(environment)),
-        };
-        const path = try arena.dupeSentinel(u8, shell, 0);
-        const argv = try arena.allocSentinel(?[*:0]const u8, 2, null);
+    /// The user's shell, interactive and not a login shell, in their home folder, with a
+    /// short prompt. `bash_rc` is Terminal's rc file for bash, which runs the user's
+    /// ~/.bashrc and then sets the prompt, so that a long PS1 there doesn't win. Without it,
+    /// the prompt goes into the environment, where the shell's own start files may change it.
+    pub fn shell(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, bash_rc: ?[]const u8) !Command {
+        const path = try arena.dupeSentinel(u8, shellPath(environment), 0);
+        const kind = shellKind(shellPath(environment));
+        const rc = if (kind == .bash) bash_rc else null;
+        const argv = try arena.allocSentinel(?[*:0]const u8, if (rc == null) 2 else 4, null);
         argv[0] = path;
-        argv[1] = "-i";
+        if (rc) |rc_path| {
+            argv[1] = "--rcfile";
+            argv[2] = try arena.dupeSentinel(u8, rc_path, 0);
+        }
+        argv[argv.len - 1] = "-i";
+        const prompt = [_][2][]const u8{.{ "PS1", environmentPrompt(kind) }};
         return .{
             .path = path,
             .argv = argv.ptr,
-            .envp = envp,
-            .folder = folder_z,
+            .envp = try programEnvironment(arena, environment, if (rc == null) &prompt else &.{}, &.{}),
+            .folder = try startFolder(arena, environment),
+        };
+    }
+
+    /// With arguments, /bin/sh runs them in the home folder, as commandArgv describes, and
+    /// their environment stays this app's. Without, the user's shell runs, as `shell` says.
+    pub fn prepare(arena: std.mem.Allocator, environment: *const std.process.Environ.Map, arguments: []const [:0]const u8) !Command {
+        if (arguments.len == 0) return shell(arena, environment, null);
+        return .{
+            .path = "/bin/sh",
+            .argv = try commandArgv(arena, arguments),
+            .envp = try programEnvironment(arena, environment, &.{}, &.{}),
+            .folder = try startFolder(arena, environment),
+            .line = try commandTitle(arena, arguments, kit.paths.home(environment)),
         };
     }
 };
@@ -497,4 +544,29 @@ test "a title shows the program's name without its folder, and home as ~" {
     // Only whole folder names: /home/qubix2 is another folder.
     try std.testing.expectEqualStrings("ls /home/qubix2 ~", try commandTitle(allocator, &.{ "ls", "/home/qubix2", "/home/qubix" }, home));
     try std.testing.expectEqualStrings("env", try commandTitle(allocator, &.{"/usr/bin/env"}, null));
+}
+
+test "each kind of shell gets a short prompt: bash through its rc file, others in PS1" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectEqual(ShellKind.bash, shellKind("/bin/bash"));
+    try std.testing.expectEqual(ShellKind.zsh, shellKind("/usr/bin/zsh"));
+    try std.testing.expectEqual(ShellKind.other, shellKind("/bin/dash"));
+    var environment = std.process.Environ.Map.init(arena.allocator());
+    try environment.put("SHELL", "/bin/bash");
+    const bash = try Command.shell(arena.allocator(), &environment, "/state/bashrc");
+    try std.testing.expectEqualStrings("--rcfile", std.mem.span(bash.argv[1].?));
+    try std.testing.expectEqualStrings("/state/bashrc", std.mem.span(bash.argv[2].?));
+    try std.testing.expectEqualStrings("-i", std.mem.span(bash.argv[3].?));
+    try std.testing.expectEqual(null, bash.argv[4]);
+    try environment.put("SHELL", "/bin/zsh");
+    const zsh = try Command.shell(arena.allocator(), &environment, "/state/bashrc");
+    try std.testing.expectEqualStrings("-i", std.mem.span(zsh.argv[1].?));
+    try std.testing.expectEqual(null, zsh.argv[2]);
+    var found = false;
+    var index: usize = 0;
+    while (zsh.envp[index]) |pair| : (index += 1) {
+        if (std.mem.eql(u8, std.mem.span(pair), "PS1=" ++ zsh_prompt)) found = true;
+    }
+    try std.testing.expect(found);
 }

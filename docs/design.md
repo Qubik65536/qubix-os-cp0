@@ -941,6 +941,20 @@ before the columns and the language, which stay. The bell is a line in the highl
 under the title bar. [SSH](#ssh) sessions run in Terminal, so they get the same. Tested
 headless with a shell that reads `A你好B` typed this way.
 
+**Built (Dec 21, 2026): a short prompt and title at 40 columns.** A prompt such as
+`user@host:~/a/long/folder $ ` leaves little room for the command, so Terminal starts the
+shell with a short one: the current folder's last name and `$ `, such as `projects $ `, or
+`~ $ ` in the home folder, and `#` for root. Bash reads an rc file of Terminal's own,
+`~/.local/state/qubix/terminal/bashrc` (`kit.paths.state`), written at each start: it runs
+the user's `~/.bashrc` when there is one, then sets `PS1`, so a long prompt there doesn't
+win. Other shells get `PS1` in the environment: zsh's form for zsh, and for other POSIX
+shells the folder's name from `PWD`, without `~` for home; their own start files may set
+another. The user's files are never changed. A title of the form `user@host: path` or
+`user@host:path`, as shells set it, shows as the path alone, so it reads `~/projects 40 EN`;
+other titles stay as the program sets them, and a command that Terminal runs for another
+app keeps its own title. Tested headless on macOS with bash and a `~/.bashrc` that sets a
+long prompt; not yet on the device.
+
 Terminal opens the current user's configured interactive shell on the
 CardputerZero. Use installed Linux commands, scripts, pipes, redirection and job
 control with the user's normal permissions. [SSH](#ssh) opens a remote session.
@@ -969,7 +983,7 @@ Programs must also be able to receive the function keys used for the view.
 
 **Built.** A line `profile fish` in `~/.config/qubix/terminal.conf` starts fish with a
 Qubix configuration of its own; the user's fish configuration and login shell stay
-untouched. Without fish, Terminal says so once and starts the usual shell. Tested with
+untouched. Its prompt is already short, so it stays as below. Without fish, Terminal says so once and starts the usual shell. Tested with
 fish 4.9 on macOS.
 
 Terminal will use the user's configured shell by default. Choose the Qubix
