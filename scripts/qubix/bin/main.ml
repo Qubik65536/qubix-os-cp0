@@ -18,8 +18,8 @@ let usage =
                          the app open when given; the stock launcher comes back when it quits
   stop                   quit Qubix OS on the device
   log                    show the log of Qubix OS on the device
-  key <key>…             press keys on the device, such as h i enter, ctrl+c or esc:800
-                         to hold Esc for 800 ms
+  key <key>…             press keys in Qubix on the device, such as h i enter, ctrl+c or
+                         esc:800 to hold Esc for 800 ms (--any to press them whatever runs)
   screenshot [<file>]    save the device's screen as a PNG (in the temporary folder unless
                          a file is given)
 
@@ -66,7 +66,7 @@ let () =
     | [ "push"; app ] -> Qubix.Device.push ~root ~cwd (Some app) |> Result.map print_endline
     | [ "stop" ] -> Qubix.Device.stop () |> Result.map print_endline
     | [ "log" ] -> Qubix.Device.log () |> Result.map print_string
-    | "key" :: keys -> Qubix.Device.key keys
+    | "key" :: keys -> Qubix.Device.key ~any:(List.mem "--any" keys) (List.filter (( <> ) "--any") keys)
     | [ "screenshot" ] -> Qubix.Device.screenshot None |> Result.map print_endline
     | [ "screenshot"; path ] -> Qubix.Device.screenshot (Some (if Filename.is_relative path then Filename.concat cwd path else path)) |> Result.map print_endline
     | [] | [ ("help" | "-h" | "--help") ] ->

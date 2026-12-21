@@ -215,7 +215,7 @@ let key_script presses =
            ^ sleep 150)
          presses)
 
-let key arguments =
+let key ?(any = false) arguments =
   let* presses =
     List.fold_left
       (fun result text ->
@@ -227,7 +227,11 @@ let key arguments =
   if presses = [] then Error "key needs keys, such as ./qubix key h i enter"
   else
     let* () = connected () in
-    adb ~input:(key_script presses) [ "shell"; "sh"; "-s" ] |> Result.map ignore
+    (* Keys reach whatever reads the keyboard. Without Qubix in front they would drive the stock
+       launcher, so they go only to Qubix unless --any says otherwise. *)
+    let* running = adb [ "shell"; "pgrep -x qubix-system >/dev/null && echo yes || echo no" ] in
+    if String.trim running <> "yes" && not any then Error "Qubix isn't running on the device, so the keys would go to the stock launcher. Run ./qubix push first, or add --any."
+    else adb ~input:(key_script presses) [ "shell"; "sh"; "-s" ] |> Result.map ignore
 
 let stop () =
   let* _, home = where () in
