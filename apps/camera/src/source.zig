@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const image = @import("image.zig");
+const frame_ms = @import("rpicam.zig").frame_ms;
 const Rpicam = @import("rpicam.zig").Rpicam;
 const scene = @import("scene.zig");
 const Webcam = @import("v4l2.zig").Webcam;
@@ -39,7 +40,8 @@ pub const Source = union(enum) {
     simulated: *Simulated,
     rpicam: *Rpicam,
     /// `photo_out` keeps the frame of a photo while newer ones arrive.
-    webcam: struct { device: *Webcam, photo_out: []u8, latest: ?image.Image = null },
+    /// `path` and `out` open it again when the app is back in front.
+    webcam: struct { device: *Webcam, path: []const u8, out: []u8, photo_out: []u8, latest: ?image.Image = null },
 
     /// The newest frame for the viewfinder.
     pub fn preview(self: Source) ?image.Image {
@@ -95,9 +97,9 @@ pub const Source = union(enum) {
     pub fn interval(self: Source) ?u32 {
         return switch (self) {
             .none, .simulated => null,
-            // A little faster than the 15 frames a second asked for, so none waits long.
-            .rpicam => |camera| if (camera.ended) null else 50,
-            .webcam => |camera| if (camera.device.ended) null else 50,
+            // Each tick draws the screen, so there is one for each frame that can come.
+            .rpicam => |camera| if (camera.absent) 0 else if (camera.hasEnded() or !camera.in_front) null else frame_ms,
+            .webcam => |camera| if (camera.device.ended or camera.device.closed) null else 50,
         };
     }
 
@@ -105,10 +107,32 @@ pub const Source = union(enum) {
     /// camera, and a webcam does when it is unplugged. Its last frame is no viewfinder then.
     pub fn ended(self: Source) bool {
         return switch (self) {
-            .rpicam => |camera| camera.ended,
+            .rpicam => |camera| camera.hasEnded(),
             .webcam => |camera| camera.device.ended,
             else => false,
         };
+    }
+
+    /// Whether a built-in camera was looked for and isn't there.
+    pub fn absent(self: Source) bool {
+        return self == .rpicam and self.rpicam.absent;
+    }
+
+    /// Out of the front the camera is free for other programs. Back in front it starts again.
+    pub fn focused(self: *Source, on: bool) void {
+        switch (self.*) {
+            .none, .simulated => {},
+            .rpicam => |camera| camera.focused(on),
+            .webcam => |*camera| {
+                camera.device.close();
+                if (!on) return;
+                camera.latest = null;
+                camera.device.* = Webcam.open(camera.path, camera.out) catch {
+                    camera.device.ended = true;
+                    return;
+                };
+            },
+        }
     }
 
     pub fn close(self: *Source) void {

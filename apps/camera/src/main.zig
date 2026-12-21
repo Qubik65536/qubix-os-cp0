@@ -22,6 +22,7 @@ var still_frame: [rpicam.photo_size]u8 = undefined;
 var simulated: sources.Simulated = undefined;
 var built_in: rpicam.Rpicam = undefined;
 var webcam: v4l2.Webcam = undefined;
+var webcam_path: [32]u8 = undefined;
 
 /// A picture file as the camera's frame, at its own size.
 fn openPicture(io: std.Io, path: []const u8) !sources.Source {
@@ -31,24 +32,22 @@ fn openPicture(io: std.Io, path: []const u8) !sources.Source {
     return .{ .simulated = &simulated };
 }
 
-fn openRpicam(io: std.Io) !sources.Source {
-    if (!rpicam.available(io)) return error.NoCamera;
+/// Doesn't wait for the camera: the app shows that it starts, and finds out whether there is one.
+fn openRpicam(io: std.Io) sources.Source {
     built_in = .{ .io = io, .preview_out = &preview_frame, .photo_out = &photo_frame, .still = &still_frame };
-    try built_in.start();
+    built_in.start();
     return .{ .rpicam = &built_in };
 }
 
 fn openWebcam(path: []const u8) !sources.Source {
     webcam = try .open(path, &preview_frame);
-    return .{ .webcam = .{ .device = &webcam, .photo_out = &photo_frame } };
+    return .{ .webcam = .{ .device = &webcam, .path = path, .out = &preview_frame, .photo_out = &photo_frame } };
 }
 
-/// The built-in camera first, then the first webcam that sends YUYV.
-fn findCamera(io: std.Io) sources.Source {
-    if (openRpicam(io)) |source| return source else |err| std.log.info("no built-in camera: {t}", .{err});
-    var path_buffer: [32]u8 = undefined;
+/// The first webcam that sends YUYV.
+fn findWebcam() sources.Source {
     for (0..10) |number| {
-        const path = std.fmt.bufPrint(&path_buffer, "/dev/video{d}", .{number}) catch unreachable;
+        const path = std.fmt.bufPrint(&webcam_path, "/dev/video{d}", .{number}) catch unreachable;
         if (openWebcam(path)) |source| return source else |_| {}
     }
     return .none;
@@ -58,7 +57,9 @@ fn openSource(io: std.Io, environment: *const std.process.Environ.Map) sources.S
     const chosen = environment.get("QUBIX_CAMERA") orelse {
         // The emulator sets QUBIX_FRAMEBUFFER. It has no camera of its own.
         if (environment.get("QUBIX_FRAMEBUFFER") != null) return sceneSource();
-        return findCamera(io);
+        // The built-in camera first. Without one, the app looks for a webcam.
+        camera.fallback = findWebcam;
+        return openRpicam(io);
     };
     if (std.mem.eql(u8, chosen, "scene")) return sceneSource();
     const result = if (std.mem.eql(u8, chosen, "rpicam"))
@@ -81,7 +82,8 @@ fn sceneSource() sources.Source {
 pub fn main(init: std.process.Init) !void {
     const environment = init.environ_map;
     const home = kit.paths.home(environment) orelse ".";
-    camera = .{ .io = init.io, .home = home, .source = openSource(init.io, environment), .zone = .load(init.io, environment) };
+    camera = .{ .io = init.io, .home = home, .zone = .load(init.io, environment) };
+    camera.source = openSource(init.io, environment);
     defer camera.close();
     camera.readFolder();
     try kit.run(init, &camera);

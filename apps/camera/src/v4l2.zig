@@ -120,6 +120,8 @@ const LinuxWebcam = struct {
     out: []u8,
     /// The device has gone: the webcam was unplugged.
     ended: bool = false,
+    /// Closed while the app is out of the front.
+    closed: bool = false,
 
     fn control(fd: linux.fd_t, number: u32, argument: anytype) !void {
         return switch (linux.errno(linux.ioctl(fd, number, @intFromPtr(argument)))) {
@@ -174,6 +176,7 @@ const LinuxWebcam = struct {
 
     /// The newest frame that has arrived since the last call, as RGB, or null.
     pub fn poll(self: *LinuxWebcam) ?image.Image {
+        if (self.closed) return null;
         var latest: ?image.Image = null;
         while (true) {
             var buffer: Buffer = .{ .index = 0, .type = capture_type, .memory = memory_mmap };
@@ -192,6 +195,8 @@ const LinuxWebcam = struct {
     }
 
     pub fn close(self: *LinuxWebcam) void {
+        if (self.closed) return;
+        self.closed = true;
         var kind: u32 = capture_type;
         control(self.fd, stream_off, &kind) catch {};
         for (self.maps[0..self.count], self.lengths[0..self.count]) |address, length| _ = linux.munmap(address, length);
@@ -203,6 +208,7 @@ const LinuxWebcam = struct {
 /// Stands in on systems without V4L2, such as the computer that runs the emulator.
 const NoWebcam = struct {
     ended: bool = false,
+    closed: bool = false,
 
     pub fn open(path: []const u8, out: []u8) !NoWebcam {
         _ = .{ path, out };

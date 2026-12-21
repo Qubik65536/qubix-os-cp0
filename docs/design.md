@@ -2520,12 +2520,15 @@ takes the device a few seconds: the shutter stays lit, and Enter takes the next 
 is done. The count and thumbnail change only after a successful save; when it fails, a
 notification says why. On the device the built-in camera is read with `rpicam-vid` and
 `rpicam-still`, turned by 180 degrees (`--rotation 180`), as the picture is upside down
-without it. Both read the whole sensor. A USB webcam is read through V4L2 (YUYV only); in the emulator `QUBIX_CAMERA` gives a drawn test scene or a PNG. The camera
+without it. Both read the whole sensor (`--mode 1640:1232:10:P`), so the viewfinder frames
+what the photo keeps. The screen says `Starting the camera.` until the first frame is
+there. Out of the front the app lets go of the camera, for other programs, and starts it
+again when it is back. A USB webcam is read through V4L2 (YUYV only); in the emulator `QUBIX_CAMERA` gives a drawn test scene or a PNG. The camera
 screen fills the display without the bars; Gallery has them, with the photo from edge to
 edge between them. It opens on the newest; Z goes to older photos and C to newer ones,
 wrapping at the ends. Esc returns to the same zoom and framing. Tested headless, with
 stand-ins for the camera programs. On the device the preview and saving work; the turned
-picture and a webcam are untested.
+picture, the sensor mode, leaving the front and a webcam are untested.
 
 At 1×, fit the entire photo on the screen. Keep its proportions
 and use the side margins for controls. Leave the image clear from edge to

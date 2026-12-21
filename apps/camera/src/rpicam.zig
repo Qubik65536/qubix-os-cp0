@@ -41,30 +41,20 @@ const photo_command = [_][]const u8{
     "--height",     std.fmt.comptimePrint("{d}", .{photo_height}), "--output",  "-",
 } ++ sensor_options;
 
+const list_command = [_][]const u8{ "rpicam-vid", "--list-cameras" };
+
+/// The time between two frames of the viewfinder, in milliseconds.
+pub const frame_ms = 1000 / 15;
+
 /// How long a tick may wait for the rest of a frame that has begun to arrive.
 const patience_ms = 20;
-
-/// Runs a command to its end and says whether it succeeded. This waits, so it is only for the
-/// start of the app, which looks for the camera once.
-fn runToEnd(job: *kit.Job, argv: []const []const u8, timeout_ms: u32) bool {
-    if (!job.start(argv, timeout_ms)) return false;
-    while (!job.finished()) job.io.sleep(.fromMilliseconds(5), .awake) catch {};
-    return job.outcome == .exited and job.code == 0;
-}
-
-/// Whether rpicam-vid is there and lists a camera. A CardputerZero Lite has none.
-pub fn available(io: std.Io) bool {
-    var output: [64 * 1024]u8 = undefined;
-    var job: kit.Job = .init(io, &output);
-    _ = runToEnd(&job, &.{ "rpicam-vid", "--list-cameras" }, 5000);
-    return job.outcome == .exited and std.mem.indexOf(u8, job.output(), "0 : ") != null;
-}
 
 pub const Rpicam = struct {
     io: std.Io,
     command: ?kit.Command = null,
-    /// The frame that is arriving.
-    pending: [frame_size]u8 = undefined,
+    /// The frame that is arriving, and the last whole one: only the newest is converted.
+    frames: [2][frame_size]u8 = undefined,
+    arriving: u1 = 0,
     filled: usize = 0,
     /// Where the viewfinder's frames and the photo are converted to RGB.
     preview_out: []u8,
@@ -74,16 +64,30 @@ pub const Rpicam = struct {
     latest: ?image.Image = null,
     /// rpicam-vid ended by itself, as it does when the camera is busy or missing.
     ended: bool = false,
+    /// There is no built-in camera, or no camera tools.
+    absent: bool = false,
+    /// The app is in front. Out of it, the camera is left to other programs.
+    in_front: bool = true,
     /// rpicam-still, while it takes a photo.
     taking: ?kit.Job = null,
+    /// The list of cameras, asked for when the viewfinder ended without a picture.
+    looking: ?kit.Job = null,
+    listed: [16 * 1024]u8 = undefined,
     /// For tests: other programs in place of the camera tools.
     preview_program: []const []const u8 = &preview_command,
     photo_program: []const []const u8 = &photo_command,
+    list_program: []const []const u8 = &list_command,
 
-    pub fn start(self: *Rpicam) !void {
+    /// Starts the viewfinder. The first frame takes the device about 2 seconds.
+    pub fn start(self: *Rpicam) void {
         self.filled = 0;
         self.ended = false;
-        self.command = try .start(self.io, self.preview_program, .{});
+        self.command = kit.Command.start(self.io, self.preview_program, .{}) catch |err| {
+            std.log.info("can't start the viewfinder: {t}", .{err});
+            self.absent = err == error.FileNotFound;
+            self.ended = true;
+            return;
+        };
     }
 
     pub fn stop(self: *Rpicam) void {
@@ -91,18 +95,51 @@ pub const Rpicam = struct {
         self.command = null;
         if (self.taking) |*job| job.cancel();
         self.taking = null;
+        if (self.looking) |*job| job.cancel();
+        self.looking = null;
     }
 
-    /// Reads what has arrived. Returns true when a new frame is complete.
+    /// Lets go of the camera when the app leaves the front, and starts it again when it is back.
+    /// A photo that is being taken is finished first.
+    pub fn focused(self: *Rpicam, on: bool) void {
+        self.in_front = on;
+        if (self.taking != null) return;
+        self.stop();
+        if (!on) return;
+        // The old picture would pass for what the camera sees now.
+        self.latest = null;
+        self.start();
+    }
+
+    /// The viewfinder ended without a picture: finds out whether there is a camera at all, as a
+    /// CardputerZero Lite has none, or another program holds it.
+    fn look(self: *Rpicam) void {
+        const job = if (self.looking) |*running| running else return;
+        if (!job.finished()) return;
+        self.absent = job.outcome != .exited or std.mem.indexOf(u8, job.output(), "0 : ") == null;
+        self.looking = null;
+    }
+
+    /// Whether the viewfinder stopped by itself, and it is known why.
+    pub fn hasEnded(self: *const Rpicam) bool {
+        return self.ended and self.looking == null;
+    }
+
+    /// Reads what has arrived. Returns true when there is a new picture, made of one whole frame.
     pub fn poll(self: *Rpicam) bool {
+        self.look();
         const command = if (self.command) |*running| running else return false;
         var complete = false;
         var waited_ms: u32 = 0;
         // Up to two frames at a time, so that a slow tick catches up without stalling.
         for (0..2 * frame_size / 4096 + 2) |_| {
-            const count = command.read(self.pending[self.filled..]) catch {
-                self.ended = true;
+            const count = command.read(self.frames[self.arriving][self.filled..]) catch {
                 self.stop();
+                self.ended = true;
+                if (self.latest == null and !complete) {
+                    self.looking = .init(self.io, &self.listed);
+                    _ = self.looking.?.start(self.list_program, 5000);
+                }
                 break;
             };
             if (count == 0) {
@@ -115,12 +152,13 @@ pub const Rpicam = struct {
             }
             self.filled += count;
             if (self.filled == frame_size) {
-                // The video path gives video levels.
-                self.latest = image.fromI420(&self.pending, preview_width, preview_height, .limited, self.preview_out) catch self.latest;
+                self.arriving +%= 1;
                 self.filled = 0;
                 complete = true;
             }
         }
+        // The video path gives video levels.
+        if (complete) self.latest = image.fromI420(&self.frames[self.arriving +% 1], preview_width, preview_height, .limited, self.preview_out) catch self.latest;
         return complete;
     }
 
@@ -137,25 +175,13 @@ pub const Rpicam = struct {
         if (!job.finished()) return null;
         defer {
             self.taking = null;
-            self.start() catch {
-                self.ended = true;
-            };
+            if (self.in_front) self.start();
         }
         if (job.outcome != .exited or job.code != 0) return error.CameraFailed;
         // Stills use the full range, as JPEG does.
         return try image.fromI420(job.output(), photo_width, photo_height, .full, self.photo_out);
     }
 };
-
-test "a command is run to its end, and a failure or a missing program is no success" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
-    var output: [64]u8 = undefined;
-    var job: kit.Job = .init(std.testing.io, &output);
-    try std.testing.expect(runToEnd(&job, &.{ "sh", "-c", "echo '0 : imx219'" }, 5000));
-    try std.testing.expectEqualStrings("0 : imx219\n", job.output());
-    try std.testing.expect(!runToEnd(&job, &.{ "sh", "-c", "exit 3" }, 5000));
-    try std.testing.expect(!runToEnd(&job, &.{"qubix-no-such-program"}, 5000));
-}
 
 var test_camera: Rpicam = undefined;
 var test_preview: [preview_width * preview_height * 3]u8 = undefined;
@@ -208,7 +234,7 @@ test "a photo is taken while the screen goes on, and then the viewfinder starts 
     };
     const camera = &test_camera;
     defer camera.stop();
-    try camera.start();
+    camera.start();
     camera.beginCapture();
     try std.testing.expectEqual(null, camera.command);
     try std.testing.expectEqual(null, try camera.captured());
@@ -230,6 +256,98 @@ test "a photo is taken while the screen goes on, and then the viewfinder starts 
         std.testing.io.sleep(.fromMilliseconds(5), .awake) catch {};
     } else return error.NoFailure;
     try std.testing.expect(camera.command != null);
+}
+
+/// Polls until the camera is settled: `condition` holds, or two seconds have passed.
+fn pollUntil(camera: *Rpicam, condition: *const fn (*const Rpicam) bool) !void {
+    for (0..1000) |_| {
+        _ = camera.poll();
+        if (condition(camera)) return;
+        std.testing.io.sleep(.fromMilliseconds(2), .awake) catch {};
+    }
+    return error.NeverHappened;
+}
+
+fn hasPicture(camera: *const Rpicam) bool {
+    return camera.latest != null;
+}
+
+test "every picture is one whole frame, and the newest" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    // Frames of one colour, each lighter than the one before, cut into pieces that no frame ends with.
+    const script = std.fmt.comptimePrint(
+        \\for level in 130 140 150 160 170 200 210 220 230 240; do
+        \\head -c {d} /dev/zero | LC_ALL=C tr '\0' "\\$level"; done | dd bs=5000 2>/dev/null; sleep 5
+    , .{frame_size});
+    const camera = try startScript(script);
+    defer camera.stop();
+    var last: [3]u8 = .{ 0, 0, 0 };
+    var pictures: usize = 0;
+    for (0..400) |_| {
+        const is_new = camera.poll();
+        if (camera.latest) |picture| {
+            const first = picture.at(0, 0);
+            for (0..preview_height) |y| for ([_]usize{ 0, preview_width / 2 - 1, preview_width / 2, preview_width - 1 }) |x| {
+                try std.testing.expectEqual(first, picture.at(x, y));
+            };
+            try std.testing.expectEqual(is_new, !std.mem.eql(u8, &first, &last));
+            if (is_new) pictures += 1;
+            last = first;
+        }
+        std.testing.io.sleep(.fromMilliseconds(3), .awake) catch {};
+    }
+    try std.testing.expect(pictures > 0);
+}
+
+test "out of the front the camera is free, and back in front the viewfinder starts again" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const program = [_][]const u8{ "sh", "-c", std.fmt.comptimePrint("head -c {d} /dev/zero; sleep 20", .{frame_size}) };
+    test_camera = .{ .io = std.testing.io, .preview_out = &test_preview, .photo_out = &test_photo, .still = &test_still, .preview_program = &program };
+    const camera = &test_camera;
+    defer camera.stop();
+    camera.start();
+    try pollUntil(camera, hasPicture);
+    camera.focused(false);
+    try std.testing.expectEqual(null, camera.command);
+    try std.testing.expect(!camera.poll());
+    camera.focused(true);
+    try std.testing.expect(camera.command != null);
+    try std.testing.expectEqual(null, camera.latest); // starting, not the old picture
+    try pollUntil(camera, hasPicture);
+    // A photo asked for just before is still taken, and the camera is free after it.
+    camera.photo_program = &.{ "sh", "-c", std.fmt.comptimePrint("head -c {d} /dev/zero", .{photo_size}) };
+    camera.beginCapture();
+    camera.focused(false);
+    for (0..2000) |_| {
+        if (try camera.captured() != null) break;
+        std.testing.io.sleep(.fromMilliseconds(2), .awake) catch {};
+    } else return error.NoPhoto;
+    try std.testing.expectEqual(null, camera.command);
+}
+
+test "without a picture, the list of cameras tells a busy camera from none" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    for ([_]struct { list: []const u8, absent: bool }{
+        .{ .list = "echo 'Available cameras'; echo '0 : imx219 [3280x2464]'", .absent = false },
+        .{ .list = "echo 'No cameras available!'", .absent = true },
+    }) |case| {
+        test_camera = .{
+            .io = std.testing.io,
+            .preview_out = &test_preview,
+            .photo_out = &.{},
+            .still = &.{},
+            .preview_program = &.{ "sh", "-c", "exit 255" },
+            .list_program = &.{ "sh", "-c", case.list },
+        };
+        test_camera.start();
+        try pollUntil(&test_camera, Rpicam.hasEnded);
+        try std.testing.expectEqual(case.absent, test_camera.absent);
+    }
+    // No camera tools at all.
+    test_camera.absent = false;
+    test_camera.preview_program = &.{"qubix-no-such-program"};
+    test_camera.start();
+    try std.testing.expect(test_camera.absent);
 }
 
 /// The value after an option of a command.

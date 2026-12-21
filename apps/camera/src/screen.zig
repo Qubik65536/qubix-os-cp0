@@ -130,6 +130,11 @@ pub const Example = enum { full, zoomed, gallery, no_camera };
 pub const Camera = struct {
     io: std.Io,
     source: Source = .none,
+    /// Looks for another camera when there is no built-in one.
+    fallback: ?*const fn () Source = null,
+    /// The latest shot is still to be read. That takes the device a moment, so the first frame
+    /// is on the screen before.
+    wants_latest: bool = false,
     /// The home folder: QUBIX_HOME, or else HOME. Photos go into its folder photos.
     home: []const u8,
     /// What the viewfinder frames: the zoom and where it is panned to.
@@ -156,10 +161,9 @@ pub const Camera = struct {
     /// The time zone that names the photos.
     zone: kit.time.Zone = .utc,
 
-    /// Reads the photos folder and shows the latest shot beside the shutter.
-    pub fn readFolder(self: *Camera) void {
-        self.list.read(self.io, self.home);
-        self.thumbnail = null;
+    /// Reads the latest shot, which shows beside the shutter.
+    fn readLatest(self: *Camera) void {
+        self.wants_latest = false;
         const latest = self.list.latest() orelse return;
         photos.load(self.io, self.home, latest, &work, &thumbnail_shrink) catch |err| {
             std.log.info("can't read {s}: {t}", .{ latest, err });
@@ -168,6 +172,13 @@ pub const Camera = struct {
         const shrunk = thumbnail_shrink.image();
         @memcpy(self.thumbnail_pixels[0..shrunk.rgb.len], shrunk.rgb);
         self.thumbnail = .{ .width = shrunk.width, .height = shrunk.height, .rgb = self.thumbnail_pixels[0..shrunk.rgb.len] };
+    }
+
+    /// Reads the names in the photos folder. The next tick reads the latest shot.
+    pub fn readFolder(self: *Camera) void {
+        self.list.read(self.io, self.home);
+        self.thumbnail = null;
+        self.wants_latest = self.list.count > 0;
     }
 
     fn now(self: *const Camera) i64 {
@@ -232,6 +243,7 @@ pub const Camera = struct {
                 };
                 const area = saver.area;
                 const size = image.fit(.{ .w = area.w, .h = area.h }, thumbnail_box);
+                self.wants_latest = false;
                 image.scale(saver.picture, area, &self.thumbnail_pixels, size.w, size.h);
                 self.thumbnail = .{ .width = size.w, .height = size.h, .rgb = self.thumbnail_pixels[0 .. size.w * size.h * 3] };
                 self.flash_left = flash_ms;
@@ -316,8 +328,13 @@ pub const Camera = struct {
         return .none;
     }
 
+    /// The kit tells when the app leaves the front and comes back.
+    pub fn focused(self: *Camera, on: bool) void {
+        self.source.focused(on);
+    }
+
     pub fn tickInterval(self: *const Camera) ?u32 {
-        const flash: ?u32 = if (self.flash_left > 0 or self.step != .idle) 50 else null;
+        const flash: ?u32 = if (self.flash_left > 0 or self.step != .idle or self.wants_latest) 50 else null;
         const frames = if (self.gallery == null) self.source.interval() else null;
         const message: ?u32 = if (self.message != null) 250 else null;
         var shortest: ?u32 = null;
@@ -332,7 +349,12 @@ pub const Camera = struct {
         self.message_left -|= elapsed_ms;
         if (self.message_left == 0) self.message = null;
         _ = self.source.poll();
+        if (self.source.absent()) {
+            self.source.close();
+            if (self.fallback) |find| self.source = find();
+        }
         self.advance();
+        if (self.wants_latest) self.readLatest();
     }
 
     /// The zoom scale, its keys and the marker, in the strip on the left.
@@ -503,6 +525,7 @@ fn startCamera(home: []const u8) *Camera {
     test_simulated = .drawn(&test_preview, .{ .w = 160, .h = 120 }, &test_photo, .{ .w = 320, .h = 240 });
     test_camera = .{ .io = std.testing.io, .home = home, .source = .{ .simulated = &test_simulated }, .now_ms = 1_797_776_102_000 };
     test_camera.readFolder();
+    test_camera.tick(0);
     return &test_camera;
 }
 
@@ -686,6 +709,20 @@ test "a held key zooms on, but takes one photo and leaves one screen" {
     try std.testing.expectEqual(2, camera.list.total);
     try std.testing.expectEqual(null, camera.gallery);
     try std.testing.expectEqual(13, camera.framing.zoom);
+}
+
+fn findNothing() Source {
+    return .none;
+}
+
+test "without a built-in camera the app looks for another, and says so when there is none" {
+    var missing: @import("rpicam.zig").Rpicam = .{ .io = std.testing.io, .preview_out = &.{}, .photo_out = &.{}, .still = &.{}, .preview_program = &.{"qubix-no-such-program"} };
+    missing.start();
+    test_camera = .{ .io = std.testing.io, .home = "", .source = .{ .rpicam = &missing }, .fallback = findNothing };
+    try std.testing.expect(test_camera.tickInterval() != null);
+    test_camera.tick(0);
+    try std.testing.expect(test_camera.source == .none);
+    try std.testing.expectEqual(null, test_camera.tickInterval());
 }
 
 test "presses while a photo is saved take no other, and the app ends with it saved" {
