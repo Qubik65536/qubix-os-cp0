@@ -417,7 +417,6 @@ pub const Tailscale = struct {
         if (isDown(event) and self.selected + 1 < self.tailnet.count) self.selected += 1;
         if (event.is(.enter) and self.selectedDevice() != null) self.screen = .details;
         if (isLetter(event, 's')) return self.openSsh();
-        if (isLetter(event, 't')) self.openNetworks();
         return .none;
     }
 
@@ -428,8 +427,15 @@ pub const Tailscale = struct {
         return .none;
     }
 
+    /// Whether the devices show, and not a note about why there are none.
+    fn listShows(self: *const Tailscale) bool {
+        return self.problem == null and self.tailnet.state == .running and self.tailnet.count > 0;
+    }
+
     /// Asks before switching to the selected network.
     fn confirmSwitch(self: *Tailscale) void {
+        if (isLetter(event, 't') and self.problem != .missing) self.openNetworks();
+        if (!self.listShows()) return .none;
         const name = self.profiles.profiles[self.selected_profile].name();
         // The text has room for the longest name.
         const message = std.fmt.bufPrint(&self.question_text, "Switch to {s}? Switching can interrupt existing connections.", .{name}) catch unreachable;
@@ -620,7 +626,9 @@ pub const Tailscale = struct {
     fn hints(self: *const Tailscale) []const kit.widgets.Hint {
         const online = if (self.selectedDevice()) |device| device.online else false;
         return switch (self.screen) {
-            .devices => if (self.tailnet.count == 0)
+            .devices => if (self.problem == .missing)
+                &.{.{ .key = "esc", .action = "back" }}
+            else if (!self.listShows())
                 &.{ .{ .key = "t", .action = "nets" }, .{ .key = "esc", .action = "back" } }
             else if (online)
                 &.{ .{ .key = "ent", .action = "info" }, .{ .key = "s", .action = "ssh" }, .{ .key = "t", .action = "nets" }, .{ .key = "esc", .action = "back" } }
@@ -630,7 +638,10 @@ pub const Tailscale = struct {
                 &.{ .{ .key = "p", .action = "ping" }, .{ .key = "s", .action = "ssh" }, .{ .key = "esc", .action = "back" } }
             else
                 &.{.{ .key = "esc", .action = "back" }},
-            .networks => &.{ .{ .key = "ent", .action = "open" }, .{ .key = "f/x", .action = "move" }, .{ .key = "esc", .action = "back" } },
+            .networks => if (self.profiles.count == 0)
+                &.{.{ .key = "esc", .action = "back" }}
+            else
+                &.{ .{ .key = "ent", .action = "open" }, .{ .key = "f/x", .action = "move" }, .{ .key = "esc", .action = "back" } },
             // The question gives its own.
             .confirm => &.{},
         };
