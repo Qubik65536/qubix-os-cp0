@@ -426,13 +426,17 @@ const documents = struct {
     const App = struct {
         rows: kit.ListState = .{},
 
-        pub fn view(self: *const App, ui: *kit.Ui) void {
-            ui.title("find");
-            ui.hint("ent", "open");
-            ui.add(.{
-                ui.list(&self.rows, &names, .{ .scroll_bar = true }),
-                ui.text("3 apps").color(.highlight).paddingX(.small),
-            });
+        const keys = kit.Bindings(enum { open }).init(.{ .open = .press(.enter, "open") });
+
+        pub fn view(self: *const App, b: kit.Builder) kit.Screen {
+            return .{
+                .title = "find",
+                .body = b.column(.{
+                    b.list(&self.rows, &names, .{ .scroll_bar = true }),
+                    b.text("3 apps").color(.highlight).paddingX(.small),
+                }).gap(.screen),
+                .hints = keys.hints(),
+            };
         }
     };
 };

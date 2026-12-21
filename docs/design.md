@@ -636,10 +636,12 @@ local changes and leave existing project files alone during a build.
 
 #### What a view returns
 
-**Decided, not yet built.** A screen's `view` takes a `kit.Builder` and
+**Built in Zig.** A screen's `view` takes a `kit.Builder` and
 returns a `kit.Screen` for the current frame. The result shows the title,
 body, key hints and any layers together. The builder constructs elements.
-The kit lays out and paints the returned screen.
+The kit lays out and paints the returned screen. Search, Settings and the
+[Counter and Tools examples](../kit/examples/tools) use it, and Search and
+Settings draw the same pixels as before. Tested headless.
 
 For example, a counter row returns an element. Counter puts that element
 in its screen's body. An app that opens Counter can return the whole screen
@@ -647,12 +649,17 @@ unchanged. The app keeps the count between frames.
 
 Existing views that use `ui.add` and return `void` can migrate gradually.
 Both forms use the same layout and drawing code during the transition.
+The C++, Rust and OCaml templates still use `ui.add` until their bindings
+take a screen.
 
 Use the standard body spacing once. A screen can opt into edge-to-edge
-layout. The builder exposes the current theme, status and dimensions
-for reading. It copies temporary text into the frame. Borrowing stable
-data is explicit. Build a fresh element at each use. Reuse the state and
-the function that creates the element.
+layout. The builder exposes the current theme and status for reading. It
+copies temporary text into the frame. Borrowing stable data is explicit.
+Build a fresh element at each use. Reuse the state and the function that
+creates the element. Every place that takes children takes one element,
+an optional one, or a tuple, array or slice of them. A mistake, such as an
+element from an earlier frame or one given a second parent, leaves that
+part out and is reported once in a build with safety checks.
 
 #### Input and layers
 
@@ -680,15 +687,17 @@ it while that field owns focus.
 
 #### Keyboard hints
 
-**Decided, not yet built.** The kit generates the hints on a screen from
-the active key bindings by default. A binding pairs a key with its action
+**Built in Zig.** The kit generates the hints on a screen from
+the active key bindings by default. Search and the Counter and Tools
+examples use them. Tested headless. A binding pairs a key with its action
 and label. Changing the key updates the hint in the same place.
 
 For example, Enter shows `start` when Stopwatch is paused and `pause` while
 it is running. When a dialog takes input, its hints replace the screen's
 until it closes. An app can override the presentation, for example to
 combine two directions into `f/x select`. An override leaves the keys and
-their actions unchanged.
+their actions unchanged. Search shows Page Up and Page Down as one
+`fn+l/m page` hint in this way. Hints written by hand still work.
 
 #### Default keys for controls
 
@@ -744,18 +753,19 @@ and key behaviour unless changed in a separate design decision.
 
 #### Navigation within an app
 
-**Decided, not yet built.** Screens and apps return the same `kit.Action`.
-Add `.back` to leave one screen. A parent handles it by returning to the
+**Built in Zig.** Screens and apps return the same `kit.Action`.
+`.back` leaves one screen. A parent handles it by returning to the
 previous screen. At the root it exits the app. An explicit `.quit` exits the
 whole app from any screen. A dialog can take Esc to close itself and return
-`.none`, keeping the screen open.
+`.none`, keeping the screen open. Settings goes back with Esc, and Tools in
+the examples returns to its menu. Tested headless.
 
 The app decides which work continues when a screen closes. For example,
 Stopwatch can pause on Back while an app keeps recording a GPS track.
 The app schedules any work that must continue and releases its resources.
 The existing rules for [switching apps](#app-switcher) still apply.
 
-**Decided for a fixed menu.** A screen can run on its own or
+**Decided for a fixed menu, not yet built.** A screen can run on its own or
 open from a menu without changing the screen module. A standard menu and an
 app's own menu can share the same navigation helper. Apps can still handle
 navigation themselves.

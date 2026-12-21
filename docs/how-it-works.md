@@ -184,34 +184,50 @@ An app implements two functions:
 
 ```zig
 pub fn handleKey(self: *App, event: kit.KeyEvent) kit.Action
-pub fn view(self: *const App, ui: *kit.Ui) void
+pub fn view(self: *const App, b: kit.Builder) kit.Screen
 ```
 
 The runtime of the kit does the rest. It waits for an event, passes key events to the app, and then asks it
 for a new frame. It is event-driven, so an idle app doesn't use the CPU.
 
-`view` says what is on the screen, from the app's state, every frame. The runtime clears the
-canvas with the theme's plain background, gives the app a [`kit.Ui`](../kit/ui/ui.zig),
-calls `view`, then lays out and paints what it built. Nothing is kept between frames, and
-nothing is allocated: the elements of a frame live in a fixed buffer. An app that shows a
-theme of its own, as Settings does with one just chosen, calls `ui.useTheme` first, and the
-frame starts again in that theme. `kit.ui.draw` draws a whole frame of an app with `view`,
-as the runtime does; the snapshots use it to show an app outside the runtime.
+`view` says what is on the screen, from the app's state, every frame. It builds elements with
+the [`kit.Builder`](../kit/ui/builder.zig) and returns a `kit.Screen`: the title, one body,
+the hints and any layers, such as a question. The runtime clears the canvas with the theme's
+plain background, calls `view`, then lays out and paints the screen it returned. Nothing is
+kept between frames, and nothing is allocated: the elements of a frame live in a fixed
+buffer. An app that shows a theme of its own, as Settings does with one just chosen, calls
+`b.useTheme` before it builds anything, since a selected row takes its look from the theme.
+`kit.ui.draw` draws a whole frame of an app with `view`, as the runtime does; the snapshots
+use it to show an app outside the runtime.
 
 ```zig
-pub fn view(self: *const App, ui: *kit.Ui) void {
-    ui.title("find");
-    ui.hint("ent", "open");
-    ui.add(.{
-        ui.list(&self.rows, &names, .{ .scroll_bar = true }),
-        ui.text("3 apps").color(.highlight).paddingX(.small),
-    });
+const keys = kit.Bindings(enum { open }).init(.{ .open = .press(.enter, "open") });
+
+pub fn view(self: *const App, b: kit.Builder) kit.Screen {
+    return .{
+        .title = "find",
+        .body = b.column(.{
+            b.list(&self.rows, &names, .{ .scroll_bar = true }),
+            b.text("3 apps").color(.highlight).paddingX(.small),
+        }).gap(.screen),
+        .hints = keys.hints(),
+    };
 }
 ```
 
-The same screen in the other languages, with `names` and the list's state kept by the app.
-The comment in each view says how the program sets it when it starts. The kit's tests build
-the Zig view and each template's tests build its own, so the code here keeps compiling:
+A part that several screens show, such as a row of a list, is a function that takes the
+builder and returns a `kit.Element`. A whole screen returns a `kit.Screen`, so a parent, such
+as a menu that opens the screen, returns it as it is. The
+[Counter and Tools examples](../kit/examples/tools) show both: one counter screen on its
+own, and two of them inside a menu, each with its own count.
+
+The older form of `view` takes a `*kit.Ui` and returns nothing: `ui.title`, `ui.hint` and
+`ui.add` say the same things one call at a time. The kit draws both forms with the same
+layout and painting, and most built-in apps still use it. So do the C++, Rust and OCaml
+templates below, until their bindings take a screen too. The same screen in those languages,
+with `names` and the list's state kept by the app. The comment in each view says how the
+program sets it when it starts. The kit's tests build the Zig view and each template's tests
+build its own, so the code here keeps compiling:
 
 ```cpp
 qubix::ListState rows;
@@ -252,24 +268,56 @@ let view () = (* OCaml: Qubix.Ui.use_view view *)
   text "3 apps" |> color Highlight |> padding_x Small |> add
 ```
 
-`ui.add` puts elements into the content box of the
-[standard screen](design.md#layout-and-components), one under the other. `ui.row()`,
-`ui.column()`, `ui.text(...)` and `ui.icon(...)` make elements, and methods such as
-`.gap(.small)`, `.padding(.medium)`, `.grow()`, `.center()` and `.color(.highlight)` style
-them; each returns the element, so calls chain. Distances come from the spacing scale
-(`.tiny`, `.small`, `.medium`, `.large`), and `.px(n)` gives any other. Components, such as
-`ui.list`, `ui.tabs`, `ui.checkbox` and `ui.progress`, are made of the same elements. The
-title, hints, page dots, `ui.dialog` and `ui.notification` are drawn by the kit, on top.
-A drawing of the app's own goes into `ui.paint`, which calls it with the place that layout
-gave it.
+The body goes into the content box of the [standard screen](design.md#layout-and-components),
+with its margins once; `.layout = .edge_to_edge` gives it the whole room between the bars
+instead. `b.row(...)` and `b.column(...)` take their children as one element, an optional
+one, or a tuple, array or slice of them, in order, and leave out the absent ones; so do
+`.child` and `ui.add`. `b.text(...)` and `b.icon(...)` make other elements, and methods
+such as `.gap(.small)`, `.padding(.medium)`, `.grow()`, `.center()` and `.color(.highlight)`
+style them; each returns the element, so calls chain. `.center()` and `.alignment` place an
+element's children; `.textAlign(.center)` places a text element's own text. The last of
+`.wrap()` and `.ellipsis()` wins, and a border's width and colour can come in either order.
+Distances come from the spacing scale (`.tiny`, `.small`, `.medium`, `.large`, and `.screen`,
+the 3 pixels between the parts of the standard screen), and `.px(n)` gives any other.
+Components, such as `b.list`, `b.tabs`, `b.checkbox` and `b.progress`, are made of the same
+elements; their options are named, such as `.density = .dense` for a list and
+`.check = .mixed` for a checkbox. The title, hints, page dots, `.modal` and `.notification`
+are drawn by the kit, on top. A drawing of the app's own goes into `b.paint`, which calls it
+with the place that layout gave it.
 
-A box of the app's own can look selected as the kit's do: `ui.selectable(box, selected)` gives
+What lasts how long is fixed. The app owns its state from frame to frame. An element lasts
+one frame, so a part is built afresh where it is used. `b.text` and the components copy their
+text into the frame, so text printed into a local buffer is safe; `b.format` gives frame text
+for a title or a list item, and `b.borrowText` takes text that stays put without a copy.
+Children are attached during the call. Descriptors such as list items, and the data of a
+drawing, are taken by value; what they point to, such as a bitmap, a text field or a list
+state, must stay put until the frame is painted. A frame has 256 elements and 8 KiB for text
+and drawing data. Search uses about 140 bytes and 20 elements, Settings 140 bytes and 36
+elements. A mistake in building a frame, such as an element from an earlier frame, one given
+a second parent or a sheet beside an element that isn't shown, leaves that part out; a build
+with safety checks says once in its log which mistake it was, and tests read it as
+`ui.problem`.
+
+**Keys and their hints.** A screen's `kit.Bindings` pair each action with its key and the
+hint that names it. `keys.match(event)` gives the action a key event stands for, and
+`keys.hints()` the hints, so the bar can't name a key that does something else. A
+`.press` acts once for each press, so a held Enter opens one thing; a `.repeatable` key,
+such as a direction, acts again while it is held. Neither acts with Ctrl, Alt, Shift, Sym or
+Fn, which are left to the app's shortcuts. `.up`, `.down`, `.left` and `.right` are F, X, Z
+and C or their arrows; where the letters type, `.{ .named = .up }` is the arrow alone.
+`.remap(.reset, .space)` moves an action to another key, and its hint follows;
+`.relabel(.reset, "zero")` changes only the hint, and `.group(.up, .down, "select")` shows
+two keys in one hint, `f/x select`. A `.modal`, such as a question, brings its own hints,
+which replace the screen's until it closes. While a text field spells a word, its hints
+replace them too. `kit.Hints.of` takes hints written by hand.
+
+A box of the app's own can look selected as the kit's do: `b.selectable(box, selected)` gives
 it the look of a selected list row, filled or framed as the theme says, and
-`ui.selectableTile` that of a tile of Home. Text and icons inside follow; a part with a colour
-of its own takes `ui.selectedRole(selected, .icon)`, which is text-on-main on a filled
+`b.selectableTile` that of a tile of Home. Text and icons inside follow; a part with a colour
+of its own takes `b.selectedRole(selected, .icon)`, which is text-on-main on a filled
 selection. The kit cuts what would overlap: the title bar ends a title longer than
 `kit.ui.title_room` characters in `~` before the device status, and a list row with a value
-ends a long label in `...` and keeps the value whole. `ui.chart` leaves a gap for a value of
+ends a long label in `...` and keeps the value whole. `b.chart` leaves a gap for a value of
 `kit.ui.missing_sample`, and with `.threshold` draws the values that reach it in the highlight
 colour, as the listener's trigger needs.
 
@@ -292,7 +340,10 @@ pub fn tick(self: *App, elapsed_ms: u32) void   // the time since the last tick
 
 The cube on the [lock screen](design.md#lock-screen) asks for 25 ticks a second while it turns, and for none while it rests.
 
-`handleKey` returns `.none`, `.quit`, `.{ .open = .{ .path = program } }` or `.{ .end = id }`. With `.open` the kit runs
+`handleKey` returns `.none`, `.back`, `.quit`, `.{ .open = .{ .path = program } }` or `.{ .end = id }`.
+Screens return the same actions as apps. `.back` leaves a screen: a parent, such as a menu,
+returns to itself, and at the root the app ends. `.quit` ends the whole app from any screen,
+so a parent passes it on. With `.open` the kit runs
 another program in front of the app until it quits; this is how Qubix OS starts an
 installed app, and how Files opens a file in Editor with `.argument`, the file's path.
 `.background = true` lets the program keep running when it leaves the front. `.end` closes
