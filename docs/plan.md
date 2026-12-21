@@ -422,7 +422,9 @@ and how it is checked, and what is left to check on the device.
     own hints and answer changed, used or ignored; lists and tabs use bindings.
   - [x] B4. `kit.Confirmation` names the answer, needs an explicit starting answer and owns
     every key while open. Counter and OS setup use it (a held Enter no longer applies setup).
-    Six apps' own questions are moving onto it.
+    Files, Infrared, Tailscale, NFC, Store and Recorder ask with it too, each keeping its
+    starting answer. Next: a kit option for which answer Esc gives, for Recorder's
+    "Esc again discards".
   - [x] Hints generated from active bindings: `kit.Bindings` with `match`, `hints`, `remap`,
     `relabel` and `group`; a dialog's hints replace the screen's and come back; `.back`
     joins `kit.Action`.
