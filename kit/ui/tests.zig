@@ -636,6 +636,30 @@ test "a test finds a row by its label, with its value, selection and place" {
     try std.testing.expectEqual(null, ui.findRow("Volume"));
 }
 
+test "long labels and values stay inside their row, with or without an icon or a value" {
+    loadThemes();
+    const long = "a label far too long for the room of this row, longer than the screen";
+    const items = [_]ui_module.ListItem{
+        .{ .label = long },
+        .{ .label = long, .icon = .gps },
+        .{ .label = long, .value = "12.5" },
+        .{ .label = "Path", .value = "/a/value/that/is/wider/than/the/whole/screen/of/the/device" },
+    };
+    for (items) |item| {
+        canvas.clear(default_theme.background);
+        var ui: Ui = .begin(&canvas, context(&default_theme));
+        const row = ui.listRow(item, false);
+        ui.add(row);
+        ui.end();
+        var parts = row.iterator();
+        while (parts.next()) |part| try std.testing.expect(part.rect.x + part.rect.w <= row.rect.x + row.rect.w);
+        // Nothing is drawn right of the row.
+        for (@intCast(row.rect.x + row.rect.w)..canvases.width) |x| {
+            try std.testing.expectEqual(default_theme.background, canvas.pixels[@intCast((row.rect.y + 13) * canvases.width + @as(i32, @intCast(x)))]);
+        }
+    }
+}
+
 test "a title too long for the bar ends in ~ before the device status" {
     loadThemes();
     canvas.clear(default_theme.background);

@@ -298,6 +298,17 @@ a second parent or a sheet beside an element that isn't shown, leaves that part 
 with safety checks says once in its log which mistake it was, and tests read it as
 `ui.problem`.
 
+**How layout shares room.** A row or a column first gives each child the size of its
+content plus padding, or its fixed or percentage size, with the gaps between them; a spacer
+counts as a child, so it brings a gap on each side. Across its direction a child is
+stretched unless the parent aligns it, and `.fillWidth()` or `.fillHeight()` take the whole
+room inside the parent. Along it, growing children (`.grow()`, or a fill along the
+direction) share what is left, but one whose content needs more keeps its content's size
+unless it ends in dots or clips. When parts side by side need more than the room, the last
+text that ends in dots and doesn't grow gives way, so a value too wide for its row ends in
+`...` inside it. `.center()` and `.alignment` place an element's children; `.at(corner, x,
+y)` takes the element itself out of the flow and places it in a corner of its parent.
+
 **Room and rows.** The content box is `kit.ui.body_height`, 130 pixels high.
 `kit.ui.roomLeft(&.{kit.ui.field_height})` is the height left under a field and its gap, and
 `kit.ui.rowsThatFit(room, kit.ui.row_height)` the whole rows in it, for a list's

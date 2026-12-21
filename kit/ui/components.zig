@@ -82,14 +82,16 @@ pub fn listRow(ui: *Ui, item: ListItem, selected: bool) *Element {
         _ = row.child(ui.bitmap(shown).color(icon_color));
     } else if (item.icon) |shown| _ = row.child(ui.icon(shown).color(icon_color));
     row.part = if (selected) .selected_row else .row;
-    const label = ui.text(item.label);
+    // A long label ends in dots inside the row. Without a value it keeps its own width, so
+    // that an app can add parts after it, as Recorder does.
+    const label = ui.text(item.label).ellipsis();
     label.part = .row_label;
     _ = row.child(label);
     if (item.value) |value| {
-        // The label takes the room the value leaves, so a long one ends in dots and the value
-        // stays whole, two gaps away.
-        _ = label.ellipsis().grow().paddingRight(.px(row.style.gap));
-        const shown = ui.text(value).color(item.value_color orelse selectedRole(ui, selected, .text));
+        // The label takes the room the value leaves, and the value stays whole, two gaps after
+        // it, unless it alone is wider than the row: then it ends in dots too.
+        _ = label.grow().paddingRight(.px(row.style.gap));
+        const shown = ui.text(value).ellipsis().color(item.value_color orelse selectedRole(ui, selected, .text));
         shown.part = .row_value;
         _ = row.child(shown);
     }

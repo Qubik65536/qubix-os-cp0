@@ -219,6 +219,15 @@ pub fn place(element: *Element, rect: Rect) void {
     }
     // Parts one under the other that reach past their box: a mistake unless the box clips.
     if (along == 1 and room < 0 and !element.style.clip) element.ui.report(.overflow);
+    // Side by side, text that ends in dots gives way: the last such part shrinks by what is
+    // missing, so that a value too wide for its row ends in "..." inside it.
+    var shrinking: ?*Element = null;
+    if (along == 0 and room < 0) {
+        children = element.iterator();
+        while (children.next()) |child| if (inFlow(child) and child.style.ellipsis and growth(child, along) == 0) {
+            shrinking = child;
+        };
+    }
     // Growing children take the free room. What their rounding leaves is not spread.
     const free = if (weights > 0 or room < 0) 0 else room;
     var offset: i32 = switch (element.style.justify) {
@@ -233,6 +242,7 @@ pub fn place(element: *Element, rect: Rect) void {
         if (!inFlow(child)) continue;
         const cross = crossSize(element, child, along, cross_room, main_room);
         var main = mainSize(child, along, main_room, cross);
+        if (shrinking == child) main = @max(0, main + room);
         const weight = growth(child, along);
         if (weight > 0) main = if (child.frozen)
             naturalSize(child, along, main_room, cross)

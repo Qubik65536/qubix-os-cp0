@@ -641,8 +641,7 @@ pub const Ui = struct {
     /// beside the page dots, the last stays, as it is usually Esc, and as many as fit from the
     /// start come before it.
     pub fn fittingHints(self: *Ui) []const widgets.Hint {
-        if (self.focus) |field| if (field.hints()) |spelling| return spelling;
-        const all = self.hint_buffer[0..self.hint_count];
+        const all = if (self.focus) |field| field.hints() orelse self.hint_buffer[0..self.hint_count] else self.hint_buffer[0..self.hint_count];
         const room = self.hintRoom();
         var width: i32 = 4;
         for (all) |each| width += widgets.hintWidth(each);
@@ -653,7 +652,7 @@ pub const Ui = struct {
         var count: usize = 0;
         for (all[0 .. all.len - 1]) |each| {
             used += widgets.hintWidth(each);
-            if (used > room) break;
+            if (used > room or count + 1 == max_hints) break;
             self.shown_hints[count] = each;
             count += 1;
         }
