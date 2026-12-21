@@ -121,6 +121,9 @@ fn drawCentred(canvas: *kit.Canvas, box: kit.Rect, picture: image.Image) void {
     canvas.image(.{ .x = box.x + @divTrunc(box.w - w, 2), .y = box.y + @divTrunc(box.h - h, 2), .w = w, .h = h }, picture.rgb);
 }
 
+/// The example of the system's tour that this app reports done; see kit/example.zig.
+const example_name = "camera-zoom";
+
 /// What is happening to the photo asked for last.
 const Step = enum { idle, taking, saving };
 
@@ -156,6 +159,10 @@ pub const Camera = struct {
     gallery: ?usize = null,
     /// The photo Gallery shows, or null when it can't be read.
     shown: ?image.Image = null,
+    /// The last photo taken zoomed in since the app opened.
+    zoomed: photos.Name = .{},
+    /// The result of the tour's example was seen, for the tests.
+    example_reached: bool = false,
     /// For tests and pictures: the time of the next photo, instead of the clock.
     now_ms: ?i64 = null,
     /// The time zone that names the photos.
@@ -190,6 +197,20 @@ pub const Camera = struct {
         self.message_left = message_ms;
     }
 
+    /// Whether Gallery shows a photo that was taken zoomed in since the app opened.
+    fn showsZoomed(self: *const Camera) bool {
+        const index = self.gallery orelse return false;
+        return self.shown != null and std.mem.eql(u8, self.list.names[index].slice(), self.zoomed.slice());
+    }
+
+    /// Gallery shows a photo taken zoomed in. Only when the system's tour opened
+    /// the app for this example.
+    fn reachExample(self: *Camera) void {
+        if (!std.mem.eql(u8, kit.example.name() orelse return, example_name)) return;
+        self.example_reached = true;
+        kit.example.done();
+    }
+
     /// Reads the photo Gallery shows, scaled to fit the screen.
     fn showPhoto(self: *Camera) void {
         const index = self.gallery orelse return;
@@ -201,6 +222,7 @@ pub const Camera = struct {
             return;
         };
         self.shown = gallery_shrink.image();
+        if (self.showsZoomed()) self.reachExample();
     }
 
     /// Puts a photo that was just saved on the list. Gallery, when it shows the latest photo,
@@ -247,7 +269,10 @@ pub const Camera = struct {
                 image.scale(saver.picture, area, &self.thumbnail_pixels, size.w, size.h);
                 self.thumbnail = .{ .width = size.w, .height = size.h, .rgb = self.thumbnail_pixels[0 .. size.w * size.h * 3] };
                 self.flash_left = flash_ms;
+                if (self.shot_framing.zoom > image.min_zoom) self.zoomed = saver.name;
                 self.addPhoto(saver.name.slice());
+                // Gallery may have shown it before the saving ended.
+                if (self.showsZoomed()) self.reachExample();
             },
         }
     }
@@ -450,6 +475,13 @@ pub const Camera = struct {
             ui.paint(self, drawControls).width(strip_width).fillHeight().background(.background),
         }));
         if (self.message) |message| ui.notification(message);
+        // There is no hint bar here, so the help has every key.
+        ui.help(&.{
+            .{ .key = "z/c", .action = "zoom" },
+            .{ .key = "fn+fxzc", .action = "pan" },
+            .{ .key = "ent/6", .action = "photo" },
+            .{ .key = "4", .action = "gallery" },
+        });
     }
 
     fn drawPhoto(picture: image.Image, canvas: *kit.Canvas, box: kit.Rect, _: *const kit.Theme) void {
@@ -542,6 +574,31 @@ fn press(camera: *Camera, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
     const action = camera.handleKey(.{ .key = key, .down = true });
     settle(camera);
     return action;
+}
+
+/// As if the system opened the app for this example of its tour, or for none with "".
+fn setExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
 }
 
 fn pixel(x: usize, y: usize) kit.Color {
@@ -826,6 +883,49 @@ test "Gallery browses the photos, and Esc returns to the same framing" {
     try std.testing.expectEqual(null, camera.gallery);
     try std.testing.expectEqual(framing, camera.framing);
     try std.testing.expectEqual(.quit, press(camera, .{ .named = .esc }));
+}
+
+test "the tour's example is done when Gallery shows a zoomed photo, and only then" {
+    defer setExample("") catch {};
+    const Case = struct { example: []const u8, zooms: bool, done: bool };
+    for ([_]Case{
+        .{ .example = example_name, .zooms = true, .done = true },
+        .{ .example = example_name, .zooms = false, .done = false },
+        .{ .example = "nfc-share", .zooms = true, .done = false },
+        .{ .example = "", .zooms = true, .done = false },
+    }) |case| {
+        try setExample(case.example);
+        var home: TestHome = undefined;
+        try makeHome(&home);
+        defer home.dir.cleanup();
+        const camera = startCamera(home.path);
+        if (case.zooms) _ = press(camera, .{ .character = 'c' });
+        _ = press(camera, .{ .character = '6' });
+        try std.testing.expect(!camera.example_reached);
+        _ = press(camera, .{ .character = '4' });
+        try std.testing.expect(camera.shown != null);
+        try std.testing.expectEqual(case.done, camera.example_reached);
+        // Opened again, the photo is one from before.
+        _ = startCamera(home.path);
+        _ = press(&test_camera, .{ .character = '4' });
+        try std.testing.expect(test_camera.shown != null and !test_camera.example_reached);
+    }
+    // Gallery opened while the photo was still saved.
+    try setExample(example_name);
+    var home: TestHome = undefined;
+    try makeHome(&home);
+    defer home.dir.cleanup();
+    const camera = startCamera(home.path);
+    for ([_]u8{ 'c', '6', '4' }) |character| _ = camera.handleKey(.{ .key = .{ .character = character }, .down = true });
+    settle(camera);
+    try std.testing.expect(camera.example_reached);
+}
+
+test "the help on Fn+H has the keys of the viewfinder, which has no hints" {
+    var home: TestHome = undefined;
+    try makeHome(&home);
+    defer home.dir.cleanup();
+    try expectHelp(startCamera(home.path), "4");
 }
 
 test "thousands of random keys keep every rule" {
