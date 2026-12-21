@@ -83,10 +83,13 @@ pub fn isValidPackage(package: []const u8) bool {
     return true;
 }
 
-/// Printable ASCII only, as the font has nothing else.
+/// UTF-8 of at most this many bytes, without control characters. The fonts have ASCII and
+/// Chinese, and draw a box for the rest.
 fn isPlainText(text: []const u8, most: usize) bool {
     if (text.len > most) return false;
-    for (text) |character| if (character < ' ' or character > '~') return false;
+    const characters = std.unicode.Utf8View.init(text) catch return false;
+    var iterator = characters.iterator();
+    while (iterator.nextCodepoint()) |character| if (character < ' ' or (character >= 0x7f and character < 0xa0)) return false;
     return true;
 }
 
@@ -258,6 +261,13 @@ test "a file that isn't an index is refused" {
     try std.testing.expectError(error.NotACatalogue, Catalogue.parse(""));
     try std.testing.expectError(error.NotACatalogue, Catalogue.parse("qubix-store 2\n" ++ sample_block));
     try std.testing.expectError(error.NotACatalogue, Catalogue.parse("{\"apps\": []}"));
+}
+
+test "a title and a summary may be Chinese, without control characters" {
+    try std.testing.expect(isPlainText("\xe8\xae\xb0\xe4\xba\x8b\xe6\x9c\xac 2", max_title));
+    try std.testing.expect(!isPlainText("a\x1bb", max_title));
+    try std.testing.expect(!isPlainText("a\xc2\x9bb", max_title)); // a control character of two bytes
+    try std.testing.expect(!isPlainText("cut \xe8\xae", max_title));
 }
 
 /// A checksum of the right length, for blocks that fail on something else.
