@@ -27,7 +27,7 @@ fn duneRun(b: *std.Build, kit: *std.Build.Dependency, arguments: []const []const
 }
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
-    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 3 });
+    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 4 });
     const dune = duneRun(b, kit, &.{ "dune", "build", "--root", ".", "./src/app.exe.o" });
     const ocaml_headers = std.mem.trim(u8, b.run(&.{ "ocamlc", "-where" }), " \n");
 
@@ -70,7 +70,7 @@ pub fn build(b: *std.Build) void {
     const app = addApp(b, target, optimize);
     b.installArtifact(app);
 
-    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 3 });
+    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 4 });
     const unit_tests = duneRun(b, kit, &.{ "dune", "test", "--root", "." });
     const test_step = b.step("test", "Run dune test, then start the app without a screen and press keys");
     test_step.dependOn(&unit_tests.step);

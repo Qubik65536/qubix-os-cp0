@@ -3,8 +3,8 @@
  * building screens with the Ui, go to the frame being rendered. */
 #include <qubix.h>
 
-#if QUBIX_INTERFACE != 3
-#error "qubix_stubs.c is written for revision 3 of the kit's C interface, and qubix.h has another: take both from one kit"
+#if QUBIX_INTERFACE != 4
+#error "qubix_stubs.c is written for revision 4 of the kit's C interface, and qubix.h has another: take both from one kit"
 #endif
 
 #include <caml/alloc.h>
@@ -1055,14 +1055,31 @@ value qubix_ml_ui_table(value columns, value rows, value selected, value compact
     return Val_long(qubix_ui_table(table_columns, width, table_cells, height, Int_val(selected), Bool_val(compact), Bool_val(disabled)));
 }
 
-/* marks are the cursor, or -1, and the threshold, or QUBIX_CHART_MISSING for none. */
-value qubix_ml_ui_chart(value values, value range, value marks, value style, value disabled) {
+/* marks are the cursor, or -1, and the threshold, or QUBIX_CHART_MISSING for none. look is the
+ * style, the gap in pixels, the role of unlit values and whether it is disabled. A guide is its
+ * value and its label. */
+value qubix_ml_ui_chart(value values, value range, value marks, value look, value guides) {
     int32_t numbers[QUBIX_MAX_CHART_VALUES];
     size_t count = Wosize_val(values) < QUBIX_MAX_CHART_VALUES ? Wosize_val(values) : QUBIX_MAX_CHART_VALUES;
     for (size_t index = 0; index < count; index++) numbers[index] = Int_val(Field(values, index));
-    int32_t low = Int_val(Field(range, 0)), high = Int_val(Field(range, 1)), cursor = Int_val(Field(marks, 0)), threshold = Int_val(Field(marks, 1));
-    if (threshold == QUBIX_CHART_MISSING) return Val_long(qubix_ui_chart(numbers, count, low, high, cursor, (uint32_t)Int_val(style), Bool_val(disabled)));
-    qubix_chart_options options = {low, high, cursor, (uint32_t)Int_val(style), Bool_val(disabled), threshold};
+    qubix_chart_guide lines[QUBIX_MAX_CHART_GUIDES];
+    size_t line_count = Wosize_val(guides) < QUBIX_MAX_CHART_GUIDES ? Wosize_val(guides) : QUBIX_MAX_CHART_GUIDES;
+    for (size_t index = 0; index < line_count; index++) {
+        value guide = Field(guides, index);
+        lines[index] = (qubix_chart_guide){Int_val(Field(guide, 0)), string_of(Field(guide, 1))};
+    }
+    qubix_chart_options options = {
+        .low = Int_val(Field(range, 0)),
+        .high = Int_val(Field(range, 1)),
+        .cursor = Int_val(Field(marks, 0)),
+        .style = (uint32_t)Int_val(Field(look, 0)),
+        .disabled = Bool_val(Field(look, 3)),
+        .threshold = Int_val(Field(marks, 1)),
+        .gap = Int_val(Field(look, 1)),
+        .unlit = (uint32_t)Int_val(Field(look, 2)),
+        .guides = lines,
+        .guide_count = line_count,
+    };
     return Val_long(qubix_ui_chart_with(numbers, count, options));
 }
 

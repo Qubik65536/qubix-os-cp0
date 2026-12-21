@@ -456,7 +456,15 @@ qubix_element qubix_ui_chart(const int32_t *, size_t count, int32_t, int32_t, in
     return made("chart", static_cast<int32_t>(count * 100) + (cursor + 1) * 10 + static_cast<int32_t>(style));
 }
 qubix_element qubix_ui_chart_with(const int32_t *, size_t count, qubix_chart_options options) {
-    return made("chart_with", static_cast<int32_t>(count * 100) + (options.cursor + 1) * 10 + static_cast<int32_t>(options.style) + options.threshold * 1000);
+    // The labels of the guide lines go to text(), joined by |, and the rest of the look into a call.
+    if (options.guide_count > 0) stand_ins::kept_text.clear();
+    for (size_t index = 0; index < options.guide_count; index++) {
+        if (index > 0) stand_ins::kept_text += "|";
+        stand_ins::kept_text.append(options.guides[index].label.text, options.guides[index].label.length);
+    }
+    note("chart_look", stand_ins::next_element, options.gap * 1000 + static_cast<int32_t>(options.guide_count * 100 + options.unlit));
+    int32_t threshold = options.threshold == QUBIX_CHART_MISSING ? 0 : options.threshold;
+    return made("chart_with", static_cast<int32_t>(count * 100) + (options.cursor + 1) * 10 + static_cast<int32_t>(options.style) + threshold * 1000);
 }
 void qubix_ui_sheet(qubix_element over, qubix_element content) { note("sheet", over, content); }
 void qubix_ui_popover(qubix_element beside, qubix_element content) { note("popover", beside, content); }

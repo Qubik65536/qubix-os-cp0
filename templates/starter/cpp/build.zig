@@ -23,7 +23,7 @@ const binding_test_sources = [_][]const u8{ "stand_ins.cpp", "app_tests.cpp" };
 const flags = [_][]const u8{ "-std=c++20", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off" };
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
-    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 3 });
+    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 4 });
     const root = b.createModule(.{
         .root_source_file = kit.path("c_app.zig"),
         .target = target,
@@ -39,7 +39,7 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
 
 /// The unit tests in test/, as a program that exits with 1 when a check fails.
 fn addUnitTests(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Run {
-    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 3 });
+    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 4 });
     const root = b.createModule(.{ .target = target, .optimize = optimize });
     root.addCSourceFiles(.{ .root = b.path("src"), .files = &tested, .flags = &flags });
     root.addCSourceFiles(.{ .root = b.path("test"), .files = &test_sources, .flags = &flags });

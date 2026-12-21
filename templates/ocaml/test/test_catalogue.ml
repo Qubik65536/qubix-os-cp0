@@ -332,10 +332,13 @@ let test_builders () =
       add (row () |> selectable true);
       add (box () |> selectable_tile false);
       add (chart [| -50; missing_sample |] ~low:(-80) ~high:(-40) ~threshold:(-60));
+      add (chart [| -50 |] ~low:(-80) ~high:(-40) ~gap:Tiny ~unlit:Icon ~guides:[| (-40, "-40"); (-60, "") |]);
       check "a part keeps its colour unless the selection is filled"
         (selected_role true Icon = Text_on_main && selected_role false Icon = Icon && title_room = 22));
-  check "boxes of the app's own take the selected look, and a chart its threshold"
-    (noted_in_order [ "selectable 0 1"; "selectable_tile 1 0"; "chart 2 from -80 to -40 -1 0 0"; "threshold -60" ])
+  check "boxes of the app's own take the selected look, and a chart its threshold, gap, colour and guide lines"
+    (noted_in_order
+       [ "selectable 0 1"; "selectable_tile 1 0"; "chart 2 from -80 to -40 -1 0 0"; "threshold -60";
+         "chart 1 from -80 to -40 -1 0 0"; "chart gap 2 unlit 6"; "guide -40 -40"; "guide -60 " ])
 
 (* The small screen of docs/how-it-works.md, as it is written there, so that it keeps compiling. *)
 let rows = Qubix.List_state.make ()

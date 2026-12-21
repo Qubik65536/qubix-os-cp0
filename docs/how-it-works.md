@@ -703,7 +703,7 @@ build says which limit and where.
 | [`ui.selectable`, `ui.selectableTile`, `ui.selectedRole`](../kit/ui/components.zig) | None | The selected look on a box of the app's own, filled or framed as the theme says | None |
 | [`ui.accordion`](../kit/ui/accordion.zig) | `selected: bool = false, disabled: bool = false` | A header, and the body when open | None |
 | [`ui.alert`](../kit/ui/alert.zig) | `failed: bool = false` | A title and a message until the app dismisses it | None |
-| [`ui.chart`](../kit/ui/chart.zig) | `cursor: ?usize = null`, `threshold: ?i32 = null`, `style: ChartStyle = .bars`, `disabled: bool = false` | Values between `low` and `high`; a missing sample leaves a gap | `pub const max_values = 128;` values |
+| [`ui.chart`](../kit/ui/chart.zig) | `cursor: ?usize = null`, `threshold: ?i32 = null`, `style: ChartStyle = .bars`, `gap: Space = .medium`, `guides: []const Guide = &.{}`, `unlit: Role = .main`, `disabled: bool = false` | Values between `low` and `high`; a missing sample leaves a gap. With `.gap = .tiny` 30 or more bars fit. A guide is a quiet dotted line at a value with a short label at its left. `unlit` colours the values that neither the cursor nor the threshold lights | `pub const max_values = 128;` values, `pub const max_guides = 4;` guides |
 | [`ui.table`](../kit/ui/table.zig) | `selected: ?usize = null`, `compact: bool = false`, `disabled: bool = false` | Rows of cells under column titles; columns that don't fit are left out from the end | `pub const max_columns = 16;` columns, and `QUBIX_MAX_TABLE_ROWS = 64` rows through the [C interface](../kit/include/qubix.h) |
 | [`ui.rating`](../kit/ui/rating.zig) | `disabled: bool = false` | How many of the most stars are lit | None |
 | [`ui.steps`](../kit/ui/steps.zig) | `failed: ?usize = null, disabled: bool = false` | The steps done, the current one and those to come | Names, as labels through the C interface |
@@ -966,8 +966,8 @@ row's value colour and bitmap, as Zig's `ListItem` has them. Its options make th
 compact or dense. `qubix_list_key`, `qubix_list_clamp`, `qubix_list_move_by` and `qubix_tabs_key` are the states
 of lists and tabs. `qubix_element_selectable` and `_selectable_tile` give a box the
 selected look, `qubix_ui_selected_role` the role of a part inside it, and
-`qubix_ui_chart_with` takes a chart's options with a threshold; `QUBIX_CHART_MISSING` is a
-missing sample.
+`qubix_ui_chart_with` takes a chart's options with a threshold, a gap, a colour for unlit bars and
+guide lines; `QUBIX_CHART_MISSING` is a missing sample.
 
 A `qubix_key` has the fields of a Zig key: `named` or `character`, `down`, and `ctrl`,
 `alt`, `shift`, `function`, `repeat` and `sym`. A field added at the end does not keep an older
@@ -1128,10 +1128,10 @@ drawings a frame, C++ formats 1,024 bytes and keeps 256 bytes of drawings, and O
 drawings. A drawing that doesn't fit is an empty box.
 
 **The revision of the interface.** `QUBIX_INTERFACE` in the header is the revision of the C
-interface, now 3. It goes up when an app built against the older one could misread the kit: a
+interface, now 4. It goes up when an app built against the older one could misread the kit: a
 struct passed by value or one the kit writes changes its layout, a callback its signature or an
 enum its numbers. The app's `build.zig` names the revision it was written for, as
-`.interface = 3` in `b.dependency("kit", ...)`, and [c_app.zig](../kit/c_app.zig) stops a build
+`.interface = 4` in `b.dependency("kit", ...)`, and [c_app.zig](../kit/c_app.zig) stops a build
 for another revision, or one that names none, with a message that says what to do, before
 anything links. Each binding checks the header's revision when it is built, and the kit's tests
 compare the header's structs, sizes, offsets and callbacks with c_app.zig's for this computer,
@@ -1142,14 +1142,19 @@ build names no revision. Keep it on the kit it was made with, by pointing `build
 or migrate it: delete the copy (and `build.rs` in Rust), take the binding from the kit as the
 templates do (`Cargo.toml` in Rust, `qubix/dune` and `test/dune` in OCaml, the include path
 and stand-ins in `build.zig` in C++), register the root with the binding's helper instead of the
-five functions, and pass `.interface = 3`. Revision 2 also gave `qubix_theme` a `disabled` colour after
+five functions, and pass `.interface = 4`. Revision 2 also gave `qubix_theme` a `disabled` colour after
 `wallpaper`. The build never changes the app's files.
 
 Revision 3 let `qubix_app_tick` end the app and added `qubix_app_focused`. To move an app from
-revision 2, pass `.interface = 3`. In C++ nothing else changes: a `tick` that returns nothing
+revision 2, pass `.interface = 4`. In C++ nothing else changes: a `tick` that returns nothing
 still works. In Rust, `tick` of a `Page` or `Render` returns an `Action`, `Action::Stay` to go
 on. In OCaml, `~tick` gives the model and an action, as `update` does. Through `Navigation` and
 `MenuApp`, Back from a tick closes the open screen, as Back from a key does.
+
+Revision 4 gave `qubix_chart_options` a gap, a colour for unlit bars and guide lines, after
+`threshold`. To move an app from revision 3, pass `.interface = 4`. A chart that names none of
+them draws as before. In Rust, end a `ChartOptions` that lists every field with
+`..ChartOptions::default()`.
 
 `zig build` builds every template. Zig compiles C++ itself. For Rust it runs cargo,
 which builds the app as a static library. For OCaml it runs dune, which builds the

@@ -8,7 +8,7 @@ const std = @import("std");
 const kit = @import("kit");
 
 /// The revision of the C interface, as QUBIX_INTERFACE in include/qubix.h.
-pub const interface = 3;
+pub const interface = 4;
 
 const migration = "see docs/how-it-works.md, Apps in C++, Rust and OCaml. The build changed no file of the app.";
 
@@ -1309,16 +1309,38 @@ export fn qubix_ui_chart(values: [*]const i32, count: usize, low: i32, high: i32
     return handle(open.chart(values[0..count], .{ .low = low, .high = high, .cursor = marked, .style = enumOf(kit.ui.ChartStyle, style) orelse .bars, .disabled = disabled }));
 }
 
-const ChartOptions = extern struct { low: i32, high: i32, cursor: i32, style: u32, disabled: bool, threshold: i32 };
+const ChartGuide = extern struct { value: i32, label: OptionalString };
+/// The fields after threshold may be left out of an initializer in C: 0 is the kit's default.
+const ChartOptions = extern struct {
+    low: i32,
+    high: i32,
+    cursor: i32,
+    style: u32,
+    disabled: bool,
+    threshold: i32,
+    gap: i32 = 0,
+    unlit: u32 = 0,
+    guides: ?[*]const ChartGuide = null,
+    guide_count: usize = 0,
+};
 
 export fn qubix_ui_chart_with(values: [*]const i32, count: usize, options: ChartOptions) i32 {
     const open = openUi() orelse return no_element;
+    var guides: [kit.ui.max_chart_guides]kit.ui.ChartGuide = undefined;
+    const used = if (options.guides == null) 0 else @min(options.guide_count, guides.len);
+    // The chart copies the labels.
+    if (options.guides) |given| for (guides[0..used], given[0..used]) |*into, guide| {
+        into.* = .{ .value = guide.value, .label = if (guide.label.text) |text| text[0..guide.label.length] else "" };
+    };
     return handle(open.chart(values[0..count], .{
         .low = options.low,
         .high = options.high,
         .cursor = if (options.cursor < 0) null else @intCast(options.cursor),
         .threshold = if (options.threshold == kit.ui.missing_sample) null else options.threshold,
         .style = enumOf(kit.ui.ChartStyle, options.style) orelse .bars,
+        .gap = if (options.gap == 0) .medium else .px(options.gap),
+        .guides = guides[0..used],
+        .unlit = enumOf(kit.Role, options.unlit) orelse .main,
         .disabled = options.disabled,
     }));
 }
@@ -1584,7 +1606,7 @@ test "the structs, revision and callbacks of the header are those the kit reads"
             .{ c.qubix_string, String },                .{ c.qubix_list_entry, ListItem },      .{ c.qubix_list_state, ListState },
             .{ c.qubix_tabs_state, TabsState },         .{ c.qubix_bitmap, Bitmap },            .{ c.qubix_list_options, ListOptions },
             .{ c.qubix_list_entry_with, ListItemWith }, .{ c.qubix_table_column, TableColumn }, .{ c.qubix_chart_options, ChartOptions },
-            .{ c.qubix_screen, ScreenOf },              .{ c.qubix_range, Range },
+            .{ c.qubix_screen, ScreenOf },              .{ c.qubix_range, Range },              .{ c.qubix_chart_guide, ChartGuide },
         }) |pair| if (!sameLayout(pair[0], pair[1])) @compileError(@typeName(pair[0]) ++ " differs from " ++ @typeName(pair[1]));
         for (.{
             .{ c.qubix_app_start, qubix_app_start },
@@ -2030,6 +2052,34 @@ test "boxes of an app's own take the selected look through the C interface" {
         ui.end();
         try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
     }
+}
+
+test "a chart with another gap, colour and guide lines through the C interface draws what the Ui draws" {
+    const values = [_]i32{ -62, -58, -71, -45 };
+    const guides = [_]ChartGuide{
+        .{ .value = -50, .label = .{ .text = "-50", .length = 3 } },  .{ .value = -70, .label = .{ .text = null, .length = 0 } },
+        .{ .value = -40, .label = .{ .text = "a", .length = 1 } },    .{ .value = -80, .label = .{ .text = "b", .length = 1 } },
+        .{ .value = -60, .label = .{ .text = "past", .length = 4 } },
+    };
+    const theme = kit.BuiltInTheme.default.load();
+    frame = .{ .theme = &theme, .status = .{} };
+    by_c.clear(theme.background);
+    qubix_ui_begin(&by_c);
+    qubix_ui_add(qubix_ui_chart_with(&values, values.len, .{ .low = -80, .high = -40, .cursor = -1, .style = 0, .disabled = false, .threshold = -50, .gap = 2, .unlit = 6, .guides = &guides, .guide_count = guides.len }));
+    // Left out, the options after threshold are those of qubix_ui_chart.
+    qubix_ui_add(qubix_ui_chart_with(&values, values.len, .{ .low = -80, .high = -40, .cursor = 1, .style = 0, .disabled = false, .threshold = kit.ui.missing_sample }));
+    qubix_ui_end();
+
+    by_zig.clear(theme.background);
+    var ui: kit.Ui = .begin(&by_zig, frame);
+    ui.add(.{
+        ui.chart(&values, .{ .low = -80, .high = -40, .threshold = -50, .gap = .tiny, .unlit = .icon, .guides = &.{
+            .{ .value = -50, .label = "-50" }, .{ .value = -70 }, .{ .value = -40, .label = "a" }, .{ .value = -80, .label = "b" },
+        } }),
+        ui.chart(&values, .{ .low = -80, .high = -40, .cursor = 1 }),
+    });
+    ui.end();
+    try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
 }
 
 test "a chart with gaps and a threshold through the C interface draws what the Ui draws" {

@@ -1239,15 +1239,6 @@ extern "C" {
         compact: bool,
         disabled: bool,
     ) -> i32;
-    fn qubix_ui_chart(
-        values: *const i32,
-        count: usize,
-        low: i32,
-        high: i32,
-        cursor: i32,
-        style: u32,
-        disabled: bool,
-    ) -> i32;
     fn qubix_ui_chart_with(values: *const i32, count: usize, options: RawChartOptions) -> i32;
     fn qubix_ui_sheet(over: i32, content: i32);
     fn qubix_ui_popover(beside: i32, content: i32);
@@ -1709,6 +1700,7 @@ pub const MAX_TABLE_ROWS: usize = header::MAX_TABLE_ROWS as usize;
 pub const MAX_CELLS: usize = header::MAX_TABLE_CELLS as usize;
 /// Values of a chart.
 pub const MAX_CHART_VALUES: usize = header::MAX_CHART_VALUES as usize;
+pub const MAX_CHART_GUIDES: usize = header::MAX_CHART_GUIDES as usize;
 
 // The measures of the kit's components, as qubix.h gives them, for an app's own parts that
 // line up with theirs.
@@ -1910,8 +1902,16 @@ pub enum ChartStyle {
     Points,
 }
 
+/// A quiet dotted line across a chart at a value, with a short label at its left, such as "-70".
+/// A value outside the chart has no line.
 #[derive(Clone, Copy, Default)]
-pub struct ChartOptions {
+pub struct ChartGuide<'a> {
+    pub value: i32,
+    pub label: &'a str,
+}
+
+#[derive(Clone, Copy)]
+pub struct ChartOptions<'a> {
     /// The values at the baseline and at the top. Values outside are drawn at the edge.
     pub low: i32,
     pub high: i32,
@@ -1921,6 +1921,36 @@ pub struct ChartOptions {
     pub disabled: bool,
     /// Values at or above it in the highlight colour too, such as levels that reach a trigger.
     pub threshold: Option<i32>,
+    /// Between bars: Tiny lets 30 or more bars fit. Bars that still don't fit narrow it.
+    pub gap: Space,
+    /// Up to four lines. The widest label takes its room from the plot.
+    pub guides: &'a [ChartGuide<'a>],
+    /// The colour of the values that neither the cursor nor the threshold lights.
+    pub unlit: Role,
+}
+
+impl Default for ChartOptions<'_> {
+    fn default() -> Self {
+        ChartOptions {
+            low: 0,
+            high: 0,
+            cursor: None,
+            style: ChartStyle::Bars,
+            disabled: false,
+            threshold: None,
+            gap: Space::Medium,
+            guides: &[],
+            unlit: Role::Main,
+        }
+    }
+}
+
+/// A guide line as the C interface takes it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawChartGuide {
+    value: i32,
+    label: RawString,
 }
 
 /// A chart's options as the C interface takes them.
@@ -1932,6 +1962,10 @@ struct RawChartOptions {
     style: u32,
     disabled: bool,
     threshold: i32,
+    gap: i32,
+    unlit: u32,
+    guides: *const RawChartGuide,
+    guide_count: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -2382,14 +2416,23 @@ impl<'frame> Ui<'frame> {
     /// the room it is given.
     pub fn chart(&self, values: &[i32], options: ChartOptions) -> Element<'frame> {
         let count = values.len().min(MAX_CHART_VALUES);
-        let cursor = options.cursor.map_or(-1, |at| at as i32);
-        let ChartOptions { low, high, style, disabled, threshold, .. } = options;
-        let Some(threshold) = threshold else {
-            return Element::of(unsafe {
-                qubix_ui_chart(values.as_ptr(), count, low, high, cursor, style as u32, disabled)
-            });
+        let mut guides = [RawChartGuide { value: 0, label: RawString::of("") }; MAX_CHART_GUIDES];
+        for (into, guide) in guides.iter_mut().zip(options.guides) {
+            *into = RawChartGuide { value: guide.value, label: RawString::of(guide.label) };
+        }
+        let raw = RawChartOptions {
+            low: options.low,
+            high: options.high,
+            cursor: options.cursor.map_or(-1, |at| at as i32),
+            style: options.style as u32,
+            disabled: options.disabled,
+            threshold: options.threshold.unwrap_or(MISSING_SAMPLE),
+            // 0 is the standard gap in C.
+            gap: if options.gap.pixels() == 0 { -1 } else { options.gap.pixels() },
+            unlit: options.unlit as u32,
+            guides: guides.as_ptr(),
+            guide_count: options.guides.len().min(MAX_CHART_GUIDES),
         };
-        let raw = RawChartOptions { low, high, cursor, style: style as u32, disabled, threshold };
         Element::of(unsafe { qubix_ui_chart_with(values.as_ptr(), count, raw) })
     }
 
@@ -3475,27 +3518,23 @@ pub mod stand_ins {
         style(table, "disabled", disabled.into())
     }
     #[no_mangle]
-    extern "C" fn qubix_ui_chart(
-        values: *const i32,
-        count: usize,
-        low: i32,
-        high: i32,
-        cursor: i32,
-        style_index: u32,
-        disabled: bool,
-    ) -> i32 {
+    extern "C" fn qubix_ui_chart_with(values: *const i32, count: usize, options: RawChartOptions) -> i32 {
         let values = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(values, count) } };
         let chart = make("chart", values.iter().map(i32::to_string).collect::<Vec<_>>().join(","));
-        style(chart, "range", low * 1000 + high);
-        style(chart, "cursor", cursor);
-        style(chart, "style", style_index as i32);
-        style(chart, "disabled", disabled.into())
-    }
-    #[no_mangle]
-    extern "C" fn qubix_ui_chart_with(values: *const i32, count: usize, options: RawChartOptions) -> i32 {
-        let chart =
-            qubix_ui_chart(values, count, options.low, options.high, options.cursor, options.style, options.disabled);
-        style(chart, "threshold", options.threshold)
+        style(chart, "range", options.low * 1000 + options.high);
+        style(chart, "cursor", options.cursor);
+        style(chart, "style", options.style as i32);
+        style(chart, "disabled", options.disabled.into());
+        if options.threshold != MISSING_SAMPLE {
+            style(chart, "threshold", options.threshold);
+        }
+        style(chart, "gap", options.gap);
+        style(chart, "unlit", options.unlit as i32);
+        for index in 0..options.guide_count {
+            let guide = unsafe { *options.guides.add(index) };
+            call(format!("guide {} {}", guide.value, text_of(guide.label.text, guide.label.length)));
+        }
+        chart
     }
     #[no_mangle]
     extern "C" fn qubix_ui_sheet(over: i32, content: i32) {
@@ -3877,6 +3916,23 @@ mod tests {
         assert_eq!(elements[0].text, format!("-50,{}", i32::MIN));
         assert_eq!(style_of(&elements[0], "threshold"), Some(-60));
         assert_eq!(style_of(&elements[1], "threshold"), None);
+    }
+
+    #[test]
+    fn a_charts_gap_colour_and_guide_lines_reach_the_kit() {
+        let guides = [-40, -50, -60, -70, -80].map(|value| ChartGuide { value, label: "dBm" });
+        let (elements, calls) = build(|ui| {
+            let plain = ChartOptions { low: -80, high: -40, ..ChartOptions::default() };
+            let options = ChartOptions { gap: Space::Tiny, unlit: Role::Icon, guides: &guides, ..plain };
+            ui.add([ui.chart(&[-50], plain), ui.chart(&[-50], options)]);
+        });
+        assert_eq!(style_of(&elements[0], "gap"), Some(8));
+        assert_eq!(style_of(&elements[0], "unlit"), Some(Role::Main as i32));
+        assert_eq!(style_of(&elements[1], "gap"), Some(2));
+        assert_eq!(style_of(&elements[1], "unlit"), Some(Role::Icon as i32));
+        // A chart draws four lines.
+        let lines: Vec<_> = calls.iter().filter(|call| call.starts_with("guide")).collect();
+        assert_eq!(lines, ["guide -40 dBm", "guide -50 dBm", "guide -60 dBm", "guide -70 dBm"]);
     }
 
     #[test]

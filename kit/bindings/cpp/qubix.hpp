@@ -24,7 +24,7 @@
 #include <vector>
 
 // The binding and the header come from one kit; this binding is written for revision 3.
-static_assert(QUBIX_INTERFACE == 3, "qubix.hpp is written for revision 3 of the kit's C interface, and qubix.h has another: take both from one kit");
+static_assert(QUBIX_INTERFACE == 4, "qubix.hpp is written for revision 4 of the kit's C interface, and qubix.h has another: take both from one kit");
 
 namespace qubix {
 
@@ -740,6 +740,12 @@ struct TableOptions {
 enum class ChartStyle : uint32_t { bars = QUBIX_CHART_STYLE_BARS, points = QUBIX_CHART_STYLE_POINTS };
 /// A sample of a chart that wasn't taken: its slot stays empty, so the chart shows a gap.
 constexpr int32_t missing_sample = QUBIX_CHART_MISSING;
+/// A quiet dotted line across a chart at a value, with a short label at its left, such as "-70".
+/// A value outside the chart has no line.
+struct ChartGuide {
+    int32_t value;
+    std::string_view label = {};
+};
 struct ChartOptions {
     /// The values at the baseline and at the top. Values outside are drawn at the edge.
     int32_t low;
@@ -750,6 +756,12 @@ struct ChartOptions {
     bool disabled = false;
     /// Values at or above it in the highlight colour too, such as levels that reach a trigger.
     std::optional<int32_t> threshold = std::nullopt;
+    /// Between bars: tiny lets 30 or more bars fit. Bars that still don't fit narrow it.
+    Space gap = Space::medium;
+    /// Up to QUBIX_MAX_CHART_GUIDES lines. The widest label takes its room from the plot.
+    std::span<const ChartGuide> guides = {};
+    /// The colour of the values that neither the cursor nor the threshold lights.
+    Role unlit = Role::main;
 };
 struct SplitOptions {
     /// The first pane's part of the room, from 0 to 100.
@@ -1599,10 +1611,11 @@ class Ui {
     /// Values as bars or points; the kit copies them. A missing_sample leaves a gap. It grows to
     /// the room it is given.
     Element chart(std::span<const int32_t> values, ChartOptions options) {
-        auto style = static_cast<uint32_t>(options.style);
-        if (!options.threshold)
-            return Element(qubix_ui_chart(values.data(), values.size(), options.low, options.high, index_or_none(options.cursor), style, options.disabled));
-        qubix_chart_options raw{options.low, options.high, index_or_none(options.cursor), style, options.disabled, *options.threshold};
+        std::array<qubix_chart_guide, QUBIX_MAX_CHART_GUIDES> guides;
+        size_t count = std::min(options.guides.size(), guides.size());
+        for (size_t index = 0; index < count; index++) guides[index] = {options.guides[index].value, string(options.guides[index].label)};
+        qubix_chart_options raw{options.low, options.high, index_or_none(options.cursor), static_cast<uint32_t>(options.style), options.disabled,
+                                options.threshold.value_or(missing_sample), options.gap == Space::none ? -1 : static_cast<int32_t>(options.gap), static_cast<uint32_t>(options.unlit), guides.data(), count};
         return Element(qubix_ui_chart_with(values.data(), values.size(), raw));
     }
     /// Two framed panes that share the room. It fills its parent.

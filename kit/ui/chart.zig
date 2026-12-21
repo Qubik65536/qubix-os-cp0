@@ -1,8 +1,10 @@
 //! Chart: values as bars or points over a baseline, one of them marked by a cursor. A sample
-//! that wasn't taken leaves a gap, and values that reach a threshold stand out.
+//! that wasn't taken leaves a gap, and values that reach a threshold stand out. Guide lines
+//! with labels at the left say what a height means.
 
 const std = @import("std");
 const canvases = @import("../canvas.zig");
+const fonts = @import("../font.zig");
 const themes = @import("../theme.zig");
 const elements = @import("element.zig");
 const Ui = @import("ui.zig").Ui;
@@ -11,16 +13,27 @@ const Canvas = canvases.Canvas;
 const Rect = canvases.Rect;
 const Theme = themes.Theme;
 const Element = elements.Element;
+const Role = elements.Role;
+const Space = elements.Space;
 
 pub const ChartStyle = enum { bars, points };
 
 /// The most values a chart shows. They are copied into the frame.
 pub const max_values = 128;
+/// The most guide lines a chart draws; the others are left out.
+pub const max_guides = 4;
 /// The side of a point.
 const point_size = 5;
+/// The dots of a guide line, and from one to the next.
+const dot_width = 2;
+const dot_step = 6;
 /// A sample that wasn't taken, such as a second in which a receiver didn't listen: its slot
 /// stays empty, so the chart shows a gap instead of a value that was never measured.
 pub const missing = std.math.minInt(i32);
+
+/// A quiet dotted line across the plot at a value, with a short label at its left, such as
+/// "-70". Without a label it is only a line. A value outside the chart has no line.
+pub const Guide = struct { value: i32, label: []const u8 = "" };
 
 pub const ChartOptions = struct {
     /// The values at the baseline and at the top. Values outside are drawn at the edge.
@@ -32,12 +45,22 @@ pub const ChartOptions = struct {
     /// a trigger.
     threshold: ?i32 = null,
     style: ChartStyle = .bars,
+    /// Between bars: .tiny lets 30 or more bars fit, .small is for some 20, and .medium is for a
+    /// few. Bars that still don't fit narrow it.
+    gap: Space = .medium,
+    /// Up to four lines. The widest label takes its room from the plot, so no bar covers one.
+    guides: []const Guide = &.{},
+    /// The colour of the values that neither the cursor nor the threshold lights.
+    unlit: Role = .main,
     disabled: bool = false,
 };
 
 const Data = struct {
     values: [max_values]i32,
     count: usize,
+    /// The guides are copied, as the values are; options.guides isn't read while drawing.
+    guides: [max_guides]Guide,
+    guide_count: usize,
     options: ChartOptions,
 };
 
@@ -48,10 +71,10 @@ fn heightOf(value: i32, options: ChartOptions, room: i32) i32 {
     return @divTrunc((clamped - options.low) * room, options.high - options.low);
 }
 
-/// The gap between bars: the medium gap, or less where many values share the width, so that
+/// The gap between bars: the one asked for, or less where many values share the width, so that
 /// every bar keeps at least a pixel.
-fn gapFor(count: usize, width: i32) i32 {
-    var gap = elements.Space.medium.pixels();
+fn gapFor(count: usize, width: i32, wanted: Space) i32 {
+    var gap = @max(0, wanted.pixels());
     while (gap > 0 and @divTrunc(width + gap, @as(i32, @intCast(count))) - gap < 1) gap -= 1;
     return gap;
 }
@@ -77,20 +100,43 @@ fn groupOf(data: *const Data, from: usize, to: usize) ?Group {
     return group;
 }
 
-fn draw(data: Data, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
+/// Draws the guide lines and their labels, and returns the plot: the room right of the labels.
+fn drawGuides(data: *const Data, canvas: *Canvas, rect: Rect, theme: *const Theme) Rect {
     const options = data.options;
-    const muted = elements.Role.muted.of(theme);
+    const font = fonts.mono;
+    var labels: i32 = 0;
+    for (data.guides[0..data.guide_count]) |guide| labels = @max(labels, font.measure(guide.label));
+    if (labels > 0) labels += Space.small.pixels();
+    const plot: Rect = .{ .x = rect.x + labels, .y = rect.y, .w = @max(0, rect.w - labels), .h = rect.h };
+    for (data.guides[0..data.guide_count]) |guide| {
+        if (guide.value < options.low or guide.value > options.high) continue;
+        const y = rect.y + rect.h - 1 - heightOf(guide.value, options, rect.h - 1);
+        // Beside its line, but inside the chart where the line is at its edge.
+        const top = std.math.clamp(y - @divTrunc(font.cap_height, 2), rect.y, @max(rect.y, rect.y + rect.h - font.cap_height));
+        font.draw(canvas, rect.x, top, guide.label, if (options.disabled) Role.muted.of(theme) else theme.text);
+        var x: i32 = 0;
+        while (x < plot.w) : (x += dot_step) canvas.fill(.{ .x = plot.x + x, .y = y, .w = @min(dot_width, plot.w - x), .h = 1 }, theme.wallpaper);
+    }
+    return plot;
+}
+
+fn draw(data: Data, canvas: *Canvas, whole: Rect, theme: *const Theme) void {
+    const options = data.options;
+    const muted = Role.muted.of(theme);
+    const unlit = options.unlit.of(theme);
+    // The lines come first, so that the bars are in front of them.
+    const rect = drawGuides(&data, canvas, whole, theme);
     const room = rect.h - 1;
     const bottom = rect.y + room;
     const count = data.count;
     const width: usize = @intCast(@max(0, rect.w));
     if (count > 0 and count <= width) {
         // Each value has a slot; a bar fills its slot but for the gap to the next.
-        const gap = gapFor(count, rect.w);
+        const gap = gapFor(count, rect.w, options.gap);
         const slot = @divTrunc(rect.w + gap, @as(i32, @intCast(count)));
         for (0..count) |index| {
             const group = groupOf(&data, index, index + 1) orelse continue;
-            const color = if (options.disabled) muted else if (group.lit) theme.highlight else theme.main;
+            const color = if (options.disabled) muted else if (group.lit) theme.highlight else unlit;
             const x = rect.x + @as(i32, @intCast(index)) * slot;
             const height = heightOf(group.high, options, room);
             const size = @min(point_size, slot - gap);
@@ -104,7 +150,7 @@ fn draw(data: Data, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
         // and a column whose samples are all missing stays empty.
         for (0..width) |column| {
             const group = groupOf(&data, column * count / width, (column + 1) * count / width) orelse continue;
-            const color = if (options.disabled) muted else if (group.lit) theme.highlight else theme.main;
+            const color = if (options.disabled) muted else if (group.lit) theme.highlight else unlit;
             const high = heightOf(group.high, options, room);
             const low = if (options.style == .bars) 0 else heightOf(group.low, options, room);
             const x = rect.x + @as(i32, @intCast(column));
@@ -117,8 +163,16 @@ fn draw(data: Data, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
 
 /// Values over time, such as the strength of a signal. It grows to the room it is given.
 pub fn chart(ui: *Ui, values: []const i32, options: ChartOptions) *Element {
-    var data: Data = .{ .values = undefined, .count = @min(values.len, max_values), .options = options };
+    var data: Data = .{
+        .values = undefined,
+        .count = @min(values.len, max_values),
+        .guides = undefined,
+        .guide_count = @min(options.guides.len, max_guides),
+        .options = options,
+    };
     @memcpy(data.values[0..data.count], values[0..data.count]);
+    for (data.guides[0..data.guide_count], options.guides[0..data.guide_count]) |*kept, guide|
+        kept.* = .{ .value = guide.value, .label = ui.keepBytes(guide.label) };
     return ui.paint(data, draw).grow();
 }
 
@@ -202,15 +256,20 @@ test "dense charts keep every bar, narrowing the gap and then grouping by column
                 continue;
             }
             // Each value has a bar at the start of its slot.
-            const gap = gapFor(count, width);
+            const gap = gapFor(count, width, .medium);
             const slot = @divTrunc(width + gap, @as(i32, @intCast(count)));
             try std.testing.expect(slot - gap >= 1);
             for (0..count) |index| try std.testing.expect(isLit(rect.x + @as(i32, @intCast(index)) * slot, rect, &theme));
         }
     }
-    try std.testing.expectEqual(8, gapFor(4, 64));
-    try std.testing.expectEqual(0, gapFor(312, 312));
-    try std.testing.expect(gapFor(36, 312) < 8);
+    try std.testing.expectEqual(8, gapFor(4, 64, .medium));
+    try std.testing.expectEqual(0, gapFor(312, 312, .medium));
+    try std.testing.expect(gapFor(36, 312, .medium) < 8);
+    // The smaller gaps hold without narrowing, and narrow too when they must.
+    try std.testing.expectEqual(2, gapFor(30, 270, .tiny));
+    try std.testing.expectEqual(4, gapFor(30, 270, .small));
+    try std.testing.expect(gapFor(200, 270, .tiny) < 2);
+    try std.testing.expectEqual(0, gapFor(4, 64, .px(-3)));
 }
 
 test "a grouped chart leaves a column of missing samples empty and lights the threshold of any sample" {
@@ -229,4 +288,88 @@ test "a grouped chart leaves a column of missing samples empty and lights the th
     try std.testing.expect(!isLit(rect.x, rect, &theme));
     try std.testing.expectEqual(theme.main, at(rect.x + 1, bottom));
     try std.testing.expectEqual(theme.highlight, at(rect.x + 31, bottom));
+}
+
+test "a chart takes a smaller gap and another colour for the values nothing lights" {
+    for ([_]themes.BuiltIn{ .default, .orange }) |name| {
+        const theme = name.load();
+        const values: [30]i32 = @splat(-50);
+        var ui: Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+        test_canvas.clear(theme.background);
+        const shown = chart(&ui, &values, .{ .low = -80, .high = -40, .cursor = 29, .gap = .tiny, .unlit = .icon });
+        const muted = chart(&ui, &values, .{ .low = -80, .high = -40, .gap = .tiny, .unlit = .icon, .disabled = true });
+        ui.add(ui.box().size(270, 41).child(shown));
+        ui.add(ui.box().size(270, 41).child(muted));
+        ui.end();
+        const y = shown.rect.y + shown.rect.h - 2;
+        // Bars of 7 and gaps of 2, thirty times.
+        for (0..29) |index| {
+            const x = shown.rect.x + @as(i32, @intCast(index)) * 9;
+            try std.testing.expectEqual(theme.icon, at(x, y));
+            try std.testing.expectEqual(theme.icon, at(x + 6, y));
+            try std.testing.expectEqual(theme.background, at(x + 7, y));
+            try std.testing.expectEqual(theme.background, at(x + 8, y));
+        }
+        try std.testing.expectEqual(theme.highlight, at(shown.rect.x + 29 * 9, y));
+        try std.testing.expectEqual(theme.disabled, at(muted.rect.x, muted.rect.y + muted.rect.h - 2));
+    }
+}
+
+test "guide lines run behind the bars, and their labels have room that no bar takes" {
+    const theme = themes.BuiltIn.default.load();
+    var printed: [4]u8 = "-100".*;
+    const guides = [_]Guide{
+        .{ .value = -40, .label = "-40" },
+        .{ .value = -70, .label = "-70" },
+        .{ .value = -100, .label = &printed },
+        .{ .value = -20, .label = "-20" }, // outside
+        .{ .value = -50, .label = "a fifth is left out" },
+    };
+    for ([_]usize{ 4, max_values }) |count| {
+        const values: [max_values]i32 = @splat(-40);
+        var ui: Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+        test_canvas.clear(theme.background);
+        // The second value is missing, so its slot shows the lines.
+        var some = values;
+        some[1] = missing;
+        const shown = chart(&ui, some[0..count], .{ .low = -100, .high = -40, .guides = &guides });
+        ui.add(ui.box().size(120, 61).child(shown));
+        // The labels are copied, so they may be printed into a buffer that is used again.
+        printed = "????".*;
+        ui.end();
+        const rect = shown.rect;
+        const plot = rect.x + fonts.mono.measure("-100") + 4;
+        // The label's column holds text only, up to the first bar.
+        var text: usize = 0;
+        for (0..61) |row| {
+            var x = rect.x;
+            while (x < plot) : (x += 1) {
+                const color = at(x, rect.y + @as(i32, @intCast(row)));
+                try std.testing.expect(!std.meta.eql(color, theme.main) and !std.meta.eql(color, theme.highlight));
+                if (std.meta.eql(color, theme.text)) text += 1;
+            }
+        }
+        try std.testing.expect(text > 0);
+        try std.testing.expectEqual(theme.main, at(plot, rect.y + 1));
+        if (count > 4) continue;
+        // In the gap of the missing value the line at -70 has dots, half way up, and nothing
+        // is drawn between two lines.
+        const slot = @divTrunc(rect.x + rect.w - plot + 8, 4);
+        var dots: usize = 0;
+        var x = plot + slot;
+        while (x < plot + 2 * slot - 8) : (x += 1) {
+            if (std.meta.eql(at(x, rect.y + 30), theme.wallpaper)) dots += 1;
+            try std.testing.expectEqual(theme.background, at(x, rect.y + 20));
+        }
+        try std.testing.expect(dots > 0 and dots < slot - 8);
+    }
+}
+
+test "labels wider than the chart leave no plot and no crash" {
+    const theme = themes.BuiltIn.default.load();
+    var ui: Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    test_canvas.clear(theme.background);
+    const shown = chart(&ui, &.{ 1, 2 }, .{ .low = 0, .high = 2, .guides = &.{.{ .value = 1, .label = "far too long" }} });
+    ui.add(ui.box().size(20, 5).child(shown));
+    ui.end();
 }

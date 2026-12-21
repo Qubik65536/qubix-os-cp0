@@ -200,6 +200,7 @@ test "the C header names the limits of the Ui" {
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "hints", ui.max_hints));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "table_columns", @import("ui/table.zig").max_columns));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "chart_values", @import("ui/chart.zig").max_values));
+    try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "chart_guides", ui.max_chart_guides));
 }
 
 test "the C header gives the measures of the screen and the components" {

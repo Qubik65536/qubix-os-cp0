@@ -67,6 +67,9 @@ const Confirmation = confirmations.Confirmation;
 
 pub const Align = elements.Align;
 pub const ChartStyle = charts.ChartStyle;
+/// A labelled line across a chart.
+pub const ChartGuide = charts.Guide;
+pub const max_chart_guides = charts.max_guides;
 /// A sample of a chart that wasn't taken: its slot stays empty.
 pub const missing_sample = charts.missing;
 pub const TableColumn = tables.Column;

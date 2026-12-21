@@ -511,11 +511,15 @@ value qubix_ml_ui_table(value columns, value rows, value selected, value compact
     return Val_long(made++);
 }
 
-/* A threshold, unless it is the missing sample's number, is noted after the chart. */
-value qubix_ml_ui_chart(value values, value range, value marks, value style, value disabled) {
+/* A threshold, unless it is the missing sample's number, is noted after the chart, then a gap or a
+ * colour that isn't the default, then each guide line. */
+value qubix_ml_ui_chart(value values, value range, value marks, value look, value guides) {
     note("chart %ld from %ld to %ld %ld %ld %d", (long)Wosize_val(values), Long_val(Field(range, 0)), Long_val(Field(range, 1)), Long_val(Field(marks, 0)),
-         Long_val(style), Bool_val(disabled));
+         Long_val(Field(look, 0)), Bool_val(Field(look, 3)));
     if (Long_val(Field(marks, 1)) != -2147483648L) note("threshold %ld", Long_val(Field(marks, 1)));
+    if (Long_val(Field(look, 1)) != 8 || Long_val(Field(look, 2)) != 0) note("chart gap %ld unlit %ld", Long_val(Field(look, 1)), Long_val(Field(look, 2)));
+    for (size_t index = 0; index < Wosize_val(guides); index++)
+        note("guide %ld %s", Long_val(Field(Field(guides, index), 0)), String_val(Field(Field(guides, index), 1)));
     return Val_long(made++);
 }
 

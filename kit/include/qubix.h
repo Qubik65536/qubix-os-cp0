@@ -13,8 +13,9 @@
  * its signature, or an enum its numbers. The bindings in kit/bindings check it when they are
  * built, and kit/c_app.zig checks the revision that the app's build.zig names, so a mismatch
  * stops the build before linking. Revision 2 gave qubix_theme the disabled role. Revision 3 let
- * qubix_app_tick end the app and added qubix_app_focused. */
-#define QUBIX_INTERFACE 3
+ * qubix_app_tick end the app and added qubix_app_focused. Revision 4 gave qubix_chart_options a
+ * gap, a colour and guide lines. */
+#define QUBIX_INTERFACE 4
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -37,6 +38,7 @@ enum {
     QUBIX_MAX_TABLE_ROWS = 64,
     QUBIX_MAX_TABLE_CELLS = 512,
     QUBIX_MAX_CHART_VALUES = 128,
+    QUBIX_MAX_CHART_GUIDES = 4,   /* guide lines of a chart */
     QUBIX_MAX_POLYGON_CORNERS = 16,
     QUBIX_MAX_SPI = 4,            /* SPI devices open at once */
 };
@@ -621,14 +623,25 @@ qubix_element qubix_ui_chart(const int32_t *values, size_t count, int32_t low, i
 /* A sample that wasn't taken, such as a second in which a receiver didn't listen: its slot stays
  * empty, so the chart shows a gap. */
 enum { QUBIX_CHART_MISSING = -2147483648 };
+/* A quiet dotted line across a chart at a value, with a short label at its left, such as "-70".
+ * A value outside the chart has no line. */
+typedef struct {
+    int32_t value;
+    qubix_string label;
+} qubix_chart_guide;
 typedef struct {
     int32_t low, high;
     int32_t cursor;    /* the value in the highlight colour, or -1 */
     uint32_t style;
     bool disabled;
     int32_t threshold; /* values at or above it in the highlight too, or QUBIX_CHART_MISSING for none */
+    int32_t gap;       /* pixels between bars, such as QUBIX_SPACE_TINY for 30 or more; 0 is QUBIX_SPACE_MEDIUM, -1 is none */
+    uint32_t unlit;    /* the QUBIX_ROLE_ of the values nothing lights; 0 is QUBIX_ROLE_MAIN */
+    const qubix_chart_guide *guides; /* up to QUBIX_MAX_CHART_GUIDES; the widest label takes its room from the plot */
+    size_t guide_count;
 } qubix_chart_options;
-/* As qubix_ui_chart, with a threshold, such as the level of a trigger. */
+/* As qubix_ui_chart, with a threshold, such as the level of a trigger, another gap, guide lines
+ * or another colour. What an initializer leaves out after threshold is as in qubix_ui_chart. */
 qubix_element qubix_ui_chart_with(const int32_t *values, size_t count, qubix_chart_options options);
 /* Layers that the kit places once the screen is laid out: a sheet over the bottom of an
  * element, leaving its first row in view, and a popover beside an element. */

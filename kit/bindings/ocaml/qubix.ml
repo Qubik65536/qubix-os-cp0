@@ -696,7 +696,8 @@ module Ui = struct
     external select : string array -> int -> Tabs_state.t option -> bool -> element = "qubix_ml_ui_select" [@@noalloc]
     external steps : string array -> int -> int -> bool -> element = "qubix_ml_ui_steps" [@@noalloc]
     external table : table_column array -> string array array -> int -> bool -> bool -> element = "qubix_ml_ui_table" [@@noalloc]
-    external chart : int array -> int * int -> int * int -> chart_style -> bool -> element = "qubix_ml_ui_chart" [@@noalloc]
+    external chart : int array -> int * int -> int * int -> chart_style * int * role * bool -> (int * string) array -> element
+      = "qubix_ml_ui_chart" [@@noalloc]
     external split_view : element -> element -> int -> bool -> bool -> element = "qubix_ml_ui_split_view" [@@noalloc]
   end
 
@@ -806,11 +807,15 @@ module Ui = struct
     Stub.table columns rows (Option.value selected ~default:(-1)) compact disabled
 
   (* Values between low and high; cursor shows one in the highlight, and so do values at or above
-     threshold, such as levels that reach a trigger. A missing_sample leaves a gap. It grows to
-     the room it has. *)
-  let chart ?cursor ?threshold ?(style = Bars) ?(disabled = false) ~low ~high values =
+     threshold, such as levels that reach a trigger; the others are in the unlit role. A
+     missing_sample leaves a gap. gap is between bars: Tiny lets 30 or more fit. guides are up to
+     four quiet dotted lines, each a value and a short label at its left; the widest label takes
+     its room from the plot. It grows to the room it has. *)
+  let chart ?cursor ?threshold ?(style = Bars) ?(gap = Medium) ?(guides = [||]) ?(unlit = Main) ?(disabled = false) ~low ~high values =
     let marks = (Option.value cursor ~default:(-1), Option.value threshold ~default:missing_sample) in
-    Stub.chart values (low, high) marks style disabled
+    (* 0 is the standard gap in C. *)
+    let gap = match pixels gap with 0 -> -1 | amount -> amount in
+    Stub.chart values (low, high) marks (style, gap, unlit, disabled) guides
 
   (* Layers that the kit places once the screen is laid out: a sheet over the bottom of an element,
      leaving its first row in view, and a popover beside an element. *)

@@ -582,7 +582,8 @@ radio buttons, switches, sliders, progress bars, badges, key badges, spinners, t
 fields, tiles, label and value pairs, description lists, empty states, menus, selects,
 steps, ratings, skeletons, alerts, accordions, tables, charts and split views. A chart
 leaves a gap where a sample is missing, and can light the values that reach a threshold,
-such as a trigger level. The layers are dialogs, sheets, popovers and notifications. The [C interface](../kit/include/qubix.h)
+such as a trigger level. Its bars stand 8, 4 or 2 pixels apart, unlit ones can have another
+colour role, and up to four quiet dotted lines carry a short label at their left. The layers are dialogs, sheets, popovers and notifications. The [C interface](../kit/include/qubix.h)
 has all of it, with the measures below, and the C++, Rust and OCaml templates wrap it
 in their own style.
 
@@ -679,13 +680,14 @@ names. New apps have one kit dependency and no copy of the binding. The
 executable carries what it needs to run. Changing the kit and rebuilding
 picks up the matching binding.
 
-The C interface has a revision number, `QUBIX_INTERFACE`, now 3. An app's
+The C interface has a revision number, `QUBIX_INTERFACE`, now 4. An app's
 `build.zig` names the revision it was written for. A build for another
 revision, or one that names none, as an app with copied bindings does,
 stops before linking and says which revisions and what to do. Older apps
 with copied bindings can keep their matching kit until migrated. A build
 changes none of the app's files. Revision 3 lets a tick end the app and tells the
-root when the app leaves the front and comes back, in every language. Tested with
+root when the app leaves the front and comes back, in every language. Revision 4
+gives charts a gap, a colour for unlit bars and guide lines. Tested with
 the Christmas tree as it was, a new app in each language, and a revision that
 doesn't match.
 
@@ -898,7 +900,9 @@ pixel and reaches both ends of its track, so 4 rows of 1,000 still show
 where they are. A chart narrows the gap between bars until each keeps a
 pixel; with more samples than columns, each column shows the lowest and
 highest of its samples, a column of missing samples stays empty, and the
-threshold is checked against every sample. A table keeps at least six
+threshold is checked against every sample. A gap of 2 pixels fits 30 bars
+without narrowing. The labels of guide lines have a column of their own, so
+no bar covers one. A table keeps at least six
 cells for its first column, ends a long name in `...`, and leaves out the
 last columns that don't fit its width, so columns go in order of
 importance. Tested headless with 1, 35, 36 and 128 samples, and tables of

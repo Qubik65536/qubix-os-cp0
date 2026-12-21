@@ -37,7 +37,7 @@ fn cargo(b: *std.Build, kit: *std.Build.Dependency, rust_target: ?[]const u8) st
 }
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, rust_target: ?[]const u8) *std.Build.Step.Compile {
-    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 3 });
+    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 4 });
     const rust = cargo(b, kit, rust_target);
     const root = b.createModule(.{
         .root_source_file = kit.path("c_app.zig"),
@@ -78,7 +78,7 @@ pub fn build(b: *std.Build) void {
     const install_device = b.addInstallArtifact(device, .{ .dest_dir = .{ .override = .{ .custom = "device" } } });
     b.step("device", "Build for the CardputerZero").dependOn(&install_device.step);
 
-    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 3 });
+    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 4 });
     const unit_tests = cargoRun(b, kit, &.{ "cargo", "test", "--quiet" });
     // The binding's own tests, with the kit's stand-ins.
     const binding_tests = cargoRun(b, kit, &.{ "cargo", "test", "--quiet", "-p", "qubix" });

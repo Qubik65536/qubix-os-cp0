@@ -314,7 +314,11 @@ void the_catalogues_components_reach_the_kit() {
     check(called("steps", ui.steps(names, 1, {.failed = 1}).handle(), 312), test, "steps");
     check(called("steps", ui.steps(names, 1).handle(), 310), test, "steps without a failure");
     constexpr int32_t values[] = {-62, -58, -71};
-    check(called("chart", ui.chart(values, {.low = -80, .high = -40, .cursor = 2, .style = qubix::ChartStyle::points}).handle(), 331), test, "chart");
+    auto plain_chart = ui.chart(values, {.low = -80, .high = -40, .cursor = 2, .style = qubix::ChartStyle::points});
+    check(called("chart_with", plain_chart.handle(), 331) && called("chart_look", plain_chart.handle(), 8000 + QUBIX_ROLE_MAIN), test, "chart");
+    constexpr qubix::ChartGuide guides[] = {{-50, "-50"}, {-70}, {-60, "-60"}};
+    auto guided = ui.chart(values, {.low = -80, .high = -40, .gap = qubix::Space::tiny, .guides = guides, .unlit = qubix::Role::icon});
+    check(called("chart_look", guided.handle(), 2000 + 300 + QUBIX_ROLE_ICON) && stand_ins::text() == "-50||-60", test, "guide lines");
     constexpr int32_t gapped[] = {-62, qubix::missing_sample, -71};
     check(called("chart_with", ui.chart(gapped, {.low = -80, .high = -40, .threshold = -60}).handle(), 300 - 60000), test, "chart with a threshold");
     auto split = ui.split_view(ui.text("Files"), ui.text("Preview"), {.share = 30, .stacked = true});
