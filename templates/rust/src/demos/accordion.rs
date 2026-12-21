@@ -53,7 +53,7 @@ impl Demo for Accordion {
         let options = AccordionOptions { selected: !disabled, disabled };
         self.control.view(
             ui,
-            &[Hint { key: "ent", action: "expand" }],
+            &[Hint { key: "ent", action: if self.open { "collapse" } else { "expand" } }],
             ui.accordion("Audio", self.open, body, options).fill_width(),
         );
     }

@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     api: &["ui.notification", "ui.menu"],
     terms: &["banner", "toast", "incoming", "notice"],
     use_case: "Something arrived, such as a message, while you do something else.",
-    keys: "Z/C still moves the list. Enter dismisses.",
+    keys: "F/X still moves the list. Enter dismisses.",
     result: "The focus stays. Long text is cut.",
 };
 
@@ -27,7 +27,11 @@ pub struct Notification {
 
 impl Default for Notification {
     fn default() -> Self {
-        Notification { control: Control::default(), focus: TabsState { selected: 1, ..TabsState::new() }, shown: true }
+        Notification {
+            control: Control::default(),
+            focus: TabsState { selected: 1, vertical: true, ..TabsState::new() },
+            shown: true,
+        }
     }
 }
 
@@ -42,7 +46,7 @@ impl Demo for Notification {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        if !control::acts(key) || self.control.refused() {
+        if !control::acts_on_rows(key) || self.control.refused() {
             return Reply::Stay;
         }
         // The list keeps its focus while the banner shows.
@@ -62,8 +66,22 @@ impl Demo for Notification {
         }
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "move" }, Hint { key: "ent", action: "dismiss" }],
+            &[Hint { key: "f/x", action: "move" }, Hint { key: "ent", action: "dismiss" }],
             ui.menu(&self.focus, &CHATS).fill_width().disabled(self.control.disabled()),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_still_moves_with_f_and_x_while_the_notice_shows() {
+        let mut notification = Notification::default();
+        assert!(notification.shown);
+        notification.handle_key(&Key::typed('x'));
+        assert_eq!(notification.focus.selected, 2);
+        assert!(notification.shown);
     }
 }

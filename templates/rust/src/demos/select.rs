@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     api: &["ui.select", "TabsState"],
     terms: &["dropdown", "combo box", "picker", "list box"],
     use_case: "One of many choices, such as a theme.",
-    keys: "Enter opens, Z/C moves, Enter saves. Esc cancels while open.",
+    keys: "Enter opens, F/X moves, Enter saves. Esc cancels while open.",
     result: "Cancelling keeps the saved choice. Esc leaves only when closed.",
 };
 
@@ -20,7 +20,6 @@ const SHORT: [&str; 2] = ["Def", "Org"];
 
 states!(State: Normal, ShortNames, Disabled);
 
-#[derive(Default)]
 pub struct Select {
     control: Control<State>,
     saved: usize,
@@ -29,8 +28,19 @@ pub struct Select {
     choice: TabsState,
 }
 
+impl Default for Select {
+    fn default() -> Self {
+        Select {
+            control: Control::default(),
+            saved: 0,
+            open: false,
+            choice: TabsState { vertical: true, ..TabsState::new() },
+        }
+    }
+}
+
 impl Select {
-    /// While open, Z/C move, Enter saves and Esc cancels; Esc doesn't leave.
+    /// While open, F/X move, Enter saves and Esc cancels; Esc doesn't leave.
     fn handle_open(&mut self, key: &Key) {
         if key.is(key::ESC) {
             self.open = false;
@@ -72,7 +82,7 @@ impl Demo for Select {
         let disabled = self.control.disabled();
         let hints: &[Hint] = if self.open {
             &[
-                Hint { key: "z/c", action: "move" },
+                Hint { key: "f/x", action: "move" },
                 Hint { key: "ent", action: "save" },
                 Hint { key: "esc", action: "cancel" },
             ]
@@ -90,5 +100,26 @@ impl Demo for Select {
                 .disabled(disabled)
                 .children([ui.text("Theme").color(Role::Name), ui.select(&names, self.saved, options)]),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f_and_x_move_an_open_choice_and_esc_closes_it_with_the_saved_one_kept() {
+        let mut select = Select::default();
+        let enter = Key::named(key::ENTER);
+        select.handle_key(&enter);
+        select.handle_key(&Key::typed('x'));
+        assert_eq!(select.choice.selected, 1);
+        assert_eq!(select.handle_key(&Key::named(key::ESC)), Reply::Stay);
+        assert!(!select.open);
+        assert_eq!(select.saved, 0);
+        select.handle_key(&enter);
+        select.handle_key(&Key::typed('x'));
+        select.handle_key(&enter);
+        assert_eq!(select.saved, 1);
     }
 }

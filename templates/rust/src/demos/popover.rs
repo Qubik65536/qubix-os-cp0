@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     api: &["ui.popover", "ui.listRow"],
     terms: &["tooltip", "hint", "explain", "help"],
     use_case: "A short explanation of one setting, next to it.",
-    keys: "Z/C moves, Enter shows or hides the hint.",
+    keys: "F/X moves, Enter shows or hides the hint.",
     result: "Esc closes the hint, then leaves.",
 };
 
@@ -46,10 +46,10 @@ impl Demo for Popover {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        if !control::acts(key) || self.control.refused() {
+        if !control::acts_on_rows(key) || self.control.refused() {
             return Reply::Stay;
         }
-        self.focus = control::cycle(self.focus, ROWS.len(), key);
+        self.focus = control::cycle_rows(self.focus, ROWS.len(), key);
         if key.is(key::ENTER) {
             self.open = !self.open;
         }
@@ -69,7 +69,7 @@ impl Demo for Popover {
         // The rows take half the width, so the popover has room beside them.
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "move" }, Hint { key: "ent", action: "explain" }],
+            &[Hint { key: "f/x", action: "move" }, Hint { key: "ent", action: "explain" }],
             ui.row().fill_width().children([list, ui.spacer()]),
         );
         if self.open {

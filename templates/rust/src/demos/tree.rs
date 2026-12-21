@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     api: &["ui.list", "ListState"],
     terms: &["folders", "hierarchy", "outline", "files"],
     use_case: "Things inside things, as folders.",
-    keys: "Z/C moves, Enter opens or closes a folder.",
+    keys: "F/X moves, Enter opens or closes a folder.",
     result: "An empty folder says so instead of showing nothing.",
 };
 
@@ -53,11 +53,11 @@ impl Demo for Tree {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        if !control::acts(key) || self.control.refused() {
+        if !control::acts_on_rows(key) || self.control.refused() {
             return Reply::Stay;
         }
         let shown = rows(self.control.state(), self.open);
-        self.list.selected = control::cycle(self.list.selected as usize, shown.len(), key) as u32;
+        self.list.selected = control::cycle_rows(self.list.selected as usize, shown.len(), key) as u32;
         let row = shown[self.list.selected as usize];
         if key.is(key::ENTER) && !row.starts_with(' ') {
             let folder = if row == FOLDERS[0] { 0 } else { 1 };
@@ -70,6 +70,6 @@ impl Demo for Tree {
     fn view(&self, ui: &mut Ui) {
         let options = ListOptions { compact: true, disabled: self.control.disabled(), ..ListOptions::default() };
         let list = ui.list(&self.list, &rows(self.control.state(), self.open), options).fill_width();
-        self.control.view(ui, &[Hint { key: "z/c", action: "move" }, Hint { key: "ent", action: "open" }], list);
+        self.control.view(ui, &[Hint { key: "f/x", action: "move" }, Hint { key: "ent", action: "open" }], list);
     }
 }

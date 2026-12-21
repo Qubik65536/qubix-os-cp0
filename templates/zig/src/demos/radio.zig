@@ -9,7 +9,7 @@ const units = [_][]const u8{ "Degrees", "Radians", "Gradians" };
 
 const Radio = struct {
     control: control.Control(enum { normal, two_choices, disabled }) = .{},
-    chosen: kit.TabsState = .{},
+    chosen: kit.TabsState = .{ .vertical = true },
 
     fn count(self: *const Radio) usize {
         return if (self.control.state() == .two_choices) 2 else units.len;
@@ -23,7 +23,7 @@ const Radio = struct {
 
     pub fn handleKey(self: *Radio, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        if (control.step(event) == 0 or self.control.refused()) return .stay;
+        if (control.rowStep(event) == 0 or self.control.refused()) return .stay;
         _ = self.chosen.handleKey(event, self.count());
         self.control.result = units[self.chosen.selected];
         return .stay;
@@ -34,7 +34,7 @@ const Radio = struct {
         for (units[0..self.count()], 0..) |unit, index| {
             _ = choices.child(ui.radio(unit, .{ .chosen = index == self.chosen.selected, .disabled = self.control.disabled() }));
         }
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "choose" }}, choices);
+        self.control.view(ui, &.{.{ .key = "f/x", .action = "choose" }}, choices);
     }
 };
 
@@ -46,7 +46,7 @@ pub const demo = Demo.of(Radio, .{
         .api = &.{ "ui.radio", "TabsState" },
         .terms = &.{ "Choices", "option", "single choice", "radio button" },
         .use = "One of a few choices, all visible, such as the angle unit.",
-        .keys = "Z/C picks the previous or next.",
+        .keys = "F/X picks the one above or below.",
         .result = "Exactly one is chosen. Fewer choices keep a valid one.",
     },
     .file = "radio",

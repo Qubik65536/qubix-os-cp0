@@ -73,11 +73,24 @@ let view control ~hints element =
 (* Z/C, or Fn with them, as -1 or +1. Anything else is 0. *)
 let step key = match Ui.direction key with Some Ui.Left -> -1 | Some Ui.Right -> 1 | _ -> 0
 
+(* F/X, or Fn with them, as -1 or +1: a move up or down a column of choices. Anything else is
+   0. *)
+let row_step key = match Ui.direction key with Some Ui.Up -> -1 | Some Ui.Down -> 1 | _ -> 0
+
 (* Whether a key would act on the control: Enter, Z or C. *)
 let acts key = Qubix.is key Qubix.Key.enter || step key <> 0
 
+(* Whether a key would act on a column of choices: Enter, F or X. *)
+let acts_on_rows key = Qubix.is key Qubix.Key.enter || row_step key <> 0
+
+(* An index moved by one within count, wrapping at both ends. *)
+let wrapped index count by = (index + by + count) mod count
+
 (* An index moved by Z/C within count, wrapping at both ends. *)
-let cycle index count key = (index + step key + count) mod count
+let cycle index count key = wrapped index count (step key)
+
+(* An index moved by F/X within count, wrapping at both ends, for rows down the screen. *)
+let cycle_rows index count key = wrapped index count (row_step key)
 
 (* A value moved by Z/C times amount, kept within low and high. *)
 let adjust value amount low high key = max low (min high (value + (step key * amount)))

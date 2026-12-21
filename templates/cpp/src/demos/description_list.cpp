@@ -16,7 +16,7 @@ constexpr std::string_view labels[] = {"Title", "Album", "Length"};
 
 struct DescriptionList {
     Control<State> control{states};
-    qubix::TabsState property;
+    qubix::TabsState property{.vertical = true};
 
     std::array<std::string_view, std::size(labels)> values() const {
         bool long_value = control.state() == State::long_value;
@@ -25,7 +25,7 @@ struct DescriptionList {
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        if (control::row_step(key) == 0 || control.refused()) return Reply::stay;
         property.handle_key(key, std::size(labels));
         // The result line shows the start of a value that the list shortens.
         std::string_view value = values()[property.selected];
@@ -35,7 +35,7 @@ struct DescriptionList {
 
     void view(qubix::Ui &ui) const {
         auto shown = values();
-        control.view(ui, {{"z/c", "select"}}, ui.description_list(labels, shown, {
+        control.view(ui, {{"f/x", "select"}}, ui.description_list(labels, shown, {
             .selected = control.disabled() ? std::nullopt : std::optional(property.selected),
         }).fill_width());
     }
@@ -53,7 +53,7 @@ extern constexpr Demo demo = Demo::of<DescriptionList>({
         .api = api,
         .terms = terms,
         .use = "Named properties of one thing, such as a track.",
-        .keys = "Z/C selects a property.",
+        .keys = "F/X selects a property.",
         .result = "Long values end in ... and the labels stay aligned.",
     },
     .file = "description_list",

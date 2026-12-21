@@ -66,6 +66,56 @@ const Search = struct {
     }
 };
 
+/// A press and its release, as the keyboard sends them.
+fn tap(search: *Search, event: kit.KeyEvent) Reply {
+    const reply = search.handleKey(event);
+    var release = event;
+    release.down = false;
+    _ = search.handleKey(release);
+    return reply;
+}
+
+fn key(named: kit.NamedKey) kit.KeyEvent {
+    return .{ .key = .{ .named = named }, .down = true };
+}
+
+fn typeText(search: *Search, text: []const u8) void {
+    for (text) |letter| _ = tap(search, .{ .key = .{ .character = letter }, .down = true });
+}
+
+fn matchCount(search: *const Search) usize {
+    var buffer: [items.len]Item = undefined;
+    return matches(search.query.text(), &buffer).len;
+}
+
+test "the field takes spaces, two language switches, a word and Backspace; no match comes back" {
+    var search: Search = .{};
+    const everything = matchCount(&search);
+    typeText(&search, "s");
+    _ = tap(&search, key(.space));
+    try std.testing.expectEqualStrings("s ", search.query.text());
+    _ = tap(&search, key(.backspace));
+    _ = tap(&search, key(.backspace));
+    try std.testing.expectEqual(everything, matchCount(&search));
+    // A word spelled in Pinyin keeps Esc, and a second Ctrl+Space is English again.
+    _ = tap(&search, .{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    typeText(&search, "ni");
+    try std.testing.expect(search.query.isComposing());
+    try std.testing.expectEqual(Reply.stay, tap(&search, key(.esc)));
+    try std.testing.expectEqualStrings("", search.query.text());
+    _ = tap(&search, .{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    try std.testing.expectEqual(kit.InputLanguage.english, search.query.language());
+    // Letters type, and the arrows move.
+    _ = tap(&search, key(.down));
+    try std.testing.expectEqual(1, search.list.selected);
+    typeText(&search, "qqq");
+    try std.testing.expectEqual(0, matchCount(&search));
+    try std.testing.expectEqual(0, search.list.selected);
+    for (0..3) |_| _ = tap(&search, key(.backspace));
+    try std.testing.expectEqual(everything, matchCount(&search));
+    try std.testing.expectEqual(Reply.leave, tap(&search, key(.esc)));
+}
+
 pub const demo = Demo.of(Search, .{
     .info = .{
         .name = "Search",

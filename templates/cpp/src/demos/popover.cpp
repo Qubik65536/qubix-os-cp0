@@ -29,8 +29,8 @@ struct Popover {
             return Reply::stay;
         }
         if (auto reply = control.handle_key(key)) return *reply;
-        if (!control::acts(key) || control.refused()) return Reply::stay;
-        focus = control::cycle(focus, std::size(rows), key);
+        if (!control::acts_on_rows(key) || control.refused()) return Reply::stay;
+        focus = control::cycle_rows(focus, std::size(rows), key);
         if (qubix::is(key, QUBIX_KEY_ENTER)) open = !open;
         return Reply::stay;
     }
@@ -45,7 +45,7 @@ struct Popover {
         }
         // The rows take half the width, so the popover has room beside them.
         control.view(ui, {
-            {"z/c", "move"},
+            {"f/x", "move"},
             {"ent", "explain"},
         }, ui.row().fill_width().children(list, ui.spacer()));
         if (open) ui.popover(focused, ui.column().font(qubix::Font::small).children(
@@ -66,7 +66,7 @@ extern constexpr Demo demo = Demo::of<Popover>({
         .api = api,
         .terms = terms,
         .use = "A short explanation of one setting, next to it.",
-        .keys = "Z/C moves, Enter shows or hides the hint.",
+        .keys = "F/X moves, Enter shows or hides the hint.",
         .result = "Esc closes the hint, then leaves.",
     },
     .file = "popover",

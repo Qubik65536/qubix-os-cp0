@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     api: &["TabsState"],
     terms: &["chat", "bubble", "conversation", "lora"],
     use_case: "A conversation, such as LoRa Messages.",
-    keys: "Z/C selects a message.",
+    keys: "F/X selects a message.",
     result: "Yours sit on the right. The selection shows in context.",
 };
 
@@ -43,7 +43,7 @@ pub struct Message {
 
 impl Default for Message {
     fn default() -> Self {
-        Message { control: Control::default(), selected: TabsState { selected: 1, ..TabsState::new() } }
+        Message { control: Control::default(), selected: TabsState { selected: 1, vertical: true, ..TabsState::new() } }
     }
 }
 
@@ -54,7 +54,7 @@ impl Demo for Message {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        if control::step(key) == 0 || self.control.refused() {
+        if control::row_step(key) == 0 || self.control.refused() {
             return Reply::Stay;
         }
         self.selected.handle_key(key, LINES.len());
@@ -68,6 +68,6 @@ impl Demo for Message {
             let text = if attachment { "[photo.jpg 12 KB]" } else { text };
             conversation.child(bubble(ui, text, mine, index == self.selected.selected as usize));
         }
-        self.control.view(ui, &[Hint { key: "z/c", action: "select" }], conversation);
+        self.control.view(ui, &[Hint { key: "f/x", action: "select" }], conversation);
     }
 }

@@ -1,4 +1,4 @@
-//! Menu: the actions for one item. Z/C moves, Enter picks.
+//! Menu: the actions for one item. F/X moves, Enter picks.
 
 use crate::control::{self, guide_picks_states, states, Control};
 use crate::demo::{Category, Demo, Info, Kind, Reply};
@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     api: &["ui.menu", "TabsState"],
     terms: &["actions", "context menu", "app menu"],
     use_case: "The actions for one item, such as a file.",
-    keys: "Z/C moves, Enter picks.",
+    keys: "F/X moves, Enter picks.",
     result: "The action applies to the item named beside the menu.",
 };
 
@@ -20,10 +20,15 @@ const SHORT: [&str; 3] = ["View", "Edit", "Move"];
 
 states!(State: Normal, Compact, Disabled);
 
-#[derive(Default)]
 pub struct Menu {
     control: Control<State>,
     focus: TabsState,
+}
+
+impl Default for Menu {
+    fn default() -> Self {
+        Menu { control: Control::default(), focus: TabsState { vertical: true, ..TabsState::new() } }
+    }
 }
 
 impl Menu {
@@ -43,7 +48,7 @@ impl Demo for Menu {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        if !control::acts(key) || self.control.refused() {
+        if !control::acts_on_rows(key) || self.control.refused() {
             return Reply::Stay;
         }
         self.focus.handle_key(key, LONG.len());
@@ -55,7 +60,7 @@ impl Demo for Menu {
     fn view(&self, ui: &mut Ui) {
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "move" }, Hint { key: "ent", action: "pick" }],
+            &[Hint { key: "f/x", action: "move" }, Hint { key: "ent", action: "pick" }],
             ui.row().fill_width().gap(Space::Large).alignment(Align::Start).children([
                 // The item the actions apply to, level with the first of them.
                 ui.row().height(COMPACT_HEIGHT).alignment(Align::Center).child(ui.text("notes.txt").color(Role::Name)),

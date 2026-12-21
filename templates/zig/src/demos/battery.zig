@@ -29,7 +29,11 @@ const Battery = struct {
             ui.row().alignment(.center).children(.{
                 body,
                 ui.box().size(terminal_width, terminal_height).background(.main),
-                ui.textf("{d}%", .{status.battery}).font(.clock).color(.name).paddingLeft(.large),
+                // The clock font has digits and the colon only, so the sign is in the system font.
+                ui.row().alignment(.end).paddingLeft(.large).children(.{
+                    ui.textf("{d}", .{status.battery}).font(.clock).color(.name),
+                    ui.text("%").color(.name),
+                }),
             }),
             ui.text(if (status.charging) "charging" else "on battery"),
             ui.text("Change both in the emulator panel.").wrap(),

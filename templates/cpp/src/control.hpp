@@ -78,17 +78,37 @@ inline int step(const qubix::Key &key) {
     return 0;
 }
 
+/// F/X, or Fn with them, as -1 or +1: a move up or down a column of choices. Anything else
+/// is 0.
+inline int row_step(const qubix::Key &key) {
+    auto to = ui::direction(key);
+    if (to == ui::Direction::up) return -1;
+    if (to == ui::Direction::down) return 1;
+    return 0;
+}
+
 /// Whether a key would act on the control: Enter, Z or C.
 inline bool acts(const qubix::Key &key) { return qubix::is(key, QUBIX_KEY_ENTER) || step(key) != 0; }
 
-/// Moves an index by Z/C within count, wrapping at both ends.
-inline size_t cycle(size_t index, size_t count, const qubix::Key &key) {
-    switch (step(key)) {
+/// Whether a key would act on a column of choices: Enter, F or X.
+inline bool acts_on_rows(const qubix::Key &key) { return qubix::is(key, QUBIX_KEY_ENTER) || row_step(key) != 0; }
+
+namespace detail {
+/// An index moved by one within count, wrapping at both ends.
+inline size_t wrapped(size_t index, size_t count, int by) {
+    switch (by) {
     case -1: return (index + count - 1) % count;
     case 1: return (index + 1) % count;
     default: return index;
     }
 }
+} // namespace detail
+
+/// Moves an index by Z/C within count, wrapping at both ends.
+inline size_t cycle(size_t index, size_t count, const qubix::Key &key) { return detail::wrapped(index, count, step(key)); }
+
+/// Moves an index by F/X within count, wrapping at both ends, for rows down the screen.
+inline size_t cycle_rows(size_t index, size_t count, const qubix::Key &key) { return detail::wrapped(index, count, row_step(key)); }
 
 /// Adds Z/C times amount to a value and keeps it within low and high.
 inline int adjust(int value, int amount, int low, int high, const qubix::Key &key) {

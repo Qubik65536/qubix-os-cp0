@@ -23,8 +23,8 @@ const Popover = struct {
             return .stay;
         }
         if (self.control.handleKey(event)) |reply| return reply;
-        if (!control.acts(event) or self.control.refused()) return .stay;
-        self.focus = control.cycle(self.focus, rows.len, event);
+        if (!control.actsOnRows(event) or self.control.refused()) return .stay;
+        self.focus = control.cycleRows(self.focus, rows.len, event);
         if (event.is(.enter)) self.open = !self.open;
         return .stay;
     }
@@ -39,7 +39,7 @@ const Popover = struct {
         }
         // The rows take half the width, so the popover has room beside them.
         self.control.view(ui, &.{
-            .{ .key = "z/c", .action = "move" },
+            .{ .key = "f/x", .action = "move" },
             .{ .key = "ent", .action = "explain" },
         }, ui.row().fillWidth().children(.{ list, ui.spacer() }));
         if (self.open) ui.popover(focused, ui.column().font(.small).children(.{
@@ -57,7 +57,7 @@ pub const demo = Demo.of(Popover, .{
         .api = &.{ "ui.popover", "ui.listRow" },
         .terms = &.{ "tooltip", "hint", "explain", "help" },
         .use = "A short explanation of one setting, next to it.",
-        .keys = "Z/C moves, Enter shows or hides the hint.",
+        .keys = "F/X moves, Enter shows or hides the hint.",
         .result = "Esc closes the hint, then leaves.",
     },
     .file = "popover",

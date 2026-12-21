@@ -19,7 +19,7 @@ let handle_key key : Demo.reply =
   match Control.handle_key key with
   | Some reply -> reply
   | None ->
-      if Control.step key <> 0 && not (Control.refused control) then selected := Control.cycle !selected (Array.length by_name) key;
+      if Control.row_step key <> 0 && not (Control.refused control) then selected := Control.cycle_rows !selected (Array.length by_name) key;
       Stay
 
 let view () =
@@ -28,7 +28,7 @@ let view () =
   let off = Control.disabled control in
   Qubix.Ui.table columns rows ?selected:(if off then None else Some !selected) ~compact:true ~disabled:off
   |> Qubix.Ui.fill_width
-  |> Control.view control ~hints:[ ("z/c", "row") ]
+  |> Control.view control ~hints:[ ("f/x", "row") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -40,7 +40,7 @@ let demo =
       api = [ "ui.table"; "TableColumn" ];
       terms = [ "columns"; "grid"; "sort"; "levels" ];
       use_case = "Rows with several values each, such as track levels.";
-      keys = "Z/C selects a row.";
+      keys = "F/X selects a row.";
       result = "Numbers align on the right in both orders.";
     }
     ~handle_key view

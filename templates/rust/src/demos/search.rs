@@ -81,3 +81,50 @@ impl Demo for Search {
         ]);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qubix::key;
+
+    /// A press and its release, as the keyboard sends them.
+    fn tap(search: &mut Search, key: Key) -> Reply {
+        let reply = search.handle_key(&key);
+        search.handle_key(&Key { down: false, ..key });
+        reply
+    }
+
+    fn type_text(search: &mut Search, text: &str) {
+        for letter in text.chars() {
+            tap(search, Key::typed(letter));
+        }
+    }
+
+    fn match_count(search: &Search) -> usize {
+        matches(search.query.text()).len()
+    }
+
+    // The stand-ins have no Pinyin, so the language switches of the Zig test are left out.
+    #[test]
+    fn the_field_takes_spaces_and_backspace_the_arrows_move_and_no_match_comes_back() {
+        let mut search = Search::default();
+        let everything = match_count(&search);
+        type_text(&mut search, "s");
+        tap(&mut search, Key::named(key::SPACE));
+        assert_eq!(search.query.text(), "s ");
+        tap(&mut search, Key::named(key::BACKSPACE));
+        tap(&mut search, Key::named(key::BACKSPACE));
+        assert_eq!(match_count(&search), everything);
+        // Letters type, and the arrows move.
+        tap(&mut search, Key::named(key::DOWN));
+        assert_eq!(search.list.selected, 1);
+        type_text(&mut search, "qqq");
+        assert_eq!(match_count(&search), 0);
+        assert_eq!(search.list.selected, 0);
+        for _ in 0..3 {
+            tap(&mut search, Key::named(key::BACKSPACE));
+        }
+        assert_eq!(match_count(&search), everything);
+        assert_eq!(tap(&mut search, Key::named(key::ESC)), Reply::Leave);
+    }
+}

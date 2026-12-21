@@ -74,6 +74,56 @@ const List = struct {
     }
 };
 
+/// A press and its release, as the keyboard sends them.
+fn tap(list: *List, event: kit.KeyEvent) Reply {
+    const reply = list.handleKey(event);
+    var release = event;
+    release.down = false;
+    _ = list.handleKey(release);
+    return reply;
+}
+
+fn key(named: kit.NamedKey) kit.KeyEvent {
+    return .{ .key = .{ .named = named }, .down = true };
+}
+
+fn typeText(list: *List, text: []const u8) void {
+    for (text) |letter| _ = tap(list, .{ .key = .{ .character = letter }, .down = true });
+}
+
+fn matchCount(list: *const List) usize {
+    var buffer: [names.len][]const u8 = undefined;
+    return matches(list.query.text(), &buffer).len;
+}
+
+test "the field takes spaces, two language switches, a word and Backspace; no match comes back" {
+    var list: List = .{};
+    const everything = matchCount(&list);
+    typeText(&list, "s");
+    _ = tap(&list, key(.space));
+    try std.testing.expectEqualStrings("s ", list.query.text());
+    _ = tap(&list, key(.backspace));
+    _ = tap(&list, key(.backspace));
+    try std.testing.expectEqual(everything, matchCount(&list));
+    // A word spelled in Pinyin keeps Esc, and a second Ctrl+Space is English again.
+    _ = tap(&list, .{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    typeText(&list, "ni");
+    try std.testing.expect(list.query.isComposing());
+    try std.testing.expectEqual(Reply.stay, tap(&list, key(.esc)));
+    try std.testing.expectEqualStrings("", list.query.text());
+    _ = tap(&list, .{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    try std.testing.expectEqual(kit.InputLanguage.english, list.query.language());
+    // Letters type, and the arrows move.
+    _ = tap(&list, key(.down));
+    try std.testing.expectEqual(1, list.list.selected);
+    typeText(&list, "qqq");
+    try std.testing.expectEqual(0, matchCount(&list));
+    try std.testing.expectEqual(0, list.list.selected);
+    for (0..3) |_| _ = tap(&list, key(.backspace));
+    try std.testing.expectEqual(everything, matchCount(&list));
+    try std.testing.expectEqual(Reply.leave, tap(&list, key(.esc)));
+}
+
 pub const demo = Demo.of(List, .{
     .info = .{
         .name = "List",

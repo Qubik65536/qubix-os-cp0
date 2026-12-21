@@ -57,7 +57,10 @@ struct Stopwatch {
         auto lines = ui.column().gap(Space::small);
         for (size_t index = 0; index < lap_count; index++) lines.child(ui.textf("lap {}  {}", lap_count - index, time(ui, laps[index])));
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
-            ui.text(time(ui, elapsed_ms)).font(qubix::Font::clock).color(running ? Role::highlight : Role::name),
+            // The clock font has digits and the colon only, so the tenths are in the system font.
+            ui.row().alignment(qubix::Align::end).color(running ? Role::highlight : Role::name).children(
+                ui.textf("{:02}:{:02}", elapsed_ms / 60000, elapsed_ms / 1000 % 60).font(qubix::Font::clock),
+                ui.textf(".{}", elapsed_ms / 100 % 10)),
             lines));
     }
 };

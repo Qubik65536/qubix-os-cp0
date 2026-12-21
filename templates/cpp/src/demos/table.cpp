@@ -40,8 +40,8 @@ struct Table {
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (control::step(key) == 0 || control.refused()) return Reply::stay;
-        selected = control::cycle(selected, std::size(by_name), key);
+        if (control::row_step(key) == 0 || control.refused()) return Reply::stay;
+        selected = control::cycle_rows(selected, std::size(by_name), key);
         return Reply::stay;
     }
 
@@ -54,7 +54,7 @@ struct Table {
             cells[index * 3 + 1] = ui.print("{}", row.peak);
             cells[index * 3 + 2] = ui.print("{}", row.average);
         }
-        control.view(ui, {{"z/c", "row"}}, ui.table(columns, cells, {
+        control.view(ui, {{"f/x", "row"}}, ui.table(columns, cells, {
             .selected = control.disabled() ? std::nullopt : std::optional(selected),
             .compact = true,
             .disabled = control.disabled(),
@@ -74,7 +74,7 @@ extern constexpr Demo demo = Demo::of<Table>({
         .api = api,
         .terms = terms,
         .use = "Rows with several values each, such as track levels.",
-        .keys = "Z/C selects a row.",
+        .keys = "F/X selects a row.",
         .result = "Numbers align on the right in both orders.",
     },
     .file = "table",

@@ -1,4 +1,5 @@
-// App lifecycle: what the runtime calls, and when.
+// App lifecycle: what the runtime calls, and when. Events and frames are counted apart, because
+// the runtime draws one frame for the keys that arrive together.
 #include "../demo.hpp"
 
 #include <cstdint>
@@ -9,17 +10,21 @@ namespace app_lifecycle {
 namespace {
 using qubix::Space;
 
-constexpr std::string_view labels[] = {"Keys", "Ticks"};
+constexpr std::string_view labels[] = {"Events", "Frames", "Ticks"};
 
 struct AppLifecycle {
-    uint32_t keys = 0;
+    /// Key presses, each one an event.
+    uint32_t events = 0;
     uint32_t ticks = 0;
     bool running = false;
+    /// Frames drawn since the catalogue started. Counting is the one thing the view changes, to
+    /// show when frames happen, so the count is mutable.
+    mutable uint32_t frames = 0;
 
     Reply handle_key(const qubix::Key &key) {
         if (!key.down) return Reply::stay;
         if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-        keys++;
+        events++;
         if (qubix::is(key, QUBIX_KEY_SPACE)) running = !running;
         return Reply::stay;
     }
@@ -33,17 +38,19 @@ struct AppLifecycle {
     void tick(uint32_t) { ticks++; }
 
     void view(qubix::Ui &ui) const {
+        frames++;
         ui.hints({
             {"spc", running ? "pause" : "run"},
             {"esc", "back"},
         });
         const std::string_view values[] = {
-            ui.print("{} keys", keys),
+            ui.print("{}", events),
+            ui.print("{}", frames),
             ui.print("{} s{}", ticks, running ? "" : ", paused"),
         };
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
             ui.description_list(labels, values),
-            ui.text("A frame follows every event. With no tick asked for, the app sleeps.").wrap()));
+            ui.text("Keys that come together make one frame. Paused, no tick comes and the app sleeps.").wrap()));
     }
 };
 
@@ -59,8 +66,8 @@ extern constexpr Demo demo = Demo::of<AppLifecycle>({
         .api = api,
         .terms = terms,
         .use = "An app handles keys and draws frames. Ticks add time.",
-        .keys = "Space runs or pauses the seconds. Any key counts.",
-        .result = "Paused, nothing ticks and the CPU rests. Esc on the catalogue quits.",
+        .keys = "Press keys fast, then Space runs or pauses the seconds.",
+        .result = "Events can outnumber frames. Paused, nothing ticks.",
     },
     .file = "app_lifecycle",
 });

@@ -25,11 +25,11 @@ fn bubble(ui: *kit.Ui, text: []const u8, mine: bool, selected: bool) *kit.ui.Ele
 
 const Message = struct {
     control: control.Control(enum { normal, attachment, disabled }) = .{},
-    selected: kit.TabsState = .{ .selected = 1 },
+    selected: kit.TabsState = .{ .selected = 1, .vertical = true },
 
     pub fn handleKey(self: *Message, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        if (control.step(event) == 0 or self.control.refused()) return .stay;
+        if (control.rowStep(event) == 0 or self.control.refused()) return .stay;
         _ = self.selected.handleKey(event, lines.len);
         return .stay;
     }
@@ -40,7 +40,7 @@ const Message = struct {
             const attachment = self.control.state() == .attachment and index == 1;
             _ = conversation.child(bubble(ui, if (attachment) "[photo.jpg 12 KB]" else line.text, line.mine, index == self.selected.selected));
         }
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "select" }}, conversation);
+        self.control.view(ui, &.{.{ .key = "f/x", .action = "select" }}, conversation);
     }
 };
 
@@ -52,7 +52,7 @@ pub const demo = Demo.of(Message, .{
         .api = &.{"TabsState"},
         .terms = &.{ "chat", "bubble", "conversation", "lora" },
         .use = "A conversation, such as LoRa Messages.",
-        .keys = "Z/C selects a message.",
+        .keys = "F/X selects a message.",
         .result = "Yours sit on the right. The selection shows in context.",
     },
     .file = "message",

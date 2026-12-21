@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -51,6 +53,162 @@ int index_of(std::string_view name) {
     for (int index = 0; index < static_cast<int>(demos.size()); index++)
         if (demos[index]->info.name == name) return index;
     return -1;
+}
+
+const Demo &demo_named(std::string_view name) { return *all_demos()[index_of(name)]; }
+
+/// A press and its release, as the keyboard sends them.
+Reply tap(const Demo &demo, qubix::Key key) {
+    Reply reply = demo.handle_key(key);
+    key.down = false;
+    demo.handle_key(key);
+    return reply;
+}
+
+/// Types text into a demo as the keyboard sends it: spaces are the Space key, the rest characters.
+void type(const Demo &demo, std::string_view text) {
+    for (char key : text) tap(demo, key == ' ' ? named(QUBIX_KEY_SPACE) : character(key));
+}
+
+/// Draws a demo's screen into the stand-ins, which note each call.
+void render(const Demo &demo) {
+    qubix::Theme theme = qubix::builtin_theme(0);
+    qubix::Context context{&theme, {}, 1, 0};
+    // The stand-ins never look at the canvas, so it needs no pixels.
+    qubix::Canvas canvas(nullptr);
+    qubix::Ui ui(canvas, context);
+    demo.view(ui);
+}
+
+/// The result line of a control demo, the last text its screen makes.
+std::string result(const Demo &demo) {
+    render(demo);
+    return std::string(stand_ins::text());
+}
+
+/// The value noted with the first call of a function in the last frame, or none.
+std::optional<int32_t> noted(std::string_view function) {
+    for (const stand_ins::Call &call : stand_ins::calls())
+        if (call.function == function) return call.value;
+    return std::nullopt;
+}
+
+void typing_filters_commands_and_enter_runs_the_selected_one() {
+    const char *test = "typing filters, Backspace brings the matches back, and Enter runs only the selected one";
+    const Demo &command = demo_named("Command");
+    command.reset();
+    type(command, "fx");
+    tap(command, named(QUBIX_KEY_ENTER));
+    check(result(command) == "Nothing to run", test, result(command));
+    check(noted("empty_state").has_value(), test, "no empty state");
+    tap(command, named(QUBIX_KEY_BACKSPACE));
+    tap(command, named(QUBIX_KEY_BACKSPACE));
+    type(command, "open");
+    tap(command, named(QUBIX_KEY_DOWN));
+    tap(command, named(QUBIX_KEY_DOWN));
+    tap(command, named(QUBIX_KEY_ENTER));
+    check(result(command) == "Ran Open Terminal", test, result(command));
+    // A new letter starts again at the first match.
+    type(command, " f");
+    tap(command, named(QUBIX_KEY_ENTER));
+    check(result(command) == "Ran Open Files", test, result(command));
+    command.reset();
+}
+
+void a_save_takes_its_time_and_a_second_enter_starts_none() {
+    const char *test = "a save takes its time, a second Enter starts none, and the count says so";
+    const Demo &button = demo_named("Button");
+    button.reset();
+    tap(button, named(QUBIX_KEY_ENTER));
+    check(button.tick_interval() == 100, test, "no tick during the save");
+    tap(button, named(QUBIX_KEY_ENTER));
+    check(result(button) == "Busy: Enter ignored", test, result(button));
+    check(noted("spinner").has_value(), test, "no spinner during the save");
+    for (int ticks = 0; ticks < 15; ticks++) button.tick(100);
+    check(button.tick_interval() == -1, test, "ticks after the save");
+    check(result(button) == "Saved: 1 started", test, result(button));
+    tap(button, named(QUBIX_KEY_ENTER));
+    check(result(button) == "Save 2 started", test, result(button));
+    button.reset();
+}
+
+void a_page_moves_and_stops_at_the_ends() {
+    const char *test = "a page moves the selection and stops at the first and last row";
+    qubix::ListState list{.selected = 999, .rows = 4};
+    check(ui::move_by(list, -4, 1000) && list.selected == 995, test, "a page back");
+    check(ui::move_by(list, 100, 1000) && list.selected == 999, test, "past the end");
+    check(!ui::move_by(list, 1, 1000), test, "the last row moved on");
+    list.selected = 2;
+    check(ui::move_by(list, -4, 1000) && list.selected == 0, test, "past the start");
+    check(!ui::move_by(list, 1, 0), test, "an empty list moved");
+}
+
+void a_virtual_list_makes_four_rows_of_a_thousand() {
+    const char *test = "a virtual list makes four rows of its thousand, wherever it is";
+    const Demo &virtual_list = demo_named("Virtual list");
+    virtual_list.reset();
+    for (char key : {'\n', 'z', 'f', 'c', 'x'}) {
+        Reply reply = tap(virtual_list, key == '\n' ? named(QUBIX_KEY_ENTER) : character(key));
+        render(virtual_list);
+        check(reply == Reply::stay && noted("compact_list") == 4 * 1000 + 1000, test, std::string(1, key));
+    }
+    virtual_list.reset();
+}
+
+void x_moves_an_open_choice_and_esc_keeps_the_saved_one() {
+    const char *test = "F/X move an open choice, and Esc closes it with the saved one kept";
+    const Demo &select = demo_named("Select");
+    select.reset();
+    // The stand-in notes 1000 while open, 100 for each row down, 10 for each choice and the saved one.
+    tap(select, named(QUBIX_KEY_ENTER));
+    tap(select, character('x'));
+    render(select);
+    check(noted("select") == 1120, test, "X didn't move the open choice");
+    check(tap(select, named(QUBIX_KEY_ESC)) == Reply::stay, test, "Esc left while open");
+    render(select);
+    check(noted("select") == 20, test, "Esc saved");
+    tap(select, named(QUBIX_KEY_ENTER));
+    tap(select, character('x'));
+    tap(select, named(QUBIX_KEY_ENTER));
+    render(select);
+    check(noted("select") == 21, test, "Enter didn't save");
+    select.reset();
+}
+
+void the_list_moves_with_x_while_the_notice_shows() {
+    const char *test = "the list still moves with F/X while the notice shows";
+    const Demo &notification = demo_named("Notification");
+    notification.reset();
+    tap(notification, character('x'));
+    render(notification);
+    // The stand-in notes ten for each row and the selected one.
+    check(noted("menu") == 32, test, "X didn't move the focus");
+    check(noted("notification").has_value(), test, "the notice went");
+    notification.reset();
+}
+
+void a_search_field_takes_spaces_and_backspace_brings_matches_back() {
+    const char *test = "a search field takes a space, and Backspace brings the matches back";
+    for (std::string_view name : {"List", "Search"}) {
+        const Demo &search = demo_named(name);
+        search.reset();
+        render(search);
+        auto everything = noted("list");
+        check(everything.has_value(), test, std::string(name) + " shows no list");
+        type(search, "s ");
+        tap(search, named(QUBIX_KEY_BACKSPACE));
+        tap(search, named(QUBIX_KEY_BACKSPACE));
+        render(search);
+        check(noted("list") == everything, test, std::string(name) + ": Backspace lost matches");
+        type(search, "qqq");
+        render(search);
+        check(noted("empty_state").has_value(), test, std::string(name) + ": qqq found something");
+        for (int presses = 0; presses < 3; presses++) tap(search, named(QUBIX_KEY_BACKSPACE));
+        render(search);
+        check(noted("list") == everything, test, std::string(name) + ": the matches didn't come back");
+        check(tap(search, named(QUBIX_KEY_ESC)) == Reply::leave, test, std::string(name) + ": Esc didn't leave");
+        search.reset();
+    }
 }
 
 /// "Title bar" is in title_bar.cpp: the guide shows the path, so it must be right.
@@ -302,6 +460,13 @@ int main() {
     CatalogueTest::held_keys_belong_to_the_screen_that_saw_them();
     CatalogueTest::each_file_is_named_after_its_demo();
     CatalogueTest::every_screen_renders_in_both_themes();
+    typing_filters_commands_and_enter_runs_the_selected_one();
+    a_save_takes_its_time_and_a_second_enter_starts_none();
+    a_page_moves_and_stops_at_the_ends();
+    a_virtual_list_makes_four_rows_of_a_thousand();
+    x_moves_an_open_choice_and_esc_keeps_the_saved_one();
+    the_list_moves_with_x_while_the_notice_shows();
+    a_search_field_takes_spaces_and_backspace_brings_matches_back();
     failures += run_wrapper_tests();
     failures += stand_ins::run_app_tests();
     if (failures > 0) std::fprintf(stderr, "%d checks failed\n", failures);

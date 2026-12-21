@@ -1,4 +1,4 @@
-//! Menu: the actions for one item. Z/C moves, Enter picks.
+//! Menu: the actions for one item. F/X moves, Enter picks.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -11,7 +11,7 @@ const short = [_][]const u8{ "View", "Edit", "Move" };
 
 const Menu = struct {
     control: control.Control(enum { normal, compact, disabled }) = .{},
-    focus: kit.TabsState = .{},
+    focus: kit.TabsState = .{ .vertical = true },
     /// The result line, such as "Picked Edit label".
     printed: [24]u8 = undefined,
 
@@ -21,7 +21,7 @@ const Menu = struct {
 
     pub fn handleKey(self: *Menu, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        if (!control.acts(event) or self.control.refused()) return .stay;
+        if (!control.actsOnRows(event) or self.control.refused()) return .stay;
         _ = self.focus.handleKey(event, long.len);
         self.control.result = if (event.is(.enter)) std.fmt.bufPrint(&self.printed, "Picked {s}", .{self.actions()[self.focus.selected]}) catch unreachable else "";
         return .stay;
@@ -29,7 +29,7 @@ const Menu = struct {
 
     pub fn view(self: *const Menu, ui: *kit.Ui) void {
         self.control.view(ui, &.{
-            .{ .key = "z/c", .action = "move" },
+            .{ .key = "f/x", .action = "move" },
             .{ .key = "ent", .action = "pick" },
         }, ui.row().fillWidth().gap(.large).alignment(.start).children(.{
             // The item the actions apply to, level with the first of them.
@@ -47,7 +47,7 @@ pub const demo = Demo.of(Menu, .{
         .api = &.{ "ui.menu", "TabsState" },
         .terms = &.{ "actions", "context menu", "app menu" },
         .use = "The actions for one item, such as a file.",
-        .keys = "Z/C moves, Enter picks.",
+        .keys = "F/X moves, Enter picks.",
         .result = "The action applies to the item named beside the menu.",
     },
     .file = "menu",

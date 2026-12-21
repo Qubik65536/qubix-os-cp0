@@ -34,7 +34,10 @@ struct Battery {
             ui.row().alignment(qubix::Align::center).children(
                 body,
                 ui.box().size(terminal_width, terminal_height).background(Role::main),
-                ui.textf("{}%", status.battery).font(qubix::Font::clock).color(Role::name).padding_left(Space::large)),
+                // The clock font has digits and the colon only, so the sign is in the system font.
+                ui.row().alignment(qubix::Align::end).padding_left(Space::large).children(
+                    ui.textf("{}", status.battery).font(qubix::Font::clock).color(Role::name),
+                    ui.text("%").color(Role::name))),
             ui.text(status.charging ? "charging" : "on battery"),
             ui.text("Change both in the emulator panel.").wrap()));
     }

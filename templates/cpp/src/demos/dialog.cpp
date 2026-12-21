@@ -48,7 +48,8 @@ struct Dialog {
             // Esc first answers Cancel. Only a closed dialog lets Esc leave.
             if (answered) return Reply::leave;
             answered = true;
-            control.result = "Cancelled: edits kept. Focus back on Editor.";
+            focus.selected = 0;
+            control.result = "Cancelled: edits kept";
             return Reply::stay;
         }
         if (auto reply = control.handle_key(key)) return *reply;
@@ -72,9 +73,11 @@ struct Dialog {
 
     void view(qubix::Ui &ui) const {
         auto hints = answered ? std::span<const qubix::Hint>(answered_hints) : std::span<const qubix::Hint>(asking_hints);
-        // The question covers the editor until it is answered.
+        // The question covers the editor until it is answered. Then the focus is back on the
+        // editor's file, which shows whether the edits were kept.
         if (!answered) ui.dialog("Discard your edits?", answers(), focus);
-        auto editor = answered ? ui.text("Editor: notes.txt (changed)") : qubix::Element();
+        bool discarded = answers()[focus.selected] == "Discard";
+        auto editor = answered ? ui.list_row({.label = "notes.txt", .value = discarded ? "as saved" : "changed"}, true) : qubix::Element();
         control.view(ui, hints, ui.column().fill_width().fill_height().child(editor));
     }
 };

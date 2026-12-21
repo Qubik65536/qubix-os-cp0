@@ -49,19 +49,18 @@ impl Demo for Battery {
             .border_width(FRAME_WIDTH)
             .padding(Space::Small)
             .child(charge);
-        ui.add(
-            ui.column().padding(Space::Medium).gap(Space::Large).children([
-                ui.row().alignment(Align::Center).children([
-                    body,
-                    ui.box_().size(TERMINAL_WIDTH, TERMINAL_HEIGHT).background(Role::Main),
-                    ui.textf(format_args!("{}%", status.battery))
-                        .font(Font::Clock)
-                        .color(Role::Name)
-                        .padding_left(Space::Large),
+        ui.add(ui.column().padding(Space::Medium).gap(Space::Large).children([
+            ui.row().alignment(Align::Center).children([
+                body,
+                ui.box_().size(TERMINAL_WIDTH, TERMINAL_HEIGHT).background(Role::Main),
+                // The clock font has digits and the colon only, so the sign is in the system font.
+                ui.row().alignment(Align::End).padding_left(Space::Large).children([
+                    ui.textf(format_args!("{}", status.battery)).font(Font::Clock).color(Role::Name),
+                    ui.text("%").color(Role::Name),
                 ]),
-                ui.text(if status.charging { "charging" } else { "on battery" }),
-                ui.text("Change both in the emulator panel.").wrap(),
             ]),
-        );
+            ui.text(if status.charging { "charging" } else { "on battery" }),
+            ui.text("Change both in the emulator panel.").wrap(),
+        ]));
     }
 }

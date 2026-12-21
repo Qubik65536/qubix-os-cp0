@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     api: &["ui.table", "TableColumn"],
     terms: &["changes", "compare", "before after", "review"],
     use_case: "Review changes before applying them, such as settings.",
-    keys: "Z/C selects a change.",
+    keys: "F/X selects a change.",
     result: "Old and new values stay on the same line in both layouts.",
 };
 
@@ -34,10 +34,10 @@ impl Demo for Diff {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        if control::step(key) == 0 || self.control.refused() {
+        if control::row_step(key) == 0 || self.control.refused() {
             return Reply::Stay;
         }
-        self.selected = control::cycle(self.selected, CHANGES.len(), key);
+        self.selected = control::cycle_rows(self.selected, CHANGES.len(), key);
         Reply::Stay
     }
 
@@ -55,6 +55,6 @@ impl Demo for Diff {
             let old = TableColumn { color: Some(Role::MUTED), ..plain };
             ui.table(&[plain, old, TableColumn { color: Some(Role::Highlight), ..plain }], &CHANGES, options)
         };
-        self.control.view(ui, &[Hint { key: "z/c", action: "line" }], table.fill_width());
+        self.control.view(ui, &[Hint { key: "f/x", action: "line" }], table.fill_width());
     }
 }

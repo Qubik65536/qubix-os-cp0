@@ -111,3 +111,49 @@ impl Demo for List {
         ]);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A press and its release, as the keyboard sends them.
+    fn tap(list: &mut List, key: Key) -> Reply {
+        let reply = list.handle_key(&key);
+        list.handle_key(&Key { down: false, ..key });
+        reply
+    }
+
+    fn type_text(list: &mut List, text: &str) {
+        for letter in text.chars() {
+            tap(list, Key::typed(letter));
+        }
+    }
+
+    fn match_count(list: &List) -> usize {
+        matches(list.query.text(), &mut [""; NAMES.len()]).len()
+    }
+
+    // The stand-ins have no Pinyin, so the language switches of the Zig test are left out.
+    #[test]
+    fn the_field_takes_spaces_and_backspace_the_arrows_move_and_no_match_comes_back() {
+        let mut list = List::default();
+        let everything = match_count(&list);
+        type_text(&mut list, "s");
+        tap(&mut list, Key::named(key::SPACE));
+        assert_eq!(list.query.text(), "s ");
+        tap(&mut list, Key::named(key::BACKSPACE));
+        tap(&mut list, Key::named(key::BACKSPACE));
+        assert_eq!(match_count(&list), everything);
+        // Letters type, and the arrows move.
+        tap(&mut list, Key::named(key::DOWN));
+        assert_eq!(list.list.selected, 1);
+        type_text(&mut list, "qqq");
+        assert_eq!(match_count(&list), 0);
+        assert_eq!(list.list.selected, 0);
+        for _ in 0..3 {
+            tap(&mut list, Key::named(key::BACKSPACE));
+        }
+        assert_eq!(match_count(&list), everything);
+        assert_eq!(tap(&mut list, Key::named(key::ESC)), Reply::Leave);
+    }
+}

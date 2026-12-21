@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     api: &["ui.table", "TableColumn"],
     terms: &["columns", "grid", "sort", "levels"],
     use_case: "Rows with several values each, such as track levels.",
-    keys: "Z/C selects a row.",
+    keys: "F/X selects a row.",
     result: "Numbers align on the right in both orders.",
 };
 
@@ -41,10 +41,10 @@ impl Demo for Table {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        if control::step(key) == 0 || self.control.refused() {
+        if control::row_step(key) == 0 || self.control.refused() {
             return Reply::Stay;
         }
-        self.selected = control::cycle(self.selected, BY_NAME.len(), key);
+        self.selected = control::cycle_rows(self.selected, BY_NAME.len(), key);
         Reply::Stay
     }
 
@@ -59,6 +59,6 @@ impl Demo for Table {
             .collect();
         let disabled = self.control.disabled();
         let options = TableOptions { selected: (!disabled).then_some(self.selected), compact: true, disabled };
-        self.control.view(ui, &[Hint { key: "z/c", action: "row" }], ui.table(&COLUMNS, &rows, options).fill_width());
+        self.control.view(ui, &[Hint { key: "f/x", action: "row" }], ui.table(&COLUMNS, &rows, options).fill_width());
     }
 }

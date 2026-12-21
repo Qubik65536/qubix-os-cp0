@@ -372,8 +372,8 @@ impl Catalogue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qubix::stand_ins::{context, THEME};
-    use qubix::Theme;
+    use qubix::stand_ins::{built, context, Built, THEME};
+    use qubix::{Font, Theme};
 
     fn press(catalogue: &mut Catalogue, named: u32) -> bool {
         catalogue.handle_key(&Key::named(named))
@@ -557,6 +557,39 @@ mod tests {
         assert_eq!(catalogue.lists[0].selected, 1);
         press(&mut catalogue, key::ENTER);
         assert_eq!(catalogue.open, opened);
+    }
+
+    /// The font of an element: its own, or the nearest one above it.
+    fn font_of(elements: &[Built], mut at: usize) -> Option<i32> {
+        loop {
+            let element = &elements[at];
+            if let Some((_, font)) = element.style.iter().rev().find(|(style, _)| *style == "font") {
+                return Some(*font);
+            }
+            at = element.parent?;
+        }
+    }
+
+    /// The first text in the clock font that has a character the font lacks.
+    fn clock_lacks(elements: &[Built]) -> Option<&str> {
+        let lacks = |text: &str| text.chars().any(|character| !character.is_ascii_digit() && character != ':');
+        (0..elements.len())
+            .filter(|&at| elements[at].kind == "text" && font_of(elements, at) == Some(Font::Clock as i32))
+            .map(|at| elements[at].text.as_str())
+            .find(|text| lacks(text))
+    }
+
+    #[test]
+    fn no_demo_asks_the_clock_font_for_a_character_it_does_not_have() {
+        let context = context(&THEME);
+        let mut canvas = Canvas::new(std::ptr::null_mut());
+        let mut catalogue = Catalogue::new();
+        for index in 0..catalogue.demos.len() {
+            catalogue.open_demo(index, Screen::List);
+            catalogue.render(&mut canvas, &context);
+            let lacking = built(|frame| clock_lacks(&frame.elements).map(str::to_owned));
+            assert_eq!(lacking, None, "{} draws a box in the clock font", catalogue.demos[index].info.name);
+        }
     }
 
     #[test]

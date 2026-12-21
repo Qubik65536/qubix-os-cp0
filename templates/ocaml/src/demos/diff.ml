@@ -13,7 +13,7 @@ let handle_key key : Demo.reply =
   match Control.handle_key key with
   | Some reply -> reply
   | None ->
-      if Control.step key <> 0 && not (Control.refused control) then selected := Control.cycle !selected (Array.length changes) key;
+      if Control.row_step key <> 0 && not (Control.refused control) then selected := Control.cycle_rows !selected (Array.length changes) key;
       Stay
 
 let view () =
@@ -28,7 +28,7 @@ let view () =
   let off = Control.disabled control in
   table columns (Array.map row changes) ?selected:(if off then None else Some !selected) ~disabled:off
   |> fill_width
-  |> Control.view control ~hints:[ ("z/c", "line") ]
+  |> Control.view control ~hints:[ ("f/x", "line") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -40,7 +40,7 @@ let demo =
       api = [ "ui.table"; "TableColumn" ];
       terms = [ "changes"; "compare"; "before after"; "review" ];
       use_case = "Review changes before applying them, such as settings.";
-      keys = "Z/C selects a change.";
+      keys = "F/X selects a change.";
       result = "Old and new values stay on the same line in both layouts.";
     }
     ~handle_key view

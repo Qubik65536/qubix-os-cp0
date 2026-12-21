@@ -19,9 +19,9 @@ let handle_key key : Demo.reply =
   match Control.handle_key key with
   | Some reply -> reply
   | None ->
-      if Control.acts key && not (Control.refused control) then begin
+      if Control.acts_on_rows key && not (Control.refused control) then begin
         let shown = rows () in
-        selection.selected <- Control.cycle selection.selected (Array.length shown) key;
+        selection.selected <- Control.cycle_rows selection.selected (Array.length shown) key;
         if Qubix.is key Qubix.Key.enter && shown.(selection.selected).[0] <> ' ' then begin
           let folder = if shown.(selection.selected) = folders.(0) then 0 else 1 in
           opened.(folder) <- not opened.(folder);
@@ -34,7 +34,7 @@ let handle_key key : Demo.reply =
 let view () =
   Qubix.Ui.list selection (rows ()) ~compact:true ~disabled:(Control.disabled control)
   |> Qubix.Ui.fill_width
-  |> Control.view control ~hints:[ ("z/c", "move"); ("ent", "open") ]
+  |> Control.view control ~hints:[ ("f/x", "move"); ("ent", "open") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -46,7 +46,7 @@ let demo =
       api = [ "ui.list"; "ListState" ];
       terms = [ "folders"; "hierarchy"; "outline"; "files" ];
       use_case = "Things inside things, as folders.";
-      keys = "Z/C moves, Enter opens or closes a folder.";
+      keys = "F/X moves, Enter opens or closes a folder.";
       result = "An empty folder says so instead of showing nothing.";
     }
     ~handle_key view

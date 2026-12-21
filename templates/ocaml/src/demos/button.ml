@@ -1,46 +1,76 @@
-(* Button: an action on Enter, a pressed state that stays, and a busy state that ignores repeats. *)
+(* Button: an action on Enter that takes a while, and a toggle that stays pressed. *)
 
-type state = Normal | Toggle | Busy | Disabled
+type state = Normal | Toggle | Disabled
 
-let control = Control.make [| (Normal, "Normal"); (Toggle, "Toggle"); (Busy, "Busy"); (Disabled, "Disabled") |]
-let saves = ref 0
+let control = Control.make [| (Normal, "Normal"); (Toggle, "Toggle"); (Disabled, "Disabled") |]
+
+(* How long a save takes, in milliseconds, and how often the spinner moves meanwhile. *)
+let save_ms = 1500
+let tick_ms = 100
+
+(* Saves started since the demo opened: a second Enter during a save starts none. *)
+let started = ref 0
+
+(* Milliseconds into the save that runs, or none when none does. *)
+let saving = ref None
+
 let pinned = ref false
 
 let handle_key key : Demo.reply =
   match Control.handle_key key with
   | Some reply -> reply
   | None ->
-      if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
-        match Control.state control with
-        | Normal ->
-            incr saves;
-            control.result <- Printf.sprintf "Saved %d time%s" !saves (if !saves = 1 then "" else "s")
-        | Toggle ->
-            pinned := not !pinned;
-            control.result <- (if !pinned then "Pinned" else "Unpinned")
-        | Busy -> control.result <- "Busy: Enter ignored, one save runs"
-        | Disabled -> ()
-      end;
+      if Qubix.is key Qubix.Key.enter && not (Control.refused control) then
+        if Control.state control = Toggle then begin
+          pinned := not !pinned;
+          control.result <- (if !pinned then "Pinned" else "Unpinned")
+        end
+        else if !saving <> None then control.result <- "Busy: Enter ignored"
+        else begin
+          saving := Some 0;
+          incr started;
+          control.result <- Printf.sprintf "Save %d started" !started
+        end;
       Stay
 
+(* Only a save that runs asks for time. *)
+let tick_interval () = if !saving <> None then Some tick_ms else None
+
+let tick elapsed_ms =
+  match !saving with
+  | None -> ()
+  | Some so_far when so_far + elapsed_ms < save_ms -> saving := Some (so_far + elapsed_ms)
+  | Some _ ->
+      saving := None;
+      control.result <- Printf.sprintf "Saved: %d started" !started
+
 let view () =
-  let state = Control.state control in
-  let label = match state with Toggle -> "Pin track" | Busy -> "Saving..." | Normal | Disabled -> "Save draft" in
-  (* A toggle is filled while it is pressed. *)
-  Qubix.Ui.button label ~primary:(state <> Toggle || !pinned) ~disabled:(state = Busy || state = Disabled)
-  |> Control.view control ~hints:[ ("ent", "act") ]
+  let open Qubix.Ui in
+  if Control.state control = Toggle then
+    (* Pressed shows in the label and the line under it, apart from the button's emphasis. *)
+    column () |> gap Medium |> alignment Center
+    |> children [ button (if !pinned then "Pinned" else "Pin track"); text (if !pinned then "pressed" else "not pressed") |> color Name ]
+    |> Control.view control ~hints:[ ("ent", if !pinned then "unpin" else "pin") ]
+  else
+    let running = !saving <> None in
+    (* Kept in single precision, as the kit's angles are. *)
+    let angle = Ui.single (Ui.single (float_of_int (Option.value !saving ~default:0) /. 1000.0) *. 6.0) in
+    let shown = button (if running then "Saving..." else "Save draft") ~primary:true ~disabled:(running || Control.disabled control) in
+    row () |> gap Medium |> alignment Center
+    |> children (if running then [ shown; spinner angle ~running:true ] else [ shown ])
+    |> Control.view control ~hints:(if running then [] else [ ("ent", "save") ])
 
 let demo =
-  Demo.of_view ~states:(Control.states control)
+  Demo.of_view ~tick_interval ~tick ~states:(Control.states control)
     {
       name = "Button";
       category = Actions;
       kind = Component;
       file = "button";
-      api = [ "ui.button" ];
+      api = [ "ui.button"; "ui.spinner"; "tickInterval" ];
       terms = [ "Toggle"; "pressed"; "busy"; "action" ];
-      use_case = "One action, such as Save. A toggle keeps its pressed state.";
-      keys = "Enter acts.";
-      result = "Busy ignores a second Enter, so only one save runs.";
+      use_case = "An action, such as Save, or a toggle.";
+      keys = "Enter saves; press it again while it saves.";
+      result = "One save runs at a time, and the count says how many started.";
     }
     ~handle_key view

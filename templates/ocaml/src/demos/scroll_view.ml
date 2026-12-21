@@ -1,8 +1,8 @@
 (* Scroll view: text longer than the screen, with a bar that shows where you are. *)
 
-type state = Normal | Page | Disabled
+type state = Normal | Disabled
 
-let control = Control.make [| (Normal, "Normal"); (Page, "Page"); (Disabled, "Disabled") |]
+let control = Control.make [| (Normal, "Normal"); (Disabled, "Disabled") |]
 
 let lines =
   [|
@@ -27,14 +27,14 @@ let last = Array.length lines - visible
 
 let first = ref 0
 
+(* F/X scroll a line and Z/C a page, as in a list. *)
 let handle_key key : Demo.reply =
   match Control.handle_key key with
   | Some reply -> reply
   | None ->
-      let step = Control.step key in
-      if step <> 0 && not (Control.refused control) then begin
-        let amount = if Control.state control = Page then visible else 1 in
-        first := max 0 (min last (!first + (step * amount)));
+      let amount = Control.row_step key + (Control.step key * visible) in
+      if amount <> 0 && not (Control.refused control) then begin
+        first := max 0 (min last (!first + amount));
         control.result <- (if !first = last then "The end" else "")
       end;
       Stay
@@ -48,7 +48,7 @@ let view () =
          column () |> grow |> gap Tiny |> children (List.map (fun line -> text line |> color Name) shown);
          scroll_bar ~first:!first ~visible ~total:(Array.length lines) |> background Tile;
        ]
-  |> Control.view control ~hints:[ ("z/c", "scroll") ]
+  |> Control.view control ~hints:[ ("f/x", "line"); ("z/c", "page") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -60,7 +60,7 @@ let demo =
       api = [ "ui.scrollBar" ];
       terms = [ "scroll"; "long text"; "pager" ];
       use_case = "Read text longer than the screen, such as help.";
-      keys = "Z/C scrolls.";
+      keys = "F/X scroll a line, Z/C a page.";
       result = "It stops at the last full view. The bar shows the position.";
     }
     ~handle_key view

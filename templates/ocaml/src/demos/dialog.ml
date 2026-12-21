@@ -22,7 +22,8 @@ let handle_key (key : Qubix.key) : Demo.reply =
     if !answered then Leave
     else begin
       answered := true;
-      control.result <- "Cancelled: edits kept. Focus back on Editor.";
+      focus.selected <- 0;
+      control.result <- "Cancelled: edits kept";
       Stay
     end
   else
@@ -50,9 +51,11 @@ let view () =
   let hints =
     if !answered then [ ("ent", "ask again"); ("esc", "back") ] else [ ("z/c", "move"); ("ent", "choose"); ("esc", "cancel") ]
   in
-  (* The question covers the editor until it is answered. *)
+  (* The question covers the editor until it is answered. Then the focus is back on the editor's
+     file, which shows whether the edits were kept. *)
   if not !answered then dialog "Discard your edits?" (answers ()) focus;
-  let editor = if !answered then [ text "Editor: notes.txt (changed)" ] else [] in
+  let discarded = (answers ()).(focus.selected) = "Discard" in
+  let editor = if !answered then [ list_row (item "notes.txt" ~value:(if discarded then "as saved" else "changed")) ~selected:true ] else [] in
   column () |> fill_width |> fill_height |> children editor |> Control.view control ~hints
 
 let demo =

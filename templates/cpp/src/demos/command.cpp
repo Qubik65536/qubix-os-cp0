@@ -1,8 +1,12 @@
-// Command: find an action by typing part of its name.
+// Command: find an action by typing part of its name, and run the one selected.
 #include "../demo.hpp"
 #include "../control.hpp"
+#include "../ui.hpp"
 
+#include <algorithm>
+#include <array>
 #include <format>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -10,34 +14,54 @@ namespace command {
 namespace {
 using control::Control;
 
-enum class State { normal, no_matches, disabled };
-constexpr std::string_view states[] = {"Normal", "No matches", "Disabled"};
+enum class State { normal, disabled };
+constexpr std::string_view states[] = {"Normal", "Disabled"};
 constexpr std::string_view commands[] = {"Open Editor", "Open Files", "Open Terminal"};
+using Matches = std::array<std::string_view, std::size(commands)>;
+
+/// The commands whose name contains the query, whatever the case of its letters.
+std::span<const std::string_view> matching(std::string_view query, Matches &found) {
+    size_t count = 0;
+    for (std::string_view command : commands) {
+        if (ui::find_ignore_case(command, query) == std::string_view::npos) continue;
+        found[count++] = command;
+    }
+    return std::span(found).first(count);
+}
 
 struct Command {
     Control<State> control{states};
-    /// What was typed, in each state. The demo shows a search; the letters stay free.
+    /// Letters type here, so only the arrows move through the matches.
     qubix::Field query{24};
-    qubix::Field nothing{24};
-    qubix::TabsState focus;
+    qubix::TabsState focus{.vertical = true};
     /// The result line, such as "Ran Open Terminal".
     std::string printed;
 
-    Command() {
-        query.set_text("open");
-        nothing.set_text("xyz");
-    }
-
+    /// The field gets every key first, releases too, as Pinyin needs. A changed query starts
+    /// again at the first match.
     Reply handle_key(const qubix::Key &key) {
+        if (!control.disabled()) switch (query.key(key)) {
+            case qubix::FieldOutcome::changed:
+                focus.selected = 0;
+                control.result = {};
+                return Reply::stay;
+            case qubix::FieldOutcome::used: return Reply::stay;
+            case qubix::FieldOutcome::ignored: break;
+            }
         if (auto reply = control.handle_key(key)) return *reply;
-        if (!control::acts(key) || control.refused()) return Reply::stay;
-        if (control.state() == State::no_matches) {
+        auto to = ui::arrow(key);
+        if (!qubix::is(key, QUBIX_KEY_ENTER) && !to) return Reply::stay;
+        if (control.refused()) return Reply::stay;
+        Matches buffer;
+        auto found = matching(query.text(), buffer);
+        if (found.empty()) {
             control.result = "Nothing to run";
             return Reply::stay;
         }
-        focus.handle_key(key, std::size(commands));
+        if (to == ui::Direction::up && focus.selected > 0) focus.selected--;
+        if (to == ui::Direction::down) focus.selected = std::min(focus.selected + 1, found.size() - 1);
         if (qubix::is(key, QUBIX_KEY_ENTER)) {
-            printed = std::format("Ran {}", commands[focus.selected]);
+            printed = std::format("Ran {}", found[focus.selected]);
             control.result = printed;
         } else {
             control.result = {};
@@ -46,13 +70,16 @@ struct Command {
     }
 
     void view(qubix::Ui &ui) const {
-        bool empty = control.state() == State::no_matches;
-        control.view(ui, {
-            {"z/c", "move"},
+        static constexpr qubix::Hint hints[] = {
+            {"fn+f/x", "move"},
             {"ent", "run"},
-        }, ui.column().fill_width().gap(qubix::px(qubix::screen_gap)).disabled(control.disabled()).children(
-            ui.input(empty ? nothing : query, ">"),
-            empty ? ui.empty_state("No command matches xyz.", {.detail = "Backspace widens the search."}) : ui.menu(focus, commands)));
+        };
+        Matches buffer;
+        auto found = matching(query.text(), buffer);
+        control.view(ui, found.empty() ? std::span<const qubix::Hint>() : std::span<const qubix::Hint>(hints),
+                     ui.column().fill_width().gap(qubix::px(qubix::screen_gap)).disabled(control.disabled()).children(
+                         ui.input(query, ">"),
+                         found.empty() ? ui.empty_state("No command matches.", {.detail = "Backspace widens the search."}) : ui.menu(focus, found)));
     }
 };
 
@@ -67,9 +94,9 @@ extern constexpr Demo demo = Demo::of<Command>({
         .kind = Kind::recipe,
         .api = api,
         .terms = terms,
-        .use = "Reach any action by name, without menus.",
-        .keys = "Z/C moves, Enter runs.",
-        .result = "With no match, a hint says how to widen the search.",
+        .use = "Reach any action by its name.",
+        .keys = "Type to filter. Fn+F/X moves, Enter runs.",
+        .result = "Type xyz for none; Backspace brings matches back.",
     },
     .file = "command",
 });

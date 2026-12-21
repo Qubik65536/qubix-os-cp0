@@ -18,8 +18,8 @@ const Diff = struct {
 
     pub fn handleKey(self: *Diff, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        if (control.step(event) == 0 or self.control.refused()) return .stay;
-        self.selected = control.cycle(self.selected, changes.len, event);
+        if (control.rowStep(event) == 0 or self.control.refused()) return .stay;
+        self.selected = control.cycleRows(self.selected, changes.len, event);
         return .stay;
     }
 
@@ -36,7 +36,7 @@ const Diff = struct {
             &.{ .{}, .{ .color = .name } }
         else
             &.{ .{}, .{ .color = .muted }, .{ .color = .highlight } };
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "line" }}, ui.table(columns, &rows, .{
+        self.control.view(ui, &.{.{ .key = "f/x", .action = "line" }}, ui.table(columns, &rows, .{
             .selected = if (self.control.disabled()) null else self.selected,
             .disabled = self.control.disabled(),
         }).fillWidth());
@@ -51,7 +51,7 @@ pub const demo = Demo.of(Diff, .{
         .api = &.{ "ui.table", "TableColumn" },
         .terms = &.{ "changes", "compare", "before after", "review" },
         .use = "Review changes before applying them, such as settings.",
-        .keys = "Z/C selects a change.",
+        .keys = "F/X selects a change.",
         .result = "Old and new values stay on the same line in both layouts.",
     },
     .file = "diff",

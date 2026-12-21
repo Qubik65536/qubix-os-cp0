@@ -75,6 +75,6 @@ let demo =
       terms = [ "text area"; "multiline"; "cursor"; "notes" ];
       use_case = "Text over several lines, as a note.";
       keys = "Z/C moves the cursor, Enter inserts an a.";
-      result = "Read only still moves the cursor but changes nothing.";
+      result = "It pretends: Enter puts an a. Read only changes nothing.";
     }
     ~handle_key view

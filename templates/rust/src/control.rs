@@ -171,12 +171,39 @@ pub fn step(key: &Key) -> i32 {
     }
 }
 
+/// F/X, or Fn with them, as -1 or +1: a move up or down a column of choices. Anything else
+/// is 0.
+pub fn row_step(key: &Key) -> i32 {
+    match ui::direction(key) {
+        Some(Direction::Up) => -1,
+        Some(Direction::Down) => 1,
+        _ => 0,
+    }
+}
+
+/// Whether a key would act on the control: Enter, Z or C.
 pub fn acts(key: &Key) -> bool {
     key.is(key::ENTER) || step(key) != 0
 }
 
+/// Whether a key would act on a column of choices: Enter, F or X.
+pub fn acts_on_rows(key: &Key) -> bool {
+    key.is(key::ENTER) || row_step(key) != 0
+}
+
+/// An index moved by one within count, wrapping at both ends.
+fn wrapped(index: usize, count: usize, by: i32) -> usize {
+    (index as i32 + by + count as i32) as usize % count
+}
+
+/// Moves an index by Z/C within count, wrapping at both ends.
 pub fn cycle(index: usize, count: usize, key: &Key) -> usize {
-    (index as i32 + step(key) + count as i32) as usize % count
+    wrapped(index, count, step(key))
+}
+
+/// Moves an index by F/X within count, wrapping at both ends, for rows down the screen.
+pub fn cycle_rows(index: usize, count: usize, key: &Key) -> usize {
+    wrapped(index, count, row_step(key))
 }
 
 pub fn adjust(value: i32, amount: i32, low: i32, high: i32, key: &Key) -> i32 {

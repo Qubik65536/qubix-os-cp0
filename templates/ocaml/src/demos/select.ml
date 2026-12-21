@@ -9,11 +9,11 @@ let saved = ref 0
 let opened = ref false
 
 (* The choice in the open list, not yet saved. *)
-let choice = Qubix.Tabs_state.make ()
+let choice = Qubix.Tabs_state.make ~vertical:true ()
 
 let names () = if Control.state control = Short_names then short else long
 
-(* While open, Z/C move, Enter saves and Esc cancels; Esc doesn't leave. *)
+(* While open, F/X move, Enter saves and Esc cancels; Esc doesn't leave. *)
 let handle_open key =
   if Qubix.is key Qubix.Key.esc then begin
     opened := false;
@@ -46,7 +46,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
 let view () =
   let open Qubix.Ui in
   let off = Control.disabled control in
-  let hints = if !opened then [ ("z/c", "move"); ("ent", "save"); ("esc", "cancel") ] else [ ("ent", "open") ] in
+  let hints = if !opened then [ ("f/x", "move"); ("ent", "save"); ("esc", "cancel") ] else [ ("ent", "open") ] in
   let menu = if !opened then Some choice else None in
   row () |> gap Large |> alignment Center |> disabled off
   |> children [ text "Theme" |> color Name; select (names ()) !saved ?menu ~disabled:off ]
@@ -62,7 +62,7 @@ let demo =
       api = [ "ui.select"; "TabsState" ];
       terms = [ "dropdown"; "combo box"; "picker"; "list box" ];
       use_case = "One of many choices, such as a theme.";
-      keys = "Enter opens, Z/C moves, Enter saves. Esc cancels while open.";
+      keys = "Enter opens, F/X moves, Enter saves. Esc cancels while open.";
       result = "Cancelling keeps the saved choice. Esc leaves only when closed.";
     }
     ~handle_key view

@@ -28,7 +28,9 @@ let view () =
               [
                 body;
                 box () |> size terminal_width terminal_height |> background Main;
-                text (Printf.sprintf "%d%%" status.battery) |> font Clock |> color Name |> padding_left Large;
+                (* The clock font has digits and the colon only, so the sign is in the system font. *)
+                row () |> alignment End |> padding_left Large
+                |> children [ text (string_of_int status.battery) |> font Clock |> color Name; text "%" |> color Name ];
               ];
          text (if status.charging then "charging" else "on battery");
          text "Change both in the emulator panel." |> wrap;

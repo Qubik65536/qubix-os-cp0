@@ -9,7 +9,7 @@ const labels = [_][]const u8{ "Title", "Album", "Length" };
 
 const DescriptionList = struct {
     control: control.Control(enum { normal, long_value, disabled }) = .{},
-    property: kit.TabsState = .{},
+    property: kit.TabsState = .{ .vertical = true },
 
     fn values(self: *const DescriptionList) [labels.len][]const u8 {
         const long = self.control.state() == .long_value;
@@ -18,7 +18,7 @@ const DescriptionList = struct {
 
     pub fn handleKey(self: *DescriptionList, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        if (control.step(event) == 0 or self.control.refused()) return .stay;
+        if (control.rowStep(event) == 0 or self.control.refused()) return .stay;
         _ = self.property.handleKey(event, labels.len);
         // The result line shows the start of a value that the list shortens.
         const value = self.values()[self.property.selected];
@@ -28,7 +28,7 @@ const DescriptionList = struct {
 
     pub fn view(self: *const DescriptionList, ui: *kit.Ui) void {
         const shown = self.values();
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "select" }}, ui.descriptionList(&labels, &shown, .{
+        self.control.view(ui, &.{.{ .key = "f/x", .action = "select" }}, ui.descriptionList(&labels, &shown, .{
             .selected = if (self.control.disabled()) null else self.property.selected,
         }).fillWidth());
     }
@@ -42,7 +42,7 @@ pub const demo = Demo.of(DescriptionList, .{
         .api = &.{"ui.descriptionList"},
         .terms = &.{ "properties", "details", "key value", "info" },
         .use = "Named properties of one thing, such as a track.",
-        .keys = "Z/C selects a property.",
+        .keys = "F/X selects a property.",
         .result = "Long values end in ... and the labels stay aligned.",
     },
     .file = "description_list",

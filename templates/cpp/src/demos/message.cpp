@@ -35,11 +35,11 @@ qubix::Element bubble(qubix::Ui &ui, std::string_view text, bool mine, bool sele
 
 struct Message {
     Control<State> control{states};
-    qubix::TabsState selected{.selected = 1};
+    qubix::TabsState selected{.selected = 1, .vertical = true};
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        if (control::row_step(key) == 0 || control.refused()) return Reply::stay;
         selected.handle_key(key, std::size(lines));
         return Reply::stay;
     }
@@ -50,7 +50,7 @@ struct Message {
             bool attachment = control.state() == State::attachment && index == 1;
             conversation.child(bubble(ui, attachment ? "[photo.jpg 12 KB]" : lines[index].text, lines[index].mine, index == selected.selected));
         }
-        control.view(ui, {{"z/c", "select"}}, conversation);
+        control.view(ui, {{"f/x", "select"}}, conversation);
     }
 };
 
@@ -66,7 +66,7 @@ extern constexpr Demo demo = Demo::of<Message>({
         .api = api,
         .terms = terms,
         .use = "A conversation, such as LoRa Messages.",
-        .keys = "Z/C selects a message.",
+        .keys = "F/X selects a message.",
         .result = "Yours sit on the right. The selection shows in context.",
     },
     .file = "message",

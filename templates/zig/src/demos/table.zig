@@ -26,8 +26,8 @@ const Table = struct {
 
     pub fn handleKey(self: *Table, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        if (control.step(event) == 0 or self.control.refused()) return .stay;
-        self.selected = control.cycle(self.selected, by_name.len, event);
+        if (control.rowStep(event) == 0 or self.control.refused()) return .stay;
+        self.selected = control.cycleRows(self.selected, by_name.len, event);
         return .stay;
     }
 
@@ -39,7 +39,7 @@ const Table = struct {
             line.* = .{ row.track, ui.print("{d}", .{row.peak}), ui.print("{d}", .{row.average}) };
             shown.* = line;
         }
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "row" }}, ui.table(&columns, &rows, .{
+        self.control.view(ui, &.{.{ .key = "f/x", .action = "row" }}, ui.table(&columns, &rows, .{
             .selected = if (self.control.disabled()) null else self.selected,
             .compact = true,
             .disabled = self.control.disabled(),
@@ -55,7 +55,7 @@ pub const demo = Demo.of(Table, .{
         .api = &.{ "ui.table", "TableColumn" },
         .terms = &.{ "columns", "grid", "sort", "levels" },
         .use = "Rows with several values each, such as track levels.",
-        .keys = "Z/C selects a row.",
+        .keys = "F/X selects a row.",
         .result = "Numbers align on the right in both orders.",
     },
     .file = "table",

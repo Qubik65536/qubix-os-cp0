@@ -80,6 +80,18 @@ test "Enter keeps the Pinyin letters first, and commits the line at the next pre
     try std.testing.expectEqual(1, entry.count);
 }
 
+test "A你好B is 8 bytes of the 30, as the count says" {
+    var entry: TextEntry = .{};
+    tap(&entry, .{ .key = .{ .character = 'A' }, .down = true });
+    tap(&entry, .{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    for ("nihao1") |letter| tap(&entry, .{ .key = .{ .character = letter }, .down = true });
+    tap(&entry, .{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    tap(&entry, .{ .key = .{ .character = 'B' }, .down = true });
+    try std.testing.expectEqualStrings("A你好B", entry.line.text());
+    try std.testing.expectEqual(8, entry.line.text().len);
+    try std.testing.expectEqual(6, kit.cells(entry.line.text()));
+}
+
 pub const demo = Demo.of(TextEntry, .{
     .info = .{
         .name = "Text entry",

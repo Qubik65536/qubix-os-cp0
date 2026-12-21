@@ -1,4 +1,4 @@
-// Menu: the actions for one item. Z/C moves, Enter picks.
+// Menu: the actions for one item. F/X moves, Enter picks.
 #include "../demo.hpp"
 #include "../control.hpp"
 
@@ -20,7 +20,7 @@ constexpr std::string_view short_names[] = {"View", "Edit", "Move"};
 
 struct Menu {
     Control<State> control{states};
-    qubix::TabsState focus;
+    qubix::TabsState focus{.vertical = true};
     /// The result line, such as "Picked Edit label".
     std::string printed;
 
@@ -31,7 +31,7 @@ struct Menu {
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (!control::acts(key) || control.refused()) return Reply::stay;
+        if (!control::acts_on_rows(key) || control.refused()) return Reply::stay;
         focus.handle_key(key, std::size(long_names));
         if (qubix::is(key, QUBIX_KEY_ENTER)) {
             printed = std::format("Picked {}", actions()[focus.selected]);
@@ -44,7 +44,7 @@ struct Menu {
 
     void view(qubix::Ui &ui) const {
         control.view(ui, {
-            {"z/c", "move"},
+            {"f/x", "move"},
             {"ent", "pick"},
         }, ui.row().fill_width().gap(Space::large).alignment(qubix::Align::start).children(
             // The item the actions apply to, level with the first of them.
@@ -65,7 +65,7 @@ extern constexpr Demo demo = Demo::of<Menu>({
         .api = api,
         .terms = terms,
         .use = "The actions for one item, such as a file.",
-        .keys = "Z/C moves, Enter picks.",
+        .keys = "F/X moves, Enter picks.",
         .result = "The action applies to the item named beside the menu.",
     },
     .file = "menu",

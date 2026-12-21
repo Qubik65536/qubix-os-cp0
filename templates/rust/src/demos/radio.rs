@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     api: &["ui.radio", "TabsState"],
     terms: &["Choices", "option", "single choice", "radio button"],
     use_case: "One of a few choices, all visible, such as the angle unit.",
-    keys: "Z/C picks the previous or next.",
+    keys: "F/X picks the one above or below.",
     result: "Exactly one is chosen. Fewer choices keep a valid one.",
 };
 
@@ -19,10 +19,15 @@ const UNITS: [&str; 3] = ["Degrees", "Radians", "Gradians"];
 
 states!(State: Normal, TwoChoices, Disabled);
 
-#[derive(Default)]
 pub struct Radio {
     control: Control<State>,
     chosen: TabsState,
+}
+
+impl Default for Radio {
+    fn default() -> Self {
+        Radio { control: Control::default(), chosen: TabsState { vertical: true, ..TabsState::new() } }
+    }
 }
 
 impl Radio {
@@ -47,7 +52,7 @@ impl Demo for Radio {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        if control::step(key) == 0 || self.control.refused() {
+        if control::row_step(key) == 0 || self.control.refused() {
             return Reply::Stay;
         }
         self.chosen.handle_key(key, self.count());
@@ -61,6 +66,6 @@ impl Demo for Radio {
             let chosen = index == self.chosen.selected as usize;
             choices.child(ui.radio(unit, RadioOptions { chosen, disabled: self.control.disabled() }));
         }
-        self.control.view(ui, &[Hint { key: "z/c", action: "choose" }], choices);
+        self.control.view(ui, &[Hint { key: "f/x", action: "choose" }], choices);
     }
 }

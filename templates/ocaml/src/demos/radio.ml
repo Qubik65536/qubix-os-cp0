@@ -4,7 +4,7 @@ type state = Normal | Two_choices | Disabled
 
 let control = Control.make [| (Normal, "Normal"); (Two_choices, "Two choices"); (Disabled, "Disabled") |]
 let units = [| "Degrees"; "Radians"; "Gradians" |]
-let chosen = Qubix.Tabs_state.make ()
+let chosen = Qubix.Tabs_state.make ~vertical:true ()
 let count () = if Control.state control = Two_choices then 2 else Array.length units
 
 (* The guide picked another state. *)
@@ -16,7 +16,7 @@ let handle_key key : Demo.reply =
   match Control.handle_key key with
   | Some reply -> reply
   | None ->
-      if Control.step key <> 0 && not (Control.refused control) then begin
+      if Control.row_step key <> 0 && not (Control.refused control) then begin
         ignore (Qubix.Tabs_state.handle_key chosen key (count ()));
         control.result <- units.(chosen.selected)
       end;
@@ -25,7 +25,7 @@ let handle_key key : Demo.reply =
 let view () =
   let open Qubix.Ui in
   let choice index = radio units.(index) ~chosen:(index = chosen.selected) ~disabled:(Control.disabled control) in
-  column () |> gap Medium |> children (List.init (count ()) choice) |> Control.view control ~hints:[ ("z/c", "choose") ]
+  column () |> gap Medium |> children (List.init (count ()) choice) |> Control.view control ~hints:[ ("f/x", "choose") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)
@@ -37,7 +37,7 @@ let demo =
       api = [ "ui.radio"; "TabsState" ];
       terms = [ "Choices"; "option"; "single choice"; "radio button" ];
       use_case = "One of a few choices, all visible, such as the angle unit.";
-      keys = "Z/C picks the previous or next.";
+      keys = "F/X picks the one above or below.";
       result = "Exactly one is chosen. Fewer choices keep a valid one.";
     }
     ~handle_key view

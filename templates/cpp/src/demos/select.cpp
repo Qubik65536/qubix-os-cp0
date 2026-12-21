@@ -16,7 +16,7 @@ constexpr std::string_view states[] = {"Normal", "Short names", "Disabled"};
 constexpr std::string_view long_names[] = {"Default", "Orange"};
 constexpr std::string_view short_names[] = {"Def", "Org"};
 constexpr qubix::Hint open_hints[] = {
-    {"z/c", "move"},
+    {"f/x", "move"},
     {"ent", "save"},
     {"esc", "cancel"},
 };
@@ -27,14 +27,14 @@ struct Select {
     size_t saved = 0;
     bool open = false;
     /// The choice in the open list, not yet saved.
-    qubix::TabsState choice;
+    qubix::TabsState choice{.vertical = true};
 
     std::span<const std::string_view> names() const {
         if (control.state() == State::short_names) return short_names;
         return long_names;
     }
 
-    /// While open, Z/C move, Enter saves and Esc cancels; Esc doesn't leave.
+    /// While open, F/X move, Enter saves and Esc cancels; Esc doesn't leave.
     void handle_open(const qubix::Key &key) {
         if (qubix::is(key, QUBIX_KEY_ESC)) {
             open = false;
@@ -83,7 +83,7 @@ extern constexpr Demo demo = Demo::of<Select>({
         .api = api,
         .terms = terms,
         .use = "One of many choices, such as a theme.",
-        .keys = "Enter opens, Z/C moves, Enter saves. Esc cancels while open.",
+        .keys = "Enter opens, F/X moves, Enter saves. Esc cancels while open.",
         .result = "Cancelling keeps the saved choice. Esc leaves only when closed.",
     },
     .file = "select",

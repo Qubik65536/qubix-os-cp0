@@ -395,6 +395,74 @@ let test_control () =
   check "a view has the demo's title, the control's hints and then the frame's"
     (noted_in_order [ "begin"; "title title bar"; "box 0"; "hint ent act"; "hint fn+h state"; "tabs 1 of 2 style 1"; "end" ])
 
+(* A press and its release, as the keyboard sends them. *)
+let tap handle (pressed : Qubix.key) =
+  let reply = handle pressed in
+  ignore (handle { pressed with down = false });
+  reply
+
+let test_demo_keys () =
+  let enter = key Qubix.Key.enter in
+  check "F/X move a column of choices, Z/C don't"
+    (Control.row_step (typed 'f') = -1 && Control.row_step (typed 'x') = 1 && Control.row_step (typed 'c') = 0
+    && Control.acts_on_rows enter && Control.cycle_rows 0 3 (typed 'f') = 2);
+  let type_into handle text = String.iter (fun c -> ignore (tap handle (if c = ' ' then key Qubix.Key.space else typed c))) text in
+  let command = Command.handle_key in
+  type_into command "fx";
+  check "a command query takes F and X as letters" (Qubix.field_text Command.query = "fx");
+  ignore (tap command enter);
+  check "no match runs nothing" (Command.control.result = "Nothing to run");
+  ignore (tap command (key Qubix.Key.backspace));
+  ignore (tap command (key Qubix.Key.backspace));
+  type_into command "open";
+  ignore (tap command (key Qubix.Key.down));
+  ignore (tap command (key Qubix.Key.down));
+  ignore (tap command enter);
+  check "the arrows move and Enter runs the selected command" (Command.control.result = "Ran Open Terminal");
+  type_into command " f";
+  ignore (tap command enter);
+  check "a new letter starts again at the first match" (Command.control.result = "Ran Open Files");
+  ignore (Button.handle_key enter);
+  check "a save asks for ticks" (Button.tick_interval () = Some Button.tick_ms);
+  ignore (Button.handle_key enter);
+  check "a second Enter during a save starts none" (Button.control.result = "Busy: Enter ignored" && !Button.started = 1);
+  for _ = 1 to Button.save_ms / Button.tick_ms do
+    Button.tick Button.tick_ms
+  done;
+  check "a finished save asks for no ticks and says how many started"
+    (Button.tick_interval () = None && Button.control.result = "Saved: 1 started");
+  ignore (Button.handle_key enter);
+  check "the next Enter starts another save" (!Button.started = 2);
+  let total = Virtual_list.total and rows = Virtual_list.rows and list = Virtual_list.selection in
+  ignore (Virtual_list.handle_key enter);
+  check "Enter jumps to row 1000" (list.selected = total - 1 && Qubix.List_state.first list total = total - rows);
+  ignore (Virtual_list.handle_key (typed 'z'));
+  check "Z goes back a page" (list.selected = total - 1 - rows && Qubix.List_state.first list total = total - 1 - rows - (rows - 1));
+  ignore (Virtual_list.handle_key (typed 'f'));
+  check "F goes back a row" (list.selected = total - 2 - rows);
+  ignore (notes ());
+  Qubix.Ui.frame Virtual_list.view;
+  check "only the four rows in view are made"
+    (List.mem (Printf.sprintf "list window %d 4 of 1000 1" (total - 2 - rows)) (String.split_on_char '\n' (notes ())));
+  ignore (Select.handle_key enter);
+  ignore (Select.handle_key (typed 'x'));
+  check "X moves an open choice" (Select.choice.selected = 1);
+  check "Esc closes the choice and stays" (Select.handle_key (key Qubix.Key.esc) = Stay && (not !Select.opened) && !Select.saved = 0);
+  ignore (Select.handle_key enter);
+  ignore (Select.handle_key (typed 'x'));
+  ignore (Select.handle_key enter);
+  check "Enter saves the choice" (!Select.saved = 1);
+  check "a notice shows" !Notification.shown;
+  ignore (Notification.handle_key (typed 'x'));
+  check "the list still moves with X while the notice shows" (Notification.focus.selected = 2 && !Notification.shown);
+  let events = !App_lifecycle.events and frames = !App_lifecycle.frames in
+  for _ = 1 to 5 do
+    ignore (App_lifecycle.handle_key (typed 'a'))
+  done;
+  Qubix.Ui.frame App_lifecycle.view;
+  check "a burst of keys counts as events, and one frame follows it"
+    (!App_lifecycle.events = events + 5 && !App_lifecycle.frames = frames + 1 && App_lifecycle.tick_interval () = None)
+
 let () =
   test_files_and_devices ();
   test_example ();
@@ -409,4 +477,5 @@ let () =
   test_documents ();
   test_states ();
   test_control ();
+  test_demo_keys ();
   print_endline "catalogue: all tests passed"

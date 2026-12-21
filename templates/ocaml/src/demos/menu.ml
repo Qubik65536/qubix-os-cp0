@@ -1,18 +1,18 @@
-(* Menu: the actions for one item. Z/C moves, Enter picks. *)
+(* Menu: the actions for one item. F/X moves, Enter picks. *)
 
 type state = Normal | Compact | Disabled
 
 let control = Control.make [| (Normal, "Normal"); (Compact, "Compact"); (Disabled, "Disabled") |]
 let long = [| "Open file"; "Edit label"; "Move file" |]
 let short = [| "View"; "Edit"; "Move" |]
-let focus = Qubix.Tabs_state.make ()
+let focus = Qubix.Tabs_state.make ~vertical:true ()
 let actions () = if Control.state control = Compact then short else long
 
 let handle_key key : Demo.reply =
   match Control.handle_key key with
   | Some reply -> reply
   | None ->
-      if Control.acts key && not (Control.refused control) then begin
+      if Control.acts_on_rows key && not (Control.refused control) then begin
         ignore (Qubix.Tabs_state.handle_key focus key (Array.length long));
         control.result <- (if Qubix.is key Qubix.Key.enter then "Picked " ^ (actions ()).(focus.selected) else "")
       end;
@@ -27,7 +27,7 @@ let view () =
          row () |> height compact_height |> alignment Center |> child (text "notes.txt" |> color Name);
          menu focus (actions ()) |> grow |> disabled (Control.disabled control);
        ]
-  |> Control.view control ~hints:[ ("z/c", "move"); ("ent", "pick") ]
+  |> Control.view control ~hints:[ ("f/x", "move"); ("ent", "pick") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -39,7 +39,7 @@ let demo =
       api = [ "ui.menu"; "TabsState" ];
       terms = [ "actions"; "context menu"; "app menu" ];
       use_case = "The actions for one item, such as a file.";
-      keys = "Z/C moves, Enter picks.";
+      keys = "F/X moves, Enter picks.";
       result = "The action applies to the item named beside the menu.";
     }
     ~handle_key view

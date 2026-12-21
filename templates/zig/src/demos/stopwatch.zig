@@ -50,7 +50,11 @@ const Stopwatch = struct {
         const laps = ui.column().gap(.small);
         for (self.laps[0..self.lap_count], 0..) |lap, index| _ = laps.child(ui.textf("lap {d}  {s}", .{ self.lap_count - index, time(ui, lap) }));
         ui.add(ui.column().padding(.small).gap(.large).children(.{
-            ui.text(time(ui, self.elapsed_ms)).font(.clock).color(if (self.running) .highlight else .name),
+            // The clock font has digits and the colon only, so the tenths are in the system font.
+            ui.row().alignment(.end).color(if (self.running) .highlight else .name).children(.{
+                ui.textf("{d:0>2}:{d:0>2}", .{ self.elapsed_ms / 60000, self.elapsed_ms / 1000 % 60 }).font(.clock),
+                ui.textf(".{d}", .{self.elapsed_ms / 100 % 10}),
+            }),
             laps,
         }));
     }

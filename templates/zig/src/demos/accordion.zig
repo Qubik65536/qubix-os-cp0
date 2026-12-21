@@ -29,7 +29,7 @@ const Accordion = struct {
             ui.descriptionList(&.{ "Volume", "Key sounds" }, &.{ "70%", "on" }, .{})
         else
             ui.text("Volume 70%, key sounds on");
-        self.control.view(ui, &.{.{ .key = "ent", .action = "expand" }}, ui.accordion("Audio", self.open, body, .{
+        self.control.view(ui, &.{.{ .key = "ent", .action = if (self.open) "collapse" else "expand" }}, ui.accordion("Audio", self.open, body, .{
             .selected = !disabled,
             .disabled = disabled,
         }).fillWidth());

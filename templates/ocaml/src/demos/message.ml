@@ -7,7 +7,7 @@ let control = Control.make [| (Normal, "Normal"); (Attachment, "Attachment"); (D
 (* Who wrote each line: true for yours. *)
 let lines = [| (false, "Are you at the park?"); (true, "Yes, by the lake"); (false, "Coming now") |]
 
-let selected = { (Qubix.Tabs_state.make ()) with selected = 1 }
+let selected = { (Qubix.Tabs_state.make ~vertical:true ()) with selected = 1 }
 
 (* A message: yours on the right in the main colour, the others on the left. *)
 let bubble label ~mine ~chosen =
@@ -25,7 +25,7 @@ let handle_key key : Demo.reply =
   match Control.handle_key key with
   | Some reply -> reply
   | None ->
-      if Control.step key <> 0 && not (Control.refused control) then
+      if Control.row_step key <> 0 && not (Control.refused control) then
         ignore (Qubix.Tabs_state.handle_key selected key (Array.length lines));
       Stay
 
@@ -37,7 +37,7 @@ let view () =
   in
   column () |> fill_width |> gap Small |> disabled (Control.disabled control)
   |> children (Array.to_list (Array.mapi shown lines))
-  |> Control.view control ~hints:[ ("z/c", "select") ]
+  |> Control.view control ~hints:[ ("f/x", "select") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control)
@@ -49,7 +49,7 @@ let demo =
       api = [ "TabsState" ];
       terms = [ "chat"; "bubble"; "conversation"; "lora" ];
       use_case = "A conversation, such as LoRa Messages.";
-      keys = "Z/C selects a message.";
+      keys = "F/X selects a message.";
       result = "Yours sit on the right. The selection shows in context.";
     }
     ~handle_key view

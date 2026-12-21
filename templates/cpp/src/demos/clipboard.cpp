@@ -57,7 +57,7 @@ extern constexpr Demo demo = Demo::of<Clipboard>({
         .terms = terms,
         .use = "Copy what is selected, for pasting elsewhere.",
         .keys = "Enter copies.",
-        .result = "With nothing selected, the clipboard keeps what it had.",
+        .result = "It pretends: the copy stays in the demo.",
     },
     .file = "clipboard",
 });

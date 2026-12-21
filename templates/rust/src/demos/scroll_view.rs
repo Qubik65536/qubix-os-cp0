@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     api: &["ui.scrollBar"],
     terms: &["scroll", "long text", "pager"],
     use_case: "Read text longer than the screen, such as help.",
-    keys: "Z/C scrolls.",
+    keys: "F/X scroll a line, Z/C a page.",
     result: "It stops at the last full view. The bar shows the position.",
 };
 
@@ -33,7 +33,7 @@ const VISIBLE: usize = 5;
 /// The first line of the last complete view, where scrolling stops.
 const LAST: usize = LINES.len() - VISIBLE;
 
-states!(State: Normal, Page, Disabled);
+states!(State: Normal, Disabled);
 
 #[derive(Default)]
 pub struct ScrollView {
@@ -44,16 +44,16 @@ pub struct ScrollView {
 impl Demo for ScrollView {
     guide_picks_states!();
 
+    /// F/X scroll a line and Z/C a page, as in a list.
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        let step = control::step(key);
-        if step == 0 || self.control.refused() {
+        let amount = control::row_step(key) + control::step(key) * VISIBLE as i32;
+        if amount == 0 || self.control.refused() {
             return Reply::Stay;
         }
-        let amount = if self.control.state() == State::Page { VISIBLE as i32 } else { 1 };
-        self.first = (self.first as i32 + step * amount).clamp(0, LAST as i32) as usize;
+        self.first = (self.first as i32 + amount).clamp(0, LAST as i32) as usize;
         self.control.result = if self.first == LAST { "The end" } else { "" }.into();
         Reply::Stay
     }
@@ -65,7 +65,7 @@ impl Demo for ScrollView {
         }
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "scroll" }],
+            &[Hint { key: "f/x", action: "line" }, Hint { key: "z/c", action: "page" }],
             ui.row()
                 .fill_width()
                 .gap(Space::Medium)

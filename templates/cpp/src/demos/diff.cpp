@@ -29,8 +29,8 @@ struct Diff {
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (control::step(key) == 0 || control.refused()) return Reply::stay;
-        selected = control::cycle(selected, std::size(changes), key);
+        if (control::row_step(key) == 0 || control.refused()) return Reply::stay;
+        selected = control::cycle_rows(selected, std::size(changes), key);
         return Reply::stay;
     }
 
@@ -49,7 +49,7 @@ struct Diff {
             }
         }
         auto columns = together ? std::span<const qubix::TableColumn>(joined) : std::span<const qubix::TableColumn>(apart);
-        control.view(ui, {{"z/c", "line"}}, ui.table(columns, std::span(cells).first(count), {
+        control.view(ui, {{"f/x", "line"}}, ui.table(columns, std::span(cells).first(count), {
             .selected = control.disabled() ? std::nullopt : std::optional(selected),
             .disabled = control.disabled(),
         }).fill_width());
@@ -68,7 +68,7 @@ extern constexpr Demo demo = Demo::of<Diff>({
         .api = api,
         .terms = terms,
         .use = "Review changes before applying them, such as settings.",
-        .keys = "Z/C selects a change.",
+        .keys = "F/X selects a change.",
         .result = "Old and new values stay on the same line in both layouts.",
     },
     .file = "diff",

@@ -38,10 +38,10 @@ struct Tree {
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (!control::acts(key) || control.refused()) return Reply::stay;
+        if (!control::acts_on_rows(key) || control.refused()) return Reply::stay;
         Rows buffer;
         auto shown = rows(control.state(), open, buffer);
-        list.selected = control::cycle(list.selected, shown.size(), key);
+        list.selected = control::cycle_rows(list.selected, shown.size(), key);
         if (qubix::is(key, QUBIX_KEY_ENTER) && shown[list.selected][0] != ' ') {
             size_t folder = shown[list.selected] == folders[0] ? 0 : 1;
             open[folder] = !open[folder];
@@ -53,7 +53,7 @@ struct Tree {
     void view(qubix::Ui &ui) const {
         Rows buffer;
         control.view(ui, {
-            {"z/c", "move"},
+            {"f/x", "move"},
             {"ent", "open"},
         }, ui.list(list, rows(control.state(), open, buffer), {
             .compact = true,
@@ -74,7 +74,7 @@ extern constexpr Demo demo = Demo::of<Tree>({
         .api = api,
         .terms = terms,
         .use = "Things inside things, as folders.",
-        .keys = "Z/C moves, Enter opens or closes a folder.",
+        .keys = "F/X moves, Enter opens or closes a folder.",
         .result = "An empty folder says so instead of showing nothing.",
     },
     .file = "tree",

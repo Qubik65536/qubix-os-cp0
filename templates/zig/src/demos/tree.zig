@@ -33,10 +33,10 @@ const Tree = struct {
 
     pub fn handleKey(self: *Tree, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        if (!control.acts(event) or self.control.refused()) return .stay;
+        if (!control.actsOnRows(event) or self.control.refused()) return .stay;
         var buffer: [8][]const u8 = undefined;
         const shown = rows(self.control.state(), self.open, &buffer);
-        self.list.selected = control.cycle(self.list.selected, shown.len, event);
+        self.list.selected = control.cycleRows(self.list.selected, shown.len, event);
         if (event.is(.enter) and shown[self.list.selected][0] != ' ') {
             const folder: usize = if (std.mem.eql(u8, shown[self.list.selected], folders[0])) 0 else 1;
             self.open[folder] = !self.open[folder];
@@ -48,7 +48,7 @@ const Tree = struct {
     pub fn view(self: *const Tree, ui: *kit.Ui) void {
         var buffer: [8][]const u8 = undefined;
         self.control.view(ui, &.{
-            .{ .key = "z/c", .action = "move" },
+            .{ .key = "f/x", .action = "move" },
             .{ .key = "ent", .action = "open" },
         }, ui.list(&self.list, rows(self.control.state(), self.open, &buffer), .{
             .compact = true,
@@ -65,7 +65,7 @@ pub const demo = Demo.of(Tree, .{
         .api = &.{ "ui.list", "ListState" },
         .terms = &.{ "folders", "hierarchy", "outline", "files" },
         .use = "Things inside things, as folders.",
-        .keys = "Z/C moves, Enter opens or closes a folder.",
+        .keys = "F/X moves, Enter opens or closes a folder.",
         .result = "An empty folder says so instead of showing nothing.",
     },
     .file = "tree",

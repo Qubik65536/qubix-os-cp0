@@ -24,8 +24,8 @@ let handle_key (key : Qubix.key) : Demo.reply =
     match Control.handle_key key with
     | Some reply -> reply
     | None ->
-        if Control.acts key && not (Control.refused control) then begin
-          focus := Control.cycle !focus (Array.length rows) key;
+        if Control.acts_on_rows key && not (Control.refused control) then begin
+          focus := Control.cycle_rows !focus (Array.length rows) key;
           if Qubix.is key Qubix.Key.enter then opened := not !opened
         end;
         Stay
@@ -35,7 +35,7 @@ let view () =
   let shown = Array.mapi (fun index label -> list_row (item label) ~selected:(index = !focus)) rows in
   let list = column () |> grow |> disabled (Control.disabled control) |> children (Array.to_list shown) in
   (* The rows take half the width, so the popover has room beside them. *)
-  row () |> fill_width |> children [ list; spacer () ] |> Control.view control ~hints:[ ("z/c", "move"); ("ent", "explain") ];
+  row () |> fill_width |> children [ list; spacer () ] |> Control.view control ~hints:[ ("f/x", "move"); ("ent", "explain") ];
   if !opened then
     column () |> font Small
     |> children (text help.(!focus) :: (if Control.state control = Extended then [ text "Fn+H for more" |> color Text ] else []))
@@ -51,7 +51,7 @@ let demo =
       api = [ "ui.popover"; "ui.listRow" ];
       terms = [ "tooltip"; "hint"; "explain"; "help" ];
       use_case = "A short explanation of one setting, next to it.";
-      keys = "Z/C moves, Enter shows or hides the hint.";
+      keys = "F/X moves, Enter shows or hides the hint.";
       result = "Esc closes the hint, then leaves.";
     }
     ~handle_key view

@@ -16,7 +16,7 @@ constexpr std::string_view units[] = {"Degrees", "Radians", "Gradians"};
 
 struct Radio {
     Control<State> control{states};
-    qubix::TabsState chosen;
+    qubix::TabsState chosen{.vertical = true};
 
     size_t count() const { return control.state() == State::two_choices ? 2 : std::size(units); }
 
@@ -28,7 +28,7 @@ struct Radio {
 
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        if (control::step(key) == 0 || control.refused()) return Reply::stay;
+        if (control::row_step(key) == 0 || control.refused()) return Reply::stay;
         chosen.handle_key(key, count());
         control.result = units[chosen.selected];
         return Reply::stay;
@@ -38,7 +38,7 @@ struct Radio {
         auto choices = ui.column().gap(Space::medium);
         for (size_t index = 0; index < count(); index++)
             choices.child(ui.radio(units[index], {.chosen = index == chosen.selected, .disabled = control.disabled()}));
-        control.view(ui, {{"z/c", "choose"}}, choices);
+        control.view(ui, {{"f/x", "choose"}}, choices);
     }
 };
 
@@ -54,7 +54,7 @@ extern constexpr Demo demo = Demo::of<Radio>({
         .api = api,
         .terms = terms,
         .use = "One of a few choices, all visible, such as the angle unit.",
-        .keys = "Z/C picks the previous or next.",
+        .keys = "F/X picks the one above or below.",
         .result = "Exactly one is chosen. Fewer choices keep a valid one.",
     },
     .file = "radio",

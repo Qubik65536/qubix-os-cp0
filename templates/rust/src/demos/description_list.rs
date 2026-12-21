@@ -11,7 +11,7 @@ pub static INFO: Info = Info {
     api: &["ui.descriptionList"],
     terms: &["properties", "details", "key value", "info"],
     use_case: "Named properties of one thing, such as a track.",
-    keys: "Z/C selects a property.",
+    keys: "F/X selects a property.",
     result: "Long values end in ... and the labels stay aligned.",
 };
 
@@ -19,10 +19,15 @@ const LABELS: [&str; 3] = ["Title", "Album", "Length"];
 
 states!(State: Normal, LongValue, Disabled);
 
-#[derive(Default)]
 pub struct DescriptionList {
     control: Control<State>,
     property: TabsState,
+}
+
+impl Default for DescriptionList {
+    fn default() -> Self {
+        DescriptionList { control: Control::default(), property: TabsState { vertical: true, ..TabsState::new() } }
+    }
 }
 
 impl DescriptionList {
@@ -39,7 +44,7 @@ impl Demo for DescriptionList {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;
         }
-        if control::step(key) == 0 || self.control.refused() {
+        if control::row_step(key) == 0 || self.control.refused() {
             return Reply::Stay;
         }
         self.property.handle_key(key, LABELS.len());
@@ -53,7 +58,7 @@ impl Demo for DescriptionList {
         let shown = self.values();
         self.control.view(
             ui,
-            &[Hint { key: "z/c", action: "select" }],
+            &[Hint { key: "f/x", action: "select" }],
             ui.description_list(
                 &LABELS,
                 &shown,

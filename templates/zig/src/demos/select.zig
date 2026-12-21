@@ -1,5 +1,6 @@
 //! Select: a closed field that opens a list. Esc cancels a change not yet saved.
 
+const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
@@ -13,13 +14,13 @@ const Select = struct {
     saved: usize = 0,
     open: bool = false,
     /// The choice in the open list, not yet saved.
-    choice: kit.TabsState = .{},
+    choice: kit.TabsState = .{ .vertical = true },
 
     fn names(self: *const Select) []const []const u8 {
         return if (self.control.state() == .short_names) &short else &long;
     }
 
-    /// While open, Z/C move, Enter saves and Esc cancels; Esc doesn't leave.
+    /// While open, F/X move, Enter saves and Esc cancels; Esc doesn't leave.
     fn handleOpen(self: *Select, event: kit.KeyEvent) void {
         if (event.is(.esc)) {
             self.open = false;
@@ -48,7 +49,7 @@ const Select = struct {
     pub fn view(self: *const Select, ui: *kit.Ui) void {
         const disabled = self.control.disabled();
         const hints: []const kit.widgets.Hint = if (self.open) &.{
-            .{ .key = "z/c", .action = "move" },
+            .{ .key = "f/x", .action = "move" },
             .{ .key = "ent", .action = "save" },
             .{ .key = "esc", .action = "cancel" },
         } else &.{.{ .key = "ent", .action = "open" }};
@@ -59,6 +60,21 @@ const Select = struct {
     }
 };
 
+test "F/X move an open choice, and Esc closes it with the saved one kept" {
+    var select: Select = .{};
+    const enter: kit.KeyEvent = .{ .key = .{ .named = .enter }, .down = true };
+    _ = select.handleKey(enter);
+    _ = select.handleKey(.{ .key = .{ .character = 'x' }, .down = true });
+    try std.testing.expectEqual(1, select.choice.selected);
+    try std.testing.expectEqual(Reply.stay, select.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+    try std.testing.expect(!select.open);
+    try std.testing.expectEqual(0, select.saved);
+    _ = select.handleKey(enter);
+    _ = select.handleKey(.{ .key = .{ .character = 'x' }, .down = true });
+    _ = select.handleKey(enter);
+    try std.testing.expectEqual(1, select.saved);
+}
+
 pub const demo = Demo.of(Select, .{
     .info = .{
         .name = "Select",
@@ -67,7 +83,7 @@ pub const demo = Demo.of(Select, .{
         .api = &.{ "ui.select", "TabsState" },
         .terms = &.{ "dropdown", "combo box", "picker", "list box" },
         .use = "One of many choices, such as a theme.",
-        .keys = "Enter opens, Z/C moves, Enter saves. Esc cancels while open.",
+        .keys = "Enter opens, F/X moves, Enter saves. Esc cancels while open.",
         .result = "Cancelling keeps the saved choice. Esc leaves only when closed.",
     },
     .file = "select",

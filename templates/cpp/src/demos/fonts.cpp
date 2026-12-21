@@ -8,14 +8,17 @@ namespace {
 using qubix::Role;
 using qubix::Space;
 
+/// A font, a sample that it can draw whole, and the characters it has.
 struct Choice {
     std::string_view name;
     qubix::Font font;
+    std::string_view sample;
+    std::string_view has;
 };
 constexpr Choice fonts[] = {
-    {"kit.small", qubix::Font::small},
-    {"kit.mono", qubix::Font::mono},
-    {"kit.clock", qubix::Font::clock},
+    {"kit.small", qubix::Font::small, "14:07 Qubix", "has ASCII and Chinese"},
+    {"kit.mono", qubix::Font::mono, "14:07 Qubix", "has ASCII and Chinese"},
+    {"kit.clock", qubix::Font::clock, "14:07", "has 0 to 9 and : only"},
 };
 
 struct Fonts {
@@ -42,9 +45,9 @@ struct Fonts {
         const Choice &choice = fonts[chosen];
         int advance = qubix::advance(choice.font);
         ui.add(ui.column().padding(Space::small).gap(Space::large).children(
-            ui.text("14:07 Qubix").font(choice.font).color(Role::name),
+            ui.text(choice.sample).font(choice.font).color(Role::name),
             ui.column().gap(Space::small).children(
-                ui.text(choice.name).color(Role::highlight),
+                ui.textf("{}, {}", choice.name, choice.has).color(Role::highlight),
                 ui.textf("advance {}  cap height {}", advance, qubix::text_height(choice.font)),
                 ui.textf("{} characters a line", qubix::width / advance))));
     }
@@ -63,7 +66,7 @@ extern constexpr Demo demo = Demo::of<Fonts>({
         .terms = terms,
         .use = "One typeface in three sizes: small labels, body text and the big clock.",
         .keys = "Z/C switches between small, mono and clock.",
-        .result = "Mono fits 40 characters on a line. Measures stay the same at every scale.",
+        .result = "Mono fits 40 characters a line. Clock has digits and : only.",
     },
     .file = "fonts",
 });

@@ -11,10 +11,15 @@ pub static INFO: Info = Info {
     terms: &["measure", "text"],
     use_case: "One typeface in three sizes: small labels, body text and the big clock.",
     keys: "Z/C switches between small, mono and clock.",
-    result: "Mono fits 40 characters on a line. Measures stay the same at every scale.",
+    result: "Mono fits 40 characters a line. Clock has digits and : only.",
 };
 
-const FONTS: [(&str, Font); 3] = [("kit.small", Font::Small), ("kit.mono", Font::Mono), ("kit.clock", Font::Clock)];
+/// A font, a sample that it can draw whole, and the characters it has.
+const FONTS: [(&str, Font, &str, &str); 3] = [
+    ("kit.small", Font::Small, "14:07 Qubix", "has ASCII and Chinese"),
+    ("kit.mono", Font::Mono, "14:07 Qubix", "has ASCII and Chinese"),
+    ("kit.clock", Font::Clock, "14:07", "has 0 to 9 and : only"),
+];
 
 pub struct Fonts {
     chosen: usize,
@@ -44,11 +49,11 @@ impl Demo for Fonts {
 
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[Hint { key: "z/c", action: "font" }, Hint { key: "esc", action: "back" }]);
-        let (name, font) = FONTS[self.chosen];
+        let (name, font, sample, has) = FONTS[self.chosen];
         ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([
-            ui.text("14:07 Qubix").font(font).color(Role::Name),
+            ui.text(sample).font(font).color(Role::Name),
             ui.column().gap(Space::Small).children([
-                ui.text(name).color(Role::Highlight),
+                ui.textf(format_args!("{name}, {has}")).color(Role::Highlight),
                 ui.textf(format_args!("advance {}  cap height {}", advance(font), cap_height(font))),
                 ui.textf(format_args!("{} characters a line", WIDTH / advance(font))),
             ]),

@@ -1,7 +1,7 @@
 //! Stopwatch: start, stop, laps and reset, driven by ticks.
 
 use crate::demo::{Category, Demo, Info, Kind, Reply};
-use qubix::{key, Font, Hint, Key, Printed, Role, Space, Ui};
+use qubix::{key, Align, Font, Hint, Key, Printed, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Stopwatch",
@@ -67,12 +67,13 @@ impl Demo for Stopwatch {
         for (index, lap) in self.laps.iter().enumerate() {
             laps.child(ui.textf(format_args!("lap {}  {}", self.laps.len() - index, time(ui, *lap))));
         }
+        let ms = self.elapsed_ms;
         ui.add(ui.column().padding(Space::Small).gap(Space::Large).children([
-            ui.text(&time(ui, self.elapsed_ms)).font(Font::Clock).color(if self.running {
-                Role::Highlight
-            } else {
-                Role::Name
-            }),
+            // The clock font has digits and the colon only, so the tenths are in the system font.
+            ui.row().alignment(Align::End).color(if self.running { Role::Highlight } else { Role::Name }).children([
+                ui.textf(format_args!("{:02}:{:02}", ms / 60000, ms / 1000 % 60)).font(Font::Clock),
+                ui.textf(format_args!(".{}", ms / 100 % 10)),
+            ]),
             laps,
         ]));
     }

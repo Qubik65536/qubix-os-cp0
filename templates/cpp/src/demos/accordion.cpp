@@ -34,7 +34,7 @@ struct Accordion {
         bool disabled = control.disabled();
         // Closed, a summary line still shows the values.
         auto body = open ? ui.description_list(labels, values) : ui.text("Volume 70%, key sounds on");
-        control.view(ui, {{"ent", "expand"}}, ui.accordion("Audio", open, body, {
+        control.view(ui, {{"ent", open ? "collapse" : "expand"}}, ui.accordion("Audio", open, body, {
             .selected = !disabled,
             .disabled = disabled,
         }).fill_width());

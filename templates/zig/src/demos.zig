@@ -109,7 +109,15 @@ test "each demo's file is named after it, and names are unique" {
 
 // Demos with tests of their own.
 test {
+    _ = @import("demos/app_lifecycle.zig");
     _ = @import("demos/arithmetic.zig");
+    _ = @import("demos/button.zig");
+    _ = @import("demos/command.zig");
     _ = @import("demos/form.zig");
+    _ = @import("demos/list.zig");
+    _ = @import("demos/notification.zig");
+    _ = @import("demos/search.zig");
+    _ = @import("demos/select.zig");
     _ = @import("demos/text_entry.zig");
+    _ = @import("demos/virtual_list.zig");
 }

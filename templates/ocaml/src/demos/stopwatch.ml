@@ -33,7 +33,14 @@ let view () =
   column () |> padding Small |> gap Large
   |> children
        [
-         text (time !elapsed) |> font Clock |> color (if !running then Highlight else Name);
+         (* The clock font has digits and the colon only, so the tenths are in the system font. *)
+         row () |> alignment End
+         |> color (if !running then Highlight else Name)
+         |> children
+              [
+                text (Printf.sprintf "%02d:%02d" (!elapsed / 60000) (!elapsed / 1000 mod 60)) |> font Clock;
+                text (Printf.sprintf ".%d" (!elapsed / 100 mod 10));
+              ];
          column () |> gap Small |> children (List.mapi lap !laps);
        ]
   |> add

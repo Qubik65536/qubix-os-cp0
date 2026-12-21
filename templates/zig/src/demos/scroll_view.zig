@@ -16,15 +16,15 @@ const visible = 5;
 const last = lines.len - visible;
 
 const ScrollView = struct {
-    control: control.Control(enum { normal, page, disabled }) = .{},
+    control: control.Control(enum { normal, disabled }) = .{},
     first: usize = 0,
 
+    /// F/X scroll a line and Z/C a page, as in a list.
     pub fn handleKey(self: *ScrollView, event: kit.KeyEvent) Reply {
         if (self.control.handleKey(event)) |reply| return reply;
-        const step = control.step(event);
-        if (step == 0 or self.control.refused()) return .stay;
-        const amount: i32 = if (self.control.state() == .page) visible else 1;
-        self.first = @intCast(std.math.clamp(@as(i32, @intCast(self.first)) + step * amount, 0, last));
+        const amount = control.rowStep(event) + control.step(event) * visible;
+        if (amount == 0 or self.control.refused()) return .stay;
+        self.first = @intCast(std.math.clamp(@as(i32, @intCast(self.first)) + amount, 0, last));
         self.control.result = if (self.first == last) "The end" else "";
         return .stay;
     }
@@ -32,7 +32,10 @@ const ScrollView = struct {
     pub fn view(self: *const ScrollView, ui: *kit.Ui) void {
         const text = ui.column().grow().gap(.tiny);
         for (lines[self.first..][0..visible]) |line| _ = text.child(ui.text(line).color(.name));
-        self.control.view(ui, &.{.{ .key = "z/c", .action = "scroll" }}, ui.row().fillWidth().gap(.medium).disabled(self.control.disabled()).children(.{
+        self.control.view(ui, &.{
+            .{ .key = "f/x", .action = "line" },
+            .{ .key = "z/c", .action = "page" },
+        }, ui.row().fillWidth().gap(.medium).disabled(self.control.disabled()).children(.{
             text,
             ui.scrollBar(self.first, visible, lines.len).background(.tile),
         }));
@@ -47,7 +50,7 @@ pub const demo = Demo.of(ScrollView, .{
         .api = &.{"ui.scrollBar"},
         .terms = &.{ "scroll", "long text", "pager" },
         .use = "Read text longer than the screen, such as help.",
-        .keys = "Z/C scrolls.",
+        .keys = "F/X scroll a line, Z/C a page.",
         .result = "It stops at the last full view. The bar shows the position.",
     },
     .file = "scroll_view",

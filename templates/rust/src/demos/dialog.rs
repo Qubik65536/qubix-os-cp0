@@ -2,7 +2,7 @@
 
 use crate::control::{self, guide_picks_states, states, Control};
 use crate::demo::{Category, Demo, Info, Kind, Reply};
-use qubix::{key, Hint, Key, TabsState, Ui};
+use qubix::{key, Hint, Key, ListItem, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Dialog",
@@ -55,7 +55,8 @@ impl Demo for Dialog {
                 return Reply::Leave;
             }
             self.answered = true;
-            self.control.result = "Cancelled: edits kept. Focus back on Editor.".into();
+            self.focus.selected = 0;
+            self.control.result = "Cancelled: edits kept".into();
             return Reply::Stay;
         }
         if let Some(reply) = self.control.handle_key(key) {
@@ -90,11 +91,18 @@ impl Demo for Dialog {
                 Hint { key: "esc", action: "cancel" },
             ]
         };
-        // The question covers the editor until it is answered.
+        // The question covers the editor until it is answered. Then the focus is back on the
+        // editor's file, which shows whether the edits were kept.
         if !self.answered {
             ui.dialog("Discard your edits?", self.answers(), &self.focus);
         }
-        let editor = self.answered.then(|| ui.text("Editor: notes.txt (changed)"));
+        let discarded = self.answers()[self.focus.selected as usize] == "Discard";
+        let file = ListItem {
+            label: "notes.txt",
+            value: Some(if discarded { "as saved" } else { "changed" }),
+            ..ListItem::default()
+        };
+        let editor = self.answered.then(|| ui.list_row(file, true));
         self.control.view(ui, hints, ui.column().fill_width().fill_height().child(editor));
     }
 }

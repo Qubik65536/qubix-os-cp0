@@ -98,18 +98,44 @@ pub fn step(event: kit.KeyEvent) i32 {
     };
 }
 
+/// F/X, or Fn with them, as -1 or +1: a move up or down a column of choices. Anything else
+/// is 0.
+pub fn rowStep(event: kit.KeyEvent) i32 {
+    const to = ui.direction(event) orelse return 0;
+    return switch (to) {
+        .up => -1,
+        .down => 1,
+        else => 0,
+    };
+}
+
 /// Whether a key would act on the control: Enter, Z or C.
 pub fn acts(event: kit.KeyEvent) bool {
     return event.is(.enter) or step(event) != 0;
 }
 
-/// Moves an index by Z/C within `count`, wrapping at both ends.
-pub fn cycle(index: usize, count: usize, event: kit.KeyEvent) usize {
-    return switch (step(event)) {
+/// Whether a key would act on a column of choices: Enter, F or X.
+pub fn actsOnRows(event: kit.KeyEvent) bool {
+    return event.is(.enter) or rowStep(event) != 0;
+}
+
+/// An index moved by one within `count`, wrapping at both ends.
+fn wrapped(index: usize, count: usize, by: i32) usize {
+    return switch (by) {
         -1 => (index + count - 1) % count,
         1 => (index + 1) % count,
         else => index,
     };
+}
+
+/// Moves an index by Z/C within `count`, wrapping at both ends.
+pub fn cycle(index: usize, count: usize, event: kit.KeyEvent) usize {
+    return wrapped(index, count, step(event));
+}
+
+/// Moves an index by F/X within `count`, wrapping at both ends, for rows down the screen.
+pub fn cycleRows(index: usize, count: usize, event: kit.KeyEvent) usize {
+    return wrapped(index, count, rowStep(event));
 }
 
 /// Adds Z/C times `amount` to a value and keeps it within `low` and `high`.

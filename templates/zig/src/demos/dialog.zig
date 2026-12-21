@@ -31,7 +31,8 @@ const Dialog = struct {
             // Esc first answers Cancel. Only a closed dialog lets Esc leave.
             if (self.answered) return .leave;
             self.answered = true;
-            self.control.result = "Cancelled: edits kept. Focus back on Editor.";
+            self.focus.selected = 0;
+            self.control.result = "Cancelled: edits kept";
             return .stay;
         }
         if (self.control.handleKey(event)) |reply| return reply;
@@ -61,9 +62,11 @@ const Dialog = struct {
             .{ .key = "ent", .action = "choose" },
             .{ .key = "esc", .action = "cancel" },
         };
-        // The question covers the editor until it is answered.
+        // The question covers the editor until it is answered. Then the focus is back on the
+        // editor's file, which shows whether the edits were kept.
         if (!self.answered) ui.dialog("Discard your edits?", self.answers(), &self.focus);
-        const editor = if (self.answered) ui.text("Editor: notes.txt (changed)") else null;
+        const discarded = std.mem.eql(u8, self.answers()[self.focus.selected], "Discard");
+        const editor = if (self.answered) ui.listRow(.{ .label = "notes.txt", .value = if (discarded) "as saved" else "changed" }, true) else null;
         self.control.view(ui, hints, ui.column().fillWidth().fillHeight().child(editor));
     }
 };

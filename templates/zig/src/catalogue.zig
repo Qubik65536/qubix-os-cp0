@@ -5,7 +5,8 @@
 const std = @import("std");
 const kit = @import("kit");
 const demo = @import("demo.zig");
-const demos = @import("demos.zig");
+/// The index of demos, which the browser catalogue reads too.
+pub const demos = @import("demos.zig");
 const paging = @import("ui.zig");
 
 pub const Category = demo.Category;
@@ -205,6 +206,16 @@ pub const Catalogue = struct {
         self.open_from = from;
         self.guide = false;
         self.screen = .demo;
+    }
+
+    /// Opens a demo as its category's list would, for a link to it: Esc goes back to that list.
+    pub fn show(self: *Catalogue, index: usize) void {
+        const category: Category = demos.all[index].info.category;
+        self.category = @backingInt(category);
+        var buffer: [demos.all.len]usize = undefined;
+        const listed = inCategory(category, &buffer);
+        self.lists[self.category].selected = std.mem.indexOfScalar(usize, listed, index) orelse 0;
+        self.openDemo(index, .list);
     }
 
     fn startSearch(self: *Catalogue) void {
@@ -581,6 +592,43 @@ test "every guide fits above its source path" {
         }
     }
     try std.testing.expectEqual(0, too_long);
+}
+
+/// Whether a text in the clock font, here or below, has a character the font lacks.
+fn clockLacks(element: *const Element, inherited: kit.ui.Font) bool {
+    const font = element.style.font orelse inherited;
+    if (font == .clock and element.content == .text) {
+        for (element.content.text) |character| if (!std.ascii.isDigit(character) and character != ':') return true;
+    }
+    var children = element.iterator();
+    while (children.next()) |child| if (clockLacks(child, font)) return true;
+    return false;
+}
+
+test "no demo asks the clock font for a character it doesn't have" {
+    const theme = kit.BuiltInTheme.default.load();
+    for (demos.all) |entry| {
+        entry.reset();
+        test_canvas.clear(theme.background);
+        var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+        entry.view(&ui);
+        ui.end();
+        std.testing.expect(!clockLacks(ui.root(), .mono)) catch |err| {
+            std.debug.print("{s} draws a box in the clock font\n", .{entry.info.name});
+            return err;
+        };
+    }
+}
+
+test "a demo shown by a link goes back to its own list" {
+    var catalogue: Catalogue = .{};
+    catalogue.show(indexOf("Slider"));
+    try std.testing.expectEqual(Screen.demo, catalogue.screen);
+    _ = pressNamed(&catalogue, .esc);
+    try std.testing.expectEqual(Screen.list, catalogue.screen);
+    try std.testing.expectEqual(@backingInt(Category.fields), catalogue.category);
+    _ = pressNamed(&catalogue, .enter);
+    try std.testing.expectEqual(indexOf("Slider"), catalogue.open);
 }
 
 test "Esc on the grid quits" {

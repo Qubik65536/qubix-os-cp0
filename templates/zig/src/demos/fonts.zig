@@ -4,11 +4,12 @@ const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
 
-const Choice = struct { name: []const u8, font: kit.ui.Font };
+/// A font, a sample that it can draw whole, and the characters it has.
+const Choice = struct { name: []const u8, font: kit.ui.Font, sample: []const u8, has: []const u8 };
 const fonts = [_]Choice{
-    .{ .name = "kit.small", .font = .small },
-    .{ .name = "kit.mono", .font = .mono },
-    .{ .name = "kit.clock", .font = .clock },
+    .{ .name = "kit.small", .font = .small, .sample = "14:07 Qubix", .has = "has ASCII and Chinese" },
+    .{ .name = "kit.mono", .font = .mono, .sample = "14:07 Qubix", .has = "has ASCII and Chinese" },
+    .{ .name = "kit.clock", .font = .clock, .sample = "14:07", .has = "has 0 to 9 and : only" },
 };
 
 const Fonts = struct {
@@ -33,9 +34,9 @@ const Fonts = struct {
         const choice = fonts[self.chosen];
         const face = choice.font.face();
         ui.add(ui.column().padding(.small).gap(.large).children(.{
-            ui.text("14:07 Qubix").font(choice.font).color(.name),
+            ui.text(choice.sample).font(choice.font).color(.name),
             ui.column().gap(.small).children(.{
-                ui.text(choice.name).color(.highlight),
+                ui.textf("{s}, {s}", .{ choice.name, choice.has }).color(.highlight),
                 ui.textf("advance {d}  cap height {d}", .{ face.advance, face.cap_height }),
                 ui.textf("{d} characters a line", .{@divTrunc(kit.width, face.advance)}),
             }),
@@ -52,7 +53,7 @@ pub const demo = Demo.of(Fonts, .{
         .terms = &.{ "measure", "text" },
         .use = "One typeface in three sizes: small labels, body text and the big clock.",
         .keys = "Z/C switches between small, mono and clock.",
-        .result = "Mono fits 40 characters on a line. Measures stay the same at every scale.",
+        .result = "Mono fits 40 characters a line. Clock has digits and : only.",
     },
     .file = "fonts",
 });

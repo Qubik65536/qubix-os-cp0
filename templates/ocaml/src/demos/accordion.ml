@@ -27,7 +27,7 @@ let view () =
   in
   accordion "Audio" ~expanded:!opened body ~selected:(not off) ~disabled:off
   |> fill_width
-  |> Control.view control ~hints:[ ("ent", "expand") ]
+  |> Control.view control ~hints:[ ("ent", if !opened then "collapse" else "expand") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)
