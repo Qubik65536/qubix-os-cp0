@@ -300,16 +300,39 @@ pub fn input(ui: *Ui, field: *const TextField, prompt: []const u8) *Element {
 
 const ScrollData = struct { first: usize, visible: usize, total: usize };
 
+/// The thumb of a scroll bar: as long as the part in view, but at least a pixel, at the top for
+/// the first rows and at the bottom for the last.
+fn thumbOf(data: ScrollData, height: i32) struct { top: i32, length: i32 } {
+    const total: i32 = @intCast(data.total);
+    const visible: i32 = @intCast(data.visible);
+    const length = @max(1, @divTrunc(height * visible, total));
+    const first: i32 = @intCast(@min(data.first, data.total - data.visible));
+    return .{ .top = @divTrunc((height - length) * first, total - visible), .length = length };
+}
+
 fn drawScrollBar(data: ScrollData, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
     if (data.total <= data.visible) return;
-    const total: i32 = @intCast(data.total);
-    const top = @divTrunc(rect.h * @as(i32, @intCast(data.first)), total);
-    canvas.fill(.{ .x = rect.x, .y = rect.y + top, .w = rect.w, .h = @divTrunc(rect.h * @as(i32, @intCast(data.visible)), total) }, theme.main);
+    const thumb = thumbOf(data, rect.h);
+    canvas.fill(.{ .x = rect.x, .y = rect.y + thumb.top, .w = rect.w, .h = thumb.length }, theme.main);
 }
 
 /// Which part of a long list is in view. Nothing when all of it is.
 pub fn scrollBar(ui: *Ui, first: usize, visible: usize, total: usize) *Element {
     return ui.paint(ScrollData{ .first = first, .visible = visible, .total = total }, drawScrollBar).width(2);
+}
+
+test "the thumb of a long list shows at the top, in the middle and at the bottom" {
+    // 4 rows of 1000 on a track of 104 pixels.
+    const top = thumbOf(.{ .first = 0, .visible = 4, .total = 1000 }, 104);
+    try std.testing.expectEqual(0, top.top);
+    try std.testing.expectEqual(1, top.length);
+    const middle = thumbOf(.{ .first = 498, .visible = 4, .total = 1000 }, 104);
+    try std.testing.expect(middle.top > 40 and middle.top < 63);
+    const bottom = thumbOf(.{ .first = 996, .visible = 4, .total = 1000 }, 104);
+    try std.testing.expectEqual(103, bottom.top + bottom.length - 1);
+    // A short list scrolled to its end ends at the bottom too.
+    const short = thumbOf(.{ .first = 2, .visible = 4, .total = 6 }, 104);
+    try std.testing.expectEqual(104, short.top + short.length);
 }
 
 const TileData = struct { icon: icons.Icon, name: []const u8, selected: bool };

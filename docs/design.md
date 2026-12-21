@@ -827,6 +827,17 @@ build. Calculator keeps its prompt in place with none to five lines of
 history, and Search fits three results of 34 pixels under its query.
 Tested headless.
 
+**Built in Zig: dense content.** A scroll bar's thumb keeps at least a
+pixel and reaches both ends of its track, so 4 rows of 1,000 still show
+where they are. A chart narrows the gap between bars until each keeps a
+pixel; with more samples than columns, each column shows the lowest and
+highest of its samples, a column of missing samples stays empty, and the
+threshold is checked against every sample. A table keeps at least six
+cells for its first column, ends a long name in `...`, and leaves out the
+last columns that don't fit its width, so columns go in order of
+importance. Tested headless with 1, 35, 36 and 128 samples, and tables of
+312, 160, 100 and 40 pixels.
+
 Add a disabled foreground role. For older themes, fall back to the readable
 text colour for the current surface. Keep the disabled cue and reason.
 Show focus and selection separately when both matter. Use the same

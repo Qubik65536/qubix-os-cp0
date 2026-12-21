@@ -1,6 +1,7 @@
 //! Table: rows of cells in columns that line up, with the column titles above them.
 
 const std = @import("std");
+const canvases = @import("../canvas.zig");
 const mono = @import("../font.zig").mono;
 const components = @import("components.zig");
 const elements = @import("element.zig");
@@ -22,6 +23,9 @@ pub const Column = struct {
 pub const TableOptions = struct {
     /// The row marked as selected, as in a list.
     selected: ?usize = null,
+    /// The width the table has, such as a pane of a split view. Columns that don't fit beside
+    /// the first are left out from the end, so put them in order of importance.
+    width: i32 = canvases.width - 2 * elements.Space.small.pixels(),
     /// Rows as high as a compact control, for more rows in less room.
     compact: bool = false,
     disabled: bool = false,
@@ -53,19 +57,44 @@ fn widthsOf(columns: []const Column, rows: []const []const []const u8) [max_colu
     return widths;
 }
 
-/// A cell: the first takes the room the others leave, which are as wide as they need. Its
-/// text sits at the column's side.
+/// The least room the first column keeps, so that a name stays readable: six cells.
+const first_column_room = 6 * mono.advance;
+
+/// How many columns fit in a width: the first always, and the others from the start while
+/// the first keeps its least room.
+fn fittingColumns(count: usize, widths: *const [max_columns]i32, width: i32) usize {
+    const padding = 2 * elements.Space.medium.pixels();
+    const gap = elements.Space.large.pixels();
+    var used = padding + first_column_room;
+    for (1..count) |index| {
+        used += gap + widths[index];
+        if (used > width) return index;
+    }
+    return count;
+}
+
+fn textAlignOf(justify: elements.Justify) elements.TextAlign {
+    return switch (justify) {
+        .start, .between => .start,
+        .center => .center,
+        .end => .end,
+    };
+}
+
+/// A cell: the first takes the room the others leave and ends a long text in "...", the
+/// others are as wide as they need. Its text sits at the column's side.
 fn cell(ui: *Ui, column: Column, index: usize, widths: *const [max_columns]i32, text: *Element) *Element {
-    const box = ui.row().justify(column.alignment).child(text);
-    return if (index == 0) box.grow().clip() else box.width(widths[index]);
+    if (index == 0) return ui.row().grow().clip().child(text.grow().ellipsis().textAlign(textAlignOf(column.alignment)));
+    return ui.row().justify(column.alignment).width(widths[index]).child(text);
 }
 
 /// Rows of text in columns that line up, with the titles of the columns above them when there
 /// are any. Each row gives its cells in the order of the columns. The first column, such as a
 /// name, takes the room that the others leave.
 pub fn table(ui: *Ui, all_columns: []const Column, rows: []const []const []const u8, options: TableOptions) *Element {
-    const columns = all_columns[0..@min(all_columns.len, max_columns)];
-    const widths = widthsOf(columns, rows);
+    const most = all_columns[0..@min(all_columns.len, max_columns)];
+    const widths = widthsOf(most, rows);
+    const columns = most[0..fittingColumns(most.len, &widths, options.width)];
     const result = ui.column().disabled(options.disabled);
     if (hasTitles(columns)) {
         const header = line(ui).paddingBottom(.tiny).color(.text);
@@ -131,4 +160,40 @@ test "a table lines up its columns, marks the selected row and mutes when disabl
     try std.testing.expect(ui.element(ui.element(ui.element(muted.first).first).first).resolved.muted);
     // Without titles there is no header, and rows have the height of list rows.
     try std.testing.expectEqual(components.row_height, ui.element(muted.first).rect.h);
+}
+
+test "a narrow table keeps its first column readable and leaves out the last columns" {
+    const theme = @import("../theme.zig").BuiltIn.default.load();
+    const columns = [_]Column{ .{ .title = "Name" }, .{ .title = "Size", .alignment = .end }, .{ .title = "Modified", .alignment = .end } };
+    const rows = [_][]const []const u8{
+        &.{ "a-very-long-file-name.txt", "1048576", "2026-12-21 14:07" },
+        &.{ "b", "12", "2026-12-20 09:41" },
+    };
+    for ([_]i32{ 312, 160, 100, 40 }) |width| {
+        var ui: Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+        test_canvas.clear(theme.background);
+        const shown = table(&ui, &columns, &rows, .{ .width = width });
+        ui.add(ui.row().child(ui.box().width(width).child(shown)));
+        ui.end();
+        const header = ui.element(shown.first);
+        var count: usize = 0;
+        var cells = header.iterator();
+        while (cells.next()) |each| : (count += 1) {
+            // No cell reaches past the table.
+            try std.testing.expect(each.rect.x + each.rect.w <= shown.rect.x + shown.rect.w);
+        }
+        try std.testing.expectEqual(@as(usize, switch (width) {
+            312 => 3,
+            160 => 2,
+            else => 1,
+        }), count);
+        // The name keeps at least six cells, or the whole width of a very narrow table.
+        try std.testing.expect(ui.element(header.first).rect.w >= @min(first_column_room, width - 16));
+    }
+    // A table without rows still has its header.
+    var ui: Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    const empty = table(&ui, &columns, &.{}, .{});
+    ui.add(empty);
+    ui.end();
+    try std.testing.expectEqual(empty.first, empty.last);
 }
