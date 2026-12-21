@@ -172,6 +172,24 @@ void a_screen_reaches_the_kit_with_its_hints() {
 
 } // namespace
 
+// The registration of a root, as an app's main.cpp has it.
+QUBIX_APP(Counter)
+
+namespace {
+
+void the_root_keeps_its_state_between_calls() {
+    const char *test = "the registered root keeps its state between calls, and back ends the app";
+    qubix_app_start();
+    check(!qubix_app_handle_key(typed('c')) && !qubix_app_handle_key(typed('c')), test, "c");
+    check(qubix_app_tick_interval() == -1, test, "no ticks");
+    Frame frame;
+    qubix_app_render(nullptr, &frame.context);
+    check(stand_ins::text() == "count 2", test, std::string(stand_ins::text()));
+    check(qubix_app_handle_key(named(QUBIX_KEY_ESC)), test, "esc");
+}
+
+} // namespace
+
 int stand_ins::run_app_tests() {
     bindings_act_and_name_their_keys();
     a_question_takes_every_key_and_names_its_answer();
@@ -179,5 +197,6 @@ int stand_ins::run_app_tests() {
     a_form_names_the_field_that_changed();
     a_menu_keeps_two_counters_apart();
     a_screen_reaches_the_kit_with_its_hints();
+    the_root_keeps_its_state_between_calls();
     return failures;
 }

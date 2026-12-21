@@ -1605,7 +1605,7 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct Counter {
+    pub(super) struct Counter {
         count: i32,
         question: Option<Confirmation>,
     }
@@ -1691,5 +1691,26 @@ mod tests {
         assert!(calls.contains(&"hint esc keep".to_string()));
         assert!(!calls.contains(&"hint ent reset".to_string()));
         assert!(calls.contains(&"modal Reset? Keep,Reset".to_string()));
+    }
+}
+
+/// The registration of a root, as an app's lib.rs has it, and the five functions it exports.
+#[cfg(test)]
+mod registration {
+    use super::tests::Counter;
+    use crate::stand_ins::{context, THEME};
+    use crate::{key, Key};
+
+    crate::app!(Counter);
+
+    #[test]
+    fn the_root_keeps_its_state_between_calls_and_back_ends_the_app() {
+        qubix_app_start();
+        assert!(!qubix_app_handle_key(Key::typed('c')));
+        assert!(!qubix_app_handle_key(Key::typed('c')));
+        assert_eq!(qubix_app_tick_interval(), -1);
+        unsafe { qubix_app_render(std::ptr::null_mut(), &context(&THEME)) };
+        assert!(crate::stand_ins::built(|frame| frame.calls.contains(&"title count 2".to_string())));
+        assert!(qubix_app_handle_key(Key::named(key::ESC)));
     }
 }

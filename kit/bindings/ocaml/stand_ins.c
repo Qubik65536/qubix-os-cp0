@@ -153,6 +153,11 @@ static void note(const char *format, ...) {
     } else notes[noted] = 0;
 }
 
+/* Calls what Qubix.App.mount registered for a key, as the kit's stubs do, and says whether it ends the app. */
+value stand_in_press(value key) { return caml_callback(*caml_named_value("qubix_handle_key"), key); }
+value stand_in_tick_interval(value unit) { return caml_callback(*caml_named_value("qubix_tick_interval"), unit); }
+value stand_in_render(value unit) { return caml_callback(*caml_named_value("qubix_render"), unit); }
+
 value stand_in_notes(value unit) {
     (void)unit;
     value text = caml_alloc_initialized_string(noted, notes);

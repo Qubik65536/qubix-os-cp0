@@ -143,8 +143,23 @@ let test_limits () =
       done);
   check "a frame with too many drawings says so" (List.mem "paint room full 256" (String.split_on_char '\n' (notes ())))
 
+external press_root : key -> bool = "stand_in_press"
+external root_tick_interval : unit -> int = "stand_in_tick_interval"
+external render_root : unit -> unit = "stand_in_render"
+
+let test_mount () =
+  (* The registration of a root, as an app's app.ml has it. *)
+  Qubix.App.mount ~init:Counter.init ~update:Counter.update ~view:Counter.view ();
+  check "the root keeps its model" (not (press_root (typed 'c')) && not (press_root (typed 'c')));
+  check "no ticks" (root_tick_interval () = -1);
+  ignore (notes ());
+  render_root ();
+  check "the root's screen shows its count" (List.exists (fun line -> line = "hint z -") (String.split_on_char '\n' (notes ())));
+  check "esc ends the app" (press_root (key Key.esc))
+
 let () =
   test_bindings ();
+  test_mount ();
   test_limits ();
   test_counter ();
   test_question ();
