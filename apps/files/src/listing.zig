@@ -3,8 +3,8 @@
 
 const std = @import("std");
 
-pub const max_entries = 512;
-const names_size = 32 * 1024;
+pub const max_entries = 2048;
+const names_size = 128 * 1024;
 
 pub const Kind = enum { folder, file };
 
@@ -12,6 +12,8 @@ pub const Entry = struct {
     name_start: u32,
     name_len: u32,
     kind: Kind,
+    /// A link to a folder or a file elsewhere. Deleting it leaves what it points to.
+    is_link: bool = false,
     /// In bytes, for files.
     size: u64 = 0,
     /// False for an entry that can't be opened, such as a folder without permission or a link
@@ -79,7 +81,7 @@ pub fn isHidden(entry_name: []const u8) bool {
 /// What an entry is, its size and whether it opens. Links are followed, so a link to a folder
 /// is a folder.
 fn describe(io: std.Io, folder: std.Io.Dir, found: std.Io.Dir.Entry) Entry {
-    var entry: Entry = .{ .name_start = 0, .name_len = 0, .kind = if (found.kind == .directory) .folder else .file };
+    var entry: Entry = .{ .name_start = 0, .name_len = 0, .kind = if (found.kind == .directory) .folder else .file, .is_link = found.kind == .sym_link };
     if (found.kind != .directory) {
         const stat = folder.statFile(io, found.name, .{}) catch {
             entry.readable = false;

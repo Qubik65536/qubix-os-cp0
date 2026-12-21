@@ -231,6 +231,7 @@ pub const Files = struct {
 
     fn openForm(self: *Files, form: Form) void {
         if (form == .rename or form == .delete) if (self.selectedName() == null) return;
+        if (self.entries.entries[self.selected].is_link) return std.fmt.bufPrint(&self.question_text, "Delete the link {s}? What it points to stays.", .{shown}) catch unreachable;
         if (self.entries.failed) return;
         if (!self.mayChange()) {
             self.message = "This folder is outside home";
