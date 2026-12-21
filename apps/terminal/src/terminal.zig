@@ -944,8 +944,9 @@ test "a program that asks for mouse reporting and bracketed paste gets plain key
     if (!ptys.supported) return error.SkipZigTest;
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    // Terminal has no pointer and nothing to paste yet, so it takes the requests and sends
-    // keys as before: no mouse reports and no paste brackets around typed text.
+    // Terminal has no pointer and nothing to paste yet, so it takes the requests and typed keys
+    // stay plain: no mouse reports and no paste brackets around them. Only Alt+PgUp and
+    // Alt+PgDn send wheel reports, as the next test shows.
     // macOS's od puts two spaces between bytes, so tr makes it one, as on Linux.
     const terminal = try startCommand(arena.allocator(), "printf '\\033[?1000h\\033[?1006h\\033[?2004hready'; head -c 3 | od -An -tx1 | tr -s ' '");
     try waitFor(terminal, "ready");
