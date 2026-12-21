@@ -122,7 +122,7 @@ fn drawable(text: []const u8, room: usize, buffer: []u8) []const u8 {
 }
 
 /// The 16 colours of a terminal take the colours of theme roles, so that every program
-/// matches the theme. Similar colours share a role.
+/// matches the theme. Similar colours share a role, as text and as a background.
 fn foregroundRole(theme: *const kit.Theme, ink: grids.Ink) kit.Color {
     return switch (ink) {
         0 => theme.wallpaper,
@@ -137,9 +137,20 @@ fn foregroundRole(theme: *const kit.Theme, ink: grids.Ink) kit.Color {
 fn backgroundRole(theme: *const kit.Theme, ink: grids.Ink) ?kit.Color {
     return switch (ink) {
         0, grids.default_ink => null,
+        1, 3, 5, 9, 11, 13 => theme.highlight,
+        2, 6, 10, 14 => theme.icon,
+        4, 12 => theme.main,
         8 => theme.wallpaper,
-        7, 15 => theme.name,
-        else => theme.main,
+        else => theme.name,
+    };
+}
+
+/// The default text on a coloured background: the role that reads best on it.
+fn textOnBackground(theme: *const kit.Theme, ink: grids.Ink) kit.Color {
+    return switch (ink) {
+        4, 12 => theme.text_on_main,
+        8 => theme.name,
+        else => theme.background,
     };
 }
 
@@ -151,16 +162,18 @@ fn cellColors(theme: *const kit.Theme, style: grids.Style) CellColors {
     const is_plain = ink == grids.default_ink or ink == 7 or ink == 15;
     if (style.dim and is_plain) foreground = theme.text;
     const background = backgroundRole(theme, style.background);
-    if (ink == grids.default_ink and background != null) {
-        // The default text stays readable on a coloured background.
-        foreground = switch (style.background) {
-            7, 15 => theme.background,
-            8 => theme.name,
-            else => theme.text_on_main,
-        };
-    }
+    // The default text stays readable on a coloured background.
+    if (ink == grids.default_ink and background != null) foreground = textOnBackground(theme, style.background);
     if (style.reverse) return .{ .foreground = background orelse theme.background, .background = foreground };
     return .{ .foreground = foreground, .background = background };
+}
+
+/// How wide a cell's background is drawn. Where two different colours meet, the last pixel
+/// stays the screen's own, so that coloured blocks side by side, as in a prompt, read as
+/// separate blocks without a cell between them.
+fn backgroundWidth(here: kit.Color, next: ?kit.Color) i32 {
+    const other = next orelse return kit.mono.advance;
+    return if (std.meta.eql(here, other)) kit.mono.advance else kit.mono.advance - 1;
 }
 
 /// Fn+Ctrl+Space, which sends the program the Ctrl+Space that switches the input language.
@@ -551,11 +564,12 @@ pub const Terminal = struct {
         const shown = @min(visible_columns, grid.columns - self.pan);
         // Backgrounds first, so that none covers a descender of the row above.
         for (0..grid.rows) |row| {
-            const line = grid.viewLine(row, back);
-            for (line[self.pan..][0..shown], 0..) |cell, column| {
+            const cells = grid.viewLine(row, back)[self.pan..][0..shown];
+            for (cells, 0..) |cell, column| {
                 const background = cellColors(theme, cell.style).background orelse continue;
+                const next = if (column + 1 < shown) cellColors(theme, cells[column + 1].style).background else null;
                 const x, const y = cellPlace(rect, column, row);
-                canvas.fill(.{ .x = x, .y = y - above_capitals, .w = kit.mono.advance, .h = row_height }, background);
+                canvas.fill(.{ .x = x, .y = y - above_capitals, .w = backgroundWidth(background, next), .h = row_height }, background);
             }
         }
         for (0..grid.rows) |row| {
@@ -709,6 +723,73 @@ test "colours come from theme roles" {
     try std.testing.expectEqual(theme.background, reversed.foreground);
     try std.testing.expectEqual(theme.name, reversed.background.?);
     try std.testing.expectEqual(theme.text_on_main, cellColors(&theme, .{ .background = 4 }).foreground);
+}
+
+/// The contrast of two colours, from 1 to 21, as WCAG measures it.
+fn contrast(a: kit.Color, b: kit.Color) f32 {
+    const Luminance = struct {
+        fn channel(value: u8) f32 {
+            const c = @as(f32, @floatFromInt(value)) / 255;
+            return if (c <= 0.03928) c / 12.92 else std.math.pow(f32, (c + 0.055) / 1.055, 2.4);
+        }
+        fn of(color: kit.Color) f32 {
+            return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
+        }
+    };
+    const x = Luminance.of(a);
+    const y = Luminance.of(b);
+    return (@max(x, y) + 0.05) / (@min(x, y) + 0.05);
+}
+
+test "background colours follow the text colours' roles, and default text stays readable on them" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        const roles = [_]struct { inks: []const grids.Ink, background: kit.Color, text: kit.Color }{
+            .{ .inks = &.{ 1, 3, 5, 9, 11, 13 }, .background = theme.highlight, .text = theme.background },
+            .{ .inks = &.{ 2, 6, 10, 14 }, .background = theme.icon, .text = theme.background },
+            .{ .inks = &.{ 4, 12 }, .background = theme.main, .text = theme.text_on_main },
+            .{ .inks = &.{8}, .background = theme.wallpaper, .text = theme.name },
+            .{ .inks = &.{ 7, 15 }, .background = theme.name, .text = theme.background },
+        };
+        for (roles) |role| for (role.inks) |ink| {
+            const colors = cellColors(&theme, .{ .background = ink });
+            try std.testing.expectEqual(role.background, colors.background.?);
+            try std.testing.expectEqual(role.text, colors.foreground);
+            // As readable as body text should be.
+            try std.testing.expect(contrast(colors.foreground, role.background) >= 4.5);
+            // A colour chosen for the text keeps its role.
+            try std.testing.expectEqual(foregroundRole(&theme, ink), cellColors(&theme, .{ .foreground = ink, .background = ink }).foreground);
+        };
+        // Black and the default background stay the screen's own.
+        try std.testing.expectEqual(null, cellColors(&theme, .{ .background = 0 }).background);
+        try std.testing.expectEqual(null, cellColors(&theme, .{}).background);
+    }
+}
+
+test "a pixel seam parts two different background colours, and only those" {
+    const theme = kit.BuiltInTheme.default.load();
+    const advance = kit.mono.advance;
+    try std.testing.expectEqual(advance - 1, backgroundWidth(theme.main, theme.wallpaper));
+    try std.testing.expectEqual(advance, backgroundWidth(theme.main, theme.main));
+    try std.testing.expectEqual(advance, backgroundWidth(theme.main, null));
+
+    // Blocks as a prompt draws them: " ab " on blue, " cd " on bright black, then plain text.
+    const terminal = &test_terminal;
+    terminal.setUp(null);
+    terminal.grid.feed("\x1b[44m ab \x1b[100m cd \x1b[m ef");
+    const line = terminal.grid.viewLine(0, 0);
+    try std.testing.expectEqual(@as(grids.Ink, 4), line[3].style.background);
+    try std.testing.expectEqual(@as(grids.Ink, 8), line[4].style.background);
+    test_canvas.setScale(1);
+    terminal.drawScreen(&test_canvas, .{ .x = 0, .y = 0, .w = kit.width, .h = 140 }, &theme);
+    const y = grid_top + row_height / 2;
+    const pixels = test_canvas.pixels[y * kit.width ..];
+    // The seam is the last pixel of the blue block. The grey one ends whole before plain text.
+    try std.testing.expectEqual(theme.main, pixels[4 * advance - 2]);
+    try std.testing.expectEqual(theme.background, pixels[4 * advance - 1]);
+    try std.testing.expectEqual(theme.wallpaper, pixels[4 * advance]);
+    try std.testing.expectEqual(theme.wallpaper, pixels[8 * advance - 1]);
+    try std.testing.expectEqual(theme.background, pixels[8 * advance]);
 }
 
 test "characters the font lacks show as ?" {
