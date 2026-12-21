@@ -1,6 +1,7 @@
 //! Packages: an app's folder as a tar archive. The Store unpacks one only after its checksum
 //! matches the catalogue, and only as plain files and folders inside the app's own folder.
 
+const builtin = @import("builtin");
 const std = @import("std");
 
 pub const Sha256 = std.crypto.hash.sha2.Sha256;
@@ -51,13 +52,29 @@ pub const Expected = struct {
 };
 
 /// Whether the unpacked folder is that app: its app.conf names it and its version, and it has
-/// a program. Windows takes the device's program too, which only runs there.
+/// a program that can run. Windows takes the device's program too, which only runs there.
 fn check(io: std.Io, folder: std.Io.Dir, expected: Expected) !void {
     var buffer: [2048]u8 = undefined;
     const conf = folder.readFile(io, "app.conf", &buffer) catch return error.NoAppConf;
     if (!std.mem.eql(u8, confValue(conf, "name") orelse "", expected.name)) return error.WrongApp;
     if (!std.mem.eql(u8, confValue(conf, "version") orelse "", expected.version)) return error.WrongVersion;
-    _ = folder.statFile(io, "app", .{}) catch folder.statFile(io, "app.exe", .{}) catch return error.NoProgram;
+    const program = folder.statFile(io, "app", .{}) catch folder.statFile(io, "app.exe", .{}) catch return error.NoProgram;
+    if (program.kind != .file) return error.NoProgram;
+    if (std.Io.File.Permissions.has_executable_bit and program.permissions.toMode() & 0o100 == 0) return error.NoProgram;
+}
+
+/// Writes one file of the archive. A failed write gives its own reason, such as a full disk.
+fn writeFile(io: std.Io, entries: *std.tar.Iterator, entry: std.tar.Iterator.File, folder: std.Io.Dir, path: []const u8) !void {
+    const file = folder.createFile(io, path, .{ .exclusive = true, .permissions = permissions(entry.mode) }) catch |err| return switch (err) {
+        // The archive has the same path twice.
+        error.PathAlreadyExists => error.BrokenPackage,
+        else => err,
+    };
+    defer file.close(io);
+    var buffer: [4096]u8 = undefined;
+    var writer = file.writer(io, &buffer);
+    entries.streamRemaining(entry, &writer.interface) catch |err| return if (err == error.WriteFailed) writer.err orelse err else err;
+    writer.interface.flush() catch |err| return writer.err orelse err;
 }
 
 /// Unpacks a tar archive into `folder`, which should be empty. Links, devices and paths that
@@ -69,7 +86,11 @@ pub fn unpack(io: std.Io, archive: *std.Io.Reader, folder: std.Io.Dir, expected:
     var entries: std.tar.Iterator = .init(archive, .{ .file_name_buffer = &name_buffer, .link_name_buffer = &link_buffer });
     var files: usize = 0;
     var total: u64 = 0;
-    while (try entries.next()) |entry| {
+    while (entries.next() catch |err| {
+        if (err == error.ReadFailed) return err;
+        std.log.info("the archive is broken: {t}", .{err});
+        return error.BrokenPackage;
+    }) |entry| {
         const path = withoutDot(entry.name);
         if (path.len == 0 and entry.kind == .directory) continue;
         if (!isSafePath(path)) return error.UnsafePath;
@@ -82,12 +103,7 @@ pub fn unpack(io: std.Io, archive: *std.Io.Reader, folder: std.Io.Dir, expected:
                 if (files > max_files) return error.TooManyFiles;
                 if (total > max_unpacked) return error.TooBig;
                 if (std.fs.path.dirname(path)) |parent| try folder.createDirPath(io, parent);
-                const file = try folder.createFile(io, path, .{ .exclusive = true, .permissions = permissions(entry.mode) });
-                defer file.close(io);
-                var buffer: [4096]u8 = undefined;
-                var writer = file.writer(io, &buffer);
-                try entries.streamRemaining(entry, &writer.interface);
-                try writer.interface.flush();
+                try writeFile(io, &entries, entry, folder, path);
             },
         }
     }
@@ -158,6 +174,59 @@ test "a link or a broken archive is refused" {
     var broken: [1000]u8 = undefined;
     @memcpy(&broken, bytes[0..1000]);
     try std.testing.expect(std.meta.isError(unpackBytes(io, &broken, directory.dir, .{ .name = "pocket-timer", .version = "1.1.0" })));
+}
+
+test "a hard link, a file listed twice and a program that can't run are refused" {
+    const io = std.testing.io;
+    const expected: Expected = .{ .name = "pocket-timer", .version = "1.1.0" };
+    {
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        const bytes = try testPackage(&test_archive, "pocket-timer", "1.1.0", "app");
+        try std.testing.expectError(error.BrokenPackage, unpackBytes(io, bytes, directory.dir, expected));
+    }
+    {
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        const bytes = try testPackage(&test_archive, "pocket-timer", "1.1.0", null);
+        // The first header becomes that of a hard link, with its checksum put right.
+        const header = test_archive[0..512];
+        const before = header[156];
+        header[156] = '1';
+        const sum = try std.fmt.parseInt(u32, std.mem.trim(u8, header[148..156], " \x00"), 8) + '1' - before;
+        _ = try std.fmt.bufPrint(header[148..156], "{o:0>6}\x00 ", .{sum});
+        try std.testing.expectError(error.BrokenPackage, unpackBytes(io, bytes, directory.dir, expected));
+    }
+    if (!std.Io.File.Permissions.has_executable_bit) return;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var out: std.Io.Writer = .fixed(&test_archive);
+    var archive: std.tar.Writer = .{ .underlying_writer = &out };
+    try archive.writeFileBytes("app.conf", "name = pocket-timer\nversion = 1.1.0\n", .{ .mode = 0o644 });
+    try archive.writeFileBytes("app", "#!/bin/sh\n", .{ .mode = 0o644 });
+    try archive.finishPedantically();
+    try std.testing.expectError(error.NoProgram, unpackBytes(io, out.buffered(), directory.dir, expected));
+}
+
+test "a write that fails gives its reason" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var out: std.Io.Writer = .fixed(&test_archive);
+    var archive: std.tar.Writer = .{ .underlying_writer = &out };
+    const program: [10_000]u8 = @splat('#');
+    try archive.writeFileBytes("app", &program, .{ .mode = 0o755 });
+    try archive.finishPedantically();
+    // A limit on the size of files stands in for a full disk.
+    const ignore: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.IGN }, .mask = std.posix.sigemptyset(), .flags = 0 };
+    var action: std.posix.Sigaction = undefined;
+    std.posix.sigaction(.XFSZ, &ignore, &action);
+    defer std.posix.sigaction(.XFSZ, &action, null);
+    const before = try std.posix.getrlimit(.FSIZE);
+    try std.posix.setrlimit(.FSIZE, .{ .cur = 5000, .max = before.max });
+    defer std.posix.setrlimit(.FSIZE, before) catch {};
+    try std.testing.expectError(error.FileTooBig, unpackBytes(io, out.buffered(), directory.dir, .{ .name = "a", .version = "1" }));
 }
 
 test "app.conf values" {
