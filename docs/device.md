@@ -128,6 +128,7 @@ Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
 | Camera | An IMX219, mounted upside down: `--rotation 180` puts it right. `rpicam-vid --mode 1640:1232:10:P` at 640 x 480 shows the same view as a photo. Its first frame comes after 2 seconds, then 12.7 a second. One program at a time can use the sensor |
 | Radio switches | `nmcli radio wifi` says whether Wi-Fi is on, and `/sys/class/rfkill` lists Bluetooth and Wi-Fi. Turning them off is to check |
 | Infrared, SPI | `/dev/lirc0` and `/dev/lirc1`, for the group `video`, and `/dev/spidev0.1`. `/dev/spidev0.2`, for the NFC cap, isn't there without its overlay |
+| Wi-Fi name | Any user can read the connected network's name with the SIOCGIWESSID call, without a scan |
 | Wi-Fi scan | A normal user can't start a scan with `iw`; `iw ... scan dump` then lists only the connected network |
 | Time zone | `/etc/localtime` can point to a fixed offset (`Etc/GMT±N`) while `/etc/timezone` names a city, so the two may disagree |
 
@@ -176,9 +177,6 @@ source or notes. Check it before relying on it.
 - Check the memory of Go's prompt, `yaegi -i` from the release downloads, on the device. On
   x86-64 it used about 69 MB after `import "fmt"`; the arm64 binary is 43 MB, static and
   stripped.
-- Check how to read the connected Wi-Fi network's name on the device, for the lock screen,
-  for example with `nmcli -t -f active,ssid dev wifi` or `iw dev wlan0 link`. Headless,
-  the name comes from the sample scan.
 - Check whether the USB keyboard function becomes `/dev/hidg0`, and whether writes to it
   block when the computer doesn't read.
 - Check the [shortcuts](design.md#shortcuts) with each release order.

@@ -10,6 +10,7 @@
 //! QUBIX_WIFI_SCAN names, or iw-scan.txt under QUBIX_LINUX_ROOT, as the Network app reads them,
 //! or else the few networks below.
 
+const builtin = @import("builtin");
 const std = @import("std");
 
 pub const max_networks = 6;
@@ -150,6 +151,57 @@ pub fn samplePath(environment: *const std.process.Environ.Map, buffer: []u8) ?[]
 pub fn readFile(io: std.Io, path: []const u8) !Scan {
     var buffer: [16 * 1024]u8 = undefined;
     return parse(try std.Io.Dir.cwd().readFile(io, path, &buffer));
+}
+
+/// The interface in /proc/net/wireless, which has two lines of headings first.
+fn interfaceOf(table: []const u8) ?[]const u8 {
+    var lines = std.mem.tokenizeScalar(u8, table, '\n');
+    while (lines.next()) |line| {
+        const colon = std.mem.indexOfScalar(u8, line, ':') orelse continue;
+        return std.mem.trim(u8, line[0..colon], " ");
+    }
+    return null;
+}
+
+/// A network may have any bytes as its name. Only text can be shown.
+fn shownName(name: []const u8) []const u8 {
+    if (!std.unicode.utf8ValidateSlice(name)) return "";
+    for (name) |byte| if (byte < ' ' or byte == 0x7f) return "";
+    return name;
+}
+
+/// The name of the network this device is on, from Linux. Any user may ask, and it needs no
+/// scan. Empty without a connection.
+pub fn connectedName(io: std.Io, buffer: *[max_name]u8) []const u8 {
+    if (builtin.os.tag != .linux) return "";
+    const linux = std.os.linux;
+    var table: [1024]u8 = undefined;
+    const interface = interfaceOf(std.Io.Dir.cwd().readFile(io, "/proc/net/wireless", &table) catch return "") orelse return "";
+    // struct iwreq with a struct iw_point, and SIOCGIWESSID, from linux/wireless.h.
+    const Request = extern struct { interface: [16]u8 = @splat(0), name: [*]u8, length: u16, flags: u16 = 0 };
+    const get_name = 0x8b1b;
+    var request: Request = .{ .name = buffer, .length = buffer.len };
+    if (interface.len >= request.interface.len) return "";
+    @memcpy(request.interface[0..interface.len], interface);
+    const opened = linux.socket(linux.AF.INET, linux.SOCK.DGRAM | linux.SOCK.CLOEXEC, 0);
+    if (linux.errno(opened) != .SUCCESS) return "";
+    const socket: i32 = @intCast(opened);
+    defer _ = linux.close(socket);
+    if (linux.errno(linux.ioctl(socket, get_name, @intFromPtr(&request))) != .SUCCESS) return "";
+    return shownName(buffer[0..@min(request.length, buffer.len)]);
+}
+
+test "the wireless interface comes from Linux's table, and a name must be text" {
+    const table =
+        \\Inter-| sta-|   Quality        |   Discarded packets
+        \\ face | tus | link level noise |  nwid  crypt   frag
+        \\ wlan0: 0000   70.  -40.  -256        0      0      0
+    ;
+    try std.testing.expectEqualStrings("wlan0", interfaceOf(table).?);
+    try std.testing.expectEqual(null, interfaceOf("Inter-| sta-|\n face | tus |\n"));
+    try std.testing.expectEqualStrings("home \xe7\xbd\x91", shownName("home \xe7\xbd\x91"));
+    try std.testing.expectEqualStrings("", shownName("a\x1b[2J"));
+    try std.testing.expectEqualStrings("", shownName("\xff\xfe"));
 }
 
 test "a scan lists named networks, strongest first, each name once" {

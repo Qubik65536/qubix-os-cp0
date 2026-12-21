@@ -249,10 +249,10 @@ in the search field.
 - Dates are written `Dec 18, 2026` everywhere.
 - The cube scrambles and solves itself, in the colours of the theme. Opposite sides have the same
   colour, so three are enough.
-- **net** shows the name of the Wi-Fi network, cut with `~` when it is long. The system
-  doesn't ask Linux for it yet: it takes the network that the sample scan marks as
-  associated (`QUBIX_WIFI_SCAN`, or `iw-scan.txt` under `QUBIX_LINUX_ROOT`). Without
-  one it shows `wi-fi`. Reading it on the device waits for a [check](device.md#to-check).
+- **net** shows the name of the Wi-Fi network, cut with `~` when it is long. On the device
+  it comes from Linux. A sample scan (`QUBIX_WIFI_SCAN`, or `iw-scan.txt` under
+  `QUBIX_LINUX_ROOT`) goes first: it gives the network marked as associated. Without a name
+  that is text it shows `wi-fi`.
 - **The screen goes dark** after the screen timeout of [Settings](#settings) without a
   key. Today dark means that the lock screen shows only the background and the cube
   stops, so the system asks for no frames. The backlight stays on until the system can

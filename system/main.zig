@@ -25,10 +25,11 @@ var prompt: [max_prompt]u8 = undefined;
 // What reading the installed apps again needs, kept from the start.
 var started: std.process.Init = undefined;
 
-/// The Wi-Fi network this device is on, from the sample scan. The system doesn't ask Linux
-/// for it yet.
+/// The Wi-Fi network this device is on: from the sample scan when there is one, or else from
+/// Linux. In the emulator it stays unnamed, so that its pictures don't depend on the computer.
 fn networkName(buffer: *[32]u8) []const u8 {
-    const path = simulation.scan_path orelse return "";
+    const path = simulation.scan_path orelse
+        return if (started.environ_map.get("QUBIX_FRAMEBUFFER") == null) wifi.connectedName(started.io, buffer) else "";
     const scan = wifi.readFile(started.io, path) catch return "";
     const network = scan.associated() orelse return "";
     const name = network.name();

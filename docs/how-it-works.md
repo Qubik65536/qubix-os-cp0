@@ -765,7 +765,8 @@ cd emulator
 QUBIX_SETUP=/tmp/qubix-setup.conf QUBIX_LINUX_ROOT=/tmp/fresh cargo run
 ```
 
-The lock screen takes the name of the Wi-Fi network from the same sample scan, and goes dark
+The lock screen takes the name of the Wi-Fi network from the same sample scan, or from Linux
+on the device, and goes dark
 after the screen timeout of the settings: it draws only the background and asks for no ticks.
 
 While a walkthrough screen is in front, the system holds Esc and Tab back until they are
