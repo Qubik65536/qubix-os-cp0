@@ -454,7 +454,10 @@ and how it is checked, and what is left to check on the device.
     Checked: Christmas tree as it was fails with that message, fresh apps in each language
     build, a wrong revision stops. Still to check: key passing on real Windows.
 - Group 5, starter and catalogue
-  - [ ] A4. One route from a new project to an app (Counter starter, `--catalogue`)
+  - [x] A4. `./qubix new <language> <app>` makes a small Counter app with a test in all four
+    languages (`templates/starter`): an entry point that registers the root and a separate
+    screen module; `--catalogue` makes the 72-demo catalogue. A dune test keeps the samples in
+    how-it-works equal to their files.
   - [ ] D1. Public components told apart from examples of composition
   - [ ] E1. Each catalogue entry useful for learning and adoption
   - [ ] E2. Browser and native catalogues comparable
@@ -468,8 +471,11 @@ and how it is checked, and what is left to check on the device.
     path's end (decision B6), so Terminal keeps "40 EN" and Files a deep folder's last name.
     NFC's read screen beside a link leaves out `n note` so its hints fit (N still works).
 - End-to-end checks
-  - [ ] Create, run, change and test a fresh Counter app
-  - [ ] Two independent Counter screens in Tools, with navigation
+  - [x] Create, run, change and test a fresh Counter app: in each language, `./qubix new`, build,
+    test, a headless run, a change of label and step, test again; frames equal across the four.
+  - [x] Two independent Counter screens in Tools, with navigation: open one, change it, back, open
+    the other, back to the first: its count kept. A starter turned into a two-counter menu by
+    changing only its entry point.
   - [ ] A searchable form in two languages, with validation and a confirmation
 
 **[Screen results](design.md#what-a-view-returns) (Dec 21, 2026).
