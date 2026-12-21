@@ -242,7 +242,15 @@ pub const Scope = struct {
     }
 
     pub fn tick(self: *Scope, elapsed_ms: u32) void {
-        const count = self.input.read(elapsed_ms, &self.incoming);
+        // All that has arrived: what is left in the microphone's pipe would show late, and a full
+        // pipe stops it.
+        var elapsed = elapsed_ms;
+        while (true) {
+            const count = self.input.read(elapsed, &self.incoming);
+            if (!self.frozen) self.push(self.incoming[0..count]);
+            if (count < self.incoming.len) break;
+            elapsed = 0;
+        }
         if (self.frozen) return;
         self.push(self.incoming[0..count]);
         self.shown = self.ring;
@@ -507,6 +515,14 @@ test "frozen, a tick takes all that the microphone has sent, so nothing shows la
     test_scope.init(io, .{ .io = io, .rate = rate, .source = .{ .device = .{ .command = try .start(io, &.{ "sh", "-c", text }, .{}) } } });
     defer test_scope.input.close();
     for (0..1000) |_| {
+test "the gate hides the note of a quiet tone" {
+    const scope = listening("tone:440");
+    try std.testing.expect(scope.analysis.frequency != null);
+    for (0..8) |_| _ = press(scope, .{ .character = 'f' });
+    try std.testing.expectEqual(max_gate, scope.gate_db);
+    try std.testing.expectEqual(null, scope.analysis.frequency);
+    for (0..20) |_| _ = press(scope, .{ .character = 'x' });
+    try std.testing.expectEqual(min_gate, scope.gate_db);
         if (directory.dir.access(io, "sent", .{})) break else |_| {}
         io.sleep(.fromMilliseconds(5), .awake) catch {};
     } else return error.NothingSent;
