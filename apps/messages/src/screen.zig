@@ -55,6 +55,9 @@ const not_verified = "Not sent: region unverified";
 const outbox_full = "Wait: 8 texts on their way";
 const airtime_failed = "Airtime spent: a text failed";
 
+/// The example of the system's tour that this app reports done; see kit/example.zig.
+const example_name = "messages-radio";
+
 const Talk = struct { session: u8, elapsed_ms: u32 = 0, next_frame_ms: u32 = 0 };
 const Banner = struct { message: usize, left_ms: u32 };
 const Notice = struct { bytes: [48]u8, len: usize, left_ms: u32 };
@@ -160,6 +163,10 @@ pub const Messages = struct {
     talk: ?Talk = null,
     session: u8 = 0,
     peer_talking_until_ms: u64 = 0,
+    /// Speech went out since the app opened.
+    has_talked: bool = false,
+    /// The result of the tour's example was seen, for the tests.
+    example_reached: bool = false,
 
     fn oldest(self: *const Messages) usize {
         return self.total -| max_messages;
@@ -261,7 +268,9 @@ pub const Messages = struct {
         talk.elapsed_ms += elapsed_ms;
         while (talk.next_frame_ms <= talk.elapsed_ms and talk.elapsed_ms < talk_limit_ms) : (talk.next_frame_ms += voice_frame_ms) {
             // Speech that can't go now is lost: sending it late would only add delay.
-            link.sendVoice(talk.session, false, self.now_ms) catch |err| switch (err) {
+            if (link.sendVoice(talk.session, false, self.now_ms)) {
+                self.has_talked = true;
+            } else |err| switch (err) {
                 // Voice is offered only on settings where a frame takes less than 160 ms.
                 error.Busy, error.PacketTooLong => {},
                 error.AirtimeSpent => {
@@ -272,7 +281,7 @@ pub const Messages = struct {
                     self.stopTalking();
                     return self.say(not_verified, .{});
                 },
-            };
+            }
         }
         if (talk.elapsed_ms >= talk_limit_ms) {
             self.stopTalking();
@@ -315,6 +324,14 @@ pub const Messages = struct {
         self.notice = null;
     }
 
+    /// A talk was sent, and Tab went back to Chat. Only when the system's tour opened
+    /// the app for this example.
+    fn reachExample(self: *Messages) void {
+        if (!std.mem.eql(u8, kit.example.name() orelse return, example_name)) return;
+        self.example_reached = true;
+        kit.example.done();
+    }
+
     fn totalLines(self: *const Messages) usize {
         var count: usize = 0;
         for (self.oldest()..self.total) |index| count += lineCount(self.message(index).text());
@@ -330,6 +347,7 @@ pub const Messages = struct {
         }
         if (event.is(.tab)) {
             self.switchView(if (self.current == .chat) .radio else .chat);
+            if (self.current == .chat and self.has_talked) self.reachExample();
             return .none;
         }
         // Ctrl and Alt are for shortcuts, such as Ctrl+Space for the input language.
@@ -527,6 +545,8 @@ pub const Messages = struct {
             .chat => {
                 ui.title(ui.print("messages / chat {s}", .{self.draft.language().label()}));
                 ui.hints(&.{ .{ .key = "ent", .action = "send" }, .{ .key = "tab", .action = "radio" }, .{ .key = "esc", .action = "back" } });
+                if (self.totalLines() > message_lines) ui.help(&.{.{ .key = "fn+f/x", .action = "scroll" }});
+                ui.help(&.{.{ .key = "ctrl+spc", .action = "input language" }});
                 self.chat(ui);
             },
             .radio => {
@@ -591,6 +611,31 @@ fn renderBoth(app: *const Messages) void {
         const theme = name.load();
         app.render(&test_canvas, .{ .theme = &theme, .status = .{} });
     }
+}
+
+/// As if the system opened the app for this example of its tour, or for none with "".
+fn setExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
 }
 
 /// Two copies of the app that hear each other.
@@ -829,6 +874,47 @@ test "a turn ends at the talk limit" {
     release(app, .{ .named = .space });
     _ = press(app, .{ .named = .space });
     try std.testing.expect(app.talk != null);
+}
+
+test "the tour's example is done when Tab goes back to Chat after a talk, and only then" {
+    defer setExample("") catch {};
+    for ([_][]const u8{ example_name, "store-code", "" }) |example| {
+        try setExample(example);
+        setUpPair(.{}, 0x70a2);
+        const app = &test_apps[0];
+        // To Radio and back without a talk.
+        for (0..2) |_| _ = press(app, .{ .named = .tab });
+        try std.testing.expect(!app.example_reached);
+        _ = press(app, .{ .named = .tab });
+        _ = press(app, .{ .named = .space });
+        runPair(500);
+        release(app, .{ .named = .space });
+        try std.testing.expect(app.has_talked and !app.example_reached);
+        _ = press(app, .{ .named = .tab });
+        try std.testing.expectEqual(View.chat, app.current);
+        try std.testing.expectEqual(std.mem.eql(u8, example, example_name), app.example_reached);
+    }
+    // Without a radio nothing is sent, so there is no result.
+    try setExample(example_name);
+    test_apps[0] = .{};
+    const app = &test_apps[0];
+    _ = press(app, .{ .named = .tab });
+    _ = press(app, .{ .named = .space });
+    app.tick(500);
+    release(app, .{ .named = .space });
+    _ = press(app, .{ .named = .tab });
+    try std.testing.expect(!app.example_reached);
+}
+
+test "the help on Fn+H has the keys that the hints leave out" {
+    const app = &test_apps[0];
+    app.showExample(.chat);
+    try expectHelp(app, "ctrl+spc");
+    for (0..message_lines) |_| {
+        typeText(app, "More");
+        _ = press(app, .{ .named = .enter });
+    }
+    try expectHelp(app, "fn+f/x");
 }
 
 test "a turn ends when the app leaves the front" {
