@@ -724,6 +724,91 @@ written in OCaml and built by dune on first use. The command creates, builds, ru
 apps. Its work lives in [lib](../scripts/qubix/lib): app names and `app.conf`, copying a
 template, and the changes a Zig manifest needs.
 
+**Built: the Counter starter.** `./qubix new <language> <app>` makes a small working app with
+a test, in Zig, C++, Rust or OCaml. It has two parts to edit: the entry point, which registers
+the root with the kit, and Counter, the screen, with its state, keys, view and tests. Tested:
+each starter's `zig build test`, and `dune test` in scripts/qubix, which makes both kinds of app
+in each language.
+
+| Language | The root | Counter | Its tests |
+| --- | --- | --- | --- |
+| Zig | `src/main.zig` | `src/counter.zig` | `test` blocks in `counter.zig` |
+| C++ | `src/main.cpp` | `src/counter.hpp` and `src/counter.cpp` | `test/counter.cpp` |
+| Rust | `src/lib.rs` | `src/counter.rs` | the `tests` module in `counter.rs` |
+| OCaml | `src/app.ml` | `src/counter.ml` | `test/test_counter.ml` |
+
+```sh
+./qubix new zig counter    # apps/counter
+./qubix run counter        # opens it from Home in the emulator
+./qubix test counter       # its tests, then a run without a screen
+```
+
+Counter opens at 7. Z and C, or Left and Right, change it by one, from 0 to 65535, and repeat
+while held. Enter asks "Reset the count to 0?" with Keep selected, so a second Enter keeps the
+count, and C then Enter resets it. Esc closes the question, then goes back, which ends the app
+at the root. The hints, `z/c count`, `ent reset` and `esc back`, come from the bindings that
+handle the keys. The four starters drew the same frames after the same keys, compared by hand.
+In Zig the entry point is:
+
+<!-- from ../templates/starter/zig/src/main.zig -->
+```zig
+pub fn main(init: std.process.Init) !void {
+    var counter: Counter = .{};
+    try kit.run(init, &counter);
+}
+```
+
+**The first edit.** All that Counter shows is in its `view`, and all that a key does is in
+`handleKey`, next to its tests:
+
+<!-- from ../templates/starter/zig/src/counter.zig -->
+```zig
+pub fn view(self: *const Counter, b: kit.Builder) kit.Screen {
+    return .{
+        .title = "counter",
+        .body = b.column(.{
+            b.textf("{d}", .{self.value}).font(.clock),
+            b.text("count").color(.muted),
+        }).gap(.medium).center().grow(),
+        .hints = keys.hints(),
+        .modal = if (self.question) |*question| b.dialog(question) else null,
+    };
+}
+```
+
+<!-- from ../templates/starter/zig/src/counter.zig -->
+```zig
+test "C adds one and Z takes one away" {
+    var counter: Counter = .{};
+    _ = try press(&counter, "c");
+    try std.testing.expectEqual(8, counter.value);
+    _ = try press(&counter, "z");
+    try std.testing.expectEqual(7, counter.value);
+}
+```
+
+To call the number "parts", change `"count"` in `view` and run the app. To count in fives,
+change the 1 in `self.value +|= 1` and `self.value -|= 1` to 5, and what the tests expect,
+such as 12 after C, then run `./qubix test counter`. Neither touches the entry point, the build
+or the kit.
+
+**Next: Counter in a menu.** Only the entry point changes. Its root becomes a menu with a page
+for each screen, `const Tools = kit.MenuApp("tools", .{ .counter = kit.page("counter", Counter),
+.second_counter = kit.page("counter 2", Counter) });`, and `main` runs `var tools: Tools = .{};`.
+Each page keeps a Counter of its own: Esc in one returns to the menu, on the same row, with its
+count kept. Counter and its tests stay as they are. [Tools](../kit/examples/tools) is the tested
+example, with an inventory, a stopwatch and two forms besides: `zig build test` in `kit/` runs
+"two counters in Tools keep their own counts", and `zig build examples` there, then
+`cargo run -- ../kit/zig-out/bin/tools` in `emulator/`, opens it. In C++, Rust and OCaml the menu
+is `qubix::MenuApp`, `MenuApp` and `Menu_app` ([below](#apps-in-c-rust-and-ocaml)).
+
+**Built: the catalogue.** `./qubix new <language> <app> --catalogue` makes the catalogue of the
+kit instead, the same 72 demos in each language. The catalogues stay in `templates/<language>`,
+where the browser catalogue, `./qubix compare` and the automatic builds take them, and the
+starters are in `templates/starter`. Both kinds take the kit and its bindings from the kit that
+`build.zig.zon` names, and their build files differ only in their sources and the keys of the
+smoke test.
+
 ```
 qubix                     the launcher: runs scripts/qubix
 scripts/qubix/            the command, in OCaml (bin, lib, test)
@@ -732,9 +817,14 @@ kit/ui/                   the Ui: elements, layout, components, list and tab sta
 kit/include/qubix.h       the kit's C interface, for C++, Rust and OCaml
 kit/bindings/             the C++, Rust and OCaml bindings, their stand-ins and tests
 kit/c_app.zig             the main program of an app in those languages
-templates/zig/            what ./qubix new zig copies
+kit/examples/tools/       Counter and Tools, a menu of screens, with their tests
+templates/starter/zig/    what ./qubix new zig copies: the Counter starter
   app.conf, icon.txt      the name, language and icon of the app
   build.zig, .zon         zig build, zig build test, zig build device
+  src/main.zig            registers Counter as the root
+  src/counter.zig         Counter: its state, keys, view and tests
+templates/starter/cpp/, rust/, ocaml/   the same Counter in each language
+templates/zig/            what ./qubix new zig --catalogue copies
   src/main.zig            starts the catalogue
   src/catalogue.zig       categories, lists, search and the guide, built with the Ui
   src/demo.zig            what a demo gives the catalogue
@@ -746,7 +836,7 @@ templates/cpp/, rust/, ocaml/   the same catalogue in each language
 apps/                     apps made with ./qubix new
 ```
 
-The other templates keep the same parts under the same names: `catalogue`, `demo`,
+The other catalogues keep the same parts under the same names: `catalogue`, `demo`,
 `demos` (the index), `ui`, `control` and `src/demos/`. In C++ the build compiles every
 file in `src/demos` on its own, and the index declares and lists each demo. In OCaml the List demo is
 `list_screen.ml`, because `list.ml` would hide OCaml's `List` module.
@@ -843,66 +933,86 @@ the answer its caller names, and screens that open from a menu, each with its ow
 
 The model of an OCaml screen is a value: `update` gives the next model and an action, so a test
 can keep the model from before a key. Rust and C++ screens change their own state. Counter in
-Rust, as the binding's tests have it:
+the Rust starter, which `src/lib.rs` registers with `qubix::app!(Counter);`:
 
+<!-- from ../templates/starter/rust/src/counter.rs -->
 ```rust
 impl Page for Counter {
     fn handle_key(&mut self, key: &Key) -> Action {
         if let Some(question) = &mut self.question {
             match question.handle_key(key) {
                 Outcome::Pending => return Action::Stay,
-                Outcome::Confirmed => self.count = 0,
+                Outcome::Confirmed => self.value = 0,
                 Outcome::Cancelled => {}
             }
+            // The Esc that closes the question can't also leave the counter.
             self.question = None;
             return Action::Stay;
         }
         match KEYS.match_key(key) {
-            Some(Command::Less) => self.count -= 1,
-            Some(Command::More) => self.count += 1,
-            Some(Command::Reset) => self.question = Some(Confirmation::new("Reset?", "Keep", "Reset", Choice::Cancel)),
-            Some(Command::Leave) => return Action::Back,
+            Some(Command::Less) => self.value = self.value.saturating_sub(1),
+            Some(Command::More) => self.value = self.value.saturating_add(1),
+            // Keep starts selected, so a second Enter keeps the count.
+            Some(Command::Reset) => {
+                self.question = Some(Confirmation::new("Reset the count to 0?", "Keep", "Reset", Choice::Cancel))
+            }
+            Some(Command::Back) => return Action::Back,
             None => {}
         }
         Action::Stay
     }
 
     fn view<'f>(&self, b: &Builder<'f>) -> Screen<'f> {
-        Screen::new(b.format(format_args!("count {}", self.count)), b.text("parts"))
-            .hints(KEYS.hints())
+        let body = b
+            .column()
+            .children([
+                b.text(b.format(format_args!("{}", self.value))).font(Font::Clock),
+                b.text("count").color(Role::MUTED),
+            ])
+            .gap(Space::Medium)
+            .center()
+            .grow();
+        Screen::new("counter", body)
+            .hints(KEYS.group(Command::Less, Command::More, "count").hints())
             .modal(self.question.as_ref().map(|question| b.question(question)))
     }
 }
-
-qubix::app!(Counter);
 ```
 
-The C++ view is a struct with designated initializers, and the question's starting answer is a
-field that doesn't compile when it is left out:
+The C++ view is a struct with designated initializers. The question's starting answer is a
+field of its options, `default_choice`, that doesn't compile when it is left out:
 
-<!-- from ../kit/bindings/cpp/app_tests.cpp -->
+<!-- from ../templates/starter/cpp/src/counter.cpp -->
 ```cpp
-qubix::Screen view(qubix::Builder &b) const {
+qubix::Screen Counter::view(qubix::Builder &b) const {
     return {
-        .title = b.format("count {}", count),
-        .body = b.text("parts"),
+        .title = "counter",
+        .body = b.column()
+                    .children(b.text(b.format("{}", value)).font(qubix::Font::clock), b.text("count").color(qubix::Role::muted))
+                    .gap(qubix::Space::medium)
+                    .center()
+                    .grow(),
         .hints = keys.hints(),
         .modal = question ? std::optional(b.question(*question)) : std::nullopt,
     };
 }
 ```
 
-In OCaml, `Counter.update` and `Counter.view` are ordinary functions, and only the entry point
-mounts the root:
+In OCaml, `Counter.update` and `Counter.view` are ordinary functions:
 
+<!-- from ../templates/starter/ocaml/src/counter.ml -->
 ```ocaml
 let view b model =
-  Screen.make ~title:"parts"
-    ~body:(Builder.list_row b model.parts.label ~value:(string_of_int model.parts.value))
-    ~hints:(Bindings.hints keys)
-    ?modal:(Option.map (Builder.dialog b) model.question)
-    ()
+  let count = Builder.text b (string_of_int model.value) |> Ui.font Clock in
+  let label = Builder.text b "count" |> Ui.color Muted in
+  let body = Ui.column () |> Ui.children [ count; label ] |> Ui.gap Medium |> Ui.center |> Ui.grow in
+  Screen.make ~title:"counter" ~body ~hints:(Bindings.hints keys) ?modal:(Option.map (Builder.dialog b) model.question) ()
+```
 
+Only the entry point, `src/app.ml`, mounts the root:
+
+<!-- from ../templates/starter/ocaml/src/app.ml -->
+```ocaml
 let () = Qubix.App.mount ~init:Counter.init ~update:Counter.update ~view:Counter.view ()
 ```
 
@@ -974,10 +1084,11 @@ demos build their screens with the [Ui](design.md#layout-and-components) in all 
 languages, and compare finds every frame the same. `--fuzz 100` runs 100 random walks through
 the catalogue instead, which finds inputs that no planned run tries.
 
-`./qubix new` copies the template into `apps/<name>`, or any folder given as a path. It
-renames the Zig package, makes a new fingerprint from the name as Zig requires, and points
-`build.zig.zon` at the kit. `zig build device` makes a static binary for the device: Zig
-needs no libc, so it runs on any image.
+`./qubix new` copies the starter, or with `--catalogue` the catalogue, into `apps/<name>`, or
+any folder given as a path. It renames the Zig package, makes a new fingerprint from the name as
+Zig requires, and points `build.zig.zon`, and Rust's `Cargo.toml` and OCaml's dune files, at
+the kit. `zig build device` makes a static binary for the device: Zig needs no libc, so it runs
+on any image.
 
 ## The side panel
 

@@ -23,8 +23,9 @@ These parts are built: **the home screen, search, the lock screen, and the emula
 - Text rendered at the resolution of your monitor, or the exact pixels of the device.
 - On macOS and Linux, run a [compatible framebuffer app](docs/how-it-works.md)
   with `cargo run -- path/to/app`.
-- `./qubix new <language> <app>` creates an app with the native demo catalogue in Zig,
-  C++, Rust or OCaml: 72 demos that look the same in every language.
+- `./qubix new <language> <app>` creates a small Counter app with a test in Zig, C++, Rust or
+  OCaml, and with `--catalogue` the native demo catalogue: 72 demos that look the same in every
+  language.
   `./qubix run <app>` installs it and opens it from Home in the emulator. The command
   needs OCaml 5 with dune.
 
@@ -120,8 +121,10 @@ You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
 ./qubix run my-app         # builds it, installs it and opens it from Home
 ```
 
-The app starts with the catalogue of 72 demos to copy from. Esc on its first screen
-quits it, and Home shows it on a page of its own. Holding Esc goes Home from anywhere,
+The app starts as Counter: `src/counter.rs` (or `.zig`, `.cpp`, `.ml`) has its keys, its view
+and its tests, and `./qubix test my-app` runs them. Add `--catalogue` to `new` for the
+catalogue of 72 demos to copy from instead. Esc on the app's first screen quits it, and Home
+shows it on a page of its own. Holding Esc goes Home from anywhere,
 and Fn+Tab switches back to it.
 `./qubix` without arguments lists every command. See
 [apps from a template](docs/how-it-works.md#apps-from-a-template).

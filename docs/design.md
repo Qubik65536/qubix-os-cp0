@@ -307,12 +307,12 @@ written in Zig; C++, Rust and OCaml use it through bindings to its C interface. 
 Expose the same text input events through the kit and its language bindings.
 Apps that draw their own fields can use the same events without using the widgets.
 
-Each app is one folder with an `app.conf`, an icon and the source. The commands below
-show today's behaviour. See [App templates](#app-templates) for the planned change to
-`new`. The commands work for Zig, C++, Rust and OCaml. OCaml apps have no device build yet.
+Each app is one folder with an `app.conf`, an icon and the source. The commands work for
+Zig, C++, Rust and OCaml. OCaml apps have no device build yet. `new` creates a small Counter
+app, or with `--catalogue` the catalogue of demos ([App templates](#app-templates)).
 
 ```
-./qubix new rust pixel-pet     create apps/pixel-pet with the demo catalogue
+./qubix new rust pixel-pet     create apps/pixel-pet, a Counter app with a test
 ./qubix run pixel-pet          install it and open it from Home in the emulator
 ./qubix install pixel-pet      build it and put it on Home
 ./qubix uninstall pixel-pet    take it off Home
@@ -380,31 +380,33 @@ roles. The palette and the other choices, except a pause, are kept in
 
 ### App templates
 
-**Built.** Every new Zig, C++, Rust or OCaml app starts with the same interactive
-catalogue of the [Qubix kit](../kit/kit.zig): the 34 kit examples and the 38
-proposed controls, each in its own file. Run the app in the emulator, try a demo,
-then edit its source in the language you chose. All four draw the same frames, which
-`./qubix compare` checks. The [offline browser catalogue](how-it-works.md#browser-catalogue)
-(`zig build catalogue`) shows the same demos without building anything. The C++, Rust
-and OCaml apps take their binding from the kit, so a new app has no copy of
-its own ([Sharing language bindings](#sharing-language-bindings)).
+**Built.** `./qubix new <language> <app>` creates a small working app with a test, in Zig,
+C++, Rust or OCaml: Counter. Run it with `./qubix run <app>` and test it with
+`./qubix test <app>`, without touching a demo index. The entry point only registers the root
+with the kit ([Starting an app](#starting-an-app)). The screen module has the state, the keys,
+`view` and, where the language allows, its tests; C++ and OCaml keep the tests in `test/`. A
+developer tests Counter directly, or opens it from another app's menu without changing it.
+Tested headless in each language. The four drew the same frames after the same keys,
+compared by hand.
 
-**Decided, not yet built.** In all four languages, `./qubix new` will create
-a small working app with a test by default. For example, after
-`./qubix new zig counter`, run `./qubix test counter` or `./qubix run counter`
-without having to edit a demo index. Use `./qubix new zig examples --catalogue`
-to start with all 72 demos. The choice affects newly created projects only.
+Counter opens with a count of 7. Z/C or Left/Right change the count by one within 0 to 65535.
+Enter asks whether to reset it, with Keep selected first, and Reset sets it to 0. Esc closes the
+question, then leaves the screen, which ends the app at the root. The tests change the count,
+and check the limits, the question and Esc.
 
-The small starter keeps startup and the screen in separate modules. The
-entry point selects the root screen and [connects it to the kit](#starting-an-app).
-The screen module defines the state, handles input and supplies `view`. A developer
-can test it directly or use it inside another app without starting a
-second event loop. Follow each language's usual test layout.
+The first edit changes what Counter shows in its `view`, or what a key does in its handler
+together with its test, and nothing else. The next step opens Counter from a menu: the entry
+point registers a menu with a page for each screen, as Tools in the
+[examples](../kit/examples/tools) does with two counters that keep their own counts.
 
-Use Counter as the starter in all four languages. It opens with a count
-of 7. Z/C or Left/Right change the count by one within 0 to 65535.
-Esc leaves the screen. The test changes the count and checks the new
-value. Put the reset question and the Tools menu in the follow-up guide.
+`./qubix new <language> <app> --catalogue` creates the interactive catalogue of the
+[Qubix kit](../kit/kit.zig) instead: the 34 kit examples and the 38 proposed controls, each in
+its own file. Run the app in the emulator, try a demo, then edit its source in the language you
+chose. All four draw the same frames, which `./qubix compare` checks. The
+[offline browser catalogue](how-it-works.md#browser-catalogue) (`zig build catalogue`) shows the
+same demos without building anything. The choice affects new projects only. The C++, Rust and
+OCaml apps take their binding from the kit, so a new app has no copy of its own
+([Sharing language bindings](#sharing-language-bindings)).
 
 #### Catalogue entries
 
