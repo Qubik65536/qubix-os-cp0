@@ -77,7 +77,7 @@ pub const Channels = struct {
     /// A scan has finished, so the readings are real.
     scanned: bool = false,
     problem: ?Problem = .scanning,
-    reason_buffer: [40]u8 = undefined,
+    reason_buffer: [160]u8 = undefined,
     reason_len: usize = 0,
     band: Band = .ghz_2_4,
     /// The selected channel of each band, as an index into its channels.
@@ -227,13 +227,19 @@ pub const Channels = struct {
         };
     }
 
-    /// The selected channel's count and strongest signal, or why there are none.
+    /// Why nothing could be scanned yet, in place of a chart that would show empty channels.
+    fn failureNote(self: *const Channels, ui: *kit.Ui) ?*kit.ui.Element {
+        if (self.scanned) return null;
+        return ui.emptyState("Can't scan for networks.", .{ .detail = switch (self.problem orelse return null) {
+            .scanning => return null,
+            .missing => "It takes iw or nmcli, and neither is installed.",
+            .failed => ui.keepBytes(self.reason_buffer[0..self.reason_len]),
+        } });
+    }
+
+    /// The selected channel's count and strongest signal.
     fn readings(self: *const Channels, ui: *kit.Ui) *kit.ui.Element {
-        if (self.problem) |problem| if (!self.scanned) return switch (problem) {
-            .scanning => ui.emptyState("Scanning...", .{}),
-            .missing => ui.emptyState("Can't scan for networks.", .{ .detail = "It takes iw or nmcli, and neither is installed." }),
-            .failed => ui.emptyState("Can't scan for networks.", .{ .detail = ui.keepBytes(self.reason_buffer[0..self.reason_len]) }),
-        };
+        if (!self.scanned) return ui.emptyState("Scanning...", .{});
         const now = self.reading();
         const values = [_][]const u8{
             ui.print("{d} {s}", .{ now.count, if (now.count == 1) "network" else "networks" }),
@@ -245,6 +251,10 @@ pub const Channels = struct {
 
     pub fn view(self: *const Channels, ui: *kit.Ui) void {
         ui.title(ui.print("channels / {s}", .{self.band.label()}));
+        if (self.failureNote(ui)) |note| {
+            ui.hint("esc", "back");
+            return ui.add(note);
+        }
         ui.hints(&.{
             .{ .key = "z/c", .action = "channel" },
             .{ .key = "b", .action = "band" },
@@ -309,6 +319,19 @@ const iw_without_root =
     \\*) echo 'command failed: Operation not permitted (-1)' >&2; exit 255;; esac
 ;
 
+/// Whether the chart shows, rather than a note about why it can't.
+fn chartShows(channels: *const Channels) bool {
+    const canvas = struct {
+        var value: kit.Canvas = .{};
+    };
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&canvas.value, .{ .theme = &theme, .status = .{} });
+    channels.view(&ui);
+    const shows = ui.hint_count == 3;
+    ui.end();
+    return shows;
+}
+
 fn expectStrongest(expected: []const u8, channels: *const Channels) !void {
     const canvas = struct {
         var value: kit.Canvas = .{};
@@ -359,10 +382,15 @@ test "a scan that can't run says why" {
     const channels = &test_channels;
     try fake.scan(channels, null, null);
     try std.testing.expectEqual(Problem.missing, channels.problem.?);
+    try std.testing.expect(!chartShows(channels));
     // nmcli says more than that iw is missing.
     try fake.scan(channels, null, "echo 'Error: NetworkManager is not running.' >&2; exit 8");
     try std.testing.expectEqual(Problem.failed, channels.problem.?);
     try std.testing.expectEqualStrings("Error: NetworkManager is not running.", channels.reason_buffer[0..channels.reason_len]);
+    try std.testing.expect(!chartShows(channels));
+    // While the first scan runs, the chart waits for it.
+    channels.problem = .scanning;
+    try std.testing.expect(chartShows(channels));
 }
 
 test "the bars of a band fit the screen and don't overlap" {
