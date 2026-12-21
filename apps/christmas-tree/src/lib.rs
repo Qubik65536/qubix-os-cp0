@@ -10,8 +10,6 @@
 //! looser or tighter, S changes the snow, L turns the fairy lights on or off, Fn+H shows every
 //! key with its value, Esc quits. The choices are kept between runs (settings.rs).
 
-pub mod qubix;
-
 mod light;
 mod palette;
 mod random;
@@ -20,12 +18,11 @@ mod sky;
 mod snow;
 mod tree;
 
-use std::cell::RefCell;
 use std::path::PathBuf;
 
 use light::{Light, Rgb, HEIGHT, WIDTH};
 use palette::{color_at, Palette};
-use qubix::{key, text_height, text_width, Canvas, Color, Context, Hint, Key, RawCanvas, Rect, Theme};
+use qubix::{cap_height, key, text_width, Action, Canvas, Color, Context, Font, Hint, Key, Rect, Render, Theme};
 use random::Random;
 use settings::{Settings, SNOW_LEVELS};
 use sky::Sky;
@@ -76,7 +73,7 @@ fn faded(role: Color, background: Color, opacity: f32) -> Color {
 
 /// A key in a badge, as the hint bar draws it. Returns the x after it.
 fn draw_badge(canvas: &mut Canvas, x: i32, y: i32, width: i32, key: &str, fill: Color, text: Color) -> i32 {
-    canvas.fill(Rect::new(x, y, width, text_height() + 5), fill);
+    canvas.fill(Rect::new(x, y, width, cap_height(Font::Mono) + 5), fill);
     canvas.text(x + (width - text_width(key)) / 2, y + 2, key, text);
     x + width
 }
@@ -103,7 +100,7 @@ impl Notice {
 
     fn draw(&self, canvas: &mut Canvas, theme: &Theme, x: i32, opacity: f32) {
         let fade = |role: Color| faded(role, theme.background, opacity);
-        let y = NOTICE_Y + (NOTICE_HEIGHT - text_height()) / 2;
+        let y = NOTICE_Y + (NOTICE_HEIGHT - cap_height(Font::Mono)) / 2;
         match self {
             Notice::Changed(what, value) => {
                 canvas.text(x, y, what, fade(theme.text));
@@ -353,48 +350,44 @@ impl App {
     }
 }
 
-thread_local! {
-    static APP: RefCell<App> = RefCell::new(App::load());
+impl Default for App {
+    /// Reads the settings file, which the kit does before the first frame.
+    fn default() -> App {
+        App::load()
+    }
 }
 
-#[no_mangle]
-pub extern "C" fn qubix_app_start() {
-    // Read the settings file now, before the first frame.
-    APP.with(|_| {});
+impl Render for App {
+    fn handle_key(&mut self, key: &Key) -> Action {
+        if App::handle_key(self, key) {
+            Action::Quit
+        } else {
+            Action::Stay
+        }
+    }
+
+    fn render(&mut self, canvas: &mut Canvas, context: &Context) {
+        App::render(self, canvas, context);
+    }
+
+    /// About 60 frames a second: the tree always moves.
+    fn tick_interval(&self) -> Option<u32> {
+        Some(16)
+    }
+
+    fn tick(&mut self, elapsed_ms: u32) {
+        self.update((elapsed_ms as f32 / 1000.0).min(MAX_STEP));
+    }
 }
 
-#[no_mangle]
-pub extern "C" fn qubix_app_handle_key(key: Key) -> bool {
-    APP.with_borrow_mut(|app| app.handle_key(&key))
-}
-
-/// # Safety
-///
-/// The kit passes a canvas and a context that stay valid for this call.
-#[no_mangle]
-pub unsafe extern "C" fn qubix_app_render(canvas: *mut RawCanvas, context: *const Context) {
-    let context = unsafe { &*context };
-    let mut canvas = Canvas::new(canvas);
-    APP.with_borrow_mut(|app| app.render(&mut canvas, context));
-}
-
-/// About 60 frames a second: the tree always moves.
-#[no_mangle]
-pub extern "C" fn qubix_app_tick_interval() -> i32 {
-    16
-}
-
-#[no_mangle]
-pub extern "C" fn qubix_app_tick(elapsed_ms: u32) {
-    APP.with_borrow_mut(|app| app.update((elapsed_ms as f32 / 1000.0).min(MAX_STEP)));
-}
+qubix::render_app!(App);
 
 #[cfg(test)]
 mod tests {
     use super::{App, Notice, HINT_SECONDS, NOTICE_SECONDS};
     use crate::palette::{self, tests::themes};
-    use crate::qubix::{key, Canvas, Context, Key};
     use crate::settings::{self, Settings};
+    use qubix::{key, Canvas, Key};
 
     fn app() -> App {
         App::new(Settings::default(), None)
@@ -490,7 +483,7 @@ mod tests {
     #[test]
     fn every_palette_renders_with_and_without_the_card() {
         for theme in &themes() {
-            let context = Context::new(theme);
+            let context = qubix::stand_ins::context(theme);
             let mut app = app();
             for _ in 0..palette::COUNT {
                 app.update(0.016);

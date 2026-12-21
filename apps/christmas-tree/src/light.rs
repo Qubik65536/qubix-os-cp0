@@ -4,7 +4,7 @@
 //! The picture the scene draws into: one colour for each pixel, where particles add their
 //! light instead of covering what is there. The kit draws it as an image.
 
-use crate::qubix::Rect;
+use qubix::Rect;
 
 pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 170;
@@ -98,7 +98,7 @@ impl Light {
 #[cfg(test)]
 mod tests {
     use super::Light;
-    use crate::qubix::Rect;
+    use qubix::Rect;
 
     #[test]
     fn shade_mixes_towards_a_colour_and_softens_its_edges() {

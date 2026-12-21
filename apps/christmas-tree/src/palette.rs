@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 
 use crate::light::Rgb;
-use crate::qubix::{Color, Theme};
+use qubix::{Color, Theme};
 
 /// How a palette colours the tree's particles (they whiten where they overlap).
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -124,7 +124,7 @@ pub fn color_at(paint: Paint, t: f32) -> Rgb {
 #[cfg(test)]
 pub mod tests {
     use super::{color_at, find, name_of, palette, Paint, COUNT, FIXED};
-    use crate::qubix::{Color, Theme};
+    use qubix::{Color, Theme};
 
     /// The two built-in themes, as kit/assets/themes has them.
     pub fn themes() -> [Theme; 2] {
