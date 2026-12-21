@@ -444,8 +444,15 @@ and how it is checked, and what is left to check on the device.
   - [x] D2. `kit.fit` (8 places) and `ListState.moveBy`, `reset` and `clamp` (Store, Calculator);
     semantic row queries (`listedRows`, `findRow`) replace a test that walked past a spacer.
 - Group 4, bindings
-  - [ ] F1. One idiomatic way to run the same app in each language
-  - [ ] F2. The compatibility boundary for C and the copied wrappers
+  - [x] F1. Each binding owns startup and registers one root: `QUBIX_APP` (C++), `qubix::app!`
+    (Rust), `Qubix.App.mount` (OCaml), `kit.run` (Zig), with screens, bindings, controls,
+    forms, questions and navigation. Tested: a Counter root in each keeps its state and ends
+    at the root; the four catalogues stay identical. On the device: Christmas tree on the
+    shared Rust binding (Dec 21). Focus loss and actions from ticks are still Zig-only.
+  - [x] F2. The bindings ship with the kit (`kit/bindings`); `QUBIX_INTERFACE 2` and the app's
+    `.interface` must agree, or the build stops before linking and names both revisions.
+    Checked: Christmas tree as it was fails with that message, fresh apps in each language
+    build, a wrong revision stops. Still to check: key passing on real Windows.
 - Group 5, starter and catalogue
   - [ ] A4. One route from a new project to an app (Counter starter, `--catalogue`)
   - [ ] D1. Public components told apart from examples of composition
