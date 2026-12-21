@@ -46,6 +46,9 @@ fn lowered(event: kit.KeyEvent) kit.KeyEvent {
     return plain;
 }
 
+/// The example of the tour, by the name that Calculator is opened with for it.
+const tour_example = "calculator-plot";
+
 /// A history row: the kit's list row ends a long input in "..." before its result, which
 /// stays whole.
 fn historyRow(ui: *kit.Ui, line: *const Entry, selected: bool) *kit.ui.Element {
@@ -96,6 +99,14 @@ pub const Calculator = struct {
         }
     }
 
+    /// Whether Calculator was opened for its example of the tour, and the result shows: the graph
+    /// of square(x), with a curve. Before the function is defined the graph is empty.
+    fn exampleIsDone(self: *const Calculator) bool {
+        const example = kit.example.name() orelse return false;
+        return std.mem.eql(u8, example, tour_example) and self.screen == .graph and
+            std.mem.eql(u8, self.graph.bodyText(), "square(x)") and self.graph.at(&self.session, self.graph.cursor) != null;
+    }
+
     fn runPrompt(self: *Calculator) void {
         const line = std.mem.trim(u8, self.prompt.text(), " ");
         if (line.len == 0) return;
@@ -115,6 +126,7 @@ pub const Calculator = struct {
         result.output_len = writer.end;
         self.add(result);
         self.prompt.setText("");
+        if (self.exampleIsDone()) kit.example.done();
     }
 
     fn openTools(self: *Calculator) void {
@@ -271,6 +283,15 @@ pub const Calculator = struct {
         if (self.selected == null) {
             ui.hints(&.{ .{ .key = "ent", .action = "run" }, .{ .key = "fn+f/x", .action = "history" }, .{ .key = "tab", .action = "tools" } });
         } else ui.hints(&.{ .{ .key = "ent", .action = "edit" }, .{ .key = "fn+f/x", .action = "history" }, .{ .key = "esc", .action = "back" } });
+        // While a word is spelled, only the keys of the input method work.
+        if (!self.prompt.isComposing()) {
+            if (self.selected != null) ui.help(&.{.{ .key = "tab", .action = "tools" }});
+            ui.help(&.{
+                .{ .key = "fn+z/c", .action = "move the cursor" },
+                .{ .key = "ctrl+u", .action = "clear the line" },
+                .{ .key = "ctrl+spc", .action = "input language" },
+            });
+        }
         // The history takes the room above the prompt, which stays one gap above the hint bar.
         ui.add(.{ self.historyList(ui).grow(), ui.input(&self.prompt, ">") });
     }
@@ -278,6 +299,12 @@ pub const Calculator = struct {
     fn toolsView(self: *const Calculator, ui: *kit.Ui) void {
         ui.title(ui.print("calc / tools {s}", .{self.query.language().label()}));
         ui.hints(&.{ .{ .key = "ent", .action = "insert" }, .{ .key = "esc", .action = "back" } });
+        if (!self.query.isComposing()) ui.help(&.{
+            .{ .key = "fn+f/x", .action = "choose" },
+            .{ .key = "fn+z/c", .action = "move the cursor" },
+            .{ .key = "tab", .action = "close the tools" },
+            .{ .key = "ctrl+spc", .action = "input language" },
+        });
         var found: [tools.all.len]u8 = undefined;
         const matches = tools.search(self.query.text(), &found);
         const field = ui.input(&self.query, "find");
@@ -511,6 +538,39 @@ test "a plot opens the graph; z/c trace, f/x zoom, the arrows pan and Esc goes b
     try std.testing.expectEqual(kit.Action.quit, press(&calculator, .esc));
 }
 
+/// Opens the app for an example of the tour, or for none. Nothing is written.
+fn loadExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+test "the tour's example is done by the graph of square(x), and only in the example" {
+    defer loadExample("") catch unreachable;
+    for ([_][]const u8{ tour_example, "", "camera-zoom" }) |name| {
+        try loadExample(name);
+        var calculator: Calculator = .{};
+        // Without the function the graph is empty.
+        typeLine(&calculator, "plot(square(x))");
+        try std.testing.expect(!calculator.exampleIsDone());
+        _ = press(&calculator, .esc);
+        typeLine(&calculator, "square(x) = x^2");
+        typeLine(&calculator, "plot(x)");
+        try std.testing.expectEqual(.graph, calculator.screen);
+        try std.testing.expect(!calculator.exampleIsDone());
+        _ = press(&calculator, .esc);
+        // The steps of the tour: Tab, Enter on Plot graph, and one step short of Enter again.
+        _ = press(&calculator, .tab);
+        _ = press(&calculator, .enter);
+        try std.testing.expectEqualStrings("plot(square(x))", calculator.prompt.text());
+        try std.testing.expect(!calculator.exampleIsDone());
+        _ = press(&calculator, .enter);
+        try std.testing.expectEqual(.graph, calculator.screen);
+        try std.testing.expectEqual(std.mem.eql(u8, name, tour_example), calculator.exampleIsDone());
+    }
+}
+
 test "Ctrl+Space switches the prompt to Pinyin, as in every text field" {
     var calculator: Calculator = .{};
     _ = calculator.handleKey(.{ .key = .{ .named = .space }, .down = true, .ctrl = true });
@@ -560,6 +620,38 @@ test "every screen draws in both themes, with a long line cut before its result"
     try std.testing.expectEqualStrings("91", long.value.?);
     // The label's room is what the value leaves: less than the whole input needs.
     try std.testing.expect(kit.mono.measure(long.label) + kit.mono.measure("91") > long.rect.w);
+}
+
+/// Whether the help of the screen has the key beside the hints. Fails when a key is there twice.
+fn helpHas(calculator: *const Calculator, key: []const u8) !bool {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    calculator.view(&ui);
+    ui.end();
+    const others = ui.help_buffer[0..ui.help_count];
+    var found = false;
+    for (others, 0..) |each, index| {
+        for (ui.hint_buffer[0..ui.hint_count]) |hint| try std.testing.expect(!std.mem.eql(u8, hint.key, each.key));
+        for (others[0..index]) |before| try std.testing.expect(!std.mem.eql(u8, before.key, each.key));
+        if (std.mem.eql(u8, each.key, key)) found = true;
+    }
+    return found;
+}
+
+test "the help lists the keys that no hint names, each once" {
+    var calculator: Calculator = .{};
+    try std.testing.expect(try helpHas(&calculator, "ctrl+u"));
+    try std.testing.expect(!try helpHas(&calculator, "tab"));
+    typeLine(&calculator, "1 + 1");
+    _ = press(&calculator, .up);
+    try std.testing.expect(try helpHas(&calculator, "tab"));
+    _ = press(&calculator, .tab);
+    try std.testing.expect(try helpHas(&calculator, "fn+f/x"));
+    // A word being spelled has only its own keys.
+    _ = press(&calculator, .esc);
+    _ = tap(&calculator, ctrl_space);
+    typeText(&calculator, "ni");
+    try std.testing.expect(!try helpHas(&calculator, "ctrl+u"));
 }
 
 /// The top and the bottom of the prompt on the history screen.
