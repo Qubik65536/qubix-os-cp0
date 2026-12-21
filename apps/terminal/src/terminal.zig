@@ -334,7 +334,8 @@ pub const Terminal = struct {
         if (!event.down) return .none;
         if (self.problem != null) return if (event.is(.esc)) .quit else .none;
         if (self.ended != null) return .quit;
-        if (event.is(.esc)) self.esc_held_ms = 0;
+        // With a modifier, such as Fn+Esc, it is another key, which never goes Home.
+        if (kit.holdKey(event) == .esc) self.esc_held_ms = 0;
         if (event.key == .named and !event.ctrl) switch (event.key.named) {
             .f4 => {
                 self.panBy(-pan_step);
@@ -704,6 +705,11 @@ test "a tap of Esc goes to the program; a hold quits" {
     _ = press(terminal, .esc, false);
     _ = terminal.tick(kit.hold_ms);
     try std.testing.expectEqual(kit.Action.quit, terminal.handleKey(.{ .key = .{ .named = .esc }, .down = false }));
+    // Fn+Esc is only ever the program's.
+    terminal.setUp(null);
+    _ = terminal.handleKey(.{ .key = .{ .named = .esc }, .down = true, .function = true });
+    _ = terminal.tick(kit.hold_ms);
+    try std.testing.expectEqual(kit.Action.none, terminal.handleKey(.{ .key = .{ .named = .esc }, .down = false }));
 }
 
 test "Alt+PgUp looks back into the scrollback, and a key returns" {

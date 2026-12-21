@@ -7,10 +7,10 @@ const kit = @import("kit");
 /// Room for the longest sequence, such as ESC [ 2 4 ; 7 ~.
 pub const max_length = 16;
 
-/// xterm's modifier parameter: 1, plus 2 for Alt, plus 4 for Ctrl. Shift doesn't arrive as a
-/// modifier, since it changes the character.
+/// xterm's modifier parameter: 1, plus 1 for Shift, 2 for Alt and 4 for Ctrl.
 fn modifier(event: kit.KeyEvent) u8 {
     var value: u8 = 1;
+    if (event.shift) value += 1;
     if (event.alt) value += 2;
     if (event.ctrl) value += 4;
     return value;
@@ -50,6 +50,8 @@ fn tildeKey(event: kit.KeyEvent, number: u8, buffer: *[max_length]u8) []const u8
 /// ignore Ctrl and Alt: Terminal uses Ctrl to pass on F4, F5 and F6.
 pub fn encode(event: kit.KeyEvent, application_cursor: bool, buffer: *[max_length]u8) []const u8 {
     if (!event.down) return "";
+    // Back tab, which menus and forms use to go back.
+    if (event.is(.tab) and event.shift) return std.fmt.bufPrint(buffer, "\x1b[Z", .{}) catch unreachable;
     const prefix: []const u8 = if (event.alt) "\x1b" else "";
     const single: ?u8 = switch (event.key) {
         .character => |byte| if (event.ctrl) controlCode(byte) else byte,
@@ -151,6 +153,18 @@ test "cursor keys follow the application cursor mode" {
     var ctrl_right = named(.right);
     ctrl_right.ctrl = true;
     try expectKey("\x1b[1;5C", ctrl_right, true);
+}
+
+test "Shift+Tab is back tab, and Shift marks the keys that move" {
+    var back_tab = named(.tab);
+    back_tab.shift = true;
+    try expectKey("\x1b[Z", back_tab, false);
+    var select = named(.right);
+    select.shift = true;
+    try expectKey("\x1b[1;2C", select, true);
+    var capital = typed('A');
+    capital.shift = true;
+    try expectKey("A", capital, false);
 }
 
 test "editing and function keys" {
