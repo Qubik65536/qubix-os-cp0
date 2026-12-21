@@ -314,12 +314,20 @@ pub const Tailscale = struct {
     }
 
     fn applyProfiles(self: *Tailscale, got: Answer) void {
-        if (got.outcome == .missing) return self.say("Tailscale isn't installed", .{});
+        if (got.outcome == .missing) {
+            self.screen = .devices;
+            return self.say("Tailscale isn't installed", .{});
+        }
+        // The list may have been read before, and the selection moved while it was read again: a
+        // question that is open must keep its network.
+        const chosen: ?saved.Profile = if (self.selected_profile < self.profiles.count) self.profiles.profiles[self.selected_profile] else null;
         saved.parse(got.text, &self.profiles);
         if (self.source == .sample) if (self.profiles.find(self.sample_active[0..self.sample_active_len])) |index| self.profiles.activate(index);
         self.profiles_loaded = true;
-        if (!got.ok() and self.profiles.count == 0) self.say("Can't list networks: {s}", .{got.reason});
-        self.selected_profile = self.profiles.active() orelse 0;
+        if (!got.ok() and self.profiles.count == 0) self.say("Can't list networks: {s}", .{got.why()});
+        const kept = if (chosen) |*profile| self.profiles.find(profile.id()) else null;
+        self.selected_profile = kept orelse self.profiles.active() orelse 0;
+        if (kept == null and self.screen == .confirm and !self.switching) self.screen = .networks;
     }
 
     fn applyPing(self: *Tailscale, name: []const u8, got: Answer) void {
@@ -420,8 +428,15 @@ pub const Tailscale = struct {
         self.ask(.with(.profiles, ""));
     }
 
+    /// Whether the devices show, and not a note about why there are none.
+    fn listShows(self: *const Tailscale) bool {
+        return self.problem == null and self.tailnet.state == .running and self.tailnet.count > 0;
+    }
+
     fn handleDevices(self: *Tailscale, event: kit.KeyEvent) kit.Action {
         if (event.is(.esc)) return .quit;
+        if (isLetter(event, 't') and self.problem != .missing) self.openNetworks();
+        if (!self.listShows()) return .none;
         if (isUp(event)) self.selected -|= 1;
         if (isDown(event) and self.selected + 1 < self.tailnet.count) self.selected += 1;
         if (event.is(.enter) and self.selectedDevice() != null) self.screen = .details;
@@ -436,15 +451,8 @@ pub const Tailscale = struct {
         return .none;
     }
 
-    /// Whether the devices show, and not a note about why there are none.
-    fn listShows(self: *const Tailscale) bool {
-        return self.problem == null and self.tailnet.state == .running and self.tailnet.count > 0;
-    }
-
     /// Asks before switching to the selected network.
     fn confirmSwitch(self: *Tailscale) void {
-        if (isLetter(event, 't') and self.problem != .missing) self.openNetworks();
-        if (!self.listShows()) return .none;
         const name = self.profiles.profiles[self.selected_profile].name();
         // The text has room for the longest name.
         const message = std.fmt.bufPrint(&self.question_text, "Switch to {s}? Switching can interrupt existing connections.", .{name}) catch unreachable;
@@ -931,6 +939,58 @@ test "a missing tailscale program, or a status that can't be read, is told" {
     try std.testing.expectEqualStrings("failed to connect to local tailscaled", app.reason_buffer[0..app.reason_len]);
     app.applyProfiles(.{ .outcome = .missing });
     try std.testing.expectEqualStrings("Tailscale isn't installed", app.message.?);
+    // Without the program, T would have nothing to list.
+    app.applyStatus(.{ .outcome = .missing });
+    try std.testing.expectEqual(1, app.hints().len);
+    try std.testing.expectEqualStrings("esc", app.hints()[0].key);
+    _ = app.handleKey(letterKey('t'));
+    try std.testing.expectEqual(Screen.devices, app.screen);
+}
+
+test "while a note stands in for the devices, no key acts on them" {
+    const app = startInSample("/no/such/folder");
+    app.applyStatus(.{ .outcome = .timed_out });
+    try std.testing.expectEqualStrings("it took too long", app.reason_buffer[0..app.reason_len]);
+    _ = app.handleKey(namedKey(.enter));
+    try std.testing.expectEqual(Screen.devices, app.screen);
+    _ = app.handleKey(letterKey('s'));
+    try std.testing.expectEqual(null, app.message);
+    try std.testing.expectEqualStrings("t", app.hints()[0].key);
+    // T still lists the networks, and offers to open one only when there is one.
+    _ = app.handleKey(letterKey('t'));
+    try std.testing.expectEqualStrings("ent", app.hints()[0].key);
+    app.applyProfiles(.{ .outcome = .exited, .code = 1 });
+    try std.testing.expectEqualStrings("esc", app.hints()[0].key);
+}
+
+test "a long reason is cut, not replaced" {
+    const app = startInSample(null);
+    const reason = "failed to connect to local tailscaled; it doesn't appear to be running (sudo systemctl start tailscaled ?)";
+    app.applyProfiles(.{ .outcome = .exited, .code = 1, .reason = reason });
+    try std.testing.expectEqualStrings("Can't list networks: " ++ reason, app.message.?);
+    app.say("{s}", .{&@as([300]u8, @splat('x'))});
+    try std.testing.expectEqual(app.message_buffer.len, app.message.?.len);
+}
+
+test "a list of networks that is read again leaves an open question on its network" {
+    const app = startInSample(null);
+    _ = app.handleKey(letterKey('t'));
+    _ = app.handleKey(letterKey('x'));
+    _ = app.handleKey(namedKey(.enter));
+    try std.testing.expectEqual(Screen.confirm, app.screen);
+    // The answer to T arrives only now, as it can on the device.
+    const list = "ID Tailnet Account\ne5f6 club.example c@example.net\na1b2 home.example a@example.com*\nc3d4 lab.example b@example.org\n";
+    app.applyProfiles(.{ .outcome = .exited, .text = list });
+    try std.testing.expectEqualStrings("lab.example", app.profiles.profiles[app.selected_profile].name());
+    _ = app.handleKey(namedKey(.enter));
+    try std.testing.expectEqualStrings("lab.example", app.tailnet.name());
+    // A network that is gone takes its question with it.
+    _ = app.handleKey(letterKey('t'));
+    _ = app.handleKey(letterKey('f'));
+    _ = app.handleKey(namedKey(.enter));
+    try std.testing.expectEqual(Screen.confirm, app.screen);
+    app.applyProfiles(.{ .outcome = .exited, .text = "ID Tailnet Account\nc3d4 lab.example b@example.org*\n" });
+    try std.testing.expectEqual(Screen.networks, app.screen);
 }
 
 test "every screen renders in both themes" {
