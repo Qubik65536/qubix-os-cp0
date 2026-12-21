@@ -214,6 +214,10 @@ pub const Messages = struct {
         const link = if (self.link) |*link| link else return self.say("No radio: plug in the LoRa cap", .{});
         const sequence = link.sendText(draft, self.now_ms) catch |err| return switch (err) {
             error.AirtimeSpent => self.sayAirtimeSpent(link, link.textAirtimeUs(draft.len)),
+            error.PacketTooLong => {
+                var buffer: [24]u8 = undefined;
+                self.say("Too long at {s}", .{link.settings.describe(&buffer)});
+            },
             error.Full => self.say("Wait: earlier texts are on their way", .{}),
             error.Empty, error.TooLong, error.NotUtf8 => self.say("This text can't be sent", .{}),
         };
@@ -252,7 +256,8 @@ pub const Messages = struct {
         while (talk.next_frame_ms <= talk.elapsed_ms and talk.elapsed_ms < talk_limit_ms) : (talk.next_frame_ms += voice_frame_ms) {
             // Speech that can't go now is lost: sending it late would only add delay.
             link.sendVoice(talk.session, false, self.now_ms) catch |err| switch (err) {
-                error.Busy => {},
+                // Voice is offered only on settings where a frame takes less than 160 ms.
+                error.Busy, error.PacketTooLong => {},
                 error.AirtimeSpent => {
                     self.stopTalking();
                     return self.sayAirtimeSpent(link, link.voiceAirtimeUs());
@@ -844,6 +849,29 @@ test "settings too slow for live speech refuse to talk, and text still goes" {
     runPair(3000);
     try std.testing.expectEqual(Status.delivered, app.message(app.total - 1).status);
     try std.testing.expectEqual(1, test_apps[1].received_total);
+}
+
+test "a text that takes longer than the region allows for a packet is refused, and stays a draft" {
+    const slow = try airtime.Settings.parse("sf9-125");
+    test_air = .{};
+    test_radios = sim.pair(&test_air, slow, .{}, 0x915);
+    test_apps = .{
+        .{ .link = .init(.{ .simulated = &test_radios[0] }, 0xA11C, slow, .us915, 1) },
+        .{ .link = .init(.{ .simulated = &test_radios[1] }, 0x5A44, slow, .us915, 2) },
+    };
+    const app = &test_apps[0];
+    // 400 ms is the limit of each packet in North America.
+    typeText(app, "Got it");
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqual(1, app.total);
+    const long = "Meet at the north gate after the rain stops, by the old bridge";
+    try std.testing.expect(app.link.?.textAirtimeUs(long.len) > 400_000);
+    typeText(app, long);
+    _ = press(app, .{ .named = .enter });
+    try std.testing.expectEqualStrings(long, app.draftText());
+    try std.testing.expectEqualStrings("Too long at SF9 125 kHz", app.notice.?.bytes[0..app.notice.?.len]);
+    try std.testing.expectEqual(1, app.total);
+    renderBoth(app);
 }
 
 test "the default settings still talk" {

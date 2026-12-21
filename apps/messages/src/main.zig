@@ -57,7 +57,10 @@ pub fn main(init: std.process.Init) !void {
         std.log.info("QUBIX_LORA_SETTINGS: expected such as sf9-125, using sf7-250", .{});
         break :blk .{};
     };
-    const region = if (environment.get("QUBIX_LORA_REGION")) |name| std.meta.stringToEnum(airtime.Region, name) orelse .eu868 else .eu868;
+    const region: airtime.Region = if (environment.get("QUBIX_LORA_REGION")) |name| std.meta.stringToEnum(airtime.Region, name) orelse blk: {
+        std.log.info("QUBIX_LORA_REGION: expected eu868 or us915, using eu868", .{});
+        break :blk .eu868;
+    } else .eu868;
 
     if (environment.get("QUBIX_LORA_SIM")) |place| {
         if (simulatedRadio(init.io, environment, place, id, seed)) |radio| {

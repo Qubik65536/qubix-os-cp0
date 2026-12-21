@@ -49,8 +49,8 @@ pub const Event = union(enum) {
     voice: struct { sender: u16, last: bool },
 };
 
-pub const SendError = error{ Empty, TooLong, NotUtf8, Full, AirtimeSpent };
-pub const VoiceError = error{ Busy, AirtimeSpent, RegionNotVerified };
+pub const SendError = error{ Empty, TooLong, NotUtf8, Full, AirtimeSpent, PacketTooLong };
+pub const VoiceError = error{ Busy, AirtimeSpent, PacketTooLong, RegionNotVerified };
 
 const Outgoing = struct {
     sequence: u16,
@@ -72,6 +72,8 @@ pub const Link = struct {
     id: u16,
     settings: airtime.Settings,
     budget: airtime.Budget,
+    /// The longest packet that the region allows, if it limits it.
+    max_packet_us: ?u64,
     prng: std.Random.DefaultPrng,
     next_sequence: u16 = 1,
     voice_sequence: u16 = 0,
@@ -87,7 +89,7 @@ pub const Link = struct {
     event_count: usize = 0,
 
     pub fn init(radio: Radio, id: u16, settings: airtime.Settings, region: airtime.Region, seed: u64) Link {
-        return .{ .radio = radio, .id = id, .settings = settings, .budget = .init(region), .prng = .init(seed) };
+        return .{ .radio = radio, .id = id, .settings = settings, .budget = .init(region), .max_packet_us = region.maxPacketUs(), .prng = .init(seed) };
     }
 
     fn push(self: *Link, event: Event) void {
@@ -113,6 +115,10 @@ pub const Link = struct {
         return self.settings.timeOnAirUs(frame.voice_size);
     }
 
+    fn packetFits(self: *const Link, cost_us: u64) bool {
+        return cost_us <= self.max_packet_us orelse return true;
+    }
+
     /// Texts not yet acknowledged or given up.
     pub fn pending(self: *const Link) usize {
         var count: usize = 0;
@@ -126,6 +132,7 @@ pub const Link = struct {
         if (text.len == 0) return error.Empty;
         if (text.len > frame.max_text) return error.TooLong;
         if (!std.unicode.utf8ValidateSlice(text)) return error.NotUtf8;
+        if (!self.packetFits(self.textAirtimeUs(text.len))) return error.PacketTooLong;
         if (!self.budget.allows(now_ms, self.textAirtimeUs(text.len))) return error.AirtimeSpent;
         const slot = for (&self.outgoing) |*slot| {
             if (slot.* == null) break slot;
@@ -142,6 +149,7 @@ pub const Link = struct {
     /// sending it later would only add delay.
     pub fn sendVoice(self: *Link, session: u8, last: bool, now_ms: u64) VoiceError!void {
         const cost = self.voiceAirtimeUs();
+        if (!self.packetFits(cost)) return error.PacketTooLong;
         if (!self.budget.allows(now_ms, cost)) return error.AirtimeSpent;
         if (self.radio.transmitting(now_ms) or self.radio.channelBusy(now_ms)) return error.Busy;
         var buffer: [frame.max_size]u8 = undefined;
@@ -210,7 +218,7 @@ pub const Link = struct {
             slot.* = null;
             const cost = self.settings.timeOnAirUs(frame.ack_size);
             // Without airtime the sender tries again, and may find some later.
-            if (!self.budget.allows(now_ms, cost)) continue;
+            if (!self.packetFits(cost) or !self.budget.allows(now_ms, cost)) continue;
             var buffer: [frame.max_size]u8 = undefined;
             const bytes = frame.encode(.{ .ack = .{ .sender = self.id, .sequence = ack.sequence, .to = ack.to } }, &buffer);
             self.radio.send(bytes, now_ms) catch return true;
