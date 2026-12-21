@@ -41,6 +41,13 @@ pub const Mode = enum {
     confirming,
 };
 
+/// The example of the system's tour that this app reports done; see kit/example.zig.
+const example_name = "infrared-back";
+/// The remotes and the button that the example is about, among the examples of remotes.zig.
+const example_first = "Sound";
+const example_second = "TV";
+const example_button = "Back";
+
 const Message = enum { none, sent, saved, not_saved, renamed, rename_not_saved, edited, edit_not_saved, refused, no_transmitter, no_receiver, send_failed, file_error };
 
 /// The items of the menu, in their order.
@@ -164,6 +171,10 @@ pub const Infrared = struct {
     question_text: [64]u8 = undefined,
     /// What the last item of the menu did, or why it didn't.
     edit_note: []const u8 = "",
+    /// The first remote of the tour's example was shown.
+    has_seen_first: bool = false,
+    /// The result of the tour's example was seen, for the tests.
+    example_reached: bool = false,
 
     fn current(self: *Infrared) *remotes.Remote {
         return self.remotes.remote(self.remote);
@@ -509,6 +520,24 @@ pub const Infrared = struct {
         }
     }
 
+    /// After Sound, TV shows its page with Back. Only when the system's tour opened
+    /// the app for this example.
+    fn reachExample(self: *Infrared) void {
+        if (!std.mem.eql(u8, kit.example.name() orelse return, example_name)) return;
+        self.example_reached = true;
+        kit.example.done();
+    }
+
+    /// After a key that changes the remote or the page: how far the tour's example is.
+    fn watchExample(self: *Infrared) void {
+        const name = self.current().name.slice();
+        if (std.mem.eql(u8, name, example_first)) self.has_seen_first = true;
+        if (!self.has_seen_first or !std.mem.eql(u8, name, example_second)) return;
+        for (self.current().buttons[self.page() * per_page ..][0..per_page]) |*button| {
+            if (std.mem.eql(u8, button.label.slice(), example_button)) self.reachExample();
+        }
+    }
+
     pub fn handleKey(self: *Infrared, event: kit.KeyEvent) kit.Action {
         if (self.mode == .renaming) {
             self.renamingKey(event);
@@ -551,9 +580,11 @@ pub const Infrared = struct {
         if (event.is(.tab)) {
             self.remote = (self.remote + 1) % self.remotes.count;
             self.message = .none;
+            self.watchExample();
         } else if (isLetter(event, 'n')) {
             self.pages[self.remote] = (self.page() + 1) % self.current().pages();
             self.message = .none;
+            self.watchExample();
         } else if (isLetter(event, 'l')) {
             self.listen();
         } else if (isLetter(event, 'r')) {
@@ -563,6 +594,7 @@ pub const Infrared = struct {
         } else if (directionOf(event)) |direction| {
             self.move(direction);
             self.message = .none;
+            self.watchExample();
         }
         return .none;
     }
@@ -667,6 +699,7 @@ pub const Infrared = struct {
         ui.hint("ent", "save");
         ui.hint("fn+f/x", "field");
         ui.hint("esc", "cancel");
+        ui.help(&.{.{ .key = "ctrl+spc", .action = "input language" }});
         ui.add(.{
             nameField(ui, &renaming.label, "button", renaming.field.selected == 0),
             nameField(ui, &renaming.name, "remote", renaming.field.selected == 1),
@@ -699,8 +732,8 @@ pub const Infrared = struct {
         ui.title(ui.print("infrared / {s}", .{shown.name.slice()}));
         ui.hints(switch (self.mode) {
             // An empty button sends nothing, so its hints teach renaming instead.
-            // N for the next page has no room: the line under the buttons shows the page, and
-            // Z/C turn it at the edge.
+            // N for the next page has no room but is in the help: the line under the buttons
+            // shows the page, and Z/C turn it at the edge.
             .browse => if (shown.buttons[self.page() * per_page + self.slot].command == null)
                 &.{ .{ .key = "l", .action = "learn" }, .{ .key = "r", .action = "name" }, .{ .key = "m", .action = "edit" }, .{ .key = "tab", .action = "next" } }
             else
@@ -709,6 +742,12 @@ pub const Infrared = struct {
             .captured => &.{ .{ .key = "ent", .action = "save" }, .{ .key = "l", .action = "again" }, .{ .key = "esc", .action = "cancel" } },
             .renaming, .editing, .confirming => unreachable,
         });
+        if (self.mode == .browse) {
+            ui.help(&.{.{ .key = "fxzc", .action = "select" }});
+            if (shown.pages() > 1) ui.help(&.{.{ .key = "n", .action = "next page" }});
+            // The hints have it for an empty button.
+            if (shown.buttons[self.page() * per_page + self.slot].command != null) ui.help(&.{.{ .key = "r", .action = "rename" }});
+        }
         var status_buffer: [48]u8 = undefined;
         ui.add(.{
             self.buttons(ui),
@@ -790,6 +829,31 @@ fn play(app: *Infrared, ms: u32) void {
     }
 }
 
+/// As if the system opened the app for this example of its tour, or for none with "".
+fn setExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, wanted: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, wanted)) found = true;
+    };
+    try std.testing.expect(found);
+}
+
 fn renderBoth(app: *const Infrared) void {
     for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
         const theme = name.load();
@@ -831,6 +895,45 @@ test "the tour: Tab switches to Sound and back, N turns to page two" {
     _ = letter(app, 'z');
     try std.testing.expectEqual(0, app.page());
     renderBoth(app);
+}
+
+test "the tour's example is done when TV shows Back after Sound, and only then" {
+    defer setExample("") catch {};
+    const tab: @FieldType(kit.KeyEvent, "key") = .{ .named = .tab };
+    for ([_][]const u8{ example_name, "nfc-share", "" }) |example| {
+        try setExample(example);
+        const app = startSimulated(null);
+        const is_wanted = std.mem.eql(u8, example, example_name);
+        // Back alone isn't enough: Sound comes first.
+        _ = letter(app, 'n');
+        try std.testing.expectEqualStrings("Back", app.current().buttons[per_page + 3].label.slice());
+        _ = letter(app, 'n');
+        _ = key(app, tab, true);
+        try std.testing.expectEqualStrings("Sound", app.current().name.slice());
+        _ = key(app, tab, true);
+        try std.testing.expectEqualStrings("TV", app.current().name.slice());
+        try std.testing.expect(!app.example_reached);
+        _ = letter(app, 'n');
+        try std.testing.expectEqual(is_wanted, app.example_reached);
+        // Across the edge, the page with Back shows too.
+        const again = startSimulated(null);
+        for (0..2) |_| _ = key(again, tab, true);
+        for (0..2) |_| _ = letter(again, 'c');
+        try std.testing.expect(!again.example_reached);
+        _ = letter(again, 'c');
+        try std.testing.expectEqual(is_wanted, again.example_reached);
+    }
+}
+
+test "the help on Fn+H has the keys that the hints leave out" {
+    const app = startSimulated(null);
+    try expectHelp(app, "n");
+    try expectHelp(app, "r");
+    // Mute is empty, so its hints have R already.
+    _ = letter(app, 'x');
+    try expectHelp(app, "fxzc");
+    _ = letter(app, 'r');
+    try expectHelp(app, "ctrl+spc");
 }
 
 test "Mute is learned from the remote, saved to the file, and sent" {
