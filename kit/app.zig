@@ -153,6 +153,11 @@ pub const Environment = struct {
 // Too large for the stack.
 var canvas: canvases.Canvas = .{};
 var frame: [canvases.max_frame_size]u8 = undefined;
+/// The frame on the display, to leave the display alone while nothing changes: it takes the
+/// device's screen a while to show a frame, and one sent meanwhile can show a seam. Its length
+/// is 0 when something else may have drawn.
+var shown_frame: [canvases.max_frame_size]u8 = undefined;
+var shown_length: usize = 0;
 
 /// Does what the app asked for, and tells it when a program it opened has left the front.
 /// Returns true when the app quits.
@@ -161,6 +166,10 @@ fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app:
     const keeps_open = @hasDecl(App, "left");
     // The keys that are down now went to the program, and so do their releases.
     if (action == .open) _ = held.handOver();
+    // A program that was in front has drawn over the last frame.
+    defer if (action == .open) {
+        shown_length = 0;
+    };
     const outcome: ?child.Outcome = switch (action) {
         .none => return false,
         // Back that reaches the runtime leaves the root: the app ends.
@@ -205,6 +214,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     const has_ticks = comptime @hasDecl(App, "tick");
     const keeps_open = comptime @hasDecl(App, "left");
     var held: HeldKeys = .{};
+    shown_length = 0;
     if (@hasDecl(App, "start") and try act(io, host, environment, &held, app, app.start())) return;
     var needs_frame = true;
     // Out of the front the app draws nothing and gets no keys. See event.zig.
@@ -223,7 +233,11 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             if (hold) |shown| widgets.drawHoldNotice(&canvas, &environment.theme, shown);
             const size = canvas.frameSize();
             canvas.encodeRgb565(frame[0..size]);
-            try host.present(io, frame[0..size]);
+            if (!std.mem.eql(u8, frame[0..size], shown_frame[0..shown_length])) {
+                try host.present(io, frame[0..size]);
+                @memcpy(shown_frame[0..size], frame[0..size]);
+                shown_length = size;
+            }
             needs_frame = false;
         }
         while (syncs > 0 and !host.hasPending()) : (syncs -= 1) {
@@ -259,6 +273,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (event == .focus) {
             hidden = !event.focus;
             hold = null;
+            shown_length = 0;
             // What comes up after this went down somewhere else.
             held.forget();
             if (@hasDecl(App, "focused")) app.focused(event.focus);
@@ -378,7 +393,43 @@ test "out of the front the app runs on, draws nothing and gets no keys" {
     try std.testing.expectEqualSlices(bool, &.{ false, true }, counter.focus[0..counter.focus_count]);
 }
 
-/// Runs a Counter on event lines and returns the last frame it presented.
+/// An app that draws the same until B, and writes over the display's first pixel on A.
+const Marker = struct {
+    is_lit: bool = false,
+
+    var display: std.Io.File = undefined;
+
+    pub fn handleKey(self: *Marker, event: events.KeyEvent) Action {
+        if (event.key.character == 'a') display.writePositionalAll(std.testing.io, "??", 0) catch unreachable else self.is_lit = true;
+        return .none;
+    }
+
+    pub fn render(self: *const Marker, target: *canvases.Canvas, context: Context) void {
+        target.clear(if (self.is_lit) context.theme.highlight else context.theme.background);
+    }
+};
+
+test "a frame that shows what is on the display already isn't sent again" {
+    const io = std.testing.io;
+    for ([_]struct { []const u8, bool }{ .{ "key down a\nbattery 40\n", true }, .{ "key down a\nkey down b\n", false }, .{ "key down a\nfocus off\nfocus on\n", false } }) |case| {
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        try directory.dir.writeFile(io, .{ .sub_path = "events", .data = case[0] });
+        const input = try directory.dir.openFile(io, "events", .{});
+        defer input.close(io);
+        Marker.display = try directory.dir.createFile(io, "frame", .{ .read = true });
+        defer Marker.display.close(io);
+        var host: Host = .{ .emulator = .{ .framebuffer = Marker.display, .input = .{ .file = input } } };
+        var environment: Environment = .init();
+        var marker: Marker = .{};
+        try loop(io, &host, &environment, &marker, true);
+        var first: [2]u8 = undefined;
+        _ = try Marker.display.readPositionalAll(io, &first, 0);
+        try std.testing.expectEqual(case[1], std.mem.eql(u8, "??", &first));
+    }
+}
+
+/// Runs an app on event lines and returns the last frame it presented.
 fn lastFrame(lines: []const u8, shown: *[child.preview_size]u8) !void {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
