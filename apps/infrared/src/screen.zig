@@ -356,7 +356,8 @@ pub const Infrared = struct {
             self.mode = .browse;
             return;
         }
-        if (event.is(.enter)) return self.finishRenaming();
+        // Not the Enter that picked New remote, still held.
+        if (event.is(.enter)) return if (!event.repeat) self.finishRenaming();
         if (event.is(.up) or event.is(.down)) {
             renaming.focusedField().leave();
             _ = renaming.field.handleKey(event, 2);
@@ -956,6 +957,18 @@ test "a label with a space or a remote without a name isn't saved, and Pinyin ty
     // Without a file the names change in memory, and the line says so.
     try std.testing.expectEqual(Message.rename_not_saved, app.message);
     renderBoth(app);
+}
+
+test "Enter held on New remote doesn't try to save its empty name" {
+    const app = startSimulated(null);
+    _ = letter(app, 'm');
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(Mode.renaming, app.mode);
+    _ = repeatKey(app, .{ .named = .enter });
+    try std.testing.expectEqual(null, app.renaming.problem);
+    typeText(app, "Fan");
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqualStrings("Fan", app.current().name.slice());
 }
 
 test "a held button stops sending when the app leaves the front" {
