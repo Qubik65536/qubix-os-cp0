@@ -35,8 +35,9 @@ impl Render for Catalogue {
         Catalogue::tick_interval(self)
     }
 
-    fn tick(&mut self, elapsed_ms: u32) {
+    fn tick(&mut self, elapsed_ms: u32) -> Action {
         Catalogue::tick(self, elapsed_ms);
+        Action::Stay
     }
 }
 

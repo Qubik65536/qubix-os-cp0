@@ -672,13 +672,15 @@ names. New apps have one kit dependency and no copy of the binding. The
 executable carries what it needs to run. Changing the kit and rebuilding
 picks up the matching binding.
 
-The C interface has a revision number, `QUBIX_INTERFACE`, now 2. An app's
+The C interface has a revision number, `QUBIX_INTERFACE`, now 3. An app's
 `build.zig` names the revision it was written for. A build for another
 revision, or one that names none, as an app with copied bindings does,
 stops before linking and says which revisions and what to do. Older apps
 with copied bindings can keep their matching kit until migrated. A build
-changes none of the app's files. Tested with the Christmas tree as it was,
-a new app in each language, and a revision that doesn't match.
+changes none of the app's files. Revision 3 lets a tick end the app and tells the
+root when the app leaves the front and comes back, in every language. Tested with
+the Christmas tree as it was, a new app in each language, and a revision that
+doesn't match.
 
 #### What a view returns
 

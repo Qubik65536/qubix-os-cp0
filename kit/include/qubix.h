@@ -1,6 +1,6 @@
 /* The kit's C interface, for apps in C++, Rust and OCaml.
  *
- * The kit runs the app: kit/c_app.zig is its main program. The app provides the five
+ * The kit runs the app: kit/c_app.zig is its main program. The app provides the six
  * qubix_app_ functions and draws with the qubix_ functions while it renders, or builds its
  * screens with the Ui (see the end of this file). Widgets use the theme and device status of
  * the frame being drawn. Text is UTF-8, given with its length.
@@ -12,8 +12,9 @@
  * misread the kit: a struct passed by value or one the kit writes changes its layout, a callback
  * its signature, or an enum its numbers. The bindings in kit/bindings check it when they are
  * built, and kit/c_app.zig checks the revision that the app's build.zig names, so a mismatch
- * stops the build before linking. Revision 2 gave qubix_theme the disabled role. */
-#define QUBIX_INTERFACE 2
+ * stops the build before linking. Revision 2 gave qubix_theme the disabled role. Revision 3 let
+ * qubix_app_tick end the app and added qubix_app_focused. */
+#define QUBIX_INTERFACE 3
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -185,7 +186,10 @@ void qubix_app_start(void);              /* once, before the first event */
 bool qubix_app_handle_key(qubix_key key); /* true quits */
 void qubix_app_render(qubix_canvas *canvas, const qubix_context *context);
 int32_t qubix_app_tick_interval(void);    /* milliseconds until the next tick, or -1 for none */
-void qubix_app_tick(uint32_t elapsed_ms);
+bool qubix_app_tick(uint32_t elapsed_ms);  /* true quits, as when the work the app waited for has ended */
+/* The app left the front, or came back. Out of the front it draws nothing and gets no keys, but
+ * ticks go on. The release of a key held then goes elsewhere, so end here what it started. */
+void qubix_app_focused(bool on);
 
 /* The measures of the screen and of the kit's components, as kit/ui has them, so that an app's
  * own parts line up with theirs. */
@@ -488,6 +492,9 @@ uint32_t qubix_list_key(qubix_list_state *state, qubix_key key, size_t count);
 uint32_t qubix_list_first(const qubix_list_state *state, size_t count);
 /* Keeps the selection on a list of count rows, such as one that a filter made shorter. */
 void qubix_list_clamp(qubix_list_state *state, size_t count);
+/* Moves the selection by a number of rows, such as a page of them, stopping at the first and the
+ * last row: QUBIX_LIST_SELECT, or QUBIX_LIST_NONE when it was there already. */
+uint32_t qubix_list_move_by(qubix_list_state *state, int32_t steps, size_t count);
 
 /* The chosen one of a few options side by side, such as tabs. Start from qubix_tabs_init. */
 typedef struct {

@@ -10,5 +10,5 @@ let () =
     ~render:Catalogue.render ~tick_interval:Catalogue.tick_interval
     ~tick:(fun catalogue elapsed_ms ->
       Catalogue.tick catalogue elapsed_ms;
-      catalogue)
+      (catalogue, Qubix.Action.Stay))
     ()

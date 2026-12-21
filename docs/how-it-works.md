@@ -853,8 +853,10 @@ file in `src/demos` on its own, and the index declares and lists each demo. In O
 ### Apps in C++, Rust and OCaml
 
 The kit stays the main program. [c_app.zig](../kit/c_app.zig) runs the event loop and
-calls five functions that the app provides: `qubix_app_start`, `_handle_key`,
-`_render`, `_tick_interval` and `_tick`. While it renders, the app draws with the
+calls six functions that the app provides: `qubix_app_start`, `_handle_key`,
+`_render`, `_tick_interval`, `_tick` and `_focused`. A key or a tick that returns true ends
+the app, and `_focused` says when the app leaves the front and comes back, as `focused` does for
+a Zig app. While it renders, the app draws with the
 `qubix_` functions of [qubix.h](../kit/include/qubix.h): shapes, text, icons and the
 launcher's widgets, and also blending, built-in and parsed themes and dates.
 
@@ -869,7 +871,7 @@ status, render scale and frame size. `qubix_ui_status` keeps all of a status tha
 changes. A list may be longer than the kit holds: `qubix_ui_list_window` takes only the
 rows in view and the number of all of them, and `qubix_ui_list_window_with` also takes each
 row's value colour and bitmap, as Zig's `ListItem` has them. Its options make the rows
-compact or dense. `qubix_list_key`, `qubix_list_clamp` and `qubix_tabs_key` are the states
+compact or dense. `qubix_list_key`, `qubix_list_clamp`, `qubix_list_move_by` and `qubix_tabs_key` are the states
 of lists and tabs. `qubix_element_selectable` and `_selectable_tile` give a box the
 selected look, `qubix_ui_selected_role` the role of a part inside it, and
 `qubix_ui_chart_with` takes a chart's options with a threshold; `QUBIX_CHART_MISSING` is a
@@ -937,7 +939,8 @@ the answer its caller names, and screens that open from a menu, each with its ow
 | A question | `kit.Confirmation` | `qubix::Confirmation` | `Confirmation` | `Confirmation` |
 | A form | `kit.Form` | `qubix::Form` | `Form` | `Form` |
 | A menu of screens | `kit.MenuApp` | `qubix::MenuApp` | `MenuApp` | `Menu_app` |
-| Actions a tick returns, focus loss | yes | no | no | no |
+| A tick that returns an action | `tick` | `tick` may return an `Action` | `tick` returns an `Action` | `~tick` gives the model and an action |
+| Leaving the front and coming back | `focused` | `focused(bool)` | `Page::focused` | `~focused` |
 | Device build | yes | yes | yes, against glibc | not yet |
 
 The model of an OCaml screen is a value: `update` gives the next model and an action, so a test
@@ -1033,10 +1036,10 @@ drawings a frame, C++ formats 1,024 bytes and keeps 256 bytes of drawings, and O
 drawings. A drawing that doesn't fit is an empty box.
 
 **The revision of the interface.** `QUBIX_INTERFACE` in the header is the revision of the C
-interface, now 2. It goes up when an app built against the older one could misread the kit: a
+interface, now 3. It goes up when an app built against the older one could misread the kit: a
 struct passed by value or one the kit writes changes its layout, a callback its signature or an
 enum its numbers. The app's `build.zig` names the revision it was written for, as
-`.interface = 2` in `b.dependency("kit", ...)`, and [c_app.zig](../kit/c_app.zig) stops a build
+`.interface = 3` in `b.dependency("kit", ...)`, and [c_app.zig](../kit/c_app.zig) stops a build
 for another revision, or one that names none, with a message that says what to do, before
 anything links. Each binding checks the header's revision when it is built, and the kit's tests
 compare the header's structs, sizes, offsets and callbacks with c_app.zig's for this computer,
@@ -1047,8 +1050,14 @@ build names no revision. Keep it on the kit it was made with, by pointing `build
 or migrate it: delete the copy (and `build.rs` in Rust), take the binding from the kit as the
 templates do (`Cargo.toml` in Rust, `qubix/dune` and `test/dune` in OCaml, the include path
 and stand-ins in `build.zig` in C++), register the root with the binding's helper instead of the
-five functions, and pass `.interface = 2`. Revision 2 also gave `qubix_theme` a `disabled` colour after
+five functions, and pass `.interface = 3`. Revision 2 also gave `qubix_theme` a `disabled` colour after
 `wallpaper`. The build never changes the app's files.
+
+Revision 3 let `qubix_app_tick` end the app and added `qubix_app_focused`. To move an app from
+revision 2, pass `.interface = 3`. In C++ nothing else changes: a `tick` that returns nothing
+still works. In Rust, `tick` of a `Page` or `Render` returns an `Action`, `Action::Stay` to go
+on. In OCaml, `~tick` gives the model and an action, as `update` does. Through `Navigation` and
+`MenuApp`, Back from a tick closes the open screen, as Back from a key does.
 
 `zig build` builds every template. Zig compiles C++ itself. For Rust it runs cargo,
 which builds the app as a static library. For OCaml it runs dune, which builds the

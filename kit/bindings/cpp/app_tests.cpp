@@ -5,6 +5,7 @@
 
 #include <qubix.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -103,6 +104,17 @@ void a_question_takes_every_key_and_names_its_answer() {
     check(badges(apply.hints()) == std::vector<std::string>{"z/c move", "esc review"}, test, "no enter");
 }
 
+void a_page_moves_a_list_and_stops_at_its_ends() {
+    const char *test = "a page moves the selection and stops at the first and last row";
+    qubix::ListState list{.selected = 999, .rows = 4};
+    check(list.move_by(-4, 1000) && list.selected == 995, test, "a page back");
+    check(list.move_by(100, 1000) && list.selected == 999, test, "past the end");
+    check(!list.move_by(1, 1000), test, "the last row moved on");
+    list.selected = 2;
+    check(list.move_by(-4, 1000) && list.selected == 0, test, "past the start");
+    check(!list.move_by(1, 0), test, "an empty list moved");
+}
+
 void controls_stay_in_their_limits() {
     const char *test = "controls stay in their limits and say what changed";
     auto volume = qubix::RangeState::of(0, 100, 10, 95);
@@ -170,10 +182,33 @@ void a_screen_reaches_the_kit_with_its_hints() {
     check(qubix::quits(qubix::Action::back) && !qubix::quits(qubix::Action::stay) && qubix::interval(std::nullopt) == -1, test, "the kit's answers");
 }
 
+/// Counter with a timer that Space starts and that ends the app when it runs out. It waits while
+/// the app is out of the front.
+struct Timed {
+    Counter counter;
+    uint32_t left_ms = 0;
+    bool away = false;
+
+    qubix::Action handle_key(const qubix::Key &key) {
+        if (key.down && qubix::is(key, QUBIX_KEY_SPACE)) {
+            left_ms = 300;
+            return qubix::Action::stay;
+        }
+        return counter.handle_key(key);
+    }
+    qubix::Screen view(qubix::Builder &b) const { return counter.view(b); }
+    std::optional<uint32_t> tick_interval() const { return left_ms > 0 && !away ? std::optional<uint32_t>(100) : std::nullopt; }
+    qubix::Action tick(uint32_t elapsed_ms) {
+        left_ms -= std::min(left_ms, elapsed_ms);
+        return left_ms == 0 ? qubix::Action::quit : qubix::Action::stay;
+    }
+    void focused(bool on) { away = !on; }
+};
+
 } // namespace
 
 // The registration of a root, as an app's main.cpp has it.
-QUBIX_APP(Counter)
+QUBIX_APP(Timed)
 
 namespace {
 
@@ -188,15 +223,27 @@ void the_root_keeps_its_state_between_calls() {
     check(qubix_app_handle_key(named(QUBIX_KEY_ESC)), test, "esc");
 }
 
+void the_root_hears_about_focus_and_a_tick_can_end_it() {
+    const char *test = "the registered root hears when the app leaves the front, and a tick can end the app";
+    check(!qubix_app_handle_key(named(QUBIX_KEY_SPACE)) && qubix_app_tick_interval() == 100, test, "space starts the timer");
+    qubix_app_focused(false);
+    check(qubix_app_tick_interval() == -1, test, "out of the front");
+    qubix_app_focused(true);
+    check(!qubix_app_tick(100), test, "time left");
+    check(qubix_app_tick(200), test, "time is up");
+}
+
 } // namespace
 
 int stand_ins::run_app_tests() {
     bindings_act_and_name_their_keys();
     a_question_takes_every_key_and_names_its_answer();
+    a_page_moves_a_list_and_stops_at_its_ends();
     controls_stay_in_their_limits();
     a_form_names_the_field_that_changed();
     a_menu_keeps_two_counters_apart();
     a_screen_reaches_the_kit_with_its_hints();
     the_root_keeps_its_state_between_calls();
+    the_root_hears_about_focus_and_a_tick_can_end_it();
     return failures;
 }

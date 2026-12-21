@@ -375,8 +375,9 @@ impl Render for App {
         Some(16)
     }
 
-    fn tick(&mut self, elapsed_ms: u32) {
+    fn tick(&mut self, elapsed_ms: u32) -> Action {
         self.update((elapsed_ms as f32 / 1000.0).min(MAX_STEP));
+        Action::Stay
     }
 }
 

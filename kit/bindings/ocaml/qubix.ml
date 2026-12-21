@@ -404,6 +404,8 @@ module List_state = struct
   (* Keeps the selection on a list of this many rows, such as one that a filter made shorter. *)
   external clamp : t -> int -> unit = "qubix_ml_list_clamp" [@@noalloc]
 
+  external move_number : t -> int -> int -> int = "qubix_ml_list_move_by"
+
   (* Moves the selection on a list of count rows. The kit numbers what happened; the row is
      the selection it leaves. *)
   let handle_key state key count =
@@ -412,6 +414,10 @@ module List_state = struct
     | 2 -> Some (Confirm state.selected)
     | 3 -> Some Cancel
     | _ -> None
+
+  (* Moves the selection by a number of rows, such as a page of them, stopping at the first and
+     the last row. None when it was there already. *)
+  let move_by state steps count = if move_number state steps count = 1 then Some (Select state.selected) else None
 end
 
 (* The chosen one of a few options side by side, such as tabs or the states of a demo. *)
@@ -1344,10 +1350,12 @@ module Page = struct
     update : key -> Action.t;
     view : Builder.t -> Screen.t;
     tick_interval : unit -> int option;
-    tick : int -> unit;
+    tick : int -> Action.t;
   }
 
-  let make ?(tick_interval = fun _ -> None) ?(tick = fun model _ -> model) ~init ~update ~view () =
+  (* tick gives the next model and an action, as update does, so that the time can end the
+     screen or the app, as when the work it waited for has ended. *)
+  let make ?(tick_interval = fun _ -> None) ?(tick = fun model _ -> (model, Action.Stay)) ~init ~update ~view () =
     let model = ref (init ()) in
     {
       update =
@@ -1357,7 +1365,11 @@ module Page = struct
           action);
       view = (fun b -> view b !model);
       tick_interval = (fun () -> tick_interval !model);
-      tick = (fun elapsed_ms -> model := tick !model elapsed_ms);
+      tick =
+        (fun elapsed_ms ->
+          let next, action = tick !model elapsed_ms in
+          model := next;
+          action);
     }
 end
 
@@ -1386,6 +1398,13 @@ module Navigation = struct
         navigation.current <- None;
         List.iter (fun release -> ignore ((snd navigation.pages.(index)).update release)) (Held_keys.hand_over navigation.held)
 
+  (* Back from the open page closes it; any other action goes on. *)
+  let after navigation = function
+    | Action.Back ->
+        close navigation;
+        Action.Stay
+    | action -> action
+
   (* Gives a key to the open page and returns what is left of its action: Back closes the page.
      None when no page is open: the key is the home's. *)
   let update navigation key =
@@ -1394,16 +1413,15 @@ module Navigation = struct
     | Some own -> (
         match navigation.current with
         | None -> None
-        | Some index -> (
-            match (snd navigation.pages.(index)).update own with
-            | Action.Back ->
-                close navigation;
-                Some Action.Stay
-            | action -> Some action))
+        | Some index -> Some (after navigation ((snd navigation.pages.(index)).update own)))
 
   let view navigation b = Option.map (fun index -> (snd navigation.pages.(index)).view b) navigation.current
   let tick_interval navigation = Option.bind navigation.current (fun index -> (snd navigation.pages.(index)).tick_interval ())
-  let tick navigation elapsed_ms = Option.iter (fun index -> (snd navigation.pages.(index)).tick elapsed_ms) navigation.current
+  (* Gives the time to the open page. Its Back closes it, as a key's does. *)
+  let tick navigation elapsed_ms =
+    match navigation.current with
+    | None -> Action.Stay
+    | Some index -> after navigation ((snd navigation.pages.(index)).tick elapsed_ms)
 end
 
 (* An app that is a menu of pages: F/X choose one, Enter opens it, and its Back returns to the
@@ -1427,9 +1445,7 @@ module Menu_app = struct
 
   let tick_interval app = Navigation.tick_interval app.navigation
 
-  let tick app elapsed_ms =
-    Navigation.tick app.navigation elapsed_ms;
-    app
+  let tick app elapsed_ms = (app, Navigation.tick app.navigation elapsed_ms)
 
   let view b app =
     match Navigation.view app.navigation b with
@@ -1451,7 +1467,7 @@ end
 module App = struct
   let quits = function Action.Stay -> false | Action.Back | Action.Quit -> true
 
-  let register ~init ~update ~draw ~tick_interval ~tick =
+  let register ~init ~update ~draw ~tick_interval ~tick ~focused =
     let model = ref None in
     let current () =
       match !model with
@@ -1467,7 +1483,11 @@ module App = struct
         quits action);
     Callback.register "qubix_render" (fun () -> draw (current ()));
     Callback.register "qubix_tick_interval" (fun () -> Option.value (tick_interval (current ())) ~default:(-1));
-    Callback.register "qubix_tick" (fun elapsed_ms -> model := Some (tick (current ()) elapsed_ms))
+    Callback.register "qubix_tick" (fun elapsed_ms ->
+        let next, action = tick (current ()) elapsed_ms in
+        model := Some next;
+        quits action);
+    Callback.register "qubix_focused" (fun on -> model := Some (focused (current ()) on))
 
   (* The frame of a view: the kit's plain background, then the screen the view returns. *)
   let draw_view view model =
@@ -1475,10 +1495,15 @@ module App = struct
     clear theme.background;
     Ui.frame (fun () -> show (view { Builder.theme; status = status () } model))
 
-  let mount ?(tick_interval = fun _ -> None) ?(tick = fun model _ -> model) ~init ~update ~view () =
-    register ~init ~update ~draw:(draw_view view) ~tick_interval ~tick
+  (* tick gives the next model and an action, as update does. focused hears when the app leaves
+     the front and comes back: out of the front it draws nothing and gets no keys, but ticks go
+     on, and the release of a key held then goes elsewhere, so end there what it started. *)
+  let mount ?(tick_interval = fun _ -> None) ?(tick = fun model _ -> (model, Action.Stay)) ?(focused = fun model _ -> model) ~init ~update ~view
+      () =
+    register ~init ~update ~draw:(draw_view view) ~tick_interval ~tick ~focused
 
   (* A root that draws its frames itself, with the canvas and frames of the Ui it opens. *)
-  let mount_render ?(tick_interval = fun _ -> None) ?(tick = fun model _ -> model) ~init ~update ~render () =
-    register ~init ~update ~draw:(fun model -> render model { theme = theme (); status = status () }) ~tick_interval ~tick
+  let mount_render ?(tick_interval = fun _ -> None) ?(tick = fun model _ -> (model, Action.Stay)) ?(focused = fun model _ -> model) ~init
+      ~update ~render () =
+    register ~init ~update ~draw:(fun model -> render model { theme = theme (); status = status () }) ~tick_interval ~tick ~focused
 end

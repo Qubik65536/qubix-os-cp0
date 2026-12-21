@@ -1158,6 +1158,7 @@ extern "C" {
     fn qubix_list_key(state: *mut ListState, key: Key, count: usize) -> u32;
     fn qubix_list_first(state: *const ListState, count: usize) -> u32;
     fn qubix_list_clamp(state: *mut ListState, count: usize);
+    fn qubix_list_move_by(state: *mut ListState, steps: i32, count: usize) -> u32;
     fn qubix_tabs_key(state: *mut TabsState, key: Key, count: usize) -> u32;
     fn qubix_tabs_next(state: *mut TabsState, count: usize) -> u32;
     fn qubix_ui_list_window_with(
@@ -1290,6 +1291,15 @@ impl ListState {
     /// The first row in view, in a list of count rows.
     pub fn first(&self, count: usize) -> usize {
         unsafe { qubix_list_first(self, count) as usize }
+    }
+
+    /// Moves the selection by a number of rows, such as a page of them, stopping at the first
+    /// and the last row. None when it was there already.
+    pub fn move_by(&mut self, steps: i32, count: usize) -> Option<ListEvent> {
+        match unsafe { qubix_list_move_by(self, steps, count) } {
+            1 => Some(ListEvent::Select(self.selected as usize)),
+            _ => None,
+        }
     }
 }
 
@@ -3161,6 +3171,19 @@ pub mod stand_ins {
     extern "C" fn qubix_list_clamp(state: *mut ListState, count: usize) {
         let state = unsafe { &mut *state };
         state.selected = state.selected.min((count as u32).saturating_sub(1));
+    }
+    #[no_mangle]
+    extern "C" fn qubix_list_move_by(state: *mut ListState, steps: i32, count: usize) -> u32 {
+        let state = unsafe { &mut *state };
+        if count == 0 {
+            return 0;
+        }
+        let target = (i64::from(state.selected) + i64::from(steps)).clamp(0, count as i64 - 1) as u32;
+        if target == state.selected {
+            return 0;
+        }
+        state.selected = target;
+        1
     }
     fn tabs_move(state: &mut TabsState, forward: bool, count: u32) -> u32 {
         if count == 0 {

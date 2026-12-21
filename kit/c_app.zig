@@ -1,5 +1,5 @@
 //! The main program of an app written in C++, Rust or OCaml. The kit runs the app and calls
-//! the five qubix_app_ functions; the app draws with the exported functions below and keeps
+//! the six qubix_app_ functions; the app draws with the exported functions below and keeps
 //! its text fields here. It may also build its screens with the Ui, through the qubix_ui_
 //! and qubix_element_ functions. include/qubix.h declares both sides.
 
@@ -8,7 +8,7 @@ const std = @import("std");
 const kit = @import("kit");
 
 /// The revision of the C interface, as QUBIX_INTERFACE in include/qubix.h.
-pub const interface = 2;
+pub const interface = 3;
 
 const migration = "see docs/how-it-works.md, Apps in C++, Rust and OCaml. The build changed no file of the app.";
 
@@ -81,7 +81,8 @@ extern fn qubix_app_start() void;
 extern fn qubix_app_handle_key(key: Key) bool;
 extern fn qubix_app_render(canvas: *kit.Canvas, context: *const Context) void;
 extern fn qubix_app_tick_interval() i32;
-extern fn qubix_app_tick(elapsed_ms: u32) void;
+extern fn qubix_app_tick(elapsed_ms: u32) bool;
+extern fn qubix_app_focused(on: bool) void;
 
 /// The context of the frame being drawn, for the widgets.
 var frame: kit.Context = undefined;
@@ -996,6 +997,16 @@ export fn qubix_list_clamp(state: *ListState, count: usize) void {
     state.selected = @intCast(list.selected);
 }
 
+export fn qubix_list_move_by(state: *ListState, steps: i32, count: usize) u32 {
+    var list = listStateOf(state);
+    defer {
+        state.selected = @intCast(list.selected);
+        state.top = @intCast(list.top);
+    }
+    const outcome = list.moveBy(steps, count) orelse return 0;
+    return @as(u32, @backingInt(std.meta.activeTag(outcome))) + 1;
+}
+
 export fn qubix_tabs_init() TabsState {
     return .{ .selected = 0, .wrap = true, .vertical = false, .disabled = false };
 }
@@ -1355,8 +1366,12 @@ const App = struct {
         return if (interval < 0) null else @intCast(interval);
     }
 
-    pub fn tick(_: *App, elapsed_ms: u32) void {
-        qubix_app_tick(elapsed_ms);
+    pub fn tick(_: *App, elapsed_ms: u32) kit.Action {
+        return if (qubix_app_tick(elapsed_ms)) .quit else .none;
+    }
+
+    pub fn focused(_: *App, on: bool) void {
+        qubix_app_focused(on);
     }
 };
 
@@ -1577,6 +1592,7 @@ test "the structs, revision and callbacks of the header are those the kit reads"
             .{ c.qubix_app_render, qubix_app_render },
             .{ c.qubix_app_tick_interval, qubix_app_tick_interval },
             .{ c.qubix_app_tick, qubix_app_tick },
+            .{ c.qubix_app_focused, qubix_app_focused },
             .{ c.qubix_use_view, qubix_use_view },
             .{ c.qubix_ui_screen, qubix_ui_screen },
         }) |pair| if (!sameSignature(@TypeOf(pair[0]), @TypeOf(pair[1]))) @compileError("a callback differs from the header");
@@ -1932,6 +1948,22 @@ test "line heights, a point in a rect and a clamped list through the C interface
     try std.testing.expectEqual(2, state.selected);
     qubix_list_clamp(&state, 0);
     try std.testing.expectEqual(0, state.selected);
+}
+
+test "a list moved by a page through the C interface stops at its ends, as ListState.moveBy does" {
+    const h = @import("qubix_h");
+    var state = qubix_list_init();
+    state.rows = 4;
+    try std.testing.expectEqual(@as(u32, h.QUBIX_LIST_SELECT), qubix_list_move_by(&state, 4, 10));
+    try std.testing.expectEqual(4, state.selected);
+    try std.testing.expectEqual(1, state.top);
+    try std.testing.expectEqual(@as(u32, h.QUBIX_LIST_SELECT), qubix_list_move_by(&state, 100, 10));
+    try std.testing.expectEqual(9, state.selected);
+    try std.testing.expectEqual(6, state.top);
+    try std.testing.expectEqual(@as(u32, h.QUBIX_LIST_NONE), qubix_list_move_by(&state, 1, 10));
+    try std.testing.expectEqual(@as(u32, h.QUBIX_LIST_SELECT), qubix_list_move_by(&state, -20, 10));
+    try std.testing.expectEqual(0, state.selected);
+    try std.testing.expectEqual(@as(u32, h.QUBIX_LIST_NONE), qubix_list_move_by(&state, 1, 0));
 }
 
 test "a list window with coloured values, bitmaps and dense rows through the C interface draws what the Ui draws" {

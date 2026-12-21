@@ -23,8 +23,8 @@
 #include <variant>
 #include <vector>
 
-// The binding and the header come from one kit; this binding is written for revision 2.
-static_assert(QUBIX_INTERFACE == 2, "qubix.hpp is written for revision 2 of the kit's C interface, and qubix.h has another: take both from one kit");
+// The binding and the header come from one kit; this binding is written for revision 3.
+static_assert(QUBIX_INTERFACE == 3, "qubix.hpp is written for revision 3 of the kit's C interface, and qubix.h has another: take both from one kit");
 
 namespace qubix {
 
@@ -500,6 +500,17 @@ struct ListState {
     size_t first(size_t count) const {
         qubix_list_state state = raw();
         return qubix_list_first(&state, count);
+    }
+
+    /// Moves the selection by a number of rows, such as a page of them, stopping at the first
+    /// and the last row. None when it was there already.
+    std::optional<ListEvent> move_by(int32_t steps, size_t count) {
+        qubix_list_state state = raw();
+        uint32_t happened = qubix_list_move_by(&state, steps, count);
+        selected = state.selected;
+        top = state.top;
+        if (happened == QUBIX_LIST_NONE) return std::nullopt;
+        return ListEvent{ListEvent::select, selected};
     }
 };
 
@@ -1750,7 +1761,9 @@ template <void (*view)(Ui &)> void use_view() {
 // Screens that open from a menu, and the registration of the root.
 
 /// A screen of an app, or the whole app: it handles keys and returns a Screen for each frame.
-/// It may also have tick_interval, which gives std::optional<uint32_t>, and tick.
+/// It may also have tick_interval, which gives std::optional<uint32_t>, and tick, which may
+/// return an Action, such as quit when the work it waited for has ended. A root may have
+/// focused(bool), which the kit calls when the app leaves the front and comes back.
 template <class T>
 concept Page = requires(T &page, const T &shown, const Key &key, Ui &b) {
     { page.handle_key(key) } -> std::same_as<Action>;
@@ -1764,8 +1777,19 @@ template <class T> auto tick_interval_of(const T &page) {
     if constexpr (requires { page.tick_interval(); }) return page.tick_interval();
     else return std::optional<uint32_t>{};
 }
-template <class T> void tick_of(T &page, uint32_t elapsed_ms) {
-    if constexpr (requires { page.tick(elapsed_ms); }) page.tick(elapsed_ms);
+template <class T> auto tick_of(T &page, uint32_t elapsed_ms) {
+    if constexpr (requires { { page.tick(elapsed_ms) } -> std::same_as<void>; }) {
+        page.tick(elapsed_ms);
+        return Action::stay;
+    } else if constexpr (requires { page.tick(elapsed_ms); }) {
+        return page.tick(elapsed_ms);
+    } else {
+        return Action::stay;
+    }
+}
+/// Tells a root that has focused(bool) that the app left the front, or came back.
+template <class T> void focused_of(T &page, bool on) {
+    if constexpr (requires { page.focused(on); }) page.focused(on);
 }
 
 /// A page of any type, as a menu keeps it.
@@ -1775,7 +1799,7 @@ class AnyPage {
     virtual Action handle_key(const Key &key) = 0;
     virtual Screen view(Ui &b) const = 0;
     virtual std::optional<uint32_t> tick_interval() const = 0;
-    virtual void tick(uint32_t elapsed_ms) = 0;
+    virtual Action tick(uint32_t elapsed_ms) = 0;
 };
 
 template <Page P> class PageOf final : public AnyPage {
@@ -1784,7 +1808,7 @@ template <Page P> class PageOf final : public AnyPage {
     Action handle_key(const Key &key) override { return page.handle_key(key); }
     Screen view(Ui &b) const override { return page.view(b); }
     std::optional<uint32_t> tick_interval() const override { return tick_interval_of(page); }
-    void tick(uint32_t elapsed_ms) override { tick_of(page, elapsed_ms); }
+    Action tick(uint32_t elapsed_ms) override { return tick_of(page, elapsed_ms); }
 };
 
 /// A page of a menu: its name and its own state.
@@ -1831,10 +1855,7 @@ class Navigation {
         std::optional<Key> own = held_.filter(key);
         if (!own) return Action::stay;
         if (!current_) return std::nullopt;
-        Action action = pages_[*current_].page->handle_key(*own);
-        if (action != Action::back) return action;
-        close();
-        return Action::stay;
+        return after(pages_[*current_].page->handle_key(*own));
     }
     std::optional<Screen> view(Ui &b) const {
         if (!current_) return std::nullopt;
@@ -1842,11 +1863,17 @@ class Navigation {
     }
     /// When the open page wants time. A closed page gets none.
     std::optional<uint32_t> tick_interval() const { return current_ ? pages_[*current_].page->tick_interval() : std::nullopt; }
-    void tick(uint32_t elapsed_ms) {
-        if (current_) pages_[*current_].page->tick(elapsed_ms);
-    }
+    /// Gives the time to the open page. Its back closes it, as a key's does.
+    Action tick(uint32_t elapsed_ms) { return current_ ? after(pages_[*current_].page->tick(elapsed_ms)) : Action::stay; }
 
   private:
+    /// Back from the open page closes it; any other action goes on.
+    Action after(Action action) {
+        if (action != Action::back) return action;
+        close();
+        return Action::stay;
+    }
+
     std::vector<MenuPage> pages_;
     std::optional<size_t> current_;
     HeldKeys held_;
@@ -1872,7 +1899,7 @@ class MenuApp {
         return Action::stay;
     }
     std::optional<uint32_t> tick_interval() const { return navigation.tick_interval(); }
-    void tick(uint32_t elapsed_ms) { navigation.tick(elapsed_ms); }
+    Action tick(uint32_t elapsed_ms) { return navigation.tick(elapsed_ms); }
 
     Screen view(Ui &b) const {
         if (std::optional<Screen> open = navigation.view(b)) return *open;
@@ -1924,7 +1951,7 @@ template <class R> R &root() {
 
 } // namespace qubix
 
-/// The five functions that the kit calls, for a root type and a way to draw it.
+/// The six functions that the kit calls, for a root type and a way to draw it.
 #define QUBIX_REGISTER_(Root, draw)                                                                                         \
     extern "C" void qubix_app_start(void) { ::qubix::root<Root>(); }                                                        \
     extern "C" bool qubix_app_handle_key(qubix_key key) { return ::qubix::quits(::qubix::root<Root>().handle_key(key)); }    \
@@ -1934,9 +1961,12 @@ template <class R> R &root() {
     extern "C" int32_t qubix_app_tick_interval(void) {                                                                      \
         return ::qubix::interval(::qubix::tick_interval_of(::qubix::root<Root>()));                                         \
     }                                                                                                                       \
-    extern "C" void qubix_app_tick(uint32_t elapsed_ms) { ::qubix::tick_of(::qubix::root<Root>(), elapsed_ms); }
+    extern "C" bool qubix_app_tick(uint32_t elapsed_ms) {                                                                   \
+        return ::qubix::quits(::qubix::tick_of(::qubix::root<Root>(), elapsed_ms));                                         \
+    }                                                                                                                       \
+    extern "C" void qubix_app_focused(bool on) { ::qubix::focused_of(::qubix::root<Root>(), on); }
 
-/// Registers the root of the app, a qubix::Page, with the kit: it defines the five functions
+/// Registers the root of the app, a qubix::Page, with the kit: it defines the six functions
 /// the kit calls, keeps the root between them, and turns back or quit at the root into the end
 /// of the app. Use it once, at the app's entry point, never in a screen another app may open.
 #define QUBIX_APP(Root)                                                                                                     \

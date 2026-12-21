@@ -1,10 +1,10 @@
-/* The OCaml side of the kit's C interface: the five qubix_app_ functions call the closures that
+/* The OCaml side of the kit's C interface: the six qubix_app_ functions call the closures that
  * app.ml registers, and the qubix_ml_ functions are the externals of qubix.ml. Drawing, and
  * building screens with the Ui, go to the frame being rendered. */
 #include <qubix.h>
 
-#if QUBIX_INTERFACE != 2
-#error "qubix_stubs.c is written for revision 2 of the kit's C interface, and qubix.h has another: take both from one kit"
+#if QUBIX_INTERFACE != 3
+#error "qubix_stubs.c is written for revision 3 of the kit's C interface, and qubix.h has another: take both from one kit"
 #endif
 
 #include <caml/alloc.h>
@@ -76,7 +76,9 @@ void qubix_app_render(qubix_canvas *frame_canvas, const qubix_context *frame_con
 
 int32_t qubix_app_tick_interval(void) { return Int_val(call("qubix_tick_interval", Val_unit)); }
 
-void qubix_app_tick(uint32_t elapsed_ms) { call("qubix_tick", Val_int(elapsed_ms)); }
+bool qubix_app_tick(uint32_t elapsed_ms) { return Bool_val(call("qubix_tick", Val_int(elapsed_ms))); }
+
+void qubix_app_focused(bool on) { call("qubix_focused", Val_bool(on)); }
 
 value qubix_ml_fill(value rect, value color) {
     qubix_fill(canvas, rect_of(rect), color_of(color));
@@ -485,6 +487,14 @@ value qubix_ml_list_clamp(value state, value count) {
     qubix_list_clamp(&list, (size_t)Long_val(count));
     Store_field(state, 0, Val_long(list.selected));
     return Val_unit;
+}
+
+value qubix_ml_list_move_by(value state, value steps, value count) {
+    qubix_list_state list = list_state_of(state);
+    uint32_t outcome = qubix_list_move_by(&list, (int32_t)Long_val(steps), (size_t)Long_val(count));
+    Store_field(state, 0, Val_long(list.selected));
+    Store_field(state, 2, Val_long(list.top));
+    return Val_int(outcome);
 }
 
 value qubix_ml_tabs_key(value state, value key, value count) {

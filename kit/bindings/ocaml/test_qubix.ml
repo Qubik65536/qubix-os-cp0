@@ -146,6 +146,8 @@ let test_limits () =
 external press_root : key -> bool = "stand_in_press"
 external root_tick_interval : unit -> int = "stand_in_tick_interval"
 external render_root : unit -> unit = "stand_in_render"
+external tick_root : int -> bool = "stand_in_tick"
+external focus_root : bool -> unit = "stand_in_focused"
 
 let test_mount () =
   (* The registration of a root, as an app's app.ml has it. *)
@@ -157,9 +159,51 @@ let test_mount () =
   check "the root's screen shows its count" (List.exists (fun line -> line = "hint z -") (String.split_on_char '\n' (notes ())));
   check "esc ends the app" (press_root (key Key.esc))
 
+(* Counter with a timer that Space starts and that ends the app when it runs out. It waits while
+   the app is out of the front. *)
+module Timed = struct
+  type model = { counter : Counter.model; left_ms : int; away : bool }
+
+  let init () = { counter = Counter.init (); left_ms = 0; away = false }
+
+  let update model key =
+    if key.down && is key Key.space then ({ model with left_ms = 300 }, Action.Stay)
+    else
+      let counter, action = Counter.update model.counter key in
+      ({ model with counter }, action)
+
+  let view b model = Counter.view b model.counter
+  let tick_interval model = if model.left_ms > 0 && not model.away then Some 100 else None
+
+  let tick model elapsed_ms =
+    let left_ms = max 0 (model.left_ms - elapsed_ms) in
+    ({ model with left_ms }, if left_ms = 0 then Action.Quit else Action.Stay)
+
+  let focused model on = { model with away = not on }
+end
+
+let test_time_and_focus () =
+  Qubix.App.mount ~tick_interval:Timed.tick_interval ~tick:Timed.tick ~focused:Timed.focused ~init:Timed.init ~update:Timed.update
+    ~view:Timed.view ();
+  check "space starts the timer" ((not (press_root (key Key.space))) && root_tick_interval () = 100);
+  focus_root false;
+  check "out of the front it waits" (root_tick_interval () = -1);
+  focus_root true;
+  check "time is left" (not (tick_root 100));
+  check "the end of the time ends the app" (tick_root 200)
+
+let test_move_by () =
+  let list = List_state.make ~rows:4 () in
+  check "a page down" (List_state.move_by list 4 10 = Some (List_state.Select 4));
+  check "past the end stops at the last row" (List_state.move_by list 100 10 = Some (List_state.Select 9));
+  check "at the end it stays" (List_state.move_by list 1 10 = None);
+  check "an empty list stays" (List_state.move_by list 1 0 = None)
+
 let () =
   test_bindings ();
   test_mount ();
+  test_time_and_focus ();
+  test_move_by ();
   test_limits ();
   test_counter ();
   test_question ();

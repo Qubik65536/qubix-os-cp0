@@ -1228,7 +1228,15 @@ pub trait Page {
     fn tick_interval(&self) -> Option<u32> {
         None
     }
-    fn tick(&mut self, _elapsed_ms: u32) {}
+    /// The time since the last tick. It may end the screen, or the app, as when the work it
+    /// waited for has ended.
+    fn tick(&mut self, _elapsed_ms: u32) -> Action {
+        Action::Stay
+    }
+    /// At the root: the app left the front, or came back. Out of the front it draws nothing
+    /// and gets no keys, but ticks go on. The release of a key held then goes elsewhere, so
+    /// end here what it started.
+    fn focused(&mut self, _on: bool) {}
 }
 
 /// A root that draws its frames itself, with the canvas and with frames of the Ui that it
@@ -1239,7 +1247,12 @@ pub trait Render {
     fn tick_interval(&self) -> Option<u32> {
         None
     }
-    fn tick(&mut self, _elapsed_ms: u32) {}
+    /// As Page::tick.
+    fn tick(&mut self, _elapsed_ms: u32) -> Action {
+        Action::Stay
+    }
+    /// As Page::focused.
+    fn focused(&mut self, _on: bool) {}
 }
 
 /// The rows of a menu that fit between the bars.
@@ -1303,13 +1316,17 @@ impl Navigation {
             return Some(Action::Stay);
         };
         let index = self.current?;
-        match self.pages[index].1.handle_key(&own) {
-            Action::Back => {
-                self.close();
-                Some(Action::Stay)
-            }
-            other => Some(other),
+        let action = self.pages[index].1.handle_key(&own);
+        Some(self.after(action))
+    }
+
+    /// Back from the open page closes it; any other action goes on.
+    fn after(&mut self, action: Action) -> Action {
+        if action != Action::Back {
+            return action;
         }
+        self.close();
+        Action::Stay
     }
 
     pub fn view<'f>(&self, b: &Builder<'f>) -> Option<Screen<'f>> {
@@ -1321,10 +1338,13 @@ impl Navigation {
         self.pages[self.current?].1.tick_interval()
     }
 
-    pub fn tick(&mut self, elapsed_ms: u32) {
-        if let Some(index) = self.current {
-            self.pages[index].1.tick(elapsed_ms);
-        }
+    /// Gives the time to the open page. Its Back closes it, as a key's does.
+    pub fn tick(&mut self, elapsed_ms: u32) -> Action {
+        let Some(index) = self.current else {
+            return Action::Stay;
+        };
+        let action = self.pages[index].1.tick(elapsed_ms);
+        self.after(action)
     }
 }
 
@@ -1364,8 +1384,8 @@ impl Page for MenuApp {
         self.navigation.tick_interval()
     }
 
-    fn tick(&mut self, elapsed_ms: u32) {
-        self.navigation.tick(elapsed_ms);
+    fn tick(&mut self, elapsed_ms: u32) -> Action {
+        self.navigation.tick(elapsed_ms)
     }
 
     fn view<'f>(&self, b: &Builder<'f>) -> Screen<'f> {
@@ -1422,7 +1442,7 @@ pub unsafe fn render_root<R: Render>(root: &mut R, canvas: *mut RawCanvas, conte
 }
 
 /// Registers the root of the app, a Page with a Default value, with the kit: it exports the
-/// five functions the kit calls, keeps the root between them, and turns Back or Quit at the
+/// six functions the kit calls, keeps the root between them, and turns Back or Quit at the
 /// root into the end of the app. Use it once, at the app's entry point, never in a screen
 /// that another app may open.
 ///
@@ -1477,8 +1497,13 @@ macro_rules! __register {
         }
 
         #[no_mangle]
-        pub extern "C" fn qubix_app_tick(elapsed_ms: u32) {
-            QUBIX_ROOT.with_borrow_mut(|root| <$root as $role>::tick(root, elapsed_ms));
+        pub extern "C" fn qubix_app_tick(elapsed_ms: u32) -> bool {
+            QUBIX_ROOT.with_borrow_mut(|root| $crate::quits(<$root as $role>::tick(root, elapsed_ms)))
+        }
+
+        #[no_mangle]
+        pub extern "C" fn qubix_app_focused(on: bool) {
+            QUBIX_ROOT.with_borrow_mut(|root| <$root as $role>::focused(root, on));
         }
     };
 }
@@ -1694,14 +1719,55 @@ mod tests {
     }
 }
 
-/// The registration of a root, as an app's lib.rs has it, and the five functions it exports.
+/// The registration of a root, as an app's lib.rs has it, and the six functions it exports.
 #[cfg(test)]
 mod registration {
     use super::tests::Counter;
+    use super::{Action, Builder, Page, Screen};
     use crate::stand_ins::{context, THEME};
     use crate::{key, Key};
 
-    crate::app!(Counter);
+    /// Counter with a timer that Space starts and that ends the app when it runs out. It
+    /// waits while the app is out of the front.
+    #[derive(Default)]
+    struct Timed {
+        counter: Counter,
+        left_ms: u32,
+        away: bool,
+    }
+
+    impl Page for Timed {
+        fn handle_key(&mut self, key: &Key) -> Action {
+            if key.down && key.is(key::SPACE) {
+                self.left_ms = 300;
+                return Action::Stay;
+            }
+            self.counter.handle_key(key)
+        }
+
+        fn view<'f>(&self, b: &Builder<'f>) -> Screen<'f> {
+            self.counter.view(b)
+        }
+
+        fn tick_interval(&self) -> Option<u32> {
+            (self.left_ms > 0 && !self.away).then_some(100)
+        }
+
+        fn tick(&mut self, elapsed_ms: u32) -> Action {
+            self.left_ms = self.left_ms.saturating_sub(elapsed_ms);
+            if self.left_ms == 0 {
+                Action::Quit
+            } else {
+                Action::Stay
+            }
+        }
+
+        fn focused(&mut self, on: bool) {
+            self.away = !on;
+        }
+    }
+
+    crate::app!(Timed);
 
     #[test]
     fn the_root_keeps_its_state_between_calls_and_back_ends_the_app() {
@@ -1712,5 +1778,17 @@ mod registration {
         unsafe { qubix_app_render(std::ptr::null_mut(), &context(&THEME)) };
         assert!(crate::stand_ins::built(|frame| frame.calls.contains(&"title count 2".to_string())));
         assert!(qubix_app_handle_key(Key::named(key::ESC)));
+    }
+
+    #[test]
+    fn the_root_hears_when_the_app_leaves_the_front_and_a_tick_can_end_it() {
+        qubix_app_start();
+        assert!(!qubix_app_handle_key(Key::named(key::SPACE)));
+        assert_eq!(qubix_app_tick_interval(), 100);
+        qubix_app_focused(false);
+        assert_eq!(qubix_app_tick_interval(), -1);
+        qubix_app_focused(true);
+        assert!(!qubix_app_tick(100));
+        assert!(qubix_app_tick(200));
     }
 }

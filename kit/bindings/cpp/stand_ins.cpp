@@ -8,6 +8,8 @@
 // binding and of apps.
 #include "stand_ins.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <deque>
 #include <vector>
@@ -340,6 +342,13 @@ uint32_t qubix_list_key(qubix_list_state *state, qubix_key key, size_t count) {
 uint32_t qubix_list_first(const qubix_list_state *, size_t) { return 0; }
 void qubix_list_clamp(qubix_list_state *state, size_t count) {
     if (state->selected >= count) state->selected = count > 0 ? static_cast<uint32_t>(count - 1) : 0;
+}
+uint32_t qubix_list_move_by(qubix_list_state *state, int32_t steps, size_t count) {
+    if (count == 0) return QUBIX_LIST_NONE;
+    auto target = static_cast<uint32_t>(std::clamp<int64_t>(int64_t{state->selected} + steps, 0, static_cast<int64_t>(count) - 1));
+    if (target == state->selected) return QUBIX_LIST_NONE;
+    state->selected = target;
+    return QUBIX_LIST_SELECT;
 }
 
 qubix_tabs_state qubix_tabs_init(void) { return {0, true, false, false}; }

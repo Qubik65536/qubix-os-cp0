@@ -156,6 +156,8 @@ static void note(const char *format, ...) {
 /* Calls what Qubix.App.mount registered for a key, as the kit's stubs do, and says whether it ends the app. */
 value stand_in_press(value key) { return caml_callback(*caml_named_value("qubix_handle_key"), key); }
 value stand_in_tick_interval(value unit) { return caml_callback(*caml_named_value("qubix_tick_interval"), unit); }
+value stand_in_tick(value elapsed_ms) { return caml_callback(*caml_named_value("qubix_tick"), elapsed_ms); }
+value stand_in_focused(value on) { return caml_callback(*caml_named_value("qubix_focused"), on); }
 value stand_in_render(value unit) { return caml_callback(*caml_named_value("qubix_render"), unit); }
 
 value stand_in_notes(value unit) {
@@ -213,6 +215,16 @@ value qubix_ml_list_key(value state, value key, value count) {
 value qubix_ml_list_clamp(value state, value count) {
     if (Long_val(Field(state, 0)) >= Long_val(count)) Store_field(state, 0, Val_long(Long_val(count) > 0 ? Long_val(count) - 1 : 0));
     return Val_unit;
+}
+
+value qubix_ml_list_move_by(value state, value steps, value count) {
+    long selected = Long_val(Field(state, 0)), last = Long_val(count) - 1;
+    long target = selected + Long_val(steps);
+    if (Long_val(count) == 0) return Val_int(0);
+    target = target < 0 ? 0 : target > last ? last : target;
+    if (target == selected) return Val_int(0);
+    Store_field(state, 0, Val_long(target));
+    return Val_int(1);
 }
 
 value qubix_ml_list_first(value state, value count) {
