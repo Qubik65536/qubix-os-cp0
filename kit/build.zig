@@ -1,7 +1,7 @@
 //! Builds the kit as a package, so that apps can depend on it alone.
 //!
 //!     zig build test        the kit's own tests, and those of the examples
-//!     zig build examples    the Counter and Tools examples, in zig-out/bin
+//!     zig build examples    the Counter, Tools and Invite examples, in zig-out/bin
 //!
 //! An app adds it to build.zig.zon and imports the module "kit". See templates/zig.
 
@@ -54,9 +54,14 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&addInterfaceTests(b, other_kit, other, optimize).step);
     }
 
-    // Counter on its own, and Tools, which opens two of them beside other screens.
-    const examples_step = b.step("examples", "Build the Counter and Tools examples");
-    for ([_][2][]const u8{ .{ "tools", "examples/tools/main.zig" }, .{ "counter", "examples/tools/counter_main.zig" } }) |example| {
+    // Counter on its own, Tools, which opens two of them beside other screens, and Invite, a
+    // search and a form with a question.
+    const examples_step = b.step("examples", "Build the Counter, Tools and Invite examples");
+    for ([_][2][]const u8{
+        .{ "tools", "examples/tools/main.zig" },
+        .{ "counter", "examples/tools/counter_main.zig" },
+        .{ "invite", "examples/invite/main.zig" },
+    }) |example| {
         const module = b.createModule(.{
             .root_source_file = b.path(example[1]),
             .target = target,
