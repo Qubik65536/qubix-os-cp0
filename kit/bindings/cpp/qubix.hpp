@@ -1423,6 +1423,10 @@ class Ui {
     void title(std::string_view title) { qubix_ui_title(title.data(), title.size()); }
     /// A key and what it does. Hints that don't fit are left out from the end.
     void hint(std::string_view key, std::string_view action) { qubix_ui_hint(key.data(), key.size(), action.data(), action.size()); }
+    /// Hints from bindings, such as a control's, as Ui.addHints does in Zig.
+    void add_hints(const Hints &shown) {
+        for (const HintItem &item : shown) hint(item.badge(), item.action);
+    }
     void hints(std::span<const Hint> all) {
         for (const Hint &each : all) hint(each.key, each.action);
     }

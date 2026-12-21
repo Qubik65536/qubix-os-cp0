@@ -907,6 +907,10 @@ module Hint = struct
         first ^ "/" ^ String.sub second shared (String.length second - shared)
 
   let written key action = { keys = Text key; action }
+
+  (* Puts hints from bindings, such as a control's, on the hint bar of the frame being built, as
+     Ui.addHints does in Zig. *)
+  let add hints = List.iter (fun hint -> Ui.hint (badge hint) hint.action) hints
 end
 
 (* A key, the action it stands for and the hint that names it, in one place. *)

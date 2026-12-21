@@ -2052,6 +2052,13 @@ impl<'frame> Ui<'frame> {
         unsafe { qubix_ui_hint(key.as_ptr(), key.len(), action.as_ptr(), action.len()) }
     }
 
+    /// Hints from bindings, such as a control's, as Ui.addHints does in Zig.
+    pub fn add_hints(&self, shown: &crate::Hints) {
+        for item in shown.iter() {
+            self.hint(&item.keys.badge(), item.action);
+        }
+    }
+
     pub fn hints(&self, all: &[Hint]) {
         for hint in all {
             self.hint(hint.key, hint.action);
