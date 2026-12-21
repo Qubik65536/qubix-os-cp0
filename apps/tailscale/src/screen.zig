@@ -42,11 +42,11 @@ pub const Source = union(enum) {
 const Request = struct {
     kind: enum { status, profiles, ping, switch_to },
     /// The device to ping, or the saved tailnet to switch to.
-    text_buffer: [48]u8 = undefined,
+    text_buffer: [status.max_name]u8 = undefined,
     text_len: usize = 0,
 
     fn with(kind: @FieldType(Request, "kind"), value: []const u8) Request {
-        var made: Request = .{ .kind = kind, .text_len = @min(value.len, 48) };
+        var made: Request = .{ .kind = kind, .text_len = @min(value.len, status.max_name) };
         @memcpy(made.text_buffer[0..made.text_len], value[0..made.text_len]);
         return made;
     }

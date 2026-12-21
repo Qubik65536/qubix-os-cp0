@@ -3,8 +3,9 @@
 
 const std = @import("std");
 
-pub const max_devices = 32;
-pub const max_name = 24;
+pub const max_devices = 128;
+/// The longest name that DNS allows for a device.
+pub const max_name = 63;
 pub const max_address = 40;
 
 pub const Path = enum {
@@ -144,18 +145,21 @@ pub fn parse(text: []const u8, scratch: []u8, tailnet: *Tailnet) !void {
     tailnet.name_len = copyInto(&tailnet.name_buffer, title);
     const peers = status.Peer orelse return;
     for (peers.map.values()) |node| {
-        if (tailnet.count == max_devices) break;
+        // In a larger tailnet the devices that are online go first, as those can be used.
+        const place = if (tailnet.count < max_devices) tailnet.count else for (tailnet.all(), 0..) |*kept, index| {
+            if (node.Online and !kept.online) break index;
+        } else continue;
         var device: Device = .{ .online = node.Online };
         device.name_len = copyInto(&device.name_buffer, nameOf(node));
         device.address_len = copyInto(&device.address_buffer, addressOf(node));
         device.path = pathOf(node);
-        tailnet.devices[tailnet.count] = device;
-        tailnet.count += 1;
+        tailnet.devices[place] = device;
+        if (place == tailnet.count) tailnet.count += 1;
     }
     std.mem.sort(Device, tailnet.devices[0..tailnet.count], {}, Device.before);
 }
 
-var test_scratch: [64 * 1024]u8 = undefined;
+var test_scratch: [256 * 1024]u8 = undefined;
 
 const sample_status =
     \\{
@@ -189,6 +193,24 @@ test "a status lists the other devices, online ones first" {
     try std.testing.expectEqual(Path.relay, nas.path);
     try std.testing.expect(!tailnet.devices[2].online);
     try std.testing.expectEqual(2, tailnet.find("pi").?);
+}
+
+test "a tailnet larger than the list keeps the devices that are online, by their whole names" {
+    var text: [(max_devices + 10) * 128]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&text);
+    try writer.writeAll("{\"BackendState\": \"Running\", \"Peer\": {");
+    for (0..max_devices + 8) |number| {
+        try writer.print("\"{d}\": {{\"DNSName\": \"a-device-with-a-rather-long-name-{d}.home.example.\", \"Online\": {}}},", .{ number, number, number >= max_devices });
+    }
+    try writer.writeAll("\"last\": {\"HostName\": \"last\"}}}");
+    const tailnet = struct {
+        var value: Tailnet = .{};
+    };
+    try parse(writer.buffered(), &test_scratch, &tailnet.value);
+    try std.testing.expectEqual(max_devices, tailnet.value.count);
+    try std.testing.expectEqual(8, tailnet.value.online());
+    try std.testing.expectEqualStrings("a-device-with-a-rather-long-name-128", tailnet.value.devices[0].name());
+    try std.testing.expectEqual(1, tailnet.value.find("a-device-with-a-rather-long-name-129").?);
 }
 
 test "a stopped Tailscale has a state and no devices" {
