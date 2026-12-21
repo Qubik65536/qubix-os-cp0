@@ -1,0 +1,7 @@
+; The kit's OCaml binding, from the kit that build.zig.zon names: zig build says where in
+; QUBIX_KIT, and dune alone takes the path below. dune copies it into _build, never here.
+(rule
+ (copy %{env:QUBIX_KIT=../../../../kit}/bindings/ocaml/qubix.ml qubix.ml))
+
+(library
+ (name qubix))
