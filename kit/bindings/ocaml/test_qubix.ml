@@ -135,8 +135,17 @@ let test_screen () =
   check "the screen has its title" (has "title parts");
   check "a question's hints replace the screen's" (has "hint esc keep" && not (has "hint ent reset"))
 
+let test_limits () =
+  ignore (notes ());
+  Ui.frame (fun () ->
+      for _ = 0 to 256 do
+        ignore (Ui.paint (fun _ _ -> ()))
+      done);
+  check "a frame with too many drawings says so" (List.mem "paint room full 256" (String.split_on_char '\n' (notes ())))
+
 let () =
   test_bindings ();
+  test_limits ();
   test_counter ();
   test_question ();
   test_controls ();

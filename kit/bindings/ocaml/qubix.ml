@@ -560,8 +560,14 @@ module Ui = struct
 
   (* A drawing of the app's own, in the rectangle that layout gives it. Give it a size, or let it
      grow: on its own it has none. *)
+  (* Tells the kit that a frame's room for drawings is full. *)
+  external paint_room_full : int -> unit = "qubix_ml_paint_room_full"
+
   let paint draw =
-    if !painted = Array.length painters then box ()
+    if !painted = Array.length painters then begin
+      paint_room_full (Array.length painters);
+      box ()
+    end
     else begin
       painters.(!painted) <- draw;
       incr painted;

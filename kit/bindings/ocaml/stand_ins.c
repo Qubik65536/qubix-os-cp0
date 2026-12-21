@@ -277,6 +277,7 @@ value qubix_ml_ui_screen(value screen) {
     if (modal) note("modal %ld", Long_val(Field(screen, 9)));
     return Val_unit;
 }
+value qubix_ml_paint_room_full(value capacity) { note("paint room full %ld", Long_val(capacity)); return Val_unit; }
 value qubix_ml_ui_dialog_box(value message) { note("dialog box %ld %s", made, String_val(message)); return Val_long(made++); }
 value qubix_ml_ui_slider_value(value number) { note("slider value %ld %ld", made, Long_val(number)); return Val_long(made++); }
 value qubix_ml_ui_stepper(value number) { note("stepper %ld %ld", made, Long_val(number)); return Val_long(made++); }

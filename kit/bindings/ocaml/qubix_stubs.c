@@ -650,6 +650,11 @@ value qubix_ml_ui_screen(value screen) {
     return Val_unit;
 }
 
+value qubix_ml_paint_room_full(value capacity) {
+    qubix_limit_reached(QUBIX_LIMIT_PAINT_DATA, (size_t)Long_val(capacity));
+    return Val_unit;
+}
+
 value qubix_ml_ui_dialog_box(value message, value answers, value focus, value disabled) {
     qubix_string strings[QUBIX_MAX_LABELS];
     size_t count = strings_of(answers, strings);
