@@ -4,7 +4,8 @@ const std = @import("std");
 const kit = @import("kit");
 const config = @import("config.zig");
 
-pub const max_pins = 64;
+/// Room for every host of the list.
+pub const max_pins = config.max_hosts;
 const max_file_size = max_pins * 66 + 128;
 const header = "# Pinned SSH connections for Qubix OS, one Host name per line, in order.\n";
 

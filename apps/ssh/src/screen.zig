@@ -130,8 +130,8 @@ pub const Ssh = struct {
     config_path: [max_path]u8 = undefined,
     config_path_len: usize = 0,
     config_is_default: bool = true,
-    /// False when there is no configuration file, or it can't be read.
-    config_read: bool = false,
+    /// Whether there is a configuration file, and whether it could be read.
+    config_state: enum { missing, unreadable, read } = .missing,
     pins_path: [max_path]u8 = undefined,
     pins_path_len: usize = 0,
     /// Terminal's program, or "" when there is no folder to look in.
@@ -139,8 +139,9 @@ pub const Ssh = struct {
     terminal_len: usize = 0,
     title: [64]u8 = undefined,
     title_len: usize = 0,
-    /// Shown in place of the key hints until the next key.
+    /// Shown over the top of the list until the next key.
     message: ?[]const u8 = null,
+    message_buffer: [48]u8 = undefined,
     /// The command line for Terminal. The runtime uses it after handleKey returns.
     command: shell.Line = .{},
 
@@ -182,20 +183,27 @@ pub const Ssh = struct {
         };
         if (std.Io.Dir.cwd().readFile(self.io, self.config_path[0..self.config_path_len], &buffer.text)) |text| {
             config.parse(text, &self.hosts);
-            self.config_read = true;
-        } else |_| {
+            self.config_state = .read;
+        } else |err| {
             self.hosts = .{};
-            self.config_read = false;
+            self.config_state = if (err == error.FileNotFound) .missing else .unreadable;
         }
         self.pinned = if (self.pins_path_len > 0) pins.load(self.io, self.pins_path[0..self.pins_path_len]) else .{};
         self.rearrange(wanted);
+        const total = self.hosts.count + self.hosts.left_out;
+        if (self.hosts.left_out > 0) self.message = std.fmt.bufPrint(&self.message_buffer, "Only {d} of {d} hosts fit here", .{ self.hosts.count, total }) catch unreachable;
     }
 
     pub fn init(self: *Ssh, io: std.Io, places: Places) void {
         self.* = .{ .io = io, .config_is_default = places.config_is_default };
-        const config_path = std.fmt.bufPrint(&self.config_path, "{s}/.ssh/config", .{places.home}) catch "";
-        // Terminal starts the command in the home folder, so ssh needs the full path.
-        self.config_path_len = std.Io.Dir.cwd().realPathFile(io, config_path, &self.config_path) catch config_path.len;
+        var written: [max_path]u8 = undefined;
+        const config_path = std.fmt.bufPrint(&written, "{s}/.ssh/config", .{places.home}) catch "";
+        // Terminal starts the command in the home folder, so ssh needs the full path. A file that
+        // isn't there yet keeps the path as it is, and is found once it is made.
+        self.config_path_len = std.Io.Dir.cwd().realPathFile(io, config_path, &self.config_path) catch blk: {
+            @memcpy(self.config_path[0..config_path.len], config_path);
+            break :blk config_path.len;
+        };
         if (places.pins) |file| if (file.len <= self.pins_path.len) {
             @memcpy(self.pins_path[0..file.len], file);
             self.pins_path_len = file.len;
@@ -211,6 +219,11 @@ pub const Ssh = struct {
     /// Terminal has quit: the configuration may have changed meanwhile.
     pub fn resumed(self: *Ssh, _: *kit.Environment) void {
         self.read();
+    }
+
+    /// Back in front, such as from Editor in the app switcher: it may have changed too.
+    pub fn focused(self: *Ssh, on: bool) void {
+        if (on) self.read();
     }
 
     fn terminalIsInstalled(self: *const Ssh) bool {
@@ -266,6 +279,11 @@ pub const Ssh = struct {
 
     pub fn handleKey(self: *Ssh, event: kit.KeyEvent) kit.Action {
         if (!event.down) return .none;
+        // Shift doesn't change what a letter does.
+        const letter = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
+        const moves = letter == 'f' or letter == 'x' or event.is(.up) or event.is(.down);
+        // A held key moves, but pins, opens and leaves only once.
+        if (event.repeat and !moves) return .none;
         self.message = null;
         if (event.ctrl or event.alt) return .none;
         switch (event.key) {
@@ -279,11 +297,6 @@ pub const Ssh = struct {
                 .up => self.move(false),
                 .down => self.move(true),
                 .enter => return self.connect(),
-        // Shift doesn't change what a letter does.
-        const letter = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
-        const moves = letter == 'f' or letter == 'x' or event.is(.up) or event.is(.down);
-        // A held key moves, but pins, opens and leaves only once.
-        if (event.repeat and !moves) return .none;
                 .esc => return .quit,
                 else => {},
             },
@@ -297,7 +310,7 @@ pub const Ssh = struct {
         self.* = .{ .io = self.io };
         @memcpy(self.title[0..15], "qubix@cp0:~/ssh");
         self.title_len = 15;
-        self.config_read = example == .saved;
+        self.config_state = if (example == .saved) .read else .missing;
         if (example == .empty) return self.rearrange(null);
         config.parse(example_config, &self.hosts);
         self.pinned = .parse("Workshop\nMedia\n");
@@ -339,8 +352,12 @@ pub const Ssh = struct {
         if (self.message) |message| ui.notification(message);
         if (self.count() == 0) {
             ui.title(title);
-            const first = if (self.config_read) "No saved connections." else "No ~/.ssh/config yet.";
-            return ui.add(ui.emptyState(first, .{ .detail = "Add Host entries to ~/.ssh/config to list them." }));
+            const add_hosts = "Add Host entries to ~/.ssh/config to list them.";
+            return ui.add(switch (self.config_state) {
+                .missing => ui.emptyState("No ~/.ssh/config yet.", .{ .detail = add_hosts }),
+                .unreadable => ui.emptyState("Can't read ~/.ssh/config.", .{ .detail = "Check that it is a file, and yours." }),
+                .read => ui.emptyState("No saved connections.", .{ .detail = add_hosts }),
+            });
         }
         // The place in the list follows the title, as in "qubix@cp0:~/ssh 2/8", and stays when a
         // long name is cut.
@@ -504,7 +521,7 @@ test "a name with spaces or quotes reaches ssh as one word" {
     try std.testing.expectEqualStrings("ssh 'it'\\''s mine'", ssh.commandFor(0).?);
 }
 
-test "without Terminal a message replaces the key hints until the next key" {
+test "without Terminal a message shows until the next key" {
     var scratch: Scratch = undefined;
     try scratch.init();
     defer scratch.directory.cleanup();
@@ -516,6 +533,90 @@ test "without Terminal a message replaces the key hints until the next key" {
     try std.testing.expectEqualStrings("Terminal isn't installed", ssh.message.?);
     _ = ssh.handleKey(letterKey('x'));
     try std.testing.expectEqual(null, ssh.message);
+}
+
+fn hintOf(ssh: *const Ssh, key: []const u8) ?[]const u8 {
+    for (ssh.hints()) |hint| if (std.mem.eql(u8, hint.key, key)) return hint.action;
+    return null;
+}
+
+/// The title as the title bar shows it.
+fn shownTitle(ssh: *const Ssh, buffer: *[4 * kit.ui.title_room]u8) []const u8 {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    ssh.view(&ui);
+    const shown = kit.widgets.fittedTitle(ui.title_text.?, ui.title_fit, buffer);
+    ui.end();
+    return shown;
+}
+
+test "a held key moves, but pins and opens only once" {
+    var scratch: Scratch = undefined;
+    try scratch.init();
+    defer scratch.directory.cleanup();
+    const ssh = &test_ssh;
+    ssh.init(std.testing.io, scratch.places());
+    var again = letterKey('x');
+    again.repeat = true;
+    _ = ssh.handleKey(again);
+    try std.testing.expectEqual(1, ssh.selected);
+    // Shift doesn't change what a letter does.
+    _ = ssh.handleKey(letterKey('X'));
+    try std.testing.expectEqual(2, ssh.selected);
+    _ = ssh.handleKey(letterKey('p'));
+    again = letterKey('p');
+    again.repeat = true;
+    _ = ssh.handleKey(again);
+    try std.testing.expect(ssh.isPinned(ssh.selected));
+    again = namedKey(.enter);
+    again.repeat = true;
+    try std.testing.expectEqual(kit.Action.none, ssh.handleKey(again));
+}
+
+test "a configuration that can't be read isn't called missing, and Esc goes back" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home: [max_path]u8 = undefined;
+    const ssh = &test_ssh;
+    ssh.init(io, .{ .home = home[0..try directory.dir.realPathFile(io, ".", &home)] });
+    try std.testing.expect(ssh.config_state == .missing);
+    try std.testing.expectEqualStrings("back", hintOf(ssh, "esc").?);
+    // A folder in its place can't be read, as a file of another user can't.
+    try directory.dir.createDirPath(io, ".ssh/config");
+    ssh.focused(true);
+    try std.testing.expect(ssh.config_state == .unreadable);
+    // Back in front, it reads what changed meanwhile.
+    try directory.dir.deleteDir(io, ".ssh/config");
+    try directory.dir.writeFile(io, .{ .sub_path = ".ssh/config", .data = "Host attic\n" });
+    ssh.focused(true);
+    try std.testing.expect(ssh.config_state == .read);
+    try std.testing.expectEqual(1, ssh.count());
+}
+
+test "more hosts than fit are told" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var text: [(config.max_hosts + 3) * 16]u8 = undefined;
+    var length: usize = 0;
+    for (0..config.max_hosts + 3) |number| length += (try std.fmt.bufPrint(text[length..], "Host h{d}\n", .{number})).len;
+    try directory.dir.createDirPath(io, ".ssh");
+    try directory.dir.writeFile(io, .{ .sub_path = ".ssh/config", .data = text[0..length] });
+    var home: [max_path]u8 = undefined;
+    const ssh = &test_ssh;
+    ssh.init(io, .{ .home = home[0..try directory.dir.realPathFile(io, ".", &home)] });
+    try std.testing.expectEqualStrings("Only 128 of 131 hosts fit here", ssh.message.?);
+}
+
+test "the place in the list stays when a long title is cut" {
+    const ssh = &test_ssh;
+    ssh.* = .{ .io = std.testing.io };
+    ssh.showExample(.saved);
+    var shown: [4 * kit.ui.title_room]u8 = undefined;
+    try std.testing.expectEqualStrings("qubix@cp0:~/ssh 2/8", shownTitle(ssh, &shown));
+    ssh.title_len = writeTitle(.{ .home = "", .user = "sampleuser", .device = "cardputerzero" }, &ssh.title);
+    try std.testing.expectEqualStrings("sampleuser@cardpu~ 2/8", shownTitle(ssh, &shown));
 }
 
 test "the title names the user and the device when both are known" {

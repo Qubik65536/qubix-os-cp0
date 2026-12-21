@@ -6,7 +6,7 @@
 
 const std = @import("std");
 
-pub const max_hosts = 64;
+pub const max_hosts = 128;
 pub const default_port = 22;
 
 /// Text of at most `size` bytes, kept in place.
