@@ -2005,7 +2005,8 @@ eu868 by default). Messages keeps receiving in the background while another app 
 front. The cap's driver only listens, and voice sends silent frames until
 there is a codec. The draft is the kit's text field, so Ctrl+Space writes Pinyin, and
 Tab switches between Chat and Radio without losing it. The incoming banner is built. A turn
-ends on release, at the talk limit, on Tab and when the app leaves the front. Settings too
+ends on release, at the talk limit, on Tab and when the app leaves the front. After the talk
+limit, Space must come up before it starts another. Settings too
 slow for live speech, where a voice frame takes longer on air than the 160 ms it carries,
 refuse to talk and say why, such as `SF9 125 kHz is too slow for voice`; Radio's status
 reads `Text only: too slow for voice`, and texts still go. Tested headless.
@@ -2015,6 +2016,10 @@ spreading factor, 5 to 12, and the bandwidth in kHz, 125, 250 or 500, such as `s
 The default is `sf7-250`, the first row of the table below. Another value is ignored, with
 a line in the log, and the default is used. A test checks that `sf9-125` refuses to talk and
 that the default talks.
+
+**Airtime limits.** Airtime sent in a minute counts until that whole minute is an hour old, so
+no hour holds more than the region allows; the wait shown can be 61 minutes. `us915` also
+limits each packet to 400 ms: a longer text stays a draft with `Too long at SF9 125 kHz`.
 
 Small details:
 
