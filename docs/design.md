@@ -770,8 +770,8 @@ selected. Keep or Esc closes the question without changing the count or
 leaving Counter. Reset closes it and Counter sets the count to zero. The
 screen owns that action. Existing apps keep their current initial selection
 and key behaviour unless changed in a separate design decision. OS setup
-uses it with Apply selected first. Files, Infrared, Tailscale, NFC and
-Store still draw their own questions.
+uses it with Apply selected first. Files, Infrared, Tailscale, NFC, Store
+and Recorder use it too, each with its earlier starting answer.
 
 #### Navigation within an app
 
