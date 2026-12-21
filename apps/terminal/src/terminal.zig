@@ -170,7 +170,11 @@ fn cellColors(theme: *const kit.Theme, style: grids.Style) CellColors {
     if (style.dim and is_plain) foreground = theme.text;
     const background = backgroundRole(theme, style.background);
     // The default text stays readable on a coloured background.
-    if (ink == grids.default_ink and background != null) foreground = textOnBackground(theme, style.background);
+    if (background) |fill| {
+        // So does one of another colour that shares the background's role, such as yellow on red.
+        const is_hidden = ink != style.background and std.meta.eql(foreground, fill);
+        if (ink == grids.default_ink or is_hidden) foreground = textOnBackground(theme, style.background);
+    }
     if (style.reverse) return .{ .foreground = background orelse theme.background, .background = foreground };
     return .{ .foreground = foreground, .background = background };
 }
@@ -560,6 +564,8 @@ pub const Terminal = struct {
             .{ .key = "f6", .action = "wrap" },
             .{ .key = "f4/f5", .action = "pan" },
         };
+        // A full-screen program gives Up, Right and Tab a meaning of its own.
+        if (self.grid.using_alternate) return &.{.{ .key = "f6", .action = "wide" }};
         if (self.fish) return &.{
             .{ .key = "right", .action = "accept" },
             .{ .key = "tab", .action = "complete" },
@@ -702,6 +708,18 @@ test "F6 switches between 40 columns that wrap and 80 to pan" {
     try std.testing.expectEqual(40, terminal.grid.columns);
 }
 
+test "a full-screen program gets no hints for the prompt's keys" {
+    const terminal = &test_terminal;
+    terminal.setUp(null);
+    try std.testing.expectEqualStrings("recall", terminal.hints()[1].action);
+    terminal.grid.feed("\x1b[?1049h");
+    try std.testing.expectEqual(1, terminal.hints().len);
+    terminal.fish = true;
+    try std.testing.expectEqual(1, terminal.hints().len);
+    terminal.grid.feed("\x1b[?1049l");
+    try std.testing.expectEqualStrings("complete", terminal.hints()[1].action);
+}
+
 test "with Ctrl, F4, F5 and F6 go to the program instead" {
     const terminal = &test_terminal;
     terminal.setUp(null);
@@ -784,6 +802,14 @@ test "background colours follow the text colours' roles, and default text stays 
             try std.testing.expect(contrast(colors.foreground, role.background) >= 4.5);
             // A colour chosen for the text keeps its role.
             try std.testing.expectEqual(foregroundRole(&theme, ink), cellColors(&theme, .{ .foreground = ink, .background = ink }).foreground);
+        };
+        // Two different colours never look the same, such as yellow on red, or reversed.
+        for (0..16) |text| for (1..16) |behind| {
+            if (text == behind) continue;
+            for ([_]bool{ false, true }) |reverse| {
+                const colors = cellColors(&theme, .{ .foreground = @intCast(text), .background = @intCast(behind), .reverse = reverse });
+                if (colors.background) |background| try std.testing.expect(!std.meta.eql(colors.foreground, background));
+            }
         };
         // Black and the default background stay the screen's own.
         try std.testing.expectEqual(null, cellColors(&theme, .{ .background = 0 }).background);
