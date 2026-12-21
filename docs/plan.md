@@ -412,10 +412,17 @@ and how it is checked, and what is left to check on the device.
   - [x] A3. Lifetimes visible: builder text is copied into the frame (`b.format`,
     `b.borrowText`); misuse is recorded and logged once. Frame storage: Settings 137 B and
     36 elements per frame, of 8 KiB and 256.
-  - [ ] A5. Navigation shared by custom and standard menus
-  - [ ] B2. One focus and text input contract (form focus, typed change events)
-  - [ ] B3. Interaction state reused like rendering
-  - [ ] B4. Modal behaviour as an explicit policy, named confirmation outcomes
+  - [x] A5. Navigation shared by custom and standard menus: `kit.Navigation` and `kit.MenuApp`;
+    Tools is one declaration; each entry keeps its state, only the open screen gets keys and
+    time, `.quit` passes through. Tested: two Counters stay independent.
+  - [x] B2. Form focus and typed change events: `kit.Form` gives keys to the focused field
+    first and names the field that changed, such as `.{ .changed = .brightness }`. Tested with
+    Volume and Brightness, and Contact (validation, a question, English and Pinyin).
+  - [x] B3. Controls (slider, stepper, switch, checkbox, choice) take their own keys, give their
+    own hints and answer changed, used or ignored; lists and tabs use bindings.
+  - [x] B4. `kit.Confirmation` names the answer, needs an explicit starting answer and owns
+    every key while open. Counter and OS setup use it (a held Enter no longer applies setup).
+    Six apps' own questions are moving onto it.
   - [x] Hints generated from active bindings: `kit.Bindings` with `match`, `hints`, `remap`,
     `relabel` and `group`; a dialog's hints replace the screen's and come back; `.back`
     joins `kit.Action`.
