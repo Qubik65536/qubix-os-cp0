@@ -613,7 +613,11 @@ pub const Infrared = struct {
                 .no_transmitter => "No infrared transmitter",
                 .no_receiver => "No infrared receiver",
                 .send_failed => "Sending failed",
-                .file_error => std.fmt.bufPrint(buffer, "infrared.conf line {d} unread", .{self.file_line}) catch "",
+                // Line 0: the file itself couldn't be read, so no line has the mistake.
+                .file_error => if (self.file_line == 0)
+                    "Can't read infrared.conf"
+                else
+                    std.fmt.bufPrint(buffer, "infrared.conf line {d} unread", .{self.file_line}) catch "",
                 .none => if (shown.command == null)
                     (if (self.port.canLearn()) "Empty / press L to learn" else "Empty / no infrared receiver")
                 else
@@ -1003,6 +1007,20 @@ test "without a transmitter or receiver the line says so, not that it is ready" 
     try std.testing.expectEqualStrings("Ready to send", simulated.status(&buffer));
     _ = letter(simulated, 'x');
     try std.testing.expectEqualStrings("Empty / press L to learn", simulated.status(&buffer));
+}
+
+test "a file of remotes that can't be read says so, without a line" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    // A folder in the file's place.
+    try home.dir.createDir(io, "infrared.conf", .default_dir);
+    var path_buffer: [1024]u8 = undefined;
+    const path = path_buffer[0..try home.dir.realPathFile(io, "infrared.conf", &path_buffer)];
+    const app = startSimulated(path);
+    try std.testing.expectEqual(Message.file_error, app.message);
+    var buffer: [48]u8 = undefined;
+    try std.testing.expectEqualStrings("Can't read infrared.conf", app.status(&buffer));
 }
 
 test "a held button sends its frame, then repeat codes only while held" {
