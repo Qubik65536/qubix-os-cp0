@@ -1,9 +1,11 @@
 //! Sound in and out, through the programs each system has, so that the kit needs no audio
 //! library: signed 16-bit mono samples at a rate the app chooses.
 //!
-//! In: arecord (alsa-utils) on Linux writes the microphone's samples to its standard output.
-//! QUBIX_AUDIO_DEVICE names the ALSA device, "default" when unset. QUBIX_AUDIO_IN replaces the
-//! microphone, for the emulator and tests:
+//! In: parec (pulseaudio-utils) on Linux writes the microphone's samples to its standard output.
+//! It records through PipeWire or PulseAudio, which know which card has the microphone; ALSA's
+//! default on the CardputerZero is the HDMI card, which has none. Without parec, or when
+//! QUBIX_AUDIO_DEVICE names an ALSA device, arecord (alsa-utils) records. QUBIX_AUDIO_IN
+//! replaces the microphone, for the emulator and tests:
 //!
 //!     QUBIX_AUDIO_IN=sample.wav         a 16-bit PCM file, played in a loop
 //!     QUBIX_AUDIO_IN=tone:440           a sine at 440 Hz and -9 dBFS
@@ -11,12 +13,12 @@
 //!     QUBIX_AUDIO_IN=tone:220:bursts    on for 1.5 s, off for 1.5 s, like short sentences
 //!     QUBIX_AUDIO_IN=silence
 //!
-//! Out: a player program. aplay on Linux, as on the device, and sox's play read samples on
-//! their standard input as the app makes them; afplay on macOS reads only files, so the app
-//! writes a clip. QUBIX_AUDIO_OUT=aplay, play or afplay chooses one, and none or off chooses
+//! Out: a player program. pacat on Linux, as on the device, or else aplay, and sox's play read
+//! samples on their standard input as the app makes them; afplay on macOS reads only files, so
+//! the app writes a clip. QUBIX_AUDIO_OUT=pacat, aplay, play or afplay chooses one, and none or off chooses
 //! silence on purpose, for tests. Without a player, sound is silent and `problem` says why.
 //!
-//! The device paths are not tested on a CardputerZero yet: see docs/device.md.
+//! What was tried on a CardputerZero is in docs/device.md.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -67,7 +69,7 @@ pub const Replay = struct {
     }
 };
 
-/// arecord, running.
+/// The program that records, running.
 pub const Device = struct {
     command: Command,
     /// The first byte of a sample whose second byte has not come yet.
@@ -136,7 +138,7 @@ pub const Input = struct {
                 device.odd = null;
             }
             const got = device.command.read(bytes[start..room]) catch {
-                // arecord has ended: the device is busy or gone.
+                // The program has ended: the device is busy or gone.
                 self.problem = "The microphone stopped.";
                 self.close();
                 break;
@@ -174,14 +176,39 @@ pub const Input = struct {
     }
 };
 
-/// Starts arecord, writing raw mono samples at the rate to its standard output.
-fn openDevice(io: std.Io, rate: u32, device_name: []const u8) !Device {
-    var rate_text: [16]u8 = undefined;
-    const argv = [_][]const u8{
-        "arecord",                                                      "-q", "-t",        "raw", "-f", "S16_LE", "-c", "1", "-r",
-        std.fmt.bufPrint(&rate_text, "{d}", .{rate}) catch unreachable, "-D", device_name,
+/// The delay asked of PipeWire, in milliseconds: small, so that the sound follows the screen.
+const latency_option = "--latency-msec=50";
+
+const Recorder = enum { parec, arecord };
+
+/// The programs to try for the microphone, in order. Only arecord takes the name of an ALSA
+/// device.
+fn recorders(device_name: ?[]const u8) []const Recorder {
+    return if (device_name == null) &.{ .parec, .arecord } else &.{.arecord};
+}
+
+/// Starts a program that writes raw mono samples at the rate to its standard output.
+fn startRecorder(io: std.Io, recorder: Recorder, rate: u32, device_name: ?[]const u8) !Command {
+    var buffer: [24]u8 = undefined;
+    return switch (recorder) {
+        .parec => .start(io, &.{ "parec", "--raw", "--format=s16le", "--channels=1", std.fmt.bufPrint(&buffer, "--rate={d}", .{rate}) catch unreachable, latency_option }, .{}),
+        .arecord => .start(io, &.{
+            "arecord", "-q",                                                        "-t", "raw",                        "-f", "S16_LE", "-c", "1",
+            "-r",      std.fmt.bufPrint(&buffer, "{d}", .{rate}) catch unreachable, "-D", device_name orelse "default",
+        }, .{}),
     };
-    return .{ .command = try .start(io, &argv, .{}) };
+}
+
+/// Opens the microphone with the first program that is there.
+fn openDevice(io: std.Io, rate: u32, device_name: ?[]const u8) !Device {
+    var problem: anyerror = error.FileNotFound;
+    for (recorders(device_name)) |recorder| {
+        return .{ .command = startRecorder(io, recorder, rate, device_name) catch |err| {
+            if (err != error.FileNotFound) problem = err;
+            continue;
+        } };
+    }
+    return problem;
 }
 
 /// Opens an input from the text of QUBIX_AUDIO_IN, or the microphone without it.
@@ -192,8 +219,8 @@ pub fn openSpec(io: std.Io, spec_text: ?[]const u8, device_name: ?[]const u8, ra
             input.problem = "No microphone here. Set QUBIX_AUDIO_IN.";
             return input;
         }
-        input.source = .{ .device = openDevice(io, rate, device_name orelse "default") catch |err| {
-            input.problem = if (err == error.FileNotFound) "No arecord: install alsa-utils." else "Can't start arecord.";
+        input.source = .{ .device = openDevice(io, rate, device_name) catch |err| {
+            input.problem = if (err == error.FileNotFound) "Install pulseaudio-utils to record." else "Can't start the recorder.";
             return input;
         } };
         return input;
@@ -215,11 +242,22 @@ pub fn openSpec(io: std.Io, spec_text: ?[]const u8, device_name: ?[]const u8, ra
     return input;
 }
 
-pub const Player = enum { aplay, play, afplay };
+pub const Player = enum { pacat, aplay, play, afplay };
+
+/// The players of a system, in the order to try them. pacat plays where PipeWire plays, such as
+/// the speaker or the headphones, at its volume; aplay plays on ALSA's default card, which on
+/// the CardputerZero is HDMI.
+fn systemPlayers(os: std.Target.Os.Tag) []const Player {
+    return switch (os) {
+        .linux => &.{ .pacat, .aplay },
+        .macos => &.{ .play, .afplay },
+        else => &.{},
+    };
+}
 
 /// What QUBIX_AUDIO_OUT asks for.
 pub const Choice = union(enum) {
-    /// The player of the system: aplay on Linux, play or else afplay on macOS.
+    /// The player of the system: pacat or else aplay on Linux, play or else afplay on macOS.
     auto,
     /// No sound, on purpose.
     off,
@@ -276,7 +314,7 @@ pub const Output = struct {
     pub fn latencyMs(self: *const Output) u32 {
         const player = self.running orelse return 0;
         return switch (player) {
-            .aplay => 60,
+            .pacat, .aplay => 60,
             .play => 50,
             .afplay => 80,
         };
@@ -287,15 +325,12 @@ pub const Output = struct {
         return switch (self.choice) {
             .off => &.{},
             .player => |player| switch (player) {
+                .pacat => &.{.pacat},
                 .aplay => &.{.aplay},
                 .play => &.{.play},
                 .afplay => &.{.afplay},
             },
-            .auto => switch (builtin.os.tag) {
-                .linux => &.{.aplay},
-                .macos => &.{ .play, .afplay },
-                else => &.{},
-            },
+            .auto => systemPlayers(builtin.os.tag),
         };
     }
 
@@ -303,14 +338,18 @@ pub const Output = struct {
     fn start(self: *Output, player: Player, file: ?[]const u8) !Command {
         var rate_buffer: [16]u8 = undefined;
         const rate = std.fmt.bufPrint(&rate_buffer, "{d}", .{self.rate}) catch unreachable;
+        var rate_option_buffer: [24]u8 = undefined;
+        const rate_option = std.fmt.bufPrint(&rate_option_buffer, "--rate={d}", .{self.rate}) catch unreachable;
         const buffer_option = std.fmt.comptimePrint("--buffer-time={d}", .{aplay_buffer_us});
         const stream_argv: []const []const u8 = switch (player) {
+            .pacat => &.{ "pacat", "--playback", "--raw", "--format=s16le", "--channels=1", rate_option, latency_option },
             .aplay => &.{ "aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", rate, "-c", "1", buffer_option, "-" },
             .play => &.{ "play", "-q", "--buffer", "2048", "-t", "raw", "-r", rate, "-e", "signed-integer", "-b", "16", "-c", "1", "-L", "-" },
             .afplay => return error.NoStream,
         };
         if (file) |path| {
             const argv: []const []const u8 = switch (player) {
+                .pacat => &.{ "paplay", path },
                 .aplay => &.{ "aplay", "-q", path },
                 .play => &.{ "play", "-q", path },
                 .afplay => &.{ "afplay", path },
@@ -350,7 +389,7 @@ pub const Output = struct {
             return;
         }
         if (self.choice != .off) {
-            std.log.info("no audio player: sound goes through aplay on Linux, and play (sox) or afplay on macOS", .{});
+            std.log.info("no audio player: sound goes through pacat or aplay on Linux, and play (sox) or afplay on macOS", .{});
             self.problem = "No audio player";
         }
     }
@@ -472,6 +511,13 @@ test "the device's samples are read as they come, and its end is a problem" {
     try std.testing.expectEqualSlices(i16, &.{ 1, -2 }, out[0..count]);
     try std.testing.expectEqualStrings("The microphone stopped.", input.problem.?);
     try std.testing.expectEqual(Source.none, input.source);
+}
+
+test "on Linux, PipeWire's programs come before ALSA's, unless an ALSA device is named" {
+    try std.testing.expectEqualSlices(Recorder, &.{ .parec, .arecord }, recorders(null));
+    try std.testing.expectEqualSlices(Recorder, &.{.arecord}, recorders("plughw:1,0"));
+    try std.testing.expectEqualSlices(Player, &.{ .pacat, .aplay }, systemPlayers(.linux));
+    try std.testing.expectEqual(Choice{ .player = .pacat }, Choice.parse("pacat"));
 }
 
 test "QUBIX_AUDIO_OUT chooses the player" {

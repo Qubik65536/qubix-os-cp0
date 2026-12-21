@@ -124,6 +124,9 @@ Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
 | Stock launcher | a systemd user service of that user, holding `/dev/fb0`. Stopping the service frees the display; starting it brings the launcher back |
 | ADB and SSH | `adbd` runs as root and an SSH server runs |
 | Programs | `python3`, `iw`, `nmcli`, `ssh`, `aplay`, `arecord`, `wpctl`, `rpicam-still`, `xdg-open`, `rsync` and `curl` are there. `ocaml`, `utop`, `rustc`, `cargo`, `yaegi`, `tailscale`, `whisper-cli`, `evtest` and `libcamera-still` are not |
+| Sound | PipeWire runs for the user and owns the ES8389, card 1, while it is in use. ALSA's default card is card 0, HDMI, which has no input, and there is no PipeWire plugin for ALSA: so `arecord` and `aplay` fail without a device name. `parec` and `pacat` work: with a delay of 50 ms, samples come every 50 ms, the first after about 300 ms. The microphone starts with a click |
+| Camera | An IMX219. `rpicam-vid` gives the preview at 640 x 480 and 15 frames a second |
+| Wi-Fi scan | A normal user can't start a scan with `iw`; `iw ... scan dump` then lists only the connected network |
 | Time zone | `/etc/localtime` can point to a fixed offset (`Etc/GMT±N`) while `/etc/timezone` names a city, so the two may disagree |
 
 ## Found in other CardputerZero software
@@ -210,9 +213,8 @@ source or notes. Check it before relying on it.
 - The time zone: which one the stock image sets in `/etc/localtime`, and whether its zone
   files list the changes up to 2037 or end early with a rule. [time.zig](../kit/time.zig)
   reads both.
-- Sound through [audio.zig](../kit/audio.zig): that `arecord` and `aplay` reach the codec
-  while PipeWire runs, and the delay of aplay with a 50 ms buffer, which the kit puts at
-  60 ms.
+- The delay of `pacat` through [audio.zig](../kit/audio.zig), which the kit puts at 60 ms,
+  and the level of the microphone with speech: a quiet room gives about -57 dBFS.
 - SPI through [spi.zig](../kit/spi.zig): that `/dev/spidev0.1` exists with a cap on, and
   that the user may open it without root.
 - Building OCaml apps for the device. It probably needs a Linux container.

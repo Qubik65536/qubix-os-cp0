@@ -532,7 +532,7 @@ a time. The apps for hardware the emulator doesn't have use samples, chosen by v
 | `QUBIX_LANGUAGE` | Python, OCaml, Rust, Go | the language, which otherwise comes from the program's name |
 | `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared | recorded timings to learn from; a file that records what is sent |
 | `QUBIX_AUDIO_IN` | Recorder, Scope | a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts` or `silence` |
-| `QUBIX_AUDIO_OUT` | Recorder, Tracker | the player to use, `aplay`, `play` or `afplay`, or `none`/`off` for silence |
+| `QUBIX_AUDIO_OUT` | Recorder, Tracker | the player to use, `pacat`, `aplay`, `play` or `afplay`, or `none`/`off` for silence |
 | `QUBIX_WHISPER`, `QUBIX_WHISPER_MODEL` | Recorder | the speech-to-text program and its model |
 | `QUBIX_CAMERA` | Camera | `scene` for a drawn test scene, a PNG file, `rpicam` or `/dev/videoN` |
 | `QUBIX_STORE`, `QUBIX_STORE_URL` | Store | a catalogue folder such as `apps/store/sample/store`, or its web address |
@@ -547,7 +547,7 @@ Settings saves it, so apps can keep their own settings there.
 | `kit.Command`, `kit.Job` ([command.zig](../kit/command.zig)) | Runs a program beside the app. A `Command` is read and written a little on each tick, never waiting, and `stop` ends it, as arecord or rpicam-vid need. A `Job` runs a command to its end within a time limit and keeps its output, as `iw dev wlan0 scan` needs; `finished` says once that it has ended, and how. |
 | `kit.paths` ([paths.zig](../kit/paths.zig)) | Where an app keeps its files: `config("infrared.conf")` in `~/.config/qubix`, `state("editor")` in `~/.local/state/qubix`, and `home()`. `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move them; `QUBIX_HOME` replaces the home folder for both, so a try with sample files never touches the real one. |
 | `kit.time` ([time.zig](../kit/time.zig)) | Local time. A `Zone` comes from `TZ` or `/etc/localtime`: a list of changes, and the POSIX rule for the years after it, such as `CET-1CEST,M3.5.0,M10.5.0/3`. `zone.local(seconds)` gives a `DateTime`, for file names and dates. The clock of the status bar uses it too. |
-| `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples to aplay or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
+| `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through PipeWire's parec, or else arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples to pacat, or else aplay, or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
 | `kit.spi` ([spi.zig](../kit/spi.zig)) | SPI through Linux's spidev, for the caps' radios and readers. |
 | `kit.example` ([example.zig](../kit/example.zig)) | The [tour example](#the-walkthrough-on-the-device) the app was opened for: `name()` gives it, such as `camera-zoom`, or null, and `done()` reports it done. |
 

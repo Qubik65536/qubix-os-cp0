@@ -1875,8 +1875,9 @@ Mute, select it, press `M`, then `X` twice and Enter on Clear button; its label 
 the local time they started and written whole before they appear, and a take cut short by a
 crash is recovered. Timed Notes uses `whisper-cli` when it and a speech model are installed
 and never downloads anything; without them the recording still plays. On the device the
-microphone is read with `arecord` and played with `aplay`; in the emulator `QUBIX_AUDIO_IN`
-gives a WAV file or a tone. It keeps recording in the background while another app is in front. B lists the
+microphone is read with `parec` and played with `pacat`, or
+`arecord` and `aplay` without them; in the emulator `QUBIX_AUDIO_IN` gives a WAV file or a
+tone. It keeps recording in the background while another app is in front. B lists the
 recordings, Z/C seek by five seconds and T starts the transcript again. Esc during a take asks
 with `kit.Confirmation` while it goes on recording: Keep starts selected, so Enter keeps
 recording, and Esc again or Discard drops the take, because the question names Discard as
@@ -1945,7 +1946,7 @@ Check the readings with [known signals on the device](device.md#to-check).
 
 **Built: the first version.** Four parts by 16 steps, saved in `~/tracker/p01.txt` after
 each edit. The sound is made by the app: band-limited square waves, a triangle and a noise
-drum, mixed so it never clips. On the device it plays through `aplay`; on macOS through
+drum, mixed so it never clips. On the device it plays through `pacat`; on macOS through
 `afplay`. `tracker --export song.wav` writes the loop to a file. It keeps playing in the
 background while another app is in front. `+` and `-` change a note by a semitone, or a drum
 hit to the next or previous sound: kick, snare, hat and tom. The title names the pattern and
