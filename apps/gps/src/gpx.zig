@@ -54,9 +54,11 @@ pub fn write(writer: *std.Io.Writer, track: *const Track) std.Io.Writer.Error!vo
     );
 }
 
-/// Writes the track to a new file in ~/tracks and returns its name. Two in the same second
-/// get a number.
-pub fn save(io: std.Io, home: []const u8, started: kit.time.DateTime, track: *const Track, name_buffer: *[48]u8) ![]const u8 {
+const Content = fn (*std.Io.Writer, *const Track) std.Io.Writer.Error!void;
+
+/// Writes the track with `content` to a new file in ~/tracks and returns its name. Two in the
+/// same second get a number.
+fn saveWith(comptime content: Content, io: std.Io, home: []const u8, started: kit.time.DateTime, track: *const Track, name_buffer: *[48]u8) ![]const u8 {
     if (home.len == 0) return error.NoHomeFolder;
     var home_folder = try std.Io.Dir.cwd().openDir(io, home, .{});
     defer home_folder.close(io);
@@ -73,14 +75,31 @@ pub fn save(io: std.Io, home: []const u8, started: kit.time.DateTime, track: *co
             error.PathAlreadyExists => continue,
             else => return err,
         };
+        // A file that stops part way, as on a full disk, is no track.
+        errdefer folder.deleteFile(io, name) catch {};
         defer file.close(io);
         var buffer: [4096]u8 = undefined;
         var writer = file.writer(io, &buffer);
-        write(&writer.interface, track) catch return writer.err orelse error.WriteFailed;
+        content(&writer.interface, track) catch return writer.err orelse error.WriteFailed;
         writer.interface.flush() catch return writer.err orelse error.WriteFailed;
         return name;
     }
     return error.PathAlreadyExists;
+}
+
+pub fn save(io: std.Io, home: []const u8, started: kit.time.DateTime, track: *const Track, name_buffer: *[48]u8) ![]const u8 {
+    return saveWith(write, io, home, started, track, name_buffer);
+}
+
+/// Why a track wasn't saved, in plain words for the notification.
+pub fn reason(err: anyerror) []const u8 {
+    return switch (err) {
+        error.NoHomeFolder => "no home folder",
+        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => "~/tracks is read-only",
+        error.NoSpaceLeft, error.DiskQuota => "the disk is full",
+        error.PathAlreadyExists => "too many tracks this second",
+        else => "can't write ~/tracks",
+    };
 }
 
 // The tests read a file back as a map program would: its segments, and each point's
@@ -159,4 +178,50 @@ test "a track with a gap is saved as GPX with two segments, and reads back" {
     try std.testing.expectEqual(1, points[1].segment);
     try std.testing.expectEqual(2, points[2].segment);
     try std.testing.expectError(error.NoHomeFolder, save(io, "", started, &test_track, &name_buffer));
+}
+
+fn writeHalf(writer: *std.Io.Writer, track: *const Track) std.Io.Writer.Error!void {
+    _ = track;
+    // More than the buffer, so part of it reaches the file.
+    try writer.splatByteAll('x', 10_000);
+    return error.WriteFailed;
+}
+
+test "a file that fails part way is removed, and the reasons are plain words" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    const home_path = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    test_track = .{};
+    test_track.add(0.0001, 0.0001, 120, 5, 43_200, null);
+    var name_buffer: [48]u8 = undefined;
+    const started: kit.time.DateTime = .{ .year = 2026, .month = 12, .day = 19, .hour = 13, .minute = 0, .second = 0 };
+    try std.testing.expectError(error.WriteFailed, saveWith(writeHalf, io, home_path, started, &test_track, &name_buffer));
+    try std.testing.expectError(error.FileNotFound, home.dir.access(io, "tracks/track-20261219-130000.gpx", .{}));
+    try std.testing.expectEqualStrings("the disk is full", reason(error.NoSpaceLeft));
+    try std.testing.expectEqualStrings("~/tracks is read-only", reason(error.AccessDenied));
+    try std.testing.expectEqualStrings("no home folder", reason(error.NoHomeFolder));
+}
+
+var long_track: Track = .{};
+var long_text: [1 << 20]u8 = undefined;
+var long_points: [tracks.max_points]ReadPoint = undefined;
+
+test "a track longer than the points it keeps is saved from its first fix to its last" {
+    long_track = .{};
+    const noon = utcSeconds(.{ 2026, 12, 19 }, .{ 12, 0, 0 });
+    // Three hours at one fix a second: more than twice the points a track keeps.
+    const fixes = 3 * 3600;
+    for (0..fixes) |second| {
+        const seconds: i64 = @intCast(second);
+        long_track.add(@as(f64, @floatFromInt(second)) * 0.00001, 0, null, null, @floatFromInt(43_200 + second), noon + seconds);
+    }
+    var writer: std.Io.Writer = .fixed(&long_text);
+    try write(&writer, &long_track);
+    const count = try readBack(writer.buffered(), &long_points);
+    try std.testing.expect(count > tracks.max_points / 4);
+    try std.testing.expectEqualStrings("2026-12-19T12:00:00Z", long_points[0].time.?);
+    try std.testing.expectEqualStrings("2026-12-19T14:59:59Z", long_points[count - 1].time.?);
+    try std.testing.expectApproxEqAbs(0.10799, long_points[count - 1].latitude, 1e-7);
 }

@@ -1,6 +1,7 @@
 //! A recorded track: its points in metres from the first one, and the trip's statistics.
 //! A lost fix ends a segment and counts one gap. The gap adds nothing to the distance, the
-//! moving time or the changes in elevation.
+//! moving time or the changes in elevation. A long track is thinned to fit its points, so it
+//! keeps its whole shape in bounded memory.
 
 const std = @import("std");
 
@@ -30,6 +31,12 @@ pub const Track = struct {
     points: [max_points]Point = undefined,
     fixes: [max_points]Fix = undefined,
     count: usize = 0,
+    /// One fix in this many is kept. It doubles each time the points fill up.
+    step: usize = 1,
+    /// Fixes since the last kept one.
+    since_kept: usize = 0,
+    /// The newest point is only held to end the track, until the next fix replaces it.
+    held: bool = false,
     origin: ?struct { latitude: f64, longitude: f64 } = null,
     last: ?Last = null,
     distance: f64 = 0,
@@ -51,6 +58,44 @@ pub const Track = struct {
         return .{ east, (latitude - origin.latitude) * metres_per_degree };
     }
 
+    /// Keeps every second point. A dropped point that started a segment hands that on to the
+    /// next one kept, so no line joins across a gap. Says whether the last point, which is
+    /// dropped, started a segment.
+    fn halve(self: *Track) bool {
+        const dropped_last_start = self.points[self.count - 1].starts_segment;
+        var kept: usize = 0;
+        var index: usize = 0;
+        while (index < self.count) : (index += 2) {
+            self.points[kept] = self.points[index];
+            self.fixes[kept] = self.fixes[index];
+            if (index > 0 and self.points[index - 1].starts_segment) self.points[kept].starts_segment = true;
+            kept += 1;
+        }
+        self.count = kept;
+        // The last kept point is now one old step further back.
+        self.since_kept += self.step;
+        self.step *= 2;
+        return dropped_last_start;
+    }
+
+    /// Stores a point. The first of a segment is always kept, and so is the newest, held
+    /// until the next fix, so the track ends where it ended.
+    fn store(self: *Track, point: Point, fix: Fix) void {
+        var new = point;
+        if (self.held and !new.starts_segment) self.count -= 1;
+        self.held = false;
+        if (self.count == max_points and self.halve()) new.starts_segment = true;
+        self.points[self.count] = new;
+        self.fixes[self.count] = fix;
+        self.count += 1;
+        self.since_kept += 1;
+        if (new.starts_segment or self.since_kept >= self.step) {
+            self.since_kept = 0;
+        } else {
+            self.held = true;
+        }
+    }
+
     /// Adds a point with a fix. `seconds` is the time of day in seconds, from the receiver, and
     /// `utc_s` the whole time when the receiver has sent the date.
     pub fn add(self: *Track, latitude: f64, longitude: f64, altitude: ?f64, speed_kmh: ?f64, seconds: f64, utc_s: ?i64) void {
@@ -68,11 +113,10 @@ pub const Track = struct {
             }
         }
         if (speed_kmh) |speed| self.peak_kmh = @max(self.peak_kmh, speed);
-        if (self.count < max_points) {
-            self.points[self.count] = .{ .east = @floatCast(here[0]), .north = @floatCast(here[1]), .starts_segment = self.last == null };
-            self.fixes[self.count] = .{ .latitude = latitude, .longitude = longitude, .altitude = altitude, .utc_s = utc_s };
-            self.count += 1;
-        }
+        self.store(
+            .{ .east = @floatCast(here[0]), .north = @floatCast(here[1]), .starts_segment = self.last == null },
+            .{ .latitude = latitude, .longitude = longitude, .altitude = altitude, .utc_s = utc_s },
+        );
         self.last = .{ .latitude = latitude, .longitude = longitude, .altitude = altitude, .seconds = seconds };
     }
 
@@ -117,4 +161,31 @@ test "a track that crosses midnight keeps counting" {
     track.add(0, 0.0001, null, null, 1, null);
     try std.testing.expectEqual(2, track.moving);
     try std.testing.expectEqual(null, (Track{}).averageKmh());
+}
+
+test "a long track is thinned to fit, keeps its segments, and still counts every metre" {
+    const track = try std.testing.allocator.create(Track);
+    defer std.testing.allocator.destroy(track);
+    track.* = .{};
+    // Three hours at one fix a second, about 1.1 m north each, with a gap after two hours.
+    const fixes = 3 * 3600;
+    for (0..fixes) |second| {
+        if (second == 2 * 3600) track.lose();
+        track.add(@as(f64, @floatFromInt(second)) * 0.00001, 0, null, null, @floatFromInt(second), @intCast(second));
+    }
+    try std.testing.expect(track.count <= max_points and track.count > max_points / 4);
+    try std.testing.expectEqual(0, track.fixes[0].utc_s.?);
+    try std.testing.expectEqual(fixes - 1, track.fixes[track.count - 1].utc_s.?);
+    // Two segments, the second from just after the gap.
+    var starts: usize = 0;
+    for (track.points[0..track.count], track.fixes[0..track.count]) |point, fix| {
+        if (!point.starts_segment) continue;
+        starts += 1;
+        // Thinning may drop the first fix after the gap, but no more than one step of them.
+        if (starts == 2) try std.testing.expect(fix.utc_s.? >= 2 * 3600 and fix.utc_s.? < 2 * 3600 + track.step);
+    }
+    try std.testing.expectEqual(2, starts);
+    // The points stay in order, and spread over the whole time.
+    for (track.fixes[1..track.count], 0..) |fix, index| try std.testing.expect(fix.utc_s.? > track.fixes[index].utc_s.?);
+    try std.testing.expectApproxEqAbs((fixes - 2) * 1.1132, track.distance, 1);
 }

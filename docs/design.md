@@ -1629,8 +1629,8 @@ such as the recorded walk in `apps/gps/src/walk.nmea`. The three pages, the trai
 statistics and the gap rules below are built and tested with that walk. GPS keeps recording
 in the background: hold Esc, use another app, and come back with the
 [app switcher](#app-switcher). A test runs exactly that through the system, with Editor in
-front. Esc on GPS's own screen still quits it and ends the recording. Not yet tried with the
-cap. The screen is built from the kit's elements; the trail is the app's own drawing. A
+front. On GPS's own screen, Esc while recording stops and saves it and shows the
+notification; the next Esc quits. Not yet tried with the cap. The screen is built from the kit's elements; the trail is the app's own drawing. A
 recording that stops, by Enter or Esc, is saved as described below; a test saves the walk and
 reads the file back.
 
@@ -1639,8 +1639,12 @@ reads the file back.
 the recording started, such as `track-20261219-120000.gpx`. Map and fitness programs read
 GPX. Each stretch with a fix is a `trkseg`, so a gap stays a gap, and each point has its
 latitude, longitude, altitude and UTC time, from the receiver's date and time. A
-notification says `Saved track-20261219-120000.gpx` or why it wasn't saved. A recording with
-no point isn't saved. A track ended by the system, rather than by Enter or Esc, is lost.
+notification says `Saved track-20261219-120000.gpx` or, in plain words, why it wasn't saved,
+such as `Track not saved: ~/tracks is read-only`. A file that fails part way is removed. A
+recording with no point isn't saved. A track keeps at most 4096 points: when they fill up, it
+keeps every second one, and from then on every second new fix, the step doubling each time, so
+a long track keeps its whole shape. The last fix is always kept, and the distance counts every
+fix. A track ended by the system, rather than by Enter or Esc, is lost.
 
 Open on **Motion**. Press Enter to start or stop recording. Use
 `Z` and `C` to cycle through three pages of six readings on the right.

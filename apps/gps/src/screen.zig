@@ -1,6 +1,7 @@
 //! The GPS screen: the recording state above, the trail and its distance on the left, and one of
 //! three pages of readings on the right. Enter starts and stops recording, Z/C turn the page.
-//! A recording that stops, by Enter or Esc, is saved as a GPX file in ~/tracks.
+//! A recording that stops, by Enter or Esc, is saved as a GPX file in ~/tracks. Esc while
+//! recording stays on the screen, so its notification shows; the next Esc quits.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -173,7 +174,7 @@ pub const Gps = struct {
         var name: [48]u8 = undefined;
         const saved = gpx.save(self.io, self.home, self.zone.local(self.started_s), &self.track, &name) catch |err| {
             std.log.info("track not saved: {t}", .{err});
-            return self.say("Track not saved: {t}", .{err});
+            return self.say("Track not saved: {s}", .{gpx.reason(err)});
         };
         self.say("Saved {s}", .{saved});
     }
@@ -181,8 +182,9 @@ pub const Gps = struct {
     pub fn handleKey(self: *Gps, event: kit.KeyEvent) kit.Action {
         if (!event.down) return .none;
         if (event.is(.esc)) {
-            if (self.recording) self.stopRecording();
-            return .quit;
+            if (!self.recording) return .quit;
+            self.stopRecording();
+            return .none;
         }
         if (event.is(.enter)) {
             if (self.recording) {
@@ -290,7 +292,7 @@ pub const Gps = struct {
         }
         ui.hint("ent", if (self.recording) "stop" else "record");
         ui.hint("z/c", "page");
-        ui.hint("esc", "back");
+        ui.hint("esc", if (self.recording) "stop" else "back");
         ui.pages(std.enums.values(Page).len, @backingInt(self.page));
         if (self.notice_left_ms > 0) ui.notification(self.notice[0..self.notice_len]);
         ui.add(.{
@@ -417,13 +419,37 @@ test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
     }
     gps.tick(notice_ms);
     try std.testing.expectEqual(0, gps.notice_left_ms);
-    // Esc while recording saves too; without a home folder it says why.
+    // Esc while recording saves too, and stays so that the notification shows.
     press(gps, .{ .named = .enter });
     gps.tick(1000);
     gps.home = "";
-    try std.testing.expectEqual(kit.Action.quit, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+    try std.testing.expectEqual(kit.Action.none, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
     try std.testing.expect(!gps.recording);
-    try std.testing.expectEqualStrings("Track not saved: NoHomeFolder", gps.notice[0..gps.notice_len]);
+    try std.testing.expect(gps.notice_left_ms > 0);
+    try std.testing.expectEqualStrings("Track not saved: no home folder", gps.notice[0..gps.notice_len]);
+    try std.testing.expectEqual(kit.Action.quit, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+}
+
+test "a tracks folder that can't be written is named in plain words" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    try home.dir.createDir(io, gpx.folder_name, .default_dir);
+    try home.dir.setFilePermissions(io, gpx.folder_name, @fromBackingInt(0o555), .{});
+    defer home.dir.setFilePermissions(io, gpx.folder_name, .default_dir, .{}) catch {};
+    // Root writes anyway, so the test means nothing there.
+    if (home.dir.createFile(io, "tracks/probe", .{})) |probe| {
+        probe.close(io);
+        return error.SkipZigTest;
+    } else |_| {}
+    var path_buffer: [1024]u8 = undefined;
+    test_gps = .{ .io = io, .source = .{ .replay = .{ .text = sample } }, .fixed_now_s = gpx.utcSeconds(.{ 2026, 12, 19 }, .{ 12, 0, 0 }) };
+    const gps = &test_gps;
+    gps.home = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    press(gps, .{ .named = .enter });
+    for (0..5) |_| gps.tick(1000);
+    try std.testing.expectEqual(kit.Action.none, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+    try std.testing.expectEqualStrings("Track not saved: ~/tracks is read-only", gps.notice[0..gps.notice_len]);
 }
 
 test "pages turn both ways, and every screen renders in both themes" {
