@@ -1,6 +1,7 @@
 //! Builds the kit as a package, so that apps can depend on it alone.
 //!
-//!     zig build test    the kit's own tests
+//!     zig build test        the kit's own tests, and those of the examples
+//!     zig build examples    the Counter and Tools examples, in zig-out/bin
 //!
 //! An app adds it to build.zig.zon and imports the module "kit". See templates/zig.
 
@@ -36,4 +37,20 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "kit", .module = kit }},
     }) });
     test_step.dependOn(&b.addRunArtifact(c_tests).step);
+
+    // Counter on its own, and Tools, which opens two of them beside other screens.
+    const examples_step = b.step("examples", "Build the Counter and Tools examples");
+    for ([_][2][]const u8{ .{ "tools", "examples/tools/main.zig" }, .{ "counter", "examples/tools/counter_main.zig" } }) |example| {
+        const module = b.createModule(.{
+            .root_source_file = b.path(example[1]),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "kit", .module = kit }},
+        });
+        const program = b.addExecutable(.{ .name = example[0], .root_module = module });
+        examples_step.dependOn(&b.addInstallArtifact(program, .{}).step);
+        // The tests build both programs too, so an example that stops compiling fails them.
+        test_step.dependOn(&program.step);
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = module })).step);
+    }
 }
