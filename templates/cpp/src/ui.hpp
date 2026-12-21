@@ -26,9 +26,4 @@ int turn_page(int index, Direction to, int count);
 /// Where part first occurs in text, letters compared without case, or npos.
 size_t find_ignore_case(std::string_view text, std::string_view part);
 
-/// Moves the selection of a list of count rows by a number of rows, such as a page of them,
-/// stopping at the first and the last row, as the kit's ListState.moveBy, which the C++
-/// binding doesn't have yet. Returns whether it moved.
-bool move_by(qubix::ListState &list, std::ptrdiff_t steps, size_t count);
-
 } // namespace ui

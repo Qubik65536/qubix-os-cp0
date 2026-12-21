@@ -1,7 +1,6 @@
 // Virtual list: a thousand rows, of which only those in view are made, with a list window.
 #include "../demo.hpp"
 #include "../control.hpp"
-#include "../ui.hpp"
 
 #include <array>
 #include <cstddef>
@@ -25,13 +24,13 @@ struct VirtualList {
     /// F/X move a row and Z/C a page, or 100 rows in Jump 100; Enter jumps to the other end.
     Reply handle_key(const qubix::Key &key) {
         if (auto reply = control.handle_key(key)) return *reply;
-        std::ptrdiff_t page = control.state() == State::jump_100 ? 100 : rows;
-        std::ptrdiff_t steps = control::row_step(key) + control::step(key) * page;
+        int32_t page = control.state() == State::jump_100 ? 100 : rows;
+        int32_t steps = control::row_step(key) + control::step(key) * page;
         if ((steps == 0 && !qubix::is(key, QUBIX_KEY_ENTER)) || control.refused()) return Reply::stay;
         if (qubix::is(key, QUBIX_KEY_ENTER)) {
             list.selected = list.selected == total - 1 ? 0 : total - 1;
         } else {
-            ui::move_by(list, steps, total);
+            list.move_by(steps, total);
         }
         list.clamp(total);
         return Reply::stay;

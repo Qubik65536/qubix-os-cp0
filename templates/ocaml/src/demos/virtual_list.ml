@@ -10,15 +10,6 @@ let rows = 4
 
 let selection = Qubix.List_state.make ~rows ()
 
-(* Moves the selection by a number of rows, such as a page, stopping at the first and the last,
-   as ListState.moveBy does in Zig. *)
-let move_by steps =
-  let target = max 0 (min (total - 1) (selection.selected + steps)) in
-  if target <> selection.selected then begin
-    selection.selected <- target;
-    selection.top <- Qubix.List_state.first selection total
-  end
-
 (* F/X move a row and Z/C a page, or 100 rows in Jump 100; Enter jumps to the other end. *)
 let handle_key key : Demo.reply =
   match Control.handle_key key with
@@ -28,7 +19,7 @@ let handle_key key : Demo.reply =
       let steps = Control.row_step key + (Control.step key * page) in
       let enter = Qubix.is key Qubix.Key.enter in
       if (steps <> 0 || enter) && not (Control.refused control) then begin
-        if enter then selection.selected <- (if selection.selected = total - 1 then 0 else total - 1) else move_by steps;
+        if enter then selection.selected <- (if selection.selected = total - 1 then 0 else total - 1) else ignore (Qubix.List_state.move_by selection steps total);
         Qubix.List_state.clamp selection total
       end;
       Stay

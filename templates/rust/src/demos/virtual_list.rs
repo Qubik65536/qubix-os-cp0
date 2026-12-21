@@ -45,16 +45,11 @@ impl Demo for VirtualList {
         if (steps == 0 && !key.is(key::ENTER)) || self.control.refused() {
             return Reply::Stay;
         }
-        self.list.selected = if key.is(key::ENTER) {
-            if self.list.selected as usize == TOTAL - 1 {
-                0
-            } else {
-                TOTAL as u32 - 1
-            }
+        if key.is(key::ENTER) {
+            self.list.selected = if self.list.selected as usize == TOTAL - 1 { 0 } else { TOTAL as u32 - 1 };
         } else {
-            // As ListState.moveBy moves it: by the steps, and no further than the ends.
-            (self.list.selected as i32 + steps).clamp(0, TOTAL as i32 - 1) as u32
-        };
+            self.list.move_by(steps, TOTAL);
+        }
         self.list.clamp(TOTAL);
         Reply::Stay
     }

@@ -132,17 +132,6 @@ void a_save_takes_its_time_and_a_second_enter_starts_none() {
     button.reset();
 }
 
-void a_page_moves_and_stops_at_the_ends() {
-    const char *test = "a page moves the selection and stops at the first and last row";
-    qubix::ListState list{.selected = 999, .rows = 4};
-    check(ui::move_by(list, -4, 1000) && list.selected == 995, test, "a page back");
-    check(ui::move_by(list, 100, 1000) && list.selected == 999, test, "past the end");
-    check(!ui::move_by(list, 1, 1000), test, "the last row moved on");
-    list.selected = 2;
-    check(ui::move_by(list, -4, 1000) && list.selected == 0, test, "past the start");
-    check(!ui::move_by(list, 1, 0), test, "an empty list moved");
-}
-
 void a_virtual_list_makes_four_rows_of_a_thousand() {
     const char *test = "a virtual list makes four rows of its thousand, wherever it is";
     const Demo &virtual_list = demo_named("Virtual list");
@@ -462,7 +451,6 @@ int main() {
     CatalogueTest::every_screen_renders_in_both_themes();
     typing_filters_commands_and_enter_runs_the_selected_one();
     a_save_takes_its_time_and_a_second_enter_starts_none();
-    a_page_moves_and_stops_at_the_ends();
     a_virtual_list_makes_four_rows_of_a_thousand();
     x_moves_an_open_choice_and_esc_keeps_the_saved_one();
     the_list_moves_with_x_while_the_notice_shows();

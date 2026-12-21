@@ -48,15 +48,4 @@ size_t find_ignore_case(std::string_view text, std::string_view part) {
     return at == text.end() && !part.empty() ? std::string_view::npos : static_cast<size_t>(at - text.begin());
 }
 
-bool move_by(qubix::ListState &list, std::ptrdiff_t steps, size_t count) {
-    if (count == 0) return false;
-    list.clamp(count);
-    auto last = static_cast<std::ptrdiff_t>(count - 1);
-    auto target = static_cast<size_t>(std::clamp(static_cast<std::ptrdiff_t>(list.selected) + steps, std::ptrdiff_t{0}, last));
-    if (target == list.selected) return false;
-    list.selected = target;
-    list.top = list.first(count);
-    return true;
-}
-
 } // namespace ui
