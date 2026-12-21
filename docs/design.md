@@ -1555,8 +1555,13 @@ Tab switches between Chat and Radio without losing it. The incoming banner is bu
 ends on release, at the talk limit, on Tab and when the app leaves the front. Settings too
 slow for live speech, where a voice frame takes longer on air than the 160 ms it carries,
 refuse to talk and say why, such as `SF9 125 kHz is too slow for voice`; Radio's status
-reads `Text only: too slow for voice`, and texts still go. The app always uses SF7 at 250
-kHz, so only the tests try slower settings. Tested headless.
+reads `Text only: too slow for voice`, and texts still go. Tested headless.
+
+**Choosing the settings (decided Dec 20, 2026).** `QUBIX_LORA_SETTINGS` chooses the
+spreading factor, 5 to 12, and the bandwidth in kHz, 125, 250 or 500, such as `sf9-125`.
+The default is `sf7-250`, the first row of the table below. Another value is ignored, with
+a line in the log, and the default is used. A test checks that `sf9-125` refuses to talk and
+that the default talks.
 
 Small details:
 
@@ -1624,7 +1629,17 @@ statistics and the gap rules below are built and tested with that walk. GPS keep
 in the background: hold Esc, use another app, and come back with the
 [app switcher](#app-switcher). A test runs exactly that through the system, with Editor in
 front. Esc on GPS's own screen still quits it and ends the recording. Not yet tried with the
-cap. The screen is built from the kit's elements; the trail is the app's own drawing.
+cap. The screen is built from the kit's elements; the trail is the app's own drawing. A
+recording that stops, by Enter or Esc, is saved as described below; a test saves the walk and
+reads the file back.
+
+**Saving a track (decided Dec 20, 2026).** When recording stops, the track is saved as a
+[GPX 1.1](https://www.topografix.com/GPX/1/1/) file in `~/tracks`, named by the local time
+the recording started, such as `track-20261219-120000.gpx`. Map and fitness programs read
+GPX. Each stretch with a fix is a `trkseg`, so a gap stays a gap, and each point has its
+latitude, longitude, altitude and UTC time, from the receiver's date and time. A
+notification says `Saved track-20261219-120000.gpx` or why it wasn't saved. A recording with
+no point isn't saved. A track ended by the system, rather than by Enter or Esc, is lost.
 
 Open on **Motion**. Press Enter to start or stop recording. Use
 `Z` and `C` to cycle through three pages of six readings on the right.
@@ -1701,7 +1716,7 @@ An empty note isn't shared: Enter says "Type a note first" where the label was. 
 252 bytes, so that it fits one short NDEF text record; a key past that changes nothing and
 says "A note holds 252 bytes". The note's language is `zh` when it has a Chinese character,
 else `en`. A web link shows its whole destination, host and path, and a long value continues on the
-lines below; nothing opens it. A message too large for the blank tag says so, and Enter
+lines below. Enter opens it after asking, as below. A message too large for the blank tag says so, and Enter
 shares it by tap instead. Links, contacts, map pins and events are still shared only after
 reading them.
 Tested headless, with "Doors open at 6" written to a blank tag and read back, and 你好 shared
@@ -1742,6 +1757,16 @@ with its date, time zone and duration.
 
 - Display the full destination of a web link before opening it. The sketch
   shows a fictional path. Reading a tag never opens a link automatically.
+- **Opening a link (decided Dec 20, 2026).** Enter on a web link asks in a dialog with the
+  whole address: `Open https://example.org/events/open-day in the browser?`. Cancel has the
+  focus, so a stray Enter opens nothing. Open runs `xdg-open` with the address, which hands
+  it to the browser; `QUBIX_OPENER` names another program, as the tests do. A notification
+  then says `Opened in the browser`, `No browser: xdg-open is missing` or `No browser could
+  open it`. An address longer than 150 bytes isn't opened, as the dialog couldn't show it
+  whole. Built and tested headless with stand-in programs; no browser has been tried on the
+  device.
+
+  ![The question before a link opens, with its whole address](pictures/nfc-open.png)
 - Preview the fields of a [vCard](https://www.rfc-editor.org/rfc/rfc6350)
   before sharing a contact.
 - Check the latitude and longitude of a [map pin](https://www.rfc-editor.org/rfc/rfc5870)

@@ -824,7 +824,7 @@ test "a turn ends when the app leaves the front" {
 
 test "settings too slow for live speech refuse to talk, and text still goes" {
     // SF9 at 125 kHz: a voice frame is 246.8 ms on air for 160 ms of speech.
-    const slow: airtime.Settings = .{ .spreading_factor = 9, .bandwidth_hz = 125_000 };
+    const slow = try airtime.Settings.parse("sf9-125");
     test_air = .{};
     test_radios = sim.pair(&test_air, slow, .{}, 0x51e9);
     test_apps = .{
@@ -844,6 +844,16 @@ test "settings too slow for live speech refuse to talk, and text still goes" {
     runPair(3000);
     try std.testing.expectEqual(Status.delivered, app.message(app.total - 1).status);
     try std.testing.expectEqual(1, test_apps[1].received_total);
+}
+
+test "the default settings still talk" {
+    setUpPair(.{}, 0xdef7);
+    const app = &test_apps[0];
+    _ = press(app, .{ .named = .tab });
+    _ = press(app, .{ .named = .space });
+    try std.testing.expect(app.talk != null);
+    runPair(500);
+    try std.testing.expect(app.link.?.budget.used(app.now_ms) > 0);
 }
 
 test "a spent budget refuses a text and keeps the draft" {

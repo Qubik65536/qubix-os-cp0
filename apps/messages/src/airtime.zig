@@ -42,6 +42,18 @@ pub const Settings = struct {
         return (nanoseconds + 500) / 1000;
     }
 
+    /// Settings from text such as "sf9-125": the spreading factor, 5 to 12, and the bandwidth
+    /// in kHz, 125, 250 or 500. The rest stays as the default.
+    pub fn parse(text: []const u8) error{InvalidSettings}!Settings {
+        if (!std.ascii.startsWithIgnoreCase(text, "sf")) return error.InvalidSettings;
+        const dash = std.mem.indexOfScalar(u8, text, '-') orelse return error.InvalidSettings;
+        const factor = std.fmt.parseInt(u4, text[2..dash], 10) catch return error.InvalidSettings;
+        const khz = std.fmt.parseInt(u32, text[dash + 1 ..], 10) catch return error.InvalidSettings;
+        if (factor < 5 or factor > 12) return error.InvalidSettings;
+        if (khz != 125 and khz != 250 and khz != 500) return error.InvalidSettings;
+        return .{ .spreading_factor = factor, .bandwidth_hz = khz * 1000 };
+    }
+
     /// For the Radio screen, such as "SF7 250 kHz".
     pub fn describe(self: Settings, buffer: []u8) []const u8 {
         return std.fmt.bufPrint(buffer, "SF{d} {d} kHz", .{ self.spreading_factor, self.bandwidth_hz / 1000 }) catch "";
@@ -151,6 +163,17 @@ pub const Budget = struct {
         return hour_ms;
     }
 };
+
+test "settings are read from text such as sf9-125" {
+    const slow = try Settings.parse("sf9-125");
+    try std.testing.expectEqual(9, slow.spreading_factor);
+    try std.testing.expectEqual(125_000, slow.bandwidth_hz);
+    try std.testing.expectEqual(1, slow.coding_rate);
+    try std.testing.expectEqual(500_000, (try Settings.parse("SF12-500")).bandwidth_hz);
+    for ([_][]const u8{ "", "sf9", "sf4-125", "sf13-125", "sf9-100", "sf-125", "9-125", "sf9-125x" }) |bad| {
+        try std.testing.expectError(error.InvalidSettings, Settings.parse(bad));
+    }
+}
 
 test "time on air matches the worked examples" {
     // The voice examples in the design: 34 bytes, preamble 8, explicit header, CRC, 4/5.

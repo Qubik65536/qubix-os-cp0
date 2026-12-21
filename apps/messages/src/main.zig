@@ -7,6 +7,7 @@
 //!     QUBIX_LORA_FAULTS=loss=20,late=500,busy=10    trouble for the simulated link
 //!     QUBIX_LORA_SPI=/dev/spidev0.1    the cap's SX1262 (untested; it listens only)
 //!     QUBIX_LORA_REGION=eu868 or us915    the airtime rules, eu868 by default
+//!     QUBIX_LORA_SETTINGS=sf9-125    the spreading factor and bandwidth in kHz, sf7-250 by default
 
 const std = @import("std");
 const kit = @import("kit");
@@ -17,8 +18,8 @@ const Peer = @import("peer.zig").Peer;
 const sim = @import("sim.zig");
 const sx1262 = @import("sx1262.zig");
 
-/// The design's simulation example: SF7 at 250 kHz, coding rate 4/5, preamble 8.
-const settings: airtime.Settings = .{};
+/// The design's simulation example by default: SF7 at 250 kHz, coding rate 4/5, preamble 8.
+var settings: airtime.Settings = .{};
 
 // Too large for the stack, with the conversation. The radios must stay in place, since the
 // links point to them.
@@ -52,6 +53,10 @@ pub fn main(init: std.process.Init) !void {
     const seed = std.mem.readInt(u64, &seed_bytes, .little);
     // A random name on the air, so that two copies can tell each other apart.
     const id: u16 = @truncate(seed | 1);
+    if (environment.get("QUBIX_LORA_SETTINGS")) |text| settings = airtime.Settings.parse(text) catch blk: {
+        std.log.info("QUBIX_LORA_SETTINGS: expected such as sf9-125, using sf7-250", .{});
+        break :blk .{};
+    };
     const region = if (environment.get("QUBIX_LORA_REGION")) |name| std.meta.stringToEnum(airtime.Region, name) orelse .eu868 else .eu868;
 
     if (environment.get("QUBIX_LORA_SIM")) |place| {
