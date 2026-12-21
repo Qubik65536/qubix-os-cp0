@@ -4,10 +4,13 @@
 // wide, there are two themes, every date is Jan 1, 1970, the home folder is /home/pi, the app
 // was opened for the example camera-zoom, and no SPI device opens. A text field types characters and Space, and Backspace removes the last;
 // it has no Pinyin. The Ui's
-// functions number elements from 0 in each frame and note each call, for test/wrapper.cpp.
+// functions number elements from 0 in each frame and note each call, for the tests of the
+// binding and of apps.
 #include "stand_ins.hpp"
 
 #include <cstring>
+#include <deque>
+#include <vector>
 #include <optional>
 #include <string>
 
@@ -18,6 +21,9 @@ size_t noted_count = 0;
 qubix_element next_element = 0;
 qubix_status sent_status{};
 std::string kept_text;
+std::vector<std::string> shown_hints;
+// Text that qubix_ui_keep copied. A deque keeps each where it is as more come.
+std::deque<std::string> kept_texts;
 void (*view)(const qubix_context *) = nullptr;
 } // namespace
 
@@ -28,6 +34,7 @@ std::span<const Call> calls() { return std::span(noted.data(), noted_count); }
 void forget() { noted_count = 0; }
 const qubix_status &status() { return sent_status; }
 std::string_view text() { return kept_text; }
+std::span<const std::string> hints() { return shown_hints; }
 bool render_view(const qubix_context &context) {
     if (!view) return false;
     next_element = 0;
@@ -216,6 +223,24 @@ void qubix_ui_status(const qubix_status *status) {
 void qubix_ui_hint(const char *, size_t, const char *, size_t) { note("hint"); }
 void qubix_ui_pages(uint32_t count, uint32_t) { note("pages", -1, static_cast<int32_t>(count)); }
 void qubix_ui_notification(const char *, size_t) { note("notification"); }
+// Notes the title in text(), and each hint the bar would show in hints(): a question's replace
+// the screen's, as in the kit.
+void qubix_ui_screen(const qubix_screen *screen) {
+    if (screen->title.text) stand_ins::kept_text.assign(screen->title.text, screen->title.length);
+    bool modal = screen->modal >= 0;
+    const qubix_hint *hints = modal ? screen->modal_hints : screen->hints;
+    size_t count = modal ? screen->modal_hint_count : screen->hint_count;
+    stand_ins::shown_hints.clear();
+    for (size_t index = 0; index < count; index++)
+        stand_ins::shown_hints.push_back(std::string(hints[index].key, hints[index].key_length) + " " + std::string(hints[index].action, hints[index].action_length));
+    note("screen", screen->body, modal ? screen->modal : -1);
+}
+const char *qubix_ui_keep(const char *text, size_t length, size_t *kept) {
+    stand_ins::kept_texts.emplace_back(text, length);
+    *kept = length;
+    return stand_ins::kept_texts.back().data();
+}
+void qubix_limit_reached(uint32_t limit, size_t) { note("limit", -1, static_cast<int32_t>(limit)); }
 
 qubix_element qubix_ui_column(void) { return made("column"); }
 qubix_element qubix_ui_row(void) { return made("row"); }
@@ -367,6 +392,19 @@ qubix_element qubix_ui_description_list(const qubix_string *, const qubix_string
 }
 void qubix_ui_dialog(const char *, size_t, const qubix_string *, size_t count, const qubix_tabs_state *) {
     note("dialog", -1, static_cast<int32_t>(count));
+}
+qubix_element qubix_ui_dialog_box(const char *message, size_t length, const qubix_string *, size_t count, const qubix_tabs_state *, int32_t disabled) {
+    stand_ins::kept_text.assign(message, length);
+    return made("dialog_box", static_cast<int32_t>(count) * 10 + disabled);
+}
+qubix_element qubix_ui_slider_value(const qubix_range *range) { return made("slider_value", range->value); }
+qubix_element qubix_ui_stepper(const qubix_range *range) { return made("stepper", range->value); }
+qubix_element qubix_ui_choice(const qubix_string *, size_t, uint32_t chosen, bool) { return made("choice", static_cast<int32_t>(chosen)); }
+qubix_element qubix_ui_input_with(int32_t field, const char *, size_t, bool, bool, bool) { return made("input_with", field); }
+qubix_element qubix_ui_form_field(const char *label, size_t length, int32_t, qubix_element control, bool focused, bool) {
+    stand_ins::kept_text.assign(label, length);
+    note("form_field", control, focused);
+    return stand_ins::next_element++;
 }
 
 // The values say what the tests look for: a few numbers of each call, packed into one.

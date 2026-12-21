@@ -2,6 +2,7 @@
 #include "../src/catalogue.hpp"
 #include "../src/demos.hpp"
 #include "../src/ui.hpp"
+#include "stand_ins.hpp"
 
 #include <cctype>
 #include <cstdio>
@@ -256,6 +257,7 @@ int main() {
     CatalogueTest::each_file_is_named_after_its_demo();
     CatalogueTest::every_screen_renders_in_both_themes();
     failures += run_wrapper_tests();
+    failures += stand_ins::run_app_tests();
     if (failures > 0) std::fprintf(stderr, "%d checks failed\n", failures);
     return failures > 0 ? 1 : 0;
 }

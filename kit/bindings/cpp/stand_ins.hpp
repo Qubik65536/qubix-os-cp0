@@ -5,6 +5,7 @@
 
 #include <array>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace stand_ins {
@@ -23,7 +24,12 @@ void forget();
 const qubix_status &status();
 /// The last text or title given to the Ui.
 std::string_view text();
+/// The hints of the last screen given to qubix_ui_screen, as "key action".
+std::span<const std::string> hints();
 /// Calls the view that qubix_use_view set, as the kit does each frame, and says whether there was one.
 bool render_view(const qubix_context &context);
+
+/// The tests of what the binding gives an app, in app_tests.cpp. Returns how many checks failed.
+int run_app_tests();
 
 } // namespace stand_ins

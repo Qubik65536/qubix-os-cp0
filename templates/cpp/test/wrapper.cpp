@@ -1,4 +1,4 @@
-// Unit tests of the C++ wrapper of the Ui in src/qubix.hpp and of the control frame, with the
+// Unit tests of the C++ wrapper of the Ui in the kit's qubix.hpp and of the control frame, with the
 // stand-ins in place of the kit. test/catalogue.cpp runs them.
 #include "../src/control.hpp"
 #include "../src/demo.hpp"

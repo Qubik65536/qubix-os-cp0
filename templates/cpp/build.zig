@@ -1,4 +1,5 @@
-//! Builds this Qubix app, written in C++. Zig compiles the C++ and the kit runs it.
+//! Builds this Qubix app, written in C++. Zig compiles the C++ and the kit runs it. The C++
+//! binding, qubix.hpp, comes from the kit that build.zig.zon names.
 //!
 //!     zig build           the app, for this computer
 //!     zig build test      run the unit tests, then start the app without a screen, press keys,
@@ -12,9 +13,11 @@ const manifest = @import("build.zig.zon");
 
 /// The C++ files besides the demos. Every file in src/demos is compiled too.
 const sources = [_][]const u8{ "main.cpp", "catalogue.cpp", "ui.cpp", "demos.cpp" };
-/// The unit tests use the same files without main.cpp, and stand-ins instead of the kit.
+/// The unit tests use the same files without main.cpp, and the kit's stand-ins instead of the kit.
 const tested = [_][]const u8{ "catalogue.cpp", "ui.cpp", "demos.cpp" };
-const test_sources = [_][]const u8{ "catalogue.cpp", "wrapper.cpp", "stand_ins.cpp" };
+const test_sources = [_][]const u8{ "catalogue.cpp", "wrapper.cpp" };
+/// The binding's stand-ins and its own tests, from the kit.
+const binding_test_sources = [_][]const u8{ "stand_ins.cpp", "app_tests.cpp" };
 // Zig never fuses a multiply and an add into one rounding step, so shapes drawn from floats
 // land on the same pixels only if C++ doesn't either.
 const flags = [_][]const u8{ "-std=c++20", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off" };
@@ -46,6 +49,7 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
     root.addCSourceFiles(.{ .root = b.path("src"), .files = &sources, .flags = &flags });
     root.addCSourceFiles(.{ .root = b.path("src"), .files = demoFiles(b), .flags = &flags });
     root.addIncludePath(kit.path("include"));
+    root.addIncludePath(kit.path("bindings/cpp"));
     root.link_libcpp = true;
     return b.addExecutable(.{ .name = @tagName(manifest.name), .root_module = root });
 }
@@ -57,7 +61,9 @@ fn addUnitTests(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
     root.addCSourceFiles(.{ .root = b.path("src"), .files = &tested, .flags = &flags });
     root.addCSourceFiles(.{ .root = b.path("src"), .files = demoFiles(b), .flags = &flags });
     root.addCSourceFiles(.{ .root = b.path("test"), .files = &test_sources, .flags = &flags });
+    root.addCSourceFiles(.{ .root = kit.path("bindings/cpp"), .files = &binding_test_sources, .flags = &flags });
     root.addIncludePath(kit.path("include"));
+    root.addIncludePath(kit.path("bindings/cpp"));
     root.link_libcpp = true;
     const run = b.addRunArtifact(b.addExecutable(.{ .name = "unit-tests", .root_module = root }));
     run.expectExitCode(0);

@@ -1,20 +1,30 @@
-// A thin C++ layer over the kit's C interface: string views, a canvas class, key helpers and the Ui.
+// The C++ binding of the Qubix kit, which every C++ app takes from its kit: a thin layer over the
+// C interface (string views, a canvas class, key helpers and the Ui), and what an app is made of
+// above it, from key bindings to the registration of its root with QUBIX_APP.
 #pragma once
 
 #include <qubix.h>
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <format>
 #include <initializer_list>
+#include <memory>
 #include <new>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
+#include <utility>
+#include <variant>
 #include <vector>
+
+// The binding and the header come from one kit; this binding is written for revision 2.
+static_assert(QUBIX_INTERFACE == 2, "qubix.hpp is written for revision 2 of the kit's C interface, and qubix.h has another: take both from one kit");
 
 namespace qubix {
 
@@ -254,6 +264,12 @@ class Field {
     ~Field() { qubix_field_close(id_); }
     Field(const Field &) = delete;
     Field &operator=(const Field &) = delete;
+    /// A field moves with its number, as into a form; the one it left has none.
+    Field(Field &&other) noexcept : id_(std::exchange(other.id_, -1)) {}
+    Field &operator=(Field &&other) noexcept {
+        std::swap(id_, other.id_);
+        return *this;
+    }
 
     bool ok() const { return id_ >= 0; }
     int32_t id() const { return id_; }
@@ -378,6 +394,8 @@ enum class Space : int32_t {
     none = QUBIX_SPACE_NONE,
     /// Between a frame and what it holds.
     tiny = QUBIX_SPACE_TINY,
+    /// Between the parts of a screen, as screen_gap.
+    screen = QUBIX_SPACE_SCREEN,
     /// Between small parts that belong together, such as a key and its action.
     small = QUBIX_SPACE_SMALL,
     /// Inside a box, from its edge to its text; between the lines of a group.
@@ -730,6 +748,579 @@ struct SplitOptions {
     bool disabled = false;
 };
 
+// What an app is made of above the C interface, as the kit has it in Zig: the action a key asks
+// for, key bindings and the hints they give, the screen a view returns, controls, forms and a
+// question with named answers. Screens that open from a menu and the registration of the root
+// with QUBIX_APP come after the Ui.
+
+/// What a key asks for. Screens and apps return the same actions: a parent handles back by
+/// returning to its previous screen, and at the root back and quit end the app. Zig calls stay
+/// .none.
+enum class Action { stay, back, quit };
+
+/// The key of a binding: a direction is its letter, F, X, Z or C, or the arrow that Fn gives
+/// with it. Where letters type, as in a text field, use the arrow alone: Trigger::named(QUBIX_KEY_UP).
+struct Trigger {
+    enum class Kind : uint8_t { up, down, left, right, named, character };
+    Kind kind = Kind::named;
+    uint32_t value = 0;
+
+    static constexpr Trigger named(uint32_t key) { return {Kind::named, key}; }
+    static constexpr Trigger character(char key) { return {Kind::character, static_cast<uint8_t>(key)}; }
+
+    constexpr bool operator==(const Trigger &) const = default;
+
+    constexpr bool is_direction() const { return kind < Kind::named; }
+
+    /// The arrow of a direction; other keys stay.
+    constexpr Trigger arrow() const {
+        constexpr uint32_t arrows[] = {QUBIX_KEY_UP, QUBIX_KEY_DOWN, QUBIX_KEY_LEFT, QUBIX_KEY_RIGHT};
+        return is_direction() ? named(arrows[static_cast<int>(kind)]) : *this;
+    }
+
+    bool matches(const Key &key) const {
+        static constexpr char letters[] = {'f', 'x', 'z', 'c'};
+        if (is_direction())
+            return (is_character(key) && key.character == letters[static_cast<int>(kind)]) || key.named == arrow().value;
+        if (kind == Kind::named) return key.named == value;
+        return is_character(key) && key.character == value;
+    }
+
+    /// The key as the hint bar names it, such as "ent" or "fn+l".
+    std::string_view badge() const {
+        static constexpr std::string_view letters[] = {"f", "x", "z", "c"};
+        static constexpr std::array<char, 128> ascii = [] {
+            std::array<char, 128> all{};
+            for (size_t index = 0; index < all.size(); index++) all[index] = static_cast<char>(index);
+            return all;
+        }();
+        if (is_direction()) return letters[static_cast<int>(kind)];
+        if (kind == Kind::character) return value < ascii.size() ? std::string_view(&ascii[value], 1) : "?";
+        switch (value) {
+        case QUBIX_KEY_ENTER: return "ent";
+        case QUBIX_KEY_SPACE: return "spc";
+        case QUBIX_KEY_BACKSPACE: return "bksp";
+        case QUBIX_KEY_DELETE: return "del";
+        case QUBIX_KEY_INSERT: return "ins";
+        case QUBIX_KEY_UP: return "fn+f";
+        case QUBIX_KEY_DOWN: return "fn+x";
+        case QUBIX_KEY_LEFT: return "fn+z";
+        case QUBIX_KEY_RIGHT: return "fn+c";
+        case QUBIX_KEY_PGUP: return "fn+l";
+        case QUBIX_KEY_PGDN: return "fn+m";
+        default: return key_name(Key{value, 0, true, false, false, false, false, false, false});
+        }
+    }
+};
+
+namespace trigger {
+inline constexpr Trigger up{Trigger::Kind::up};
+inline constexpr Trigger down{Trigger::Kind::down};
+inline constexpr Trigger left{Trigger::Kind::left};
+inline constexpr Trigger right{Trigger::Kind::right};
+inline constexpr Trigger enter = Trigger::named(QUBIX_KEY_ENTER);
+inline constexpr Trigger esc = Trigger::named(QUBIX_KEY_ESC);
+inline constexpr Trigger tab = Trigger::named(QUBIX_KEY_TAB);
+inline constexpr Trigger space = Trigger::named(QUBIX_KEY_SPACE);
+} // namespace trigger
+
+/// A key, the action it stands for and the hint that names it, in one place.
+template <class A> struct Binding {
+    A action;
+    Trigger key;
+    /// What the hint bar says. Empty: the key works, and no hint names it.
+    std::string_view label;
+    /// Held, it acts again with each repeat, as moving does. Otherwise only a fresh press acts.
+    bool repeats = false;
+
+    /// A key that acts once for each press, such as Enter to open or Esc to go back.
+    static constexpr Binding press(A action, Trigger key, std::string_view label) { return {action, key, label, false}; }
+    /// A key that acts again while it is held, such as a direction.
+    static constexpr Binding repeatable(A action, Trigger key, std::string_view label) { return {action, key, label, true}; }
+
+    /// Going down without Ctrl, Alt, Shift, Sym or Fn, and a repeat only for a key that repeats.
+    bool matches(const Key &key) const {
+        if (!key.down || (key.repeat && !repeats)) return false;
+        if (key.ctrl || key.alt || key.shift || key.sym || key.function) return false;
+        return this->key.matches(key);
+    }
+};
+
+/// A hint of the bar: text of the app's own, or the keys of a binding, one or two in a badge
+/// such as "f/x", and what they do.
+struct HintItem {
+    enum class Keys : uint8_t { text, one, two };
+    Keys keys = Keys::text;
+    std::string_view text{};
+    Trigger first{}, second{};
+    std::string_view action{};
+
+    /// A hint written by hand, such as "1-8".
+    static constexpr HintItem written(std::string_view key, std::string_view action) { return {Keys::text, key, {}, {}, action}; }
+    static constexpr HintItem one(Trigger key, std::string_view action) { return {Keys::one, {}, key, {}, action}; }
+    static constexpr HintItem two(Trigger first, Trigger second, std::string_view action) { return {Keys::two, {}, first, second, action}; }
+
+    /// The badge: two keys share what their names start with, so Page Up and Page Down give
+    /// "fn+l/m".
+    std::string badge() const {
+        if (keys == Keys::text) return std::string(text);
+        if (keys == Keys::one) return std::string(first.badge());
+        std::string_view one = first.badge(), other = second.badge();
+        size_t common = 0;
+        while (common < one.size() && common < other.size() && one[common] == other[common]) common++;
+        size_t plus = one.substr(0, common).rfind('+');
+        size_t shared = plus == std::string_view::npos ? 0 : plus + 1;
+        return std::string(one) + "/" + std::string(other.substr(shared));
+    }
+};
+
+/// The hints of a screen, in the order the bar shows them: a value that can be kept, combined
+/// and returned from a view.
+class Hints {
+  public:
+    void push(const HintItem &item) {
+        if (count_ == items_.size()) return qubix_limit_reached(QUBIX_LIMIT_HINTS, items_.size());
+        items_[count_++] = item;
+    }
+    /// These hints and one more, written by hand.
+    Hints with(std::string_view key, std::string_view action) const {
+        Hints hints = *this;
+        hints.push(HintItem::written(key, action));
+        return hints;
+    }
+    /// These hints, then those of another part, such as a control's and then the screen's.
+    Hints concat(const Hints &other) const {
+        Hints hints = *this;
+        for (const HintItem &item : other) hints.push(item);
+        return hints;
+    }
+    const HintItem *begin() const { return items_.data(); }
+    const HintItem *end() const { return items_.data() + count_; }
+    size_t size() const { return count_; }
+    bool empty() const { return count_ == 0; }
+
+  private:
+    std::array<HintItem, QUBIX_MAX_HINTS> items_{};
+    size_t count_ = 0;
+};
+
+/// The bindings of a screen, in order: match gives the action of the first one a key acts on,
+/// and hints names them for the hint bar, so a hint can't name a key that does something else.
+/// A remap changes the key and its hint together; a new label or a group, such as "f/x select"
+/// for two directions, changes only what the bar shows.
+template <class A, size_t N> class Bindings {
+  public:
+    constexpr explicit Bindings(std::array<Binding<A>, N> table) : table_(table) { partner_.fill(-1); }
+
+    const Binding<A> *get(A action) const {
+        int at = index(action);
+        return at < 0 ? nullptr : &table_[static_cast<size_t>(at)];
+    }
+
+    /// The action of the first binding the key acts on.
+    std::optional<A> match(const Key &key) const {
+        for (const Binding<A> &binding : table_)
+            if (binding.matches(key)) return binding.action;
+        return std::nullopt;
+    }
+
+    /// The same bindings, with another key for one action. Its hint names the new key.
+    constexpr Bindings remap(A action, Trigger key) const {
+        Bindings copy = *this;
+        if (int at = index(action); at >= 0) copy.table_[static_cast<size_t>(at)].key = key;
+        return copy;
+    }
+    /// The same bindings, with another hint for one action; an empty label hides it.
+    constexpr Bindings relabel(A action, std::string_view label) const {
+        Bindings copy = *this;
+        if (int at = index(action); at >= 0) copy.table_[static_cast<size_t>(at)].label = label;
+        return copy;
+    }
+    /// The same bindings, each direction on its arrow alone, for where the letters type.
+    constexpr Bindings arrows_only() const {
+        Bindings copy = *this;
+        for (Binding<A> &binding : copy.table_) binding.key = binding.key.arrow();
+        return copy;
+    }
+    /// The same bindings, with one hint for two actions, such as "f/x select".
+    constexpr Bindings group(A first, A second, std::string_view label) const {
+        Bindings copy = relabel(first, label);
+        if (int one = index(first), other = index(second); one >= 0 && other >= 0) copy.partner_[static_cast<size_t>(one)] = other;
+        return copy;
+    }
+
+    /// A hint for each binding with a label, in order. A group gives one hint.
+    Hints hints() const {
+        Hints hints;
+        for (size_t at = 0; at < N; at++) {
+            const Binding<A> &binding = table_[at];
+            if (binding.label.empty() || std::find(partner_.begin(), partner_.end(), static_cast<int>(at)) != partner_.end()) continue;
+            if (partner_[at] >= 0) hints.push(HintItem::two(binding.key, table_[static_cast<size_t>(partner_[at])].key, binding.label));
+            else hints.push(HintItem::one(binding.key, binding.label));
+        }
+        return hints;
+    }
+
+  private:
+    constexpr int index(A action) const {
+        for (size_t at = 0; at < N; at++)
+            if (table_[at].action == action) return static_cast<int>(at);
+        return -1;
+    }
+
+    std::array<Binding<A>, N> table_;
+    std::array<int, N> partner_{};
+};
+
+/// A question over the screen, which takes the keys while it is open, and its hints, which
+/// replace the screen's.
+struct Modal {
+    Element content{};
+    Hints hints{};
+};
+
+/// How a long title is cut: keeping its end, as for a path, and a suffix that stays whole, such
+/// as the input language.
+struct TitleFit {
+    bool keep_end = false;
+    std::string_view suffix{};
+};
+
+/// What a view returns: everything on the screen for this frame, which the kit lays out and
+/// paints once the view returns. Text made in the view comes from b.format, so it lasts as long
+/// as the frame.
+struct Screen {
+    /// The title bar, with the device status on its right. None leaves its room to the body.
+    std::optional<std::string_view> title{};
+    TitleFit title_fit{};
+    /// What is between the bars: one element. A row or a column holds several.
+    Element body{};
+    /// The hint bar, usually from the bindings that handle the keys.
+    Hints hints{};
+    /// The page dots at the right end of the hint bar: their count and the current one.
+    std::optional<std::pair<uint32_t, uint32_t>> pages{};
+    /// The text field that has the keys: while it spells a word its hints replace the screen's.
+    const Field *focus = nullptr;
+    /// A question over the screen, which takes the keys while it is open.
+    std::optional<Modal> modal{};
+    std::optional<std::string_view> notification{};
+    /// Details over the bottom of an element, and a short explanation beside one.
+    std::optional<std::pair<Element, Element>> sheet{}, popover{};
+    /// The body fills the whole room between the bars, without the standard margins.
+    bool edge_to_edge = false;
+    /// What the title bar shows on the right, for this screen only.
+    std::optional<Status> status{};
+};
+
+/// A question with two answers, such as "Reset the count?" with Keep and Reset. While it is
+/// open it takes every key, so nothing reaches the screen behind it, and it says which answer
+/// was given by name, so the meaning stays when the buttons change places. Z and C move, Enter
+/// gives the selected answer and Esc cancels. Only a key pressed while it is open counts.
+class Confirmation {
+  public:
+    /// An answer: the one that does the thing asked about, or the one that leaves it.
+    enum class Choice { confirm, cancel };
+    /// What a key did: the question stays open, or the user cancelled or confirmed.
+    enum class Outcome { pending, cancelled, confirmed };
+    enum class Command { previous, next, choose, cancel };
+    using Keys = Bindings<Command, 4>;
+
+    /// Z/C move, Enter chooses and Esc cancels; Esc's hint names the cancel answer.
+    static constexpr Keys default_keys = Keys({{
+        Binding<Command>::repeatable(Command::previous, trigger::left, ""),
+        Binding<Command>::repeatable(Command::next, trigger::right, ""),
+        Binding<Command>::press(Command::choose, trigger::enter, "choose"),
+        Binding<Command>::press(Command::cancel, trigger::esc, ""),
+    }}).group(Command::previous, Command::next, "move");
+
+    /// The answer that starts selected. It has no default, so leaving it out of the options
+    /// doesn't compile.
+    struct Starting {
+        Choice choice;
+        constexpr Starting(Choice choice) : choice(choice) {}
+    };
+
+    struct Options {
+        std::string message{};
+        std::string confirm_label{};
+        std::string cancel_label{};
+        /// The answer that starts selected, and so what a fresh Enter gives: each caller says which.
+        Starting default_choice;
+        bool confirm_first = false;
+        /// The confirm answer shows but can't be given, such as Apply before every choice is made.
+        bool confirm_disabled = false;
+        Keys keys = default_keys;
+    };
+
+    explicit Confirmation(Options options) : options_(std::move(options)), selected(options_.default_choice.choice) {
+        for (char letter : std::string_view(options_.cancel_label).substr(0, 16))
+            cancel_hint_ += static_cast<char>(letter >= 'A' && letter <= 'Z' ? letter + 32 : letter);
+    }
+
+    const std::string &message() const { return options_.message; }
+    bool confirm_disabled() const { return options_.confirm_disabled; }
+
+    /// The answers in the order they show, left to right.
+    std::array<Choice, 2> answers() const {
+        if (options_.confirm_first) return {Choice::confirm, Choice::cancel};
+        return {Choice::cancel, Choice::confirm};
+    }
+    std::string_view label(Choice choice) const { return choice == Choice::confirm ? options_.confirm_label : options_.cancel_label; }
+    /// Where the selected answer shows: 0 on the left, 1 on the right.
+    size_t selected_index() const { return answers()[0] == selected ? 0 : 1; }
+
+    /// Takes every key while the question is open. A key it doesn't use, or one held from
+    /// before, keeps the question open and reaches nothing else.
+    Outcome handle_key(const Key &key) {
+        std::optional<Key> own = held_.filter(key);
+        std::optional<Command> action = own ? options_.keys.match(*own) : std::nullopt;
+        if (!action) return Outcome::pending;
+        switch (*action) {
+        case Command::previous: selected = answers()[0]; break;
+        case Command::next: selected = answers()[1]; break;
+        case Command::choose:
+            if (selected == Choice::cancel) return Outcome::cancelled;
+            if (!options_.confirm_disabled) return Outcome::confirmed;
+            break;
+        case Command::cancel: return Outcome::cancelled;
+        }
+        return Outcome::pending;
+    }
+
+    /// The hints while the question is open. They last as long as the question.
+    Hints hints() const {
+        Keys shown = options_.keys;
+        // A disabled answer offers no Enter.
+        if (options_.confirm_disabled && selected == Choice::confirm) shown = shown.relabel(Command::choose, "");
+        if (shown.get(Command::cancel)->label.empty()) shown = shown.relabel(Command::cancel, cancel_hint_);
+        return shown.hints();
+    }
+
+  private:
+    Options options_;
+    std::string cancel_hint_;
+    HeldKeys held_;
+
+  public:
+    Choice selected;
+};
+
+/// What a key did to a control: the same three answers as a text field gives.
+using Outcome = FieldOutcome;
+
+/// A number between two limits that Z and C move by a step, and that stays at a limit, as
+/// kit.SliderState and kit.StepperState in Zig. A slider shows a track, a stepper its number.
+struct RangeState {
+    enum class Command { less, more };
+    using Keys = Bindings<Command, 2>;
+    /// Z or the left arrow for less, C or the right arrow for more. Both repeat while held.
+    static constexpr Keys default_keys = Keys({{
+        Binding<Command>::repeatable(Command::less, trigger::left, "-"),
+        Binding<Command>::repeatable(Command::more, trigger::right, "+"),
+    }});
+
+    int32_t value = 0;
+    int32_t min = 0;
+    int32_t max = 100;
+    int32_t step = 1;
+    /// Shown muted. Its keys are taken and change nothing, and no hint offers them.
+    bool disabled = false;
+    Keys keys = default_keys;
+
+    /// A value outside the limits starts at the nearest one.
+    static RangeState of(int32_t min, int32_t max, int32_t step, int32_t value) {
+        return {.value = std::clamp(value, min, max), .min = min, .max = max, .step = std::max(1, step)};
+    }
+
+    Outcome handle_key(const Key &key) {
+        std::optional<Command> action = keys.match(key);
+        if (!action) return Outcome::ignored;
+        if (disabled) return Outcome::used;
+        int64_t next = *action == Command::less ? std::max<int64_t>(min, int64_t{value} - step) : std::min<int64_t>(max, int64_t{value} + step);
+        if (next == value) return Outcome::used;
+        value = static_cast<int32_t>(next);
+        return Outcome::changed;
+    }
+    Hints hints() const { return disabled ? Hints{} : keys.hints(); }
+    /// How far the value is from the lower limit to the upper one, from 0 to 100.
+    uint8_t percent() const {
+        if (max <= min) return 100;
+        return static_cast<uint8_t>((int64_t{value} - min) * 100 / (int64_t{max} - min));
+    }
+    qubix_range raw() const { return {value, min, max, disabled}; }
+};
+struct SliderState : RangeState {};
+struct StepperState : RangeState {};
+
+/// A setting that is on or off. Enter turns it over, once for each press.
+struct ToggleState {
+    enum class Command { toggle };
+    using Keys = Bindings<Command, 1>;
+    static constexpr Keys default_keys = Keys({{Binding<Command>::press(Command::toggle, trigger::enter, "toggle")}});
+
+    bool value = false;
+    bool disabled = false;
+    Keys keys = default_keys;
+
+    Outcome handle_key(const Key &key) {
+        if (!keys.match(key)) return Outcome::ignored;
+        if (disabled) return Outcome::used;
+        value = !value;
+        return Outcome::changed;
+    }
+    Hints hints() const { return disabled ? Hints{} : keys.hints(); }
+};
+/// A setting that applies at once, such as Wi-Fi.
+struct SwitchState : ToggleState {};
+/// An item to include, such as a file to copy.
+struct CheckboxState : ToggleState {};
+
+/// One of a few options side by side, such as a mode. Z and C choose; past the last comes the
+/// first again.
+struct ChoiceState {
+    enum class Command { previous, next };
+    using Keys = Bindings<Command, 2>;
+    static constexpr Keys default_keys = Keys({{
+        Binding<Command>::repeatable(Command::previous, trigger::left, ""),
+        Binding<Command>::repeatable(Command::next, trigger::right, ""),
+    }}).group(Command::previous, Command::next, "choose");
+
+    /// The names of the options. They must last as long as the state.
+    std::span<const std::string_view> labels{};
+    size_t value = 0;
+    bool wrap = true;
+    bool disabled = false;
+    Keys keys = default_keys;
+
+    Outcome handle_key(const Key &key) {
+        std::optional<Command> action = keys.match(key);
+        if (!action) return Outcome::ignored;
+        size_t count = labels.size();
+        if (disabled || count < 2) return Outcome::used;
+        size_t before = value;
+        if (*action == Command::previous) value = value > 0 ? value - 1 : wrap ? count - 1 : 0;
+        else value = value + 1 < count ? value + 1 : wrap ? 0 : count - 1;
+        return value == before ? Outcome::used : Outcome::changed;
+    }
+    Hints hints() const { return disabled || labels.size() < 2 ? Hints{} : keys.hints(); }
+    std::string_view label() const { return labels.empty() ? "" : labels[std::min(value, labels.size() - 1)]; }
+};
+
+/// The control of a field of a form.
+using Control = std::variant<SliderState, StepperState, SwitchState, CheckboxState, ChoiceState, Field>;
+
+/// Fields declared once, each with a name, a label and a control. The form keeps the focus,
+/// gives each key to the focused control first, and moves the focus with F/X, or with the
+/// arrows where a text field has the letters, and with Tab. A change says which field by name,
+/// so a new label or another order changes nothing.
+template <class Name> class Form {
+  public:
+    /// What a key did: nothing for the form, a key it took with no change, such as moving the
+    /// focus, or a change of this field's value.
+    struct Event {
+        enum Kind { ignored, used, changed } kind;
+        Name field{};
+        bool operator==(const Event &) const = default;
+    };
+    enum class Command { previous, next, tab };
+    using Keys = Bindings<Command, 3>;
+    /// F/X or the arrows move to the field above or below and stop at the ends. Tab goes to the
+    /// next one, and from the last to the first.
+    static constexpr Keys default_keys = Keys({{
+        Binding<Command>::repeatable(Command::previous, trigger::up, ""),
+        Binding<Command>::repeatable(Command::next, trigger::down, ""),
+        Binding<Command>::press(Command::tab, trigger::tab, ""),
+    }}).group(Command::previous, Command::next, "field");
+
+    struct Entry {
+        Name name;
+        std::string_view label;
+        Control control;
+        bool invalid = false;
+    };
+
+    Keys keys = default_keys;
+
+    /// Fields with a name, a label and the control with its first value.
+    template <class... Controls> explicit Form(std::tuple<Name, std::string_view, Controls>... fields) {
+        (fields_.push_back(Entry{std::get<0>(fields), std::get<1>(fields), Control(std::move(std::get<2>(fields)))}), ...);
+    }
+
+    const std::vector<Entry> &fields() const { return fields_; }
+    size_t focus_index() const { return focus_; }
+    Name focus() const { return fields_[focus_].name; }
+
+    /// The control of a field, to read or change it, such as std::get<SliderState>(form.control(Name::volume)).value.
+    Control &control(Name name) { return fields_[at(name)].control; }
+    const Control &control(Name name) const { return fields_[at(name)].control; }
+
+    /// The text field that has the keys, for the screen's focus.
+    const qubix::Field *text_focus() const { return std::get_if<qubix::Field>(&fields_[focus_].control); }
+
+    /// Moves the focus. A text field that loses it drops a word half spelled.
+    void set_focus(Name name) {
+        size_t to = at(name);
+        if (to == focus_) return;
+        if (auto *field = std::get_if<qubix::Field>(&fields_[focus_].control)) field->leave();
+        focus_ = to;
+    }
+    /// Marks a field wrong and gives it the focus, as when a check before saving fails.
+    void reject(Name name) {
+        fields_[at(name)].invalid = true;
+        set_focus(name);
+    }
+
+    /// Gives the key to the focused control, then moves the focus. Every key goes to the
+    /// control, releases too, as a text field's input method needs.
+    Event handle_key(const Key &key) {
+        Entry &field = fields_[focus_];
+        Outcome outcome = std::visit([&](auto &control) { return control_key(control, key); }, field.control);
+        if (outcome == Outcome::changed) {
+            field.invalid = false;
+            return {Event::changed, field.name};
+        }
+        if (outcome == Outcome::used) return {Event::used};
+        if (fields_.size() < 2) return {Event::ignored};
+        size_t last = fields_.size() - 1;
+        std::optional<Command> action = active_keys().match(key);
+        if (!action) return {Event::ignored};
+        size_t to = *action == Command::previous ? (focus_ > 0 ? focus_ - 1 : 0)
+                    : *action == Command::next   ? std::min(focus_ + 1, last)
+                    : focus_ == last             ? 0
+                                                 : focus_ + 1;
+        set_focus(fields_[to].name);
+        return {Event::used};
+    }
+
+    /// The hints of the form's keys, then those of the focused control.
+    Hints hints() const {
+        Hints own = fields_.size() > 1 ? active_keys().hints() : Hints{};
+        return own.concat(std::visit([](const auto &control) { return control_hints(control); }, fields_[focus_].control));
+    }
+
+  private:
+    static Outcome control_key(qubix::Field &field, const Key &key) { return field.key(key); }
+    template <class State> static Outcome control_key(State &state, const Key &key) { return state.handle_key(key); }
+    // A text field has the letters, and its word's hints come with the screen's focus.
+    static Hints control_hints(const qubix::Field &) { return {}; }
+    template <class State> static Hints control_hints(const State &state) { return state.hints(); }
+
+    size_t at(Name name) const {
+        for (size_t index = 0; index < fields_.size(); index++)
+            if (fields_[index].name == name) return index;
+        return 0;
+    }
+    Keys active_keys() const { return text_focus() ? keys.arrows_only() : keys; }
+
+    std::vector<Entry> fields_;
+    size_t focus_ = 0;
+};
+
+/// A field of a form: its name, its label and its control with its first value.
+template <class Name, class Control> std::tuple<Name, std::string_view, Control> field(Name name, std::string_view label, Control control) {
+    return {name, label, std::move(control)};
+}
+
 /// One frame built with the Ui. It starts when the Ui is made, over what the canvas has, and
 /// is laid out and painted when the Ui goes out of scope:
 ///
@@ -851,6 +1442,7 @@ class Ui {
         auto room = printed_.size() - used_;
         auto written = std::format_to_n(printed_.data() + used_, static_cast<std::ptrdiff_t>(room), pattern, std::forward<Arguments>(arguments)...);
         std::string_view result(printed_.data() + used_, std::min(static_cast<size_t>(written.size), room));
+        if (static_cast<size_t>(written.size) > room) qubix_limit_reached(QUBIX_LIMIT_FORMATTED_TEXT, printed_.size());
         used_ += result.size();
         return result;
     }
@@ -864,7 +1456,10 @@ class Ui {
     /// it a size, or let it grow.
     template <auto draw, class Data> Element paint(const Data &data) {
         const Data *copy = keep(data);
-        if (!copy) return Element();
+        if (!copy) {
+            qubix_limit_reached(QUBIX_LIMIT_PAINT_DATA, kept_.size());
+            return Element();
+        }
         qubix_paint call = [](qubix_canvas *raw, qubix_rect rect, const qubix_theme *theme, void *pointer) {
             Canvas canvas(raw);
             draw(canvas, rect, *theme, *static_cast<const Data *>(pointer));
@@ -997,6 +1592,133 @@ class Ui {
     /// A popover beside an element, such as the focused row.
     void popover(Element beside, Element content) { qubix_ui_popover(beside.handle(), content.handle()); }
 
+/// A copy of text that lasts until the frame ends, for a title or a hint made in the view.
+    /// Empty when the frame has no room.
+    std::string_view keep_text(std::string_view text) {
+        size_t length = 0;
+        const char *kept = qubix_ui_keep(text.data(), text.size(), &length);
+        return kept ? std::string_view(kept, length) : std::string_view();
+    }
+    /// Formatted text that lasts until the frame ends, such as a title with a count.
+    template <class... Arguments> std::string_view format(std::format_string<Arguments...> pattern, Arguments &&...arguments) {
+        return keep_text(std::format(pattern, std::forward<Arguments>(arguments)...));
+    }
+
+    /// A question for the screen's modal, as b.dialog(question) is in Zig: its box, with the
+    /// selected answer filled, and the hints of the keys that answer it.
+    Modal question(const Confirmation &question) {
+        auto order = question.answers();
+        std::array<qubix_string, 2> labels{string(question.label(order[0])), string(question.label(order[1]))};
+        qubix_tabs_state focus = TabsState{.selected = question.selected_index()}.raw();
+        int32_t disabled = !question.confirm_disabled() ? -1 : order[0] == Confirmation::Choice::confirm ? 0 : 1;
+        const std::string &message = question.message();
+        Element box(qubix_ui_dialog_box(message.data(), message.size(), labels.data(), labels.size(), &focus, disabled));
+        Hints kept;
+        for (HintItem item : question.hints()) {
+            item.action = keep_text(item.action);
+            kept.push(item);
+        }
+        return {box, kept};
+    }
+
+    /// A slider's track with its number beside it, as a form shows it.
+    Element slider_value(const RangeState &state) {
+        qubix_range raw = state.raw();
+        return Element(qubix_ui_slider_value(&raw));
+    }
+    /// The number of a stepper between marks that say which way it can still go.
+    Element stepper(const RangeState &state) {
+        qubix_range raw = state.raw();
+        return Element(qubix_ui_stepper(&raw));
+    }
+    /// The options of a choice side by side, the chosen one filled.
+    Element choice(const ChoiceState &state) {
+        Strings strings;
+        size_t count = fill(strings, state.labels);
+        return Element(qubix_ui_choice(strings.data(), count, static_cast<uint32_t>(state.value), state.disabled));
+    }
+    /// The look of a text field: without its cursor where another has the keys, framed when the
+    /// screen found it wrong, or read only.
+    struct InputLook {
+        bool active = true;
+        bool invalid = false;
+        bool read_only = false;
+    };
+    Element input_with(const Field &field, std::string_view prompt, InputLook look) {
+        return Element(qubix_ui_input_with(field.id(), prompt.data(), prompt.size(), look.active, look.invalid, look.read_only));
+    }
+
+    /// The rows of a form: each field's label, marked where the focus is, and its control.
+    template <class Name> Element form(const Form<Name> &form) {
+        int32_t label_width = 0;
+        for (const auto &field : form.fields()) label_width = std::max(label_width, text_width(field.label));
+        Element rows = column().gap(Space::screen);
+        for (size_t index = 0; index < form.fields().size(); index++) {
+            const auto &field = form.fields()[index];
+            bool focused = index == form.focus_index();
+            Element shown = std::visit([&](const auto &control) { return control_of(control, focused, field.invalid); }, field.control);
+            rows.child(Element(qubix_ui_form_field(field.label.data(), field.label.size(), label_width, shown.handle(), focused, field.invalid)));
+        }
+        return rows;
+    }
+
+    /// Puts what a view returned on the screen.
+    void show(const Screen &screen) {
+        if (screen.status) status = *screen.status;
+        std::vector<std::string> badges, modal_badges;
+        std::vector<qubix_hint> hints = raw_hints(screen.hints, badges);
+        std::vector<qubix_hint> modal_hints = screen.modal ? raw_hints(screen.modal->hints, modal_badges) : std::vector<qubix_hint>{};
+        auto optional = [](std::optional<std::string_view> text) { return text ? string(*text) : qubix_string{nullptr, 0}; };
+        auto [pages, page] = screen.pages.value_or(std::pair<uint32_t, uint32_t>{0, 0});
+        auto handles = [](std::optional<std::pair<Element, Element>> layer) {
+            return layer ? std::pair{layer->first.handle(), layer->second.handle()} : std::pair{-1, -1};
+        };
+        auto [sheet_over, sheet_content] = handles(screen.sheet);
+        auto [popover_beside, popover_content] = handles(screen.popover);
+        qubix_screen raw{
+            .title = optional(screen.title),
+            .title_keep = screen.title_fit.keep_end ? uint32_t{QUBIX_KEEP_END} : uint32_t{QUBIX_KEEP_START},
+            .title_suffix = string(screen.title_fit.suffix),
+            .body = screen.body.handle(),
+            .edge_to_edge = screen.edge_to_edge,
+            .hints = hints.data(),
+            .hint_count = hints.size(),
+            .pages = pages,
+            .page = page,
+            .focus = screen.focus ? screen.focus->id() : -1,
+            .modal = screen.modal ? screen.modal->content.handle() : -1,
+            .modal_hints = modal_hints.data(),
+            .modal_hint_count = modal_hints.size(),
+            .notification = optional(screen.notification),
+            .sheet_over = sheet_over,
+            .sheet_content = sheet_content,
+            .popover_beside = popover_beside,
+            .popover_content = popover_content,
+            .status = nullptr,
+        };
+        qubix_ui_screen(&raw);
+    }
+
+  private:
+    static std::vector<qubix_hint> raw_hints(const Hints &hints, std::vector<std::string> &badges) {
+        badges.clear();
+        for (const HintItem &item : hints) badges.push_back(item.badge());
+        std::vector<qubix_hint> raw;
+        size_t index = 0;
+        for (const HintItem &item : hints) {
+            const std::string &badge = badges[index++];
+            raw.push_back({badge.data(), badge.size(), item.action.data(), item.action.size()});
+        }
+        return raw;
+    }
+    Element control_of(const SliderState &state, bool, bool) { return slider_value(state); }
+    Element control_of(const StepperState &state, bool, bool) { return stepper(state); }
+    Element control_of(const SwitchState &state, bool, bool) { return Element(qubix_ui_toggle_switch(state.value, "", 0, state.disabled)); }
+    Element control_of(const CheckboxState &state, bool, bool) { return Element(qubix_ui_checkbox("", 0, state.value, false, state.disabled)); }
+    Element control_of(const ChoiceState &state, bool, bool) { return choice(state); }
+    Element control_of(const Field &field, bool focused, bool invalid) { return input_with(field, "", {.active = focused, .invalid = invalid}); }
+
+  public:
 };
 
 /// A bitmap from 24 lines of 24 characters, # for a pixel, as icon files have them.
@@ -1016,4 +1738,203 @@ template <void (*view)(Ui &)> void use_view() {
     });
 }
 
+
+// Screens that open from a menu, and the registration of the root.
+
+/// A screen of an app, or the whole app: it handles keys and returns a Screen for each frame.
+/// It may also have tick_interval, which gives std::optional<uint32_t>, and tick.
+template <class T>
+concept Page = requires(T &page, const T &shown, const Key &key, Ui &b) {
+    { page.handle_key(key) } -> std::same_as<Action>;
+    { shown.view(b) } -> std::same_as<Screen>;
+};
+
+using Builder = Ui;
+
+/// When a page wants its next tick, and its tick, for one that may have neither.
+template <class T> auto tick_interval_of(const T &page) {
+    if constexpr (requires { page.tick_interval(); }) return page.tick_interval();
+    else return std::optional<uint32_t>{};
+}
+template <class T> void tick_of(T &page, uint32_t elapsed_ms) {
+    if constexpr (requires { page.tick(elapsed_ms); }) page.tick(elapsed_ms);
+}
+
+/// A page of any type, as a menu keeps it.
+class AnyPage {
+  public:
+    virtual ~AnyPage() = default;
+    virtual Action handle_key(const Key &key) = 0;
+    virtual Screen view(Ui &b) const = 0;
+    virtual std::optional<uint32_t> tick_interval() const = 0;
+    virtual void tick(uint32_t elapsed_ms) = 0;
+};
+
+template <Page P> class PageOf final : public AnyPage {
+  public:
+    P page;
+    Action handle_key(const Key &key) override { return page.handle_key(key); }
+    Screen view(Ui &b) const override { return page.view(b); }
+    std::optional<uint32_t> tick_interval() const override { return tick_interval_of(page); }
+    void tick(uint32_t elapsed_ms) override { tick_of(page, elapsed_ms); }
+};
+
+/// A page of a menu: its name and its own state.
+struct MenuPage {
+    std::string_view label;
+    std::unique_ptr<AnyPage> page;
+};
+
+/// A page of type P for a menu, with its own state, even when two use the same type.
+template <Page P> MenuPage page(std::string_view label) { return {label, std::make_unique<PageOf<P>>()}; }
+
+/// The screens of an app that open from one place, such as a menu, each with its own state for
+/// as long as the app runs. One is open at a time: it gets the keys, the frames and the time,
+/// and its back returns to where it was opened from. Work that goes on after a screen closes
+/// belongs to the app.
+class Navigation {
+  public:
+    template <class... Pages> explicit Navigation(Pages... pages) { (pages_.push_back(std::move(pages)), ...); }
+
+    size_t size() const { return pages_.size(); }
+    std::string_view label(size_t index) const { return pages_[index].label; }
+    /// The open page, or none while the home has the screen.
+    std::optional<size_t> current() const { return current_; }
+    /// The state of a page, open or not, as the type it was declared with.
+    template <Page P> P &page(size_t index) { return static_cast<PageOf<P> &>(*pages_[index].page).page; }
+
+    /// Opens a page. A key that is down now, such as the Enter that opened it, gives it nothing
+    /// until it is pressed again.
+    void open(size_t index) {
+        if (index >= pages_.size()) return;
+        held_.hand_over();
+        current_ = index;
+    }
+    /// Closes the open page. It gets the releases of the keys still down, and keeps its state.
+    void close() {
+        if (!current_) return;
+        size_t index = *current_;
+        current_.reset();
+        for (const Key &release : held_.hand_over()) pages_[index].page->handle_key(release);
+    }
+    /// Gives a key to the open page and returns what is left of its action: back closes the
+    /// page. None when no page is open: the key is the home's.
+    std::optional<Action> handle_key(const Key &key) {
+        std::optional<Key> own = held_.filter(key);
+        if (!own) return Action::stay;
+        if (!current_) return std::nullopt;
+        Action action = pages_[*current_].page->handle_key(*own);
+        if (action != Action::back) return action;
+        close();
+        return Action::stay;
+    }
+    std::optional<Screen> view(Ui &b) const {
+        if (!current_) return std::nullopt;
+        return pages_[*current_].page->view(b);
+    }
+    /// When the open page wants time. A closed page gets none.
+    std::optional<uint32_t> tick_interval() const { return current_ ? pages_[*current_].page->tick_interval() : std::nullopt; }
+    void tick(uint32_t elapsed_ms) {
+        if (current_) pages_[*current_].page->tick(elapsed_ms);
+    }
+
+  private:
+    std::vector<MenuPage> pages_;
+    std::optional<size_t> current_;
+    HeldKeys held_;
+};
+
+/// An app that is a menu of pages: F/X choose one, Enter opens it, and its back returns to the
+/// same row. Esc on the menu goes back, which at the root ends the app.
+class MenuApp {
+  public:
+    template <class... Pages> explicit MenuApp(std::string_view title, Pages... pages) : navigation(std::move(pages)...), title_(title) {
+        menu_.rows = QUBIX_BODY_HEIGHT / QUBIX_ROW_HEIGHT;
+    }
+
+    Navigation navigation;
+    /// The row the menu has selected.
+    size_t selected() const { return menu_.selected; }
+
+    Action handle_key(const Key &key) {
+        if (std::optional<Action> action = navigation.handle_key(key)) return *action;
+        std::optional<ListEvent> event = menu_.handle_key(key, navigation.size());
+        if (event && event->kind == ListEvent::confirm) navigation.open(event->index);
+        if (event && event->kind == ListEvent::cancel) return Action::back;
+        return Action::stay;
+    }
+    std::optional<uint32_t> tick_interval() const { return navigation.tick_interval(); }
+    void tick(uint32_t elapsed_ms) { navigation.tick(elapsed_ms); }
+
+    Screen view(Ui &b) const {
+        if (std::optional<Screen> open = navigation.view(b)) return *open;
+        std::vector<std::string_view> labels;
+        for (size_t index = 0; index < navigation.size(); index++) labels.push_back(navigation.label(index));
+        Hints hints;
+        if (labels.size() > 1) hints.push(HintItem::two(trigger::up, trigger::down, "select"));
+        if (!labels.empty()) hints.push(HintItem::one(trigger::enter, "open"));
+        hints.push(HintItem::one(trigger::esc, "quit"));
+        return {.title = title_, .body = b.list(menu_, labels, {.scroll_bar = true}), .hints = hints};
+    }
+
+  private:
+    std::string_view title_;
+    ListState menu_;
+};
+
+/// What the root's key callback gives the kit: true ends the app. A root that says it with a
+/// bool, as the C callback does, may.
+inline bool quits(Action action) { return action != Action::stay; }
+inline bool quits(bool quit) { return quit; }
+
+/// The root's tick interval as the kit takes it: -1 for none. A root that gives the C callback's
+/// number may.
+inline int32_t interval(std::optional<uint32_t> milliseconds) {
+    return milliseconds ? static_cast<int32_t>(std::min<uint32_t>(*milliseconds, INT32_MAX)) : -1;
+}
+inline int32_t interval(int32_t milliseconds) { return milliseconds; }
+
+/// Draws a frame of a page: the kit's plain background, then the screen its view returns.
+template <Page P> void render_page(P &page, qubix_canvas *raw, const Context &context) {
+    Canvas canvas(raw);
+    canvas.clear(context.theme->background);
+    Ui b(canvas, context);
+    b.show(page.view(b));
+}
+
+/// Draws a frame of a root that renders itself, with the canvas and frames of the Ui it opens.
+template <class R> void render_root(R &root, qubix_canvas *raw, const Context &context) {
+    Canvas canvas(raw);
+    root.render(canvas, context);
+}
+
+/// The root of the app, made when the kit starts it, so that it may read its settings then.
+template <class R> R &root() {
+    static R made;
+    return made;
+}
+
 } // namespace qubix
+
+/// The five functions that the kit calls, for a root type and a way to draw it.
+#define QUBIX_REGISTER_(Root, draw)                                                                                         \
+    extern "C" void qubix_app_start(void) { ::qubix::root<Root>(); }                                                        \
+    extern "C" bool qubix_app_handle_key(qubix_key key) { return ::qubix::quits(::qubix::root<Root>().handle_key(key)); }    \
+    extern "C" void qubix_app_render(qubix_canvas *canvas, const qubix_context *context) {                                   \
+        draw(::qubix::root<Root>(), canvas, *context);                                                                      \
+    }                                                                                                                       \
+    extern "C" int32_t qubix_app_tick_interval(void) {                                                                      \
+        return ::qubix::interval(::qubix::tick_interval_of(::qubix::root<Root>()));                                         \
+    }                                                                                                                       \
+    extern "C" void qubix_app_tick(uint32_t elapsed_ms) { ::qubix::tick_of(::qubix::root<Root>(), elapsed_ms); }
+
+/// Registers the root of the app, a qubix::Page, with the kit: it defines the five functions
+/// the kit calls, keeps the root between them, and turns back or quit at the root into the end
+/// of the app. Use it once, at the app's entry point, never in a screen another app may open.
+#define QUBIX_APP(Root)                                                                                                     \
+    static_assert(::qubix::Page<Root>, "QUBIX_APP needs a root with Action handle_key(const Key &) and Screen view(Ui &) const"); \
+    QUBIX_REGISTER_(Root, ::qubix::render_page)
+
+/// Registers a root that draws its frames itself, with render(Canvas &, const Context &), as
+/// QUBIX_APP does.
+#define QUBIX_RENDER_APP(Root) QUBIX_REGISTER_(Root, ::qubix::render_root)
