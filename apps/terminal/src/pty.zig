@@ -140,6 +140,21 @@ fn environmentPrompt(kind: ShellKind) []const u8 {
 /// which point STARSHIP_CONFIG at it when starship is there, and then remove this variable.
 pub const starship_variable = "QUBIX_STARSHIP_CONFIG";
 
+/// The signals of the system.
+const Signal = switch (builtin.os.tag) {
+    .linux => std.os.linux.SIG,
+    .macos => std.c.SIG,
+    else => enum { INT, QUIT, HUP, PIPE },
+};
+
+/// In the child: the signals that end a program do so again. A signal that was ignored when
+/// the system started, as SIGINT and SIGHUP are for a program that a script starts with nohup
+/// and &, would stay ignored across execve: Ctrl+C would do nothing.
+fn restoreSignals() void {
+    const default: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 };
+    for ([_]Signal{ .INT, .QUIT, .HUP, .PIPE }) |signal| std.posix.sigaction(signal, &default, null);
+}
+
 /// The program to start. Everything is prepared before fork(), since the child may not
 /// allocate.
 pub const Command = struct {
@@ -268,6 +283,7 @@ const linux_calls = struct {
         // Blocked signals stay blocked across execve, and the shell expects none.
         const none = linux.sigemptyset();
         _ = linux.sigprocmask(linux.SIG.SETMASK, &none, null);
+        restoreSignals();
         _ = linux.execve(command.path, command.argv, command.envp);
         _ = linux.execve(fallback_shell, &fallback_argv, command.envp);
         linux.exit_group(127);
@@ -368,6 +384,7 @@ const macos_calls = struct {
         var none: c.sigset_t = undefined;
         _ = c.sigemptyset(&none);
         _ = c.sigprocmask(c.SIG.SETMASK, &none, null);
+        restoreSignals();
         _ = c.execve(command.path, command.argv, command.envp);
         _ = c.execve(fallback_shell, &fallback_argv, command.envp);
         c._exit(127);
@@ -568,6 +585,36 @@ test "a shell on a PTY runs commands and knows the size of its terminal" {
     }
     try std.testing.expect(found_size);
     try std.testing.expect(found_count);
+}
+
+test "Ctrl+C ends a program although this one ignores it, as when a script started it" {
+    if (!supported) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var environment: std.process.Environ.Map = .init(arena);
+    try environment.put("PATH", "/usr/bin:/bin");
+    const ignore: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.IGN }, .mask = std.posix.sigemptyset(), .flags = 0 };
+    var before: std.posix.Sigaction = undefined;
+    std.posix.sigaction(.INT, &ignore, &before);
+    defer std.posix.sigaction(.INT, &before, null);
+    const command: Command = .{
+        .path = "/bin/sleep",
+        .argv = try arena.dupeSentinel(?[*:0]const u8, &.{ "sleep", "30" }, null),
+        .envp = try arena.dupeSentinel(?[*:0]const u8, &.{"PATH=/usr/bin:/bin"}, null),
+    };
+    var pty: Pty = try .start(command, .{ .columns = 40, .rows = 8 });
+    defer pty.close();
+    // More than once: the first may come before the program has its terminal.
+    var waited_ms: u32 = 0;
+    while (!pty.hasExited() and waited_ms < 5_000) : (waited_ms += 50) {
+        pty.write("\x03");
+        // The terminal echoes ^C, and macOS lets a program end only once its output is read.
+        var echoed: [256]u8 = undefined;
+        _ = pty.read(&echoed);
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(50), .awake);
+    }
+    try std.testing.expect(waited_ms < 5_000);
 }
 
 test "a title shows the program's name without its folder, and home as ~" {
