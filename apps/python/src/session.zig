@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const dialects = @import("dialect.zig");
+const line_editor = @import("line_editor.zig");
 const ptys = @import("pty.zig");
 const transcript = @import("transcript.zig");
 
@@ -28,8 +29,8 @@ pub const State = enum {
 /// A small interpreter in the app itself, for the tests: it answers at once, as Python would
 /// with the marks of dialect.zig, or as yaegi would with its plain prompts. "loop" runs until
 /// Ctrl+C, which ends the interpreter as it ends yaegi, "bad" fails, a line ending in : or {
-/// starts a block that an empty line or } ends, "ask" waits for a line of input, "quit" ends,
-/// and anything else is echoed back after "= ".
+/// starts a block that an empty line or } ends, "ask Name? " asks that and waits for a line,
+/// "quit" ends, and anything else is echoed back after "= ".
 ///
 /// As a program run from a file, it asks "Name? ", greets the line it gets and ends with
 /// status 0; Ctrl+C ends it with status 130, as SIGINT ends a shell's program.
@@ -88,8 +89,10 @@ pub const Fake = struct {
             } else self.more();
         } else if (std.mem.eql(u8, line, "loop")) {
             self.looping = true;
-        } else if (std.mem.eql(u8, line, "ask")) {
+        } else if (std.mem.startsWith(u8, line, "ask")) {
             self.asking = true;
+            // The question, printed without ending its line, as input() does.
+            self.say(std.mem.trimStart(u8, line["ask".len..], " "));
         } else if (std.mem.eql(u8, line, "quit")) {
             self.exited = true;
         } else if (std.mem.eql(u8, line, "bad")) {
@@ -265,19 +268,34 @@ pub const Session = struct {
         return session;
     }
 
-    /// Sends an entry, or a line of one, and waits for the answer.
-    pub fn send(self: *Session, text: []const u8) void {
-        self.reader.expectEcho(text);
+    fn writeLine(self: *Session, text: []const u8) void {
+        // Only where one comes: an answer that reads like the entry, as 5 does, is no echo.
+        const echoes = switch (self.backend) {
+            .pty => |*pty| pty.echoes(),
+            else => false,
+        };
+        if (echoes) self.reader.expectEcho(text);
         self.write(text);
         self.write("\n");
+    }
+
+    /// Sends an entry, or a line of one, and waits for the answer.
+    pub fn send(self: *Session, text: []const u8) void {
+        self.writeLine(text);
         self.state = .busy;
     }
 
-    /// Sends a line to a running entry, such as an answer to Python's input().
-    pub fn sendInput(self: *Session, text: []const u8) void {
-        self.reader.expectEcho(text);
-        self.write(text);
-        self.write("\n");
+    /// Sends a line to a running program, such as an answer to Python's input(). What the
+    /// program printed before, such as the question, starts the line in the transcript, as on
+    /// a terminal.
+    pub fn answer(self: *Session, text: []const u8, lines: *Transcript) void {
+        var buffer: [transcript.max_text + line_editor.max_line]u8 = undefined;
+        const asked = self.reader.partialText();
+        @memcpy(buffer[0..asked.len], asked);
+        @memcpy(buffer[asked.len..][0..text.len], text);
+        self.reader.partial_len = 0;
+        lines.add(.input, buffer[0 .. asked.len + text.len]);
+        self.writeLine(text);
     }
 
     /// Ctrl+D: the end of the input, as a terminal reads it at the start of a line.
@@ -440,7 +458,7 @@ test "a session follows the fake interpreter through entries, blocks, input and 
     session.send("ask");
     _ = session.poll(lines);
     try std.testing.expectEqual(State.busy, session.state);
-    session.sendInput("yes");
+    session.answer("yes", lines);
     _ = session.poll(lines);
     try expectLast(lines, .output, "got yes");
 

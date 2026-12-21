@@ -78,7 +78,7 @@ pub const Command = struct {
 };
 
 /// In the child, on its terminal: no echo, since the screen shows the entry itself. A
-/// program that edits lines itself turns echo back on, and the screen removes it.
+/// program may turn echo back on, and then the screen removes it.
 fn turnOffEcho() void {
     var settings = std.posix.tcgetattr(0) catch return;
     settings.lflag.ECHO = false;
@@ -333,6 +333,12 @@ pub const Pty = struct {
         while (written < bytes.len and attempts < 100) : (attempts += 1) {
             written += calls.write(self.master, bytes[written..]);
         }
+    }
+
+    /// Whether the terminal shows what is typed: the program has turned echo back on.
+    pub fn echoes(self: *const Pty) bool {
+        const settings = std.posix.tcgetattr(self.master) catch return false;
+        return settings.lflag.ECHO;
     }
 
     /// Whether the program has ended. The first call that says so collects its exit status

@@ -36,10 +36,10 @@ pub const Dialect = struct {
     interrupt_ends: bool = false,
 };
 
-/// Python 3's own prompt without readline: the basic one, which reads lines from the
-/// terminal as they come. readline would echo and redraw the line, and the screen edits the
-/// line itself. -c runs this before the prompt; it sets the prompts to marks, wraps the error
-/// stream in marks, and removes the hook through which Python would load readline.
+/// Python 3's own prompt: the basic one. It loads readline, which draws nothing itself while
+/// the terminal doesn't echo; the screen edits the line. -c runs this before the prompt; it
+/// sets the prompts to marks, wraps the error stream in marks, and removes the hook that would
+/// set up completion and a history file.
 const python_setup =
     \\import sys
     \\sys.ps1 = '\x1eready\x1f'

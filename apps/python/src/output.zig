@@ -11,10 +11,9 @@ const ptys = @import("pty.zig");
 const repls = @import("repl.zig");
 const sessions = @import("session.zig");
 const transcript = @import("transcript.zig");
-const line_editors = @import("line_editor.zig");
 
 const Language = language.Language;
-const LineEditor = line_editors.LineEditor;
+const LineEditor = @import("line_editor.zig").LineEditor;
 const Session = sessions.Session;
 const Transcript = transcript.Transcript;
 
@@ -141,19 +140,10 @@ pub const Output = struct {
         return self.problem == null and self.session.state != .ended;
     }
 
-    /// Enter: the line goes to the program. What it printed before, such as input()'s
-    /// question, starts the line in the transcript, as on a terminal.
+    /// Enter: the line goes to the program.
     fn send(self: *Output) void {
-        const reader = &self.session.reader;
-        var buffer: [transcript.max_text + line_editors.max_line]u8 = undefined;
-        const asked = reader.partialText();
-        @memcpy(buffer[0..asked.len], asked);
-        const text = self.editor.line();
-        @memcpy(buffer[asked.len..][0..text.len], text);
-        reader.partial_len = 0;
-        self.lines.add(.input, buffer[0 .. asked.len + text.len]);
-        self.editor.remember(text);
-        self.session.sendInput(text);
+        self.editor.remember(self.editor.line());
+        self.session.answer(self.editor.line(), &self.lines);
         self.editor.clear();
     }
 
@@ -340,9 +330,7 @@ pub const Output = struct {
         kit.mono.draw(canvas, text_x, y, mark, theme.highlight);
         var x = text_x + 2 * kit.mono.advance;
         const room = columns - 2;
-        // The end of a long question, in at most half the row.
-        var asked = self.session.reader.partialText();
-        while (kit.cells(asked) > room / 2) asked = asked[kit.utf8.next(asked, 0)..];
+        const asked = repls.questionEnd(&self.session, room);
         kit.mono.draw(canvas, x, y, asked, theme.name);
         x += kit.mono.measure(asked);
         const line_room = room - kit.cells(asked);

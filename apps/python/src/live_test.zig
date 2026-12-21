@@ -41,6 +41,17 @@ fn waitForPrompt(repl: *Repl, timeout_ms: u32) !void {
     return error.Timeout;
 }
 
+/// Ticks until the program has printed this without ending its line, such as a question.
+fn waitForPartial(repl: *Repl, text: []const u8, timeout_ms: u32) !void {
+    var waited_ms: u32 = 0;
+    while (waited_ms < timeout_ms) : (waited_ms += 20) {
+        repl.tick(20);
+        if (std.mem.eql(u8, text, repl.session.reader.partialText())) return;
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(20), .awake);
+    }
+    return error.Timeout;
+}
+
 /// Types a line, presses Enter and waits for the answer.
 fn enter(repl: *Repl, text: []const u8, timeout_ms: u32) !void {
     typeText(repl, text);
@@ -119,6 +130,35 @@ test "python3 at the prompt: values, an error, a function and Ctrl+C" {
     try expectLast(repl, .output, "9");
     // Nothing that the screen sent shows twice.
     for (0..repl.lines.count) |index| try std.testing.expect(!std.mem.eql(u8, repl.lines.get(index).slice(), "squa"));
+}
+
+test "python3 at the prompt: an answer like its entry, a question, Chinese and long output" {
+    const repl = try start(.python);
+    defer repl.close();
+    // The answer is the entry again, and no echo of it.
+    try enter(repl, "5", 10_000);
+    try expectLast(repl, .output, "5");
+    // A program that reads input: its question shows while it waits, and the answer after it.
+    typeText(repl, "name = input('Name? ')");
+    press(repl, .{ .key = .{ .named = .enter }, .down = true });
+    try waitForPartial(repl, "Name? ", 10_000);
+    try enter(repl, "Ada", 10_000);
+    try expectLast(repl, .input, "Name? Ada");
+    typeText(repl, "print(input())");
+    press(repl, .{ .key = .{ .named = .enter }, .down = true });
+    for (0..10) |_| {
+        repl.tick(20);
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(20), .awake);
+    }
+    try enter(repl, "yes", 10_000);
+    try expectLast(repl, .output, "yes");
+    repl.editor.insert("name + '你好'");
+    try enter(repl, "", 10_000);
+    try expectLast(repl, .output, "'Ada你好'");
+    // Far more than the pseudoterminal and the transcript hold.
+    try enter(repl, "for i in range(60000): print(i)", 10_000);
+    try enter(repl, "", 60_000);
+    try expectLast(repl, .output, "59999");
 }
 
 test "ocaml at the prompt: values, an error, a function and Ctrl+C" {

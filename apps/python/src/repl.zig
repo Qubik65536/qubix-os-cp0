@@ -105,6 +105,14 @@ pub fn wrappedRows(text: []const u8) usize {
     return count;
 }
 
+/// What a running program printed without ending its line, such as a question: its end, in at
+/// most half of a row with `room` cells.
+pub fn questionEnd(session: *const Session, room: usize) []const u8 {
+    var asked = session.reader.partialText();
+    while (kit.cells(asked) > room / 2) asked = asked[kit.utf8.next(asked, 0)..];
+    return asked;
+}
+
 pub const Repl = struct {
     language: Language = .python,
     dialect: dialects.Dialect = dialects.of(.python).?,
@@ -171,10 +179,7 @@ pub const Repl = struct {
         switch (self.session.state) {
             .starting => return .stay,
             .ended => return .leave,
-            .busy => {
-                self.lines.add(.input, text);
-                self.session.sendInput(text);
-            },
+            .busy => self.session.answer(text, &self.lines),
             .ready, .more => {
                 self.lines.add(if (self.isContinuing()) .continuation else .entry, text);
                 self.editor.remember(text);
@@ -408,14 +413,21 @@ pub const Repl = struct {
             break :blk &mark_buffer;
         } else if (self.isContinuing()) self.dialect.continuation_mark else self.dialect.mark;
         kit.mono.draw(canvas, text_x, y, mark, theme.highlight);
-        const left = text_x + kit.mono.measure(mark) + kit.mono.advance;
+        var left = text_x + kit.mono.measure(mark) + kit.mono.advance;
         if (state == .starting and self.editor.len == 0 and !self.input.isComposing()) {
             var buffer: [32]u8 = undefined;
             const text = std.fmt.bufPrint(&buffer, "starting {t}", .{self.dialect.tool}) catch "starting";
             kit.mono.draw(canvas, left, y, text, theme.text);
             return;
         }
-        const room = columns - mark.len - 1;
+        var room = columns - mark.len - 1;
+        if (state == .busy) {
+            // What the entry asks, such as input()'s question, before the answer being typed.
+            const asked = questionEnd(&self.session, room);
+            kit.mono.draw(canvas, left, y, asked, theme.name);
+            left += kit.mono.measure(asked);
+            room -= kit.cells(asked);
+        }
         const line = self.editor.line();
         const cursor = self.editor.cursor;
         const spelling = if (self.input.isComposing()) self.input.spelling() else "";
@@ -555,6 +567,34 @@ test "a block continues with the continuation prompt, and Ctrl+C stops a running
     _ = typeLine(repl, "yes");
     try expectLine(repl, 1, .input, "yes");
     try expectLine(repl, 0, .output, "got yes");
+}
+
+test "a running entry's question shows before the answer, and stays with it" {
+    const repl = &test_repl;
+    repl.* = .{};
+    repl.openFake(.python, &test_fake);
+    repl.tick(10);
+    _ = typeLine(repl, "ask Name? ");
+    try std.testing.expectEqual(sessions.State.busy, repl.session.state);
+    try std.testing.expectEqualStrings("Name? ", questionEnd(&repl.session, columns - 2));
+    const theme = kit.BuiltInTheme.default.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    repl.render(&test_canvas, context);
+    const with_question = std.hash.Wyhash.hash(0, std.mem.asBytes(&test_canvas.pixels));
+    repl.session.reader.partial_len = 0;
+    repl.render(&test_canvas, context);
+    try std.testing.expect(with_question != std.hash.Wyhash.hash(0, std.mem.asBytes(&test_canvas.pixels)));
+    repl.session.reader.feed("Name? ", struct {
+        pub fn line(_: @This(), _: []const u8, _: bool) void {}
+        pub fn event(_: @This(), _: transcript.Event) void {}
+    }{});
+    _ = typeLine(repl, "Ada");
+    try expectLine(repl, 1, .input, "Name? Ada");
+    try expectLine(repl, 0, .output, "got Ada");
+    // A long question leaves half of the row for the answer.
+    repl.session.reader.partial = @splat('q');
+    repl.session.reader.partial_len = transcript.max_text;
+    try std.testing.expectEqual((columns - 2) / 2, questionEnd(&repl.session, columns - 2).len);
 }
 
 test "the cursor edits the line, and Esc or Ctrl+D on an empty line leaves" {
