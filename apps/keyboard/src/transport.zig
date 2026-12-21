@@ -119,6 +119,9 @@ pub const Simulated = struct {
 /// side switch on Slave, which turns off the internal hub with Ethernet and the other ports.
 pub const UsbGadget = struct {
     const check_ms = 250;
+    /// The computer asks for reports every few milliseconds. One that takes none for this long
+    /// is asleep or gone, and an app that waited for it would stand still.
+    const write_timeout_ms = 500;
     const function_names = [_][]const u8{ "keyboard", "pointer" };
 
     io: std.Io,
@@ -304,7 +307,12 @@ pub const UsbGadget = struct {
             .mouse, .consumer => self.pointer_node,
         } orelse return error.NotConnected;
         const ids: hid.ReportIds = if (report == .keyboard) .{} else hid.usb_pointer_ids;
-        try node.writeStreamingAll(self.io, hid.encode(report, ids, &buffer));
+        // A report goes out whole or not at all.
+        const result = try self.io.operateTimeout(.{ .file_write_streaming = .{
+            .file = node,
+            .data = &.{hid.encode(report, ids, &buffer)},
+        } }, .{ .duration = .{ .raw = .fromMilliseconds(write_timeout_ms), .clock = .awake } });
+        _ = try result.file_write_streaming;
     }
 
     /// Takes the gadget away, so that the computer sees the keyboard unplugged.
@@ -547,4 +555,20 @@ test "a USB set up that fails is taken apart and says why" {
     usb.start();
     try std.testing.expectEqualStrings("No USB device port", usb.reason);
     try std.testing.expectEqualStrings("Needs root", UsbGadget.reasonFor(error.AccessDenied));
+}
+
+test "a computer that takes no reports doesn't stop the app" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    // A pipe that nobody reads fills up, as the queue of a sleeping computer does.
+    const ends = try std.Io.Threaded.pipe2(.{});
+    const reader: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    defer reader.close(io);
+    var usb: UsbGadget = .{ .io = io, .link = .connected };
+    usb.keyboard_node = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    defer usb.closeNodes();
+    const failure = for (0..100_000) |_| {
+        usb.send(.{ .keyboard = .{} }) catch |err| break err;
+    } else return error.NeverFull;
+    try std.testing.expectEqual(error.Timeout, failure);
 }
