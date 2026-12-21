@@ -360,6 +360,118 @@ only when needed.
 
 ## Design review
 
+**[UI kit review](../ui-kit-review.md) (Dec 21, 2026). Design complete.
+Implementation pending.** The [implementation sequence](../ui-kit-review.md#implementation-sequence-and-acceptance-checks)
+groups all findings A1–F2 and their checks. Track each group separately.
+Recheck each finding against the current tree. Keep the original examples
+as a comparison while the new contracts are introduced.
+
+1. Reproduce held-key, release and focus failures. Fix dispatch, Calculator
+   and the affected catalogue demos first. Exercise the real input method.
+2. Establish the screen, control, storage and navigation contracts below.
+   Migrate Search, Counter, Tools and a two-field form as examples.
+3. Apply the [layout and control refinements](design.md#layout-and-control-refinements).
+   Check narrow content, layers, both themes and storage limits. Share control
+   behaviour across apps, with a direct test for each extracted operation.
+4. [Share the bindings](design.md#sharing-language-bindings) and use the
+   registration helpers. Check one older app, one fresh app per language
+   and one deliberately mismatched interface. Preserve standalone builds.
+5. Deliver Counter as the default starter and keep all 72 demos with
+   `--catalogue`. Complete the [catalogue entries](design.md#catalogue-entries),
+   browser comparisons and individual demo corrections. Finish migration
+   and update the reference, guides and test coverage with each change.
+
+Keep the existing `Now` work separate. For the UI kit, start with the
+[press and release cases](../ui-kit-review.md#b1-define-who-owns-each-press-repeat-and-release).
+Record the checks run, outstanding device checks and the next group here.
+
+**[Screen results](design.md#what-a-view-returns) (Dec 21, 2026).
+Decided, not yet built.** A screen's `view` takes a `kit.Builder` and
+returns a `kit.Screen` with its title, body, hints and optional layers.
+Keep existing views working during migration. Compare the same screen
+before and after conversion, run it alone and inside a menu, and check
+that reusing a row leaves the enclosing title and hints intact.
+
+**[Keyboard hints](design.md#keyboard-hints) (Dec 21, 2026).
+Decided, not yet built.** Generate hints from active key bindings by default.
+Allow manual presentation overrides. Verify that remapping a key updates its
+hint, that the Stopwatch label follows its running state and that closing a
+dialog restores the underlying hints. Check that a compact label keeps the
+same keys working.
+
+**[Default keys for controls](design.md#default-keys-for-controls) (Dec 21, 2026).
+Decided, not yet built.** Give each interactive control standard bindings,
+repeat behaviour and hints. Let screens override the bindings and keep
+application effects such as saving settings in the app. Check a focused
+slider with Z/C, a held key, Ctrl+C and Esc. Verify that hitting a limit
+causes no extra save and that remapping a direction updates the hint.
+
+**[Focus in forms](design.md#focus-in-forms) (Dec 21, 2026).
+Decided, not yet built.** Provide a form helper that tracks focus, routes
+events and supplies matching hints. Keep explicit focus available to custom
+screens. Check X followed by C before a redraw, two independent forms and
+a text field that needs the same letters for typing.
+
+**[Reporting changes](design.md#reporting-changes) (Dec 21, 2026).
+Decided, not yet built.** Return typed events from controls and identify
+the changed field in a form. Check that a Brightness adjustment reports
+Brightness exactly once, that its new value is available immediately and
+that Volume is untouched. Moving focus and hitting a limit must produce
+no change event.
+
+**[Confirmation outcomes](design.md#confirmation-outcomes) (Dec 21, 2026).
+Decided, not yet built.** Provide a confirmation helper that interprets
+keys and returns `.pending`, `.cancelled` or `.confirmed`. Each caller must
+name the initially selected answer. Check that omitting it fails to compile.
+Test Cancel and Confirm as the initial choice with both button orders.
+Check that moving between answers keeps the question open, cancelling
+leaves the screen in place and confirming runs the action once. Preserve
+each existing app's initial choice during migration.
+
+**[App navigation](design.md#navigation-within-an-app) (Dec 21, 2026).
+Decided, not yet built.** Add `.back` to the shared `kit.Action`. A parent
+handles Back locally. Back at the root and Quit anywhere exit the app.
+The app explicitly manages any work that continues after leaving a screen.
+Update exhaustive switches over `kit.Action` and document the change for
+existing apps. Check dialog cancellation, Back and Quit separately.
+
+Limit the navigation helper and standard menu to a fixed set of entries.
+Try two independent instances of the same screen and one screen with a
+timer. Use the existing renderer and C interface. Retain manual routing
+for more complex apps.
+
+**[App starters](design.md#app-templates) (Dec 21, 2026).
+Decided, not yet built.** Make a small working app and a test the default
+for `./qubix new <language> <app>`. Keep the full catalogue available with
+`--catalogue`. For Zig, C++, Rust and OCaml, generate both projects in
+fresh folders. Test and run each with `./qubix`. Check that the small app
+works without the demo files and that all 72 catalogue entries still
+match across languages. Update the command help, guides and any scripts
+that rely on the old default.
+
+Use Counter in each small starter. Keep the entry point separate from the screen.
+Use Zig's `src/main.zig` for startup and put state, input, `view` and a
+test in the screen file. Follow the equivalent layout in each language.
+Check that the test can exercise the screen without launching the app.
+Open the same screen from a parent without editing the screen module or
+registering a second app.
+
+**[App startup](design.md#starting-an-app) (Dec 21, 2026).
+Decided, not yet built.** Have the C++, Rust and OCaml bindings register
+the root and supply the callbacks for the current C interface. Keep
+`kit.run` in Zig. Check that the small app needs no handwritten C callbacks
+or timer stubs. Run Counter alone and inside Tools. Verify one registration,
+state across redraws, Back at each level and Quit. Check that only the
+app requests and stops ticks for Stopwatch. Compare with the existing
+examples before migrating the catalogue.
+
+**[Shared bindings](design.md#sharing-language-bindings) (Dec 21, 2026).
+Decided, not yet built.** Resolve C++, Rust and OCaml bindings from the
+selected kit. Check the C interface revision and the layout of data passed
+across it. Offer an explicit migration for copied bindings. Test a custom
+project path, an offline build, a clean checkout and an upgrade with local
+edits. Verify that running an existing executable needs no binding install.
+
 **First-time setup design complete.** The [offline walkthrough](walkthrough.html)
 uses [Light the cube](design.md#typing-in-the-tour) for all three typing
 breaks. The greeting leads to [five keyboard lessons](design.md#practise-the-keyboard),

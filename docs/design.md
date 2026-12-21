@@ -1,7 +1,7 @@
 # The design of Qubix OS
 
 What it looks like, how it behaves, and why. Screenshots show the running system or emulator.
-Sketches illustrate planned features. Last change: Dec 19, 2026.
+Sketches illustrate planned features. Last change: Dec 21, 2026.
 
 **On this page:** [the idea](#the-idea) · [default launcher](#switching-the-default-launcher) ·
 [home](#home) · [shortcuts](#shortcuts) · [search](#search) ·
@@ -306,8 +306,9 @@ written in Zig; C++, Rust and OCaml use it through bindings to its C interface. 
 Expose the same text input events through the kit and its language bindings.
 Apps that draw their own fields can use the same events without using the widgets.
 
-Each app is one folder with an `app.conf`, an icon and the source. One command does the rest.
-It works for Zig, C++, Rust and OCaml; OCaml apps have no build for the device yet.
+Each app is one folder with an `app.conf`, an icon and the source. The commands below
+show today's behaviour. See [App templates](#app-templates) for the planned change to
+`new`. The commands work for Zig, C++, Rust and OCaml. OCaml apps have no device build yet.
 
 ```
 ./qubix new rust pixel-pet     create apps/pixel-pet with the demo catalogue
@@ -384,6 +385,33 @@ proposed controls, each in its own file. Run the app in the emulator, try a demo
 then edit its source in the language you chose. All four draw the same frames, which
 `./qubix compare` checks. The [offline browser catalogue](how-it-works.md#browser-catalogue)
 (`zig build catalogue`) shows the same demos without building anything.
+
+**Decided, not yet built.** In all four languages, `./qubix new` will create
+a small working app with a test by default. For example, after
+`./qubix new zig counter`, run `./qubix test counter` or `./qubix run counter`
+without having to edit a demo index. Use `./qubix new zig examples --catalogue`
+to start with all 72 demos. The choice affects newly created projects only.
+
+The small starter keeps startup and the screen in separate modules. The
+entry point selects the root screen and [connects it to the kit](#starting-an-app).
+The screen module defines the state, handles input and supplies `view`. A developer
+can test it directly or use it inside another app without starting a
+second event loop. Follow each language's usual test layout.
+
+Use Counter as the starter in all four languages. It opens with a count
+of 7. Z/C or Left/Right change the count by one within 0 to 65535.
+Esc leaves the screen. The test changes the count and checks the new
+value. Put the reset question and the Tools menu in the follow-up guide.
+
+#### Catalogue entries
+
+**Decided, not yet built.** One index describes all 72 demos. Each entry
+identifies a component, behaviour helper, recipe, simulation or sketch.
+Give its public names, source files in each language, keys and expected
+result. Search includes public names. Show the shortest usable example,
+defaults, state owner, events and limits in the reference. The browser
+uses the native example through WebAssembly where it can. Label simulations
+and describe any differences. Keep a stable link and a reset for each example.
 
 Give every shared launcher, OS and bundled app component its own working
 demo. Use the same [Zig widgets](../kit/widgets.zig) and inputs as the
@@ -578,6 +606,175 @@ screen free of numbers.
   theme.
 - **Keyboard first.** F/X/Z/C or the arrows, Enter and Esc move through lists and
   tabs. Where a text field has the letters, only the arrows move.
+
+#### Starting an app
+
+**Built.** Zig apps give their root to `kit.run`. The C++ and Rust templates
+define the callbacks that the kit calls through its C interface. The OCaml
+template registers functions by name for its C code to call.
+
+**Decided, not yet built.** Each C++, Rust and OCaml binding will provide
+a helper to register one root. The binding keeps that state between calls
+and connects input, drawing and optional timers to the existing C interface.
+An app with no timer needs no timer code.
+
+For example, a standalone app registers Counter. If Tools opens Counter,
+only Tools registers with the kit. Tools holds the counter, forwards input
+and decides which work continues when the user leaves that screen.
+
+#### Sharing language bindings
+
+**Decided, not yet built.** Build each C++, Rust and OCaml app with the
+binding from the same kit revision as its C header and runtime. New apps
+have one kit dependency. The executable carries what it needs to run.
+Changing the kit and rebuilding picks up the matching binding.
+
+Give the C interface a revision number. Catch mismatches before linking
+and identify the two revisions and the migration step. Older apps with
+copied bindings can keep their matching kit until migrated. Preserve any
+local changes and leave existing project files alone during a build.
+
+#### What a view returns
+
+**Decided, not yet built.** A screen's `view` takes a `kit.Builder` and
+returns a `kit.Screen` for the current frame. The result shows the title,
+body, key hints and any layers together. The builder constructs elements.
+The kit lays out and paints the returned screen.
+
+For example, a counter row returns an element. Counter puts that element
+in its screen's body. An app that opens Counter can return the whole screen
+unchanged. The app keeps the count between frames.
+
+Existing views that use `ui.add` and return `void` can migrate gradually.
+Both forms use the same layout and drawing code during the transition.
+
+Use the standard body spacing once. A screen can opt into edge-to-edge
+layout. The builder exposes the current theme, status and dimensions
+for reading. It copies temporary text into the frame. Borrowing stable
+data is explicit. Build a fresh element at each use. Reuse the state and
+the function that creates the element.
+
+#### Input and layers
+
+**Decided, not yet built.** Follow each press until release or cancellation.
+After system shortcuts, give the top active layer and its focused control
+first use of the event. The input method handles composition keys and
+releases before screen shortcuts. Re-evaluate focus after each event.
+Cancel held gestures on focus loss. A key held across a screen change
+cannot activate a second control.
+
+Use a fresh press to open, accept, cancel, toggle or start work. Movement,
+editing and continuous adjustments may repeat. A modal blocks the screen
+behind it and restores the previous focus when closed. Notifications take
+no keys. Keep the field within its clip. Its candidates can appear above
+it while that field owns focus.
+
+#### Keyboard hints
+
+**Decided, not yet built.** The kit generates the hints on a screen from
+the active key bindings by default. A binding pairs a key with its action
+and label. Changing the key updates the hint in the same place.
+
+For example, Enter shows `start` when Stopwatch is paused and `pause` while
+it is running. When a dialog takes input, its hints replace the screen's
+until it closes. An app can override the presentation, for example to
+combine two directions into `f/x select`. An override leaves the keys and
+their actions unchanged.
+
+#### Default keys for controls
+
+**Decided, not yet built.** Interactive controls supply their standard
+keys, repeat behaviour and hints. The screen or form forwards input to the
+focused control. An app can override its bindings. A binding change updates
+both the key and its hint. A label override changes only the hint.
+
+For example, a slider handles Z/C and the left and right arrows. It applies
+its step and stays within its limits. It reports a change only when the
+value moves. The screen handles other keys such as Esc. The app decides
+when to apply or save the value.
+
+#### Focus in forms
+
+**Decided, not yet built.** The kit provides a form helper that keeps
+track of focus and routes keys. With Volume and Brightness sliders, F/X
+moves focus and Z/C adjusts only the focused slider. The highlight and
+key hints follow the same focus. If X and C arrive before the next redraw,
+C adjusts Brightness immediately after X moves focus there.
+
+The screen passes events to the form and handles any keys the form leaves
+unused. In text fields, plain letters still type. Custom screens can manage
+focus and route events themselves.
+
+#### Reporting changes
+
+**Decided, not yet built.** Controls report changes by returning typed
+events. A form updates the value and returns the identity of the field that
+changed. For example, a change to Brightness returns
+`.{ .changed = .brightness }`. The screen reads the new value and decides
+what to apply or save. Moving focus or pressing C at the maximum produces
+no value change. The screen still returns a `kit.Action` to its parent.
+
+#### Confirmation outcomes
+
+**Decided, not yet built.** A confirmation helper handles selection,
+activation and cancellation. It returns `.pending` while the question is
+open, `.cancelled` when the user cancels and `.confirmed` when the user
+confirms. Each answer keeps its meaning if the buttons change places.
+
+Each caller must name the initially selected answer. In Zig, the required
+`default_choice` field takes `.cancel` or `.confirm`. Omitting it is a
+compile error. The choice stays with the answer when the labels or their
+order change.
+
+For example, Counter keeps the question open while the user moves between
+Keep and Reset. Counter sets `.default_choice = .cancel`, so Keep starts
+selected. Keep or Esc closes the question without changing the count or
+leaving Counter. Reset closes it and Counter sets the count to zero. The
+screen owns that action. Existing apps keep their current initial selection
+and key behaviour unless changed in a separate design decision.
+
+#### Navigation within an app
+
+**Decided, not yet built.** Screens and apps return the same `kit.Action`.
+Add `.back` to leave one screen. A parent handles it by returning to the
+previous screen. At the root it exits the app. An explicit `.quit` exits the
+whole app from any screen. A dialog can take Esc to close itself and return
+`.none`, keeping the screen open.
+
+The app decides which work continues when a screen closes. For example,
+Stopwatch can pause on Back while an app keeps recording a GPS track.
+The app schedules any work that must continue and releases its resources.
+The existing rules for [switching apps](#app-switcher) still apply.
+
+**Decided for a fixed menu.** A screen can run on its own or
+open from a menu without changing the screen module. A standard menu and an
+app's own menu can share the same navigation helper. Apps can still handle
+navigation themselves.
+
+For the first version, a menu opens one of a fixed set of screens. Back
+returns to the same menu selection. Each entry keeps its own state, even
+when two entries use the same screen type.
+
+Use the existing event loop, renderer and C callbacks. Keep deeper
+history and background work in the app. If a helper would require
+replacing those foundations, keep explicit routing for that case.
+
+#### Layout and control refinements
+
+**Decided, not yet built.** Keep the current spacing and theme conventions.
+Use the same available area for list drawing, scrolling and page movement.
+Reserve room for fixed controls, hints and page dots before filling the rest.
+Fit text by display cells and keep clipped content inside its bounds.
+Open menus towards the available space and scroll long menus.
+
+Add a disabled foreground role. For older themes, fall back to the readable
+text colour for the current surface. Keep the disabled cue and reason.
+Show focus and selection separately when both matter. Use the same
+control state for drawing, keys, hints and feedback.
+
+Keep storage bounded. Report the affected component and limit during
+development and in headless checks. If a question cannot be drawn, cancel
+it safely. A hidden question cannot accept a key.
 
 ## The emulator
 
