@@ -22,6 +22,8 @@ const max_take_ms = 30 * 60 * 1000;
 /// Each bar of the recording screen is this long.
 const live_bar_ms = 100;
 const live_bars = recordings.outline_bars;
+/// The microphone starts with a loud click, which would be the highest bar of a quiet take.
+const click_samples = recordings.rate / 10;
 const seek_ms = 5000;
 const message_ms = 3000;
 const visible_lines = 3;
@@ -136,6 +138,8 @@ pub const Recorder = struct {
     bar_peak: u16 = 0,
     bar_samples: usize = 0,
     asking: bool = false,
+    /// Samples of the microphone's click that are still to be dropped.
+    click_left: usize = 0,
 
     /// The selection of the list of recordings, which stays in view as it moves.
     browse: kit.ListState = .{ .rows = visible_entries, .scroll = .as_needed },
@@ -264,6 +268,7 @@ pub const Recorder = struct {
             return self.say("Can't write to the recordings folder.");
         };
         self.input = input;
+        self.click_left = if (input.source == .device) click_samples else 0;
         self.screen = .recording;
         self.recorded_ms = 0;
         self.live = @splat(0);
@@ -278,9 +283,25 @@ pub const Recorder = struct {
         self.input = null;
     }
 
+    /// What the microphone has sent, without the click it starts with.
+    fn hear(self: *Recorder, elapsed_ms: u32) []const i16 {
+        const input = if (self.input) |*input| input else return &.{};
+        const heard = self.samples[0..input.read(elapsed_ms, &self.samples)];
+        const dropped = @min(self.click_left, heard.len);
+        self.click_left -= dropped;
+        return heard[dropped..];
+    }
+
     /// Saves the take, opens it in Timed Notes and starts its transcript.
     fn saveTake(self: *Recorder) void {
-        var take = self.take orelse return;
+        const running = if (self.take) |*take| take else return;
+        // What was said since the last tick has arrived, but is not in the file yet.
+        running.append(self.hear(0)) catch {};
+        if (running.samples == 0) {
+            self.discardTake();
+            return self.say("Nothing was recorded.");
+        }
+        var take = running.*;
         self.take = null;
         self.asking = false;
         self.endInput();
@@ -305,6 +326,13 @@ pub const Recorder = struct {
         self.discarded += 1;
         self.screen = if (self.name() != null) .notes else .list;
         self.say("Take discarded.");
+    }
+
+    /// Saves a take that ends by itself, and says why rather than "Saved."
+    fn endTake(self: *Recorder, reason: []const u8) void {
+        const saved = self.saved;
+        self.saveTake();
+        if (self.saved > saved) self.say(reason);
     }
 
     /// Adds samples of the take to its bars.
@@ -461,22 +489,24 @@ pub const Recorder = struct {
             if (self.message_left_ms == 0) self.message = null;
         }
         if (self.take) |*take| {
-            const input = &self.input.?;
-            const count = input.read(elapsed_ms, &self.samples);
-            take.append(self.samples[0..count]) catch {
-                self.say("The card is full: the take was saved.");
-                return self.saveTake();
+            const heard = self.hear(elapsed_ms);
+            take.append(heard) catch {
+                return self.endTake("The card is full: the take was saved.");
             };
-            self.addToBars(self.samples[0..count]);
+            self.addToBars(heard);
             self.recorded_ms = take.durationMs();
-            if (input.problem) |problem| {
+            if (self.input.?.problem) |problem| {
                 // A microphone that failed at once leaves nothing worth keeping.
-                if (take.samples == 0) self.discardTake() else self.saveTake();
+                if (take.samples > 0) return self.endTake(problem);
+                self.discardTake();
                 return self.say(problem);
             }
-            if (self.recorded_ms >= max_take_ms) self.saveTake();
+            if (self.recorded_ms >= max_take_ms) self.endTake("Saved: a take ends after 30 minutes.");
         }
         if (self.playing) {
+            const had_sound = self.player.problem == null;
+            self.player.feed();
+            if (self.player.problem) |problem| if (had_sound) self.say(problem);
             self.position_ms = @min(self.position_ms + elapsed_ms, self.duration_ms);
             if (self.hasLines()) self.selected = self.transcript.sentenceAt(self.position_ms) orelse 0;
             if (self.position_ms >= self.duration_ms) {
@@ -507,9 +537,6 @@ pub const Recorder = struct {
         // Three spoken sentences with pauses, as in the sketch.
         var noise: u32 = 7;
         for (&self.outline, 0..) |*bar, index| {
-            const had_sound = self.player.problem == null;
-            self.player.feed();
-            if (self.player.problem) |problem| if (had_sound) self.say(problem);
             noise = noise *% 1103515245 +% 12345;
             const at = index * 9000 / recordings.outline_bars % 3000;
             bar.* = if (at < 1300) @intCast(150 + (noise >> 16) % 100) else 0;
@@ -865,6 +892,102 @@ test "a take still running when the app ends is saved, and a missing microphone 
     tap(recorder, 'r');
     try std.testing.expectEqual(Screen.notes, recorder.screen);
     try std.testing.expect(recorder.message != null);
+}
+
+test "a take that ends by itself is saved and says why" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    // The card fills up after two and a half ticks.
+    tap(recorder, 'r');
+    recorder.take.?.room = recordings.rate / 4;
+    ticks(recorder, 3, 100);
+    try std.testing.expectEqual(1, try expectWholeRecordings(recorder));
+    try std.testing.expectEqual(200, recorder.duration_ms);
+    try std.testing.expectEqualStrings("The card is full: the take was saved.", recorder.message.?);
+    // The longest take.
+    tap(recorder, 'r');
+    recorder.take.?.samples = @as(u64, max_take_ms / 1000) * recordings.rate - 1;
+    recorder.tick(100);
+    try std.testing.expectEqual(2, recorder.saved);
+    try std.testing.expect(std.mem.endsWith(u8, recorder.message.?, "30 minutes."));
+}
+
+test "a take without a sample leaves no recording" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    // R twice, before the microphone has sent anything.
+    tap(recorder, 'r');
+    tap(recorder, 'r');
+    try std.testing.expectEqual(0, try expectWholeRecordings(recorder));
+    try std.testing.expectEqual(null, recorder.name());
+    try std.testing.expectEqualStrings("Nothing was recorded.", recorder.message.?);
+}
+
+test "the click that the microphone starts with is not in the recording" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    tap(recorder, 'r');
+    // 50 ms of a loud click, then 250 ms of silence.
+    const script = "head -c 1600 /dev/zero | tr '\\0' '\\100'; head -c 8000 /dev/zero; sleep 5";
+    recorder.input.?.source = .{ .device = .{ .command = try .start(io, &.{ "sh", "-c", script }, .{}) } };
+    recorder.click_left = click_samples;
+    for (0..1000) |_| {
+        recorder.tick(0);
+        if (recorder.recorded_ms >= 200) break;
+        io.sleep(.fromMilliseconds(5), .awake) catch {};
+    }
+    try std.testing.expectEqual(200, recorder.recorded_ms);
+    tap(recorder, 'r');
+    try std.testing.expectEqual(200, recorder.duration_ms);
+    for (recorder.outline) |bar| try std.testing.expectEqual(0, bar);
+}
+
+test "a recording without a transcript says what is missing, also from the list" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    tap(recorder, 'r');
+    ticks(recorder, 5, 100);
+    tap(recorder, 'r');
+    recorder.message = null;
+    const theme = kit.BuiltInTheme.default.load();
+    recorder.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    const after_saving = test_canvas.pixels;
+    tap(recorder, 'b');
+    _ = press(recorder, .{ .named = .enter });
+    recorder.message = null;
+    recorder.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    try std.testing.expect(std.mem.eql(u8, std.mem.sliceAsBytes(&after_saving), std.mem.sliceAsBytes(&test_canvas.pixels)));
+}
+
+test "the last words before R are in the recording" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    tap(recorder, 'r');
+    recorder.tick(100);
+    // A stand-in for arecord, which has sent another 100 ms since the last tick.
+    var script: [256]u8 = undefined;
+    const text = try std.fmt.bufPrint(&script, "head -c 3200 /dev/zero; : > .zig-cache/tmp/{s}/sent; sleep 5", .{directory.sub_path});
+    recorder.input.?.source = .{ .device = .{ .command = try .start(io, &.{ "sh", "-c", text }, .{}) } };
+    for (0..1000) |_| {
+        if (directory.dir.access(io, "sent", .{})) break else |_| {}
+        io.sleep(.fromMilliseconds(5), .awake) catch {};
+    } else return error.NothingSent;
+    tap(recorder, 'r');
+    try std.testing.expectEqual(200, recorder.duration_ms);
 }
 
 test "transcription runs the program, and its sentences appear" {
