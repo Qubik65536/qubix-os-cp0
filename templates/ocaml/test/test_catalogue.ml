@@ -292,7 +292,7 @@ let test_builders () =
       add (box () |> selectable_tile false);
       add (chart [| -50; missing_sample |] ~low:(-80) ~high:(-40) ~threshold:(-60));
       check "a part keeps its colour unless the selection is filled"
-        (selected_role true Icon = Text_on_main && selected_role false Icon = Icon && title_room = 24));
+        (selected_role true Icon = Text_on_main && selected_role false Icon = Icon && title_room = 22));
   check "boxes of the app's own take the selected look, and a chart its threshold"
     (noted_in_order [ "selectable 0 1"; "selectable_tile 1 0"; "chart 2 from -80 to -40 -1 0 0"; "threshold -60" ])
 

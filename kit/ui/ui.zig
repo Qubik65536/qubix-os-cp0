@@ -89,9 +89,10 @@ pub const dense_height = components.dense_height;
 pub const field_height = components.field_height;
 pub const row_height = components.row_height;
 pub const screen_gap = components.screen_gap;
-/// Characters of a title that fit before the device status. The title bar cuts a longer one,
-/// ending in ~; an app that cuts its own, such as a path from the left, cuts to this.
+/// Cells of a title: half the bar. The title bar cuts a longer one, keeping its start or its
+/// end and a suffix whole, as the screen's title_fit says.
 pub const title_room = widgets.title_room;
+pub const TitleFit = widgets.TitleFit;
 
 /// Where the content of the standard screen sits between the bars: 4 pixels from the sides,
 /// a gap below the title bar's line, and 1 pixel above the hint bar's line, as its badges are.
@@ -161,6 +162,8 @@ pub const Ui = struct {
     overflowed: bool = false,
     root_index: u16 = none,
     title_text: ?[]const u8 = null,
+    /// How a long title is cut: keeping its start or its end, and a suffix whole.
+    title_fit: widgets.TitleFit = .{},
     hint_buffer: [max_hints]widgets.Hint = undefined,
     hint_count: usize = 0,
     page_indicator: ?widgets.PageIndicator = null,
@@ -391,9 +394,16 @@ pub const Ui = struct {
         self.canvas.clear(theme.background);
     }
 
-    /// The title bar, with the device status on its right.
+    /// The title bar, with the device status on its right. A long title is cut and ends in ~.
     pub fn title(self: *Ui, value: []const u8) void {
         self.title_text = value;
+    }
+
+    /// A title that keeps its end when it is cut, as a path does, or a suffix that stays whole,
+    /// such as the input language: ui.titleWith(path, .{ .keep = .end, .suffix = " EN" }).
+    pub fn titleWith(self: *Ui, value: []const u8, how: widgets.TitleFit) void {
+        self.title_text = value;
+        self.title_fit = how;
     }
 
     /// A key and what it does, for the hint bar. Hints that don't fit are left out from the end.
@@ -466,6 +476,7 @@ pub const Ui = struct {
     /// hints replace the screen's while it is open, and it covers a focused field.
     pub fn submit(self: *Ui, screen: builders.Screen) void {
         self.title_text = screen.title;
+        self.title_fit = screen.title_fit;
         if (screen.status) |status| self.status = status;
         self.page_indicator = screen.pages;
         self.addHints(if (screen.modal) |modal| modal.hints else screen.hints);
@@ -540,7 +551,7 @@ pub const Ui = struct {
         for (self.overlays[0..self.overlay_count]) |shown| {
             if (shown.anchor != none and !self.isShown(self.element(shown.anchor))) self.report(.missing_anchor);
         }
-        if (self.title_text) |shown| widgets.drawTitleBar(self.canvas, self.theme, shown, self.status);
+        if (self.title_text) |shown| widgets.drawTitleBarWith(self.canvas, self.theme, shown, self.title_fit, self.status);
         const shown_hints = self.fittingHints();
         if (shown_hints.len > 0 or self.page_indicator != null) widgets.drawHintBar(self.canvas, self.theme, shown_hints, self.page_indicator);
         const inner_width = content.w - screen_padding.left - screen_padding.right;

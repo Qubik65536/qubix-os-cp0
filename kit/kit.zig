@@ -6,6 +6,7 @@ const child = @import("child.zig");
 const command = @import("command.zig");
 const date = @import("date.zig");
 const event = @import("event.zig");
+const fitting = @import("fit.zig");
 const font = @import("font.zig");
 const held_keys = @import("held_keys.zig");
 const host = @import("host.zig");
@@ -119,6 +120,10 @@ pub const width = canvas.width;
 
 /// How many cells text or a code point takes: two for a Chinese character.
 pub const cells = font.cells;
+/// Text cut to a number of cells, keeping its start or its end and a suffix whole, with a
+/// marker such as ~ where it was cut. See fit.zig.
+pub const fit = fitting.fit;
+pub const FitOptions = fitting.Options;
 pub const cellsOf = font.cellsOf;
 /// A field of a kit.Form: its label and the control that holds its value.
 pub const field = ui.forms.field;
@@ -264,5 +269,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, audio, canvas, child, command, date, event, example, font, held_keys, host, icon, input, input_method, keyboard, linux, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
+    _ = .{ app, audio, canvas, child, command, date, event, example, fitting, font, held_keys, host, icon, input, input_method, keyboard, linux, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
 }

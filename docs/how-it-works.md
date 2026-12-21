@@ -413,8 +413,11 @@ it the look of a selected list row, filled or framed as the theme says, and
 `b.selectableTile` that of a tile of Home. Text and icons inside follow; a part with a colour
 of its own takes `b.selectedRole(selected, .icon)`, which is text-on-main on a filled
 selection. The kit cuts what would overlap: the title bar ends a title longer than
-`kit.ui.title_room` characters in `~` before the device status, and a list row with a value
-ends a long label in `...` and keeps the value whole. `b.chart` leaves a gap for a value of
+`kit.ui.title_room` cells in `~`, and a list row with a value ends a long label in `...`
+and keeps the value whole. A screen's `title_fit` (`ui.titleWith` in the older form) keeps
+the end of a path, `.{ .keep = .end }`, or a suffix that stays whole, such as Terminal's
+`" 40 EN"`. Apps fit their own names with `kit.fit(text, cells, .{}, &buffer)`, the same
+rule: whole characters, two cells for a Chinese one, and a marker that shrinks to the room. `b.chart` leaves a gap for a value of
 `kit.ui.missing_sample`, and with `.threshold` draws the values that reach it in the highlight
 colour, as the listener's trigger needs.
 
@@ -746,7 +749,7 @@ heap.
 The header names the kit's limits, such as `QUBIX_MAX_ELEMENTS`, and its measures: the
 screen, the content area between the bars, and the heights of rows, compact controls, dense
 rows and text fields, the gap between the parts of a screen, such as `QUBIX_ROW_HEIGHT`, and
-the characters of a title that fit before the device status, `QUBIX_TITLE_ROOM`.
+the cells of a title, `QUBIX_TITLE_ROOM`.
 `qubix_line_height` gives the line box of a font and `qubix_rect_contains` whether a point
 is in a rectangle. Kit tests check that the header lists every key, icon, value, limit and
 measure of the Ui with the number the kit gives it, that it declares every exported function

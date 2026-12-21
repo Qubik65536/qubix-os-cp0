@@ -527,7 +527,7 @@ test "a title too long for the bar ends in ~ before the device status" {
     ui.title("calc / tools: a title that would run into the clock");
     ui.end();
     expected.clear(default_theme.background);
-    widgets.drawTitleBar(&expected, &default_theme, "calc / tools: a title t~", .{});
+    widgets.drawTitleBar(&expected, &default_theme, "calc / tools: a title~", .{});
     try std.testing.expectEqualSlices(canvases.Color, expected.pixels[0 .. 19 * canvases.width], canvas.pixels[0 .. 19 * canvases.width]);
     // Nothing of the title is drawn in the gap before the signal strength.
     const end = 5 + font.mono.advance * @as(i32, ui_module.title_room);

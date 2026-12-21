@@ -504,17 +504,16 @@ pub const Terminal = struct {
         return std.fmt.bufPrint(buffer, "{d}", .{narrow_columns}) catch unreachable;
     }
 
-    /// The title bar: the program's title, the columns in view and the input language, as in
-    /// "~/term 26-65 EN". The title bar would cut the end of a long one, so the
-    /// program's part is cut in the middle instead, with the same ~, and the columns and the
-    /// language stay.
-    fn titleLine(self: *const Terminal, ui: *kit.Ui) []const u8 {
+    /// The title bar: the program's title, then the columns in view and the input language, as
+    /// in "~/term 26-65 EN". The kit cuts a long title and keeps the columns and the language
+    /// whole; a path keeps its end, so the folder shows.
+    fn setTitle(self: *const Terminal, ui: *kit.Ui) void {
         var columns_buffer: [16]u8 = undefined;
-        const columns = self.columnsText(&columns_buffer);
-        const language = self.input.language.label();
+        const suffix = ui.print(" {s} {s}", .{ self.columnsText(&columns_buffer), self.input.language.label() });
         var title_buffer: [64]u8 = undefined;
-        const title = self.titleText(kit.ui.title_room - columns.len - language.len - 2, &title_buffer);
-        return ui.print("{s} {s} {s}", .{ title, columns, language });
+        const title = self.titleText(title_buffer.len, &title_buffer);
+        const is_path = title.len > 0 and (title[0] == '~' or title[0] == '/');
+        ui.titleWith(ui.keepBytes(title), .{ .keep = if (is_path) .end else .start, .suffix = suffix });
     }
 
     fn hints(self: *const Terminal) []const kit.widgets.Hint {
@@ -628,7 +627,7 @@ pub const Terminal = struct {
             ui.hint("esc", "quit");
             return ui.add(ui.emptyState(problem, .{}));
         }
-        ui.title(self.titleLine(ui));
+        self.setTitle(ui);
         ui.hints(self.hints());
         // The grid takes the whole width: 40 columns of the system font fill it exactly.
         const root = ui.root();
@@ -775,37 +774,53 @@ test "the title shows the columns in view and the input language" {
     terminal.render(&test_canvas, .{ .theme = &theme, .status = .{} });
 }
 
-test "a long program title is cut with ~, and the columns and the language stay" {
-    const terminal = &test_terminal;
-    terminal.setUp(null);
-    terminal.grid.feed("\x1b]0;vim ~/projects/qubix/apps/terminal\x07");
-    const theme = kit.BuiltInTheme.default.load();
-    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
-    const line = terminal.titleLine(&ui);
-    try std.testing.expectEqualStrings("vim ~/projects/qu~ 40 EN", line);
-    // It fits the room of the title bar, which so draws it whole.
-    var cut: [4 * kit.ui.title_room]u8 = undefined;
-    try std.testing.expectEqualStrings(line, kit.widgets.fittedTitle(line, &cut));
+/// The title as the title bar shows it.
+fn shownTitle(terminal: *const Terminal, ui: *kit.Ui, buffer: *[4 * kit.ui.title_room]u8) []const u8 {
+    terminal.setTitle(ui);
+    return kit.widgets.fittedTitle(ui.title_text.?, ui.title_fit, buffer);
 }
 
-test "a shell's user@host: path title shows the path alone; other titles stay whole" {
+test "a long title is cut by the kit: a program's keeps its start, a path its end" {
     const terminal = &test_terminal;
     const theme = kit.BuiltInTheme.default.load();
     var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    var shown: [4 * kit.ui.title_room]u8 = undefined;
     const titles = [_][2][]const u8{
-        .{ "qubix@cp0: ~/projects", "~/projects 40 EN" },
-        .{ "qubix@cp0:~/projects/qubix/apps/terminal", "~/projects/qubix/~ 40 EN" },
-        .{ "htop", "htop 40 EN" },
-        .{ "notes: monday", "notes: monday 40 EN" },
-        .{ "mail to a@b: hello", "mail to a@b: hello 40 EN" },
-        .{ "qubix@cp0:", "qubix@cp0: 40 EN" },
+        .{ "vim ~/projects/qubix/apps/terminal", "vim ~/projects/~ 40 EN" },
+        .{ "qubix@cp0:~/projects/qubix/apps/terminal", "...apps/terminal 40 EN" },
+        .{ "qubix@cp0: ~/a/b/c", "~/a/b/c 40 EN" },
+        .{ "/usr/share/doc/bash/examples", "...bash/examples 40 EN" },
     };
     for (titles) |pair| {
         terminal.setUp(null);
         terminal.grid.feed("\x1b]0;");
         terminal.grid.feed(pair[0]);
         terminal.grid.feed("\x07");
-        try std.testing.expectEqualStrings(pair[1], terminal.titleLine(&ui));
+        try std.testing.expectEqualStrings(pair[1], shownTitle(terminal, &ui, &shown));
+    }
+    // At 80 columns the suffix is longer, and stays whole all the same.
+    terminal.showExample(.wide);
+    terminal.grid.feed("\x1b]0;qubix@cp0:~/projects/qubix/apps/terminal\x07");
+    try std.testing.expectEqualStrings("...s/terminal 26-65 EN", shownTitle(terminal, &ui, &shown));
+}
+
+test "a shell's user@host: path title shows the path alone; other titles stay whole" {
+    const terminal = &test_terminal;
+    var title: [64]u8 = undefined;
+    const titles = [_][2][]const u8{
+        .{ "qubix@cp0: ~/projects", "~/projects" },
+        .{ "qubix@cp0:~/projects/qubix/apps/terminal", "~/projects/qubix/apps/terminal" },
+        .{ "htop", "htop" },
+        .{ "notes: monday", "notes: monday" },
+        .{ "mail to a@b: hello", "mail to a@b: hello" },
+        .{ "qubix@cp0:", "qubix@cp0:" },
+    };
+    for (titles) |pair| {
+        terminal.setUp(null);
+        terminal.grid.feed("\x1b]0;");
+        terminal.grid.feed(pair[0]);
+        terminal.grid.feed("\x07");
+        try std.testing.expectEqualStrings(pair[1], terminal.titleText(title.len, &title));
     }
 }
 

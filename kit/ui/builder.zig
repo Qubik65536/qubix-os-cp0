@@ -77,6 +77,9 @@ pub const Screen = struct {
     /// The title bar, with the device status on its right. Null leaves its room to the body.
     /// Text made for this frame comes from b.format.
     title: ?[]const u8 = null,
+    /// How a long title is cut: .{ .keep = .end } for a path, so its last folder shows, and a
+    /// suffix, such as the input language, that stays whole.
+    title_fit: widgets.TitleFit = .{},
     /// What is between the bars: one element. A row or a column holds several.
     body: ?Element = null,
     /// The hint bar, usually from the bindings that handle the keys.

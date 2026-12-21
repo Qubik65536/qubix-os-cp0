@@ -190,7 +190,7 @@ enum {
     QUBIX_DENSE_HEIGHT = 16,   /* a row of a dense list, which shows every row */
     QUBIX_FIELD_HEIGHT = 23,   /* a text field */
     QUBIX_SCREEN_GAP = 3,      /* between the parts of a screen, and between tiles and segments */
-    QUBIX_TITLE_ROOM = 24,     /* characters of a title before the device status; more end in ~ */
+    QUBIX_TITLE_ROOM = 22,     /* cells of a title, a fixed share of the bar; more end in ~ */
 };
 
 /* Whether a point is inside: the left and top edges are, the right and bottom ones are not. */

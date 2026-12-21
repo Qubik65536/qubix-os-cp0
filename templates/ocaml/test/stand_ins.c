@@ -40,7 +40,7 @@ value qubix_ml_rect_contains(value rect, value x, value y) {
 }
 /* The kit's measures, in the order of Qubix.measures. */
 value qubix_ml_measures() {
-    static const long measures[] = {320, 170, 19, 134, 26, 18, 16, 23, 3, 24};
+    static const long measures[] = {320, 170, 19, 134, 26, 18, 16, 23, 3, 22};
     value record = caml_alloc_tuple(10);
     for (int i = 0; i < 10; i++) Store_field(record, i, Val_long(measures[i]));
     return record;

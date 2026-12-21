@@ -5,9 +5,9 @@ const canvases = @import("canvas.zig");
 const events = @import("event.zig");
 const font = @import("font.zig");
 const Date = @import("date.zig").Date;
+const fitting = @import("fit.zig");
 const icons = @import("icon.zig");
 const themes = @import("theme.zig");
-const utf8 = @import("utf8.zig");
 
 const Canvas = canvases.Canvas;
 const Rect = canvases.Rect;
@@ -26,9 +26,9 @@ const title_x = 5;
 const status_right = canvases.width - 4;
 const clock_right = status_right - mono.advance * 4 - 8;
 const signal_x = clock_right - mono.advance * 5 - 24;
-/// Characters of a title that fit before the device status, a medium gap of 8 pixels away.
-/// A longer title is cut, and ends in ~.
-pub const title_room: usize = @intCast(@divTrunc(signal_x - 8 - title_x, mono.advance));
+/// Cells of a title: a fixed share of the bar, a little over half, so that the title keeps a
+/// clear space before the device status. A longer title is cut, and ends in ~.
+pub const title_room: usize = 22;
 
 /// The state of the device that screens can show.
 pub const DeviceStatus = struct {
@@ -57,33 +57,37 @@ fn drawSignalStrength(canvas: *Canvas, theme: *const Theme, x: i32, bottom: i32,
     }
 }
 
-/// A title that fits before the device status. A longer one is cut where title_room ends and
-/// ends in ~, as a name on a tile does; a Chinese character that would cross the cut is left out.
-pub fn fittedTitle(title: []const u8, buffer: *[4 * title_room]u8) []const u8 {
-    if (font.cells(title) <= title_room) return title;
-    var index: usize = 0;
-    var used: usize = 0;
-    while (index < title.len) {
-        const decoded = utf8.decode(title, index);
-        const width = font.cellsOf(decoded.code);
-        if (used + width > title_room - 1) break;
-        used += width;
-        index += decoded.length;
+/// How a long title is cut: a name keeps its start and ends in ~; a path keeps its end, after
+/// "...", so a deep folder shows its last name. A suffix, such as the input language, stays
+/// whole after the cut.
+pub const TitleFit = struct {
+    keep: fitting.Keep = .start,
+    suffix: []const u8 = "",
+
+    fn options(self: TitleFit) fitting.Options {
+        return .{ .keep = self.keep, .suffix = self.suffix, .marker = if (self.keep == .end) "..." else "~" };
     }
-    @memcpy(buffer[0..index], title[0..index]);
-    buffer[index] = '~';
-    return buffer[0 .. index + 1];
+};
+
+/// A title, and its suffix, in title_room cells.
+pub fn fittedTitle(title: []const u8, how: TitleFit, buffer: *[4 * title_room]u8) []const u8 {
+    return fitting.fit(title, title_room, how.options(), buffer);
 }
 
 /// Title on the left, cut before the device status; signal strength, time and battery on the
 /// right.
 pub fn drawTitleBar(canvas: *Canvas, theme: *const Theme, title: []const u8, status: DeviceStatus) void {
+    drawTitleBarWith(canvas, theme, title, .{}, status);
+}
+
+/// The title bar, with a title that keeps its end or a suffix when it is cut.
+pub fn drawTitleBarWith(canvas: *Canvas, theme: *const Theme, title: []const u8, how: TitleFit, status: DeviceStatus) void {
     canvas.fill(.{ .x = 0, .y = 0, .w = canvases.width, .h = title_bar_height }, theme.background);
     canvas.fill(.{ .x = 0, .y = title_bar_height, .w = canvases.width, .h = 1 }, theme.main);
 
     const top = @divTrunc(title_bar_height - mono.cap_height, 2);
     var title_buffer: [4 * title_room]u8 = undefined;
-    mono.draw(canvas, title_x, top, fittedTitle(title, &title_buffer), theme.highlight);
+    mono.draw(canvas, title_x, top, fittedTitle(title, how, &title_buffer), theme.highlight);
 
     var battery_buffer: [8]u8 = undefined;
     const unit = if (status.charging) "+" else "%";
@@ -125,12 +129,7 @@ pub fn drawHintBar(canvas: *Canvas, theme: *const Theme, hints: []const Hint, pa
 
 /// A name that fits a tile. A longer one is cut and ends in ~, as short file names once did.
 fn fitted(name: []const u8, width: i32, buffer: []u8) []const u8 {
-    const room: usize = @intCast(@max(1, @divTrunc(width - 13, mono.advance)));
-    if (name.len <= room) return name;
-    const kept = @min(room - 1, buffer.len - 1);
-    @memcpy(buffer[0..kept], name[0..kept]);
-    buffer[kept] = '~';
-    return buffer[0 .. kept + 1];
+    return fitting.fit(name, @intCast(@max(0, @divTrunc(width - 13, mono.advance))), .{}, buffer);
 }
 
 /// A tile with an icon read at run time, such as that of an installed app.
@@ -231,20 +230,24 @@ pub fn drawTextField(canvas: *Canvas, theme: *const Theme, rect: Rect, prompt: [
     canvas.fill(.{ .x = x, .y = top - 2, .w = mono.advance - 1, .h = mono.cap_height + 4 }, theme.highlight);
 }
 
-test "a long title is cut before the device status, and ends in ~" {
+test "a title has a fixed share of the bar, ends in ~ when cut, and leaves a clear space" {
     var buffer: [4 * title_room]u8 = undefined;
-    try std.testing.expectEqual(24, title_room);
-    const whole = "files / ~/projects/qubix";
-    try std.testing.expectEqualStrings(whole, fittedTitle(whole, &buffer));
-    try std.testing.expectEqualStrings("files / ~/projects/qubi~", fittedTitle(whole ++ "x", &buffer));
+    const whole = "files / ~/projects/qub";
+    try std.testing.expectEqualStrings(whole, fittedTitle(whole, .{}, &buffer));
+    try std.testing.expectEqualStrings("files / ~/projects/qu~", fittedTitle(whole ++ "x", .{}, &buffer));
     // A Chinese character takes two cells, and one that would cross the cut is left out.
-    const word = "\u{4f60}\u{597d}\u{4f60}\u{597d}\u{4f60}\u{597d}\u{4f60}";
-    try std.testing.expectEqualStrings("notes / " ++ word ++ "~", fittedTitle("notes / " ++ word ++ "\u{597d}\u{4f60}", &buffer));
-    // The longest title ends at least a medium gap before the signal strength; one more
-    // character would not.
+    const word = "\u{4f60}\u{597d}\u{4f60}\u{597d}\u{4f60}\u{597d}";
+    try std.testing.expectEqualStrings("notes / " ++ word ++ "~", fittedTitle("notes / " ++ word ++ "\u{597d}\u{4f60}", .{}, &buffer));
+    // The longest title ends three cells before the signal strength, and more before the clock.
     const room: i32 = title_room;
-    try std.testing.expect(title_x + mono.advance * room <= signal_x - 8);
-    try std.testing.expect(title_x + mono.advance * (room + 1) > signal_x - 8);
+    try std.testing.expect(title_x + mono.advance * (room + 3) <= signal_x);
+}
+
+test "a path in the title keeps its end, and a suffix stays whole" {
+    var buffer: [4 * title_room]u8 = undefined;
+    try std.testing.expectEqualStrings("...bix/apps/files/src/", fittedTitle("~/projects/qubix/apps/files/src/", .{ .keep = .end }, &buffer));
+    try std.testing.expectEqualStrings("...b/c/d/e/f/g/h 40 EN", fittedTitle("~/a/b/c/d/e/f/g/h", .{ .keep = .end, .suffix = " 40 EN" }, &buffer));
+    try std.testing.expectEqualStrings("calc rad real EN", fittedTitle("calc rad real", .{ .suffix = " EN" }, &buffer));
 }
 
 test "a long name is cut to fit its tile" {

@@ -589,9 +589,13 @@ screen free of numbers.
   as a row with a bar in it or a tile of buttons, takes the same look from the kit
   (`selectable` for a row, `selectableTile` for a tile), and a part with a colour of its
   own, such as an icon, turns to the text-on-main colour on a filled selection.
-- **Cut, never overlap.** A title longer than 24 characters ends in `~` before the
-  device status, as a name on a tile does. A list label too long for its row ends in
-  `...`, and its value stays whole.
+- **Cut, never overlap.** A title has a fixed share of the bar, 22 cells, so a clear
+  space stays before the device status. A longer one ends in `~`, as a name on a tile
+  does. A path keeps its end after `...`, so a deep folder shows its last name, and a
+  suffix such as the input language stays whole. A list label too long for its row ends
+  in `...`, and its value stays whole. One fitting rule serves titles, tiles, labels and
+  the names in apps: characters stay whole, a Chinese one takes two cells, and the mark of
+  a cut shrinks to the room, so nothing reaches into its neighbour.
 - **Disabled and busy.** A disabled control is drawn in the muted colour, the
   wallpaper role, and keeps its place. A key it ignores says why on the result line,
   such as `Disabled: no change`. Work in progress shows a spinner or a progress bar,
@@ -979,9 +983,11 @@ Chinese font. Ctrl+Space switches the [input method](#simplified-chinese-input) 
 spelled shows underlined at the cursor with six candidates; the program sees none of it
 until a candidate is chosen, and then gets the text as UTF-8. Esc drops the word first; the
 next Esc goes to the program. Fn+Ctrl+Space sends Ctrl+Space itself to the program. A word
-half spelled is dropped when Terminal leaves the front. The title fits the kit's
-`title_room` of 24 characters before the device status: a long program title ends in `~`
-before the columns and the language, which stay. The bell is a line in the highlight colour
+half spelled is dropped when Terminal leaves the front. The title has the kit's
+`title_room` of 22 cells: the kit cuts a long title and keeps the columns and the language
+whole after it. A folder keeps its end, so `~/projects/qubix/apps/terminal` shows as
+`...apps/terminal 40 EN`; a program's own title, such as `vim notes.md`, keeps its start
+and ends in `~`. The bell is a line in the highlight colour
 under the title bar. [SSH](#ssh) sessions run in Terminal, so they get the same. Tested
 headless with a shell that reads `A你好B` typed this way.
 
@@ -1145,9 +1151,9 @@ on the device.
 
 The details of the screens:
 
-- The title is the whole folder, with home as `~`. The title bar cuts a long one and ends
-  it in `~`, as every title, so `~/projects/qubix/apps/files/src/` shows as
-  `~/projects/qubix/apps/f~`. A form shows the folder or the name whole beside `In` or
+- The title is the whole folder, with home as `~`. The title bar cuts a long one at its
+  start, so the folder's own name shows: `~/projects/qubix/apps/files/src/` shows as
+  `...bix/apps/files/src/`. A form shows the folder or the name whole beside `In` or
   `Current name`, and ends a long one in `...`.
 - The list has compact rows, seven at a time, as many as the content box holds. A name too
   long for its row ends in `~`, and a folder keeps its `/`. An entry that can't be read says

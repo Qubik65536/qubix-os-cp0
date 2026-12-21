@@ -2,9 +2,9 @@
 
 const std = @import("std");
 const canvases = @import("../canvas.zig");
+const fitting = @import("../fit.zig");
 const fonts = @import("../font.zig");
 const themes = @import("../theme.zig");
-const utf8 = @import("../utf8.zig");
 const elements = @import("element.zig");
 const layout = @import("layout.zig");
 
@@ -13,21 +13,6 @@ const Rect = canvases.Rect;
 const Theme = themes.Theme;
 const Element = elements.Element;
 const Role = elements.Role;
-
-/// The text that fits in a number of cells: cut, and ending in "...", when it is too long.
-fn shortened(text: []const u8, columns: usize) struct { []const u8, bool } {
-    if (fonts.cells(text) <= columns) return .{ text, false };
-    const room = columns -| 3;
-    var index: usize = 0;
-    var used: usize = 0;
-    while (index < text.len) {
-        const decoded = utf8.decode(text, index);
-        if (used + fonts.cellsOf(decoded.code) > room) break;
-        used += fonts.cellsOf(decoded.code);
-        index += decoded.length;
-    }
-    return .{ text[0..index], true };
-}
 
 /// Where a line of this width starts in the element, as its text alignment says.
 fn lineStart(element: *const Element, inner: Rect, width: i32) i32 {
@@ -44,12 +29,12 @@ fn drawText(canvas: *Canvas, element: *const Element, inner: Rect, text: []const
     const top = inner.y + fonts.line_room;
     const columns = layout.columnsIn(face, inner.w);
     if (element.style.ellipsis) {
-        const shown, const cut = shortened(text, columns);
-        const width = face.measure(shown) + if (cut) face.measure("...") else 0;
-        const x = lineStart(element, inner, width);
-        face.draw(canvas, x, top, shown, color);
-        if (cut) face.draw(canvas, x + face.measure(shown), top, "...", color);
-        return;
+        // A line of the widest screen in the narrowest font, four bytes to a character.
+        var buffer: [256]u8 = undefined;
+        // An element narrower than one cell has no room at all, not even for the dots.
+        const room: usize = if (inner.w < face.advance) 0 else columns;
+        const shown = fitting.fit(text, room, .{ .marker = "..." }, &buffer);
+        return face.draw(canvas, lineStart(element, inner, face.measure(shown)), top, shown, color);
     }
     if (!element.style.wrap) return face.draw(canvas, lineStart(element, inner, face.measure(text)), top, text, color);
     var y = top;
@@ -110,10 +95,21 @@ pub fn paint(canvas: *Canvas, theme: *const Theme, element: *const Element, defe
     while (children.next()) |child| paint(canvas, theme, child, deferred);
 }
 
-test "a long line is cut to its columns, ending in dots" {
-    try std.testing.expectEqualStrings("abcdefg", shortened("abcdefg", 7)[0]);
-    try std.testing.expectEqualStrings("abcd", shortened("abcdefgh", 7)[0]);
-    try std.testing.expect(shortened("abcdefgh", 7)[1]);
-    // A Chinese character that would cross the cut is left out whole.
-    try std.testing.expectEqualStrings("ab", shortened("ab\u{4f60}\u{597d}cd", 5)[0]);
+test "a long line is cut to its columns, ending in dots that fit too" {
+    const theme = themes.BuiltIn.default.load();
+    const canvas = &test_canvas;
+    for ([_]i32{ 0, 8, 16, 24, 56 }) |width| {
+        canvas.clear(theme.background);
+        var ui: @import("ui.zig").Ui = .begin(canvas, .{ .theme = &theme, .status = .{} });
+        const label = ui.text("abcdefgh").ellipsis().width(width);
+        ui.add(ui.row().child(label));
+        ui.end();
+        // Nothing is drawn past the element's right edge.
+        for (0..canvases.height) |y| for (@intCast(label.rect.x + width)..canvases.width) |x| {
+            try std.testing.expectEqual(theme.background, canvas.pixels[y * canvases.width + x]);
+        };
+    }
 }
+
+// Too large for the stack.
+var test_canvas: Canvas = .{};

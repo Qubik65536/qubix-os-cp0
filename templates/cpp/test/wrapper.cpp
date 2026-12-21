@@ -57,7 +57,7 @@ void styles_chain_on_one_element() {
     check(called("selectable_tile", tile.handle(), 1) && called("selectable", row_of_mine.handle(), 0), test, "selectable");
     check(ui.selected_role(true, qubix::Role::icon) == qubix::Role::text_on_main && ui.selected_role(false, qubix::Role::icon) == qubix::Role::icon, test,
           "selected role");
-    check(qubix::title_room == 24, test, "title room");
+    check(qubix::title_room == 22, test, "title room");
 }
 
 void children_come_in_order_and_none_is_skipped_by_the_kit() {

@@ -39,30 +39,6 @@ const Remembered = struct {
     stamp: u64 = 0,
 };
 
-/// A name and its suffix in `room` cells. A longer name is cut and ends in ~, as on Home's
-/// tiles. Characters stay whole, and a Chinese one takes two cells.
-fn fitted(name: []const u8, suffix: []const u8, room: usize, buffer: []u8) []const u8 {
-    if (kit.cells(name) + suffix.len <= room and name.len + suffix.len <= buffer.len) {
-        @memcpy(buffer[0..name.len], name);
-        @memcpy(buffer[name.len..][0..suffix.len], suffix);
-        return buffer[0 .. name.len + suffix.len];
-    }
-    const cells = room -| (suffix.len + 1);
-    var used: usize = 0;
-    var kept: usize = 0;
-    while (kept < name.len) {
-        const decoded = kit.utf8.decode(name, kept);
-        const width = kit.cellsOf(decoded.code);
-        if (used + width > cells or kept + decoded.length + 1 + suffix.len > buffer.len) break;
-        used += width;
-        kept += decoded.length;
-    }
-    @memcpy(buffer[0..kept], name[0..kept]);
-    buffer[kept] = '~';
-    @memcpy(buffer[kept + 1 ..][0..suffix.len], suffix);
-    return buffer[0 .. kept + 1 + suffix.len];
-}
-
 pub const Files = struct {
     io: std.Io,
     path: [paths.max_path]u8 = undefined,
@@ -248,7 +224,7 @@ pub const Files = struct {
     fn deleteQuestion(self: *Files) []const u8 {
         var name: [4 * dialog_name_room]u8 = undefined;
         const is_folder = self.isSelectedFolder();
-        const shown = fitted(self.selectedName().?, if (is_folder) "/" else "", dialog_name_room, &name);
+        const shown = kit.fit(self.selectedName().?, dialog_name_room, .{ .suffix = if (is_folder) "/" else "" }, &name);
         // The text has room for the longest name the question shows.
         return std.fmt.bufPrint(&self.question_text, "Delete {s}{s}? It can't be undone.", .{ shown, if (is_folder) " and all it holds" else "" }) catch unreachable;
     }
@@ -520,7 +496,7 @@ pub const Files = struct {
             const spare = 2 * kit.ui.Space.medium.pixels() + 2 * kit.ui.Space.large.pixels();
             const room: usize = @intCast(@divTrunc(content_width - spare - kit.mono.measure(detail), kit.mono.advance));
             var name: [max_name + 1]u8 = undefined;
-            const shown = fitted(self.entries.name(index), if (entry.kind == .folder) "/" else "", room, &name);
+            const shown = kit.fit(self.entries.name(index), room, .{ .suffix = if (entry.kind == .folder) "/" else "" }, &name);
             item.* = .{ .label = ui.keepBytes(shown), .value = if (detail.len > 0) detail else null };
         }
         return ui.listWindow(&state, items[0 .. last - first], self.entries.count, .{ .compact = true, .scroll_bar = true });
@@ -572,9 +548,9 @@ pub const Files = struct {
 
     pub fn view(self: *const Files, ui: *kit.Ui) void {
         if (self.form) |form| if (form != .delete) return self.formScreen(ui, form);
-        // The title bar cuts a long path and ends it in ~.
+        // The title bar cuts a long path at its start, so the folder's own name shows.
         var title: [paths.max_path + 2]u8 = undefined;
-        ui.title(ui.keepBytes(paths.title(self.folder(), self.home(), &title)));
+        ui.titleWith(ui.keepBytes(paths.title(self.folder(), self.home(), &title)), .{ .keep = .end });
         ui.add(self.folderContent(ui));
         if (self.form == .delete) {
             ui.confirmation(&self.question);
@@ -636,9 +612,9 @@ fn fakeEditor(directory: *std.testing.TmpDir, buffer: []u8) ![]const u8 {
 
 test "a long name is cut to fit, and a folder keeps its slash" {
     var buffer: [64]u8 = undefined;
-    try std.testing.expectEqualStrings("notes.md", fitted("notes.md", "", 10, &buffer));
-    try std.testing.expectEqualStrings("a-long-~/", fitted("a-long-folder", "/", 9, &buffer));
-    try std.testing.expectEqualStrings("a-long-f~", fitted("a-long-file", "", 9, &buffer));
+    try std.testing.expectEqualStrings("notes.md", kit.fit("notes.md", 10, .{}, &buffer));
+    try std.testing.expectEqualStrings("a-long-~/", kit.fit("a-long-folder", 9, .{ .suffix = "/" }, &buffer));
+    try std.testing.expectEqualStrings("a-long-f~", kit.fit("a-long-file", 9, .{}, &buffer));
 }
 
 test "Enter opens a folder, and Esc goes back with it selected" {
@@ -660,7 +636,7 @@ test "Enter opens a folder, and Esc goes back with it selected" {
     try std.testing.expectEqual(kit.Action.quit, files.handleKey(namedKey(.esc)));
 }
 
-test "a deep folder's title is whole, and the title bar ends it in ~" {
+test "a deep folder's title is whole, and the title bar keeps its last folder" {
     const io = std.testing.io;
     var home = std.testing.tmpDir(.{});
     defer home.cleanup();
@@ -675,7 +651,7 @@ test "a deep folder's title is whole, and the title bar ends it in ~" {
     try std.testing.expectEqualStrings("~/projects/qubix/apps/files/src/", ui.title_text.?);
     ui.end();
     var cut: [4 * kit.ui.title_room]u8 = undefined;
-    try std.testing.expectEqualStrings("~/projects/qubix/apps/f~", kit.widgets.fittedTitle(ui.title_text.?, &cut));
+    try std.testing.expectEqualStrings("...bix/apps/files/src/", kit.widgets.fittedTitle(ui.title_text.?, ui.title_fit, &cut));
 }
 
 test "each folder keeps its selection while you browse" {
@@ -1059,8 +1035,8 @@ test "a name typed with Ctrl+Space and Pinyin renames to exact UTF-8" {
     try std.testing.expectEqualStrings("- milk\n", try directory.dir.readFile(io, "home/A\u{4f60}\u{597d}B", &read_buffer));
     // The title shows the name whole, and a long one is cut on a character.
     var buffer: [64]u8 = undefined;
-    try std.testing.expectEqualStrings("A\u{4f60}\u{597d}B", fitted(files.selectedName().?, "", 6, &buffer));
-    try std.testing.expectEqualStrings("A\u{4f60}~", fitted(files.selectedName().?, "", 5, &buffer));
+    try std.testing.expectEqualStrings("A\u{4f60}\u{597d}B", kit.fit(files.selectedName().?, 6, .{}, &buffer));
+    try std.testing.expectEqualStrings("A\u{4f60}~", kit.fit(files.selectedName().?, 5, .{}, &buffer));
 }
 
 test "Esc cancels a word before it leaves the form, and the next form starts clean" {

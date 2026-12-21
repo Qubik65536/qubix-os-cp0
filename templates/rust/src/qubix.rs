@@ -3722,7 +3722,7 @@ mod tests {
         });
         assert_eq!(style_of(&elements[0], "selectable"), Some(1));
         assert_eq!(style_of(&elements[1], "selectable_tile"), Some(0));
-        assert_eq!(TITLE_ROOM, 24);
+        assert_eq!(TITLE_ROOM, 22);
     }
 
     #[test]
