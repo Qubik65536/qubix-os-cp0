@@ -1,11 +1,13 @@
 //! The app's screen: a language's recent files, its interactive prompt if it has one, and a
-//! new file. Enter runs a file in Terminal or opens the prompt's own screen, and E opens a
-//! file in Editor.
+//! new file. Enter runs a file on the output screen or opens the prompt's own screen, T runs
+//! a file in Terminal, and E opens a file in Editor.
 
 const std = @import("std");
 const builtin = @import("builtin");
 const kit = @import("kit");
 const language = @import("language.zig");
+const outputs = @import("output.zig");
+const ptys = @import("pty.zig");
 const repls = @import("repl.zig");
 const scripts = @import("scripts.zig");
 const sessions = @import("session.zig");
@@ -31,6 +33,8 @@ const editor_name = "qubix-editor" ++ exe;
 pub const Example = enum { recent, missing_tool, empty };
 /// Screens of the interactive prompt for the documentation: see showPromptExample.
 pub const PromptExample = repls.Example;
+/// Screens of the output for the documentation: see showOutputExample.
+pub const OutputExample = outputs.Example;
 
 /// Where the app finds what it needs. main() works these out from the environment.
 pub const Places = struct {
@@ -95,7 +99,14 @@ pub const Runner = struct {
     /// The interactive prompt, in front of the list while it is open.
     repl: repls.Repl = .{},
     prompt_open: bool = false,
-    /// Takes the interpreter's place in the tests.
+    /// The output of a file run, in front of the list while it is open.
+    output: outputs.Output = .{},
+    output_open: bool = false,
+    /// The file that ran, for E and F5 on its output, and the tool that runs it.
+    ran: [scripts.max_name]u8 = undefined,
+    ran_len: usize = 0,
+    ran_tool: language.Tool = .python3,
+    /// Takes the place of the interpreter, or of the program run from a file, in the tests.
     fake: ?*sessions.Fake = null,
     list: scripts.Scripts = .{},
     /// The selected choice, counted over scripts, the prompt and New.
@@ -107,8 +118,8 @@ pub const Runner = struct {
     /// The file that New made, to select when Editor quits.
     created: [scripts.max_name]u8 = undefined,
     created_len: usize = 0,
-    /// What the runtime opens after handleKey returns: Terminal's command line, or the
-    /// path for Editor.
+    /// The command line of the last run, which Terminal gets too, and the path for Editor:
+    /// what the runtime opens after handleKey returns.
     command: shell.Line = .{},
     argument: [max_path]u8 = undefined,
 
@@ -293,22 +304,90 @@ pub const Runner = struct {
         return .{ .open = .{ .path = self.terminal[0..self.terminal_len], .argument = line } };
     }
 
-    /// Runs the script in Terminal.
-    pub fn run(self: *Runner, index: usize) kit.Action {
+    /// The home folder, where a file runs, as in Terminal.
+    fn homePath(self: *const Runner) []const u8 {
+        return std.fs.path.dirname(self.folderPath()) orelse ".";
+    }
+
+    /// Builds the command line that runs the script, and remembers the script. Returns false,
+    /// with a notice, where it can't run.
+    fn prepareRun(self: *Runner, index: usize) bool {
         const entry = &self.list.entries[index];
-        if (!self.canRun(language.runTool(self.language, entry.kind))) return .none;
+        const tool = language.runTool(self.language, entry.kind);
+        if (!self.tools.contains(tool)) {
+            self.missingTool(tool);
+            return false;
+        }
         if (self.language == .rust and entry.kind == .file) {
             // rustc needs the folder for its program to exist.
             var buffer: [max_path]u8 = undefined;
-            const home = std.fs.path.dirname(self.folderPath()) orelse ".";
-            std.Io.Dir.cwd().createDirPath(self.io, joinPath(&buffer, &.{ home, language.rust_cache })) catch {
+            std.Io.Dir.cwd().createDirPath(self.io, joinPath(&buffer, &.{ self.homePath(), language.rust_cache })) catch {
                 self.notice = .{ .title = "The cache folder can't be made.", .message = "Rust builds its programs in " ++ language.rust_cache ++ " in the home folder." };
-                return .none;
+                return false;
             };
         }
         self.command = .{};
         language.runLine(self.language, entry.slice(), entry.kind, &self.command);
-        return self.openTerminal(language.runTool(self.language, entry.kind));
+        if (self.command.text() == null) {
+            self.notice = .{ .title = "The command is too long.", .message = "Give the file a shorter name." };
+            return false;
+        }
+        @memcpy(self.ran[0..entry.name_len], entry.slice());
+        self.ran_len = entry.name_len;
+        self.ran_tool = tool;
+        return true;
+    }
+
+    /// Starts the last command on the output screen: its first run, or F5 again.
+    fn startOutput(self: *Runner) void {
+        const line = self.command.text() orelse return;
+        if (self.fake) |fake| {
+            self.output.openFake(self.language, line, fake);
+        } else {
+            const environment = self.environment orelse {
+                self.notice = .{ .title = "The run has no environment.", .message = "Start the app again." };
+                return;
+            };
+            self.output.open(self.language, line, environment, self.homePath());
+        }
+        self.output_open = true;
+    }
+
+    /// Runs the script on the output screen.
+    pub fn run(self: *Runner, index: usize) void {
+        if (self.prepareRun(index)) self.startOutput();
+    }
+
+    /// Runs the script in Terminal, for a program that draws a full screen.
+    pub fn runInTerminal(self: *Runner, index: usize) kit.Action {
+        if (!self.prepareRun(index)) return .none;
+        return self.openTerminal(self.ran_tool);
+    }
+
+    /// The output screen has closed: what ran may have changed files.
+    fn closeOutput(self: *Runner) void {
+        self.output.close();
+        self.output_open = false;
+        self.read();
+    }
+
+    /// The keys of the output screen, and what its outcome opens.
+    fn handleOutputKey(self: *Runner, event: kit.KeyEvent) kit.Action {
+        switch (self.output.handleKey(event)) {
+            .stay => {},
+            .leave => self.closeOutput(),
+            .again => self.startOutput(),
+            .edit => {
+                self.closeOutput();
+                const index = self.list.find(self.ran[0..self.ran_len]) orelse return .none;
+                return self.edit(index);
+            },
+            .terminal => {
+                self.closeOutput();
+                return self.openTerminal(self.ran_tool);
+            },
+        }
+        return .none;
     }
 
     /// Where the interpreter starts: the language's folder, so that its files can be
@@ -354,13 +433,15 @@ pub const Runner = struct {
         return self.openEditor(path);
     }
 
-    /// Makes a file with a short program in the language's folder, and opens it in Editor.
+    /// Opens Editor on a free name in the language's folder. Nothing is written: the file
+    /// exists, and is listed, once Editor saves it.
     fn newFile(self: *Runner) kit.Action {
         if (!self.isInstalled(self.editor[0..self.editor_len])) {
             self.notice = .{ .title = "Editor isn't installed.", .message = "Files open in Editor, which comes with Qubix OS." };
             return .none;
         }
         const cwd = std.Io.Dir.cwd();
+        // Editor can't save into a folder that doesn't exist.
         cwd.createDirPath(self.io, self.folderPath()) catch {
             self.notice = .{ .title = "The folder can't be made.", .message = "Check that the home folder can be written to." };
             return .none;
@@ -371,10 +452,6 @@ pub const Runner = struct {
             return .none;
         };
         const path = joinPath(&self.argument, &.{ self.folderPath(), name });
-        cwd.writeFile(self.io, .{ .sub_path = path, .data = self.about().template, .flags = .{ .exclusive = true } }) catch {
-            self.notice = .{ .title = "The file can't be made.", .message = "Check that the folder can be written to." };
-            return .none;
-        };
         @memcpy(self.created[0..name.len], name);
         self.created_len = name.len;
         return self.openEditor(path);
@@ -388,6 +465,7 @@ pub const Runner = struct {
     }
 
     pub fn handleKey(self: *Runner, event: kit.KeyEvent) kit.Action {
+        if (self.output_open) return self.handleOutputKey(event);
         if (self.prompt_open) {
             if (self.repl.handleKey(event) == .leave) {
                 self.prompt_open = false;
@@ -407,13 +485,20 @@ pub const Runner = struct {
                     .script => |index| return self.edit(index),
                     else => {},
                 },
+                't', 'T' => switch (self.choice(self.selected)) {
+                    .script => |index| return self.runInTerminal(index),
+                    else => {},
+                },
                 else => {},
             },
             .named => |named| switch (named) {
                 .up => self.move(false),
                 .down => self.move(true),
                 .enter => return switch (self.choice(self.selected)) {
-                    .script => |index| self.run(index),
+                    .script => |index| {
+                        self.run(index);
+                        return .none;
+                    },
                     .prompt => {
                         self.openPrompt();
                         return .none;
@@ -453,11 +538,21 @@ pub const Runner = struct {
     }
 
     pub fn tickInterval(self: *const Runner) ?u32 {
+        if (self.output_open) return self.output.tickInterval();
         return if (self.prompt_open) self.repl.tickInterval() else null;
     }
 
     pub fn tick(self: *Runner, elapsed_ms: u32) void {
+        if (self.output_open) self.output.tick(elapsed_ms);
         if (self.prompt_open) self.repl.tick(elapsed_ms);
+    }
+
+    /// Puts the app on the output screen of the sample file for a documentation snapshot,
+    /// without a program: a run that worked, or one that failed.
+    pub fn showOutputExample(self: *Runner, chosen: Language, example: OutputExample) void {
+        self.showExample(chosen, .recent);
+        self.output_open = true;
+        self.output.showExample(chosen, example);
     }
 
     /// Puts the app on the interactive prompt's screen for a documentation snapshot, without
@@ -502,13 +597,19 @@ pub const Runner = struct {
     }
 
     pub fn view(self: *const Runner, ui: *kit.Ui) void {
+        if (self.output_open) return self.output.view(ui);
         if (self.prompt_open) return self.repl.view(ui);
         ui.title(self.about().name);
-        const is_script = self.choice(self.selected) == .script;
-        ui.hints(&.{
+        // On a file, T runs it in Terminal instead of on the output screen.
+        ui.hints(if (self.choice(self.selected) == .script) &.{
+            .{ .key = "f/x", .action = "move" },
+            .{ .key = "ent", .action = "run" },
+            .{ .key = "e", .action = "edit" },
+            .{ .key = "t", .action = "term" },
+        } else &.{
             .{ .key = "f/x", .action = "move" },
             .{ .key = "ent", .action = "open" },
-            if (is_script) .{ .key = "e", .action = "edit" } else .{ .key = "esc", .action = "quit" },
+            .{ .key = "esc", .action = "quit" },
         });
         var buffer: [max_lines]Line = undefined;
         const lines = buffer[0..self.layout(&buffer)];
@@ -529,6 +630,7 @@ pub const Runner = struct {
     /// The app has left the front, or come back: a word half spelled is dropped.
     pub fn focused(self: *Runner, on: bool) void {
         if (self.prompt_open) self.repl.focused(on);
+        if (self.output_open) self.output.focused(on);
     }
 };
 
@@ -599,7 +701,7 @@ const Scratch = struct {
     }
 };
 
-test "Enter runs a script in Terminal, and the prompt opens the language's prompt" {
+test "T runs a script in Terminal, and the prompt opens the language's prompt" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     var scratch: Scratch = undefined;
     try scratch.init(.python, &.{.python3});
@@ -607,7 +709,8 @@ test "Enter runs a script in Terminal, and the prompt opens the language's promp
     const runner = &test_runner;
     runner.init(std.testing.io, .python, scratch.places());
     try std.testing.expectEqualStrings("convert.py", runner.list.entries[0].slice());
-    const run_action = runner.handleKey(namedKey(.enter));
+    const run_action = runner.handleKey(letterKey('t'));
+    try std.testing.expect(!runner.output_open);
     try std.testing.expect(std.mem.endsWith(u8, run_action.open.path, terminal_name));
     try std.testing.expectEqualStrings("python3 python/convert.py", run_action.open.argument.?);
     _ = runner.handleKey(letterKey('x'));
@@ -625,6 +728,105 @@ test "Enter runs a script in Terminal, and the prompt opens the language's promp
     try std.testing.expectEqual(null, runner.tickInterval());
 }
 
+/// A python3 for the shell to find: it says what it runs, asks a question and ends with
+/// status 3, also when its input has ended.
+const asking_program =
+    \\#!/bin/sh
+    \\echo "running $1"
+    \\printf 'Name? '
+    \\read name
+    \\echo "Hello $name"
+    \\exit 3
+    \\
+;
+
+/// Ticks the output screen until the program asks its question, or has ended.
+fn waitForOutput(runner: *Runner, until: enum { question, end }) !void {
+    var waited_ms: u32 = 0;
+    while (waited_ms < 10_000) : (waited_ms += 10) {
+        runner.tick(10);
+        const done = switch (until) {
+            .question => std.mem.eql(u8, "Name? ", runner.output.session.reader.partialText()),
+            .end => !runner.output.isRunning(),
+        };
+        if (done) return;
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    }
+    return error.Timeout;
+}
+
+fn typeLine(runner: *Runner, text: []const u8) void {
+    for (text) |character| _ = runner.handleKey(letterKey(character));
+    _ = runner.handleKey(namedKey(.enter));
+}
+
+test "a run shows its output and status on its own screen, then F5, E and T" {
+    if (!ptys.supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    var scratch: Scratch = undefined;
+    try scratch.init(.python, &.{});
+    defer scratch.directory.cleanup();
+    try scratch.directory.dir.writeFile(io, .{ .sub_path = "bin/python3", .data = asking_program, .flags = .{ .permissions = .executable_file } });
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var environment: std.process.Environ.Map = .init(arena_state.allocator());
+    var path_buffer: [max_path + 32]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}:/usr/bin:/bin", .{scratch.bin[0..scratch.bin_len]});
+    try environment.put("PATH", path);
+    var places = scratch.places();
+    places.path = path;
+    places.environment = &environment;
+    const runner = &test_runner;
+    runner.init(io, .python, places);
+
+    // Enter runs convert.py there, from the home folder; a line answers its question.
+    try std.testing.expectEqual(kit.Action.none, runner.handleKey(namedKey(.enter)));
+    try std.testing.expect(runner.output_open);
+    // macOS drops what is typed before the program reads, so the test waits for it to ask.
+    try waitForOutput(runner, .question);
+    typeLine(runner, "Ada");
+    try waitForOutput(runner, .end);
+    const lines = &runner.output.lines;
+    const expected = [_][]const u8{ "$ python3 python/convert.py", "running python/convert.py", "Name? Ada", "Hello Ada" };
+    try std.testing.expectEqual(expected.len, lines.count);
+    for (expected, 0..) |text, index| try std.testing.expectEqualStrings(text, lines.get(index).slice());
+    try std.testing.expectEqual(ptys.Exit{ .code = 3 }, runner.output.session.exit.?);
+    try std.testing.expectEqual(null, runner.tickInterval());
+
+    // F5 runs it again; Ctrl+D ends its input this time.
+    try std.testing.expectEqual(kit.Action.none, runner.handleKey(namedKey(.f5)));
+    try std.testing.expect(runner.output.isRunning());
+    try waitForOutput(runner, .question);
+    _ = runner.handleKey(.{ .key = .{ .character = 'd' }, .down = true, .ctrl = true });
+    try waitForOutput(runner, .end);
+    // Nothing was typed, so the answer follows the question on its line, as on a terminal.
+    try std.testing.expectEqualStrings("Name? Hello", std.mem.trimEnd(u8, lines.get(lines.count - 1).slice(), " "));
+
+    // E opens the file in Editor, and the list is back behind it.
+    const edit_action = runner.handleKey(letterKey('e'));
+    try std.testing.expect(!runner.output_open);
+    try std.testing.expect(std.mem.endsWith(u8, edit_action.open.path, editor_name));
+    try std.testing.expect(std.mem.endsWith(u8, edit_action.open.argument.?, "/python/convert.py"));
+
+    // T runs the same command in Terminal instead.
+    _ = runner.handleKey(namedKey(.enter));
+    try waitForOutput(runner, .question);
+    typeLine(runner, "Bo");
+    try waitForOutput(runner, .end);
+    const terminal_action = runner.handleKey(letterKey('t'));
+    try std.testing.expect(!runner.output_open);
+    try std.testing.expect(std.mem.endsWith(u8, terminal_action.open.path, terminal_name));
+    try std.testing.expectEqualStrings("python3 python/convert.py", terminal_action.open.argument.?);
+
+    // Esc while it runs stops it and comes back to the list.
+    _ = runner.handleKey(namedKey(.enter));
+    try waitForOutput(runner, .question);
+    try std.testing.expectEqual(kit.Action.none, runner.handleKey(namedKey(.esc)));
+    try std.testing.expect(!runner.output_open);
+    try std.testing.expect(!runner.output.session.isRunning());
+    try std.testing.expectEqualStrings("convert.py", runner.selectedName().?);
+}
+
 test "E opens a script in Editor, and a cargo project's main file" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     var scratch: Scratch = undefined;
@@ -637,10 +839,10 @@ test "E opens a script in Editor, and a cargo project's main file" {
     try std.testing.expect(std.mem.endsWith(u8, action.open.path, editor_name));
     try std.testing.expect(std.fs.path.isAbsolute(action.open.argument.?));
     try std.testing.expect(std.mem.endsWith(u8, action.open.argument.?, "/rust/counter/src/main.rs"));
-    try std.testing.expectEqualStrings("cd rust/counter && cargo run", runner.handleKey(namedKey(.enter)).open.argument.?);
+    try std.testing.expectEqualStrings("cd rust/counter && cargo run", runner.handleKey(letterKey('t')).open.argument.?);
     _ = runner.handleKey(letterKey('x'));
     try std.testing.expect(std.mem.endsWith(u8, runner.handleKey(letterKey('E')).open.argument.?, "/rust/hello.rs"));
-    try std.testing.expectEqualStrings("rustc rust/hello.rs -o .cache/qubix/rust/hello && .cache/qubix/rust/hello", runner.handleKey(namedKey(.enter)).open.argument.?);
+    try std.testing.expectEqualStrings("rustc rust/hello.rs -o .cache/qubix/rust/hello && .cache/qubix/rust/hello", runner.handleKey(letterKey('T')).open.argument.?);
     var cache: [max_path]u8 = undefined;
     try std.Io.Dir.cwd().access(std.testing.io, joinPath(&cache, &.{ scratch.home[0..scratch.home_len], language.rust_cache }), .{});
 }
@@ -698,7 +900,7 @@ test "the prompt needs its interpreter, and Rust's list has no prompt" {
     for (lines[0..runner.layout(&lines)]) |line| try std.testing.expect(line.kind != .prompt);
 }
 
-test "New makes a file with a short program, opens it in Editor and selects it after" {
+test "New opens Editor on a free name without making the file, and selects it once saved" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     for (std.enums.values(Language)) |chosen| {
@@ -715,9 +917,16 @@ test "New makes a file with a short program, opens it in Editor and selects it a
         try std.testing.expect(std.mem.endsWith(u8, action.open.path, editor_name));
         var expected: [64]u8 = undefined;
         try std.testing.expect(std.mem.endsWith(u8, action.open.argument.?, try std.fmt.bufPrint(&expected, "/{s}/untitled-1{s}", .{ chosen.info().folder, chosen.info().extension })));
-        var content: [256]u8 = undefined;
-        try std.testing.expectEqualStrings(chosen.info().template, try std.Io.Dir.cwd().readFile(io, action.open.argument.?, &content));
+        // Only the folder is made, for Editor to save into.
+        try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().access(io, action.open.argument.?, .{}));
+        try std.Io.Dir.cwd().access(io, std.fs.path.dirname(action.open.argument.?).?, .{});
+        // Left without saving: nothing is listed, and New stays selected.
         var environment: kit.Environment = .init();
+        runner.resumed(&environment);
+        try std.testing.expectEqual(Choice.new, runner.choice(runner.selected));
+        try std.testing.expectEqualStrings(std.fs.path.basename(action.open.argument.?), std.fs.path.basename(runner.handleKey(namedKey(.enter)).open.argument.?));
+        // Saved this time: the file is listed and selected.
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = action.open.argument.?, .data = "\n" });
         runner.resumed(&environment);
         try std.testing.expectEqualStrings(std.fs.path.basename(action.open.argument.?), runner.selectedName().?);
         // The next one takes the next name.
@@ -736,7 +945,7 @@ test "without Terminal or Editor the notice says so" {
     places.programs = "/no/such/folder";
     const runner = &test_runner;
     runner.init(std.testing.io, .python, places);
-    try std.testing.expectEqual(kit.Action.none, runner.handleKey(namedKey(.enter)));
+    try std.testing.expectEqual(kit.Action.none, runner.handleKey(letterKey('t')));
     try std.testing.expectEqualStrings("Terminal isn't installed.", runner.notice.?.title);
     try std.testing.expectEqual(kit.Action.none, runner.handleKey(letterKey('e')));
     try std.testing.expectEqualStrings("Editor isn't installed.", runner.notice.?.title);
@@ -767,8 +976,12 @@ test "every language's screens render in both themes" {
             test_runner.showPromptExample(chosen, example);
             test_runner.render(&test_canvas, context);
         };
+        for (std.enums.values(Language)) |chosen| for (std.enums.values(OutputExample)) |example| {
+            test_runner.showOutputExample(chosen, example);
+            test_runner.render(&test_canvas, context);
+        };
     }
-    try std.testing.expect(test_runner.prompt_open);
+    try std.testing.expect(test_runner.output_open);
 }
 
 fn expectRules(runner: *const Runner) !void {
@@ -792,7 +1005,8 @@ test "thousands of random keys keep every rule, in each language" {
     const keys = [_]kit.KeyEvent{
         letterKey('f'), letterKey('x'), letterKey('x'),                                                letterKey('e'),                                  letterKey('E'),
         letterKey('q'), namedKey(.up),  namedKey(.down),                                               namedKey(.enter),                                namedKey(.left),
-        namedKey(.tab), namedKey(.esc), .{ .key = .{ .character = 'e' }, .down = true, .ctrl = true }, .{ .key = .{ .named = .enter }, .down = false },
+        namedKey(.tab), namedKey(.esc), .{ .key = .{ .character = 'e' }, .down = true, .ctrl = true }, .{ .key = .{ .named = .enter }, .down = false }, letterKey('t'),
+        namedKey(.f5),
     };
     const theme = kit.BuiltInTheme.default.load();
     const context: kit.Context = .{ .theme = &theme, .status = .{} };
@@ -821,7 +1035,7 @@ test "thousands of random keys keep every rule, in each language" {
             }
             try expectRules(runner);
             runner.render(&test_canvas, context);
-            if (step % 50 == 0 and !runner.prompt_open) {
+            if (step % 50 == 0 and !runner.prompt_open and !runner.output_open) {
                 escape_runner = runner.*;
                 try std.testing.expectEqual(kit.Action.quit, escape_runner.handleKey(namedKey(.esc)));
             }

@@ -34,6 +34,7 @@ test {
     _ = @import("dialect.zig");
     _ = @import("language.zig");
     _ = @import("line_editor.zig");
+    _ = @import("output.zig");
     _ = @import("live_test.zig");
     _ = @import("pty.zig");
     _ = @import("repl.zig");

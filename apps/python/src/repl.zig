@@ -16,20 +16,20 @@ const Language = language.Language;
 const Session = sessions.Session;
 const Transcript = transcript.Transcript;
 
-const row_height = kit.ui.compact_height;
+pub const row_height = kit.ui.compact_height;
 pub const visible_rows = kit.widgets.content.h / row_height;
 /// From the top of a row to the top of its capital letters.
-const above_capitals = 5;
+pub const above_capitals = 5;
 /// Room on the left for the bar beside errors.
-const text_x = 5;
+pub const text_x = 5;
 /// How many cells of the system font a row holds.
 pub const columns = (kit.width - text_x) / kit.mono.advance;
 /// Output keeps the fast poll this long. Then the screen polls less often, to save power.
-const busy_ms = 2000;
-const busy_poll_ms = 30;
-const idle_poll_ms = 200;
-const spin_ms = 120;
-const spinner = "-\\|/";
+pub const busy_ms = 2000;
+pub const busy_poll_ms = 30;
+pub const idle_poll_ms = 200;
+pub const spin_ms = 120;
+pub const spinner = "-\\|/";
 
 pub const Outcome = enum { stay, leave };
 
@@ -87,7 +87,7 @@ fn samplesOf(chosen: Language) ?Samples {
 }
 
 /// The longest start of `text` that takes at most `room` cells.
-fn fitting(text: []const u8, room: usize) []const u8 {
+pub fn fitting(text: []const u8, room: usize) []const u8 {
     var index: usize = 0;
     var used: usize = 0;
     while (index < text.len) {
@@ -102,7 +102,7 @@ fn fitting(text: []const u8, room: usize) []const u8 {
 
 /// The `part`th row of text wrapped at the width of the screen. A wide character that
 /// doesn't fit at the end of a row starts the next one.
-fn wrappedRow(text: []const u8, part: usize) []const u8 {
+pub fn wrappedRow(text: []const u8, part: usize) []const u8 {
     var start: usize = 0;
     var row: usize = 0;
     while (true) : (row += 1) {
@@ -113,7 +113,7 @@ fn wrappedRow(text: []const u8, part: usize) []const u8 {
 }
 
 /// How many rows text takes, wrapped at the width of the screen.
-fn wrappedRows(text: []const u8) usize {
+pub fn wrappedRows(text: []const u8) usize {
     var count: usize = 1;
     var start = fitting(text, columns).len;
     while (start < text.len) : (count += 1) start += fitting(text[start..], columns).len;

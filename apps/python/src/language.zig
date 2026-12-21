@@ -59,8 +59,6 @@ pub const Info = struct {
     file_tool: Tool,
     /// The interactive prompt, if the language has one.
     prompt: ?Prompt = null,
-    /// A new file starts with this.
-    template: []const u8,
     /// Whether folders with a Cargo.toml are listed too.
     projects: bool = false,
 };
@@ -90,7 +88,6 @@ pub const Language = enum {
                 .new = "New script",
                 .file_tool = .python3,
                 .prompt = .{ .tool = .python3, .mark = ">>>" },
-                .template = "print(\"Hello, world!\")\n",
             },
             .ocaml => .{
                 .name = "ocaml",
@@ -101,7 +98,6 @@ pub const Language = enum {
                 .file_tool = .ocaml,
                 // Not utop: it draws a full-screen interface, and the screen edits lines itself.
                 .prompt = .{ .tool = .ocaml, .mark = "#" },
-                .template = "let () = print_endline \"Hello, world!\"\n",
             },
             .rust => .{
                 .name = "rust",
@@ -111,7 +107,6 @@ pub const Language = enum {
                 .new = "New program",
                 .file_tool = .rustc,
                 // No prompt: the REPLs for Rust need more memory than the device has.
-                .template = "fn main() {\n    println!(\"Hello, world!\");\n}\n",
                 .projects = true,
             },
             .go => .{
@@ -123,7 +118,6 @@ pub const Language = enum {
                 .new = "New program",
                 .file_tool = .yaegi,
                 .prompt = .{ .tool = .yaegi, .mark = ">" },
-                .template = "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello, world!\")\n}\n",
             },
         };
     }
@@ -191,14 +185,12 @@ test "a program's name chooses its language" {
     try std.testing.expectEqual(Language.python, Language.fromProgram("test"));
 }
 
-test "each language has its folder, files and new file" {
+test "each language has its folder and files" {
     for (std.enums.values(Language)) |language| {
         const info = language.info();
         try std.testing.expectEqualStrings(@tagName(language), info.name);
         try std.testing.expect(info.folder.len > 0);
         try std.testing.expect(info.extension[0] == '.');
-        try std.testing.expect(std.mem.endsWith(u8, info.template, "\n"));
-        try std.testing.expect(std.mem.indexOf(u8, info.template, "Hello, world!") != null);
     }
     try std.testing.expect(Language.rust.info().projects);
     try std.testing.expect(!Language.python.info().projects);

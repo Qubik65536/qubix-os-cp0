@@ -1853,9 +1853,9 @@ Test editing `A你好B`, wrapping and message byte limits. Do not save or sugges
 **Built: the first version, for Python, OCaml, Rust and Go.** One app has four tiles,
 `python`, `ocaml`, `rust` and `go`, each with its own folder: `~/python`, `~/ocaml`,
 `~/rust` and `~/golang`. Go's is not `~/go`, because Go's own tools keep their modules and
-programs there. Enter runs a file in Terminal with `python3`, `ocaml`, `rustc` and then
-the program (`cargo run` for a Rust project), or `yaegi`. E opens it in Editor, and New
-creates a hello program. For Python, OCaml and Go, **Interactive prompt** opens a Qubix
+programs there. Enter runs a file on the output screen below with `python3`, `ocaml`,
+`rustc` and then the program (`cargo run` for a Rust project), or `yaegi`. T runs it in
+Terminal instead, E opens it in Editor, and New opens Editor on a free name. For Python, OCaml and Go, **Interactive prompt** opens a Qubix
 REPL screen, as in the sketch below, over the real interpreter: `python3`, `ocaml`
 (entries end in `;;`) or `yaegi -i`. Up recalls, Ctrl+C interrupts, and Esc or Ctrl+D on an
 empty line leaves. Ctrl+Space switches the entry between English and
@@ -1865,10 +1865,24 @@ REPL: the REPLs available for Rust need more memory than the device has
 come from the system; a missing one is named in a sheet over the list, with how to get it.
 Tested on macOS and Linux and in an arm64 Linux container.
 
-**Still planned: the output screen** of the sketch below, with `E` and `F5` after a run. For
-now Terminal shows the output and `[exited 0] press a key`, and any key returns to the list
-with the file still selected, so Enter runs it again and `E` edits it. New writes its hello
-program at once, so the file is listed before it is saved in Editor.
+**Built: the output screen** (decided Dec 20, 2026), as in the sketch below. The file runs
+on the app's own pseudoterminal, from the home folder, so the screen shows
+`$ python3 python/convert.py`, then what the program prints, and errors with a bar beside
+them. A line typed while it runs goes to the program, such as an answer to `input()`; it
+follows the question on the same line, as on a terminal. Ctrl+C stops the program, Ctrl+D
+ends its input, and Esc on an empty line stops it and returns to the list. When it has
+ended, the last row says `Exited with status 0`, and the hints are Esc for the scripts, E
+to edit, F5 to run again and T to run the same command in Terminal, for a program that
+draws a full screen. T on the list does the same. Tested headless with a program on a real
+pseudoterminal and with a fake; not on the device.
+
+**Built: New without a file** (decided Dec 20, 2026). New opens Editor on the first free
+name, such as `untitled-1.py`, and writes nothing. The file exists, and is listed and
+selected, once Editor saves it.
+
+| Output | A failing run |
+| --- | --- |
+| ![convert.py printed 69.8 and exited with status 0](pictures/python-output.png) | ![A NameError traceback, marked as an error, and exit status 1](pictures/python-output-failed.png) |
 
 **Built: Go.** Go runs in [yaegi](https://github.com/traefik/yaegi), a Go interpreter
 written in Go: one static program of about 65 MB, which uses about 70 MB of memory at the

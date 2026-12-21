@@ -372,7 +372,9 @@ characters as UTF-8, wrapped by cells.
 
 Terminal runs the shell, or the command it is given: one argument is run with `/bin/sh -c`,
 several are run as a program and its arguments. A command's screen stays with its exit
-status until a key. SSH, Tailscale and the language apps open Terminal this way. The kit's
+status until a key. SSH and Tailscale open Terminal this way, and so do the language apps
+on T. Enter in a language app runs the same command line on the app's own pseudoterminal
+instead, with `sh -c`, and its output screen shows the exit status. The kit's
 input method has every key first, so a word spelled in Pinyin reaches the program only as
 the UTF-8 text of the chosen candidate; Fn+Ctrl+Space sends Ctrl+Space, a NUL byte. The
 grid keeps a wide character in two cells, the second one empty, and draws it from the

@@ -1,6 +1,6 @@
-//! A running interpreter behind the interactive prompt: it starts the program on a
-//! pseudoterminal, sends entries, reads the answers into the transcript and follows its
-//! state. Tests use a fake interpreter in its place.
+//! A running interpreter behind the interactive prompt, or a program run from a file for the
+//! output screen: it starts the program on a pseudoterminal, sends entries or lines of input,
+//! reads the answers into the transcript and follows its state. Tests use a fake in its place.
 
 const std = @import("std");
 const dialects = @import("dialect.zig");
@@ -30,6 +30,9 @@ pub const State = enum {
 /// Ctrl+C, which ends the interpreter as it ends yaegi, "bad" fails, a line ending in : or {
 /// starts a block that an empty line or } ends, "ask" waits for a line of input, "quit" ends,
 /// and anything else is echoed back after "= ".
+///
+/// As a program run from a file, it asks "Name? ", greets the line it gets and ends with
+/// status 0; Ctrl+C ends it with status 130, as SIGINT ends a shell's program.
 pub const Fake = struct {
     output: [8192]u8 = undefined,
     len: usize = 0,
@@ -41,6 +44,9 @@ pub const Fake = struct {
     asking: bool = false,
     in_block: bool = false,
     exited: bool = false,
+    /// A program run from a file, not an interpreter.
+    program: bool = false,
+    exit_code: u8 = 0,
     pending: [1024]u8 = undefined,
     pending_len: usize = 0,
 
@@ -60,6 +66,13 @@ pub const Fake = struct {
 
     fn answer(self: *Fake, line: []const u8) void {
         if (self.exited) return;
+        if (self.program) {
+            self.say("Hello ");
+            self.say(line);
+            self.say("\r\n");
+            self.exited = true;
+            return;
+        }
         if (self.looping) return;
         if (self.asking) {
             self.asking = false;
@@ -99,6 +112,11 @@ pub const Fake = struct {
         self.ready();
     }
 
+    pub fn startProgram(self: *Fake) void {
+        self.* = .{ .program = true };
+        self.say("Name? ");
+    }
+
     fn write(self: *Fake, bytes: []const u8) void {
         for (bytes) |byte| {
             if (byte == '\n') {
@@ -121,6 +139,12 @@ pub const Fake = struct {
     }
 
     fn interrupt(self: *Fake) void {
+        if (self.program) {
+            self.say("^C\r\n");
+            self.exited = true;
+            self.exit_code = 130;
+            return;
+        }
         if (self.interrupt_ends) {
             self.say("^C");
             self.exited = true;
@@ -183,6 +207,8 @@ pub const Session = struct {
     /// Whether the setup has gone to the interpreter. It goes once the interpreter has
     /// written something: what is typed before it has opened its terminal can be lost.
     setup_sent: bool = false,
+    /// A program run from a file: it has no prompts, and the output screen says how it ended.
+    program: bool = false,
 
     fn begin(dialect: Dialect, backend: Backend) Session {
         return .{ .dialect = dialect, .backend = backend, .state = .starting };
@@ -212,6 +238,26 @@ pub const Session = struct {
         return begin(dialect, .{ .fake = fake });
     }
 
+    /// Starts a shell command line in `folder`, such as `python3 python/convert.py`: a
+    /// program that works from the start and has no prompts.
+    pub fn startProgram(dialect: Dialect, line: []const u8, environment: *const std.process.Environ.Map, folder: ?[]const u8) !Session {
+        var memory: std.heap.FixedBufferAllocator = .init(&command_memory);
+        const command: ptys.Command = try .prepare(memory.allocator(), environment, &.{ "sh", "-c", line }, dialect.variables, folder);
+        return asProgram(begin(dialect, .{ .pty = try ptys.Pty.start(command, size) }));
+    }
+
+    pub fn startFakeProgram(dialect: Dialect, fake: *Fake) Session {
+        fake.startProgram();
+        return asProgram(begin(dialect, .{ .fake = fake }));
+    }
+
+    fn asProgram(session: Session) Session {
+        var program = session;
+        program.program = true;
+        program.state = .busy;
+        return program;
+    }
+
     /// A session in a state, with nothing behind it: for documentation snapshots.
     pub fn showing(dialect: Dialect, state: State) Session {
         var session = begin(dialect, .none);
@@ -234,6 +280,11 @@ pub const Session = struct {
         self.write("\n");
     }
 
+    /// Ctrl+D: the end of the input, as a terminal reads it at the start of a line.
+    pub fn endInput(self: *Session) void {
+        self.write("\x04");
+    }
+
     /// Ctrl+C: SIGINT to the interpreter and what it started.
     pub fn interrupt(self: *Session) void {
         self.interrupted = true;
@@ -251,7 +302,10 @@ pub const Session = struct {
     /// Stops the interpreter, if it still runs, and collects it.
     pub fn end(self: *Session) void {
         switch (self.backend) {
-            .none, .fake => {},
+            .none => {},
+            .fake => |fake| if (fake.exited) {
+                self.exit = .{ .code = fake.exit_code };
+            },
             .pty => |*pty| {
                 pty.end();
                 self.exit = pty.exit;
@@ -341,7 +395,7 @@ pub const Session = struct {
         // What is left after the last newline, such as an error without one.
         if (self.reader.partial_len > 0) self.reader.feed("\n", sink);
         self.end();
-        self.noteEnd(lines);
+        if (!self.program) self.noteEnd(lines);
         return true;
     }
 };

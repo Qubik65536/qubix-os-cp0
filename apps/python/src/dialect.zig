@@ -7,6 +7,9 @@
 //! standard output, so they are told apart by how they start. Go's yaegi can't change its
 //! prompts, "> " and ". ", so they count only when the output stops right after them; its
 //! errors are told apart by how they start. Rust has no prompt.
+//!
+//! A file run on the output screen has no prompts and no marks: its errors are told apart by
+//! how they start, in every language.
 
 const std = @import("std");
 const language = @import("language.zig");
@@ -90,6 +93,53 @@ pub fn goIsFailure(in_failure: *bool, text: []const u8) bool {
     return in_failure.*;
 }
 
+/// Whether a line of Python's output, run from a file, is an error: a traceback or a syntax
+/// error starts one, and the lines after it belong to it, as Python ends with them.
+pub fn pythonIsFailure(in_failure: *bool, text: []const u8) bool {
+    const starts = [_][]const u8{ "Traceback (most recent call last):", "  File \"" };
+    for (starts) |start| if (std.mem.startsWith(u8, text, start)) {
+        in_failure.* = true;
+    };
+    return in_failure.*;
+}
+
+/// Whether a line of a Rust build or program is an error: rustc's and cargo's errors, and a
+/// panic, which the program ends with.
+pub fn rustIsFailure(in_failure: *bool, text: []const u8) bool {
+    const starts = [_][]const u8{ "error", "thread '" };
+    for (starts) |start| if (std.mem.startsWith(u8, text, start)) {
+        in_failure.* = true;
+    };
+    return in_failure.*;
+}
+
+/// Whether a line of a Go file run in yaegi is an error: as at the prompt, or one that
+/// names its place in a file, such as "golang/hello.go:3:2: undefined: x".
+pub fn goFileIsFailure(in_failure: *bool, text: []const u8) bool {
+    if (goIsFailure(in_failure, text)) return true;
+    const place = std.mem.indexOf(u8, text, ".go:") orelse return false;
+    const after = text[place + ".go:".len ..];
+    in_failure.* = after.len > 0 and std.ascii.isDigit(after[0]);
+    return in_failure.*;
+}
+
+/// How the output screen reads a file run of the language. Only its tool, which names it,
+/// its variables and its errors count.
+pub fn ofRun(chosen: language.Language) Dialect {
+    return .{
+        .tool = chosen.info().file_tool,
+        .variables = &plain_terminal,
+        .mark = "",
+        .continuation_mark = "",
+        .is_failure = switch (chosen) {
+            .python => pythonIsFailure,
+            .ocaml => ocamlIsFailure,
+            .rust => rustIsFailure,
+            .go => goFileIsFailure,
+        },
+    };
+}
+
 /// The language's dialect, or null for a language without a prompt.
 pub fn of(chosen: language.Language) ?Dialect {
     return switch (chosen) {
@@ -132,6 +182,22 @@ test "yaegi's errors and panics are failures, and values aren't" {
         .{ "144", false },
     };
     for (lines) |pair| try std.testing.expectEqual(pair[1], goIsFailure(&in_failure, pair[0]));
+}
+
+test "a file run's errors are told apart in each language" {
+    const cases = [_]struct { language.Language, []const struct { []const u8, bool } }{
+        .{ .python, &.{ .{ "69.8", false }, .{ "Traceback (most recent call last):", true }, .{ "    print(c)", true }, .{ "NameError: name 'c' is not defined", true } } },
+        .{ .python, &.{ .{ "  File \"python/bad.py\", line 1", true }, .{ "SyntaxError: invalid syntax", true } } },
+        .{ .rust, &.{ .{ "   Compiling counter v0.1.0", false }, .{ "error[E0425]: cannot find value `x` in this scope", true }, .{ " --> src/main.rs:2:20", true } } },
+        .{ .rust, &.{ .{ "Hello, world!", false }, .{ "thread 'main' panicked at src/main.rs:2:5:", true } } },
+        .{ .go, &.{ .{ "69.8", false }, .{ "golang/hello.go:3:2: undefined: x", true }, .{ "see golang/notes.go: done", false }, .{ "panic: boom", true } } },
+        .{ .ocaml, &.{ .{ "69.8", false }, .{ "Exception: Not_found.", true } } },
+    };
+    for (cases) |case| {
+        const check = ofRun(case[0]).is_failure.?;
+        var in_failure = false;
+        for (case[1]) |pair| try std.testing.expectEqual(pair[1], check(&in_failure, pair[0]));
+    }
 }
 
 test "OCaml's errors, warnings and exceptions are failures, and values aren't" {

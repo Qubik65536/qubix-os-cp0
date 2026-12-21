@@ -125,6 +125,8 @@ const Picture = enum {
     store,
     store_details,
     python_prompt,
+    python_output,
+    python_output_failed,
     go,
     go_missing,
     go_prompt,
@@ -295,6 +297,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "store", .events = device, .picture = .store },
     .{ .name = "store-details", .events = device, .picture = .store_details },
     .{ .name = "python-prompt", .events = device, .picture = .python_prompt },
+    .{ .name = "python-output", .events = device, .picture = .python_output },
+    .{ .name = "python-output-failed", .events = device, .picture = .python_output_failed },
     .{ .name = "go", .events = device, .picture = .go, .in_documents = false },
     .{ .name = "go-missing", .events = device, .picture = .go_missing, .in_documents = false },
     .{ .name = "go-prompt", .events = device, .picture = .go_prompt },
@@ -530,6 +534,11 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
         .python_prompt, .go_prompt => {
             runner.io = io;
             runner.showPromptExample(if (picture == .python_prompt) .python else .go, .sketch);
+            runner.render(&canvas, context);
+        },
+        .python_output, .python_output_failed => {
+            runner.io = io;
+            runner.showOutputExample(.python, if (picture == .python_output) .done else .failed);
             runner.render(&canvas, context);
         },
         .store, .store_details => {
