@@ -60,15 +60,24 @@ let refused control =
   if disabled control then control.result <- disabled_result;
   disabled control
 
+(* The control's own hints, then Fn+H while it fits, and the parts of the screen: the states
+   above the control, or at the bottom under a room kept clear at the top. *)
+let frame control ~hints ~states_below element =
+  Qubix.Ui.hints (hints @ [ ("fn+h", "state") ]);
+  let open Qubix.Ui in
+  let strip = tabs ~style:Segmented control.strip control.names in
+  let body = column () |> grow |> center |> child element in
+  let result = text control.result |> color Highlight |> padding Small in
+  if states_below then List.iter add [ column () |> height compact_height; body; result; strip ] else List.iter add [ strip; body; result ]
+
 (* The screen around the control: its own hints, then Fn+H while it fits. A control that fills
    the width, such as a list or a table, lines up with the states above it; a narrower one sits
    in the middle. *)
-let view control ~hints element =
-  Qubix.Ui.hints (hints @ [ ("fn+h", "state") ]);
-  let open Qubix.Ui in
-  add (tabs ~style:Segmented control.strip control.names);
-  add (column () |> grow |> center |> child element);
-  add (text control.result |> color Highlight |> padding Small)
+let view control ~hints element = frame control ~hints ~states_below:false element
+
+(* The same screen for a control whose layer covers the top of the content, as a notification
+   does: the layer's room stays clear, and the states go to the bottom. *)
+let view_states_below control ~hints element = frame control ~hints ~states_below:true element
 
 (* Z/C, or Fn with them, as -1 or +1. Anything else is 0. *)
 let step key = match Ui.direction key with Some Ui.Left -> -1 | Some Ui.Right -> 1 | _ -> 0

@@ -1080,7 +1080,9 @@ the demo's kind and the public names it uses, which search finds in any spelling
 components also use `control.zig`: their states, such as Normal, Fine and Disabled, are picked
 in the guide with Z/C, and `stateChanged` sets what a state starts with, so the demo keeps F/X
 and the letters for itself. Its `Control` is the frame of a control written with `view`: the
-states along the top, the result line and the hints, so the demo describes only its control. An animated demo adds `tickInterval` and `tick`. The
+states along the top, the result line and the hints, so the demo describes only its control. A
+control whose layer covers the top of the content, as the banner of Notification does, takes
+`viewStatesBelow`, which keeps the layer's room clear and puts the states at the bottom. An animated demo adds `tickInterval` and `tick`. The
 catalogue asks for ticks only while a demo is open and its guide is closed, so a closed or
 paused demo costs nothing. Delete a demo's file and its line in `src/demos.zig`, and the app
 still builds. Tests check that every guide fits on the screen, by laying it out, and that

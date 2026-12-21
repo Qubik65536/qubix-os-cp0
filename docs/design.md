@@ -531,7 +531,8 @@ for device events so the examples work without hardware.
 #### Component reference
 
 **Built.** Each control demo shows its states along the top, the control in the middle and the
-result of the last key under it. Its guide, `Fn+H`, picks the state with `Z/C` and shows the use
+result of the last key under it. Notification shows its states at the bottom instead, so that its
+banner, which takes the top of the content, covers nothing. Its guide, `Fn+H`, picks the state with `Z/C` and shows the use
 case, keys, expected result, kind and source path in the language of the app. The demo keeps
 every key but Esc, as an app would: `F/X` move through menus, lists and tables, `Z/C` across,
 and letters type into a field, where Fn with the arrows moves. Fn+H never types. Leaving the

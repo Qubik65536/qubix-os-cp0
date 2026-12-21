@@ -29,7 +29,9 @@ let view () =
   (* The kit shortens a message that is too long for the banner. *)
   if !shown then
     notification (if Control.state control = Long_text then "Ben: are you coming to the party tonight?" else "Ben: on my way");
-  menu focus chats |> fill_width |> disabled (Control.disabled control) |> Control.view control ~hints:[ ("f/x", "move"); ("ent", "dismiss") ]
+  (* The banner takes the top of the content, so the states go to the bottom. *)
+  menu focus chats |> fill_width |> disabled (Control.disabled control)
+  |> Control.view_states_below control ~hints:[ ("f/x", "move"); ("ent", "dismiss") ]
 
 let demo =
   Demo.of_view ~states:(Control.states control ~state_changed)

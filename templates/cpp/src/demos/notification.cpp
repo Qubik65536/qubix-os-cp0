@@ -37,7 +37,8 @@ struct Notification {
     void view(qubix::Ui &ui) const {
         // The kit shortens a message that is too long for the banner.
         if (shown) ui.notification(control.state() == State::long_text ? "Ben: are you coming to the party tonight?" : "Ben: on my way");
-        control.view(ui, {
+        // The banner takes the top of the content, so the states go to the bottom.
+        control.view_states_below(ui, {
             {"f/x", "move"},
             {"ent", "dismiss"},
         }, ui.menu(focus, chats).fill_width().disabled(control.disabled()));

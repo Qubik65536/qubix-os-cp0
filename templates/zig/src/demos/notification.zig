@@ -33,12 +33,33 @@ const Notification = struct {
     pub fn view(self: *const Notification, ui: *kit.Ui) void {
         // The kit shortens a message that is too long for the banner.
         if (self.shown) ui.notification(if (self.control.state() == .long_text) "Ben: are you coming to the party tonight?" else "Ben: on my way");
-        self.control.view(ui, &.{
+        // The banner takes the top of the content, so the states go to the bottom.
+        self.control.viewStatesBelow(ui, &.{
             .{ .key = "f/x", .action = "move" },
             .{ .key = "ent", .action = "dismiss" },
         }, ui.menu(&self.focus, &chats).fillWidth().disabled(self.control.disabled()));
     }
 };
+
+/// Too large for the stack.
+var test_canvas: kit.Canvas = .{};
+
+test "the banner covers none of the screen's parts, so the states stay in view" {
+    const theme = kit.BuiltInTheme.default.load();
+    const notification: Notification = .{};
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    // As the catalogue shows it, under the title bar.
+    ui.title("notification");
+    notification.view(&ui);
+    ui.end();
+    // The banner lies over the top of the content, as high as a compact control.
+    const banner_bottom = kit.widgets.content.y + kit.ui.screen_padding.top + kit.ui.compact_height;
+    var parts = ui.root().iterator();
+    while (parts.next()) |part| {
+        var inside = part.iterator();
+        if (inside.next() != null) try std.testing.expect(part.rect.y >= banner_bottom);
+    }
+}
 
 test "the list still moves with F/X while the notice shows" {
     var notification: Notification = .{};

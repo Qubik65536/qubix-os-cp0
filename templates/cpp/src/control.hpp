@@ -59,14 +59,28 @@ template <class State> struct Control {
     /// width, such as a list or a table, lines up with the states above it; a narrower one
     /// sits in the middle.
     void view(qubix::Ui &screen, std::span<const qubix::Hint> hints, qubix::Element control) const {
-        screen.hints(hints);
-        screen.hint("fn+h", "state");
-        screen.add(screen.tabs(states, names, {.style = qubix::TabStyle::segmented}),
-                   screen.column().grow().center().child(control),
-                   screen.text(result).color(qubix::Role::highlight).padding(qubix::Space::small));
+        frame(screen, hints, control, false);
     }
     void view(qubix::Ui &screen, std::initializer_list<qubix::Hint> hints, qubix::Element control) const {
         view(screen, std::span(hints.begin(), hints.size()), control);
+    }
+    /// The same screen for a control whose layer covers the top of the content, as a
+    /// notification does: the layer's room stays clear, and the states go to the bottom.
+    void view_states_below(qubix::Ui &screen, std::initializer_list<qubix::Hint> hints, qubix::Element control) const {
+        frame(screen, std::span(hints.begin(), hints.size()), control, true);
+    }
+
+  private:
+    /// The control's own hints, then Fn+H while it fits, and the parts of the screen: the
+    /// states above the control, or at the bottom under a room kept clear at the top.
+    void frame(qubix::Ui &screen, std::span<const qubix::Hint> hints, qubix::Element control, bool states_below) const {
+        screen.hints(hints);
+        screen.hint("fn+h", "state");
+        qubix::Element strip = screen.tabs(states, names, {.style = qubix::TabStyle::segmented});
+        qubix::Element body = screen.column().grow().center().child(control);
+        qubix::Element shown = screen.text(result).color(qubix::Role::highlight).padding(qubix::Space::small);
+        if (states_below) screen.add(screen.column().height(qubix::compact_height), body, shown, strip);
+        else screen.add(strip, body, shown);
     }
 };
 

@@ -64,7 +64,8 @@ impl Demo for Notification {
             let long = self.control.state() == State::LongText;
             ui.notification(if long { "Ben: are you coming to the party tonight?" } else { "Ben: on my way" });
         }
-        self.control.view(
+        // The banner takes the top of the content, so the states go to the bottom.
+        self.control.view_states_below(
             ui,
             &[Hint { key: "f/x", action: "move" }, Hint { key: "ent", action: "dismiss" }],
             ui.menu(&self.focus, &CHATS).fill_width().disabled(self.control.disabled()),

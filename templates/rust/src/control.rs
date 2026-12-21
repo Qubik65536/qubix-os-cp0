@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 
 use crate::demo::Reply;
 use crate::ui::{self, Direction};
-use qubix::{key, Element, Hint, Key, Role, Space, TabStyle, TabsOptions, TabsState, Ui};
+use qubix::{key, Element, Hint, Key, Role, Space, TabStyle, TabsOptions, TabsState, Ui, COMPACT_HEIGHT};
 
 /// What a key does in the Disabled state, which every control has.
 pub const DISABLED_RESULT: &str = "Disabled: no change";
@@ -148,17 +148,32 @@ impl<S: States> Control<S> {
         self.disabled()
     }
 
+    /// The control's own hints, then Fn+H while it fits, and the parts of the screen: the
+    /// states above the control, or at the bottom under a room kept clear at the top.
+    fn frame<'frame>(&self, ui: &Ui<'frame>, hints: &[Hint], control: Element<'frame>, states_below: bool) {
+        ui.hints(hints);
+        ui.hint("fn+h", "state");
+        let strip = strip(ui, &self.states, S::NAMES);
+        let body = ui.column().grow().center().child(control);
+        let result = ui.text(&self.result).color(Role::Highlight).padding(Space::Small);
+        if states_below {
+            ui.add([ui.column().height(COMPACT_HEIGHT), body, result, strip]);
+        } else {
+            ui.add([strip, body, result]);
+        }
+    }
+
     /// The screen: the control's own hints, then Fn+H while it fits. A control that fills the
     /// width, such as a list or a table, lines up with the states above it; a narrower one
     /// sits in the middle.
     pub fn view<'frame>(&self, ui: &Ui<'frame>, hints: &[Hint], control: Element<'frame>) {
-        ui.hints(hints);
-        ui.hint("fn+h", "state");
-        ui.add([
-            strip(ui, &self.states, S::NAMES),
-            ui.column().grow().center().child(control),
-            ui.text(&self.result).color(Role::Highlight).padding(Space::Small),
-        ]);
+        self.frame(ui, hints, control, false);
+    }
+
+    /// The same screen for a control whose layer covers the top of the content, as a
+    /// notification does: the layer's room stays clear, and the states go to the bottom.
+    pub fn view_states_below<'frame>(&self, ui: &Ui<'frame>, hints: &[Hint], control: Element<'frame>) {
+        self.frame(ui, hints, control, true);
     }
 }
 

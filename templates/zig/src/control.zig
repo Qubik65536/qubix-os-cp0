@@ -73,17 +73,30 @@ pub fn Control(comptime State: type) type {
             return self.disabled();
         }
 
+        /// The control's own hints, then Fn+H while it fits, and the parts of the screen: the
+        /// states above the control, or at the bottom under a room kept clear at the top.
+        fn frame(self: *const Self, screen: *kit.Ui, hints: []const kit.widgets.Hint, control: *kit.ui.Element, states_below: bool) void {
+            screen.hints(hints);
+            screen.hint("fn+h", "state");
+            const strip = screen.tabs(&self.states, &names, .{ .style = .segmented });
+            const body = screen.column().grow().center().child(control);
+            const result = screen.text(self.result).color(.highlight).padding(.small);
+            if (states_below) {
+                screen.add(.{ screen.column().height(kit.ui.compact_height), body, result, strip });
+            } else screen.add(.{ strip, body, result });
+        }
+
         /// The screen: the control's own hints, then Fn+H while it fits. A control that fills
         /// the width, such as a list or a table, lines up with the states above it; a
         /// narrower one sits in the middle.
         pub fn view(self: *const Self, screen: *kit.Ui, hints: []const kit.widgets.Hint, control: *kit.ui.Element) void {
-            screen.hints(hints);
-            screen.hint("fn+h", "state");
-            screen.add(.{
-                screen.tabs(&self.states, &names, .{ .style = .segmented }),
-                screen.column().grow().center().child(control),
-                screen.text(self.result).color(.highlight).padding(.small),
-            });
+            self.frame(screen, hints, control, false);
+        }
+
+        /// The same screen for a control whose layer covers the top of the content, as a
+        /// notification does: the layer's room stays clear, and the states go to the bottom.
+        pub fn viewStatesBelow(self: *const Self, screen: *kit.Ui, hints: []const kit.widgets.Hint, control: *kit.ui.Element) void {
+            self.frame(screen, hints, control, true);
         }
     };
 }
