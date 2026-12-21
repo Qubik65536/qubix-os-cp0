@@ -16,8 +16,8 @@ const speed_hz = 4_000_000;
 const crystal_hz = 26_000_000;
 /// The RSSI offset at 433 MHz from the datasheet's table. It changes with the data rate.
 const rssi_offset = 74;
-/// Time for the RSSI to settle after entering receive mode.
-const settle_us = 1000;
+/// Time to calibrate, enter receive mode and let the RSSI settle. To check on the device.
+const settle_us = 3000;
 
 const linux = if (kit.spi.supported) std.os.linux else struct {};
 
@@ -65,6 +65,14 @@ pub fn rssiDbm(raw: u8) i16 {
     return @divFloor(half_db, 2) - rssi_offset;
 }
 
+/// The signal strength from an answer to a read of it: the chip's status, then the register.
+/// Only a chip that is ready (bit 7 clear) and in receive mode (state 1 in bits 6 to 4) has
+/// one. A missing one answers 0x00 or 0xFF, which would pass for a strong signal.
+fn measured(answer: [2]u8) error{NotReceiving}!i16 {
+    if (answer[0] & 0xF0 != 0x10) return error.NotReceiving;
+    return rssiDbm(answer[1]);
+}
+
 fn sleepMicroseconds(us: u32) void {
     if (!kit.spi.supported) return;
     const time: linux.timespec = .{ .sec = 0, .nsec = @as(isize, us) * 1000 };
@@ -86,10 +94,11 @@ pub const Radio = struct {
         try self.spi.exchange(bytes[0 .. values.len + 1]);
     }
 
-    fn readStatus(self: Radio, address: u8) !u8 {
+    /// The chip's status, then the register.
+    fn readStatus(self: Radio, address: u8) ![2]u8 {
         var bytes = [_]u8{ address | read_flag | burst_flag, 0 };
         try self.spi.exchange(&bytes);
-        return bytes[1];
+        return bytes;
     }
 
     /// Opens the radio, checks that it is a CC1101 and sets it up to receive.
@@ -98,7 +107,7 @@ pub const Radio = struct {
         errdefer radio.spi.close();
         try radio.strobe(.reset);
         sleepMicroseconds(1000);
-        const version = try radio.readStatus(status_version);
+        const version = (try radio.readStatus(status_version))[1];
         if (version != 0x14 and version != 0x04) return error.NotFound;
         for (receive_settings) |setting| try radio.writeRegisters(setting[0], &.{setting[1]});
         return radio;
@@ -111,7 +120,7 @@ pub const Radio = struct {
         try self.writeRegisters(register_frequency, &.{ @truncate(word >> 16), @truncate(word >> 8), @truncate(word) });
         try self.strobe(.receive);
         sleepMicroseconds(settle_us);
-        return rssiDbm(try self.readStatus(status_rssi));
+        return measured(try self.readStatus(status_rssi));
     }
 
     pub fn close(self: Radio) void {
@@ -128,6 +137,15 @@ test "frequency words and signal strength, as the datasheet computes them" {
     try std.testing.expectEqual(-138, rssiDbm(0x80));
     try std.testing.expectEqual(-11, rssiDbm(0x7E));
     try std.testing.expectEqual(-75, rssiDbm(0xFF));
+}
+
+test "only a radio in receive mode has a signal strength" {
+    try std.testing.expectEqual(-96, try measured(.{ 0x10, 0xD4 }));
+    try std.testing.expectEqual(-96, try measured(.{ 0x1F, 0xD4 }));
+    // No radio, idle, calibrating, not ready.
+    for ([_][2]u8{ .{ 0x00, 0x00 }, .{ 0xFF, 0xFF }, .{ 0x0F, 0xD4 }, .{ 0x40, 0xD4 }, .{ 0x90, 0xD4 } }) |answer| {
+        try std.testing.expectError(error.NotReceiving, measured(answer));
+    }
 }
 
 test "the radio can't be told to transmit" {
