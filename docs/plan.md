@@ -458,10 +458,15 @@ and how it is checked, and what is left to check on the device.
     languages (`templates/starter`): an entry point that registers the root and a separate
     screen module; `--catalogue` makes the 72-demo catalogue. A dune test keeps the samples in
     how-it-works equal to their files.
-  - [ ] D1. Public components told apart from examples of composition
-  - [ ] E1. Each catalogue entry useful for learning and adoption
-  - [ ] E2. Browser and native catalogues comparable
-  - [ ] E3. The individual lesson corrections
+  - [x] D1. Each of the 72 entries says its kind (kit component, kit helper, recipe or
+    simulation) and the public names it uses; search finds those names in any spelling.
+  - [x] E1. Each entry shows its kind, its source and kit names, its keys and what to check, in
+    the guide and in the browser.
+  - [x] E2. The browser page runs the Zig catalogue app itself: the same demos, keys and frames,
+    with each entry's details beside it; its checks pass (146 routes through 72 entries).
+  - [x] E3. The lesson corrections: control demos pick their states in the guide, F/X for choices
+    down the screen, Command's real query, Button's one timed save, Virtual list and Scroll
+    view paging, Dialog's focus, Accordion's hint, clock-font characters, simulations labelled.
 - From the owner
   - [x] T1. Terminal leaves too little room for the command at 40 columns. Terminal now starts
     the shell with a short prompt, the folder's last name and `$ `, also over a long PS1 in
@@ -476,7 +481,10 @@ and how it is checked, and what is left to check on the device.
   - [x] Two independent Counter screens in Tools, with navigation: open one, change it, back, open
     the other, back to the first: its count kept. A starter turned into a two-counter menu by
     changing only its entry point.
-  - [ ] A searchable form in two languages, with validation and a confirmation
+  - [x] A searchable form in two languages, with validation and a confirmation: Invite, made with
+    `./qubix new zig` and `./qubix new rust`: a guest search with a count and an empty state, a
+    note in English or Pinyin, a value rejected then accepted, a question whose cancel keeps the
+    focus and the draft. Same frames in both; the Zig one is in `kit/examples/invite`.
 
 **[Screen results](design.md#what-a-view-returns) (Dec 21, 2026).
 Decided, not yet built.** A screen's `view` takes a `kit.Builder` and
