@@ -402,7 +402,8 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
     // On Linux the program reads the keyboard itself, and its input says only where it is.
     const gets_events = host.* == .emulator;
     const child_environment = environmentOf(host, program);
-    // Its report comes through its output, which only a program opened for an example needs.
+    // Its report comes through its output, which only a program opened for an example needs,
+    // and only one that gets QUBIX_EXAMPLE can make.
     const reports = program.example != null and child_environment != null;
     const with_argument = [_][]const u8{ program.path, program.argument orelse "" };
     slots[index] = .{
@@ -417,8 +418,8 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
     errdefer slots[index] = null;
     slot.path_length = try copyText(&slot.path, program.path);
     if (program.argument) |argument| slot.argument_length = try copyText(&slot.argument, argument);
-    if (reports) {
-        const name = program.example.?;
+    // Also when it can't report: opening it for the same example must find it.
+    if (program.example) |name| {
         if (name.len > max_example) return error.NameTooLong;
         @memcpy(slot.example[0..name.len], name);
         slot.example_length = name.len;
@@ -649,4 +650,25 @@ test "a program opened for an example comes back only when opened for the same o
     try std.testing.expect(!slot.isProgram(.{ .path = "/bin/qubix-camera", .example = "files-rename" }));
     slot.example_length = 0;
     try std.testing.expect(!slot.isProgram(.{ .path = "/bin/qubix-camera", .example = "camera-zoom" }));
+}
+
+test "a program opened for an example comes back for it also when it can't report" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "quiet.sh", .data = "exit 0\n" });
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = folder_buffer[0..try directory.dir.realPathFile(io, ".", &folder_buffer)];
+    var script_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const script = try std.fmt.bufPrint(&script_buffer, "{s}/quiet.sh", .{folder});
+    // No environment for its programs, as on Linux when it couldn't be made: they inherit this
+    // app's, get no QUBIX_EXAMPLE and can't report.
+    var host: Host = .{ .emulator = .{ .framebuffer = undefined, .input = undefined } };
+    var environment: Environment = .init();
+    const program: Program = .{ .path = "/bin/sh", .argument = script, .example = "camera-zoom" };
+    const slot = try start(io, &host, &environment, program, true);
+    defer end(io, slot);
+    try std.testing.expect(slot.isProgram(program));
+    try std.testing.expect(!slot.isProgram(.{ .path = "/bin/sh", .argument = script, .example = "files-rename" }));
 }
