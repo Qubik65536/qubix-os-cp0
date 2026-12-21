@@ -1,7 +1,11 @@
 //! The Wi-Fi channels screen: a chart of nearby networks per channel of one band, with the
 //! selected channel's count and strongest signal below. Z/C choose the channel and B the band.
 //! The scan runs again every few seconds, in the background on the device.
+//!
+//! iw gives the signal in dBm, but only root may scan with it. nmcli scans for any user and
+//! gives a percentage, so the readings say which of the two they are.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const Job = kit.Job;
@@ -23,6 +27,10 @@ const drawing_height = chart_top + chart_height + line_gap + 1;
 
 /// Why there are no readings.
 pub const Problem = enum { scanning, missing, failed };
+
+/// Where a scan comes from, in the order they are tried. The last asks for what the kernel kept
+/// of an earlier scan, which can be the connected network alone.
+const Source = enum { iw, nmcli, iw_dump };
 
 // Too large for the stack.
 var scan_output: [256 * 1024]u8 = undefined;
@@ -67,8 +75,11 @@ pub const Channels = struct {
     /// Until a key moves the selection, it follows the connected network.
     moved: bool = false,
     job: ?Job = null,
-    /// Scanning needs root; without it the scan already done by the system is read instead.
-    use_dump: bool = false,
+    /// The source that the running scan uses.
+    source: Source = .iw,
+    /// The programs that scan. Tests name others.
+    iw: []const u8 = "iw",
+    nmcli: []const u8 = "nmcli",
     since_scan_ms: u32 = 0,
 
     pub fn channel(self: *const Channels) u8 {
@@ -85,9 +96,9 @@ pub const Channels = struct {
         return (network.place() orelse return null).channel;
     }
 
-    /// Takes a scan's output.
-    pub fn apply(self: *Channels, text: []const u8) void {
-        scans.parse(text, &self.scan);
+    /// Takes the output of a scan.
+    fn apply(self: *Channels, source: Source, text: []const u8) void {
+        if (source == .nmcli) scans.parseNmcli(text, &self.scan) else scans.parse(text, &self.scan);
         self.scanned = true;
         self.problem = null;
         if (self.moved) return;
@@ -108,21 +119,26 @@ pub const Channels = struct {
     pub fn readFile(self: *Channels, io: std.Io, path: []const u8) void {
         self.since_scan_ms = 0;
         const text = std.Io.Dir.cwd().readFile(io, path, &scan_output) catch return self.fail(.failed, "No saved scan to read.");
-        self.apply(text);
+        self.apply(.iw, text);
     }
 
     fn startCommand(self: *Channels, interface: []const u8) void {
         const job = &(self.job.?);
-        const scan = [_][]const u8{ "iw", "dev", interface, "scan" };
-        const dump = [_][]const u8{ "iw", "dev", interface, "scan", "dump" };
-        _ = job.start(if (self.use_dump) &dump else &scan, scan_timeout_ms);
+        _ = job.start(switch (self.source) {
+            .iw => &.{ self.iw, "dev", interface, "scan" },
+            // It scans by itself when its list is older than 30 s.
+            .nmcli => &.{ self.nmcli, "-t", "-f", scans.nmcli_fields, "device", "wifi", "list", "ifname", interface },
+            .iw_dump => &.{ self.iw, "dev", interface, "scan", "dump" },
+        }, scan_timeout_ms);
     }
 
-    /// Runs "iw dev <interface> scan" in the background.
+    /// Scans in the background, with the first source that works.
     pub fn startScan(self: *Channels, io: std.Io, interface: []const u8) void {
         self.since_scan_ms = 0;
         if (self.job == null) self.job = .init(io, &scan_output);
         if (self.job.?.isRunning()) return;
+        self.source = .iw;
+        self.problem = .scanning;
         self.startCommand(interface);
     }
 
@@ -135,14 +151,24 @@ pub const Channels = struct {
         const job = if (self.job) |*job| job else return false;
         if (!job.finished()) return false;
         switch (job.outcome) {
-            .exited => if (job.code == 0) self.apply(job.output()) else if (!self.use_dump) {
-                self.use_dump = true;
-                self.startCommand(interface);
-            } else self.fail(.failed, job.reason()),
-            .missing => self.fail(.missing, ""),
+            .exited => {
+                if (job.code == 0) {
+                    self.apply(self.source, job.output());
+                    return true;
+                }
+                self.fail(.failed, job.reason());
+            },
+            // What stopped another program says more than that this one is missing.
+            .missing => if (self.problem != .failed) self.fail(.missing, ""),
             .timed_out => self.fail(.failed, "The scan took too long."),
             .failed => self.fail(.failed, "The scan could not run."),
         }
+        self.source = switch (self.source) {
+            .iw => .nmcli,
+            .nmcli => .iw_dump,
+            .iw_dump => return true,
+        };
+        self.startCommand(interface);
         return true;
     }
 
@@ -181,17 +207,26 @@ pub const Channels = struct {
         canvas.fill(.{ .x = rect.x + 3, .y = bottom + line_gap, .w = rect.w - 6, .h = 1 }, theme.main);
     }
 
+    /// The strongest signal of the selected channel, in the unit it was measured in.
+    fn strongestText(self: *const Channels, ui: *kit.Ui) []const u8 {
+        const signal = self.reading().strongest orelse return "--";
+        return switch (self.scan.unit) {
+            .dbm => ui.print("{d} dBm", .{signal}),
+            .percent => ui.print("{d}%", .{signal}),
+        };
+    }
+
     /// The selected channel's count and strongest signal, or why there are none.
     fn readings(self: *const Channels, ui: *kit.Ui) *kit.ui.Element {
         if (self.problem) |problem| if (!self.scanned) return switch (problem) {
             .scanning => ui.emptyState("Scanning...", .{}),
-            .missing => ui.emptyState("iw isn't installed.", .{ .detail = "It scans for nearby networks." }),
+            .missing => ui.emptyState("Can't scan for networks.", .{ .detail = "It takes iw or nmcli, and neither is installed." }),
             .failed => ui.emptyState("Can't scan for networks.", .{ .detail = ui.keepBytes(self.reason_buffer[0..self.reason_len]) }),
         };
         const now = self.reading();
         const values = [_][]const u8{
             ui.print("{d} {s}", .{ now.count, if (now.count == 1) "network" else "networks" }),
-            if (now.strongest) |dbm| ui.print("{d} dBm", .{dbm}) else "--",
+            self.strongestText(ui),
         };
         const labels = [_][]const u8{ ui.print("Ch {d}", .{self.channel()}), "Strongest signal" };
         return ui.descriptionList(ui.keep(labels).?, ui.keep(values).?, .{ .selected = 0 }).paddingX(.medium);
@@ -218,6 +253,106 @@ pub const Channels = struct {
 
 /// The width of the chart on the standard screen.
 const chart_width = kit.width - 2 * kit.ui.Space.small.pixels();
+
+/// Two programs that stand in for iw and nmcli, in a temporary folder. Each writes its name to
+/// "calls" there and then runs its script.
+const FakeScanners = struct {
+    directory: std.testing.TmpDir,
+    folder: [512]u8 = undefined,
+    iw: [600]u8 = undefined,
+    nmcli: [600]u8 = undefined,
+
+    fn addProgram(self: *FakeScanners, folder: []const u8, name: []const u8, script: []const u8, buffer: []u8) ![]const u8 {
+        var text: [1024]u8 = undefined;
+        const io = std.testing.io;
+        try self.directory.dir.writeFile(io, .{
+            .sub_path = name,
+            .data = try std.fmt.bufPrint(&text, "#!/bin/sh\necho \"{s} $*\" >> '{s}/calls'\n{s}\n", .{ name, folder, script }),
+            .flags = .{ .permissions = .executable_file },
+        });
+        return std.fmt.bufPrint(buffer, "{s}/{s}", .{ folder, name });
+    }
+
+    /// Scans once to the end with the two scripts; null leaves a program out.
+    fn scan(self: *FakeScanners, channels: *Channels, iw: ?[]const u8, nmcli: ?[]const u8) !void {
+        const io = std.testing.io;
+        const folder = self.folder[0..try self.directory.dir.realPathFile(io, ".", &self.folder)];
+        channels.* = .{ .iw = "qubix-no-such-iw", .nmcli = "qubix-no-such-nmcli" };
+        if (iw) |script| channels.iw = try self.addProgram(folder, "iw", script, &self.iw);
+        if (nmcli) |script| channels.nmcli = try self.addProgram(folder, "nmcli", script, &self.nmcli);
+        channels.startScan(io, "wlan0");
+        for (0..2000) |_| {
+            _ = channels.poll("wlan0");
+            if (!channels.isScanning()) return;
+            io.sleep(.fromMilliseconds(5), .awake) catch {};
+        }
+        return error.TestUnexpectedResult;
+    }
+};
+
+var test_channels: Channels = .{};
+
+/// What iw does for a user who isn't root: only the dump works, with the connected network.
+const iw_without_root =
+    \\case "$*" in *dump) printf 'BSS 02:00:00:00:00:01(on wlan0) -- associated\n\tfreq: 2437\n\tsignal: -58.00 dBm\n';;
+    \\*) echo 'command failed: Operation not permitted (-1)' >&2; exit 255;; esac
+;
+
+fn expectStrongest(expected: []const u8, channels: *const Channels) !void {
+    const canvas = struct {
+        var value: kit.Canvas = .{};
+    };
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&canvas.value, .{ .theme = &theme, .status = .{} });
+    try std.testing.expectEqualStrings(expected, channels.strongestText(&ui));
+    channels.view(&ui);
+    ui.end();
+}
+
+test "without root nmcli scans, and its signal is a percentage" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var fake: FakeScanners = .{ .directory = std.testing.tmpDir(.{}) };
+    defer fake.directory.cleanup();
+    const channels = &test_channels;
+    try fake.scan(channels, iw_without_root, "printf ' :1:2412 MHz:72\\n*:6:2437 MHz:58\\n :6:2437 MHz:87\\n'");
+    try std.testing.expect(channels.scanned and channels.problem == null);
+    try std.testing.expectEqual(3, channels.scan.count);
+    try std.testing.expectEqual(6, channels.channel());
+    try std.testing.expectEqual(6, channels.linkChannel().?);
+    try expectStrongest("87%", channels);
+    var calls: [512]u8 = undefined;
+    try std.testing.expectEqualStrings(
+        "iw dev wlan0 scan\nnmcli -t -f IN-USE,CHAN,FREQ,SIGNAL device wifi list ifname wlan0\n",
+        try fake.directory.dir.readFile(std.testing.io, "calls", &calls),
+    );
+}
+
+test "as root iw scans, in dBm; without nmcli the kernel's last scan is read" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var fake: FakeScanners = .{ .directory = std.testing.tmpDir(.{}) };
+    defer fake.directory.cleanup();
+    const channels = &test_channels;
+    try fake.scan(channels, "printf 'BSS 02:00:00:00:00:01(on wlan0)\\n\\tfreq: 2437\\n\\tsignal: -52.00 dBm\\n'", "exit 1");
+    try expectStrongest("-52 dBm", channels);
+    for ([_]?[]const u8{ null, "echo 'Error: NetworkManager is not running.' >&2; exit 8" }) |nmcli| {
+        try fake.scan(channels, iw_without_root, nmcli);
+        try std.testing.expectEqual(1, channels.scan.count);
+        try expectStrongest("-58 dBm", channels);
+    }
+}
+
+test "a scan that can't run says why" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var fake: FakeScanners = .{ .directory = std.testing.tmpDir(.{}) };
+    defer fake.directory.cleanup();
+    const channels = &test_channels;
+    try fake.scan(channels, null, null);
+    try std.testing.expectEqual(Problem.missing, channels.problem.?);
+    // nmcli says more than that iw is missing.
+    try fake.scan(channels, null, "echo 'Error: NetworkManager is not running.' >&2; exit 8");
+    try std.testing.expectEqual(Problem.failed, channels.problem.?);
+    try std.testing.expectEqualStrings("Error: NetworkManager is not running.", channels.reason_buffer[0..channels.reason_len]);
+}
 
 test "the bars of a band fit the screen and don't overlap" {
     for ([_]Band{ .ghz_2_4, .ghz_5 }) |band| {

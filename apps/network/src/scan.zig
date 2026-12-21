@@ -1,9 +1,10 @@
-//! Nearby Wi-Fi networks from "iw dev wlan0 scan": each network's frequency, channel, signal and
-//! name, and per channel of a band the number of networks and the strongest signal.
+//! Nearby Wi-Fi networks from "iw dev wlan0 scan" or "nmcli device wifi list": each network's
+//! frequency, channel and signal, and per channel of a band the number of networks and the
+//! strongest signal.
 
 const std = @import("std");
 
-pub const max_networks = 64;
+pub const max_networks = 256;
 
 pub const Band = enum {
     ghz_2_4,
@@ -39,10 +40,14 @@ pub fn placeOf(mhz: u32) ?Place {
     return null;
 }
 
+/// What the signals of a scan are measured in. nmcli only gives a percentage of its own making,
+/// which can't be turned back into dBm.
+pub const Unit = enum { dbm, percent };
+
 pub const Network = struct {
     /// The centre frequency in MHz.
     frequency: u32 = 0,
-    /// In dBm.
+    /// In the unit of the scan.
     signal: ?i32 = null,
     /// From the beacon, for when the frequency is missing.
     channel: ?u8 = null,
@@ -56,7 +61,8 @@ pub const Network = struct {
     }
 
     pub fn place(self: *const Network) ?Place {
-        if (placeOf(self.frequency)) |found| return found;
+        // A known frequency outside both bands, as in 6 GHz, isn't on the chart.
+        if (self.frequency != 0) return placeOf(self.frequency);
         const channel = self.channel orelse return null;
         return .{ .band = if (channel <= 14) .ghz_2_4 else .ghz_5, .channel = channel };
     }
@@ -65,6 +71,7 @@ pub const Network = struct {
 pub const Scan = struct {
     networks: [max_networks]Network = undefined,
     count: usize = 0,
+    unit: Unit = .dbm,
 
     pub fn all(self: *const Scan) []const Network {
         return self.networks[0..self.count];
@@ -80,7 +87,7 @@ pub const Scan = struct {
 /// What the readings below the chart show for one channel.
 pub const Reading = struct {
     count: usize = 0,
-    /// In dBm; none when the channel is empty.
+    /// In the unit of the scan; none when the channel is empty.
     strongest: ?i32 = null,
 };
 
@@ -90,7 +97,7 @@ pub fn readingAt(scan: *const Scan, band: Band, channel: u8) Reading {
         const found = network.place() orelse continue;
         if (found.band != band or found.channel != channel) continue;
         reading.count += 1;
-        if (network.signal) |dbm| reading.strongest = @max(reading.strongest orelse dbm, dbm);
+        if (network.signal) |signal| reading.strongest = @max(reading.strongest orelse signal, signal);
     }
     return reading;
 }
@@ -117,7 +124,7 @@ fn parseLeadingInt(text: []const u8) ?i64 {
     return std.fmt.parseInt(i64, text[0..end], 10) catch null;
 }
 
-/// Reads the scan. Each network starts at a line "BSS <address>(on wlan0)", with "-- associated"
+/// Reads what iw prints. Each network starts at a line "BSS <address>(on wlan0)", with "-- associated"
 /// for the one this device is connected to; its fields follow, indented.
 pub fn parse(text: []const u8, scan: *Scan) void {
     scan.* = .{};
@@ -149,6 +156,31 @@ pub fn parse(text: []const u8, scan: *Scan) void {
         } else if (std.mem.startsWith(u8, field, "primary channel: ") and network.channel == null) {
             network.channel = std.math.cast(u8, parseLeadingInt(field[17..]) orelse 0);
         }
+    }
+}
+
+/// What nmcli is asked for, in the order that parseNmcli reads. The chart doesn't show names, and
+/// none of these can hold the colon that separates them, so nothing needs its escapes.
+pub const nmcli_fields = "IN-USE,CHAN,FREQ,SIGNAL";
+
+/// Reads what "nmcli -t -f <nmcli_fields> device wifi list" prints: a line for each access point,
+/// such as "*:6:2437 MHz:87", with a star for the one this device is connected to.
+pub fn parseNmcli(text: []const u8, scan: *Scan) void {
+    scan.* = .{ .unit = .percent };
+    var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+    while (lines.next()) |line| {
+        if (scan.count == max_networks) return;
+        var fields = std.mem.splitScalar(u8, line, ':');
+        const in_use = fields.first();
+        const channel = std.fmt.parseInt(u8, fields.next() orelse continue, 10) catch continue;
+        const frequency = parseLeadingInt(fields.next() orelse continue) orelse 0;
+        scan.networks[scan.count] = .{
+            .frequency = std.math.cast(u32, frequency) orelse 0,
+            .signal = std.fmt.parseInt(u7, fields.next() orelse continue, 10) catch null,
+            .channel = channel,
+            .associated = std.mem.eql(u8, in_use, "*"),
+        };
+        scan.count += 1;
     }
 }
 
@@ -192,6 +224,22 @@ test "networks with their frequency, channel, signal and name" {
     try std.testing.expectEqual(Place{ .band = .ghz_5, .channel = 36 }, scan.networks[2].place().?);
     // Without a frequency the beacon's channel places it.
     try std.testing.expectEqual(Place{ .band = .ghz_2_4, .channel = 11 }, scan.networks[3].place().?);
+}
+
+test "nmcli's networks have a percentage, and the connected one a star" {
+    var scan: Scan = .{};
+    parseNmcli(" :1:2412 MHz:72\n*:6:2437 MHz:58\n :6:2437 MHz:100\n :36:5180 MHz:40\n :37:6135 MHz:30\n", &scan);
+    try std.testing.expectEqual(5, scan.count);
+    try std.testing.expectEqual(Unit.percent, scan.unit);
+    try std.testing.expectEqual(Place{ .band = .ghz_2_4, .channel = 6 }, scan.associated().?.place().?);
+    try std.testing.expectEqual(Reading{ .count = 2, .strongest = 100 }, readingAt(&scan, .ghz_2_4, 6));
+    try std.testing.expectEqual(Reading{ .count = 1, .strongest = 72 }, readingAt(&scan, .ghz_2_4, 1));
+    try std.testing.expectEqual(Reading{ .count = 1, .strongest = 40 }, readingAt(&scan, .ghz_5, 36));
+    // 6 GHz has channels with the same numbers, and isn't on the chart.
+    try std.testing.expectEqual(null, scan.networks[4].place());
+    // Lines that aren't networks are left out.
+    parseNmcli("Error: NetworkManager is not running.\n\n*:\n :6\n :x:2437 MHz:50\n", &scan);
+    try std.testing.expectEqual(0, scan.count);
 }
 
 test "frequencies map to channels" {
