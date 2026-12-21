@@ -145,7 +145,7 @@ pub const Trace = struct {
         const done = if (self.board.isComplete()) " done" else "";
         const title = std.fmt.bufPrint(&buffer, "trace  {d}/{d}{s}", .{ self.board.connected, board.contact_count, done }) catch unreachable;
         kit.widgets.drawTitleBar(canvas, theme, title, context.status);
-        kit.widgets.drawHintBar(canvas, theme, if (self.board.isComplete()) &.{
+        const hints: []const kit.widgets.Hint = if (self.board.isComplete()) &.{
             .{ .key = "spc", .action = "undo" },
             .{ .key = "ent", .action = "reset" },
             .{ .key = "esc", .action = "back" },
@@ -153,7 +153,10 @@ pub const Trace = struct {
             .{ .key = "fxzc", .action = "move" },
             .{ .key = "spc", .action = "undo" },
             .{ .key = "ent", .action = "reset" },
-        }, null);
+        };
+        kit.widgets.drawHintBar(canvas, theme, hints, null);
+        // The hints are all its keys, so the help on Fn+H has no others.
+        kit.help.offer(context, hints, &.{});
     }
 };
 
@@ -184,6 +187,19 @@ test "a blocked move flashes the head, and then the app rests" {
     trace.tick(100);
     trace.tick(100);
     try std.testing.expectEqual(null, trace.tickInterval());
+}
+
+test "Fn+H opens the help, and Esc closes it without leaving the game" {
+    var trace: Trace = .sketched();
+    const theme = kit.BuiltInTheme.default.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    var help: kit.help.Layer = .{};
+    var held: kit.HeldKeys = .{};
+    for ([_]kit.NamedKey{ .help, .esc }, [_]bool{ true, false }) |name, is_open| {
+        const event: kit.KeyEvent = .{ .key = .{ .named = name }, .down = true };
+        try std.testing.expectEqual(kit.Action.none, help.handleKey(&trace, &held, event, &test_canvas, context));
+        try std.testing.expectEqual(is_open, help.is_open);
+    }
 }
 
 test "every state renders in both themes" {
