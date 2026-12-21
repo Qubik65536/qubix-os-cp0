@@ -1,5 +1,7 @@
-(* Bindings to the kit's C interface (kit/include/qubix.h), through the stubs in
-   qubix_stubs.c. Drawing works only while the kit renders a frame. *)
+(* The OCaml binding of the Qubix kit, which every OCaml app takes from its kit: the C interface
+   of kit/include/qubix.h through the stubs in qubix_stubs.c, and at the end what an app is made
+   of above it, from key bindings to App.mount. Drawing works only while the kit renders a
+   frame. *)
 
 (* A colour, as 0xRRGGBB. Apps take colours from the theme, never literals. *)
 type color = int
@@ -153,6 +155,7 @@ type measures = {
   field_height : int;
   screen_gap : int;
   title_room : int;
+  body_height : int;
 }
 
 external measures : unit -> measures = "qubix_ml_measures"
@@ -451,8 +454,9 @@ module Ui = struct
      icons and lines. *)
   type role = Main | Text_on_main | Highlight | Background | Tile | Selected_tile | Icon | Name | Text | Wallpaper | Muted
 
-  (* The spacing scale: Tiny 2 pixels, Small 4, Medium 8, Large 12, or any other distance. *)
-  type space = Tiny | Small | Medium | Large | Px of int
+  (* The spacing scale: Tiny 2 pixels, Screen 3 between the parts of a screen, Small 4, Medium 8,
+     Large 12, or any other distance. *)
+  type space = Tiny | Small | Screen | Medium | Large | Px of int
 
   (* Where children sit across their parent's direction, and how they share the room along it. *)
   type align = Stretch | Start | Center | End
@@ -492,7 +496,7 @@ module Ui = struct
   (* A sample of a chart that wasn't taken: its slot stays empty, so the chart shows a gap. *)
   let missing_sample = Int32.to_int Int32.min_int
 
-  let pixels = function Tiny -> 2 | Small -> 4 | Medium -> 8 | Large -> 12 | Px amount -> amount
+  let pixels = function Tiny -> 2 | Small -> 4 | Screen -> measures.screen_gap | Medium -> 8 | Large -> 12 | Px amount -> amount
 
   external begin_frame : unit -> unit = "qubix_ml_ui_begin"
   external end_frame : unit -> unit = "qubix_ml_ui_end"
@@ -799,4 +803,670 @@ module Ui = struct
      each other a handle marks the divider. It fills its parent. *)
   let split_view ?(share = 50) ?(stacked = false) ?(disabled = false) first second =
     Stub.split_view first second share stacked disabled
+end
+
+(* What an app is made of above the C interface, as the kit has it in Zig: the action a key asks
+   for, key bindings and the hints they give, the screen a view returns, controls, forms, a
+   question with named answers, screens that open from a menu, and App.mount, which registers
+   the root. The model is a value: update gives the next one and an action, so a test can keep
+   the model from before a key. *)
+
+(* What a key asks for. Screens and apps return the same actions: a parent handles Back by
+   returning to its previous screen, and at the root Back and Quit end the app. Zig calls Stay
+   .none. *)
+module Action = struct
+  type t = Stay | Back | Quit
+end
+
+(* The key of a binding. A direction is its letter, F, X, Z or C, or the arrow that Fn gives with
+   it; Enter and Back are those keys, as in Qubix.nav. Where letters type, as in a text field,
+   use the arrow alone: Named Key.up. *)
+module Trigger = struct
+  type t = Up | Down | Left | Right | Enter | Back | Tab | Space | Named of int | Character of char
+
+  let letter = function Up -> Some 'f' | Down -> Some 'x' | Left -> Some 'z' | Right -> Some 'c' | _ -> None
+
+  (* The key's number, as qubix_key names it. *)
+  let named = function
+    | Up -> Key.up
+    | Down -> Key.down
+    | Left -> Key.left
+    | Right -> Key.right
+    | Enter -> Key.enter
+    | Back -> Key.esc
+    | Tab -> Key.tab
+    | Space -> Key.space
+    | Named number -> number
+    | Character _ -> Key.character
+
+  (* The arrow of a direction; other keys stay. *)
+  let arrow trigger = match letter trigger with Some _ -> Named (named trigger) | None -> trigger
+
+  let matches trigger (key : key) =
+    match (trigger, letter trigger) with
+    | _, Some letter -> (key.named = Key.character && key.character = letter) || key.named = named trigger
+    | Character character, None -> key.named = Key.character && key.character = character
+    | _, None -> key.named = named trigger
+
+  (* The key as the hint bar names it, such as "ent" or "fn+l". *)
+  let badge trigger =
+    match (trigger, letter trigger) with
+    | _, Some letter -> String.make 1 letter
+    | Character character, None -> String.make 1 character
+    | _, None -> (
+        match named trigger with
+        | n when n = Key.enter -> "ent"
+        | n when n = Key.space -> "spc"
+        | n when n = Key.backspace -> "bksp"
+        | n when n = Key.delete -> "del"
+        | n when n = Key.insert -> "ins"
+        | n when n = Key.up -> "fn+f"
+        | n when n = Key.down -> "fn+x"
+        | n when n = Key.left -> "fn+z"
+        | n when n = Key.right -> "fn+c"
+        | n when n = Key.pgup -> "fn+l"
+        | n when n = Key.pgdn -> "fn+m"
+        | n -> Key.name n)
+end
+
+(* A hint of the bar: text of the app's own, or the keys of a binding, one or two in a badge such
+   as "f/x", and what they do. *)
+module Hint = struct
+  type keys = Text of string | One of Trigger.t | Two of Trigger.t * Trigger.t
+  type t = { keys : keys; action : string }
+
+  (* Two keys share what their names start with, so Page Up and Page Down give "fn+l/m". *)
+  let badge hint =
+    match hint.keys with
+    | Text text -> text
+    | One key -> Trigger.badge key
+    | Two (first, second) ->
+        let first = Trigger.badge first and second = Trigger.badge second in
+        let rec common at =
+          if at < String.length first && at < String.length second && first.[at] = second.[at] then common (at + 1) else at
+        in
+        let shared = match String.rindex_from_opt first (common 0 - 1) '+' with Some plus -> plus + 1 | None -> 0 in
+        first ^ "/" ^ String.sub second shared (String.length second - shared)
+
+  let written key action = { keys = Text key; action }
+end
+
+(* A key, the action it stands for and the hint that names it, in one place. *)
+module Binding = struct
+  type 'a t = { action : 'a; key : Trigger.t; label : string; repeats : bool }
+
+  (* A key that acts once for each press, such as Enter to open or Esc to go back. *)
+  let press action key label = { action; key; label; repeats = false }
+
+  (* A key that acts again while it is held, such as a direction. *)
+  let repeatable action key label = { action; key; label; repeats = true }
+
+  (* Going down without Ctrl, Alt, Shift, Sym or Fn, and a repeat only for a key that repeats. *)
+  let matches binding (key : key) =
+    key.down && ((not key.repeat) || binding.repeats)
+    && (not (key.ctrl || key.alt || key.shift || key.sym || key.fn))
+    && Trigger.matches binding.key key
+end
+
+(* The bindings of a screen, in order: match_key gives the action of the first one a key acts
+   on, and hints names them for the hint bar, so a hint can't name a key that does something
+   else. A remap changes the key and its hint together; a new label or a group, such as
+   "f/x select" for two directions, changes only what the bar shows. *)
+module Bindings = struct
+  type 'a t = { table : 'a Binding.t list; partners : ('a * 'a) list }
+
+  let make table = { table; partners = [] }
+
+  let get bindings action = List.find_opt (fun (binding : _ Binding.t) -> binding.action = action) bindings.table
+
+  let match_key bindings key =
+    List.find_map (fun (binding : _ Binding.t) -> if Binding.matches binding key then Some binding.action else None) bindings.table
+
+  let change bindings action f =
+    { bindings with table = List.map (fun (binding : _ Binding.t) -> if binding.action = action then f binding else binding) bindings.table }
+
+  (* The same bindings, with another key for one action. Its hint names the new key. *)
+  let remap bindings action key = change bindings action (fun binding -> { binding with key })
+
+  (* The same bindings, with another hint for one action; an empty label hides it. *)
+  let relabel bindings action label = change bindings action (fun binding -> { binding with label })
+
+  (* The same bindings, each direction on its arrow alone, for where the letters type. *)
+  let arrows_only bindings =
+    { bindings with table = List.map (fun (binding : _ Binding.t) -> { binding with key = Trigger.arrow binding.key }) bindings.table }
+
+  (* The same bindings, with one hint for two actions, such as "f/x select". *)
+  let group bindings first second label = { (relabel bindings first label) with partners = (first, second) :: bindings.partners }
+
+  (* A hint for each binding with a label, in order. A group gives one hint. *)
+  let hints bindings =
+    List.filter_map
+      (fun (binding : _ Binding.t) ->
+        let partnered = List.exists (fun (_, second) -> second = binding.action) bindings.partners in
+        if binding.label = "" || partnered then None
+        else
+          match List.assoc_opt binding.action bindings.partners with
+          | Some other -> (
+              match get bindings other with
+              | Some partner -> Some { Hint.keys = Hint.Two (binding.key, partner.key); action = binding.label }
+              | None -> Some { Hint.keys = Hint.One binding.key; action = binding.label })
+          | None -> Some { Hint.keys = Hint.One binding.key; action = binding.label })
+      bindings.table
+end
+
+(* A question with two answers, such as "Reset the count?" with Keep and Reset. While it is open
+   it takes every key, so nothing reaches the screen behind it, and it says which answer was
+   given by name, so the meaning stays when the buttons change places. Z and C move, Enter gives
+   the selected answer and Esc cancels. Only a key pressed while it is open counts: the question
+   follows the keys held meanwhile. *)
+module Confirmation = struct
+  type choice = Confirm | Cancel
+  type command = Previous | Next | Choose | Leave
+
+  type t = {
+    message : string;
+    confirm : string;
+    cancel : string;
+    selected : choice;
+    confirm_first : bool;
+    confirm_disabled : bool;
+    keys : command Bindings.t;
+    held : Held_keys.t;
+  }
+
+  type outcome = Pending of t | Cancelled | Confirmed
+
+  (* Z/C move, Enter chooses and Esc cancels; Esc's hint names the cancel answer. *)
+  let default_keys =
+    Bindings.group
+      (Bindings.make
+         [
+           Binding.repeatable Previous Trigger.Left "";
+           Binding.repeatable Next Trigger.Right "";
+           Binding.press Choose Trigger.Enter "choose";
+           Binding.press Leave Trigger.Back "";
+         ])
+      Previous Next "move"
+
+  (* ~default names the answer that starts selected, and so what a fresh Enter gives: every caller
+     says which. *)
+  let make ?(confirm_first = false) ?(confirm_disabled = false) ?(keys = default_keys) ~message ~cancel ~confirm ~default () =
+    { message; confirm; cancel; selected = default; confirm_first; confirm_disabled; keys; held = Held_keys.create () }
+
+  (* The answers in the order they show, left to right. *)
+  let answers question = if question.confirm_first then (Confirm, Cancel) else (Cancel, Confirm)
+  let label question = function Confirm -> question.confirm | Cancel -> question.cancel
+  let selected_index question = if fst (answers question) = question.selected then 0 else 1
+
+  (* Takes every key while the question is open. A key it doesn't use, or one held from before,
+     keeps the question open and reaches nothing else. *)
+  let update question key =
+    match Held_keys.filter question.held key with
+    | None -> Pending question
+    | Some own -> (
+        match Bindings.match_key question.keys own with
+        | Some Previous -> Pending { question with selected = fst (answers question) }
+        | Some Next -> Pending { question with selected = snd (answers question) }
+        | Some Choose when question.selected = Cancel -> Cancelled
+        | Some Choose when question.confirm_disabled -> Pending question
+        | Some Choose -> Confirmed
+        | Some Leave -> Cancelled
+        | None -> Pending question)
+
+  (* The hints while the question is open. *)
+  let hints question =
+    let shown = if question.confirm_disabled && question.selected = Confirm then Bindings.relabel question.keys Choose "" else question.keys in
+    let shown =
+      match Bindings.get shown Leave with
+      | Some leave when leave.label = "" ->
+          let cut = String.sub question.cancel 0 (min 16 (String.length question.cancel)) in
+          Bindings.relabel shown Leave (String.lowercase_ascii cut)
+      | _ -> shown
+    in
+    Bindings.hints shown
+end
+
+(* A number between two limits that Z and C move by a step, and that stays at a limit, as
+   kit.SliderState and kit.StepperState in Zig. *)
+module Range = struct
+  type command = Less | More
+  type t = { value : int; min : int; max : int; step : int; disabled : bool; keys : command Bindings.t }
+
+  (* Z or the left arrow for less, C or the right arrow for more. Both repeat while held. *)
+  let default_keys = Bindings.make [ Binding.repeatable Less Trigger.Left "-"; Binding.repeatable More Trigger.Right "+" ]
+
+  (* A value outside the limits starts at the nearest one. *)
+  let make ?(min = 0) ?(max = 100) ?(step = 1) ?(disabled = false) value =
+    { value = Stdlib.max min (Stdlib.min max value); min; max; step = Stdlib.max 1 step; disabled; keys = default_keys }
+
+  let update range key =
+    match Bindings.match_key range.keys key with
+    | None -> (range, Ignored)
+    | Some _ when range.disabled -> (range, Used)
+    | Some action ->
+        let next = match action with Less -> Stdlib.max range.min (range.value - range.step) | More -> Stdlib.min range.max (range.value + range.step) in
+        if next = range.value then (range, Used) else ({ range with value = next }, Changed)
+
+  let hints range = if range.disabled then [] else Bindings.hints range.keys
+end
+
+(* A setting that is on or off. Enter turns it over, once for each press. *)
+module Toggle = struct
+  type t = { on : bool; disabled : bool; keys : unit Bindings.t }
+
+  let default_keys = Bindings.make [ Binding.press () Trigger.Enter "toggle" ]
+  let make ?(disabled = false) on = { on; disabled; keys = default_keys }
+
+  let update toggle key =
+    match Bindings.match_key toggle.keys key with
+    | None -> (toggle, Ignored)
+    | Some () when toggle.disabled -> (toggle, Used)
+    | Some () -> ({ toggle with on = not toggle.on }, Changed)
+
+  let hints toggle = if toggle.disabled then [] else Bindings.hints toggle.keys
+end
+
+(* One of a few options side by side, such as a mode. Z and C choose; past the last comes the
+   first again. *)
+module Choice = struct
+  type command = Previous | Next
+  type t = { labels : string array; chosen : int; wrap : bool; disabled : bool; keys : command Bindings.t }
+
+  let default_keys =
+    Bindings.group (Bindings.make [ Binding.repeatable Previous Trigger.Left ""; Binding.repeatable Next Trigger.Right "" ]) Previous Next "choose"
+  let make ?(chosen = 0) ?(wrap = true) ?(disabled = false) labels = { labels; chosen; wrap; disabled; keys = default_keys }
+
+  let update choice key =
+    let count = Array.length choice.labels in
+    match Bindings.match_key choice.keys key with
+    | None -> (choice, Ignored)
+    | Some _ when choice.disabled || count < 2 -> (choice, Used)
+    | Some action ->
+        let next =
+          match action with
+          | Previous -> if choice.chosen > 0 then choice.chosen - 1 else if choice.wrap then count - 1 else 0
+          | Next -> if choice.chosen + 1 < count then choice.chosen + 1 else if choice.wrap then 0 else count - 1
+        in
+        if next = choice.chosen then (choice, Used) else ({ choice with chosen = next }, Changed)
+
+  let hints choice = if choice.disabled || Array.length choice.labels < 2 then [] else Bindings.hints choice.keys
+  let label choice = if Array.length choice.labels = 0 then "" else choice.labels.(min choice.chosen (Array.length choice.labels - 1))
+end
+
+(* Fields declared once, each with a name, a label and a control. The form keeps the focus, gives
+   each key to the focused control first, and moves the focus with F/X, or with the arrows where
+   a text field has the letters, and with Tab. A change says which field by name. *)
+module Form = struct
+  type control = Slider of Range.t | Stepper of Range.t | Switch of Toggle.t | Checkbox of Toggle.t | Choice of Choice.t | Text of field
+  type 'name entry = { name : 'name; label : string; control : control; invalid : bool }
+  type command = Previous | Next | Tab_on
+  type 'name t = { fields : 'name entry array; focus : int; keys : command Bindings.t }
+  type 'name event = [ `Ignored | `Used | `Changed of 'name ]
+
+  (* F/X or the arrows move to the field above or below and stop at the ends; Tab goes to the next
+     one, and from the last to the first. *)
+  let default_keys =
+    Bindings.group
+      (Bindings.make [ Binding.repeatable Previous Trigger.Up ""; Binding.repeatable Next Trigger.Down ""; Binding.press Tab_on Trigger.Tab "" ])
+      Previous Next "field"
+
+  let field name label control = { name; label; control; invalid = false }
+  let make fields = { fields = Array.of_list fields; focus = 0; keys = default_keys }
+
+  let at form name =
+    let rec find index = if index >= Array.length form.fields then 0 else if form.fields.(index).name = name then index else find (index + 1) in
+    find 0
+
+  let control form name = form.fields.(at form name).control
+  let focus form = form.fields.(form.focus).name
+
+  (* The value of a field: a number of a slider or a stepper, the chosen option, 1 for on. *)
+  let number form name =
+    match control form name with
+    | Slider range | Stepper range -> range.value
+    | Switch toggle | Checkbox toggle -> if toggle.on then 1 else 0
+    | Choice choice -> choice.chosen
+    | Text _ -> 0
+
+  let text_focus form = match form.fields.(form.focus).control with Text field -> Some field | _ -> None
+
+  (* Moves the focus. A text field that loses it drops a word half spelled. *)
+  let set_focus form name =
+    let to_ = at form name in
+    if to_ <> form.focus then Option.iter field_leave (text_focus form);
+    { form with focus = to_ }
+
+  (* Marks a field wrong and gives it the focus, as when a check before saving fails. *)
+  let reject form name =
+    let fields = Array.copy form.fields in
+    let index = at form name in
+    fields.(index) <- { (fields.(index)) with invalid = true };
+    set_focus { form with fields } name
+
+  let active_keys form = if text_focus form <> None then Bindings.arrows_only form.keys else form.keys
+
+  let control_update control key =
+    match control with
+    | Slider range -> let range, outcome = Range.update range key in (Slider range, outcome)
+    | Stepper range -> let range, outcome = Range.update range key in (Stepper range, outcome)
+    | Switch toggle -> let toggle, outcome = Toggle.update toggle key in (Switch toggle, outcome)
+    | Checkbox toggle -> let toggle, outcome = Toggle.update toggle key in (Checkbox toggle, outcome)
+    | Choice choice -> let choice, outcome = Choice.update choice key in (Choice choice, outcome)
+    | Text field -> (Text field, field_key field key)
+
+  (* Gives the key to the focused control, then moves the focus. Every key goes to the control,
+     releases too, as a text field's input method needs. *)
+  let update form key =
+    let entry = form.fields.(form.focus) in
+    match control_update entry.control key with
+    | control, Changed ->
+        let fields = Array.copy form.fields in
+        fields.(form.focus) <- { entry with control; invalid = false };
+        ({ form with fields }, `Changed entry.name)
+    | control, Used ->
+        let fields = Array.copy form.fields in
+        fields.(form.focus) <- { entry with control };
+        ({ form with fields }, `Used)
+    | _, Ignored -> (
+        let last = Array.length form.fields - 1 in
+        if last < 1 then (form, `Ignored)
+        else
+          match Bindings.match_key (active_keys form) key with
+          | Some Previous -> (set_focus form form.fields.(max 0 (form.focus - 1)).name, `Used)
+          | Some Next -> (set_focus form form.fields.(min last (form.focus + 1)).name, `Used)
+          | Some Tab_on -> (set_focus form form.fields.(if form.focus = last then 0 else form.focus + 1).name, `Used)
+          | None -> (form, `Ignored))
+
+  let control_hints = function
+    | Slider range | Stepper range -> Range.hints range
+    | Switch toggle | Checkbox toggle -> Toggle.hints toggle
+    | Choice choice -> Choice.hints choice
+    (* A text field has the letters, and its word's hints come with the screen's focus. *)
+    | Text _ -> []
+
+  (* The hints of the form's keys, then those of the focused control. *)
+  let hints form =
+    (if Array.length form.fields > 1 then Bindings.hints (active_keys form) else []) @ control_hints form.fields.(form.focus).control
+end
+
+(* A question over the screen, which takes the keys while it is open, and its hints, which replace
+   the screen's. *)
+module Modal = struct
+  type t = { content : Ui.element; hints : Hint.t list }
+end
+
+(* What a view returns: everything on the screen for this frame. The kit lays it out and paints
+   it once the view returns. *)
+module Screen = struct
+  type t = {
+    title : string option;
+    title_end : bool;
+    title_suffix : string;
+    body : Ui.element option;
+    hints : Hint.t list;
+    pages : (int * int) option;
+    focus : field option;
+    modal : Modal.t option;
+    notification : string option;
+    sheet : (Ui.element * Ui.element) option;
+    popover : (Ui.element * Ui.element) option;
+    edge_to_edge : bool;
+    status : status option;
+  }
+
+  (* ~title_end keeps the end of a long title, as for a path; ~title_suffix stays whole, such as
+     the input language. *)
+  let make ?title ?(title_end = false) ?(title_suffix = "") ?(hints = []) ?pages ?focus ?modal ?notification ?sheet ?popover
+      ?(edge_to_edge = false) ?status ~body () =
+    { title; title_end; title_suffix; body = Some body; hints; pages; focus; modal; notification; sheet; popover; edge_to_edge; status }
+end
+
+(* What the C interface takes of a screen, in the order the stubs read. *)
+type raw_screen = {
+  raw_title : string option;
+  raw_title_end : bool;
+  raw_title_suffix : string;
+  raw_body : int;
+  raw_edge_to_edge : bool;
+  raw_hints : (string * string) list;
+  raw_pages : int;
+  raw_page : int;
+  raw_focus : int;
+  raw_modal : int;
+  raw_modal_hints : (string * string) list;
+  raw_notification : string option;
+  raw_sheet_over : int;
+  raw_sheet_content : int;
+  raw_popover_beside : int;
+  raw_popover_content : int;
+}
+
+external element_number : Ui.element -> int = "%identity"
+external show_screen : raw_screen -> unit = "qubix_ml_ui_screen"
+external dialog_box : string -> string array -> Tabs_state.t -> int -> Ui.element = "qubix_ml_ui_dialog_box"
+external slider_value : int -> int -> int -> bool -> Ui.element = "qubix_ml_ui_slider_value"
+external stepper : int -> int -> int -> bool -> Ui.element = "qubix_ml_ui_stepper"
+external choice_element : string array -> int -> bool -> Ui.element = "qubix_ml_ui_choice"
+external input_with : field -> string -> bool -> bool -> bool -> Ui.element = "qubix_ml_ui_input_with"
+external form_field : string -> int -> Ui.element -> bool -> bool -> Ui.element = "qubix_ml_ui_form_field"
+
+(* What a view builds a screen with: the elements of the frame being built. Elements are made
+   with Qubix.Ui as well; these take a model's controls and questions. *)
+module Builder = struct
+  type t = { theme : theme; status : status }
+
+  let theme b = b.theme
+  let status b = b.status
+  let text (_ : t) value = Ui.text value
+  let list_row (_ : t) ?value ?(selected = false) label = Ui.list_row ~selected (Ui.item ?value label)
+
+  (* A question for the screen's modal: its box, with the selected answer filled, and the hints of
+     the keys that answer it. *)
+  let dialog (_ : t) (question : Confirmation.t) =
+    let first, second = Confirmation.answers question in
+    let labels = [| Confirmation.label question first; Confirmation.label question second |] in
+    let focus = Tabs_state.make () in
+    focus.selected <- Confirmation.selected_index question;
+    let disabled = if not question.confirm_disabled then -1 else if first = Confirmation.Confirm then 0 else 1 in
+    { Modal.content = dialog_box question.message labels focus disabled; hints = Confirmation.hints question }
+
+  let slider_value (_ : t) (range : Range.t) = slider_value range.value range.min range.max range.disabled
+  let stepper (_ : t) (range : Range.t) = stepper range.value range.min range.max range.disabled
+  let choice (_ : t) (choice : Choice.t) = choice_element choice.labels choice.chosen choice.disabled
+  let input_with (_ : t) ?(active = true) ?(invalid = false) ?(read_only = false) field prompt = input_with field prompt active invalid read_only
+
+  (* The rows of a form: each field's label, marked where the focus is, and its control. *)
+  let form b (form : _ Form.t) =
+    let label_width = Array.fold_left (fun widest (entry : _ Form.entry) -> max widest (text_width entry.label)) 0 form.fields in
+    let rows = Ui.gap (Ui.Px measures.screen_gap) (Ui.column ()) in
+    Array.iteri
+      (fun index (entry : _ Form.entry) ->
+        let focused = index = form.focus in
+        let control =
+          match entry.control with
+          | Form.Slider range -> slider_value b range
+          | Form.Stepper range -> stepper b range
+          | Form.Switch toggle -> Ui.toggle_switch ~disabled:toggle.disabled toggle.on
+          | Form.Checkbox toggle -> Ui.checkbox ~checked:toggle.on ~disabled:toggle.disabled ""
+          | Form.Choice shown -> choice b shown
+          | Form.Text field -> input_with b ~active:focused ~invalid:entry.invalid field ""
+        in
+        ignore (Ui.child (form_field entry.label label_width control focused entry.invalid) rows))
+      form.fields;
+    rows
+end
+
+let raw_hints hints = List.map (fun hint -> (Hint.badge hint, hint.Hint.action)) hints
+
+(* Puts what a view returned on the screen. *)
+let show (screen : Screen.t) =
+  Option.iter Ui.status screen.status;
+  let number = Option.fold ~none:(-1) ~some:element_number in
+  let pair = Option.fold ~none:(-1, -1) ~some:(fun (one, other) -> (element_number one, element_number other)) in
+  let sheet_over, sheet_content = pair screen.sheet and popover_beside, popover_content = pair screen.popover in
+  let pages, page = Option.value screen.pages ~default:(0, 0) in
+  show_screen
+    {
+      raw_title = screen.title;
+      raw_title_end = screen.title_end;
+      raw_title_suffix = screen.title_suffix;
+      raw_body = number screen.body;
+      raw_edge_to_edge = screen.edge_to_edge;
+      raw_hints = raw_hints screen.hints;
+      raw_pages = pages;
+      raw_page = page;
+      raw_focus = Option.value screen.focus ~default:(-1);
+      raw_modal = number (Option.map (fun (modal : Modal.t) -> modal.content) screen.modal);
+      raw_modal_hints = (match screen.modal with Some modal -> raw_hints modal.hints | None -> []);
+      raw_notification = screen.notification;
+      raw_sheet_over = sheet_over;
+      raw_sheet_content = sheet_content;
+      raw_popover_beside = popover_beside;
+      raw_popover_content = popover_content;
+    }
+
+(* A screen of an app that opens from a menu: its own model behind the functions of its module,
+   so that pages of different types share a menu, and two of the same type keep apart. *)
+module Page = struct
+  type t = {
+    update : key -> Action.t;
+    view : Builder.t -> Screen.t;
+    tick_interval : unit -> int option;
+    tick : int -> unit;
+  }
+
+  let make ?(tick_interval = fun _ -> None) ?(tick = fun model _ -> model) ~init ~update ~view () =
+    let model = ref (init ()) in
+    {
+      update =
+        (fun key ->
+          let next, action = update !model key in
+          model := next;
+          action);
+      view = (fun b -> view b !model);
+      tick_interval = (fun () -> tick_interval !model);
+      tick = (fun elapsed_ms -> model := tick !model elapsed_ms);
+    }
+end
+
+(* The screens of an app that open from one place, such as a menu, each with its own state for as
+   long as the app runs. One is open at a time: it gets the keys, the frames and the time, and
+   its Back returns to where it was opened from. *)
+module Navigation = struct
+  type t = { pages : (string * Page.t) array; mutable current : int option; held : Held_keys.t }
+
+  let make pages = { pages = Array.of_list pages; current = None; held = Held_keys.create () }
+  let labels navigation = Array.map fst navigation.pages
+
+  (* Opens a page. A key that is down now, such as the Enter that opened it, gives it nothing
+     until it is pressed again. *)
+  let open_page navigation index =
+    if index >= 0 && index < Array.length navigation.pages then begin
+      ignore (Held_keys.hand_over navigation.held);
+      navigation.current <- Some index
+    end
+
+  (* Closes the open page. It gets the releases of the keys still down, and keeps its state. *)
+  let close navigation =
+    match navigation.current with
+    | None -> ()
+    | Some index ->
+        navigation.current <- None;
+        List.iter (fun release -> ignore ((snd navigation.pages.(index)).update release)) (Held_keys.hand_over navigation.held)
+
+  (* Gives a key to the open page and returns what is left of its action: Back closes the page.
+     None when no page is open: the key is the home's. *)
+  let update navigation key =
+    match Held_keys.filter navigation.held key with
+    | None -> Some Action.Stay
+    | Some own -> (
+        match navigation.current with
+        | None -> None
+        | Some index -> (
+            match (snd navigation.pages.(index)).update own with
+            | Action.Back ->
+                close navigation;
+                Some Action.Stay
+            | action -> Some action))
+
+  let view navigation b = Option.map (fun index -> (snd navigation.pages.(index)).view b) navigation.current
+  let tick_interval navigation = Option.bind navigation.current (fun index -> (snd navigation.pages.(index)).tick_interval ())
+  let tick navigation elapsed_ms = Option.iter (fun index -> (snd navigation.pages.(index)).tick elapsed_ms) navigation.current
+end
+
+(* An app that is a menu of pages: F/X choose one, Enter opens it, and its Back returns to the
+   same row. Esc on the menu goes back, which at the root ends the app. *)
+module Menu_app = struct
+  type t = { title : string; navigation : Navigation.t; menu : List_state.t }
+
+  let make ~title pages =
+    { title; navigation = Navigation.make pages; menu = List_state.make ~rows:(measures.body_height / measures.row_height) () }
+
+  let update app key =
+    match Navigation.update app.navigation key with
+    | Some action -> (app, action)
+    | None -> (
+        match List_state.handle_key app.menu key (Array.length app.navigation.pages) with
+        | Some (List_state.Confirm index) ->
+            Navigation.open_page app.navigation index;
+            (app, Action.Stay)
+        | Some List_state.Cancel -> (app, Action.Back)
+        | _ -> (app, Action.Stay))
+
+  let tick_interval app = Navigation.tick_interval app.navigation
+
+  let tick app elapsed_ms =
+    Navigation.tick app.navigation elapsed_ms;
+    app
+
+  let view b app =
+    match Navigation.view app.navigation b with
+    | Some screen -> screen
+    | None ->
+        let labels = Navigation.labels app.navigation in
+        let count = Array.length labels in
+        let hints =
+          (if count > 1 then [ { Hint.keys = Hint.Two (Trigger.Up, Trigger.Down); action = "select" } ] else [])
+          @ (if count > 0 then [ { Hint.keys = Hint.One Trigger.Enter; action = "open" } ] else [])
+          @ [ { Hint.keys = Hint.One Trigger.Back; action = "quit" } ]
+        in
+        Screen.make ~title:app.title ~hints ~body:(Ui.list ~scroll_bar:true app.menu labels) ()
+end
+
+(* Registers the root of the app with the kit: the stubs call it for keys, frames and time. It
+   keeps the latest model, and Back or Quit at the root end the app. Call it once, at the app's
+   entry point, never in a screen another app may open. *)
+module App = struct
+  let quits = function Action.Stay -> false | Action.Back | Action.Quit -> true
+
+  let register ~init ~update ~draw ~tick_interval ~tick =
+    let model = ref None in
+    let current () =
+      match !model with
+      | Some value -> value
+      | None ->
+          let value = init () in
+          model := Some value;
+          value
+    in
+    Callback.register "qubix_handle_key" (fun key ->
+        let next, action = update (current ()) key in
+        model := Some next;
+        quits action);
+    Callback.register "qubix_render" (fun () -> draw (current ()));
+    Callback.register "qubix_tick_interval" (fun () -> Option.value (tick_interval (current ())) ~default:(-1));
+    Callback.register "qubix_tick" (fun elapsed_ms -> model := Some (tick (current ()) elapsed_ms))
+
+  (* The frame of a view: the kit's plain background, then the screen the view returns. *)
+  let draw_view view model =
+    let theme = theme () in
+    clear theme.background;
+    Ui.frame (fun () -> show (view { Builder.theme; status = status () } model))
+
+  let mount ?(tick_interval = fun _ -> None) ?(tick = fun model _ -> model) ~init ~update ~view () =
+    register ~init ~update ~draw:(draw_view view) ~tick_interval ~tick
+
+  (* A root that draws its frames itself, with the canvas and frames of the Ui it opens. *)
+  let mount_render ?(tick_interval = fun _ -> None) ?(tick = fun model _ -> model) ~init ~update ~render () =
+    register ~init ~update ~draw:(fun model -> render model { theme = theme (); status = status () }) ~tick_interval ~tick
 end

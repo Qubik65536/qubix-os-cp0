@@ -37,9 +37,10 @@ let kit_paths () =
       check "cargo" (Str_find.contains text "path = \"../../../my kit/bindings/rust\" }");
       check "both" (not (Str_find.contains text "\"../../kit/"))
   | Error message -> failwith message);
-  (match Zig.kit_paths ~kit:"../k" ~path:"src/dune" "(copy ../../../kit/bindings/ocaml/qubix.ml qubix.ml)" with
-  | Ok text -> check "dune" (text = "(copy ../../k/bindings/ocaml/qubix.ml qubix.ml)")
+  (match Zig.kit_paths ~kit:"../k" ~path:"qubix/dune" "(copy %{env:QUBIX_KIT=../../../kit}/bindings/ocaml/qubix.ml qubix.ml)" with
+  | Ok text -> check "dune" (text = "(copy %{env:QUBIX_KIT=../../k}/bindings/ocaml/qubix.ml qubix.ml)")
   | Error message -> failwith message);
+  check "only the kit" (Result.is_error (Zig.kit_paths ~kit:"../k" ~path:"Cargo.toml" "path = \"../../kitchen\""));
   check "no kit" (Result.is_error (Zig.kit_paths ~kit:"../k" ~path:"Cargo.toml" "[package]\n"))
 
 let package () =

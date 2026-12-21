@@ -1,7 +1,14 @@
-; dune test runs these. The stand-ins replace the kit, which only the app links.
-(test
- (name test_catalogue)
- (libraries catalogue_app)
+; dune test runs these: the catalogue's tests, and the kit's tests of its OCaml binding. The
+; kit's stand-ins replace the kit, which only the app links.
+(rule
+ (copy %{env:QUBIX_KIT=../../../kit}/bindings/ocaml/stand_ins.c stand_ins.c))
+
+(rule
+ (copy %{env:QUBIX_KIT=../../../kit}/bindings/ocaml/test_qubix.ml test_qubix.ml))
+
+(tests
+ (names test_catalogue test_qubix)
+ (libraries qubix catalogue_app)
  (foreign_stubs
   (language c)
   (names stand_ins)))

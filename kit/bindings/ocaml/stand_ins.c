@@ -40,9 +40,9 @@ value qubix_ml_rect_contains(value rect, value x, value y) {
 }
 /* The kit's measures, in the order of Qubix.measures. */
 value qubix_ml_measures() {
-    static const long measures[] = {320, 170, 19, 134, 26, 18, 16, 23, 3, 22};
-    value record = caml_alloc_tuple(10);
-    for (int i = 0; i < 10; i++) Store_field(record, i, Val_long(measures[i]));
+    static const long measures[] = {320, 170, 19, 134, 26, 18, 16, 23, 3, 22, 130};
+    value record = caml_alloc_tuple(11);
+    for (int i = 0; i < 11; i++) Store_field(record, i, Val_long(measures[i]));
     return record;
 }
 value qubix_ml_scale() { return Val_int(1); }
@@ -267,6 +267,22 @@ value qubix_ml_ui_hint(value key, value action) { note("hint %s %s", String_val(
 value qubix_ml_ui_pages(value count, value current) { note("pages %ld %ld", Long_val(count), Long_val(current)); return Val_unit; }
 value qubix_ml_ui_notification(value message) { note("notification %s", String_val(message)); return Val_unit; }
 value qubix_ml_ui_dialog(value message) { note("dialog %s", String_val(message)); return Val_unit; }
+/* A screen notes its title, then each hint the bar would show: a question's replace the
+ * screen's, as in the kit. */
+value qubix_ml_ui_screen(value screen) {
+    if (Field(screen, 0) != Val_none) note("title %s", String_val(Some_val(Field(screen, 0))));
+    int modal = Long_val(Field(screen, 9)) >= 0;
+    for (value hints = Field(screen, modal ? 10 : 5); hints != Val_emptylist; hints = Field(hints, 1))
+        note("hint %s %s", String_val(Field(Field(hints, 0), 0)), String_val(Field(Field(hints, 0), 1)));
+    if (modal) note("modal %ld", Long_val(Field(screen, 9)));
+    return Val_unit;
+}
+value qubix_ml_ui_dialog_box(value message) { note("dialog box %ld %s", made, String_val(message)); return Val_long(made++); }
+value qubix_ml_ui_slider_value(value number) { note("slider value %ld %ld", made, Long_val(number)); return Val_long(made++); }
+value qubix_ml_ui_stepper(value number) { note("stepper %ld %ld", made, Long_val(number)); return Val_long(made++); }
+value qubix_ml_ui_choice() { return made_as("choice"); }
+value qubix_ml_ui_input_with() { return made_as("input with"); }
+value qubix_ml_ui_form_field(value label) { note("form field %ld %s", made, String_val(label)); return Val_long(made++); }
 value qubix_ml_ui_column() { return made_as("column"); }
 value qubix_ml_ui_row() { return made_as("row"); }
 value qubix_ml_ui_box() { return made_as("box"); }

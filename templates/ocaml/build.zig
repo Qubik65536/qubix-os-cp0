@@ -1,5 +1,6 @@
 //! Builds this Qubix app, written in OCaml. dune builds the OCaml code and its runtime into one
-//! object file, and Zig links it with the C stubs into a program that the kit runs.
+//! object file, and Zig links it with the C stubs into a program that the kit runs. The OCaml
+//! binding, qubix.ml and qubix_stubs.c, comes from the kit that build.zig.zon names.
 //!
 //!     zig build           the app, for this computer
 //!     zig build test      dune test, then a run without a screen
@@ -10,12 +11,24 @@
 const std = @import("std");
 const manifest = @import("build.zig.zon");
 
+/// The folder of the kit that build.zig.zon names, in full.
+fn kitFolder(b: *std.Build, kit: *std.Build.Dependency) []const u8 {
+    return kit.builder.root.root_dir.handle.realPathFileAlloc(b.graph.io, ".", b.allocator) catch @panic("the kit's folder can't be read");
+}
+
+/// Runs dune in this folder with the kit's OCaml binding from the kit that build.zig.zon names.
+fn duneRun(b: *std.Build, kit: *std.Build.Dependency, arguments: []const []const u8) *std.Build.Step.Run {
+    const run = b.addSystemCommand(arguments);
+    run.setCwd(b.path("."));
+    run.setEnvironmentVariable("QUBIX_KIT", kitFolder(b, kit));
+    // dune knows when its output is up to date, so let it decide each time.
+    run.has_side_effects = true;
+    return run;
+}
+
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
     const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 2 });
-    const dune = b.addSystemCommand(&.{ "dune", "build", "--root", ".", "./src/app.exe.o" });
-    dune.setCwd(b.path("."));
-    // dune knows when the object is up to date, so let it decide each time.
-    dune.has_side_effects = true;
+    const dune = duneRun(b, kit, &.{ "dune", "build", "--root", ".", "./src/app.exe.o" });
     const ocaml_headers = std.mem.trim(u8, b.run(&.{ "ocamlc", "-where" }), " \n");
 
     const root = b.createModule(.{
@@ -26,7 +39,7 @@ fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Op
         .link_libc = true,
     });
     root.addObjectFile(b.path("_build/default/src/app.exe.o"));
-    root.addCSourceFile(.{ .file = b.path("src/qubix_stubs.c"), .flags = &.{ "-Wall", "-Wextra", "-Werror" } });
+    root.addCSourceFile(.{ .file = kit.path("bindings/ocaml/qubix_stubs.c"), .flags = &.{ "-Wall", "-Wextra", "-Werror" } });
     root.addIncludePath(kit.path("include"));
     root.addIncludePath(.{ .cwd_relative = ocaml_headers });
     if (target.result.os.tag == .linux) {
@@ -56,9 +69,8 @@ pub fn build(b: *std.Build) void {
     const app = addApp(b, target, optimize);
     b.installArtifact(app);
 
-    const unit_tests = b.addSystemCommand(&.{ "dune", "test", "--root", "." });
-    unit_tests.setCwd(b.path("."));
-    unit_tests.has_side_effects = true;
+    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 2 });
+    const unit_tests = duneRun(b, kit, &.{ "dune", "test", "--root", "." });
     const test_step = b.step("test", "Run dune test, then start the app without a screen and press keys");
     test_step.dependOn(&unit_tests.step);
     test_step.dependOn(&addSmokeTest(b, app).step);

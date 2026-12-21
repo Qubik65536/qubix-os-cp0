@@ -1,0 +1,146 @@
+(* Tests of what the OCaml binding gives an app above the C interface: bindings and their hints,
+   a question, controls, a form, a menu of two counters and the screen they return. An app's
+   dune test runs them with the kit's stand-ins. *)
+
+open Qubix
+
+(* What the stand-ins noted since the last read, one call to a line. *)
+external notes : unit -> string = "stand_in_notes"
+
+let check label condition = if not condition then failwith ("failed: " ^ label)
+let key ?(character = '\000') named = { named; character; down = true; ctrl = false; alt = false; shift = false; fn = false; repeat = false; sym = false }
+let typed character = key ~character Key.character
+let held key = { key with repeat = true }
+let badges hints = List.map (fun hint -> Hint.badge hint ^ " " ^ hint.Hint.action) hints
+
+(* Counter, as an app writes it: a model, update and view. *)
+module Counter = struct
+  type row = { label : string; value : int }
+  type model = { parts : row; question : Confirmation.t option }
+  type command = Less | More | Reset | Leave
+
+  let init () = { parts = { label = "Parts"; value = 7 }; question = None }
+
+  let keys =
+    Bindings.make
+      [
+        Binding.repeatable Less Left "-";
+        Binding.repeatable More Right "+";
+        Binding.press Reset Enter "reset";
+        Binding.press Leave Back "back";
+      ]
+
+  let update model key =
+    let set value = ({ model with parts = { model.parts with value } }, Action.Stay) in
+    match model.question with
+    | Some question -> (
+        match Confirmation.update question key with
+        | Pending next -> ({ model with question = Some next }, Action.Stay)
+        | Cancelled -> ({ model with question = None }, Action.Stay)
+        | Confirmed -> ({ parts = { model.parts with value = 0 }; question = None }, Action.Stay))
+    | None -> (
+        match Bindings.match_key keys key with
+        | Some Less -> set (max 0 (model.parts.value - 1))
+        | Some More -> set (min 65535 (model.parts.value + 1))
+        | Some Reset ->
+            let question = Confirmation.make ~message:"Reset the count?" ~cancel:"Keep" ~confirm:"Reset" ~default:Cancel () in
+            ({ model with question = Some question }, Action.Stay)
+        | Some Leave -> (model, Action.Back)
+        | None -> (model, Action.Stay))
+
+  let view b model =
+    Screen.make ~title:"parts"
+      ~body:(Builder.list_row b model.parts.label ~value:(string_of_int model.parts.value))
+      ~hints:(Bindings.hints keys)
+      ?modal:(Option.map (Builder.dialog b) model.question)
+      ()
+end
+
+let test_bindings () =
+  check "enter resets" (Bindings.match_key Counter.keys (key Key.enter) = Some Counter.Reset);
+  check "a held enter does nothing" (Bindings.match_key Counter.keys (held (key Key.enter)) = None);
+  check "a held c counts" (Bindings.match_key Counter.keys (held (typed 'c')) = Some Counter.More);
+  check "ctrl+c is not c" (Bindings.match_key Counter.keys { (typed 'c') with ctrl = true } = None);
+  check "the hints name the keys" (badges (Bindings.hints Counter.keys) = [ "z -"; "c +"; "ent reset"; "esc back" ]);
+  let moved = Bindings.group (Bindings.remap Counter.keys Counter.Reset Trigger.Space) Counter.Less Counter.More "count" in
+  check "a remap and a group move the hints" (badges (Bindings.hints moved) = [ "z/c count"; "spc reset"; "esc back" ]);
+  let pages = Bindings.group (Bindings.make [ Binding.press 0 (Trigger.Named Key.pgup) ""; Binding.press 1 (Trigger.Named Key.pgdn) "" ]) 0 1 "page" in
+  check "two keys share a badge" (badges (Bindings.hints pages) = [ "fn+l/m page" ])
+
+let test_counter () =
+  let before = Counter.init () in
+  let after, action = Counter.update before (typed 'c') in
+  check "the model before stays" (before.parts.value = 7);
+  check "c counts" (after.parts.value = 8 && action = Action.Stay);
+  let asking, _ = Counter.update after (key Key.enter) in
+  let asking, _ = Counter.update asking (held (key Key.enter)) in
+  let kept, _ = Counter.update asking (key Key.enter) in
+  check "keep leaves the count" (kept.parts.value = 8 && kept.question = None);
+  let asking, _ = Counter.update kept (key Key.enter) in
+  let moved, _ = Counter.update asking (typed 'c') in
+  let reset, _ = Counter.update moved (key Key.enter) in
+  check "reset sets it to zero" (reset.parts.value = 0);
+  check "esc leaves" (snd (Counter.update reset (key Key.esc)) = Action.Back)
+
+let test_question () =
+  let apply = Confirmation.make ~confirm_disabled:true ~message:"Apply?" ~cancel:"Review" ~confirm:"Apply" ~default:Confirm () in
+  (match Confirmation.update apply (key Key.enter) with
+  | Pending next -> check "a disabled answer offers no enter" (badges (Confirmation.hints next) = [ "z/c move"; "esc review" ])
+  | _ -> failwith "failed: a disabled answer can't be given");
+  check "esc cancels" (Confirmation.update apply (key Key.esc) = Cancelled)
+
+let test_controls () =
+  let volume = Range.make ~step:10 95 in
+  let volume, outcome = Range.update volume (typed 'c') in
+  check "a slider stops at its limit" (volume.value = 100 && outcome = Changed);
+  check "at the limit nothing changes" (snd (Range.update volume (typed 'c')) = Used);
+  check "esc is for the screen" (snd (Range.update volume (key Key.esc)) = Ignored);
+  let wifi, _ = Toggle.update (Toggle.make false) (key Key.enter) in
+  check "a switch turns over" (wifi.on && snd (Toggle.update wifi (held (key Key.enter))) = Ignored);
+  let mode, _ = Choice.update (Choice.make [| "Type"; "Mouse"; "Media" |]) (typed 'z') in
+  check "a choice goes round" (Choice.label mode = "Media" && badges (Choice.hints mode) = [ "z/c choose" ])
+
+type setting = Volume | Brightness
+
+let test_form () =
+  let form = Form.make [ Form.field Volume "Volume" (Slider (Range.make ~step:10 70)); Form.field Brightness "Brightness" (Slider (Range.make ~step:5 40)) ] in
+  let form, first = Form.update form (typed 'c') in
+  let form, moved = Form.update form (typed 'x') in
+  let form, second = Form.update form (typed 'c') in
+  check "the form names the field that changed" (first = `Changed Volume && moved = `Used && second = `Changed Brightness);
+  check "each field keeps its value" (Form.number form Volume = 80 && Form.number form Brightness = 45);
+  let form, _ = Form.update form (key Key.tab) in
+  check "tab goes round" (Form.focus form = Volume);
+  check "the hints are the form's, then the control's" (badges (Form.hints form) = [ "f/x field"; "z -"; "c +" ])
+
+let test_menu () =
+  let page () = Page.make ~init:Counter.init ~update:Counter.update ~view:Counter.view () in
+  let tools = Menu_app.make ~title:"tools" [ ("counter", page ()); ("counter 2", page ()) ] in
+  let press tools key = snd (Menu_app.update tools key) in
+  List.iter (fun key -> check "the menu stays" (press tools key = Action.Stay)) [ key Key.enter; typed 'c'; held (typed 'c'); key Key.esc ];
+  List.iter (fun key -> ignore (press tools key)) [ typed 'x'; key Key.enter; typed 'z' ];
+  ignore (notes ());
+  Ui.frame (fun () -> show (Menu_app.view { Builder.theme = theme (); status = status () } tools));
+  check "the open counter has the screen" (List.mem "title parts" (String.split_on_char '\n' (notes ())));
+  ignore (press tools (key Key.esc));
+  check "esc on the menu leaves the app" (press tools (key Key.esc) = Action.Back);
+  check "the root ends at back and quit" (App.quits Action.Back && App.quits Action.Quit && not (App.quits Action.Stay))
+
+let test_screen () =
+  let model, _ = Counter.update (Counter.init ()) (key Key.enter) in
+  ignore (notes ());
+  Ui.frame (fun () -> show (Counter.view { Builder.theme = theme (); status = status () } model));
+  let shown = notes () in
+  let has line = List.mem line (String.split_on_char '\n' shown) in
+  check "the screen has its title" (has "title parts");
+  check "a question's hints replace the screen's" (has "hint esc keep" && not (has "hint ent reset"))
+
+let () =
+  test_bindings ();
+  test_counter ();
+  test_question ();
+  test_controls ();
+  test_form ();
+  test_menu ();
+  test_screen ();
+  print_endline "qubix: all tests passed"

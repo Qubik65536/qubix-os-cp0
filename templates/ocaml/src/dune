@@ -4,10 +4,11 @@
 
 (library
  (name catalogue_app)
- (modules :standard \ app))
+ (modules :standard \ app)
+ (libraries qubix))
 
 (executable
  (name app)
  (modules app)
  (modes object)
- (libraries catalogue_app))
+ (libraries qubix catalogue_app))

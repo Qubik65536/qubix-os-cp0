@@ -3,6 +3,10 @@
  * building screens with the Ui, go to the frame being rendered. */
 #include <qubix.h>
 
+#if QUBIX_INTERFACE != 2
+#error "qubix_stubs.c is written for revision 2 of the kit's C interface, and qubix.h has another: take both from one kit"
+#endif
+
 #include <caml/alloc.h>
 #include <caml/callback.h>
 #include <caml/memory.h>
@@ -212,7 +216,7 @@ value qubix_ml_measures(value unit) {
     (void)unit;
     static const int32_t measures[] = {QUBIX_SCREEN_WIDTH, QUBIX_SCREEN_HEIGHT, QUBIX_CONTENT_Y,     QUBIX_CONTENT_HEIGHT, QUBIX_ROW_HEIGHT,
                                        QUBIX_COMPACT_HEIGHT, QUBIX_DENSE_HEIGHT, QUBIX_FIELD_HEIGHT, QUBIX_SCREEN_GAP,
-                                       QUBIX_TITLE_ROOM};
+                                       QUBIX_TITLE_ROOM,     QUBIX_BODY_HEIGHT};
     value record = caml_alloc_tuple(sizeof measures / sizeof measures[0]);
     for (size_t index = 0; index < sizeof measures / sizeof measures[0]; index++) Store_field(record, index, Val_int(measures[index]));
     return record;
@@ -599,6 +603,86 @@ value qubix_ml_ui_pages(value count, value current) {
 value qubix_ml_ui_notification(value message) {
     qubix_ui_notification(String_val(message), caml_string_length(message));
     return Val_unit;
+}
+
+/* Hints of OCaml, (badge, action) pairs, as the C interface takes them; as many as the bar holds. */
+static size_t hints_of(value list, qubix_hint *hints) {
+    size_t count = 0;
+    for (; list != Val_emptylist && count < QUBIX_MAX_HINTS; list = Field(list, 1), count++) {
+        value pair = Field(list, 0);
+        hints[count] = (qubix_hint){String_val(Field(pair, 0)), caml_string_length(Field(pair, 0)), String_val(Field(pair, 1)),
+                                    caml_string_length(Field(pair, 1))};
+    }
+    if (list != Val_emptylist) qubix_limit_reached(QUBIX_LIMIT_HINTS, QUBIX_MAX_HINTS);
+    return count;
+}
+
+static qubix_string optional_string(value option) {
+    if (option == Val_none) return (qubix_string){NULL, 0};
+    return string_of(Some_val(option));
+}
+
+/* A Qubix.raw_screen, its fields in order. The kit copies its text before the call returns. */
+value qubix_ml_ui_screen(value screen) {
+    qubix_hint hints[QUBIX_MAX_HINTS], modal_hints[QUBIX_MAX_HINTS];
+    qubix_screen raw = {
+        .title = optional_string(Field(screen, 0)),
+        .title_keep = Bool_val(Field(screen, 1)) ? QUBIX_KEEP_END : QUBIX_KEEP_START,
+        .title_suffix = string_of(Field(screen, 2)),
+        .body = element_of(Field(screen, 3)),
+        .edge_to_edge = Bool_val(Field(screen, 4)),
+        .hints = hints,
+        .hint_count = hints_of(Field(screen, 5), hints),
+        .pages = (uint32_t)Long_val(Field(screen, 6)),
+        .page = (uint32_t)Long_val(Field(screen, 7)),
+        .focus = (int32_t)Long_val(Field(screen, 8)),
+        .modal = element_of(Field(screen, 9)),
+        .modal_hints = modal_hints,
+        .modal_hint_count = hints_of(Field(screen, 10), modal_hints),
+        .notification = optional_string(Field(screen, 11)),
+        .sheet_over = element_of(Field(screen, 12)),
+        .sheet_content = element_of(Field(screen, 13)),
+        .popover_beside = element_of(Field(screen, 14)),
+        .popover_content = element_of(Field(screen, 15)),
+        .status = NULL,
+    };
+    qubix_ui_screen(&raw);
+    return Val_unit;
+}
+
+value qubix_ml_ui_dialog_box(value message, value answers, value focus, value disabled) {
+    qubix_string strings[QUBIX_MAX_LABELS];
+    size_t count = strings_of(answers, strings);
+    qubix_tabs_state state = tabs_state_of(focus);
+    return Val_long(qubix_ui_dialog_box(String_val(message), caml_string_length(message), strings, count, &state, (int32_t)Long_val(disabled)));
+}
+
+static qubix_range range_of(value number, value low, value high, value disabled) {
+    return (qubix_range){(int32_t)Long_val(number), (int32_t)Long_val(low), (int32_t)Long_val(high), Bool_val(disabled)};
+}
+
+value qubix_ml_ui_slider_value(value number, value low, value high, value disabled) {
+    qubix_range range = range_of(number, low, high, disabled);
+    return Val_long(qubix_ui_slider_value(&range));
+}
+
+value qubix_ml_ui_stepper(value number, value low, value high, value disabled) {
+    qubix_range range = range_of(number, low, high, disabled);
+    return Val_long(qubix_ui_stepper(&range));
+}
+
+value qubix_ml_ui_choice(value labels, value chosen, value disabled) {
+    qubix_string strings[QUBIX_MAX_LABELS];
+    size_t count = strings_of(labels, strings);
+    return Val_long(qubix_ui_choice(strings, count, (uint32_t)Long_val(chosen), Bool_val(disabled)));
+}
+
+value qubix_ml_ui_input_with(value field, value prompt, value active, value invalid, value read_only) {
+    return Val_long(qubix_ui_input_with(Int_val(field), String_val(prompt), caml_string_length(prompt), Bool_val(active), Bool_val(invalid), Bool_val(read_only)));
+}
+
+value qubix_ml_ui_form_field(value label, value width, value control, value focused, value invalid) {
+    return Val_long(qubix_ui_form_field(String_val(label), caml_string_length(label), Int_val(width), element_of(control), Bool_val(focused), Bool_val(invalid)));
 }
 
 value qubix_ml_ui_dialog(value message, value answers, value focus) {
