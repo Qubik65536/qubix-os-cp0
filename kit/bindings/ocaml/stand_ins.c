@@ -178,6 +178,7 @@ value qubix_ml_example_done() {
     note("example done");
     return Val_unit;
 }
+value qubix_ml_help_open() { note("help open"); return Val_unit; }
 
 static value made_as(const char *what) {
     note("%s %ld", what, made);
@@ -281,6 +282,8 @@ value stand_in_render_view(value unit) {
     return Val_unit;
 }
 value qubix_ml_ui_hint(value key, value action) { note("hint %s %s", String_val(key), String_val(action)); return Val_unit; }
+value qubix_ml_ui_help(value key, value action) { note("help %s %s", String_val(key), String_val(action)); return Val_unit; }
+value qubix_ml_ui_own_help() { note("own help"); return Val_unit; }
 value qubix_ml_ui_pages(value count, value current) { note("pages %ld %ld", Long_val(count), Long_val(current)); return Val_unit; }
 value qubix_ml_ui_notification(value message) { note("notification %s", String_val(message)); return Val_unit; }
 value qubix_ml_ui_dialog(value message) { note("dialog %s", String_val(message)); return Val_unit; }

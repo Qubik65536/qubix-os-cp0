@@ -351,9 +351,13 @@ pub const Walkthrough = struct {
                 ui.hints(&.{ .{ .key = "ent", .action = "tour" }, .{ .key = "esc", .action = "later" } });
                 ui.dialog("Home is ready. Take the launcher tour? 7 key lessons, 24 examples.", &offer_answers, focus);
             },
-            .tour => if (facts.on_home or facts.in_search) {
-                var buffer: [2]kit.widgets.Hint = undefined;
-                ui.hints(self.tour.exerciseHints(facts, &buffer));
+            .tour => {
+                // Fn+H opens the How to of the example.
+                ui.ownHelp();
+                if (facts.on_home or facts.in_search) {
+                    var buffer: [2]kit.widgets.Hint = undefined;
+                    ui.hints(self.tour.exerciseHints(facts, &buffer));
+                }
             },
             else => {},
         }

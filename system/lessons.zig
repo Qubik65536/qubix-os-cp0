@@ -395,6 +395,8 @@ pub const Practice = struct {
     }
 
     pub fn view(self: *const Practice, ui: *kit.Ui) void {
+        // Fn+H opens and closes the reference of the lessons.
+        ui.ownHelp();
         if (self.reference) |*list| return self.viewReference(ui, list);
         const count = self.range.end - self.range.first;
         const number = self.lesson - self.range.first;

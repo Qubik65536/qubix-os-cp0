@@ -157,6 +157,18 @@ pub const Builder = struct {
         self.frame.useTheme(own);
     }
 
+    /// Keys that work here beside those of the hint bar, for the help that Fn+H opens, such as
+    /// "ctrl+s" and "save". The hints are in it already. Their text must last until the frame is
+    /// painted, as constant text and that of b.format do.
+    pub fn help(self: Builder, others: []const widgets.Hint) void {
+        self.frame.help(others);
+    }
+
+    /// This screen handles Fn+H itself, the key .help, such as to show a guide of its own.
+    pub fn ownHelp(self: Builder) void {
+        self.frame.ownHelp();
+    }
+
     /// A line of text, copied into the frame. Several lines with .wrap().
     pub fn text(self: Builder, value: []const u8) Element {
         return self.frame.text(value);

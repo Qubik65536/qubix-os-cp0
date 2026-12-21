@@ -33,6 +33,7 @@ enum {
     QUBIX_MAX_LIST_ITEMS = 512,   /* rows of a list, or rows in view of a list window */
     QUBIX_MAX_LABELS = 32,        /* tabs, answers, menu actions, choices, steps, description pairs */
     QUBIX_MAX_HINTS = 8,          /* hints on the hint bar */
+    QUBIX_MAX_HELP_KEYS = 16,     /* keys that the help shows after the hints */
     QUBIX_MAX_FIELDS = 16,        /* text fields open at once */
     QUBIX_MAX_TABLE_COLUMNS = 16,
     QUBIX_MAX_TABLE_ROWS = 64,
@@ -280,6 +281,10 @@ size_t qubix_state_path(const char *name, size_t name_length, char *buffer, size
 const char *qubix_example_name(size_t *length);
 void qubix_example_done(void);
 
+/* Opens the help of the screen, for an app with another way to it than Fn+H. Call it for a key, in
+ * qubix_app_handle_key. A screen with a help of its own may call it too. */
+void qubix_help_open(void);
+
 /* SPI through Linux's spidev, for the radios and readers of the caps, such as /dev/spidev0.1.
  * Up to QUBIX_MAX_SPI are open at once; each has a number, or -1 when it can't be opened: not
  * Linux, no such device, or a mode other than 0 to 3. A transfer sends length bytes of out
@@ -377,6 +382,13 @@ void qubix_ui_add(qubix_element element); /* into the root, under what is there 
 void qubix_ui_title(const char *title, size_t length);
 void qubix_ui_status(const qubix_status *status); /* what the title bar shows, all of it kept */
 void qubix_ui_hint(const char *key, size_t key_length, const char *action, size_t action_length);
+/* Keys that work here beside those of the hint bar, for the help that Fn+H opens over any screen
+ * of the Ui, such as "ctrl+s" and "save". The hints are in it already. It copies the text, and may
+ * be called more than once. */
+void qubix_ui_help(const qubix_hint *keys, size_t count);
+/* This screen handles Fn+H itself, the key QUBIX_KEY_HELP, such as to show a guide of its own.
+ * Say it in each frame of the screen. */
+void qubix_ui_own_help(void);
 void qubix_ui_pages(uint32_t count, uint32_t current);
 void qubix_ui_notification(const char *message, size_t length);
 

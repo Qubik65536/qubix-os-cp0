@@ -195,9 +195,27 @@ A modified key must not trigger the plain tap or hold action.
 Help uses Fn+H because the H key prints **help** in orange, the Fn layer.
 It never types, so it works in text fields too. In a browser, F1 stands in.
 
-Two of these are planned: the menu of a Home tile on a tap of Tab, and Fn+H on every screen.
-Today Fn+H works in the lessons, the tour and the catalogue. The others are built. The
+One of these is planned: the menu of a Home tile on a tap of Tab. The others are built. The
 [modifiers](device.md#checked-on-a-device) are checked on the device.
+
+### Help on Fn+H
+
+![The help of Home: its keys as badges, with what each does beside them](pictures/help.png)
+
+**Built; tested headless, not yet tried on a device.** Fn+H opens the help of the screen in
+front, in every app and screen that uses the kit's Ui, also while a text field has the keys. It
+covers the content between the bars. Each key is a badge with its action beside it: first the
+screen's hints, also those the hint bar has no room for, then after a small gap the keys that
+the app adds. A long help scrolls with F/X or the arrows. Esc or Fn+H closes it.
+
+- While it is open every key is its own, and time and background work go on. A key held when it
+  opens or closes does nothing in the app until it is pressed again.
+- Over a question it lists the keys of the question, as the others wait until it closes.
+- Home, Search and Quick Controls add the keys that work everywhere: Fn+Tab, and Esc and Tab
+  held. The lock screen has no help.
+- The lessons, the tour and the catalogue's guide have a help of their own on Fn+H.
+- A screen that draws its bars itself has a help once it names its keys, as Home does. Without
+  them the app gets Fn+H, as the games and the Christmas tree do.
 
 ## Search
 
@@ -2701,9 +2719,10 @@ Details on the device, where the sketches are silent:
   next example. While an example runs on Home, the lock screen or Search, the
   hint bar shows its first key and **esc guide**. Once it is done, a check mark
   follows them, with **done** when it fits before the page dots.
-- **In an app** the app's own hints show, and the app takes every key, Fn+H too.
-  How to opens from the guide card, Home or a list. Quitting the app returns to
-  the guide, or to the list in the network, sound and games examples.
+- **In an app** the app's own hints show, and the app takes the keys. Fn+H shows the
+  app's [help](#help-on-fnh). How to opens from the guide card, Home or a list.
+  Quitting the app returns to the guide, or to the list in the network, sound and
+  games examples.
 - **The cube** of the typing breaks is the lock screen's cube at rest, smaller.
 - **A fresh image** is one whose maker left the file `/etc/qubix/fresh-image`.
   Nothing else counts, so an existing system never runs OS setup.
@@ -2828,7 +2847,7 @@ opens the [tour guide](#returning-to-the-guide). On Home, one Esc opens it.
 Replay the [keyboard guide](#practise-the-keyboard) from Search or the tour summary.
 **Guides are replayed through Search.** On Home, press Space, type `gui` and press
 Enter for **Keyboard guide**, or type `tour` for **Launcher tour**. Home has no tile
-for them, and Fn+H on Home stays free for the planned key help.
+for them, and Fn+H on Home shows its keys.
 
 **How to** shows three steps for each example, including where to start,
 what needs setting up and which keys to use. Open it from the browser

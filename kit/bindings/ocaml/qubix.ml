@@ -347,6 +347,10 @@ external state_path : string -> string option = "qubix_ml_state_path"
 external example_name : unit -> string option = "qubix_ml_example_name"
 external example_done : unit -> unit = "qubix_ml_example_done"
 
+(* Opens the help of the screen, for an app with another way to it than Fn+H. Call it for a key. A
+   screen with a help of its own may call it too. *)
+external open_help : unit -> unit = "qubix_ml_help_open"
+
 (* An SPI device of a cap, such as /dev/spidev0.1, by number: None when it can't be opened (not
    Linux, no such device, or a mode other than 0 to 3). A transfer sends the bytes and puts what
    came back in their place, with chip select held. *)
@@ -548,6 +552,15 @@ module Ui = struct
   external dialog : string -> string array -> Tabs_state.t -> unit = "qubix_ml_ui_dialog" [@@noalloc]
 
   let hints all = List.iter (fun (key, action) -> hint key action) all
+
+  external help_key : string -> string -> unit = "qubix_ml_ui_help" [@@noalloc]
+
+  (* Keys that work here beside those of the hint bar, for the help that Fn+H opens, such as
+     ("ctrl+s", "save"). The hints are in it already. *)
+  let help others = List.iter (fun (key, action) -> help_key key action) others
+
+  (* This screen handles Fn+H itself, Key.help, such as to show a guide of its own. *)
+  external own_help : unit -> unit = "qubix_ml_ui_own_help" [@@noalloc]
 
   (* Elements. *)
   external column : unit -> element = "qubix_ml_ui_column" [@@noalloc]
@@ -1284,6 +1297,8 @@ module Builder = struct
 
   let theme b = b.theme
   let status b = b.status
+  let help (_ : t) others = Ui.help others
+  let own_help (_ : t) = Ui.own_help ()
   let text (_ : t) value = Ui.text value
   let list_row (_ : t) ?value ?(selected = false) label = Ui.list_row ~selected (Ui.item ?value label)
 

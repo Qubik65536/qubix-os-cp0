@@ -7,6 +7,9 @@ const std = @import("std");
 
 const Mode = enum(u32) { launcher = 0, grid = 1, search = 3, bars = 8, form = 10 };
 var system: System = .{};
+// As in the runtime: the keys that are down, and the help that Fn+H opens.
+var system_held: kit.HeldKeys = .{};
+var system_help: kit.help.Layer = .{};
 var canvas: kit.Canvas = .{};
 var frame: [kit.max_frame_size]u8 = undefined;
 var data: [2048]u8 = undefined;
@@ -16,13 +19,17 @@ export fn input() [*]u8 {
 }
 export fn start() void {
     system = .{};
+    system_held = .{};
+    system_help = .{};
     env = kit.Environment.init();
     env.status = .{ .clock = .{ 14, 7 }, .battery = 82, .wifi = 3, .date = .{ .year = 2026, .month = 12, .day = 18 }, .uptime = 192 };
 }
 export fn event(len: usize) void {
     const e = kit.Event.parse(data[0..len]) catch return;
     env.apply(e);
-    if (e == .key) _ = system.handleKey(e.key);
+    if (e != .key) return;
+    const key = system_held.filter(e.key) orelse return;
+    _ = system_help.handleKey(&system, &system_held, key, &canvas, env.context());
 }
 export fn wait(ms: u32) void {
     system.tick(ms);
@@ -70,7 +77,7 @@ export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
     const c = &canvas;
     var lines = std.mem.splitScalar(u8, data[0..len], '\n');
     if (mode == .launcher) {
-        system.render(c, env.context());
+        system_help.draw(&system, c, env.context());
         return encode(c);
     }
     c.clear(t.background);
@@ -108,11 +115,15 @@ export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
 
 // The catalogue app, as the native one runs it: keys, time, device events and frames.
 var catalogue: app.Catalogue = .{};
+var catalogue_held: kit.HeldKeys = .{};
+var catalogue_help: kit.help.Layer = .{};
 const demos = app.demos.all;
 
 /// Starts the catalogue over, with every demo as it starts.
 export fn appStart() void {
     catalogue = .{};
+    catalogue_held = .{};
+    catalogue_help = .{};
     for (demos) |entry| entry.reset();
 }
 
@@ -121,7 +132,10 @@ export fn appStart() void {
 export fn appEvent(len: usize) void {
     const e = kit.Event.parse(data[0..len]) catch return;
     switch (e) {
-        .key => |key| _ = catalogue.handleKey(key),
+        .key => |pressed| {
+            const key = catalogue_held.filter(pressed) orelse return;
+            _ = catalogue_help.handleKey(&catalogue, &catalogue_held, key, &canvas, env.context());
+        },
         .tick => |ms| catalogue.tick(ms),
         else => env.apply(e),
     }
@@ -135,13 +149,15 @@ export fn appInterval() i32 {
 
 export fn appPaint(scale: u32) [*]u8 {
     canvas.setScale(scale);
-    kit.ui.draw(&catalogue, &canvas, env.context());
+    catalogue_help.draw(&catalogue, &canvas, env.context());
     return encode(&canvas);
 }
 
 /// Opens a demo as its list would, for a link: Esc goes back to its list.
 export fn appOpen(index: usize) void {
-    if (index < demos.len) catalogue.show(index);
+    if (index >= demos.len) return;
+    catalogue_help = .{};
+    catalogue.show(index);
 }
 
 /// Puts one demo back as it starts, for a run that starts the same each time.

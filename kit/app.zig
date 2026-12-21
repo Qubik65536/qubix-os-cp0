@@ -49,6 +49,9 @@
 //! the Enter that opened the app, or a key held while a program it opened was in front, gives
 //! it nothing until it is pressed again.
 //!
+//! Fn+H opens the help of the screen in front, which the kit draws over the app: see ui/help.zig.
+//! While it is open the app gets time, but no keys.
+//!
 //! With QUBIX_CLOCK=manual, time passes only with "tick" events, so a test sees the same
 //! frames every time.
 
@@ -62,8 +65,9 @@ const HeldKeys = @import("held_keys.zig").HeldKeys;
 const Host = @import("host.zig").Host;
 const settings = @import("settings.zig");
 const themes = @import("theme.zig");
+const help_module = @import("ui/help.zig");
+const Help = help_module.Layer;
 const Ui = @import("ui/ui.zig").Ui;
-const drawView = @import("ui/ui.zig").draw;
 const widgets = @import("widgets.zig");
 
 /// What a key event asks for. Screens and apps return the same actions: a parent handles
@@ -194,11 +198,6 @@ fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app:
     return false;
 }
 
-/// Draws the app's frame: with its view and the Ui, or by its own render.
-fn draw(app: anytype, context: Context) void {
-    if (@hasDecl(std.meta.Child(@TypeOf(app)), "view")) drawView(app, &canvas, context) else app.render(&canvas, context);
-}
-
 /// Passes the time to the app. Returns true when the app quits.
 fn tickApp(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app: anytype, elapsed_ms: u32) !bool {
     const App = std.meta.Child(@TypeOf(app));
@@ -214,6 +213,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     const has_ticks = comptime @hasDecl(App, "tick");
     const keeps_open = comptime @hasDecl(App, "left");
     var held: HeldKeys = .{};
+    var help: Help = .{};
     shown_length = 0;
     if (@hasDecl(App, "start") and try act(io, host, environment, &held, app, app.start())) return;
     var needs_frame = true;
@@ -229,7 +229,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         // Events that arrived together need only one frame.
         if (needs_frame and !hidden and !host.hasPending()) {
             canvas.setScale(environment.scale);
-            draw(app, environment.context());
+            help.draw(app, &canvas, environment.context());
             if (hold) |shown| widgets.drawHoldNotice(&canvas, &environment.theme, shown);
             const size = canvas.frameSize();
             canvas.encodeRgb565(frame[0..size]);
@@ -293,7 +293,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (is_switch_key and !keeps_open) continue;
         if (event == .key) {
             const key = held.filter(event.key) orelse continue;
-            if (try act(io, host, environment, &held, app, app.handleKey(key))) return;
+            if (try act(io, host, environment, &held, app, help.handleKey(app, &held, key, &canvas, environment.context()))) return;
         }
         needs_frame = true;
     }
@@ -523,7 +523,7 @@ const Listener = struct {
 };
 
 /// Runs a Listener on event lines, as the emulator sends them, and returns what it heard.
-fn listen(lines: []const u8, listener: *Listener) ![]const u8 {
+fn listen(lines: []const u8, listener: anytype) ![]const u8 {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -536,6 +536,91 @@ fn listen(lines: []const u8, listener: *Listener) ![]const u8 {
     var environment: Environment = .init();
     try loop(io, &host, &environment, listener, true);
     return listener.heard[0..listener.count];
+}
+
+/// A Listener with a screen of the Ui, for the tests of the help. O shows a screen with a help of its own.
+const Reader = struct {
+    heard: [32]u8 = undefined,
+    count: usize = 0,
+    ticked_ms: u32 = 0,
+    own: bool = false,
+
+    pub fn handleKey(self: *Reader, event: events.KeyEvent) Action {
+        self.heard[self.count] = if (event.key == .character) event.key.character else @tagName(event.key.named)[0];
+        self.heard[self.count + 1] = switch (event.phase()) {
+            .press => '+',
+            .repeat => '=',
+            .release => '-',
+        };
+        self.count += 2;
+        if (event.down and event.key == .character and event.key.character == 'o') self.own = true;
+        if (event.phase() == .press and event.is(.tab)) help_module.open();
+        // Space ends the app when it comes up.
+        return if (!event.down and event.is(.space)) .quit else .none;
+    }
+
+    pub fn view(self: *const Reader, ui: *Ui) void {
+        ui.title("reader");
+        ui.hint("esc", "back");
+        if (self.own) ui.ownHelp();
+    }
+
+    pub fn tickInterval(_: *const Reader) ?u32 {
+        return 1000;
+    }
+
+    pub fn tick(self: *Reader, elapsed_ms: u32) void {
+        self.ticked_ms += elapsed_ms;
+    }
+};
+
+test "Fn+H opens the help once, which takes every key while time goes on, and Esc closes it" {
+    var reader: Reader = .{};
+    const heard = try listen(
+        \\key down a
+        \\key down help
+        \\key repeat help
+        \\key repeat a
+        \\key up a
+        \\key up help
+        \\key down b
+        \\tick 1000
+        \\key down x
+        \\key down esc
+        \\key repeat b
+        \\key up b
+        \\key repeat esc
+        \\key up esc
+        \\key up x
+        \\key down c
+        \\key up c
+        \\
+    , &reader);
+    // The release of A comes when the help opens; B, X, Esc and Fn+H belong to the help.
+    try std.testing.expectEqualStrings("a+a-c+c-", heard);
+    try std.testing.expectEqual(1000, reader.ticked_ms);
+}
+
+test "Fn+H closes the help too, and an app can open it with a key of its own" {
+    var reader: Reader = .{};
+    try std.testing.expectEqualStrings("b+", try listen("key down help\nkey up help\nkey down a\nkey down help\nkey up help\nkey down b\n", &reader));
+    reader = .{};
+    // Tab opens it, and its release goes to the app, which saw it go down.
+    try std.testing.expectEqualStrings("t+t-b+", try listen("key down tab\nkey up tab\nkey down a\nkey down esc\nkey down b\n", &reader));
+}
+
+test "a screen with a help of its own gets Fn+H, also when it came just before" {
+    var reader: Reader = .{};
+    const heard = try listen("key down o\nkey down help\nkey repeat help\nkey up help\nkey down b\n", &reader);
+    try std.testing.expectEqualStrings("o+h+h=h-b+", heard);
+    // An app that draws every pixel itself gets it too.
+    var listener: Listener = .{};
+    try std.testing.expectEqualStrings("h+h-a+", try listen("key down help\nkey up help\nkey down a\n", &listener));
+}
+
+test "a release that ends the app comes before the help" {
+    var reader: Reader = .{};
+    try std.testing.expectEqualStrings("s+s-", try listen("key down space\nkey down help\nkey down b\n", &reader));
 }
 
 test "a key that went down before the app started gives it no repeat and no release" {
@@ -617,7 +702,8 @@ test "an app with view gets a cleared canvas and the kit's bars" {
     var viewer: Viewer = .{};
     canvas.setScale(1);
     canvas.clear(.{ .r = 1, .g = 2, .b = 3 });
-    draw(&viewer, .{ .theme = &theme, .status = .{} });
+    var help: Help = .{};
+    help.draw(&viewer, &canvas, .{ .theme = &theme, .status = .{} });
     // The background, the title bar's line, and the text in the content box.
     try std.testing.expectEqual(theme.background, canvas.pixels[2 * canvases.width + 160]);
     try std.testing.expectEqual(theme.main, canvas.pixels[18 * canvases.width + 160]);

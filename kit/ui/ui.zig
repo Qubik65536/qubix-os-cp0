@@ -48,6 +48,7 @@ const menus = @import("menu.zig");
 const ratings = @import("rating.zig");
 const selects = @import("select.zig");
 const sequences = @import("steps.zig");
+const helps = @import("help.zig");
 const prompts = @import("prompt.zig");
 const skeletons = @import("skeleton.zig");
 
@@ -60,6 +61,7 @@ pub const bindings = @import("bindings.zig");
 pub const confirmations = @import("confirmation.zig");
 pub const controls = @import("controls.zig");
 pub const forms = @import("form.zig");
+pub const help = helps;
 pub const navigation = @import("navigation.zig");
 pub const screens = @import("builder.zig");
 
@@ -214,6 +216,13 @@ pub const Ui = struct {
     hint_buffer: [max_hints]widgets.Hint = undefined,
     hint_count: usize = 0,
     page_indicator: ?widgets.PageIndicator = null,
+    /// The keys that the help shows after the hints; see help.zig.
+    help_buffer: [helps.max_keys]widgets.Hint = undefined,
+    help_count: usize = 0,
+    /// The screen has a help of its own, so Fn+H is its key.
+    own_help: bool = false,
+    /// This frame is the help itself, which has no help.
+    is_help: bool = false,
     /// The text field that has the keys. While it spells a word, its hints replace the app's.
     focus: ?*const TextField = null,
     overlays: [max_overlays]Overlay = undefined,
@@ -259,6 +268,7 @@ pub const Ui = struct {
             .frame_text => max_bytes,
             .hints => max_hints,
             .hint_room => @intCast(self.hintRoom()),
+            .help_keys => helps.max_keys,
             .layers => max_overlays,
             .fields => painting.max_fields,
             .held_keys => @import("../held_keys.zig").HeldKeys.capacity,
@@ -494,6 +504,22 @@ pub const Ui = struct {
         for (all) |each| self.hint(each.key, each.action);
     }
 
+    /// Keys that work here beside those of the hint bar, for the help that Fn+H opens, such as
+    /// "ctrl+s" and "save". The hints are in it already. A dialog leaves these keys out, as they
+    /// wait until it closes.
+    pub fn help(self: *Ui, others: []const widgets.Hint) void {
+        for (others) |each| {
+            if (self.help_count == helps.max_keys) return self.reached(.help_keys);
+            self.help_buffer[self.help_count] = each;
+            self.help_count += 1;
+        }
+    }
+
+    /// This screen handles Fn+H itself, the key .help, such as to show a guide of its own.
+    pub fn ownHelp(self: *Ui) void {
+        self.own_help = true;
+    }
+
     /// The page dots at the right end of the hint bar.
     pub fn pages(self: *Ui, count: usize, current: usize) void {
         self.page_indicator = .{ .count = count, .current = current };
@@ -642,11 +668,16 @@ pub const Ui = struct {
         return canvases.width - dots;
     }
 
-    /// The hints the bar shows, or those of a word being spelled. When they don't all fit
-    /// beside the page dots, the last stays, as it is usually Esc, and as many as fit from the
-    /// start come before it.
+    /// The hints of the screen, or those of a word being spelled.
+    fn allHints(self: *const Ui) []const widgets.Hint {
+        if (self.focus) |field| if (field.hints()) |shown| return shown;
+        return self.hint_buffer[0..self.hint_count];
+    }
+
+    /// The hints the bar shows. When they don't all fit beside the page dots, the last stays, as
+    /// it is usually Esc, and as many as fit from the start come before it.
     pub fn fittingHints(self: *Ui) []const widgets.Hint {
-        const all = if (self.focus) |field| field.hints() orelse self.hint_buffer[0..self.hint_count] else self.hint_buffer[0..self.hint_count];
+        const all = self.allHints();
         const room = self.hintRoom();
         var width: i32 = 4;
         for (all) |each| width += widgets.hintWidth(each);
@@ -723,6 +754,7 @@ pub const Ui = struct {
             if (shown.anchor != none and !self.isShown(self.element(shown.anchor))) self.report(.missing_anchor);
         }
         if (self.title_text) |shown| widgets.drawTitleBarWith(self.canvas, self.theme, shown, self.title_fit, self.status);
+        if (!self.is_help) helps.note(.{ .theme = self.theme, .status = self.status }, self.allHints(), if (has_dialog) &.{} else self.help_buffer[0..self.help_count], self.own_help);
         const shown_hints = self.fittingHints();
         if (shown_hints.len > 0 or self.page_indicator != null) widgets.drawHintBar(self.canvas, self.theme, shown_hints, self.page_indicator);
         const inner_width = content.w - screen_padding.left - screen_padding.right;
@@ -818,5 +850,5 @@ test {
     _ = .{ confirmations, controls, forms, navigation };
     _ = @import("control_tests.zig");
     _ = @import("prompt.zig");
-    _ = .{ charts, popovers, sheets, splits, tables };
+    _ = .{ charts, helps, popovers, sheets, splits, tables };
 }

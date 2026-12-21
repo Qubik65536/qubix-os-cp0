@@ -230,6 +230,10 @@ inline std::optional<std::string_view> example_name() {
 /// example done. A second report, or one without an example, does nothing.
 inline void example_done() { qubix_example_done(); }
 
+/// Opens the help of the screen, for an app with another way to it than Fn+H. Call it for a key.
+/// A screen with a help of its own may call it too.
+inline void open_help() { qubix_help_open(); }
+
 /// An SPI device of a cap, such as /dev/spidev0.1, open while the object lives.
 class Spi {
   public:
@@ -1443,6 +1447,17 @@ class Ui {
         for (const Hint &each : all) hint(each.key, each.action);
     }
     void hints(std::initializer_list<Hint> all) { hints(std::span(all.begin(), all.size())); }
+    /// Keys that work here beside those of the hint bar, for the help that Fn+H opens, such as
+    /// "ctrl+s" and "save". The hints are in it already.
+    void help(std::span<const Hint> others) {
+        for (const Hint &each : others) {
+            qubix_hint raw{each.key.data(), each.key.size(), each.action.data(), each.action.size()};
+            qubix_ui_help(&raw, 1);
+        }
+    }
+    void help(std::initializer_list<Hint> others) { help(std::span(others.begin(), others.size())); }
+    /// This screen handles Fn+H itself, QUBIX_KEY_HELP, such as to show a guide of its own.
+    void own_help() { qubix_ui_own_help(); }
     /// The page dots at the right end of the hint bar.
     void pages(uint32_t count, uint32_t current) { qubix_ui_pages(count, current); }
     /// A short message over the top of the screen.

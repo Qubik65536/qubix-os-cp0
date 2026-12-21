@@ -6,7 +6,7 @@ let control = Control.make [| (Normal, "Normal"); (Extended, "Extended"); (Disab
 let rows = [| "Screen timeout"; "Key sounds"; "Theme" |]
 
 (* Short enough for the popover: 16 characters of the small font. *)
-let help = [| "Dims the screen"; "Click per key"; "Screen colours" |]
+let explanations = [| "Dims the screen"; "Click per key"; "Screen colours" |]
 
 let focus = ref 0
 let opened = ref false
@@ -38,7 +38,7 @@ let view () =
   row () |> fill_width |> children [ list; spacer () ] |> Control.view control ~hints:[ ("f/x", "move"); ("ent", "explain") ];
   if !opened then
     column () |> font Small
-    |> children (text help.(!focus) :: (if Control.state control = Extended then [ text "Fn+H for more" |> color Text ] else []))
+    |> children (text explanations.(!focus) :: (if Control.state control = Extended then [ text "Fn+H for more" |> color Text ] else []))
     |> popover shown.(!focus)
 
 let demo =

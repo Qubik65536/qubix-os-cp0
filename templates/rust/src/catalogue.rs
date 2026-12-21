@@ -342,6 +342,10 @@ impl Catalogue {
     }
 
     fn view(&self, ui: &mut Ui) {
+        // Fn+H opens the guide of a demo, not the help of the kit.
+        if self.screen == Screen::Demo {
+            ui.own_help();
+        }
         match self.screen {
             Screen::Grid => grid_screen(ui, self.category),
             Screen::List => {

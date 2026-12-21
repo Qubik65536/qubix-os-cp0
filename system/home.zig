@@ -57,6 +57,26 @@ fn favouriteOf(character: u8) ?usize {
     return std.mem.indexOfScalar(u8, favourite_keys, character);
 }
 
+const hints = [_]kit.widgets.Hint{
+    .{ .key = "ent", .action = "open" },
+    .{ .key = "fxzc", .action = "move" },
+    .{ .key = "spc", .action = "find" },
+};
+
+/// The keys of Home that only the help lists.
+const others = [_]kit.widgets.Hint{
+    .{ .key = "1-6", .action = "open a tile" },
+    .{ .key = "7-0", .action = "open a favourite" },
+    .{ .key = "d", .action = "quick controls" },
+};
+
+/// The keys that work on every screen of the system but the lock screen, for the help of each.
+pub const everywhere = [_]kit.widgets.Hint{
+    .{ .key = "fn+tab", .action = "open apps" },
+    .{ .key = "hold esc", .action = "home" },
+    .{ .key = "hold tab", .action = "lock" },
+};
+
 /// The user and the name of the device as a shell's prompt shows them, the title of Home. With
 /// long names the folder goes first, so that more of the names shows.
 pub fn promptOf(user: []const u8, host: []const u8, buffer: *[max_prompt]u8) []const u8 {
@@ -205,11 +225,8 @@ pub const Home = struct {
             drawKeys(canvas, context.theme, tileRect(index), index, favouriteKey(favourites, app.name), is_selected);
         }
         kit.widgets.drawTitleBar(canvas, context.theme, self.prompt, context.status);
-        kit.widgets.drawHintBar(canvas, context.theme, &.{
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "fxzc", .action = "move" },
-            .{ .key = "spc", .action = "find" },
-        }, .{ .count = self.pages.len, .current = self.group });
+        kit.help.offer(context, &hints, &(others ++ everywhere));
+        kit.widgets.drawHintBar(canvas, context.theme, &hints, .{ .count = self.pages.len, .current = self.group });
     }
 };
 

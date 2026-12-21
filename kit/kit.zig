@@ -83,6 +83,8 @@ pub const InputLanguage = input_method.Language;
 pub const Job = command.Job;
 /// Who a held key belongs to, across changes of screen.
 pub const HeldKeys = held_keys.HeldKeys;
+/// The help that Fn+H opens over a screen: open and offer. See ui/help.zig.
+pub const help = ui.help;
 pub const KeyEvent = event.KeyEvent;
 pub const ListState = ui.ListState;
 pub const ListOptions = ui.screens.ListOptions;
@@ -198,6 +200,7 @@ test "the C header names the limits of the Ui" {
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "elements", ui.max_elements));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "frame_text", ui.max_bytes));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "hints", ui.max_hints));
+    try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "help_keys", ui.help.max_keys));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "table_columns", @import("ui/table.zig").max_columns));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "chart_values", @import("ui/chart.zig").max_values));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "chart_guides", ui.max_chart_guides));

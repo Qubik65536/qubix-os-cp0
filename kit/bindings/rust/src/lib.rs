@@ -431,6 +431,7 @@ extern "C" {
     fn qubix_state_path(name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize;
     fn qubix_example_name(length: *mut usize) -> *const u8;
     fn qubix_example_done();
+    fn qubix_help_open();
     fn qubix_spi_open(path: *const u8, length: usize, mode: u8, speed_hz: u32) -> i32;
     fn qubix_spi_transfer(spi: i32, out: *const u8, into: *mut u8, length: usize) -> bool;
     fn qubix_spi_close(spi: i32);
@@ -591,6 +592,12 @@ pub fn example_name() -> Option<&'static str> {
 /// example done. A second report, or one without an example, does nothing.
 pub fn example_done() {
     unsafe { qubix_example_done() }
+}
+
+/// Opens the help of the screen, for an app with another way to it than Fn+H. Call it for a key.
+/// A screen with a help of its own may call it too.
+pub fn open_help() {
+    unsafe { qubix_help_open() }
 }
 
 /// An SPI device of a cap, such as /dev/spidev0.1, closed when dropped.
@@ -1100,6 +1107,8 @@ extern "C" {
     fn qubix_ui_title(title: *const u8, length: usize);
     fn qubix_ui_status(status: *const Status);
     fn qubix_ui_hint(key: *const u8, key_length: usize, action: *const u8, action_length: usize);
+    fn qubix_ui_help(keys: *const RawHint, count: usize);
+    fn qubix_ui_own_help();
     fn qubix_ui_pages(count: u32, current: u32);
     fn qubix_ui_notification(message: *const u8, length: usize);
     fn qubix_ui_dialog(
@@ -2099,6 +2108,25 @@ impl<'frame> Ui<'frame> {
         }
     }
 
+    /// Keys that work here beside those of the hint bar, for the help that Fn+H opens, such as
+    /// "ctrl+s" and "save". The hints are in it already.
+    pub fn help(&self, others: &[Hint]) {
+        for each in others {
+            let raw = RawHint {
+                key: each.key.as_ptr(),
+                key_length: each.key.len(),
+                action: each.action.as_ptr(),
+                action_length: each.action.len(),
+            };
+            unsafe { qubix_ui_help(&raw, 1) }
+        }
+    }
+
+    /// This screen handles Fn+H itself, key::HELP, such as to show a guide of its own.
+    pub fn own_help(&self) {
+        unsafe { qubix_ui_own_help() }
+    }
+
     /// The page dots at the right end of the hint bar.
     pub fn pages(&self, count: u32, current: u32) {
         unsafe { qubix_ui_pages(count, current) }
@@ -2630,6 +2658,10 @@ pub mod stand_ins {
     extern "C" fn qubix_example_done() {
         call("example done".into());
     }
+    #[no_mangle]
+    extern "C" fn qubix_help_open() {
+        call("help open".into());
+    }
     // No SPI device opens here.
     #[no_mangle]
     extern "C" fn qubix_spi_open(_: *const u8, _: usize, _: u8, _: u32) -> i32 {
@@ -2853,6 +2885,17 @@ pub mod stand_ins {
     #[no_mangle]
     extern "C" fn qubix_ui_hint(key: *const u8, key_length: usize, action: *const u8, action_length: usize) {
         call(format!("hint {} {}", text_of(key, key_length), text_of(action, action_length)));
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_help(keys: *const RawHint, count: usize) {
+        let all = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(keys, count) } };
+        for each in all {
+            call(format!("help {} {}", text_of(each.key, each.key_length), text_of(each.action, each.action_length)));
+        }
+    }
+    #[no_mangle]
+    extern "C" fn qubix_ui_own_help() {
+        call("own help".into());
     }
     #[no_mangle]
     extern "C" fn qubix_ui_pages(count: u32, current: u32) {
@@ -3624,6 +3667,16 @@ mod tests {
         assert_eq!(style_of(&elements[0], "gap"), Some(4));
         assert_eq!(style_of(&elements[1], "color"), Some(Role::Highlight as i32));
         assert_eq!(calls, ["title find", "hint ent open", "status 82 3", "uptime 192 cap 0", "end"]);
+    }
+
+    #[test]
+    fn the_help_gets_the_other_keys_of_a_screen() {
+        let (_, calls) = build(|ui| {
+            ui.help(&[Hint { key: "ctrl+s", action: "save" }, Hint { key: "tab", action: "next" }]);
+            ui.own_help();
+            open_help();
+        });
+        assert_eq!(calls[..4], ["help ctrl+s save", "help tab next", "own help", "help open"]);
     }
 
     #[test]

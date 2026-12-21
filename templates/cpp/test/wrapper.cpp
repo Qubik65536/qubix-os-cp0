@@ -435,6 +435,24 @@ void the_tour_example_reaches_the_kit() {
     check(stand_ins::calls().size() == 1 && stand_ins::calls()[0].function == "qubix_example_done", test, "the report");
 }
 
+void the_help_gets_the_other_keys_of_a_screen() {
+    const char *test = "the help gets the other keys of a screen";
+    Frame frame;
+    qubix::Ui ui(frame.canvas, frame.context);
+    stand_ins::forget();
+    ui.help({{"ctrl+s", "save"}, {"tab", "next"}});
+    ui.own_help();
+    qubix::open_help();
+    size_t keys = 0, own = 0, opened = 0;
+    for (const stand_ins::Call &call : stand_ins::calls()) {
+        keys += call.function == "help";
+        own += call.function == "own_help";
+        opened += call.function == "qubix_help_open";
+    }
+    check(keys == 2 && stand_ins::text() == "next", test, "the keys");
+    check(own == 1 && opened == 1, test, "a help of its own, and one that a key opens");
+}
+
 } // namespace
 
 int run_wrapper_tests() {
@@ -454,6 +472,7 @@ int run_wrapper_tests() {
     the_ui_knows_the_scale_and_size_of_its_frame();
     files_and_devices_reach_the_kit();
     the_tour_example_reaches_the_kit();
+    the_help_gets_the_other_keys_of_a_screen();
     the_catalogues_components_reach_the_kit();
     a_table_sends_its_cells_row_by_row();
     a_view_gets_the_context_and_ends_its_frame();

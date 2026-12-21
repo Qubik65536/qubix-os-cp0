@@ -765,6 +765,11 @@ pub const Tour = struct {
 
     pub fn view(self: *const Tour, ui: *kit.Ui, thumbnail: ?*const Thumbnail) void {
         switch (self.screen) {
+            // Fn+H opens the How to of the example.
+            .card, .example, .list, .how => ui.ownHelp(),
+            .library, .topics, .summary => {},
+        }
+        switch (self.screen) {
             .example => {},
             .list => self.viewList(ui),
             .card => self.viewCard(ui, thumbnail),

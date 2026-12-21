@@ -361,9 +361,11 @@ pub const Catalogue = struct {
                 listScreen(ui, category, &self.lists[self.category], nameList(inCategory(category, &indexes), &buffer));
             },
             .search => searchScreen(ui, &self.query, &self.found, nameList(search(self.query.text(), &indexes), &buffer)),
-            .demo => if (self.guide) {
-                _ = self.guideOf(ui);
-            } else demos.all[self.open].view(ui),
+            .demo => {
+                // Fn+H opens the guide here, not the help of the kit.
+                ui.ownHelp();
+                if (self.guide) _ = self.guideOf(ui) else demos.all[self.open].view(ui);
+            },
         }
     }
 };

@@ -8,6 +8,7 @@
 const std = @import("std");
 const kit = @import("kit");
 const apps = @import("apps.zig");
+const everywhere = @import("home.zig").everywhere;
 
 const App = apps.App;
 const Setting = kit.settings.Setting;
@@ -16,6 +17,12 @@ const Setting = kit.settings.Setting;
 const row_height = 34;
 const visible_rows = kit.ui.rowsThatFit(kit.ui.roomLeft(&.{kit.ui.field_height}), row_height);
 const page: isize = visible_rows;
+
+/// The keys of search that only the help lists.
+const others = [_]kit.widgets.Hint{
+    .{ .key = "fn+f/x", .action = "move" },
+    .{ .key = "ctrl+spc", .action = "input language" },
+};
 
 /// The walkthrough again, at any time: the launcher tour or the keyboard guide.
 pub const Guide = enum {
@@ -179,6 +186,7 @@ pub const Search = struct {
     pub fn view(self: *const Search, b: kit.Builder, pages: apps.Pages, values: *const kit.settings.Values) kit.Screen {
         var buffer: [max_results]Result = undefined;
         const found = self.matches(pages, &buffer);
+        b.help(&(others ++ everywhere));
         const first = (self.selected + 1) -| visible_rows;
         const in_view = found[first..@min(first + visible_rows, found.len)];
         var rows: [visible_rows]kit.Element = undefined;

@@ -139,6 +139,7 @@ const char *qubix_example_name(size_t *length) {
     return "camera-zoom";
 }
 void qubix_example_done() { note("qubix_example_done"); }
+void qubix_help_open() { note("qubix_help_open"); }
 // No SPI device opens here.
 int32_t qubix_spi_open(const char *, size_t, uint8_t, uint32_t) { return -1; }
 bool qubix_spi_transfer(int32_t, const uint8_t *, uint8_t *, size_t) { return false; }
@@ -223,6 +224,13 @@ void qubix_ui_status(const qubix_status *status) {
     note("status");
 }
 void qubix_ui_hint(const char *, size_t, const char *, size_t) { note("hint"); }
+void qubix_ui_help(const qubix_hint *keys, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        stand_ins::kept_text.assign(keys[index].action, keys[index].action_length);
+        note("help");
+    }
+}
+void qubix_ui_own_help() { note("own_help"); }
 void qubix_ui_pages(uint32_t count, uint32_t) { note("pages", -1, static_cast<int32_t>(count)); }
 void qubix_ui_notification(const char *, size_t) { note("notification"); }
 // Notes the title in text(), and each hint the bar would show in hints(): a question's replace

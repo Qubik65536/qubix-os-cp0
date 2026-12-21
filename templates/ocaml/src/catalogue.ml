@@ -260,6 +260,8 @@ let view catalogue () =
   | Search -> search_screen catalogue.query catalogue.found (names catalogue (search catalogue (Qubix.field_text catalogue.query)))
   | Demo_view ->
       let demo = catalogue.demos.(catalogue.opened) in
+      (* Fn+H opens the guide here, not the help of the kit. *)
+      Qubix.Ui.own_help ();
       if catalogue.guide then guide_screen demo else demo.view ()
 
 let render catalogue (_ : Qubix.context) =

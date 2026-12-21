@@ -60,6 +60,8 @@ const Snapshot = struct {
     /// An example of the tour, begun before the events.
     example: ?u8 = null,
     in_documents: bool = true,
+    /// The help over the screen, scrolled down this many rows.
+    help: ?usize = null,
     /// A screen that the app puts in a state of its own, instead of the subject.
     picture: ?Picture = null,
 };
@@ -240,6 +242,10 @@ const snapshots = [_]Snapshot{
     .{ .name = "quick", .events = device ++ "key down d\nkey down x\nkey down x\nkey down x\nkey down x\n" },
     .{ .name = "quick-orange", .events = device ++ "theme orange\nkey down d\nkey down x\nkey down c\n", .in_documents = false },
     .{ .name = "search-setting", .events = device ++ "key down space\nkey down s\nkey down down\nkey down down\n" },
+    .{ .name = "help", .events = device, .help = 0 },
+    .{ .name = "help-scrolled", .events = device, .help = 9, .in_documents = false },
+    .{ .name = "help-orange", .events = device ++ "theme orange\nkey down d\n", .help = 0, .in_documents = false },
+    .{ .name = "help-search", .events = device ++ "key down space\nkey down s\n", .help = 0, .in_documents = false },
     .{ .name = "search-page", .events = device ++ "key down space\nkey down pgdn\nkey down pgdn\n", .in_documents = false },
     .{ .name = "switcher", .events = device, .subject = .switcher },
     .{ .name = "switcher-running", .events = device ++ "key down c\n", .subject = .switcher },
@@ -702,6 +708,10 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         .files => files.render(&canvas, environment.context()),
         .editor => editor.render(&canvas, environment.context()),
         .terminal, .terminal_wide => terminal.render(&canvas, environment.context()),
+    }
+    if (snapshot.help) |first| {
+        const help: kit.help.Layer = .{ .is_open = true, .first = first };
+        help.paint(&canvas);
     }
     const frame = frame_buffer[0..canvas.frameSize()];
     canvas.encodeRgb565(frame);

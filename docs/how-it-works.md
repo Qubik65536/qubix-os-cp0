@@ -325,8 +325,8 @@ build, as `ui.problem == .overflow` in tests. Tests check what a list shows with
 place, whatever elements make it.
 
 The kit's buffers have fixed sizes, and `kit.limits` names each: the 256 elements and 8 KiB
-of a frame, 8 hints, the room of the hint bar, 6 layers (one kept for a dialog, so a question
-is never crowded out), 8 text fields a frame and the 8 keys `kit.HeldKeys` follows. When one
+of a frame, 8 hints, the room of the hint bar, 16 more keys in the help, 6 layers (one kept for
+a dialog, so a question is never crowded out), 8 text fields a frame and the 8 keys `kit.HeldKeys` follows. When one
 is reached, the kit draws what fits and a build with safety checks writes one line in its
 log, once a limit, such as `kit: 256 elements in a frame are used up; build only the rows in
 view, such as with listWindow (in calc rad real EN)`: the limit, its size, what to do and the
@@ -638,6 +638,23 @@ release that never came can't swallow the next press. Lists, tabs and the app sw
 while a key repeats, but open, close or go back only on a fresh press, and leave keys with
 Ctrl or Alt to the app's shortcuts. A text field that loses focus (`leave`) drops its
 unfinished word and the key its input method was holding.
+
+**Help on Fn+H.** The runtime gives every key and every frame to the kit's help first
+([help.zig](../kit/ui/help.zig)). Each frame of the Ui leaves its hints there, so Fn+H can list
+them for any screen without a word from the app. An app adds the keys that have no hint while it
+builds the screen, and says when a screen handles Fn+H, the key `.help`, itself:
+
+```zig
+b.help(&.{ .{ .key = "ctrl+s", .action = "save" }, .{ .key = "ctrl+z", .action = "undo" } });
+b.ownHelp(); // this screen shows a guide of its own on Fn+H
+```
+
+The help draws the app first, so what shows is always the current screen's, in the theme it was
+drawn in. When it opens, the app gets the releases of the keys that are down, and when it
+closes, the keys still down stay with the help, as in any change of screen. Meanwhile the app
+gets its ticks and no keys. A screen without the Ui calls `kit.help.offer(context, &hints,
+&others)` in `render`, as Home does; if it doesn't, it gets Fn+H itself. `kit.help.open()` in
+`handleKey` opens the help with another key, as the Key hints demo does with Enter.
 
 Installed apps live in `QUBIX_APPS`, or else `~/.local/share/qubix/apps`, the same place on
 the device and on a computer. Each has its own folder with `app.conf`, `icon.txt` and the
@@ -967,7 +984,9 @@ compact or dense. `qubix_list_key`, `qubix_list_clamp`, `qubix_list_move_by` and
 of lists and tabs. `qubix_element_selectable` and `_selectable_tile` give a box the
 selected look, `qubix_ui_selected_role` the role of a part inside it, and
 `qubix_ui_chart_with` takes a chart's options with a threshold, a gap, a colour for unlit bars and
-guide lines; `QUBIX_CHART_MISSING` is a missing sample.
+guide lines; `QUBIX_CHART_MISSING` is a missing sample. `qubix_ui_help` adds keys to the help
+that Fn+H opens, `qubix_ui_own_help` keeps Fn+H for the screen and `qubix_help_open` opens the
+help with another key. The bindings call them `help`, `own_help` and `open_help`.
 
 A `qubix_key` has the fields of a Zig key: `named` or `character`, `down`, and `ctrl`,
 `alt`, `shift`, `function`, `repeat` and `sym`. A field added at the end does not keep an older
@@ -1154,7 +1173,9 @@ on. In OCaml, `~tick` gives the model and an action, as `update` does. Through `
 Revision 4 gave `qubix_chart_options` a gap, a colour for unlit bars and guide lines, after
 `threshold`. To move an app from revision 3, pass `.interface = 4`. A chart that names none of
 them draws as before. In Rust, end a `ChartOptions` that lists every field with
-`..ChartOptions::default()`.
+`..ChartOptions::default()`. Fn+H now opens the kit's [help](#how-an-app-works). An app that
+handles it on a screen of the Ui calls `qubix_ui_own_help` there to keep it. In OCaml, `Qubix.Ui` has a `help`
+function, so rename a `help` of the app's own that is used under `open Qubix.Ui`.
 
 `zig build` builds every template. Zig compiles C++ itself. For Rust it runs cargo,
 which builds the app as a static library. For OCaml it runs dune, which builds the

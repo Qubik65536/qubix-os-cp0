@@ -286,6 +286,8 @@ void Catalogue::view(qubix::Ui &ui) const {
     case Screen::search: search_screen(ui, query_, found_, names(search(query_.text()))); break;
     case Screen::demo: {
         const Demo &demo = *all_demos()[open_];
+        // Fn+H opens the guide here, not the help of the kit.
+        ui.own_help();
         if (guide_) return guide_screen(ui, demo);
         // A demo is under its name in lowercase, as titles are, unless its view sets another.
         ui.title(lower(demo.info.name));

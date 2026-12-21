@@ -35,6 +35,13 @@ let test_example () =
   Qubix.example_done ();
   check "the report of the example reaches the kit" (notes () = "example done\n")
 
+let test_help () =
+  ignore (notes ());
+  Qubix.Ui.help [ ("ctrl+s", "save"); ("tab", "next") ];
+  Qubix.Ui.own_help ();
+  Qubix.open_help ();
+  check "the help gets the other keys of a screen" (notes () = "help ctrl+s save\nhelp tab next\nown help\nhelp open\n")
+
 let test_pages () =
   check "pages turn at the side edges" (Ui.turn_page 2 Ui.Right 12 = 6 && Ui.turn_page 6 Ui.Left 12 = 2 && Ui.turn_page 5 Ui.Right 12 = 9);
   check "pages stop at the outer edges" (Ui.turn_page 0 Ui.Left 12 = 0 && Ui.turn_page 0 Ui.Up 12 = 0 && Ui.turn_page 11 Ui.Right 12 = 11);
@@ -469,6 +476,7 @@ let test_demo_keys () =
 let () =
   test_files_and_devices ();
   test_example ();
+  test_help ();
   test_pages ();
   test_search ();
   test_selection ();

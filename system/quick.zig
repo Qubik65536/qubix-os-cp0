@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const kit = @import("kit");
+const everywhere = @import("home.zig").everywhere;
 
 const settings = kit.settings;
 const Control = settings.Control;
@@ -125,11 +126,13 @@ pub const Quick = struct {
         const theme = context.theme;
         for (values.quick_controls[0..settings.panel_rows], 0..) |control, index| drawRow(canvas, theme, values, control, index, index == self.selected);
         kit.widgets.drawTitleBar(canvas, theme, "quick controls", context.status);
-        kit.widgets.drawHintBar(canvas, theme, &.{
+        const hints = [_]kit.widgets.Hint{
             .{ .key = "f/x", .action = "move" },
             .{ .key = "z/c", .action = "adjust" },
             .{ .key = "esc", .action = "back" },
-        }, null);
+        };
+        kit.help.offer(context, &hints, &everywhere);
+        kit.widgets.drawHintBar(canvas, theme, &hints, null);
     }
 };
 

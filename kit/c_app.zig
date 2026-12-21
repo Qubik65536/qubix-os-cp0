@@ -399,6 +399,10 @@ export fn qubix_example_done() void {
     kit.example.done();
 }
 
+export fn qubix_help_open() void {
+    kit.help.open();
+}
+
 export fn qubix_icon_name(index: i32, length: *usize) [*]const u8 {
     const name = if (iconOf(index)) |icon| @tagName(icon) else "";
     length.* = name.len;
@@ -622,6 +626,16 @@ export fn qubix_ui_status(status: *const Status) void {
 
 export fn qubix_ui_hint(key: [*]const u8, key_length: usize, action: [*]const u8, action_length: usize) void {
     if (openUi()) |open| open.hint(kept(key, key_length), kept(action, action_length));
+}
+
+export fn qubix_ui_help(given: ?[*]const Hint, count: usize) void {
+    const open = openUi() orelse return;
+    const all = given orelse return;
+    for (all[0..count]) |each| open.help(&.{.{ .key = kept(each.key, each.key_length), .action = kept(each.action, each.action_length) }});
+}
+
+export fn qubix_ui_own_help() void {
+    if (openUi()) |open| open.ownHelp();
 }
 
 export fn qubix_ui_pages(count: u32, current: u32) void {
@@ -1768,6 +1782,61 @@ test "a binding's limit and the C interface's are reported, and the frame goes o
     const reached = kit.limits.take();
     try std.testing.expect(reached.contains(.formatted_text));
     try std.testing.expect(reached.contains(.labels));
+}
+
+test "the help of a screen of the C interface lists its hints and the other keys" {
+    const Screens = struct {
+        var own = false;
+
+        pub fn render(_: *const @This(), canvas: *kit.Canvas, context: kit.Context) void {
+            frame = context;
+            canvas.clear(context.theme.background);
+            qubix_ui_begin(canvas);
+            defer qubix_ui_end();
+            qubix_ui_title("notes", 5);
+            qubix_ui_hint("esc", 3, "back", 4);
+            // The app's own buffer is gone once the view returns.
+            var action = "save".*;
+            const others = [_]Hint{
+                .{ .key = "ctrl+s", .key_length = 6, .action = &action, .action_length = action.len },
+                .{ .key = "tab", .key_length = 3, .action = "next", .action_length = 4 },
+            };
+            qubix_ui_help(&others, others.len);
+            qubix_ui_help(null, 0);
+            action = "XXXX".*;
+            if (own) qubix_ui_own_help();
+        }
+
+        pub fn handleKey(_: *const @This(), _: kit.KeyEvent) kit.Action {
+            return .none;
+        }
+    };
+    const Wanted = struct {
+        pub fn view(_: *const @This(), ui: *kit.Ui) void {
+            ui.title("notes");
+            ui.hint("esc", "back");
+            ui.help(&.{ .{ .key = "ctrl+s", .action = "save" }, .{ .key = "tab", .action = "next" } });
+        }
+    };
+    const theme = kit.BuiltInTheme.default.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    const app: Screens = .{};
+    var layer: kit.help.Layer = .{ .is_open = true };
+    layer.draw(&app, &by_c, context);
+    const same: Wanted = .{};
+    layer.draw(&same, &by_zig, context);
+    try std.testing.expect(layer.is_open);
+    try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+    // A screen with a help of its own keeps the key.
+    var held: kit.HeldKeys = .{};
+    const help: kit.KeyEvent = .{ .key = .{ .named = .help }, .down = true };
+    layer = .{};
+    Screens.own = true;
+    _ = layer.handleKey(&app, &held, held.filter(help).?, &by_c, context);
+    try std.testing.expect(!layer.is_open);
+    Screens.own = false;
+    _ = layer.handleKey(&app, &held, held.filter(help).?, &by_c, context);
+    try std.testing.expect(layer.is_open);
 }
 
 /// Whether the header gives a limit this value: "QUBIX_MAX_FIELDS = 16,".

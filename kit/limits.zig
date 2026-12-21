@@ -14,6 +14,8 @@ pub const Limit = enum {
     hints,
     /// The room of the hint bar: a hint that doesn't fit is left out.
     hint_room,
+    /// The keys that the help shows after the hints, or the room for the text of all.
+    help_keys,
     /// The layers of a frame: sheets, popovers, menus, a dialog and a notification.
     layers,
     /// The text fields a frame draws.
@@ -36,8 +38,9 @@ pub const Limit = enum {
         return switch (self) {
             .elements => "elements in a frame are used up; build only the rows in view, such as with listWindow",
             .frame_text => "bytes of frame text are used up; borrow text that stays put (b.borrowText) or show less",
-            .hints => "hints are the most a screen shows; move the others into help",
+            .hints => "hints are the most a screen shows; give the others to its help (ui.help)",
             .hint_room => "pixels of the hint bar can't hold every hint, so the last stays and others are left out; shorten them",
+            .help_keys => "keys, or their text, are the most a help shows beside the hints; the others are left out",
             .layers => "layers are the most a frame draws; the dialog keeps its room and others are left out",
             .fields => "text fields are the most a frame draws; the others are left out",
             .held_keys => "keys can be followed at once; the oldest is dropped, as a release must have gone missing",

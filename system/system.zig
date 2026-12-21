@@ -1274,6 +1274,45 @@ test "search replays the keyboard guide and the launcher tour, and search is sti
     try std.testing.expectEqual(@import("lessons.zig").essentials, system.walkthrough.?.stage.lessons.practice.lesson);
 }
 
+/// Presses Fn+H as the kit's loop does, and returns whether the help opened.
+fn opensHelp(system: *System) bool {
+    const theme = kit.BuiltInTheme.default.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    var held: kit.HeldKeys = .{};
+    var help: kit.help.Layer = .{};
+    _ = help.handleKey(system, &held, held.filter(.{ .key = .{ .named = .help }, .down = true }).?, &fuzz_canvas, context);
+    return help.is_open;
+}
+
+test "Fn+H opens the help on Home, in search and in Quick Controls, but not on the lock screen" {
+    var system: System = .{};
+    try std.testing.expect(opensHelp(&system));
+    _ = press(&system, 'd');
+    try std.testing.expect(opensHelp(&system));
+    tap(&system, .esc);
+    tap(&system, .space);
+    try std.testing.expect(opensHelp(&system));
+    send(&system, .tab, true);
+    system.tick(hold_ms);
+    send(&system, .tab, false);
+    try std.testing.expect(system.lock != null);
+    try std.testing.expect(!opensHelp(&system));
+}
+
+test "Fn+H stays with the lessons and the examples of the tour" {
+    var system: System = .{ .walkthrough = .keyboardGuide() };
+    try std.testing.expect(!opensHelp(&system));
+    try std.testing.expect(system.walkthrough.?.stage.lessons.practice.reference != null);
+    // An example on Home: the key opens its How to, where the help stays away too.
+    _ = inExample(&system, 9);
+    try std.testing.expect(!opensHelp(&system));
+    try std.testing.expectEqual(.how, system.walkthrough.?.tour.screen);
+    try std.testing.expect(!opensHelp(&system));
+    // The offer of the tour is a question like any other.
+    system = .{ .walkthrough = Walkthrough.atLaunch(.{ .greeted = true }, false, .{}) };
+    try std.testing.expect(opensHelp(&system));
+}
+
 test "random keys and time never break the walkthrough" {
     const theme = kit.BuiltInTheme.default.load();
     const context: kit.Context = .{ .theme = &theme, .status = .{} };

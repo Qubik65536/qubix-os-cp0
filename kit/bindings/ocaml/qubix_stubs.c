@@ -371,6 +371,12 @@ value qubix_ml_example_done(value unit) {
     return Val_unit;
 }
 
+value qubix_ml_help_open(value unit) {
+    (void)unit;
+    qubix_help_open();
+    return Val_unit;
+}
+
 value qubix_ml_spi_open(value path, value mode, value speed) {
     CAMLparam3(path, mode, speed);
     int32_t number = qubix_spi_open(String_val(path), caml_string_length(path), (uint8_t)Int_val(mode), (uint32_t)Long_val(speed));
@@ -602,6 +608,18 @@ value qubix_ml_use_view(value unit) {
 
 value qubix_ml_ui_hint(value key, value action) {
     qubix_ui_hint(String_val(key), caml_string_length(key), String_val(action), caml_string_length(action));
+    return Val_unit;
+}
+
+value qubix_ml_ui_help(value key, value action) {
+    qubix_hint hint = {String_val(key), caml_string_length(key), String_val(action), caml_string_length(action)};
+    qubix_ui_help(&hint, 1);
+    return Val_unit;
+}
+
+value qubix_ml_ui_own_help(value unit) {
+    (void)unit;
+    qubix_ui_own_help();
     return Val_unit;
 }
 
