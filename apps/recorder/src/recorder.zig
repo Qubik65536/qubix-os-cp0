@@ -33,13 +33,13 @@ const quiet_level = 40;
 const outline_height = 21;
 const live_height = 64;
 /// The question before a take is discarded. Keep starts selected, so a stray Enter never loses
-/// a take. Esc again discards, as the first Esc asked, so its hint says so.
+/// a take. Esc again discards, as the first Esc asked.
 const discard_question: kit.Confirmation = .init(.{
     .message = "Discard this take?",
     .confirm_label = "Discard",
     .cancel_label = "Keep",
     .default_choice = .cancel,
-    .keys = kit.Confirmation.default_keys.relabel(.cancel, "discard"),
+    .escape = .confirm,
 });
 
 /// The documentation's pictures: the two sketches of the design.
@@ -411,7 +411,6 @@ pub const Recorder = struct {
     /// move between them. A fresh Esc discards, as the first one asked; the Esc held from
     /// before repeats into the question, which drops it.
     fn handleAskingKey(self: *Recorder, event: kit.KeyEvent) void {
-        if (event.phase() == .press and event.is(.esc)) return self.discardTake();
         switch (self.question.handleKey(event)) {
             .pending => {},
             .cancelled => self.asking = false,
@@ -785,6 +784,7 @@ test "a held key counts once, and Esc asks before discarding" {
     ticks(recorder, 5, 100);
     _ = press(recorder, .{ .named = .esc });
     try std.testing.expectEqual(.cancel, recorder.question.selected);
+    try std.testing.expectEqualStrings("discard", recorder.question.hints().slice()[2].action);
     _ = press(recorder, .{ .named = .esc });
     try std.testing.expectEqual(null, recorder.take);
     try std.testing.expectEqual(0, try expectWholeRecordings(recorder));

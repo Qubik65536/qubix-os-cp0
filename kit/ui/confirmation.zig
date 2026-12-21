@@ -15,7 +15,8 @@
 //!     }
 //!
 //! Every caller names the answer that starts selected, so a reader sees what a fresh Enter does.
-//! Z and C move between the answers, Enter gives the selected one and Esc cancels. Only a key
+//! Z and C move between the answers, Enter gives the selected one and Esc gives the cancel
+//! answer, or the one the caller names in `escape`. Only a key
 //! pressed while the question is open counts: a key held from before, such as the Enter that
 //! opened it, gives nothing until it is pressed again.
 
@@ -35,15 +36,15 @@ pub const Confirmation = struct {
     pub const Outcome = enum { pending, cancelled, confirmed };
     /// Which answer is on the left.
     pub const Order = enum { cancel_first, confirm_first };
-    pub const Keys = bindings.Bindings(enum { previous, next, choose, cancel });
+    pub const Keys = bindings.Bindings(enum { previous, next, choose, escape });
 
-    /// Z/C move, Enter chooses and Esc cancels. Esc's hint names the cancel answer, such as
-    /// "esc keep".
+    /// Z/C move, Enter chooses and Esc gives the escape answer. Esc's hint names that answer,
+    /// such as "esc keep".
     pub const default_keys: Keys = Keys.init(.{
         .previous = .repeatable(.left, ""),
         .next = .repeatable(.right, ""),
         .choose = .press(.enter, "choose"),
-        .cancel = .press(.esc, ""),
+        .escape = .press(.esc, ""),
     }).group(.previous, .next, "move");
 
     pub const Options = struct {
@@ -54,6 +55,9 @@ pub const Confirmation = struct {
         /// default: each caller says which.
         default_choice: Choice,
         order: Order = .cancel_first,
+        /// The answer Esc gives. Cancel unless Esc already means the thing asked about, such
+        /// as a second Esc that discards what the first one asked about.
+        escape: Choice = .cancel,
         keys: Keys = default_keys,
         /// The confirm answer shows but can't be given, such as Apply before every choice is
         /// made. Enter on it keeps the question open; the screen says why.
@@ -64,14 +68,15 @@ pub const Confirmation = struct {
     confirm_label: []const u8,
     cancel_label: []const u8,
     order: Order,
+    escape: Choice,
     keys: Keys,
     selected: Choice,
     confirm_disabled: bool = false,
     /// The keys pressed while the question is open: only theirs repeat and release here.
     held: HeldKeys = .{},
-    /// The cancel answer in small letters, for Esc's hint.
-    cancel_hint: [16]u8 = undefined,
-    cancel_hint_length: u8 = 0,
+    /// The escape answer in small letters, for Esc's hint.
+    escape_hint: [16]u8 = undefined,
+    escape_hint_length: u8 = 0,
 
     /// The labels and the message must last as long as the question: constant text or text in
     /// the app's state.
@@ -81,13 +86,14 @@ pub const Confirmation = struct {
             .confirm_label = options.confirm_label,
             .cancel_label = options.cancel_label,
             .order = options.order,
+            .escape = options.escape,
             .keys = options.keys,
             .selected = options.default_choice,
             .confirm_disabled = options.confirm_disabled,
         };
-        const hint = utf8.cut(options.cancel_label, question.cancel_hint.len);
-        for (question.cancel_hint[0..hint.len], hint) |*small, letter| small.* = std.ascii.toLower(letter);
-        question.cancel_hint_length = @intCast(hint.len);
+        const hint = utf8.cut(question.label(options.escape), question.escape_hint.len);
+        for (question.escape_hint[0..hint.len], hint) |*small, letter| small.* = std.ascii.toLower(letter);
+        question.escape_hint_length = @intCast(hint.len);
         return question;
     }
 
@@ -111,6 +117,14 @@ pub const Confirmation = struct {
         return if (self.answers()[0] == self.selected) 0 else 1;
     }
 
+    /// What giving an answer does: a disabled confirm answer keeps the question open.
+    fn give(self: *const Confirmation, choice: Choice) Outcome {
+        return switch (choice) {
+            .cancel => .cancelled,
+            .confirm => if (self.confirm_disabled) .pending else .confirmed,
+        };
+    }
+
     /// Takes every key while the question is open. A key it doesn't use, or one held from
     /// before, keeps the question open and reaches nothing else.
     pub fn handleKey(self: *Confirmation, event: KeyEvent) Outcome {
@@ -118,8 +132,8 @@ pub const Confirmation = struct {
         switch (self.keys.match(own) orelse return .pending) {
             .previous => self.selected = self.answers()[0],
             .next => self.selected = self.answers()[1],
-            .choose => return if (self.selected == .cancel) .cancelled else if (self.confirm_disabled) .pending else .confirmed,
-            .cancel => return .cancelled,
+            .choose => return self.give(self.selected),
+            .escape => return self.give(self.escape),
         }
         return .pending;
     }
@@ -127,9 +141,10 @@ pub const Confirmation = struct {
     /// The hints while the question is open. They last as long as the question.
     pub fn hints(self: *const Confirmation) Hints {
         var shown = self.keys;
-        if (shown.get(.cancel).label.len == 0) shown = shown.relabel(.cancel, self.cancel_hint[0..self.cancel_hint_length]);
-        // A disabled answer offers no Enter.
+        if (shown.get(.escape).label.len == 0) shown = shown.relabel(.escape, self.escape_hint[0..self.escape_hint_length]);
+        // A disabled answer offers no Enter, nor Esc when Esc gives it.
         if (self.confirm_disabled and self.selected == .confirm) shown = shown.relabel(.choose, "");
+        if (self.confirm_disabled and self.escape == .confirm) shown = shown.relabel(.escape, "");
         return shown.hints();
     }
 };
@@ -185,9 +200,38 @@ test "moving keeps the question open, and the answer keeps its meaning on either
     try std.testing.expectEqualStrings("Reset", flipped.label(flipped.answers()[0]));
 }
 
-test "Esc cancels with either answer selected" {
+test "by default Esc cancels with either answer selected" {
     var question = reset(.confirm, .cancel_first);
     try std.testing.expectEqual(.cancelled, question.handleKey(press(esc)));
+}
+
+fn discard() Confirmation {
+    return .init(.{ .message = "Discard this take?", .confirm_label = "Discard", .cancel_label = "Keep", .default_choice = .cancel, .escape = .confirm });
+}
+
+test "Esc gives the answer named in escape, and its hint says which" {
+    var question = discard();
+    try std.testing.expectEqualStrings("discard", question.hints().slice()[2].action);
+    try std.testing.expectEqual(.confirmed, question.handleKey(press(esc)));
+    // Enter still gives the selected answer.
+    var kept = discard();
+    try std.testing.expectEqual(.cancelled, kept.handleKey(press(enter)));
+}
+
+test "an Esc held from before gives nothing, even when Esc confirms" {
+    var question = discard();
+    var held = press(esc);
+    held.repeat = true;
+    try std.testing.expectEqual(.pending, question.handleKey(held));
+    try std.testing.expectEqual(.pending, question.handleKey(release(esc)));
+    try std.testing.expectEqual(.confirmed, question.handleKey(press(esc)));
+}
+
+test "Esc can't give a disabled confirm answer" {
+    var question: Confirmation = .init(.{ .message = "Apply?", .confirm_label = "Apply", .cancel_label = "Review", .default_choice = .cancel, .escape = .confirm, .confirm_disabled = true });
+    try std.testing.expectEqual(.pending, question.handleKey(press(esc)));
+    // Only z/c move and ent choose: no Esc hint.
+    try std.testing.expectEqual(2, question.hints().len);
 }
 
 test "a key held from before the question gives nothing until it is pressed again" {

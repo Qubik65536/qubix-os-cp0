@@ -779,8 +779,10 @@ nothing until it is pressed again. Tested headless.
 Each caller must name the initially selected answer. In Zig, the required
 `default_choice` field takes `.cancel` or `.confirm`. Omitting it is a
 compile error. The choice stays with the answer when the labels or their
-order change. The hints are `z/c move`, `ent choose` and Esc with the
-cancel answer, such as `esc keep`.
+order change. Esc gives the cancel answer, unless the caller names the
+other one in `escape`; a held Esc from before the question still gives
+nothing. The hints are `z/c move`, `ent choose` and Esc with the answer
+it gives, such as `esc keep`.
 
 For example, Counter keeps the question open while the user moves between
 Keep and Reset. Counter sets `.default_choice = .cancel`, so Keep starts
@@ -1800,7 +1802,8 @@ microphone is read with `arecord` and played with `aplay`; in the emulator `QUBI
 gives a WAV file or a tone. It keeps recording in the background while another app is in front. B lists the
 recordings, Z/C seek by five seconds and T starts the transcript again. Esc during a take asks
 with `kit.Confirmation` while it goes on recording: Keep starts selected, so Enter keeps
-recording, and Esc again or Discard drops the take. Until it is answered, R and Space save
+recording, and Esc again or Discard drops the take, because the question names Discard as
+the answer Esc gives (`esc discard`). Until it is answered, R and Space save
 nothing. Short messages, such as `Saved.`, show as a notification for
 three seconds. While a transcript is made, a spinner turns beside the time it has taken.
 Tested headless with tones and a stand-in for the speech program; no speech has been
