@@ -141,7 +141,8 @@ let test ~root ~cwd argument =
   let* folder, _, language = open_app ~root ~cwd argument in
   run_in folder language.test
 
-(* Builds each app and runs the demo walk in all of them. The first app is the reference. *)
+(* Builds each app and runs the same walk in all of them: every demo of a catalogue, or the keys
+   of the Counter starter. The first app is the reference. *)
 let compare ~root ~cwd ~only ~fuzz arguments =
   let built argument =
     let* folder, _, language = open_app ~root ~cwd argument in
@@ -158,15 +159,23 @@ let compare ~root ~cwd ~only ~fuzz arguments =
   in
   match apps with
   | (reference_folder, reference) :: (_ :: _ as others) ->
-      let names = Compare.demo_names reference_folder in
+      (* A catalogue has its demos in src/demos; a starter has none and gets the Counter walk. *)
+      let catalogue = Sys.file_exists (Filename.concat reference_folder "src/demos") in
+      let names = if catalogue then Compare.demo_names reference_folder else [] in
       let names = match only with [] -> names | only -> List.filter (fun name -> List.mem name only) names in
-      if names = [] then Error "no demo has that name"
+      if catalogue && names = [] then Error "no demo has that name"
+      else if (not catalogue) && only <> [] then Error "--only names demos, and a starter has none"
       else
+        let runs =
+          if catalogue then Compare.catalogue_runs ~fuzz_runs:fuzz names else Compare.counter_runs ~fuzz_runs:fuzz ()
+        in
         (* Its own folder, so that two compares at once don't share a framebuffer. *)
         let output = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-compare-%d" (Unix.getpid ())) in
-        let report = Compare.programs ~fuzz_runs:fuzz ~names ~reference ~others:(List.map snd others) ~output () in
+        let report = Compare.programs ~runs ~reference ~others:(List.map snd others) ~output () in
         if report.differing = [] && fuzz > 0 then Ok (Printf.sprintf "%d random runs, %d frames: all the same." fuzz report.frames)
-        else if report.differing = [] then Ok (Printf.sprintf "%d demos, %d frames: all the same." (List.length names) report.frames)
+        else if report.differing = [] && catalogue then
+          Ok (Printf.sprintf "%d demos, %d frames: all the same." (List.length names) report.frames)
+        else if report.differing = [] then Ok (Printf.sprintf "%d runs, %d frames: all the same." (List.length runs) report.frames)
         else
           Error
             (String.concat "\n" report.differing

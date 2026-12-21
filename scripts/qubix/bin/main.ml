@@ -10,7 +10,8 @@ let usage =
   run <app>              install it and open it from Home in the emulator
   test <app>             run its tests
   compare <app> <app>…   run every demo with the same keys in each app and report frames that
-                         differ from the first, such as templates/zig and templates/cpp
+                         differ from the first, such as templates/zig and templates/cpp; for
+                         starters, such as templates/starter/zig, the keys of Counter
                          (--only Name,Name to check some demos, --fuzz N for N runs of
                          random input instead)
   push [<app>]           build Qubix OS for the device, send it over ADB and open it, with

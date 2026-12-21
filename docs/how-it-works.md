@@ -1082,7 +1082,11 @@ keys, ticks and device state in both themes at 1× and opens each at 4×, and re
 first frame that differs, with pictures. Only the source path in a guide may differ. All 72
 demos build their screens with the [Ui](design.md#layout-and-components) in all four
 languages, and compare finds every frame the same. `--fuzz 100` runs 100 random walks through
-the catalogue instead, which finds inputs that no planned run tries.
+the catalogue instead, which finds inputs that no planned run tries. Given starters, such as
+`./qubix compare templates/starter/zig templates/starter/cpp templates/starter/rust
+templates/starter/ocaml`, compare runs Counter's keys instead: counting both ways, a held key,
+the reset question with both answers, time and the device state, in both themes at 1× and
+4×, and `--fuzz 100` sends random keys to Counter. The four starters draw the same 288 frames.
 
 `./qubix new` copies the starter, or with `--catalogue` the catalogue, into `apps/<name>`, or
 any folder given as a path. It renames the Zig package, makes a new fingerprint from the name as
@@ -1254,7 +1258,9 @@ keys.
   front. Then Editor is closed in the switcher and must leave its draft.
 - **Window tests** click keys and panel controls in a headless window.
 - **Template comparison**: `./qubix compare` runs every demo of two or more templates with the
-  same events and checks that their frames are the same.
+  same events and checks that their frames are the same: the four catalogues in
+  `templates/<language>`, and the four starters in `templates/starter/<language>`, each also
+  with `--fuzz 100`.
 - **Browser checks** run when you append `?test` to the catalogue URL
   before any `#` fragment. The result appears at the top of the page
   and in the tab title. They check navigation, shared pixels and text

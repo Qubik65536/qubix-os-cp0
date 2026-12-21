@@ -100,6 +100,42 @@ let fuzz ~seed ~events =
          @ if index mod 8 = 7 then [ Frame { label = Printf.sprintf "seed %d, event %d" seed (index + 1); mask = Some (132, 152) } ]
            else []))
 
+(* The walk of the Counter starter: counting both ways, by letter and by arrow, a held key, a
+   shortcut that is no step, the reset question with both answers and Esc, time, the device state
+   and lines that are no events. The last Esc ends the app at its root. *)
+let counter_walk =
+  let tried =
+    [ "c"; "c"; "z"; "left"; "right"; "ctrl+c"; "x"; "enter"; "c"; "z"; "enter"; "enter"; "c"; "enter"; "z"; "enter"; "esc" ]
+  in
+  [ frame "start" ]
+  @ List.concat (List.mapi (fun index name -> key name @ [ frame (Printf.sprintf "key %d %s" index name) ]) tried)
+  @ [ Send "key down c"; Send "key repeat c"; Send "key repeat c"; frame "c held"; Send "key up c"; frame "c released" ]
+  @ List.init 5 (fun _ -> Send "tick 100")
+  @ [ frame "after 500 ms"; Send "battery 15"; Send "charging on"; Send "wifi 0"; frame "device state" ]
+  @ [ Send "key sideways x"; Send "battery full"; Send "hello"; frame "after bad lines" ]
+  @ key "esc" @ [ frame "esc" ]
+
+(* Random input for a starter from a seed: mostly its own keys, with repeats, held keys, time,
+   device state and lines that are no events. Esc is rare, because Esc at the root ends the app. *)
+let counter_fuzz ~seed ~events =
+  let random = Random.State.make [| seed |] in
+  let pick list = List.nth list (Random.State.int random (List.length list)) in
+  let event () =
+    match Random.State.int random 100 with
+    | n when n < 55 -> key (pick [ "c"; "z"; "left"; "right"; "enter"; "x"; "f"; "space"; "backspace" ])
+    | n when n < 65 -> [ Send ("key repeat " ^ pick [ "c"; "z"; "enter" ]) ]
+    | n when n < 72 -> key (pick [ "ctrl+"; "alt+" ] ^ pick [ "c"; "z" ])
+    | n when n < 77 -> [ Send ("key down " ^ pick [ "enter"; "c" ]) ] (* held, released later or never *)
+    | n when n < 85 -> [ Send (Printf.sprintf "tick %d" (1 + Random.State.int random 400)) ]
+    | n when n < 90 -> [ Send (pick [ "battery 15"; "charging on"; "wifi 0"; "theme orange"; "theme default" ]) ]
+    | n when n < 93 -> [ Send (Printf.sprintf "scale %d" (1 + Random.State.int random 4)) ]
+    | n when n < 98 -> [ Send (pick [ "key sideways a"; "battery lots"; ""; "theme plaid" ]) ]
+    | _ -> key "esc"
+  in
+  List.concat
+    (List.init events (fun index ->
+         event () @ if index mod 8 = 7 then [ frame (Printf.sprintf "seed %d, event %d" seed (index + 1)) ] else []))
+
 (* What came back for each frame: the tick interval the app asked for ("none" or milliseconds)
    and its bytes, or None when the app had quit. Then how the app ended: None when it quit
    cleanly, or what went wrong. *)
@@ -194,31 +230,49 @@ let demo_names folder =
                   Some (String.sub rest 0 (String.index rest '"'))
                 else None))
 
-(* differing: the first frame that differs, for each demo, theme, scale and app. *)
-type report = { frames : int; differing : string list }
+(* One run: what it is, its theme and scale for the report, and the steps it sends. *)
+type run = { name : string; theme : string; scale : int; steps : step list }
 
-(* Runs every demo in each theme at 1x and opens each at 4x, then browses every category, in the
-   reference and in the others. With `fuzz`, it runs that many random walks instead. *)
-let programs ?(fuzz_runs = 0) ~names ~reference ~others ~output () =
-  Files.make_folder output;
-  let framebuffer = Filename.concat output "framebuffer" and log = Filename.concat output "apps.log" in
-  let runs =
+(* Every demo in each theme at 1x and each opened at 4x, then browsing every category; with
+   `fuzz_runs`, that many random walks instead. *)
+let catalogue_runs ?(fuzz_runs = 0) names =
+  if fuzz_runs > 0 then
+    List.init fuzz_runs (fun seed ->
+        { name = "Random input"; theme = string_of_int (seed + 1); scale = 0;
+          steps = state ~theme:"default" ~scale:1 @ fuzz ~seed:(seed + 1) ~events:240 })
+  else
     List.concat_map
       (fun name ->
-        List.map (fun theme -> (Some name, theme, 1)) [ "default"; "orange" ]
-        @ List.map (fun theme -> (Some name, theme, 4)) [ "default"; "orange" ])
+        List.concat_map
+          (fun scale ->
+            List.map
+              (fun theme -> { name; theme; scale; steps = state ~theme ~scale @ walk ~name ~full:(scale = 1) })
+              [ "default"; "orange" ])
+          [ 1; 4 ])
       names
-    @ List.map (fun theme -> (None, theme, 1)) [ "default"; "orange" ]
-  in
-  let runs = if fuzz_runs > 0 then List.init fuzz_runs (fun seed -> (None, string_of_int (seed + 1), 0)) else runs in
+    @ List.map (fun theme -> { name = "Browsing"; theme; scale = 1; steps = state ~theme ~scale:1 @ browse }) [ "default"; "orange" ]
+
+(* The starter's walk in each theme at 1x and 4x; with `fuzz_runs`, that many random walks. *)
+let counter_runs ?(fuzz_runs = 0) () =
+  if fuzz_runs > 0 then
+    List.init fuzz_runs (fun seed ->
+        { name = "Random input"; theme = string_of_int (seed + 1); scale = 0;
+          steps = state ~theme:"default" ~scale:1 @ counter_fuzz ~seed:(seed + 1) ~events:120 })
+  else
+    List.concat_map
+      (fun scale -> List.map (fun theme -> { name = "Counter"; theme; scale; steps = state ~theme ~scale @ counter_walk }) [ "default"; "orange" ])
+      [ 1; 4 ]
+
+(* differing: the first frame that differs, for each run and app. *)
+type report = { frames : int; differing : string list }
+
+(* Sends each run to the reference and to the others, and compares what they drew. *)
+let programs ~runs ~reference ~others ~output () =
+  Files.make_folder output;
+  let framebuffer = Filename.concat output "framebuffer" and log = Filename.concat output "apps.log" in
   let frames = ref 0 and differing = ref [] in
   List.iter
-    (fun (demo, theme, scale) ->
-      let name = if scale = 0 then "Random input" else Option.value demo ~default:"Browsing" in
-      let steps =
-        if scale = 0 then state ~theme:"default" ~scale:1 @ fuzz ~seed:(int_of_string theme) ~events:240
-        else state ~theme ~scale @ match demo with Some name -> walk ~name ~full:(scale = 1) | None -> browse
-      in
+    (fun { name; theme; scale; steps } ->
       let crashed program = function
         | Some how -> differing := Printf.sprintf "%s, %s, %dx: %s %s; see %s" name theme scale program how log :: !differing
         | None -> ()
