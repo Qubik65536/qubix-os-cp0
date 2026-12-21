@@ -70,6 +70,8 @@ pub const Files = struct {
     /// The question's text, with the entry's name: the question shows it from here.
     question_text: [4 * dialog_name_room + 64]u8 = undefined,
     /// The hint bar shows the keys that change files instead of those that browse.
+    /// The keys that are down, so that the one that opened a form doesn't type in it.
+    held: kit.HeldKeys = .{},
     more_keys: bool = false,
 
     pub fn folder(self: *const Files) []const u8 {
@@ -241,6 +243,7 @@ pub const Files = struct {
         if (form == .delete) self.question = .init(.{
             .message = self.deleteQuestion(),
             .confirm_label = "Delete",
+        _ = self.held.handOver();
             .cancel_label = "Keep",
             .default_choice = .confirm,
         });
@@ -441,7 +444,17 @@ pub const Files = struct {
         self.name_field.setText(typed);
     }
 
-    pub fn handleKey(self: *Files, event: kit.KeyEvent) kit.Action {
+    pub fn handleKey(self: *Files, given: kit.KeyEvent) kit.Action {
+        const event = self.held.filter(given) orelse return .none;
+        const in_list = self.form == null;
+        // Shift doesn't change what a letter does in the list.
+        const letter = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
+        // There a held key moves, but opens, goes up and changes the view only once.
+        const moves = switch (letter) {
+            'f', 'x', 'z', 'c' => true,
+            else => event.is(.up) or event.is(.down) or event.is(.left) or event.is(.right),
+        };
+        if (in_list and event.repeat and !moves) return .none;
         if (event.down) self.message = null;
         // A form takes releases too: the field's input method follows held keys.
         if (self.form) |form| {
@@ -451,7 +464,7 @@ pub const Files = struct {
         if (!event.down) return .none;
         if (event.ctrl or event.alt) return .none;
         switch (event.key) {
-            .character => |character| switch (character) {
+            .character => switch (letter) {
                 'f' => self.move(false),
                 'x' => self.move(true),
                 'z' => self.page(false),
