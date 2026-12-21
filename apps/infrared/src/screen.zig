@@ -67,9 +67,6 @@ const menu_labels = labels: {
     for (std.enums.values(MenuItem), &all) |item, *text| text.* = item.label();
     break :labels all;
 };
-/// The answers before a deletion. Cancel has the focus, so that a quick Enter deletes nothing.
-const delete_answers = [_][]const u8{ "Cancel", "Delete" };
-const delete_answer = 1;
 
 /// The two names being changed, and the field that has the keys: the button's label first.
 const Renaming = struct {
@@ -157,8 +154,11 @@ pub const Infrared = struct {
     /// The line of the file with a mistake.
     file_line: usize = 0,
     menu: kit.TabsState = .{ .vertical = true, .wrap = false },
-    /// The focused answer of the question before a deletion.
-    answer: kit.TabsState = .{ .wrap = false },
+    /// The question before a deletion, while confirming. Cancel starts selected, so that a quick
+    /// Enter deletes nothing.
+    question: kit.Confirmation = undefined,
+    /// The question's text, with the page and the remote: the question shows it from here.
+    question_text: [64]u8 = undefined,
     /// What the last item of the menu did, or why it didn't.
     edit_note: []const u8 = "",
 
@@ -395,6 +395,18 @@ pub const Infrared = struct {
         self.message = .refused;
     }
 
+    /// Opens the question before the deletion that the menu has selected.
+    fn ask(self: *Infrared) void {
+        const name = self.current().name.slice();
+        // The text has room for the longest name.
+        const message = if (self.item() == .delete_page)
+            std.fmt.bufPrint(&self.question_text, "Delete page {d} of {s} and its buttons?", .{ self.page() + 1, name }) catch unreachable
+        else
+            std.fmt.bufPrint(&self.question_text, "Delete the remote {s} and all its buttons?", .{name}) catch unreachable;
+        self.question = .init(.{ .message = message, .confirm_label = "Delete", .cancel_label = "Cancel", .default_choice = .cancel });
+        self.mode = .confirming;
+    }
+
     /// Enter in the menu. A new remote goes straight to naming it; a deletion asks first.
     fn pick(self: *Infrared, chosen: MenuItem) void {
         switch (chosen) {
@@ -423,8 +435,7 @@ pub const Infrared = struct {
             .delete_page, .delete_remote => {
                 if (chosen == .delete_page and self.current().pages() == 1) return self.refuse("A remote keeps one page");
                 if (chosen == .delete_remote and self.remotes.count == 1) return self.refuse("One remote always stays");
-                self.answer.selected = 0;
-                self.mode = .confirming;
+                self.ask();
             },
         }
     }
@@ -459,18 +470,13 @@ pub const Infrared = struct {
         _ = self.menu.handleKey(event, menu_labels.len);
     }
 
-    /// Cancel and Esc go back to the menu; Z/C move between the answers.
+    /// Cancel and Esc go back to the menu; Delete deletes.
     fn confirmingKey(self: *Infrared, event: kit.KeyEvent) void {
-        if (event.is(.esc)) {
-            self.mode = .editing;
-            return;
+        switch (self.question.handleKey(event)) {
+            .pending => {},
+            .cancelled => self.mode = .editing,
+            .confirmed => self.delete(),
         }
-        if (!event.is(.enter)) {
-            _ = self.answer.handleKey(event, delete_answers.len);
-            return;
-        }
-        if (self.answer.selected == delete_answer) return self.delete();
-        self.mode = .editing;
     }
 
     fn move(self: *Infrared, direction: Direction) void {
@@ -504,6 +510,11 @@ pub const Infrared = struct {
             self.renamingKey(event);
             return .none;
         }
+        // The question has every key, its releases and repeats too.
+        if (self.mode == .confirming) {
+            self.confirmingKey(event);
+            return .none;
+        }
         if (!event.down) {
             if (event.is(.enter)) self.hold = null;
             return .none;
@@ -526,11 +537,7 @@ pub const Infrared = struct {
                 self.editingKey(event);
                 return .none;
             },
-            .confirming => {
-                self.confirmingKey(event);
-                return .none;
-            },
-            .renaming, .browse => {},
+            .renaming, .confirming, .browse => {},
         }
         if (event.is(.esc)) return .quit;
         if (event.is(.enter)) return {
@@ -657,11 +664,7 @@ pub const Infrared = struct {
         const shown = &self.remotes.list[self.remote];
         const button = &shown.buttons[self.page() * per_page + self.slot];
         ui.title("infrared / edit");
-        if (self.mode == .confirming) {
-            ui.hints(&.{ .{ .key = "ent", .action = "answer" }, .{ .key = "z/c", .action = "choose" }, .{ .key = "esc", .action = "back" } });
-        } else {
-            ui.hints(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "pick" }, .{ .key = "esc", .action = "back" } });
-        }
+        if (self.mode != .confirming) ui.hints(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "pick" }, .{ .key = "esc", .action = "back" } });
         ui.add(.{
             ui.row().paddingX(.tiny).children(.{
                 ui.text(if (button.label.len > 0) button.label.slice() else "No label").color(.name).grow(),
@@ -669,12 +672,7 @@ pub const Infrared = struct {
             }),
             ui.menu(&self.menu, &menu_labels).fillWidth(),
         });
-        if (self.mode != .confirming) return;
-        const question = if (self.item() == .delete_page)
-            ui.print("Delete page {d} of {s} and its buttons?", .{ self.page() + 1, shown.name.slice() })
-        else
-            ui.print("Delete the remote {s} and all its buttons?", .{shown.name.slice()});
-        ui.dialog(question, &delete_answers, &self.answer);
+        if (self.mode == .confirming) ui.confirmation(&self.question);
     }
 
     pub fn view(self: *const Infrared, ui: *kit.Ui) void {
@@ -730,6 +728,7 @@ pub const Infrared = struct {
         if (wanted.mode == .captured) self.captured = .{ .nec = .standard(0x10, 0x04) };
         if (wanted.mode == .renaming) self.startRenaming();
         self.menu.selected = @backingInt(wanted.item);
+        if (wanted.mode == .confirming) self.ask();
     }
 };
 
@@ -1110,7 +1109,7 @@ test "a deletion asks first: Cancel and Esc keep everything, Delete takes the pa
     _ = letter(app, 'n');
     pickItem(app, .delete_page);
     try std.testing.expectEqual(Mode.confirming, app.mode);
-    try std.testing.expectEqual(0, app.answer.selected);
+    try std.testing.expectEqual(.cancel, app.question.selected);
     renderBoth(app);
     _ = key(app, .{ .named = .enter }, true);
     try std.testing.expectEqual(Mode.editing, app.mode);
@@ -1175,6 +1174,24 @@ test "six remotes and four pages at most, and without a file the changes stay in
     try std.testing.expectEqual(4, app.current().pages());
     try std.testing.expectEqualStrings("4 pages at most", status(app, &line));
     renderBoth(app);
+}
+
+test "the Enter that asks answers nothing, held or let go, and other keys stay with the question" {
+    const app = startSimulated(null);
+    _ = letter(app, 'n');
+    pickItem(app, .delete_page);
+    try std.testing.expectEqual(Mode.confirming, app.mode);
+    // C moves to Delete; the Enter that opened the question, still held, deletes nothing.
+    _ = letter(app, 'c');
+    try std.testing.expectEqual(.confirm, app.question.selected);
+    _ = repeatKey(app, .{ .named = .enter });
+    _ = key(app, .{ .named = .enter }, false);
+    _ = letter(app, 'm');
+    _ = key(app, .{ .named = .tab }, true);
+    try std.testing.expectEqual(Mode.confirming, app.mode);
+    try std.testing.expectEqual(2, app.current().pages());
+    _ = key(app, .{ .named = .enter }, true);
+    try std.testing.expectEqual(1, app.current().pages());
 }
 
 test "every view renders for the pictures" {

@@ -1706,8 +1706,8 @@ Mute, select it, press `M`, then `X` twice and Enter on Clear button; its label 
 - New page adds an empty page after the last and shows it.
 - Clear button removes the learned command and keeps the label. It asks nothing, since the
   command can be learned again.
-- Delete page and Delete remote ask first, with the kit's dialog. Cancel has the focus, so a
-  quick Enter deletes nothing; `Z/C` move to Delete. Cancel and Esc go back to the menu.
+- Delete page and Delete remote ask first, with `kit.Confirmation`. Cancel starts selected,
+  so a quick Enter deletes nothing; `Z/C` move to Delete. Cancel and Esc go back to the menu.
   After a deletion the next page or remote shows in its place, or the one before it when it
   was the last.
 - What can't be done says why on the line under the buttons: `6 remotes at most`,
