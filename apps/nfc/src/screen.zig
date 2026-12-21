@@ -141,6 +141,19 @@ const Lines = struct {
     }
 };
 
+/// What is wrong with a record or a message, in plain words.
+fn problemText(problem: anyerror) []const u8 {
+    return switch (problem) {
+        error.Truncated, error.Unfinished => "Cut short",
+        error.Utf16, error.NotUtf8 => "Not UTF-8 text",
+        error.NoSpace, error.TooLong, error.TooManyRecords => "Too large to show",
+        error.BadNumber, error.OutOfRange, error.UnsupportedCrs => "Not a place on the map",
+        error.BadDate, error.BadDuration => "A date can't be read",
+        error.NoUri => "No address in it",
+        else => "Not in its format",
+    };
+}
+
 fn writeUid(uid: [7]u8, buffer: *[24]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2}", .{ uid[0], uid[1], uid[2], uid[3], uid[4], uid[5], uid[6] }) catch unreachable;
 }
@@ -226,7 +239,7 @@ fn messageLines(shown: content.Content, lines: *Lines) void {
             }
             lines.field("Type", lines.keep(printable[0..@min(other.record.type.len, printable.len)]));
             lines.field("Size", lines.print("{d} bytes", .{other.record.payload.len}));
-            if (other.problem) |problem| lines.field("Problem", @errorName(problem));
+            if (other.problem) |problem| lines.field("Problem", problemText(problem));
         },
     }
 }
@@ -634,7 +647,7 @@ pub const Nfc = struct {
             return;
         }
         const parsed = ndef.parse(bytes) catch |err| {
-            lines.field("Problem", @errorName(err));
+            lines.field("Problem", problemText(err));
             return;
         };
         messageLines(content.classify(parsed, buffer), lines);
@@ -1125,6 +1138,23 @@ test "long Chinese text wraps between characters, by the cells they take" {
     lines = .{};
     lines.field("Name", text[0 .. 16 * 3]);
     try std.testing.expectEqual(2, lines.count);
+}
+
+test "a broken record names its problem in plain words" {
+    // A text record whose first byte says UTF-16, and a map pin off the globe.
+    for ([_]struct { ndef.Record, []const u8 }{
+        .{ .{ .tnf = .well_known, .type = "T", .payload = &.{ 0x82, 'e', 'n', 0, 'A' } }, "Not UTF-8 text" },
+        .{ .{ .tnf = .well_known, .type = "U", .payload = "\x00geo:91.0,0.0" }, "Not a place on the map" },
+    }) |case| {
+        var bytes: [64]u8 = undefined;
+        const message = try ndef.write(&.{case[0]}, &bytes);
+        var buffer: content.Buffer = undefined;
+        var lines: Lines = .{};
+        messageLines(content.classify(try ndef.parse(message), &buffer), &lines);
+        const last = lines.items[lines.count - 1];
+        try std.testing.expectEqualStrings("Problem", last.label);
+        try std.testing.expectEqualStrings(case[1], last.value);
+    }
 }
 
 test "every kind is read, then shared by writing and by tap, record for record" {
