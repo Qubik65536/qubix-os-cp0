@@ -22,6 +22,9 @@ const history_len = 300;
 /// The peak markers hold the strongest sample of the last 10 seconds.
 const peak_len = 100;
 const scope_seconds = 30;
+/// A radio that gives no sample for this many ticks has stopped answering, such as when its cap
+/// came off. It has then lost its settings too, so the app has to open it again.
+const lost_ticks = 20;
 /// How long the line about a saved reading stays.
 const saved_ms = 3000;
 /// The level bars run from -110 to -40 dBm.
@@ -124,6 +127,8 @@ pub const Listener = struct {
     saved_len: usize = 0,
     save_error: ?anyerror = null,
     saved_left_ms: u32 = 0,
+    /// Ticks in a row in which the radio gave no sample.
+    silent_ticks: u32 = 0,
 
     pub fn init(io: std.Io, radio: Radio, home: []const u8) Listener {
         var listener: Listener = .{ .io = io, .radio = radio, .home = home };
@@ -181,6 +186,11 @@ pub const Listener = struct {
         return null;
     }
 
+    /// A recording may have long gaps; the radio always has a sample while it answers.
+    fn isLost(self: *const Listener) bool {
+        return self.radio == .cc1101 and self.silent_ticks >= lost_ticks;
+    }
+
     pub fn tickInterval(self: *const Listener) ?u32 {
         return if (self.radio == .none) null else tick_ms;
     }
@@ -192,7 +202,12 @@ pub const Listener = struct {
         listen[self.channel] = true;
         const count = self.channels().len;
         var frame: recording.Frame = .{};
-        self.radio.sample(elapsed_ms, listen[0..count], &frame);
+        if (!self.isLost()) {
+            self.radio.sample(elapsed_ms, listen[0..count], &frame);
+            self.silent_ticks = for (frame.dbm[0..count]) |dbm| {
+                if (dbm != null) break 0;
+            } else self.silent_ticks + 1;
+        }
         // A long tick fills the slots it covers with what it found.
         const slots = std.math.clamp(elapsed_ms / tick_ms, 1, history_len);
         for (0..slots) |slot| {
@@ -383,6 +398,10 @@ pub const Listener = struct {
             });
             ui.hint("ent", "save");
         }
+        // The log of bursts stays, whatever happened to the radio.
+        if (self.isLost() and self.current != .bursts) {
+            return ui.add(ui.emptyState("The radio doesn't answer.", .{ .detail = "Check the CC1101 cap, then open the listener again." }));
+        }
         switch (self.current) {
             .levels => self.levels(ui),
             .scope => self.scope(ui),
@@ -572,6 +591,25 @@ test "without a radio, and in every view for the pictures, it renders" {
         const shown = Listener.showing(std.testing.io, .{ .recorded = &test_playback }, view, 31, 2);
         renderBoth(&shown);
     }
+}
+
+test "a radio that stops answering is named as such, and isn't asked again" {
+    var radio: @import("cc1101.zig").Radio = .{ .spi = .{ .fd = -1, .speed_hz = 1 } };
+    var listener: Listener = .init(std.testing.io, .{ .cc1101 = &radio }, "");
+    for (0..lost_ticks - 1) |_| listener.tick(tick_ms);
+    try std.testing.expect(!listener.isLost());
+    listener.tick(tick_ms);
+    try std.testing.expect(listener.isLost());
+    for (std.enums.values(View)) |view| {
+        listener.current = view;
+        listener.tick(tick_ms);
+        renderBoth(&listener);
+    }
+    try std.testing.expectEqual(lost_ticks, listener.silent_ticks);
+    // A gap in a recording isn't a lost radio.
+    const played = startSample();
+    played.silent_ticks = lost_ticks;
+    try std.testing.expect(!played.isLost());
 }
 
 test "random keys and signals keep every rule" {

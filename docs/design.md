@@ -2136,8 +2136,10 @@ and changes in elevation. Elapsed time keeps running.
 
 **Built: the first version**, with a recorded sample (`QUBIX_RADIO`) played in real time.
 Enter saves a reading to `~/sub-ghz/`, named by the local time; inside, times are in UTC.
-Bursts show their local time. The CC1101 driver only tunes and reads the signal
-strength, and is untested. Tested headless.
+Bursts show their local time. When a reading can't be saved, the line says why, such as
+`not saved: ~/sub-ghz is read-only`. The CC1101 driver only tunes and reads the signal
+strength, and is untested. A radio that gives nothing for 2 seconds, such as when its cap came
+off, shows `The radio doesn't answer.` in Levels and Scope. Tested headless.
 
 Small details: the screens are built from the kit's elements. Levels shows six dense rows,
 selected as the kit's rows are, each with its bar drawn by the app. Bursts is a compact
