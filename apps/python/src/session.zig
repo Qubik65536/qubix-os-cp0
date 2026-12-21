@@ -175,7 +175,7 @@ const Sink = struct {
         if (session.state == .starting) return self.lines.add(.notice, text);
         var kind: transcript.Kind = if (is_failure) .failure else .output;
         if (session.dialect.is_failure) |check| {
-            if (check(&session.in_failure, text)) kind = .failure;
+            if (check(&session.reading, text)) kind = .failure;
         }
         self.lines.add(kind, text);
     }
@@ -187,7 +187,7 @@ const Sink = struct {
                 // What the interpreter printed as it started, such as its banner, isn't shown.
                 if (session.state == .starting) self.lines.clear();
                 session.state = .ready;
-                session.in_failure = false;
+                session.reading = .output;
             },
             .more => session.state = .more,
         }
@@ -200,8 +200,8 @@ pub const Session = struct {
     backend: Backend = .none,
     state: State = .ended,
     exit: ?ptys.Exit = null,
-    /// Whether OCaml's output is inside an error.
-    in_failure: bool = false,
+    /// Where the dialect's checker of errors is in the output (see Dialect.is_failure).
+    reading: dialects.Reading = .output,
     /// Ctrl+C was sent, which ends an interpreter such as yaegi.
     interrupted: bool = false,
     /// Whether the setup has gone to the interpreter. It goes once the interpreter has

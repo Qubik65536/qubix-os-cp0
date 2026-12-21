@@ -28,7 +28,7 @@ pub const Dialect = struct {
     mark: []const u8,
     continuation_mark: []const u8,
     /// Says whether a line of output is an error, for an interpreter that doesn't mark them.
-    is_failure: ?*const fn (state: *bool, text: []const u8) bool = null,
+    is_failure: ?*const fn (reading: *Reading, text: []const u8) bool = null,
     /// The prompts an interpreter prints as they are, for one that can't print marks. They
     /// count when the output stops right after them.
     plain_prompts: ?struct { ready: []const u8, more: []const u8 } = null,
@@ -67,60 +67,89 @@ const ocaml_setup =
 /// Programs that a dumb terminal can't show colours or redraws to.
 const plain_terminal = [_][2][]const u8{ .{ "TERM", "dumb" }, .{ "NO_COLOR", "1" } };
 
+/// Where a checker of errors is in the output: in ordinary output, after a line that names a
+/// place in a file, whose error may follow, or in an error.
+pub const Reading = enum { output, place, failure };
+
+fn startsWithAny(text: []const u8, starts: []const []const u8) bool {
+    for (starts) |start| if (std.mem.startsWith(u8, text, start)) return true;
+    return false;
+}
+
 /// Whether a line of the OCaml toplevel's output is an error. An error, a warning or an
 /// exception starts with its place or its word; the lines after it belong to it, until a
 /// value is shown, as after a warning.
-pub fn ocamlIsFailure(in_failure: *bool, text: []const u8) bool {
+pub fn ocamlIsFailure(reading: *Reading, text: []const u8) bool {
     const starts = [_][]const u8{ "Line ", "File \"", "Characters ", "Error:", "Warning ", "Alert ", "Exception:", "Interrupted." };
     const values = [_][]const u8{ "- :", "val ", "type ", "module ", "exception ", "class ", "external " };
-    for (starts) |start| if (std.mem.startsWith(u8, text, start)) {
-        in_failure.* = true;
-    };
-    for (values) |value| if (std.mem.startsWith(u8, text, value)) {
-        in_failure.* = false;
-    };
-    return in_failure.*;
+    if (startsWithAny(text, &starts)) reading.* = .failure;
+    if (startsWithAny(text, &values)) reading.* = .output;
+    return reading.* == .failure;
+}
+
+/// Whether a line is part of the code that the OCaml compiler quotes under a place: a line of
+/// it, such as `2 | let x = 1 + "a"`, the carets under it, or the dots that stand for more.
+fn isOcamlExcerpt(text: []const u8) bool {
+    const trimmed = std.mem.trimStart(u8, text, " ");
+    if (trimmed.len == 0) return false;
+    if (std.mem.indexOfNone(u8, trimmed, "^") == null or std.mem.eql(u8, trimmed, "...")) return true;
+    const digits = std.mem.indexOfNone(u8, trimmed, "0123456789") orelse return false;
+    return digits > 0 and std.mem.startsWith(u8, trimmed[digits..], " |");
+}
+
+/// Whether a line of an OCaml file run is an error. The compiler names the place first, as
+/// 'File "ocaml/hello.ml", line 2, characters 12-15:', quotes the code, and then says
+/// "Error: ...". An uncaught exception is one line, "Exception: Not_found.", or "Fatal error:
+/// exception Not_found" from a compiled program. Each ends the run, so the rest belongs to it.
+/// What the program prints itself, such as "Line 3" or "val x", is no error.
+pub fn ocamlFileIsFailure(reading: *Reading, text: []const u8) bool {
+    if (reading.* == .failure) return true;
+    if (std.mem.startsWith(u8, text, "File \"")) {
+        reading.* = .place;
+        return false;
+    }
+    if (reading.* == .place) {
+        if (std.mem.startsWith(u8, text, "Error")) {
+            reading.* = .failure;
+        } else if (!isOcamlExcerpt(text)) reading.* = .output;
+    }
+    if (startsWithAny(text, &.{ "Exception:", "Fatal error:" })) reading.* = .failure;
+    return reading.* == .failure;
 }
 
 /// Whether a line of yaegi's output is an error: a compile error ("eval:1:5: ..."), a panic
 /// or a runtime error ("vm eval: ..."). Each takes one line.
-pub fn goIsFailure(in_failure: *bool, text: []const u8) bool {
+pub fn goIsFailure(reading: *Reading, text: []const u8) bool {
     const starts = [_][]const u8{ "eval:", "vm eval:", "panic:", "runtime error:" };
-    in_failure.* = false;
-    for (starts) |start| if (std.mem.startsWith(u8, text, start)) {
-        in_failure.* = true;
-    };
-    return in_failure.*;
+    reading.* = if (startsWithAny(text, &starts)) .failure else .output;
+    return reading.* == .failure;
 }
 
 /// Whether a line of Python's output, run from a file, is an error: a traceback or a syntax
 /// error starts one, and the lines after it belong to it, as Python ends with them.
-pub fn pythonIsFailure(in_failure: *bool, text: []const u8) bool {
+pub fn pythonIsFailure(reading: *Reading, text: []const u8) bool {
     const starts = [_][]const u8{ "Traceback (most recent call last):", "  File \"" };
-    for (starts) |start| if (std.mem.startsWith(u8, text, start)) {
-        in_failure.* = true;
-    };
-    return in_failure.*;
+    if (startsWithAny(text, &starts)) reading.* = .failure;
+    return reading.* == .failure;
 }
 
-/// Whether a line of a Rust build or program is an error: rustc's and cargo's errors, and a
-/// panic, which the program ends with.
-pub fn rustIsFailure(in_failure: *bool, text: []const u8) bool {
-    const starts = [_][]const u8{ "error", "thread '" };
-    for (starts) |start| if (std.mem.startsWith(u8, text, start)) {
-        in_failure.* = true;
-    };
-    return in_failure.*;
+/// Whether a line of a Rust build or program is an error. rustc and cargo start an error with
+/// "error:" or "error[E0425]:" and end it with a blank line; a panic starts with "thread '".
+pub fn rustIsFailure(reading: *Reading, text: []const u8) bool {
+    if (std.mem.trim(u8, text, " \t\r").len == 0) {
+        reading.* = .output;
+    } else if (startsWithAny(text, &.{ "error:", "error[", "thread '" })) reading.* = .failure;
+    return reading.* == .failure;
 }
 
 /// Whether a line of a Go file run in yaegi is an error: as at the prompt, or one that
 /// names its place in a file, such as "golang/hello.go:3:2: undefined: x".
-pub fn goFileIsFailure(in_failure: *bool, text: []const u8) bool {
-    if (goIsFailure(in_failure, text)) return true;
+pub fn goFileIsFailure(reading: *Reading, text: []const u8) bool {
+    if (goIsFailure(reading, text)) return true;
     const place = std.mem.indexOf(u8, text, ".go:") orelse return false;
     const after = text[place + ".go:".len ..];
-    in_failure.* = after.len > 0 and std.ascii.isDigit(after[0]);
-    return in_failure.*;
+    reading.* = if (after.len > 0 and std.ascii.isDigit(after[0])) .failure else .output;
+    return reading.* == .failure;
 }
 
 /// How the output screen reads a file run of the language. Only its tool, which names it,
@@ -133,7 +162,7 @@ pub fn ofRun(chosen: language.Language) Dialect {
         .continuation_mark = "",
         .is_failure = switch (chosen) {
             .python => pythonIsFailure,
-            .ocaml => ocamlIsFailure,
+            .ocaml => ocamlFileIsFailure,
             .rust => rustIsFailure,
             .go => goFileIsFailure,
         },
@@ -173,7 +202,7 @@ pub fn of(chosen: language.Language) ?Dialect {
 }
 
 test "yaegi's errors and panics are failures, and values aren't" {
-    var in_failure = false;
+    var reading: Reading = .output;
     const lines = [_]struct { []const u8, bool }{
         .{ "69", false },
         .{ "eval:1:1: invalid operation: \"a\" + c (mismatched types untyped string and int)", true },
@@ -181,7 +210,7 @@ test "yaegi's errors and panics are failures, and values aren't" {
         .{ "vm eval: runtime error: index out of range [3] with length 1", true },
         .{ "144", false },
     };
-    for (lines) |pair| try std.testing.expectEqual(pair[1], goIsFailure(&in_failure, pair[0]));
+    for (lines) |pair| try std.testing.expectEqual(pair[1], goIsFailure(&reading, pair[0]));
 }
 
 test "a file run's errors are told apart in each language" {
@@ -195,13 +224,58 @@ test "a file run's errors are told apart in each language" {
     };
     for (cases) |case| {
         const check = ofRun(case[0]).is_failure.?;
-        var in_failure = false;
-        for (case[1]) |pair| try std.testing.expectEqual(pair[1], check(&in_failure, pair[0]));
+        var reading: Reading = .output;
+        for (case[1]) |pair| try std.testing.expectEqual(pair[1], check(&reading, pair[0]));
+    }
+}
+
+test "a Rust error starts only as rustc starts one, and a blank line ends it" {
+    // What rustc prints for a missing name, after a program line that starts with "error".
+    const lines = [_]struct { []const u8, bool }{
+        .{ "errors: 0", false },
+        .{ "all fine", false },
+        .{ "error[E0425]: cannot find value `x` in this scope", true },
+        .{ " --> rust/bad.rs:3:20", true },
+        .{ "  |", true },
+        .{ "3 |     println!(\"{}\", x);", true },
+        .{ "  |                    ^ not found in this scope", true },
+        .{ "", false },
+        .{ "error: aborting due to 1 previous error", true },
+        .{ "", false },
+        .{ "For more information about this error, try `rustc --explain E0425`.", false },
+    };
+    var reading: Reading = .output;
+    for (lines) |pair| try std.testing.expectEqual(pair[1], rustIsFailure(&reading, pair[0]));
+}
+
+test "an OCaml file run's errors are the compiler's, and printed lines aren't" {
+    try std.testing.expectEqual(&ocamlFileIsFailure, ofRun(.ocaml).is_failure.?);
+    try std.testing.expectEqual(&ocamlIsFailure, of(.ocaml).?.is_failure.?);
+    const runs = [_][]const struct { []const u8, bool }{
+        // What a program prints may look like the toplevel's errors and values.
+        &.{ .{ "Line 3", false }, .{ "Characters 1-4", false }, .{ "Error count: 0", false }, .{ "File \"notes.txt\" saved", false }, .{ "val x", false }, .{ "type t", false } },
+        // What ocaml prints for a type error, after a line of the program.
+        &.{
+            .{ "Line 3", false },
+            .{ "File \"./ocaml/bad.ml\", line 2, characters 12-15:", false },
+            .{ "2 | let x = 1 + \"a\"", false },
+            .{ "                ^^^", false },
+            .{ "Error: This constant has type string but an expression was expected of type", true },
+            .{ "         int", true },
+            .{ "val x", true },
+        },
+        // An uncaught exception.
+        &.{ .{ "val x", false }, .{ "Exception: Not_found.", true } },
+        &.{.{ "Fatal error: exception Not_found", true }},
+    };
+    for (runs) |run| {
+        var reading: Reading = .output;
+        for (run) |pair| try std.testing.expectEqual(pair[1], ocamlFileIsFailure(&reading, pair[0]));
     }
 }
 
 test "OCaml's errors, warnings and exceptions are failures, and values aren't" {
-    var in_failure = false;
+    var reading: Reading = .output;
     const lines = [_]struct { []const u8, bool }{
         .{ "- : int = 69", false },
         .{ "Line 1, characters 4-7:", true },
@@ -215,7 +289,7 @@ test "OCaml's errors, warnings and exceptions are failures, and values aren't" {
         .{ "Exception: Failure \"hd\".", true },
         .{ "Interrupted.", true },
     };
-    for (lines) |pair| try std.testing.expectEqual(pair[1], ocamlIsFailure(&in_failure, pair[0]));
+    for (lines) |pair| try std.testing.expectEqual(pair[1], ocamlIsFailure(&reading, pair[0]));
 }
 
 test "each language with a prompt has its interpreter and prompts" {
