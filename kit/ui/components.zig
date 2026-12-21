@@ -54,6 +54,13 @@ pub fn selectable(ui: *Ui, box: *Element, selected: bool) *Element {
     return box;
 }
 
+/// The selected item of a disabled control: a tile with corners in the disabled colour, so
+/// its muted text stays readable, where a filled selection would hide it.
+pub fn selectableMuted(ui: *Ui, box: *Element, selected: bool) *Element {
+    if (!selected) return selectable(ui, box, false);
+    return box.background(.tile).corners(.disabled);
+}
+
 /// The same for a tile, as Home draws them: short corners, in the highlight colour when the
 /// tile is filled, and a frame of 2 pixels in a theme that frames.
 pub fn selectableTile(ui: *Ui, box: *Element, selected: bool) *Element {
@@ -174,10 +181,18 @@ pub fn tabs(ui: *Ui, state: *const keys.TabsState, labels: []const []const u8, o
         const part = ui.row().height(compact_height).alignment(.center).gap(.small).child(ui.text(label));
         if (index < options.counts.len and options.counts[index] > 0) _ = part.child(badge(ui, options.counts[index], .{ .disabled = state.disabled }));
         switch (options.style) {
-            .plain => _ = row.gap(.small).child(selectable(ui, part.paddingX(.medium), chosen)),
+            .plain => _ = row.gap(.small).child(if (state.disabled)
+                selectableMuted(ui, part.paddingX(.medium), chosen)
+            else
+                selectable(ui, part.paddingX(.medium), chosen)),
             .segmented => {
                 _ = row.gap(.px(screen_gap)).child(part.grow().justify(.center));
-                _ = if (chosen) part.background(.main).color(.text_on_main) else part.corners(.main);
+                _ = if (chosen and state.disabled)
+                    part.background(.tile).corners(.disabled)
+                else if (chosen)
+                    part.background(.main).color(.text_on_main)
+                else
+                    part.corners(.main);
             },
         }
     }

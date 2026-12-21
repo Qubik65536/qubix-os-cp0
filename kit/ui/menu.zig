@@ -14,7 +14,8 @@ pub fn menu(ui: *Ui, state: *const keys.TabsState, labels: []const []const u8) *
     const column = ui.column().disabled(state.disabled);
     for (labels, 0..) |label, index| {
         const row = ui.row().height(components.compact_height).alignment(.center).paddingX(.medium).child(ui.text(label));
-        _ = column.child(components.selectable(ui, row, index == state.selected));
+        const chosen = index == state.selected;
+        _ = column.child(if (state.disabled) components.selectableMuted(ui, row, chosen) else components.selectable(ui, row, chosen));
     }
     return column;
 }

@@ -46,10 +46,37 @@ test "a menu has a compact row for each action, the focused one selected" {
             ui.end();
             try expectRect(menu.rect, 4, 3, 312, 3 * ui_module.compact_height);
             try std.testing.expectEqual(disabled, menu.style.disabled);
-            // The focused row is the selected tile; the others are tiles.
+            // The focused row is the selected tile; the others are tiles. A disabled menu marks
+            // it with corners on a tile, so its muted text stays readable.
             const second = ui.element(menu.first).next;
-            try std.testing.expectEqual(theme.selected_tile, pixel(160, ui.element(second).rect.y + 1));
+            try std.testing.expectEqual(if (disabled) theme.tile else theme.selected_tile, pixel(160, ui.element(second).rect.y + 1));
             try std.testing.expectEqual(theme.tile, pixel(160, menu.rect.y + 1));
+        }
+    }
+}
+
+test "the selected tab of disabled tabs keeps its text readable, in either style" {
+    for (bothThemes()) |*theme| {
+        for ([_]ui_module.TabStyle{ .plain, .segmented }) |style| {
+            var ui = begin(theme);
+            const focus: ui_module.TabsState = .{ .selected = 1, .disabled = true };
+            const tabs = ui.tabs(&focus, &.{ "One", "Two", "Three" }, .{ .style = style });
+            ui.add(tabs);
+            ui.end();
+            const chosen = ui.element(ui.element(tabs.first).next).rect;
+            // No filled selection behind it, and its text drawn in the disabled colour.
+            var text_pixels: usize = 0;
+            var y = chosen.y;
+            while (y < chosen.y + chosen.h) : (y += 1) {
+                var x = chosen.x;
+                while (x < chosen.x + chosen.w) : (x += 1) {
+                    const colour = pixel(x, y);
+                    try std.testing.expect(!std.meta.eql(colour, theme.selected_tile) or std.meta.eql(theme.selected_tile, theme.tile));
+                    try std.testing.expect(!std.meta.eql(colour, theme.main) or std.meta.eql(theme.main, theme.disabled));
+                    if (std.meta.eql(colour, theme.disabled)) text_pixels += 1;
+                }
+            }
+            try std.testing.expect(text_pixels > 10);
         }
     }
 }
