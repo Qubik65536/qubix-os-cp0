@@ -3,6 +3,10 @@
 
 const std = @import("std");
 
+/// The satellite systems that send a GSV of their own: GPS, GLONASS, Galileo, BeiDou under both
+/// its names, QZSS and NavIC. Any other talker is counted together.
+const talkers = [_][]const u8{ "GP", "GL", "GA", "GB", "BD", "GQ", "GI" };
+
 /// What the receiver last said. Live values are null while there is no fix.
 pub const Reading = struct {
     /// UTC hours, minutes and seconds.
@@ -17,7 +21,17 @@ pub const Reading = struct {
     altitude: ?f64 = null,
     hdop: ?f64 = null,
     used: ?u8 = null,
-    in_view: ?u8 = null,
+    /// Satellites in view by talker, since each satellite system sends its own GSV.
+    views: [talkers.len + 1]?u8 = @splat(null),
+
+    /// The satellites in view of every system together, or null before the first GSV.
+    pub fn inView(self: *const Reading) ?u8 {
+        var sum: ?u8 = null;
+        for (self.views) |view| if (view) |count| {
+            sum = (sum orelse 0) +| count;
+        };
+        return sum;
+    }
 
     /// Clears the live values, as when the fix is lost.
     fn loseFix(self: *Reading) void {
@@ -134,7 +148,10 @@ pub fn apply(raw: []const u8, reading: *Reading) Kind {
         return .gga;
     }
     if (std.mem.eql(u8, name, "GSV")) {
-        reading.in_view = std.fmt.parseInt(u8, field(all, 3), 10) catch reading.in_view;
+        const place = for (talkers, 0..) |talker, index| {
+            if (std.mem.eql(u8, fields[0][0..2], talker)) break index;
+        } else talkers.len;
+        reading.views[place] = std.fmt.parseInt(u8, field(all, 3), 10) catch reading.views[place];
         return .gsv;
     }
     return .other;
@@ -150,7 +167,7 @@ test "a fix is read from RMC and GGA" {
     try std.testing.expectApproxEqAbs(4.852, reading.speed_kmh.?, 0.01);
     try std.testing.expectEqual(120, reading.altitude.?);
     try std.testing.expectEqual(8, reading.used.?);
-    try std.testing.expectEqual(12, reading.in_view.?);
+    try std.testing.expectEqual(12, reading.inView().?);
     try std.testing.expectEqual([3]u8{ 12, 0, 0 }, reading.time.?);
     try std.testing.expectEqual([3]u16{ 2026, 12, 19 }, reading.date.?);
 }
@@ -202,6 +219,20 @@ test "numbers that no reading has are left out" {
     try std.testing.expectEqual(null, reading.course);
     try std.testing.expectEqual(null, reading.hdop);
     try std.testing.expectEqual(null, reading.altitude);
+}
+
+test "satellites in view are the sum of every system" {
+    var buffer: [128]u8 = undefined;
+    var reading: Reading = .{};
+    try std.testing.expectEqual(null, reading.inView());
+    // Two rounds: a system's new count replaces its old one.
+    for ([_][]const u8{ "GPGSV,3,1,11", "GPGSV,3,2,11", "BDGSV,1,1,04", "GLGSV,1,1,03", "GPGSV,3,1,10", "BDGSV,1,1,04" }) |body| {
+        try std.testing.expectEqual(Kind.gsv, apply(sentence(body, &buffer), &reading));
+    }
+    try std.testing.expectEqual(17, reading.inView().?);
+    // A count that can't be read keeps the last one.
+    _ = apply(sentence("GPGSV,3,1,", &buffer), &reading);
+    try std.testing.expectEqual(17, reading.inView().?);
 }
 
 test "random lines never crash" {

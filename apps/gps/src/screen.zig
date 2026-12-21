@@ -231,7 +231,7 @@ pub const Gps = struct {
     /// The recording state, elapsed time, fix and satellites, on one line above the rest.
     fn statusRow(self: *const Gps, ui: *kit.Ui) *kit.ui.Element {
         const fix = self.reading.has_fix;
-        const satellites = if (self.reading.in_view) |in_view| ui.print("Sat {d}/{d}", .{ self.reading.used orelse 0, in_view }) else "Sat --";
+        const satellites = if (self.reading.inView()) |in_view| ui.print("Sat {d}/{d}", .{ self.reading.used orelse 0, in_view }) else "Sat --";
         return ui.row().gap(.large).paddingX(.small).children(.{
             ui.text(if (self.recording) "REC" else "READY").width(kit.mono.measure("READY")).color(if (self.recording) .highlight else .text),
             ui.text(self.elapsedText(ui)).width(kit.mono.measure("00:00:00")).color(.name),
