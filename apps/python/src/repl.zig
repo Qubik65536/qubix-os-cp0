@@ -20,10 +20,9 @@ pub const row_height = kit.ui.compact_height;
 pub const visible_rows = kit.widgets.content.h / row_height;
 /// From the top of a row to the top of its capital letters.
 pub const above_capitals = 5;
-/// Room on the left for the bar beside errors.
-pub const text_x = 5;
-/// How many cells of the system font a row holds.
-pub const columns = (kit.width - text_x) / kit.mono.advance;
+pub const text_x = transcript.text_x;
+pub const columns = transcript.columns;
+pub const fitting = transcript.fitting;
 /// Output keeps the fast poll this long. Then the screen polls less often, to save power.
 pub const busy_ms = 2000;
 pub const busy_poll_ms = 30;
@@ -84,20 +83,6 @@ fn samplesOf(chosen: Language) ?Samples {
         },
         .rust => null,
     };
-}
-
-/// The longest start of `text` that takes at most `room` cells.
-pub fn fitting(text: []const u8, room: usize) []const u8 {
-    var index: usize = 0;
-    var used: usize = 0;
-    while (index < text.len) {
-        const decoded = kit.utf8.decode(text, index);
-        const width = kit.cellsOf(decoded.code);
-        if (used + width > room) break;
-        used += width;
-        index += decoded.length;
-    }
-    return text[0..index];
 }
 
 /// The `part`th row of text wrapped at the width of the screen. A wide character that

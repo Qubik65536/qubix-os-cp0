@@ -19,8 +19,39 @@ pub const Kind = enum {
     notice,
 };
 
+/// The longest text a line holds, a little over four rows of the screen.
 pub const max_text = 160;
 pub const max_lines = 300;
+
+/// Room on the left for the bar beside errors.
+pub const text_x = 5;
+/// How many cells of the system font a row holds.
+pub const columns = (kit.width - text_x) / kit.mono.advance;
+
+/// The longest start of `text` that takes at most `room` cells.
+pub fn fitting(text: []const u8, room: usize) []const u8 {
+    var index: usize = 0;
+    var used: usize = 0;
+    while (index < text.len) {
+        const decoded = kit.utf8.decode(text, index);
+        const width = kit.cellsOf(decoded.code);
+        if (used + width > room) break;
+        used += width;
+        index += decoded.length;
+    }
+    return text[0..index];
+}
+
+/// The start of a long text that fills whole rows. What follows starts a row of its own, so
+/// a text cut here wraps as if it were still in one piece.
+fn wholeRows(text: []const u8) []const u8 {
+    var end: usize = 0;
+    while (true) {
+        const row = fitting(text[end..], columns);
+        if (end + row.len >= text.len) return if (end == 0) text else text[0..end];
+        end += row.len;
+    }
+}
 
 pub const Line = struct {
     kind: Kind,
@@ -59,15 +90,18 @@ pub const Transcript = struct {
         self.added += 1;
     }
 
-    /// Adds a line. A longer one than a line holds becomes several, cut between characters.
+    /// Adds a line. A longer one than a line holds becomes several, cut between rows.
     pub fn add(self: *Transcript, kind: Kind, text: []const u8) void {
+        var part_kind = kind;
         var rest = text;
         while (rest.len > max_text) {
-            const part = kit.utf8.cut(rest, max_text);
-            self.push(kind, part);
+            const part = wholeRows(kit.utf8.cut(rest, max_text));
+            self.push(part_kind, part);
             rest = rest[part.len..];
+            // The rest of an entry has no prompt of its own.
+            if (kind == .entry or kind == .continuation) part_kind = .input;
         }
-        self.push(kind, rest);
+        self.push(part_kind, rest);
     }
 
     /// The line at an index, 0 being the oldest kept.
@@ -164,14 +198,22 @@ pub const Reader = struct {
         if (self.partial_len > 0) self.endLine(sink);
     }
 
-    /// Adds a character's bytes to the line. A full line ends first, so a character is never
-    /// split between two.
+    /// Hands on the whole rows of a full line, and keeps the rest as the line so far.
+    fn endRows(self: *Reader, sink: anytype) void {
+        const rows = wholeRows(self.partialText());
+        sink.line(rows, self.failing);
+        std.mem.copyForwards(u8, &self.partial, self.partial[rows.len..self.partial_len]);
+        self.partial_len -= rows.len;
+    }
+
+    /// Adds a character's bytes to the line. A full line makes room first, so a character is
+    /// never split between two.
     fn putBytes(self: *Reader, bytes: []const u8, sink: anytype) void {
         if (self.carriage) {
             self.partial_len = 0;
             self.carriage = false;
         }
-        if (self.partial_len + bytes.len > max_text) self.endLine(sink);
+        if (self.partial_len + bytes.len > max_text) self.endRows(sink);
         @memcpy(self.partial[self.partial_len..][0..bytes.len], bytes);
         self.partial_len += bytes.len;
     }
@@ -219,7 +261,7 @@ pub const Reader = struct {
             '\r' => self.carriage = true,
             0x08 => self.partial_len = kit.utf8.previous(self.partialText(), self.partial_len),
             '\t' => {
-                const spaces = 8 - self.partial_len % 8;
+                const spaces = 8 - kit.cells(self.partialText()) % 8;
                 for (0..spaces) |_| self.put(' ', sink);
             },
             0x20...0x7e => self.put(byte, sink),
@@ -327,6 +369,8 @@ test "the prompt marks end an entry, even split between reads" {
 test "control sequences are left out, and colours and titles too" {
     try expectRead(&.{"\x1b[33m>> \x1b[0mx\x1b]0;title\x07y\x1b]2;t\x1b\\z\x1b(B\x1b=!\r\n"}, "|>> xyzB!\n");
     try expectRead(&.{"a\tb\x08c\x07\x00\r\n"}, "|a       c\n");
+    // A tab goes to the next stop by cells: 你 takes two.
+    try expectRead(&.{"\xe4\xbd\xa0\tb\n"}, "|\xe4\xbd\xa0      b\n");
     // A carriage return without a newline starts the line again, as a progress bar does.
     try expectRead(&.{"10%\r50%\r100%\r\n"}, "|100%\n");
 }
@@ -360,10 +404,11 @@ test "an echo of the entry is dropped, once" {
 test "a long line becomes several" {
     var reader: Reader = .{};
     var sink: TestSink = .{};
-    const long: [max_text + 5]u8 = @splat('y');
+    // Cut after whole rows, so that no row in the middle of a long line is short.
+    const long: [4 * columns + 5]u8 = @splat('y');
     reader.feed(&long, &sink);
     reader.feed("\n", &sink);
-    const full: [max_text]u8 = @splat('y');
+    const full: [4 * columns]u8 = @splat('y');
     try std.testing.expectEqualStrings("|" ++ full ++ "\n|yyyyy\n", sink.slice());
 }
 
@@ -395,21 +440,25 @@ test "the transcript keeps the newest lines" {
     const transcript = &test_transcript;
     transcript.* = .{};
     transcript.add(.entry, "first");
-    const long: [max_text + 1]u8 = @splat('x');
+    const long: [4 * columns + 5]u8 = @splat('x');
     transcript.add(.output, &long);
     try std.testing.expectEqual(3, transcript.count);
-    try std.testing.expectEqual(1, transcript.get(2).len);
+    try std.testing.expectEqual(5, transcript.get(2).len);
     for (0..max_lines) |_| transcript.add(.output, "out");
     try std.testing.expectEqual(max_lines, transcript.count);
     transcript.add(.entry, "last");
     try std.testing.expectEqual(max_lines, transcript.count);
     try std.testing.expectEqualStrings("last", transcript.get(max_lines - 1).slice());
     try std.testing.expectEqual(max_lines + 4, transcript.added);
-    // A long line of wide characters is cut between them.
+    // A long line of wide characters is cut between them, after whole rows.
     const wide = comptime repeated("\xe4\xbd\xa0", max_text / 3 + 1);
     transcript.add(.output, &wide);
-    try std.testing.expect(std.unicode.utf8ValidateSlice(transcript.get(max_lines - 2).slice()));
-    try std.testing.expectEqualStrings("\xe4\xbd\xa0", transcript.get(max_lines - 1).slice());
+    try std.testing.expectEqual(2 * (columns - 1), kit.cells(transcript.get(max_lines - 2).slice()));
+    try std.testing.expect(std.unicode.utf8ValidateSlice(transcript.get(max_lines - 1).slice()));
+    // Only the first line of a long entry has the prompt before it.
+    transcript.add(.entry, &long);
+    try std.testing.expectEqual(Kind.entry, transcript.get(max_lines - 2).kind);
+    try std.testing.expectEqual(Kind.input, transcript.get(max_lines - 1).kind);
     transcript.clear();
     try std.testing.expectEqual(0, transcript.count);
 }

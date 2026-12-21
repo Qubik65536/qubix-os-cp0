@@ -11,7 +11,7 @@ const Dialect = dialects.Dialect;
 const Transcript = transcript.Transcript;
 
 /// The size the interpreter is told: what fits on the screen.
-pub const size: ptys.Size = .{ .columns = 39, .rows = 7 };
+pub const size: ptys.Size = .{ .columns = transcript.columns, .rows = 7 };
 
 pub const State = enum {
     /// Started, until its first prompt.
