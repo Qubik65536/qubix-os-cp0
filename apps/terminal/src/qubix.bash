@@ -16,22 +16,40 @@ __qubix_keep() {
     return $__qubix_status
 }
 
-# The folder as the prompt shows it: ~ for home, and when it is longer than $1 characters, its
+# The cells that $1 takes: two for each character that isn't ASCII, as a Chinese one has. A
+# letter with an accent counts one too many, which only leaves room. It counts bytes, so that
+# it is right in any locale: each such character has one byte from C0 up.
+__qubix_count() {
+    local LC_ALL=C
+    local ascii=${1//[^[:ascii:]]/} wide=${1//[^$'\xc0'-$'\xff']/}
+    __qubix_cells=$((${#ascii} + 2 * ${#wide}))
+}
+
+# The folder as the prompt shows it: ~ for home, and when it is wider than $1 cells, its
 # end after ..., from the last whole folder name that fits, as in ~/.../qubix.
 __qubix_folder() {
+    local LC_ALL=C
     local folder=$PWD head tail keep
     case $PWD in
         "$HOME") folder='~' ;;
         "$HOME"/*) folder="~${PWD#"$HOME"}" ;;
     esac
-    if [ ${#folder} -gt "$1" ]; then
+    __qubix_count "$folder"
+    if [ $__qubix_cells -gt "$1" ]; then
         case $folder in
             '~/'*) head='~/' ;;
             /*) head=/ ;;
         esac
         keep=$(($1 - ${#head} - 3))
         [ $keep -lt 1 ] && keep=1
-        tail=${folder:$((${#folder} - keep))}
+        tail=$folder
+        # Characters take at most as many cells as bytes, so each round cuts as many bytes as
+        # there are cells too many, and then the rest of a character that it cut.
+        while [ $__qubix_cells -gt $keep ]; do
+            tail=${tail:$((__qubix_cells - keep))}
+            while [[ $tail == [$'\x80'-$'\xbf']* ]]; do tail=${tail:1}; done
+            __qubix_count "$tail"
+        done
         case $tail in
             /*) ;;
             */*) tail=/${tail#*/} ;;
@@ -51,14 +69,16 @@ __qubix_prompt() {
     [ -n "${VIRTUAL_ENV-}" ] && __qubix_venv=${VIRTUAL_ENV##*/}
     for job in $(jobs -p); do count=$((count + 1)); done
     [ $count -gt 0 ] && __qubix_jobs=$count
-    [ -n "$__qubix_venv" ] && rest=$((rest + ${#__qubix_venv} + 2))
+    __qubix_count "$__qubix_venv"
+    [ -n "$__qubix_venv" ] && rest=$((rest + __qubix_cells + 2))
     [ -n "$__qubix_jobs" ] && rest=$((rest + ${#__qubix_jobs} + 2))
     [ "$__qubix_status" != 0 ] && rest=$((rest + ${#__qubix_status} + 2))
     # The line stays a column short of the edge, so that it never wraps.
     room=$((width - 1 - rest))
     __qubix_folder $((room - 2))
     PS1=
-    if [ $((${#__qubix_owner} + ${#__qubix_shown_folder} + 4)) -le $room ]; then
+    __qubix_count "$__qubix_owner$__qubix_shown_folder"
+    if [ $((__qubix_cells + 4)) -le $room ]; then
         PS1='\[\e[44m\] ${__qubix_owner} '
     fi
     PS1+='\[\e[100m\] ${__qubix_shown_folder} '

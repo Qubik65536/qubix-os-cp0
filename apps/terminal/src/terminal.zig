@@ -1281,6 +1281,9 @@ fn waitForPrompt(terminal: *Terminal, ending: []const u8) !usize {
     return error.Timeout;
 }
 
+/// A folder of 20 Chinese characters, 40 cells.
+const wide_name = "\u{9879}\u{76ee}\u{6587}\u{4ef6}\u{5939}\u{4e00}\u{4e8c}\u{4e09}\u{56db}\u{4e94}\u{516d}\u{4e03}\u{516b}\u{4e5d}\u{5341}\u{5f88}\u{957f}\u{540d}\u{5b57}\u{5462}";
+
 /// The background of each block of a prompt's first line, from left to right.
 fn blockInks(terminal: *const Terminal, row: usize, inks: []grids.Ink) []const grids.Ink {
     var count: usize = 0;
@@ -1311,6 +1314,7 @@ test "the Fish profile: the blocks, a failed status, long folders, suggestions a
     var home_buffer: [1024]u8 = undefined;
     const home = home_buffer[0..try directory.dir.realPathFile(io, ".", &home_buffer)];
     try system.put("HOME", home);
+    try system.put("LANG", "C.UTF-8");
     const terminal = &test_terminal;
     // Without Terminal's starship preset, so that fish draws its own prompt.
     terminal.setUp(try profiles.fishCommand(arena.allocator(), &system, fish, null));
@@ -1332,6 +1336,11 @@ test "the Fish profile: the blocks, a failed status, long folders, suggestions a
     typeLine(terminal, "mkdir -p a-folder-with-a-long-name/another-folder-with-a-long-name; cd a-folder-with-a-long-name/another-folder-with-a-long-name\n");
     row = try waitForPrompt(terminal, "/another-folder-with-a-long-name");
     try std.testing.expectEqualStrings(" ~/.../another-folder-with-a-long-name", terminal.grid.rowText(row, &text));
+    // Chinese characters take two cells each, and the cut goes between two of them.
+    try directory.dir.createDirPath(io, "wide/" ++ wide_name);
+    typeLine(terminal, "cd; cd wide/*\n");
+    row = try waitForPrompt(terminal, wide_name[wide_name.len - 48 ..]);
+    try std.testing.expectEqualStrings(" ~/..." ++ wide_name[wide_name.len - 48 ..], terminal.grid.rowText(row, &text));
     // The programs see the user's configuration folder again.
     typeLine(terminal, "set -q XDG_CONFIG_HOME; or echo restored\n");
     try waitFor(terminal, "restored");
@@ -1428,6 +1437,11 @@ test "bash shows the prompt of two lines, after a ~/.bashrc that sets a long one
     typeLine(terminal, "mkdir -p a-folder-with-a-long-name/another-folder-with-a-long-name; cd a-folder-with-a-long-name/another-folder-with-a-long-name\n");
     row = try waitForPrompt(terminal, "/another-folder-with-a-long-name");
     try std.testing.expectEqualStrings(" ~/.../another-folder-with-a-long-name", terminal.grid.rowText(row, &text));
+    // Chinese characters take two cells each, and the cut goes between two of them.
+    try directory.dir.createDirPath(io, "wide/" ++ wide_name);
+    typeLine(terminal, "cd; cd wide/*\n");
+    row = try waitForPrompt(terminal, wide_name[wide_name.len - 48 ..]);
+    try std.testing.expectEqualStrings(" ~/..." ++ wide_name[wide_name.len - 48 ..], terminal.grid.rowText(row, &text));
     // A virtual environment and a background job get blocks of their own.
     typeLine(terminal, "cd; VIRTUAL_ENV=/srv/demo-env; sleep 30 & false\n");
     row = try waitForPrompt(terminal, "~  demo-env  1  1");

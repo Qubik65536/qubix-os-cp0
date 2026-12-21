@@ -49,8 +49,8 @@ set -g fish_pager_color_selected_prefix white
 set -g fish_pager_color_selected_completion white
 set -g fish_pager_color_selected_description white
 
-# The folder as the prompt shows it: ~ for home, and when it is longer than $argv[1]
-# characters, its end after ..., from the last whole folder name that fits, as in ~/.../qubix.
+# The folder as the prompt shows it: ~ for home, and when it is wider than $argv[1]
+# cells, its end after ..., from the last whole folder name that fits, as in ~/.../qubix.
 function qubix_folder
     set -l folder $PWD
     if test "$PWD" = "$HOME"
@@ -58,10 +58,14 @@ function qubix_folder
     else if string match -q -- "$HOME/*" $PWD
         set folder '~'(string sub --start (math (string length -- $HOME) + 1) -- $PWD)
     end
-    if test (string length -- $folder) -gt $argv[1]
+    if test (string length --visible -- $folder) -gt $argv[1]
         set -l head (string match -r -- '^~/|^/' $folder)
         set -l keep (math "max(1, $argv[1] - $(string length -- "$head") - 3)")
         set -l tail (string sub --start -$keep -- $folder)
+        # A Chinese character takes two cells.
+        while test (string length --visible -- $tail) -gt $keep; and test (string length -- $tail) -gt 1
+            set tail (string sub --start 2 -- $tail)
+        end
         if string match -rq -- '^[^/]+/' $tail
             set tail /(string split --max 1 / -- $tail)[2]
         end
@@ -84,13 +88,13 @@ function fish_prompt
     set -q VIRTUAL_ENV; and set venv (path basename -- $VIRTUAL_ENV)
     set -l jobs (count (jobs -p))
     set -l rest 0
-    test -n "$venv"; and set rest (math $rest + (string length -- $venv) + 2)
+    test -n "$venv"; and set rest (math $rest + (string length --visible -- $venv) + 2)
     test $jobs -gt 0; and set rest (math $rest + (string length -- $jobs) + 2)
     test $last -ne 0; and set rest (math $rest + (string length -- $last) + 2)
     # The line stays a column short of the edge, so that it never wraps.
     set -l room (math $COLUMNS - 1 - $rest)
     set -l folder (qubix_folder (math $room - 2))
-    if test (math (string length -- $qubix_owner) + (string length -- $folder) + 4) -le $room
+    if test (math (string length --visible -- $qubix_owner) + (string length --visible -- $folder) + 4) -le $room
         set_color --background blue
         printf ' %s ' $qubix_owner
     end
