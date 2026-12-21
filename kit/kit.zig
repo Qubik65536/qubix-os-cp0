@@ -47,6 +47,8 @@ pub const Canvas = canvas.Canvas;
 pub const Color = canvas.Color;
 /// A program that runs beside the app, read and written without waiting.
 pub const Command = command.Command;
+/// A question with two answers that says which was given: .confirmed, .cancelled or .pending.
+pub const Confirmation = ui.confirmations.Confirmation;
 pub const Context = app.Context;
 pub const Date = date.Date;
 /// The state of a checkbox: off, on or mixed.

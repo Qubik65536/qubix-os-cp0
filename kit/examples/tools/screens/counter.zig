@@ -4,8 +4,8 @@ const CounterRow = @import("../components/counter_row.zig").CounterRow;
 
 pub const Counter = struct {
     parts: CounterRow = .init("Parts", 7),
-    /// The reset question while it is open: Keep or Reset.
-    question: ?kit.TabsState = null,
+    /// The reset question while it is open. It has every key until it is answered.
+    question: ?kit.Confirmation = null,
     /// The counter's own keys. An app can give it others, and the hints follow.
     keys: Keys = default_keys,
 
@@ -16,31 +16,15 @@ pub const Counter = struct {
         .back = .press(.esc, "back"),
     });
 
-    const answers = [_][]const u8{ "Keep", "Reset" };
-
-    const question_keys = kit.Bindings(enum { previous, next, choose, keep }).init(.{
-        .previous = .repeatable(.left, ""),
-        .next = .repeatable(.right, ""),
-        .choose = .press(.enter, "choose"),
-        .keep = .press(.esc, "keep"),
-    }).group(.previous, .next, "move");
-
-    /// While the question is open it has every key, so the Esc that closes it can't also
-    /// leave the counter.
-    fn questionKey(self: *Counter, choice: *kit.TabsState, event: kit.KeyEvent) void {
-        switch (question_keys.match(event) orelse return) {
-            .previous, .next => _ = choice.handleKey(event, answers.len),
-            .choose => {
-                if (choice.selected == 1) self.parts.count.value = 0;
-                self.question = null;
-            },
-            .keep => self.question = null,
-        }
-    }
-
     pub fn handleKey(self: *Counter, event: kit.KeyEvent) kit.Action {
-        if (self.question) |*choice| {
-            self.questionKey(choice, event);
+        if (self.question) |*question| {
+            switch (question.handleKey(event)) {
+                .pending => return .none,
+                .cancelled => {},
+                .confirmed => self.parts.count.value = 0,
+            }
+            // The Esc that closes the question can't also leave the counter.
+            self.question = null;
             return .none;
         }
         switch (self.parts.count.handleKey(event)) {
@@ -48,8 +32,13 @@ pub const Counter = struct {
             .ignored => {},
         }
         switch (self.keys.match(event) orelse return .none) {
-            // Keep is selected first, so a second Enter keeps the count.
-            .reset => self.question = .{},
+            .reset => self.question = .init(.{
+                .message = "Reset the count?",
+                .confirm_label = "Reset",
+                .cancel_label = "Keep",
+                // Keep is selected first, so a second Enter keeps the count.
+                .default_choice = .cancel,
+            }),
             .back => return .back,
         }
         return .none;
@@ -60,10 +49,7 @@ pub const Counter = struct {
             .title = "parts",
             .body = self.parts.view(b, false),
             .hints = self.parts.count.hints().concat(self.keys.hints()),
-            .modal = if (self.question) |*choice| .{
-                .content = b.dialog("Reset the count?", &answers, choice),
-                .hints = question_keys.hints(),
-            } else null,
+            .modal = if (self.question) |*question| b.dialog(question) else null,
         };
     }
 };

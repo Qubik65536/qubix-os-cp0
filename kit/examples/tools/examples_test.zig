@@ -77,6 +77,16 @@ test "a repeat cannot cross a screen or a question" {
     try expect(app.counter.question == null and app.counter.parts.count.value == 0);
 }
 
+test "a C held when the question opens doesn't move its answer" {
+    var counter: Counter = .{};
+    try expect(try send(&counter, "key down c") == .none);
+    try tap(&counter, "enter");
+    try expect(try send(&counter, "key repeat c") == .none);
+    try expect(try send(&counter, "key up c") == .none);
+    try tap(&counter, "enter");
+    try expect(counter.question == null and counter.parts.count.value == 8);
+}
+
 test "two counters in Tools keep their own counts" {
     var app: App = .{};
     try tap(&app, "enter");
@@ -163,7 +173,7 @@ test "every screen of Tools fits in a small part of the frame's storage" {
         try expect(frame.used <= 64 and frame.count <= 16);
     }
     app.route = .counter;
-    app.counter.question = .{};
+    try tap(&app, "enter");
     _ = try hintsOf(&app, &buffer);
     try expect(frame.used <= 64 and frame.count <= 16);
 }

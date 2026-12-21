@@ -56,8 +56,11 @@ const Theme = themes.Theme;
 const none = elements.none;
 
 pub const bindings = @import("bindings.zig");
+pub const confirmations = @import("confirmation.zig");
 pub const controls = @import("controls.zig");
 pub const screens = @import("builder.zig");
+
+const Confirmation = confirmations.Confirmation;
 
 pub const Align = elements.Align;
 pub const ChartStyle = charts.ChartStyle;
@@ -436,13 +439,8 @@ pub const Ui = struct {
         self.overlay(popovers.popoverBox(self, content), .beside, beside);
     }
 
-    /// Takes what a view returned: the title, the hints, the body and the layers. A dialog's
-    /// hints replace the screen's while it is open, and it covers a focused field.
-    pub fn submit(self: *Ui, screen: builders.Screen) void {
-        self.title_text = screen.title;
-        if (screen.status) |status| self.status = status;
-        self.page_indicator = screen.pages;
-        const shown = if (screen.modal) |modal| modal.hints else screen.hints;
+    /// Hints from bindings, for the hint bar.
+    pub fn addHints(self: *Ui, shown: bindings.Hints) void {
         for (shown.slice()) |each| {
             var buffer: [24]u8 = undefined;
             const named = bindings.badge(each.keys, &buffer);
@@ -450,6 +448,25 @@ pub const Ui = struct {
             const written = @intFromPtr(named.ptr) == @intFromPtr(&buffer);
             self.hint(if (written) self.keepBytes(named) else named, each.action);
         }
+    }
+
+    /// A kit.Confirmation over the screen, and its hints after the screen's. A view that
+    /// returns a Screen gives b.dialog(question) as its modal instead.
+    pub fn confirmation(self: *Ui, question: *const Confirmation) void {
+        const answers = question.answers();
+        const labels = [2][]const u8{ question.label(answers[0]), question.label(answers[1]) };
+        const focus: keys.TabsState = .{ .selected = question.selectedIndex() };
+        self.addHints(question.hints());
+        self.overlay(components.dialogBox(self, question.message, &labels, &focus), .center, null);
+    }
+
+    /// Takes what a view returned: the title, the hints, the body and the layers. A dialog's
+    /// hints replace the screen's while it is open, and it covers a focused field.
+    pub fn submit(self: *Ui, screen: builders.Screen) void {
+        self.title_text = screen.title;
+        if (screen.status) |status| self.status = status;
+        self.page_indicator = screen.pages;
+        self.addHints(if (screen.modal) |modal| modal.hints else screen.hints);
         self.focus = if (screen.modal == null) screen.focus else null;
         self.edge_to_edge = screen.layout == .edge_to_edge;
         if (screen.body) |body| {
@@ -605,7 +622,7 @@ test {
     _ = @import("builder.zig");
     _ = @import("bindings.zig");
     _ = @import("tests.zig");
-    _ = .{controls};
+    _ = .{ confirmations, controls };
     _ = @import("control_tests.zig");
     _ = @import("prompt.zig");
     _ = .{ charts, popovers, sheets, splits, tables };

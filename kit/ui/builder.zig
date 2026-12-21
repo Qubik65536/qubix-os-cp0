@@ -36,6 +36,7 @@ const TextField = @import("../text_field.zig").TextField;
 const widgets = @import("../widgets.zig");
 const bindings = @import("bindings.zig");
 const components = @import("components.zig");
+const Confirmation = @import("confirmation.zig").Confirmation;
 const controls = @import("controls.zig");
 const elements = @import("element.zig");
 const keys = @import("keys.zig");
@@ -261,9 +262,18 @@ pub const Builder = struct {
         return all;
     }
 
-    /// The box of a question, with a button for each answer and the selected one filled. Give
-    /// it to the screen as a modal, with the hints of the keys that answer it.
-    pub fn dialog(self: Builder, message: []const u8, answers: []const []const u8, focus: *const keys.TabsState) Element {
+    /// A question for the screen's modal: its box, with the selected answer filled, and the
+    /// hints of the keys that answer it.
+    pub fn dialog(self: Builder, question: *const Confirmation) Modal {
+        const answers = question.answers();
+        const labels = [2][]const u8{ question.label(answers[0]), question.label(answers[1]) };
+        const focus: keys.TabsState = .{ .selected = question.selectedIndex() };
+        return .{ .content = components.dialogBox(self.frame, question.message, &labels, &focus), .hints = question.hints() };
+    }
+
+    /// The box of a question of the app's own, with a button for each answer and the selected
+    /// one filled. Give it to the screen as a modal, with the hints of the keys that answer it.
+    pub fn dialogBox(self: Builder, message: []const u8, answers: []const []const u8, focus: *const keys.TabsState) Element {
         return components.dialogBox(self.frame, message, answers, focus);
     }
 
@@ -459,7 +469,7 @@ const Both = struct {
             .title = "find",
             .body = b.column(.{ b.list(&self.rows, &app_names, .{ .scroll_bar = true }), b.text("5 apps").color(.highlight) }).gap(.screen),
             .hints = screen_keys.hints(),
-            .modal = if (self.question) |*choice| .{ .content = b.dialog("Reset the count?", &keep_or_reset, choice), .hints = question_keys.hints() } else null,
+            .modal = if (self.question) |*choice| .{ .content = b.dialogBox("Reset the count?", &keep_or_reset, choice), .hints = question_keys.hints() } else null,
         };
     }
 };

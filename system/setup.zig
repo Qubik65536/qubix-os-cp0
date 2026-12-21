@@ -296,6 +296,16 @@ const Screen = enum { section, wifi, no_networks, wifi_join, ethernet, manual_ip
 /// What a key asks of the walkthrough.
 pub const Outcome = enum { none, finished };
 
+/// The question before the choices apply. Apply starts selected, so Enter on the review's Apply
+/// row and Enter again apply.
+const apply_question: kit.Confirmation = .init(.{
+    .message = "Apply these choices? The device restarts after setup.",
+    .confirm_label = "Apply",
+    .cancel_label = "Review",
+    .default_choice = .confirm,
+    .order = .confirm_first,
+});
+
 pub const Setup = struct {
     section: Section = .zone,
     screen: Screen = .section,
@@ -317,8 +327,8 @@ pub const Setup = struct {
     pending: Connection = .none,
     manual_clock: bool = false,
     ssh: bool = false,
-    /// The confirmation before apply.
-    confirm_focus: kit.TabsState = .{},
+    /// The confirmation before apply. Apply is selected first, as before the kit had one.
+    question: kit.Confirmation = apply_question,
     /// The places of the time zone database, or null for the samples.
     database: ?*const zones.Database = null,
     linux: ?Linux = null,
@@ -656,7 +666,7 @@ pub const Setup = struct {
                     self.from_review = true;
                     self.openSection(section);
                 } else {
-                    self.confirm_focus = .{};
+                    self.question = apply_question;
                     self.screen = .confirm;
                 }
             },
@@ -720,14 +730,11 @@ pub const Setup = struct {
     pub fn handleKey(self: *Setup, event: kit.KeyEvent) Outcome {
         switch (self.screen) {
             .confirm => {
-                if (!event.down) return .none;
-                if (event.is(.esc)) {
-                    self.back();
-                    return .none;
+                switch (self.question.handleKey(event)) {
+                    .pending => {},
+                    .confirmed => self.applyChoices(),
+                    .cancelled => self.back(),
                 }
-                if (event.is(.enter)) {
-                    if (self.confirm_focus.selected == 0) self.applyChoices() else self.back();
-                } else _ = self.confirm_focus.handleKey(event, 2);
                 return .none;
             },
             .failed => {
@@ -874,9 +881,7 @@ pub const Setup = struct {
         const editing = selected.kind == .field;
         var title_buffer: [32]u8 = undefined;
         ui.title(if (editing) ui.keepBytes(self.fields.getPtrConst(selected.kind.field).title(self.title(), &title_buffer)) else self.title());
-        if (self.screen == .confirm) {
-            ui.hints(&.{ .{ .key = "z/c", .action = "choose" }, .{ .key = "ent", .action = "select" }, .{ .key = "esc", .action = "review" } });
-        } else ui.hints(switch (selected.kind) {
+        if (self.screen != .confirm) ui.hints(switch (selected.kind) {
             .field => &.{ .{ .key = "tab", .action = "next field" }, .{ .key = "ent", .action = "next" }, .{ .key = "esc", .action = "back" } },
             .choice => &.{ .{ .key = "z/c", .action = "change" }, .{ .key = "ent", .action = "next" }, .{ .key = "esc", .action = "back" } },
             .action => &.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } },
@@ -899,7 +904,7 @@ pub const Setup = struct {
             ui.spacer(),
             ui.text(self.info(ui)).ellipsis().color(if (self.problem != null) .highlight else .text).paddingX(.small),
         });
-        if (self.screen == .confirm) ui.dialog("Apply these choices? The device restarts after setup.", &.{ "Apply", "Review" }, &self.confirm_focus);
+        if (self.screen == .confirm) ui.confirmation(&self.question);
     }
 };
 
@@ -1032,6 +1037,25 @@ test "apply asks first, can fail and be retried, and the simulation writes a sum
         \\ssh off
         \\
     , written);
+}
+
+test "an Enter held on Apply opens the question once, and only a fresh Enter applies" {
+    var setup: Setup = .{ .screen = .review, .zone = 3, .connection = .offline, .manual_clock = true };
+    setup.done = .full;
+    setup.linux = .{ .context = &setup, .scanFn = undefined, .connectFn = undefined, .applyFn = failing, .restartFn = undefined };
+    setup.row = section_count;
+    const enter: kit.KeyEvent = .{ .key = .{ .named = .enter }, .down = true };
+    _ = setup.handleKey(enter);
+    var held = enter;
+    held.repeat = true;
+    _ = setup.handleKey(held);
+    try std.testing.expectEqual(.confirm, setup.screen);
+    _ = setup.handleKey(.{ .key = .{ .named = .enter }, .down = false });
+    _ = setup.handleKey(.{ .key = .{ .named = .esc }, .down = true });
+    try std.testing.expectEqual(.review, setup.screen);
+    _ = setup.handleKey(enter);
+    _ = setup.handleKey(enter);
+    try std.testing.expectEqual(.failed, setup.screen);
 }
 
 /// A Linux for the tests: its scan, and how often connecting and restarting fail first.
