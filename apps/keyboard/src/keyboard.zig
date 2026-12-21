@@ -193,7 +193,7 @@ pub const Keyboard = struct {
             .devices => {},
             .usb, .pairing, .connecting => switch (state) {
                 .connected => self.enterSession(),
-                .unavailable => self.backToDevices("Not available"),
+                .unavailable => self.backToDevices(self.out.transport.reason()),
                 .lost => self.backToDevices("Connection lost"),
                 .idle, .waiting => {},
             },
@@ -694,6 +694,15 @@ test "a drag ends with Modes, focus loss and a lost connection, and the next cli
     try std.testing.expect(simulatedOf(app).computer.buttons.left);
     _ = send(app, "key up space");
     try expectIdle(app);
+}
+
+test "Bluetooth LE says that it isn't built, in the list" {
+    test_app = .{ .out = .{ .transport = .{ .device = .{ .usb = .{ .io = std.testing.io } } } } };
+    const app = &test_app;
+    _ = hit(app, "x");
+    _ = hit(app, "enter");
+    try std.testing.expectEqual(Screen.devices, app.screen);
+    try std.testing.expectEqualStrings("Not built yet", app.notice.?);
 }
 
 test "the kit tells the app that it left the front, and a held key comes up" {

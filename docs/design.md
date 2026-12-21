@@ -1588,7 +1588,9 @@ and the macro form work against a simulated computer that records every report. 
 run each mode over USB and over Bluetooth LE, and check that every report reaches the
 computer of the session. The macro form uses the kit's text field, so Ctrl+Space spells
 Pinyin in Name and Text, and no key typed in the form reaches the computer. The USB gadget
-is written but untested, and Bluetooth LE only shows its state. Macros are saved in
+is written but untested on the device. It is set up when a USB session starts and taken away
+when the session ends. When it can't work, the list says why, such as `Needs root`,
+`No USB device port` or `USB port in use`. Bluetooth LE only says `Not built yet`. Macros are saved in
 `~/.config/qubix/keyboard-macros.txt`. In Type, Shift goes to the computer with every key,
 such as Shift+Enter, Shift+Tab or Ctrl+Shift+K, and a key typed with Shift in the Shortcut
 field turns Shift on. Tested headless.
