@@ -219,6 +219,16 @@ inline std::string state_path(std::string_view name) {
     return std::string(buffer, qubix_state_path(name.data(), name.size(), buffer, sizeof buffer));
 }
 
+/// Copies UTF-8 text to the clipboard that all apps share. False, and the last text stays, when it
+/// is longer than QUBIX_MAX_CLIPBOARD bytes, isn't UTF-8 or can't be saved.
+inline bool write_clipboard(std::string_view text) { return qubix_clipboard_write(text.data(), text.size()); }
+/// The text on the clipboard, or "" when there is none.
+inline std::string read_clipboard() {
+    std::string text(QUBIX_MAX_CLIPBOARD, '\0');
+    text.resize(qubix_clipboard_read(text.data(), text.size()));
+    return text;
+}
+
 /// The example of the system's tour that the app was opened for, such as "camera-zoom".
 inline std::optional<std::string_view> example_name() {
     size_t length = 0;

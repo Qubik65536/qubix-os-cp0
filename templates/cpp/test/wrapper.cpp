@@ -427,6 +427,13 @@ void files_and_devices_reach_the_kit() {
     check(!radio.is_open() && !radio.transfer(bytes, bytes), test, "a device opened");
 }
 
+void the_clipboard_reaches_the_kit() {
+    const char *test = "a text goes to the clipboard and back, and one that is too long doesn't";
+    check(qubix::write_clipboard("你好") && qubix::read_clipboard() == "你好", test, qubix::read_clipboard());
+    check(!qubix::write_clipboard(std::string(QUBIX_MAX_CLIPBOARD + 1, 'x')) && qubix::read_clipboard() == "你好", test, "too long");
+    check(qubix::write_clipboard("") && qubix::read_clipboard().empty(), test, "empty");
+}
+
 void the_tour_example_reaches_the_kit() {
     const char *test = "the name of the tour example and its report reach the kit";
     check(qubix::example_name() == "camera-zoom", test, "the name");
@@ -471,6 +478,7 @@ int run_wrapper_tests() {
     a_whole_list_carries_coloured_values_and_bitmaps();
     the_ui_knows_the_scale_and_size_of_its_frame();
     files_and_devices_reach_the_kit();
+    the_clipboard_reaches_the_kit();
     the_tour_example_reaches_the_kit();
     the_help_gets_the_other_keys_of_a_screen();
     the_catalogues_components_reach_the_kit();

@@ -355,6 +355,19 @@ static value path_option(size_t (*find)(const char *, size_t, char *, size_t), v
 value qubix_ml_config_path(value name) { return path_option(qubix_config_path, name); }
 value qubix_ml_state_path(value name) { return path_option(qubix_state_path, name); }
 
+value qubix_ml_clipboard_write(value text) {
+    return Val_bool(qubix_clipboard_write(String_val(text), caml_string_length(text)));
+}
+
+/* Too large for the stack, and the runtime calls an app on one thread. */
+static char clipboard[QUBIX_MAX_CLIPBOARD];
+
+value qubix_ml_clipboard_read(value unit) {
+    (void)unit;
+    size_t length = qubix_clipboard_read(clipboard, sizeof clipboard);
+    return caml_alloc_initialized_string(length, clipboard);
+}
+
 value qubix_ml_example_name(value unit) {
     CAMLparam1(unit);
     CAMLlocal1(name);

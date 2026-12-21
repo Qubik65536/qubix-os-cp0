@@ -42,6 +42,7 @@ enum {
     QUBIX_MAX_CHART_GUIDES = 4,   /* guide lines of a chart */
     QUBIX_MAX_POLYGON_CORNERS = 16,
     QUBIX_MAX_SPI = 4,            /* SPI devices open at once */
+    QUBIX_MAX_CLIPBOARD = 262144, /* bytes of text on the clipboard */
 };
 
 typedef struct { uint8_t r, g, b; } qubix_color;
@@ -272,6 +273,14 @@ qubix_date_time qubix_local_time(int64_t seconds);
  * without the NUL, or 0 when there is no home folder or the path doesn't fit. */
 size_t qubix_config_path(const char *name, size_t name_length, char *buffer, size_t size);
 size_t qubix_state_path(const char *name, size_t name_length, char *buffer, size_t size);
+
+/* The clipboard that all apps share: UTF-8 text of at most QUBIX_MAX_CLIPBOARD bytes, which is gone
+ * after a restart. Writing returns false and keeps the last text when the new one is too long or
+ * isn't UTF-8, or can't be saved. Reading copies the text into buffer, without a NUL, and returns
+ * its length: 0 when there is none, it can't be read, or it is longer than size. A buffer of
+ * QUBIX_MAX_CLIPBOARD bytes always has room. */
+bool qubix_clipboard_write(const char *text, size_t length);
+size_t qubix_clipboard_read(char *buffer, size_t size);
 
 /* The example of the system's tour that the app was opened for, such as "camera-zoom", or
  * NULL with length 0 when there is none. Once the app shows the result that the example asks

@@ -291,8 +291,9 @@ export fn qubix_date_print(date: Date, buffer: *[12]u8) usize {
 
 const DateTime = extern struct { year: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8 };
 
-/// The process's environment and time zone, which main reads before the app starts. Tests
-/// have neither: no home folder, and UTC.
+/// The process's files, environment and time zone, which main gets before the app starts. Tests
+/// have none of them: no clipboard, no home folder, and UTC.
+var process_io: ?std.Io = null;
 var environment: ?*const std.process.Environ.Map = null;
 var zone: kit.time.Zone = .utc;
 
@@ -322,6 +323,27 @@ export fn qubix_config_path(name: [*]const u8, length: usize, buffer: [*]u8, siz
 
 export fn qubix_state_path(name: [*]const u8, length: usize, buffer: [*]u8, size: usize) usize {
     return pathIn(kit.paths.state, name, length, buffer, size);
+}
+
+export fn qubix_clipboard_write(text: ?[*]const u8, length: usize) bool {
+    const io = process_io orelse return false;
+    const map = environment orelse return false;
+    const given = if (text) |bytes| bytes[0..length] else "";
+    kit.clipboard.write(io, map, given) catch |err| {
+        std.log.info("can't copy to the clipboard: {t}", .{err});
+        return false;
+    };
+    return true;
+}
+
+export fn qubix_clipboard_read(buffer: [*]u8, size: usize) usize {
+    const io = process_io orelse return 0;
+    const map = environment orelse return 0;
+    const text = kit.clipboard.read(io, map, buffer[0..size]) catch |err| {
+        std.log.info("can't read the clipboard: {t}", .{err});
+        return 0;
+    };
+    return text.len;
 }
 
 /// SPI devices open at once: the caps have one or two.
@@ -1413,6 +1435,7 @@ const App = struct {
 
 pub fn main(init: std.process.Init) !void {
     // Before the app starts, so that it can read its settings at once.
+    process_io = init.io;
     environment = init.environ_map;
     zone = .load(init.io, init.environ_map);
     kit.example.load(init.io, init.environ_map);
@@ -1782,6 +1805,34 @@ test "a binding's limit and the C interface's are reported, and the frame goes o
     const reached = kit.limits.take();
     try std.testing.expect(reached.contains(.formatted_text));
     try std.testing.expect(reached.contains(.labels));
+}
+
+test "the clipboard of the C interface is the kit's" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder: [1024]u8 = undefined;
+    var map: std.process.Environ.Map = .init(std.testing.allocator);
+    defer map.deinit();
+    try map.put("QUBIX_HOME", folder[0..try directory.dir.realPathFile(io, ".", &folder)]);
+    var buffer: [16]u8 = undefined;
+    try std.testing.expect(!qubix_clipboard_write("text", 4));
+    try std.testing.expectEqual(0, qubix_clipboard_read(&buffer, buffer.len));
+
+    process_io = io;
+    environment = &map;
+    defer {
+        process_io = null;
+        environment = null;
+    }
+    try std.testing.expect(qubix_clipboard_write("text", 4));
+    try std.testing.expectEqualStrings("text", buffer[0..qubix_clipboard_read(&buffer, buffer.len)]);
+    try std.testing.expectEqualStrings("text", try kit.clipboard.read(io, &map, &buffer));
+    // Refused: not UTF-8, and a buffer without room for all of it.
+    try std.testing.expect(!qubix_clipboard_write("\xff", 1));
+    try std.testing.expectEqual(0, qubix_clipboard_read(&buffer, 3));
+    try std.testing.expect(qubix_clipboard_write(null, 0));
+    try std.testing.expectEqual(0, qubix_clipboard_read(&buffer, buffer.len));
 }
 
 test "the help of a screen of the C interface lists its hints and the other keys" {

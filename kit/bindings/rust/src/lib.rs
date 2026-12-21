@@ -429,6 +429,8 @@ extern "C" {
     fn qubix_local_time(seconds: i64) -> DateTime;
     fn qubix_config_path(name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize;
     fn qubix_state_path(name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize;
+    fn qubix_clipboard_write(text: *const u8, length: usize) -> bool;
+    fn qubix_clipboard_read(buffer: *mut u8, size: usize) -> usize;
     fn qubix_example_name(length: *mut usize) -> *const u8;
     fn qubix_example_done();
     fn qubix_help_open();
@@ -579,6 +581,23 @@ pub fn config_path(name: &str) -> Option<String> {
 /// Where the app keeps state it could rebuild, such as scores, in ~/.local/state/qubix.
 pub fn state_path(name: &str) -> Option<String> {
     path_of(qubix_state_path, name)
+}
+
+/// The longest text of the clipboard, in bytes.
+pub const MAX_CLIPBOARD: usize = header::MAX_CLIPBOARD as usize;
+
+/// Copies text to the clipboard that all apps share. False, and the last text stays, when it is
+/// longer than MAX_CLIPBOARD bytes or can't be saved.
+pub fn write_clipboard(text: &str) -> bool {
+    unsafe { qubix_clipboard_write(text.as_ptr(), text.len()) }
+}
+
+/// The text on the clipboard, or "" when there is none.
+pub fn read_clipboard() -> String {
+    let mut buffer = vec![0u8; MAX_CLIPBOARD];
+    let length = unsafe { qubix_clipboard_read(buffer.as_mut_ptr(), buffer.len()) };
+    buffer.truncate(length);
+    String::from_utf8(buffer).unwrap_or_default()
 }
 
 /// The example of the system's tour that the app was opened for, such as "camera-zoom".
@@ -2648,6 +2667,28 @@ pub mod stand_ins {
     extern "C" fn qubix_state_path(name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize {
         sample_path("/home/pi/.local/state/qubix/", name, length, buffer, size)
     }
+    // The clipboard is one text of the test's thread, not the user's.
+    thread_local! {
+        static CLIPBOARD: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    }
+    #[no_mangle]
+    extern "C" fn qubix_clipboard_write(text: *const u8, length: usize) -> bool {
+        if length > crate::MAX_CLIPBOARD {
+            return false;
+        }
+        CLIPBOARD.set(unsafe { std::slice::from_raw_parts(text, length) }.to_vec());
+        true
+    }
+    #[no_mangle]
+    extern "C" fn qubix_clipboard_read(buffer: *mut u8, size: usize) -> usize {
+        CLIPBOARD.with_borrow(|text| {
+            if text.len() > size {
+                return 0;
+            }
+            unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), buffer, text.len()) };
+            text.len()
+        })
+    }
     // The app was opened for the example of Camera. A report is noted as a call.
     #[no_mangle]
     extern "C" fn qubix_example_name(length: *mut usize) -> *const u8 {
@@ -3621,6 +3662,16 @@ mod tests {
         assert_eq!(state_path("scores").as_deref(), Some("/home/pi/.local/state/qubix/scores"));
         assert_eq!(local_time(0).year, 1970);
         assert!(Spi::open("/dev/spidev0.1", 0, 2_000_000).is_none());
+    }
+
+    #[test]
+    fn the_clipboard_reaches_the_kit() {
+        assert!(write_clipboard("你好"));
+        assert_eq!(read_clipboard(), "你好");
+        assert!(!write_clipboard(&"x".repeat(MAX_CLIPBOARD + 1)));
+        assert_eq!(read_clipboard(), "你好");
+        assert!(write_clipboard(""));
+        assert_eq!(read_clipboard(), "");
     }
 
     #[test]

@@ -341,6 +341,12 @@ external local_time : int -> date_time = "qubix_ml_local_time"
 external config_path : string -> string option = "qubix_ml_config_path"
 external state_path : string -> string option = "qubix_ml_state_path"
 
+(* The clipboard that all apps share: UTF-8 text of at most 256 KiB. Writing gives false, and the
+   last text stays, when the new one is too long, isn't UTF-8 or can't be saved. Reading gives ""
+   when there is none. *)
+external write_clipboard : string -> bool = "qubix_ml_clipboard_write"
+external read_clipboard : unit -> string = "qubix_ml_clipboard_read"
+
 (* The example of the system's tour that the app was opened for, such as "camera-zoom".
    example_done reports that the app shows the result the example asks for, so the system
    counts the example done. A second report, or one without an example, does nothing. *)

@@ -133,6 +133,20 @@ size_t qubix_config_path(const char *name, size_t length, char *buffer, size_t s
 size_t qubix_state_path(const char *name, size_t length, char *buffer, size_t size) {
     return sample_path("/home/pi/.local/state/qubix/", name, length, buffer, size);
 }
+// The clipboard is one text of the test, not the user's.
+namespace {
+std::string clipboard;
+} // namespace
+bool qubix_clipboard_write(const char *text, size_t length) {
+    if (length > QUBIX_MAX_CLIPBOARD) return false;
+    clipboard.assign(text, length);
+    return true;
+}
+size_t qubix_clipboard_read(char *buffer, size_t size) {
+    if (clipboard.size() > size) return 0;
+    std::memcpy(buffer, clipboard.data(), clipboard.size());
+    return clipboard.size();
+}
 // The app was opened for the example of Camera. A report is noted as a call.
 const char *qubix_example_name(size_t *length) {
     *length = 11;

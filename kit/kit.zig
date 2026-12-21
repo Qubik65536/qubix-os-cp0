@@ -23,6 +23,8 @@ const theme = @import("theme.zig");
 
 /// Sound in and out through the system's programs, such as arecord and aplay.
 pub const audio = @import("audio.zig");
+/// The text that apps copy and paste, shared by all of them.
+pub const clipboard = @import("clipboard.zig");
 /// The example of the system's tour that the app was opened for, and how it reports it done.
 pub const example = @import("example.zig");
 /// Where apps keep their files: the home folder, settings and state.
@@ -201,6 +203,7 @@ test "the C header names the limits of the Ui" {
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "frame_text", ui.max_bytes));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "hints", ui.max_hints));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "help_keys", ui.help.max_keys));
+    try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "clipboard", clipboard.max_bytes));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "table_columns", @import("ui/table.zig").max_columns));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "chart_values", @import("ui/chart.zig").max_values));
     try std.testing.expect(try headerLists(header, "QUBIX_MAX_", "chart_guides", ui.max_chart_guides));
@@ -282,5 +285,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, audio, canvas, child, command, date, event, example, fitting, font, held_keys, host, icon, input, input_method, keyboard, linux, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
+    _ = .{ app, audio, canvas, child, clipboard, command, date, event, example, fitting, font, held_keys, host, icon, input, input_method, keyboard, linux, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
 }

@@ -549,14 +549,22 @@ Settings saves it, so apps can keep their own settings there.
 | `kit.paths` ([paths.zig](../kit/paths.zig)) | Where an app keeps its files: `config("infrared.conf")` in `~/.config/qubix`, `state("editor")` in `~/.local/state/qubix`, and `home()`. `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move them; `QUBIX_HOME` replaces the home folder for both, so a try with sample files never touches the real one. |
 | `kit.time` ([time.zig](../kit/time.zig)) | Local time. A `Zone` comes from `TZ` or `/etc/localtime`: a list of changes, and the POSIX rule for the years after it, such as `CET-1CEST,M3.5.0,M10.5.0/3`. `zone.local(seconds)` gives a `DateTime`, for file names and dates. The clock of the status bar uses it too. |
 | `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through PipeWire's parec, or else arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples to pacat, or else aplay, or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
+| `kit.clipboard` ([clipboard.zig](../kit/clipboard.zig)) | The text that apps copy and paste, shared by all: `write(io, environment, text)` and `read(io, environment, &buffer)`. |
 | `kit.spi` ([spi.zig](../kit/spi.zig)) | SPI through Linux's spidev, for the caps' radios and readers. |
 | `kit.example` ([example.zig](../kit/example.zig)) | The [tour example](#the-walkthrough-on-the-device) the app was opened for: `name()` gives it, such as `camera-zoom`, or null, and `done()` reports it done. |
 
 None of them allocates or starts a thread; a `Zone` and the buffers are the app's. Apps in
-C++, Rust and OCaml get local time, the paths of files, SPI and the tour example through the
-C interface (see below). Their own standard libraries run programs and write files, so commands, sound and
-WAV stay in Zig until an app in another language needs them. When an app quits, the system
+C++, Rust and OCaml get local time, the paths of files, the clipboard, SPI and the tour example
+through the C interface (see below). Their own standard libraries run programs and write files, so
+commands, sound and WAV stay in Zig until an app in another language needs them. When an app quits, the system
 reads the installed apps again, so an app that the Store installed appears on Home at once.
+
+**The clipboard** is one file, `clipboard` in `$XDG_RUNTIME_DIR/qubix`, which only the user can
+read and which is gone after a restart. Without `XDG_RUNTIME_DIR` it is in `kit.paths.state`,
+and stays there. `QUBIX_HOME` moves it there too, so a test or a try never touches the real one.
+It is written whole and renamed into place, with mode 0600. It holds UTF-8 text of at most
+256 KiB, the size of Editor's documents; anything else is refused, never cut, and the last text
+stays. In the browser build it does nothing. No app uses it yet.
 
 The system puts `~/.local/bin` in front of `PATH` for the programs it opens, so that a program
 which the user puts there, such as `yaegi`, is found. A program on a pseudoterminal, in
@@ -995,7 +1003,8 @@ on Windows x64, where a key of 8 bytes goes in a register and one of 12 bytes by
 So an app, its language binding and the kit it runs with must come from the same kit and
 be built together. `qubix_local_time` gives the date and time of a moment in
 the device's time zone, `qubix_config_path` and `qubix_state_path` where an app keeps a
-file, and `qubix_spi_open`, `_transfer` and `_close` an SPI device by number.
+file, `qubix_clipboard_write` and `_read` the [clipboard](#how-an-app-works), which the bindings
+call `write_clipboard` and `read_clipboard`, and `qubix_spi_open`, `_transfer` and `_close` an SPI device by number.
 `qubix_example_name` gives the tour example the app was opened for, or `NULL`, and
 `qubix_example_done` reports it done; the templates wrap them as `example_name` and
 `example_done`. These are

@@ -29,6 +29,12 @@ let test_files_and_devices () =
   check "local time reaches the kit" (moment.year = 1970);
   check "no SPI device opens without the kit" (Qubix.spi_open "/dev/spidev0.1" ~mode:0 ~speed_hz:2_000_000 = None)
 
+let test_clipboard () =
+  check "a text goes to the clipboard and back" (Qubix.write_clipboard "你好" && Qubix.read_clipboard () = "你好");
+  check "a text that is too long is refused"
+    ((not (Qubix.write_clipboard (String.make ((256 * 1024) + 1) 'x'))) && Qubix.read_clipboard () = "你好");
+  check "an empty text empties it" (Qubix.write_clipboard "" && Qubix.read_clipboard () = "")
+
 let test_example () =
   check "the name of the tour example reaches the kit" (Qubix.example_name () = Some "camera-zoom");
   ignore (notes ());
@@ -475,6 +481,7 @@ let test_demo_keys () =
 
 let () =
   test_files_and_devices ();
+  test_clipboard ();
   test_example ();
   test_help ();
   test_pages ();

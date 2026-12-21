@@ -167,6 +167,21 @@ value stand_in_notes(value unit) {
     return text;
 }
 
+/* The clipboard is one text of the test, not the user's, of at most QUBIX_MAX_CLIPBOARD bytes. */
+static char clipboard[262144];
+static size_t copied;
+value qubix_ml_clipboard_write(value text) {
+    size_t length = caml_string_length(text);
+    if (length > sizeof clipboard) return Val_false;
+    memcpy(clipboard, String_val(text), length);
+    copied = length;
+    return Val_true;
+}
+value qubix_ml_clipboard_read(value unit) {
+    (void)unit;
+    return caml_alloc_initialized_string(copied, clipboard);
+}
+
 /* The app was opened for the example of Camera. A report is noted. */
 value qubix_ml_example_name(value unit) {
     CAMLparam1(unit);
