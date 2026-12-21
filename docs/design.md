@@ -2040,9 +2040,9 @@ with its date, time zone and duration.
 - **Opening a link (decided Dec 20, 2026).** Only an `http://` or `https://` address
   opens, with the scheme in any case. Any other URI, such as `tel:` or `file:`, is shown
   but never handed on, and Enter does nothing. So is an address with a space or a control
-  character, which no valid address has. Enter on a web link asks in a dialog with the whole
-  address: `Open https://example.org/events/open-day in the browser?`. Cancel has the focus,
-  so a stray Enter opens nothing. Open runs `xdg-open` with the address, which hands
+  character, which no valid address has. Enter on a web link asks with `kit.Confirmation`
+  and the whole address: `Open https://example.org/events/open-day in the browser?`. Cancel
+  starts selected, so a stray Enter opens nothing, and a held Enter answers nothing. Open runs `xdg-open` with the address, which hands
   it to the browser; `QUBIX_OPENER` names another program, as the tests do. A notification
   says `Opening in the browser`, then `Opened in the browser`, `No browser: xdg-open is
   missing` or `No browser could open it`. A browser that doesn't answer in 10 seconds is

@@ -39,10 +39,6 @@ pub const default_opener = "xdg-open";
 /// The longest address the question shows whole, in five lines of the dialog. A longer one
 /// isn't opened, as it couldn't be checked first.
 const max_address = 150;
-/// The answers of the question before a link opens. Cancel has the focus first, so a stray
-/// Enter opens nothing.
-const open_answers = [_][]const u8{ "Cancel", "Open" };
-const open_answer = 1;
 /// How long the browser has to take the link. The screen counts it in ticks, so that a test's
 /// clock decides it; the job has the same limit in real time.
 const open_timeout_ms = 10_000;
@@ -312,7 +308,11 @@ pub const Nfc = struct {
     address: [max_address]u8 = undefined,
     address_len: usize = 0,
     asking_open: bool = false,
-    open_focus: kit.TabsState = .{ .wrap = false },
+    /// The question before the link opens, while asking. Cancel starts selected, so a stray
+    /// Enter opens nothing.
+    question: kit.Confirmation = undefined,
+    /// The question's text, with the whole address: the question shows it from here.
+    question_text: [max_address + 32]u8 = undefined,
     /// The opener while it hands the link on.
     opening: ?kit.Job = null,
     opening_output: [256]u8 = undefined,
@@ -570,26 +570,24 @@ pub const Nfc = struct {
         if (found.uri.len > self.address.len) return self.say("Address too long: not opened", .{});
         @memcpy(self.address[0..found.uri.len], found.uri);
         self.address_len = found.uri.len;
+        // The text has room for the longest address.
+        const question = std.fmt.bufPrint(&self.question_text, "Open {s} in the browser?", .{found.uri}) catch unreachable;
+        self.question = .init(.{ .message = question, .confirm_label = "Open", .cancel_label = "Cancel", .default_choice = .cancel });
         self.asking_open = true;
-        self.open_focus = .{ .wrap = false };
     }
 
     fn handleOpenKey(self: *Nfc, event: kit.KeyEvent) void {
-        if (event.is(.esc)) {
-            self.asking_open = false;
-            return;
+        switch (self.question.handleKey(event)) {
+            .pending => {},
+            .cancelled => self.asking_open = false,
+            .confirmed => {
+                self.asking_open = false;
+                self.opening = kit.Job.init(self.io, &self.opening_output);
+                _ = self.opening.?.start(&.{ self.opener, self.address[0..self.address_len] }, open_timeout_ms);
+                self.opening_left_ms = open_timeout_ms;
+                self.say("Opening in the browser", .{});
+            },
         }
-        if (event.is(.enter)) {
-            self.asking_open = false;
-            if (self.open_focus.selected != open_answer) return;
-            self.opening = kit.Job.init(self.io, &self.opening_output);
-            _ = self.opening.?.start(&.{ self.opener, self.address[0..self.address_len] }, open_timeout_ms);
-            self.opening_left_ms = open_timeout_ms;
-            return self.say("Opening in the browser", .{});
-        }
-        var plain = event;
-        if (event.key == .character) plain.key = .{ .character = std.ascii.toLower(event.key.character) };
-        _ = self.open_focus.handleKey(plain, open_answers.len);
     }
 
     /// Says how the opener ended, once it has, or stops it once its time is up.
@@ -650,6 +648,11 @@ pub const Nfc = struct {
             self.composeKey(event);
             return .none;
         }
+        // The question has every key, its repeats and releases too.
+        if (self.view_kind == .read and self.asking_open) {
+            self.handleOpenKey(event);
+            return .none;
+        }
         if (!event.down) return .none;
         const up = event.is(.up) or isCharacter(event, 'f');
         const down = event.is(.down) or isCharacter(event, 'x');
@@ -663,10 +666,6 @@ pub const Nfc = struct {
         };
         switch (self.view_kind) {
             .read => {
-                if (self.asking_open) {
-                    self.handleOpenKey(event);
-                    return .none;
-                }
                 if (event.is(.enter)) self.askOpen();
                 if (event.is(.esc)) return .quit;
                 if (isCharacter(event, 's')) self.startShare();
@@ -905,11 +904,9 @@ pub const Nfc = struct {
         var buffer: content.Buffer = undefined;
         const has_link = can_share and self.link(&buffer) != null;
         return switch (self.view_kind) {
+            // The question gives its own.
             .read => if (self.asking_open)
-                if (self.open_focus.selected == open_answer)
-                    &.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "cancel" }, .{ .key = "z/c", .action = "move" } }
-                else
-                    &.{ .{ .key = "ent", .action = "cancel" }, .{ .key = "esc", .action = "cancel" }, .{ .key = "z/c", .action = "move" } }
+                &.{}
             else if (has_link)
                 &.{ .{ .key = "ent", .action = "open" }, .{ .key = "s", .action = "share" }, .{ .key = "n", .action = "note" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
             else if (can_share)
@@ -959,7 +956,7 @@ pub const Nfc = struct {
             .tap => self.tapCard(ui),
             .compose => self.compose(ui),
         }
-        if (self.view_kind == .read and self.asking_open) ui.dialog(ui.print("Open {s} in the browser?", .{self.address[0..self.address_len]}), &open_answers, &self.open_focus);
+        if (self.view_kind == .read and self.asking_open) ui.confirmation(&self.question);
         if (self.notice_left_ms > 0) ui.notification(self.notice[0..self.notice_len]);
     }
 
@@ -992,7 +989,7 @@ pub const Nfc = struct {
     /// Asks to open the link on the reader, with Open focused, for the pictures.
     pub fn showOpenQuestion(self: *Nfc) void {
         self.askOpen();
-        self.open_focus.selected = open_answer;
+        self.question.selected = .confirm;
     }
 
     /// Holds a sample tag to the simulated reader in Write, for the pictures: a blank one asks
@@ -1212,6 +1209,27 @@ test "Enter on a link asks with its whole address, and Cancel or Esc open nothin
     renderBoth(screen);
     screen.tick(notice_ms);
     try std.testing.expectEqual(0, screen.notice_left_ms);
+}
+
+test "the Enter that asks answers nothing, and the question keeps every key until answered" {
+    const screen = startSamples();
+    tapSample(screen, "02-link.tag");
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(screen.asking_open);
+    try std.testing.expectEqual(.cancel, screen.question.selected);
+    _ = pressCharacter(screen, 'c');
+    // The Enter that asked, held and let go, opens nothing; S, N and Tab reach nothing behind.
+    _ = screen.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true });
+    _ = screen.handleKey(.{ .key = .{ .named = .enter }, .down = false });
+    for ("snf") |character| _ = pressCharacter(screen, character);
+    _ = pressNamed(screen, .tab);
+    try std.testing.expect(screen.asking_open);
+    try std.testing.expectEqual(View.read, screen.view_kind);
+    try std.testing.expectEqual(null, screen.opening);
+    // Esc cancels with Open selected.
+    try std.testing.expectEqual(kit.Action.none, pressNamed(screen, .esc));
+    try std.testing.expect(!screen.asking_open);
+    try std.testing.expectEqual(null, screen.opening);
 }
 
 test "Open hands the whole address to the opener, and says how it went" {
