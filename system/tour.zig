@@ -977,6 +977,23 @@ test "an app that reports its example brings the guide back as done" {
     try std.testing.expectEqual(Result.tried, tour.result);
 }
 
+test "each example that only its app can see is done when the app reports it" {
+    var count: usize = 0;
+    for (stops, 0..) |stop, index| {
+        if (stop.start != .app or stop.check != .tried) continue;
+        count += 1;
+        var tour: Tour = .start();
+        _ = openExample(&tour, index);
+        const app = tour.startApp().?;
+        try std.testing.expectEqualStrings(stop.name, tour.exampleFor(app).?);
+        try std.testing.expect(!tour.watch(openedFacts(app, .tour, 0)));
+        try std.testing.expect(tour.watch(reportedFacts(app)));
+        try std.testing.expectEqual(Result.done, tour.result);
+        try std.testing.expectEqual(0, tour.tried);
+    }
+    try std.testing.expectEqual(13, count);
+}
+
 test "every example that starts in an app has a name of its own, as QUBIX_EXAMPLE gives it" {
     for (stops, 0..) |stop, index| {
         try std.testing.expectEqual(stop.start == .app, stop.name.len > 0);
