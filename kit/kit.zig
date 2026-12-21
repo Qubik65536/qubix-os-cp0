@@ -115,8 +115,10 @@ pub const TextField = text_field.TextField;
 pub const Trigger = ui.bindings.Trigger;
 pub const Ui = ui.Ui;
 
-/// How long Esc or Tab must be down to count as held.
-pub const hold_ms = child.hold_ms;
+/// How long Esc or Tab must be down to go Home or to lock.
+pub const hold_ms = event.hold_ms;
+/// Esc or Tab down for less than this is a tap.
+pub const tap_ms = event.tap_ms;
 /// Plain Esc or Tab, whose hold the system takes, or null for any other key.
 pub const holdKey = child.holdKey;
 pub const height = canvas.height;

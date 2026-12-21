@@ -13,13 +13,15 @@
 //! is kept for the switcher. Opening the same program with the same argument brings it back:
 //! SIGCONT continues a paused one, and "focus on" makes it draw again with the device state it
 //! missed. In the emulator a held Esc or Tab never reaches the program: it gets a tap only when
-//! the key comes up in time. On Linux the program's kit holds them back itself (see linux.zig). `end` closes an open program from the switcher.
+//! the key comes up in time. On Linux the program's kit holds them back itself (see linux.zig).
+//! Between a tap and the full hold the program is told with "hold esc 900" lines, and its kit
+//! shows a notice. `end` closes an open program from the switcher.
 //!
 //! On Linux the program reads the keyboard itself, so this app grabs the keyboard
 //! (EVIOCGRAB) while no program is in front. Otherwise the keys of the lock screen or the
 //! switcher would wait in a program's queue and act when it continues. A program in the
 //! background reads the keys of the one in front, and drops them until it is in front again.
-//! Its input is a pipe that carries only "focus off" and "focus on" (see linux.zig). The
+//! Its input is a pipe that carries only the focus and holds (see linux.zig). The
 //! program draws again at its next event, so its last frame is put back first. Windows has no
 //! signals: there programs run one at a time, and holding Esc ends the one in front.
 //!
@@ -36,15 +38,14 @@ const builtin = @import("builtin");
 const std = @import("std");
 const canvases = @import("canvas.zig");
 const Environment = @import("app.zig").Environment;
-const Event = @import("event.zig").Event;
+const events = @import("event.zig");
+const Event = events.Event;
 const KeyEvent = @import("event.zig").KeyEvent;
 const NamedKey = @import("event.zig").NamedKey;
 const Program = @import("app.zig").Program;
 const example = @import("example.zig");
 const Host = @import("host.zig").Host;
 
-/// How long Esc or Tab must be down to count as held.
-pub const hold_ms = 600;
 /// How many programs stay open. Opening one more ends the one used longest ago.
 pub const max_open = 8;
 /// A frame at render scale 1 in RGB565: the size of a preview.
@@ -195,6 +196,11 @@ fn pass(io: std.Io, pipe: ?std.Io.File, text: []const u8) void {
     file.writeStreamingAll(io, text) catch {};
 }
 
+fn passEvent(io: std.Io, pipe: ?std.Io.File, event: Event) void {
+    var buffer: [32]u8 = undefined;
+    pass(io, pipe, event.print(&buffer));
+}
+
 /// Sends a signal to the program, or to its whole group. Windows has no signals: there a
 /// program ends when its input closes, as every kit app does.
 const signal = if (!can_pause) struct {
@@ -298,7 +304,7 @@ fn passState(io: std.Io, slot: *const Slot, environment: *const Environment) voi
 /// device state. Keys, "sync" and the focus are for the program in front alone.
 fn sharedLine(event: Event, buffer: *[32]u8) []const u8 {
     return switch (event) {
-        .key, .sync, .focus => "",
+        .key, .sync, .focus, .hold => "",
         .tick => |ms| std.fmt.bufPrint(buffer, "tick {d}\n", .{ms}) catch "",
         else => event.print(buffer),
     };
@@ -333,8 +339,9 @@ fn end(io: std.Io, slot: *Slot) void {
 }
 
 /// Takes the program out of the front and keeps a copy of its last frame. It is paused, or keeps
-/// running when it works in the background.
-fn pause(io: std.Io, host: *Host, slot: *Slot) void {
+/// running when it works in the background. After a hold the copy is the one from before the
+/// notice, which would show in the switcher otherwise.
+fn pause(io: std.Io, host: *Host, slot: *Slot, has_copy: bool) void {
     grabKeyboard(host, true);
     pass(io, slot.pipe, "focus off\n");
     if (slot.background) {
@@ -344,7 +351,7 @@ fn pause(io: std.Io, host: *Host, slot: *Slot) void {
         signal(slot.watch.child.id, slot.own_group, .stop);
         slot.paused = true;
     }
-    slot.has_preview = readScreen(io, host, &previews[indexOf(slot)]);
+    if (!has_copy) slot.has_preview = readScreen(io, host, &previews[indexOf(slot)]);
     slot.memory_kib = readMemory(io, slot.watch.child.id);
 }
 
@@ -466,9 +473,9 @@ const Hold = struct {
     key: NamedKey,
     at: i64,
 
-    /// Follows a key event at a time in milliseconds. Returns the key whose tap the program
-    /// gets: it came up before the hold time. The release ends the hold also when a modifier,
-    /// such as a tapped Shift, went down since.
+    /// Follows a key event at a time in milliseconds. Returns the key that
+    /// came up; it is a tap when that was in time. The release ends the hold also when a
+    /// modifier, such as a tapped Shift, went down since.
     fn follow(hold: *?Hold, event: KeyEvent, now: i64) ?NamedKey {
         if (!event.down) {
             const key = (hold.* orelse return null).key;
@@ -509,6 +516,8 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         return quit(io, slot);
     }
     var held: ?Hold = null;
+    // When the program was last told of the hold, for its notice.
+    var told_at: ?i64 = null;
     var esc_down_at: ?i64 = null;
     var quit_by: ?i64 = null;
     while (!slot.watch.done.load(.acquire)) {
@@ -517,11 +526,15 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
             signal(pid, false, .kill);
             quit_by = std.math.maxInt(i64);
         };
-        if (held) |key| if (now - key.at >= hold_ms) {
-            pause(io, host, slot);
+        if (held) |key| if (now - key.at >= events.hold_ms) {
+            pause(io, host, slot, told_at != null);
             return outcomeOf(slot, if (key.key == .esc) .home else .lock);
+        } else if (now - key.at >= events.tap_ms and now - (told_at orelse 0) >= poll_ms) {
+            if (told_at == null) slot.has_preview = readScreen(io, host, &previews[indexOf(slot)]);
+            told_at = now;
+            passEvent(io, slot.pipe, .{ .hold = .{ .key = if (key.key == .esc) .esc else .tab, .ms = @intCast(now - key.at) } });
         };
-        if (esc_down_at) |at| if (quit_by == null and now - at >= hold_ms) {
+        if (esc_down_at) |at| if (quit_by == null and now - at >= events.hold_ms) {
             // A kit app quits at the end of its input.
             if (slot.pipe) |file| file.close(io) else signal(pid, false, .terminate);
             slot.pipe = null;
@@ -550,6 +563,8 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         };
         environment.apply(event);
         share(io, host, event);
+        // On Linux a program opened by an app has no other way to hear of a hold.
+        if (event == .hold and !slot.gets_events) passEvent(io, slot.pipe, event);
         if (!keeps_open) {
             if (escChange(event)) |down| esc_down_at = if (!down) null else esc_down_at orelse now;
             continue;
@@ -557,13 +572,20 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         if (event != .key) continue;
         if (isSwitchKey(event.key)) {
             if (!event.key.down) continue;
-            pause(io, host, slot);
+            pause(io, host, slot, false);
             return outcomeOf(slot, .switcher);
         }
         // Up in time: the program gets the tap it was kept from. On Linux it read the key
         // itself, and its kit held it back (see linux.zig).
-        const tapped = Hold.follow(&held, event.key, now) orelse continue;
-        if (slot.gets_events) pass(io, slot.pipe, if (tapped == .esc) "key down esc\nkey up esc\n" else "key down tab\nkey up tab\n");
+        const down_at = if (held) |key| key.at else now;
+        const tapped = Hold.follow(&held, event.key, now);
+        // The key came up, or another one went down: the notice goes, and nothing happens.
+        if (told_at != null and (held == null or held.?.at != down_at)) {
+            passEvent(io, slot.pipe, .{ .hold = null });
+            told_at = null;
+        }
+        if (tapped == null or now - down_at >= events.tap_ms) continue;
+        if (slot.gets_events) pass(io, slot.pipe, if (tapped.? == .esc) "key down esc\nkey up esc\n" else "key down tab\nkey up tab\n");
     }
     return quit(io, slot);
 }

@@ -1262,7 +1262,8 @@ $('resume').onclick = () => {
 }
 // Measure the two dual-purpose keys without leaving the final lesson.
 const held = new Map()
-const holdMs = 600
+// As long as on the device (hold_ms in kit/event.zig).
+const holdMs = 3000
 function sameScreen(start) {
   return start.d === current() && start.view === start.d.view && start.trial === start.d.trial
 }

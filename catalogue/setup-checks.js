@@ -13,7 +13,7 @@ function checkControls(check, enter) {
     for (const key of events) {
       if (key === 'lock') {
         send('key down tab')
-        z.wait(600)
+        z.wait(3000)
         send('key up tab')
       } else keyToZig(key)
     }

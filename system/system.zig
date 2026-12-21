@@ -27,6 +27,9 @@ const Switcher = switcher.Switcher;
 
 /// How long a key must be down to count as held.
 const hold_ms = kit.hold_ms;
+const tap_ms = kit.tap_ms;
+/// How often the notice of a held key moves on.
+const notice_ms = 50;
 
 /// Shown instead of an app that isn't built yet.
 fn drawPlaceholder(canvas: *kit.Canvas, context: kit.Context, app: App) void {
@@ -368,7 +371,7 @@ pub const System = struct {
     }
 
     pub fn handleKey(self: *System, event: kit.KeyEvent) kit.Action {
-        const was_held = if (self.held) |held| held.is_done else false;
+        const was_held = if (self.held) |held| held.is_done or held.time_ms >= tap_ms else false;
         if (self.trackHold(event)) return .none;
         if (self.lock == null) if (self.walkthrough) |*walkthrough| {
             if (walkthrough.takesKeys()) return self.walkthroughKey(walkthrough, event, was_held);
@@ -471,7 +474,8 @@ pub const System = struct {
     pub fn tickInterval(self: *const System) ?u32 {
         var interval: ?u32 = if (self.lock) |*lock| lock.tickInterval() else null;
         if (self.held) |held| if (!held.is_done) {
-            interval = @min(interval orelse hold_ms, hold_ms -| held.time_ms);
+            const wanted = if (held.time_ms < tap_ms) tap_ms - held.time_ms else notice_ms;
+            interval = @min(interval orelse wanted, wanted);
         };
         if (self.walkthrough) |*walkthrough| if (walkthrough.tickInterval()) |wanted| {
             interval = @min(interval orelse wanted, wanted);
@@ -513,6 +517,14 @@ pub const System = struct {
             canvas.clear(context.theme.background);
             return lock.render(canvas, context);
         }
+        self.renderUnlocked(canvas, context);
+        const held = self.held orelse return;
+        if (held.is_done or held.time_ms < tap_ms) return;
+        kit.widgets.drawHoldNotice(canvas, context.theme, .{ .key = if (held.key == .tab) .tab else .esc, .ms = held.time_ms });
+    }
+
+    /// The screens, or the walkthrough over them.
+    fn renderUnlocked(self: *const System, canvas: *kit.Canvas, context: kit.Context) void {
         const walkthrough = if (self.walkthrough) |*shown| shown else return self.renderScreens(canvas, context);
         if (walkthrough.showsSystem()) {
             self.renderScreens(canvas, context);
@@ -572,10 +584,37 @@ test "a tap on tab does nothing, holding it locks" {
     try std.testing.expect(system.lock == null);
 
     send(&system, .tab, true);
-    try std.testing.expectEqual(hold_ms, system.tickInterval().?);
+    try std.testing.expectEqual(tap_ms, system.tickInterval().?);
     sendRepeat(&system, .tab); // the repeats of a held key don't start over
     system.tick(hold_ms);
     try std.testing.expect(system.lock != null);
+}
+
+/// Whether the hold notice is on the screen: its border is in the theme's main colour.
+fn showsNotice(system: *const System) bool {
+    var canvas: kit.Canvas = .{};
+    const theme = kit.BuiltInTheme.default.load();
+    system.render(&canvas, .{ .theme = &theme, .status = .{} });
+    // The left and the top edge, where the tiles of Home have a gap and a corner.
+    return std.meta.eql(canvas.pixels[130 * kit.width + 8], theme.main) and std.meta.eql(canvas.pixels[115 * kit.width + 160], theme.main);
+}
+
+test "a held key says what it will do, and does nothing when it comes up early" {
+    for ([_]kit.NamedKey{ .esc, .tab }) |key| {
+        var system: System = .{};
+        for (0..3) |_| tap(&system, .right);
+        send(&system, key, true);
+        system.tick(tap_ms - 1);
+        try std.testing.expect(!showsNotice(&system));
+        system.tick(1);
+        try std.testing.expect(showsNotice(&system));
+        try std.testing.expectEqual(notice_ms, system.tickInterval().?);
+        system.tick(hold_ms - tap_ms - 1);
+        send(&system, key, false);
+        try std.testing.expect(!showsNotice(&system));
+        try std.testing.expect(system.lock == null and system.tickInterval() == null);
+        try std.testing.expectEqual(1, system.home.group);
+    }
 }
 
 test "a modified Tab never locks, and a plain one comes up also with a modifier" {
@@ -962,7 +1001,7 @@ test "a theme changed in Settings applies when the app quits" {
 /// A tap of Esc or Tab, short enough not to count as held.
 fn tapShort(system: *System, named: kit.NamedKey) void {
     send(system, named, true);
-    system.tick(hold_ms / 2);
+    system.tick(tap_ms / 2);
     send(system, named, false);
 }
 

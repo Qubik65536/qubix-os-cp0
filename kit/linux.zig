@@ -303,7 +303,7 @@ const HoldBack = struct {
         if (pending.code != code) return event;
         if (event.down) return null;
         self.pending = null;
-        if (at_ms - pending.at_ms >= child.hold_ms) return null;
+        if (at_ms - pending.at_ms >= events.tap_ms) return null;
         self.release = event;
         return pending.press;
     }
@@ -744,7 +744,7 @@ test "an app that the system opened gets a tapped Esc or Tab as a tap, and nothi
     linux.hold_back = .{};
     for ([_]struct { u16, events.NamedKey }{ .{ 1, .esc }, .{ 15, .tab } }) |key| {
         try std.testing.expect(heldBack(&linux, key[0], 1, 0) == null);
-        const press = heldBack(&linux, key[0], 0, child.hold_ms - 1).?;
+        const press = heldBack(&linux, key[0], 0, events.tap_ms - 1).?;
         try std.testing.expect(press.is(key[1]) and press.phase() == .press);
         const release = linux.hold_back.?.takeRelease().?;
         try std.testing.expect(release.is(key[1]) and release.phase() == .release);
@@ -753,7 +753,7 @@ test "an app that the system opened gets a tapped Esc or Tab as a tap, and nothi
         try std.testing.expect(heldBack(&linux, key[0], 1, 1000) == null);
         try std.testing.expect(linux.repeater.dueIn(1000) == null);
         try std.testing.expect(heldBack(&linux, key[0], 2, 1300) == null);
-        try std.testing.expect(heldBack(&linux, key[0], 0, 1000 + child.hold_ms) == null);
+        try std.testing.expect(heldBack(&linux, key[0], 0, 1000 + events.tap_ms) == null);
         try std.testing.expect(linux.hold_back.?.takeRelease() == null);
     }
     // Other keys go on while Esc is down, and a Shift tapped meanwhile leaves it a tap.
@@ -781,8 +781,8 @@ test "Fn+Tab never reaches an app that the system opened, and other modified key
         _ = heldBack(&linux, keys[0], 1, 1000);
         const press = heldBack(&linux, keys[1], 1, 1000).?;
         try std.testing.expect(press.down and (press.ctrl or press.function or press.shift));
-        try std.testing.expect(!heldBack(&linux, keys[1], 0, 1000 + child.hold_ms).?.down);
-        _ = heldBack(&linux, keys[0], 0, 1000 + child.hold_ms);
+        try std.testing.expect(!heldBack(&linux, keys[1], 0, 1000 + events.tap_ms).?.down);
+        _ = heldBack(&linux, keys[0], 0, 1000 + events.tap_ms);
     }
     try std.testing.expect(linux.hold_back.?.takeRelease() == null);
 }
@@ -821,7 +821,7 @@ test "a tap and a hold are told apart by the times Linux gave the keys" {
     // A tap of Esc, read all at once as after a slow frame, then a hold of Tab.
     const start_ms = 1_700_000_000_000;
     const data = keyRecord(start_ms, 1, 1) ++ keyRecord(start_ms + 150, 1, 0) ++
-        keyRecord(start_ms + 1000, 15, 1) ++ keyRecord(start_ms + 1000 + child.hold_ms, 15, 0);
+        keyRecord(start_ms + 1000, 15, 1) ++ keyRecord(start_ms + 1000 + events.tap_ms, 15, 0);
     try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &data });
     const keys = try directory.dir.openFile(io, "keys", .{});
     defer keys.close(io);

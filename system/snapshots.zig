@@ -134,7 +134,7 @@ const Picture = enum {
 };
 
 const device = "clock 14:07\ndate 2026-12-18\nuptime 192\nbattery 82\nwifi 3\n";
-const lock = "key down tab\nwait 600\nkey up tab\n";
+const lock = "key down tab\nwait 3000\nkey up tab\n";
 const scrambled = "wait 6240\n";
 const second_page = "key down right\nkey down right\nkey down right\n";
 /// A tap of Tab: the walkthrough acts on its release.
@@ -206,6 +206,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "search", .events = device ++ "key down space\nkey down s\n" },
     .{ .name = "search-orange", .events = device ++ "theme orange\nkey down space\nkey down s\n", .in_documents = false },
     .{ .name = "search-nothing", .events = device ++ "key down space\nkey down j\n", .in_documents = false },
+    .{ .name = "hold", .events = device ++ "key down c\nkey down esc\nwait 1800\n" },
+    .{ .name = "hold-lock", .events = device ++ "theme orange\nkey down tab\nwait 2400\n", .in_documents = false },
     .{ .name = "lock-solved", .events = device ++ lock, .in_documents = false },
     .{ .name = "lock", .events = device ++ "cap lora\n" ++ lock ++ scrambled },
     .{ .name = "lock-turning", .events = device ++ "charging on\n" ++ lock ++ scrambled ++ "wait 1030\nkey down tab\n", .in_documents = false },

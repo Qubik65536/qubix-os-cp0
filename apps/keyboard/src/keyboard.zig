@@ -294,7 +294,7 @@ pub const Keyboard = struct {
         }
         const held = self.held_tap orelse return .none;
         self.held_tap = null;
-        if (held.key != which or held.ms >= kit.hold_ms) return .none;
+        if (held.key != which or held.ms >= kit.tap_ms) return .none;
         return self.handleTap(held);
     }
 

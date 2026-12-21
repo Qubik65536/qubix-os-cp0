@@ -105,6 +105,30 @@ pub fn drawTitleBarWith(canvas: *Canvas, theme: *const Theme, title: []const u8,
     drawSignalStrength(canvas, theme, signal_x, top + mono.cap_height, status.wifi);
 }
 
+/// What a held Esc or Tab is about to do, over the bottom of the screen, with a bar that fills
+/// until it does.
+pub fn drawHoldNotice(canvas: *Canvas, theme: *const Theme, hold: events.Hold) void {
+    const box: Rect = .{ .x = 8, .y = hint_bar_top - 38, .w = canvases.width - 16, .h = 34 };
+    canvas.fill(box, theme.main);
+    canvas.fill(.{ .x = box.x + 1, .y = box.y + 1, .w = box.w - 2, .h = box.h - 2 }, theme.tile);
+    const left = box.x + 8;
+    const right = box.x + box.w - 8;
+    const text_top = box.y + 8;
+    const key = @tagName(hold.key);
+    const badge_width = mono.measure(key) + 8;
+    canvas.fill(.{ .x = left, .y = text_top - 2, .w = badge_width, .h = mono.cap_height + 5 }, theme.main);
+    mono.draw(canvas, left + 4, text_top, key, theme.text_on_main);
+    mono.draw(canvas, left + badge_width + 5, text_top, if (hold.key == .esc) "hold to go home" else "hold to lock", theme.text);
+    const ms = std.math.clamp(hold.ms, events.tap_ms, events.hold_ms);
+    var buffer: [8]u8 = undefined;
+    const seconds = std.fmt.bufPrint(&buffer, "{d} s", .{std.math.divCeil(u32, events.hold_ms - ms, 1000) catch unreachable}) catch unreachable;
+    mono.drawRightAligned(canvas, right, text_top, seconds, theme.highlight);
+    const track: Rect = .{ .x = left, .y = box.y + box.h - 9, .w = right - left, .h = 3 };
+    canvas.fill(track, theme.background);
+    const filled = @divTrunc(track.w * @as(i32, @intCast(ms - events.tap_ms)), events.hold_ms - events.tap_ms);
+    canvas.fill(.{ .x = track.x, .y = track.y, .w = filled, .h = track.h }, theme.highlight);
+}
+
 /// The keys of this screen and their actions, and the page indicator.
 pub fn drawHintBar(canvas: *Canvas, theme: *const Theme, hints: []const Hint, pages: ?PageIndicator) void {
     const height = canvases.height - hint_bar_top;

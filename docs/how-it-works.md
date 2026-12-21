@@ -120,6 +120,7 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 | `scale 2` | the [render scale](#the-render-scale) |
 | `tick 100` | 100 ms have passed |
 | `focus off`, `focus on` | the app has left the front, or is back in front. Out of the front it draws nothing and gets no keys, but its ticks go on |
+| `hold esc 900`, `hold tab 900`, `hold off` | Esc or Tab has been held for 900 ms, longer than a tap: the kit draws a notice over the app until the key acts at 3 s or comes up |
 | `sync` | the app writes `sync 16` or `sync none` to standard output once its frame shows every event before it, with the tick interval it asks for |
 
 With `QUBIX_CLOCK=manual` time passes only with `tick` events. Tests use this and `sync`
@@ -492,7 +493,7 @@ installed app, and how Files opens a file in Editor with `.argument`, the file's
 an open program, as the app switcher does with Backspace. [child.zig](../kit/child.zig) does it. In the emulator the events still
 come to the system first: it keeps the device state, passes each line on to the app, and
 sends the app that state when it starts. On Linux both read the keyboard, and the system
-only watches for Esc, Tab and Fn+Tab. Holding Esc for 0.6 s goes Home and pauses the app
+only watches for Esc, Tab and Fn+Tab. Holding Esc for 3 s goes Home and pauses the app
 (see apps in the background below); a kit app that is ended quits at the end of its input. An app that
 wants to know when it leaves the front and comes back has `pub fn focused(self: *App, on: bool)
 void`. An app that wants to act before the first event has

@@ -148,7 +148,14 @@ They do what the stickers on the device say:
 | Esc | back | home |
 | Tab | Tab | lock |
 
-Hold Tab for 0.6 seconds anywhere in the launcher, including Search and
+**Decided (Dec 21, 2026): a hold takes 3 seconds and says so.** Up to 0.6 seconds is a tap.
+Held longer, a notice over the bottom of the screen names what comes, home or lock, with the
+seconds left and a bar that fills. Letting go before the 3 seconds does nothing: no tap, no
+hold. The notice shows on Home, in Search and over every app.
+
+![Esc held on Home: a notice says hold to go home, 2 s, with a bar filled halfway](pictures/hold.png)
+
+Hold Tab for 3 seconds anywhere in the launcher, including Search and
 apps. The [lock screen](#lock-screen) appears while Tab is still down.
 Release Tab, tap it once and press Enter to return to the same place.
 You can lock without selecting anything or returning Home.
@@ -176,7 +183,7 @@ A modified key must not trigger the plain tap or hold action.
 | [Search](#settings-in-search) | Fn+F / Fn+X · Fn+L / Fn+M | Move up / down one result or three results |
 | [Recorder](#voice-recorder) | R or Space | Start or save a recording |
 | [Infrared](#infrared-remote) | Tap Tab / N | Next remote / next page |
-| [Launcher and apps](#esc-and-tab) | Hold Tab / Esc for 0.6 s | Lock / go Home |
+| [Launcher and apps](#esc-and-tab) | Hold Tab / Esc for 3 s | Lock / go Home |
 | Everywhere | Fn+H | Help for the current screen |
 
 Help uses Fn+H because the H key prints **help** in orange, the Fn layer.
@@ -334,7 +341,7 @@ commands help with checks on the device:
 ./qubix stop                   quit Qubix OS on the device; the stock launcher comes back
 ./qubix log                    show what Qubix OS wrote to its standard error
 ./qubix screenshot             save the screen as a PNG in the temporary folder
-./qubix key h i enter          press keys on the device: ctrl+c, or esc:800 to hold Esc
+./qubix key h i enter          press keys on the device: ctrl+c, or esc:3200 to hold Esc
 ```
 
 ### Installed apps
@@ -1826,7 +1833,7 @@ use more pages for the rest.
 | ![First page with Mute selected and ready to learn](pictures/sketch-ir.png) | ![Second page with a saved Back command selected](pictures/sketch-ir-more.png) |
 
 Move with `F X Z C`. Tap Tab to switch remotes. Press `N` for the next page
-on the same remote. Holding Tab for 0.6 seconds [locks the device](#esc-and-tab)
+on the same remote. Holding Tab for 3 seconds [locks the device](#esc-and-tab)
 and leaves the remote selected.
 Enter sends the selected command. An empty button sends nothing.
 

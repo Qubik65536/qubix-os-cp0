@@ -19,7 +19,7 @@ let usage =
   stop                   quit Qubix OS on the device
   log                    show the log of Qubix OS on the device
   key <key>…             press keys in Qubix on the device, such as h i enter, ctrl+c or
-                         esc:800 to hold Esc for 800 ms (--any to press them whatever runs)
+                         esc:3200 to hold Esc for 3.2 s (--any to press them whatever runs)
   screenshot [<file>]    save the device's screen as a PNG (in the temporary folder unless
                          a file is given)
 

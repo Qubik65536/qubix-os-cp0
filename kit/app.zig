@@ -132,7 +132,7 @@ pub const Environment = struct {
                 self.theme_name = name;
             },
             .scale => |scale| self.scale = scale,
-            .tick, .sync, .focus => {},
+            .tick, .sync, .focus, .hold => {},
         }
     }
 
@@ -209,6 +209,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     var needs_frame = true;
     // Out of the front the app draws nothing and gets no keys. See event.zig.
     var hidden = false;
+    // Esc or Tab while it is held, for the notice over the app.
+    var hold: ?events.Hold = null;
     // When the app got its last tick, while it wants any.
     var ticked_at: ?i64 = null;
     // "sync" events still to answer.
@@ -218,6 +220,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (needs_frame and !hidden and !host.hasPending()) {
             canvas.setScale(environment.scale);
             draw(app, environment.context());
+            if (hold) |shown| widgets.drawHoldNotice(&canvas, &environment.theme, shown);
             const size = canvas.frameSize();
             canvas.encodeRgb565(frame[0..size]);
             try host.present(io, frame[0..size]);
@@ -255,9 +258,15 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (event == .sync) syncs += 1;
         if (event == .focus) {
             hidden = !event.focus;
+            hold = null;
             // What comes up after this went down somewhere else.
             held.forget();
             if (@hasDecl(App, "focused")) app.focused(event.focus);
+            needs_frame = true;
+            continue;
+        }
+        if (event == .hold) {
+            hold = event.hold;
             needs_frame = true;
             continue;
         }
@@ -367,6 +376,50 @@ test "out of the front the app runs on, draws nothing and gets no keys" {
     try std.testing.expectEqual(1000, counter.ticked_ms);
     try std.testing.expectEqual(40, environment.status.battery);
     try std.testing.expectEqualSlices(bool, &.{ false, true }, counter.focus[0..counter.focus_count]);
+}
+
+/// Runs a Counter on event lines and returns the last frame it presented.
+fn lastFrame(lines: []const u8, shown: *[child.preview_size]u8) !void {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "events", .data = lines });
+    const input = try directory.dir.openFile(io, "events", .{});
+    defer input.close(io);
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    var blank: Blank = .{};
+    try loop(io, &host, &environment, &blank, true);
+    if (try framebuffer.readPositionalAll(io, shown, 0) != shown.len) return error.ShortFrame;
+}
+
+/// An app that draws nothing but the background.
+const Blank = struct {
+    pub fn handleKey(_: *Blank, _: events.KeyEvent) Action {
+        return .none;
+    }
+
+    pub fn render(_: *const Blank, target: *canvases.Canvas, context: Context) void {
+        target.clear(context.theme.background);
+    }
+};
+
+test "a held Esc or Tab shows a notice over the app, until it comes up or the app leaves the front" {
+    var plain: [child.preview_size]u8 = undefined;
+    var early: [child.preview_size]u8 = undefined;
+    var late: [child.preview_size]u8 = undefined;
+    var after: [child.preview_size]u8 = undefined;
+    try lastFrame("battery 50\n", &plain);
+    try lastFrame("hold esc 700\n", &early);
+    try lastFrame("hold esc 2900\n", &late);
+    try std.testing.expect(!std.mem.eql(u8, &plain, &early));
+    try std.testing.expect(!std.mem.eql(u8, &early, &late));
+    try lastFrame("hold tab 900\nhold off\n", &after);
+    try std.testing.expectEqualSlices(u8, &plain, &after);
+    try lastFrame("hold esc 2900\nfocus off\nfocus on\n", &after);
+    try std.testing.expectEqualSlices(u8, &plain, &after);
 }
 
 /// An app whose screen goes back on Esc, as a screen at the root does.

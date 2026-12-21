@@ -9,6 +9,7 @@
 //!     cap lora              clock 14:07         theme orange
 //!     date 2026-12-18       uptime 192          scale 2
 //!     tick 100              sync                focus off
+//!     hold esc 900          hold off
 //!
 //! "tick" says that time has passed, in milliseconds. Tests use it with QUBIX_CLOCK=manual, so
 //! that animations move only when they say so. After "sync" the app writes a line to standard
@@ -19,10 +20,19 @@
 //! must not draw then, and it gets no keys. An app that works in the background, such as GPS
 //! while it records, keeps running and gets its ticks. Others are paused soon after. "focus on"
 //! brings it back to the front, and it draws again.
+//!
+//! "hold esc 900" says that Esc has been down for 900 ms and soon goes Home, as Tab soon locks:
+//! the runtime draws a notice over the app. "hold off" takes it away, when the key came up.
 
 const std = @import("std");
 const BuiltIn = @import("theme.zig").BuiltIn;
 const Date = @import("date.zig").Date;
+
+/// Esc or Tab down for less than this is a tap. Held longer it does nothing, and a notice says
+/// what it will do.
+pub const tap_ms = 600;
+/// How long Esc or Tab must be down to go Home or to lock.
+pub const hold_ms = 3000;
 
 /// Keys that don't produce a character.
 pub const NamedKey = enum {
@@ -104,6 +114,9 @@ pub const KeyEvent = struct {
 
 pub const Cap = enum { none, lora, cc1101 };
 
+/// Esc or Tab while it is held, longer than a tap, and for how long in milliseconds.
+pub const Hold = struct { key: enum { esc, tab }, ms: u32 };
+
 pub const Event = union(enum) {
     key: KeyEvent,
     battery: u8,
@@ -124,6 +137,8 @@ pub const Event = union(enum) {
     sync,
     /// Whether the app is in front. Out of the front it must not draw. See the top of this file.
     focus: bool,
+    /// Esc or Tab is held, or null when it came up before it did anything.
+    hold: ?Hold,
 
     /// Parses one line of the protocol.
     pub fn parse(line: []const u8) !Event {
@@ -155,10 +170,15 @@ pub const Event = union(enum) {
             if (std.mem.eql(u8, value, "on")) return .{ .focus = true };
             if (std.mem.eql(u8, value, "off")) return .{ .focus = false };
         }
+        if (std.mem.eql(u8, kind, "hold")) {
+            if (std.mem.eql(u8, value, "off")) return .{ .hold = null };
+            const key = std.meta.stringToEnum(@FieldType(Hold, "key"), value) orelse return error.UnknownEvent;
+            return .{ .hold = .{ .key = key, .ms = std.fmt.parseInt(u32, words.next() orelse "", 10) catch return error.UnknownEvent } };
+        }
         return error.UnknownEvent;
     }
 
-    /// Writes a change of the device state, or of the focus, as a line of the protocol. Key
+    /// Writes a change of the device state, of the focus or of a hold as a line of the protocol. Key
     /// events and ticks aren't state, and write nothing.
     pub fn print(self: Event, buffer: []u8) []const u8 {
         return switch (self) {
@@ -173,6 +193,7 @@ pub const Event = union(enum) {
             .theme => |name| std.fmt.bufPrint(buffer, "theme {t}\n", .{name}),
             .scale => |scale| std.fmt.bufPrint(buffer, "scale {d}\n", .{scale}),
             .focus => |on| std.fmt.bufPrint(buffer, "focus {s}\n", .{if (on) "on" else "off"}),
+            .hold => |held| if (held) |hold| std.fmt.bufPrint(buffer, "hold {t} {d}\n", .{ hold.key, hold.ms }) else std.fmt.bufPrint(buffer, "hold off\n", .{}),
         } catch "";
     }
 };
@@ -288,7 +309,7 @@ test "the focus comes and goes" {
 
 test "device state is written as it is read" {
     var buffer: [32]u8 = undefined;
-    for ([_][]const u8{ "battery 82", "charging on", "wifi 3", "cap lora", "clock 09:05", "date 2026-12-08", "uptime 192", "theme orange", "scale 4", "focus off", "focus on" }) |line| {
+    for ([_][]const u8{ "battery 82", "charging on", "wifi 3", "cap lora", "clock 09:05", "date 2026-12-08", "uptime 192", "theme orange", "scale 4", "focus off", "focus on", "hold esc 900", "hold tab 2950", "hold off" }) |line| {
         const printed = (try Event.parse(line)).print(&buffer);
         try std.testing.expectEqualStrings(line, printed[0 .. printed.len - 1]);
     }

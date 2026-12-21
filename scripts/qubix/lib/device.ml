@@ -169,7 +169,7 @@ let codes =
   @ [ ("delete", 111); ("help", 138); ("sym", 383); ("fn", 389) ]
   @ List.init 10 (fun i -> (Printf.sprintf "f%d" (i + 1), 59 + i))
 
-(* A key as the user writes it: modifiers joined with +, and :ms to hold it, as ctrl+c or esc:800. *)
+(* A key as the user writes it: modifiers joined with +, and :ms to hold it, as ctrl+c or esc:3200. *)
 type press = { keys : int list; hold_ms : int }
 
 let parse_press text =

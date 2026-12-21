@@ -11,7 +11,7 @@
 const std = @import("std");
 
 /// How long a key must be down to go Home, with room to spare.
-const hold_ms = 800;
+const hold_ms = 3300;
 /// How long a run may take before the test fails, rather than waiting for ever.
 const answer_ms = 20_000;
 

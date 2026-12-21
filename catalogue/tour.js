@@ -674,7 +674,7 @@ function restoreLauncher(t) {
     else if (k === 'Hold-Tab' || k === 'Hold-Esc') {
       const name = k === 'Hold-Tab' ? 'tab' : 'esc'
       send('key down ' + name)
-      z.wait(600)
+      z.wait(3000)
       send('key up ' + name)
     } else keyToZig(k)
   }
