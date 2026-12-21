@@ -173,6 +173,8 @@ pub const Tracker = struct {
         }
         if (movement(event)) |by| {
             const part_count: i32 = patterns.parts;
+        // Held, the keys that move and change the pitch go on; the others act once for each press.
+        if (event.repeat and (event.is(.esc) or event.is(.enter) or event.is(.space))) return .none;
             self.part = @fromBackingInt(@intCast(@mod(@as(i32, @backingInt(self.part)) + by[1], part_count)));
             self.step = @intCast(@mod(@as(i32, @intCast(self.step)) + by[0], patterns.steps));
         } else if (event.is(.enter)) {
@@ -353,6 +355,36 @@ test "the examples of the documentation render in both themes" {
         for (std.enums.values(Example)) |example| {
             test_tracker = .{ .io = std.testing.io, .player = .{ .output = .{ .io = std.testing.io, .rate = synth.rate, .choice = .off } } };
             test_tracker.showExample(example);
+test "a file too long to read whole is left alone" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.createDirPath(io, folder_name);
+    // Empty lines that fill all that is read, and a tempo after them.
+    const filler: [patterns.max_file_size]u8 = @splat('\n');
+    const long = "tempo 90\n" ++ filler ++ "tempo 200\n";
+    try directory.dir.writeFile(io, .{ .sub_path = folder_name ++ "/" ++ file_name, .data = long });
+    const tracker = try startInFolder(&directory);
+    try std.testing.expectEqualStrings("File too long", tracker.file_problem.?);
+    typeKeys(tracker, "\n");
+    const stat = try directory.dir.statFile(io, folder_name ++ "/" ++ file_name, .{});
+    try std.testing.expectEqual(long.len, stat.size);
+}
+
+test "held, Enter adds one note and Space starts once, while + goes on" {
+    var tracker: Tracker = undefined;
+    tracker.init(std.testing.io, .{ .io = std.testing.io, .rate = synth.rate, .choice = .off }, null);
+    for ([_]@FieldType(kit.KeyEvent, "key"){ .{ .named = .enter }, .{ .named = .space } }) |key| {
+        for ([_]bool{ false, true, true, true }) |repeat| _ = tracker.handleKey(.{ .key = key, .down = true, .repeat = repeat });
+    }
+    try std.testing.expectEqual(Cell.rest, tracker.pattern.at(.lead, 0));
+    try std.testing.expect(tracker.player.playing);
+    typeKeys(&tracker, "\n");
+    for ([_]bool{ false, true, true }) |repeat| _ = tracker.handleKey(.{ .key = .{ .character = '+' }, .down = true, .repeat = repeat });
+    try std.testing.expectEqual(Cell{ .note = 79 }, tracker.pattern.at(.lead, 0));
+    tracker.player.stop();
+}
+
             test_tracker.render(&test_canvas, .{ .theme = &theme, .status = .{} });
         }
     }
