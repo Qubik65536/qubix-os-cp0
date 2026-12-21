@@ -222,6 +222,22 @@ pub const BankShot = struct {
         drawSegment(canvas, last, end, theme.highlight);
     }
 
+    const fire_hint: kit.widgets.Hint = .{ .key = "spc", .action = "fire" };
+    const reset_hint: kit.widgets.Hint = .{ .key = "ent", .action = "reset" };
+
+    fn hints(self: *const BankShot) [3]kit.widgets.Hint {
+        return .{
+            .{ .key = "z/c", .action = "turn" },
+            .{ .key = "f/x", .action = "drive" },
+            if (self.arena.isComplete()) reset_hint else fire_hint,
+        };
+    }
+
+    /// The key that the hint bar has no room for, for the help.
+    fn otherKey(self: *const BankShot) kit.widgets.Hint {
+        return if (self.arena.isComplete()) fire_hint else reset_hint;
+    }
+
     pub fn render(self: *const BankShot, canvas: *kit.Canvas, context: kit.Context) void {
         const theme = context.theme;
         canvas.clear(theme.background);
@@ -234,11 +250,9 @@ pub const BankShot = struct {
         const done = if (self.arena.isComplete()) " done" else "";
         const title = std.fmt.bufPrint(&buffer, "bank shot {d}/{d}{s}", .{ self.arena.litCount(), arena.receivers.len, done }) catch unreachable;
         kit.widgets.drawTitleBar(canvas, theme, title, context.status);
-        kit.widgets.drawHintBar(canvas, theme, &.{
-            .{ .key = "z/c", .action = "turn" },
-            .{ .key = "f/x", .action = "drive" },
-            if (self.arena.isComplete()) .{ .key = "ent", .action = "reset" } else .{ .key = "spc", .action = "fire" },
-        }, null);
+        const bar = self.hints();
+        kit.widgets.drawHintBar(canvas, theme, &bar, null);
+        kit.help.offer(context, &bar, &.{self.otherKey()});
     }
 };
 
@@ -292,6 +306,25 @@ test "the keys of the design light both receivers, and Enter resets" {
     try std.testing.expectEqual(0, bank_shot.arena.litCount());
     try std.testing.expect(bank_shot.arena.rover.eql(arena.start));
     try std.testing.expectEqual(kit.Action.quit, press(bank_shot, .{ .named = .esc }));
+}
+
+test "Fn+H opens the help, and Esc closes it without leaving the game" {
+    const bank_shot = &test_bank_shot;
+    bank_shot.* = .{};
+    const theme = kit.BuiltInTheme.default.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    var help: kit.help.Layer = .{};
+    var held: kit.HeldKeys = .{};
+    for ([_]kit.NamedKey{ .help, .esc }, [_]bool{ true, false }) |name, is_open| {
+        const event: kit.KeyEvent = .{ .key = .{ .named = name }, .down = true };
+        try std.testing.expectEqual(kit.Action.none, help.handleKey(bank_shot, &held, event, &test_canvas, context));
+        try std.testing.expectEqual(is_open, help.is_open);
+    }
+    // The key that the hints leave out, before the end and after it.
+    try std.testing.expectEqualStrings("ent", bank_shot.otherKey().key);
+    bank_shot.arena.lit = @splat(true);
+    try std.testing.expectEqualStrings("spc", bank_shot.otherKey().key);
+    for (bank_shot.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, hint.key, "spc"));
 }
 
 test "the rover renders facing every way, in both themes" {
