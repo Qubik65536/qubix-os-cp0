@@ -426,6 +426,9 @@ test "a recorded walk has its distance, gap and statistics" {
 }
 
 test "a device is read until nothing is left, however much waits" {
+    // The serial port of a receiver is only read on Linux, and a plain file in its place gives
+    // nothing to a read with a time limit on Windows.
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -444,6 +447,9 @@ test "a device is read until nothing is left, however much waits" {
 }
 
 test "a receiver that falls silent loses its fix, and the track gets a gap" {
+    // The serial port of a receiver is only read on Linux, and a plain file in its place gives
+    // nothing to a read with a time limit on Windows.
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
