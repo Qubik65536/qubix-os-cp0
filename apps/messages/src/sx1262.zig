@@ -181,6 +181,13 @@ pub fn setupSequence(settings: airtime.Settings, frequency_hz: u32) [13]Command 
     };
 }
 
+/// Whether GetStatus, after a reset, was answered by an SX1262: it waits in standby, mode 2 in
+/// bits 6 to 4, and leaves bit 0 clear. No chip answers 0x00 or 0xFF. The CC1101 of the other
+/// cap takes the same bytes for a read of its first register, and answers 0x29.
+fn isStandby(status: u8) bool {
+    return status & 0x71 == 0x20;
+}
+
 /// Linux's struct gpio_v2_line_config: flags for every line, and up to ten exceptions.
 pub const GpioLineConfig = extern struct {
     flags: u64,
@@ -288,9 +295,7 @@ const LinuxDevice = struct {
         sleepUs(1000);
         setLine(reset, true);
         sleepUs(10_000);
-        // A missing chip answers 0x00 or 0xFF: no chip mode in bits 6 to 4.
-        const status = (try device.command(commands.getStatus()))[1];
-        if (status == 0x00 or status == 0xFF) return error.NoRadio;
+        if (!isStandby((try device.command(commands.getStatus()))[1])) return error.NoRadio;
         for (setupSequence(settings, frequency_hz)) |step| _ = try device.command(step);
         _ = try device.command(commands.clearIrqStatus(irq.all));
         _ = try device.command(commands.setRxContinuous());
@@ -374,6 +379,12 @@ test "the setup starts in standby and ends with the interrupts" {
     const steps = setupSequence(.{}, 868_300_000);
     try std.testing.expectEqual(0x80, steps[0].bytes[0]);
     try std.testing.expectEqual(0x08, steps[steps.len - 1].bytes[0]);
+}
+
+test "only an SX1262 in standby counts as the radio" {
+    // As the datasheet lays the byte out, whatever the last command's result in bits 3 to 1.
+    for ([_]u8{ 0x20, 0x22, 0x2A, 0xA2 }) |status| try std.testing.expect(isStandby(status));
+    for ([_]u8{ 0x00, 0xFF, 0x29, 0x0F, 0x7F, 0x52 }) |status| try std.testing.expect(!isStandby(status));
 }
 
 test "the Linux structures have the kernel's sizes" {
