@@ -32,6 +32,7 @@ const stickers = 9;
 const cube_size = 15;
 /// The room for the cube, right of the prompt. What is left fits the longest greeting.
 const cube_width = 92;
+const cube_height = 72;
 
 pub const Typing = struct {
     beat: Beat = .opening,
@@ -131,14 +132,17 @@ pub const Typing = struct {
         const prompt: kit.ui.Prompt = .{ .text = moment_now.target, .typed = self.typed, .cursor = @intFromBool(goal_now != null) };
         ui.add(.{
             lessons.meter(ui, face + @intFromBool(goal_now == null), 3),
-            ui.row().grow().gap(.medium).children(.{
-                ui.column().grow().alignment(.center).justify(.center).gap(.medium).children(.{
-                    ui.text(if (goal_now == null) moment_now.reply else moment_now.hint).color(.highlight),
-                    ui.prompt(prompt, prompt_width),
+            // One block, centred between the progress segments and the hint bar, kept clear of it.
+            ui.column().grow().justify(.center).gap(.small).paddingBottom(.small).children(.{
+                ui.row().alignment(.center).gap(.medium).children(.{
+                    ui.column().grow().alignment(.center).gap(.small).children(.{
+                        ui.text(if (goal_now == null) moment_now.reply else moment_now.hint).color(.highlight),
+                        ui.prompt(prompt, prompt_width),
+                    }),
+                    ui.paint(Lit{ .face = face, .lit = lit }, drawCube).size(cube_width, cube_height),
                 }),
-                ui.paint(Lit{ .face = face, .lit = lit }, drawCube).width(cube_width).fillHeight(),
+                ui.column().alignment(.center).gap(.small).children(.{ help, ui.text(moment_now.label) }),
             }),
-            ui.column().alignment(.center).gap(.small).children(.{ help, ui.text(moment_now.label) }),
         });
     }
 };

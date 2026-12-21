@@ -739,7 +739,6 @@ function practiceScreen(d) {
     ready ? 'ent|next|esc|back' : 'bksp|undo|0|skip|fn+h|help',
   )
   meter(22, d.lesson - start + Number(ready), end - start)
-  centered(31, title, accent)
   // The key that types next: past the modifiers before it.
   let next = d.part
   while (next < keys.length && modifiers.includes(keys[next])) next++
@@ -755,26 +754,31 @@ function practiceScreen(d) {
   })
   line = line.trimEnd()
   if (ready) [typed, cursor] = [line.length, 0]
-  promptField(160, 45, line, typed, cursor)
   // A combination: the modifiers before the key, those pressed too, or a label such as Shift+A.
   let first = d.part
   while (first > 0 && modifiers.includes(keys[first - 1])) first--
   const combination = ready ? [] : keys.slice(first, next + 1).flatMap((k) => k.split('+'))
-  if (d.lesson === pinyinLesson && d.part > 0 && !d.error) {
+  const spells = d.lesson === pinyinLesson && d.part > 0 && !d.error
+  // One block centred between the progress segments and the hint bar, a small gap apart.
+  const top = spells || combination.length > 1 ? 36 : 47,
+    below = top + 54
+  centered(top, title, accent)
+  promptField(160, top + 15, line, typed, cursor)
+  if (spells) {
     ctx.fillStyle = accent
     ctx.font = '12px system-ui'
     const spelling = ready ? '你好' : 'nihao'.slice(0, d.part - 1) + (d.part === 6 ? '  1 你好' : '')
-    ctx.fillText(spelling, 160 - ctx.measureText(spelling).width / 2, 96)
+    ctx.fillText(spelling, 160 - ctx.measureText(spelling).width / 2, below + 11)
   } else if (combination.length > 1) {
     const widths = combination.map((k) => 8 * k.length + 8)
     let x = 160 - (widths.reduce((a, b) => a + b) + 16 * (combination.length - 1)) / 2
     combination.forEach((k, i) => {
       if (i) {
-        text(x + 4, 87, '+', txt)
+        text(x + 4, below + 4, '+', txt)
         x += 16
       }
-      corners(x, 84, widths[i], 14, 4, accent)
-      text(x + 4, 87, k.toLowerCase(), name)
+      corners(x, below, widths[i], 16, 4, accent)
+      text(x + 4, below + 4, k.toLowerCase(), name)
       x += widths[i]
     })
   }
@@ -795,8 +799,9 @@ function practiceScreen(d) {
   const told = task + (/[.!]$/.test(task) ? ' ' : '. ') + 'Next: ' + keys[next]
   const sentence =
     d.error || (ready ? feedback[d.lesson] : combination.length > 1 || told.length > 38 ? task : told)
-  centered(126, sentence, d.error ? accent : name)
-  centered(141, ready ? 'Complete. Press Enter.' : 'Step ' + (d.part + 1) + ' of ' + keys.length, txt)
+  const said = spells || combination.length > 1 ? below + 22 : below + 2
+  centered(said, sentence, d.error ? accent : name)
+  centered(said + 16, ready ? 'Complete. Press Enter.' : 'Step ' + (d.part + 1) + ' of ' + keys.length, txt)
 }
 function listScreen(d, rows) {
   const selected = rows[d.row],

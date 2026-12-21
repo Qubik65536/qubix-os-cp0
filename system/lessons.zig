@@ -406,7 +406,8 @@ pub const Practice = struct {
         var line: [64]u8 = undefined;
         var labels: [4][]const u8 = undefined;
         const keys = self.combination(&labels);
-        const lesson = ui.column().grow().alignment(.center).gap(.small).children(.{
+        // One block, centred between the progress segments and the hint bar, kept clear of it.
+        const lesson = ui.column().grow().alignment(.center).justify(.center).gap(.small).paddingBottom(.small).children(.{
             ui.text(self.current().title).color(.highlight),
             ui.prompt(self.promptOf(&line), kit.width - 2 * kit.ui.screen_padding.left),
         });
@@ -415,7 +416,6 @@ pub const Practice = struct {
             _ = lesson.child(ui.input(&self.field, ""));
         } else if (keys.len > 0) _ = lesson.child(combinationRow(ui, keys));
         _ = lesson.children(.{
-            ui.spacer(),
             self.sentence(ui, keys.len > 0),
             ui.text(if (self.isReady()) "Complete. Press Enter." else ui.print("Step {d} of {d}", .{ self.part + 1, self.steps().len })),
         });

@@ -172,21 +172,21 @@ function typingScreen(d) {
   // The left part of the content, beside the cube.
   const middle = 110,
     heading = goal ? hint : replies[d.beat]
-  text(middle - heading.length * 4, 50, heading, accent)
-  promptField(middle, 64, target, d.letters.length, goal ? 1 : 0, 212)
+  text(middle - heading.length * 4, 47, heading, accent)
+  promptField(middle, 62, target, d.letters.length, goal ? 1 : 0, 212)
   let help = 'Next: ' + nextPress(d)
   if (d.layer) help = d.layer + ' + ' + nextPress(d)
   else if (goal === '!') help = 'Sym then 1'
   else if (goal && /[A-Z]/.test(goal)) help = 'Shift + ' + goal
   centered(
-    126,
+    113,
     d.error || (!goal ? (d.beat === 0 ? 'Enter for keyboard guide' : 'Enter to continue') : help),
     d.error ? accent : name,
   )
-  centered(141, ['01 Welcome', '02 Halfway', '03 Finale'][d.beat], txt)
+  centered(129, ['01 Welcome', '02 Halfway', '03 Finale'][d.beat], txt)
   // Smaller and further right, so that the prompt and the lines under it have room.
   ctx.save()
-  ctx.translate(262, 74)
+  ctx.translate(262, 70)
   ctx.scale(0.8, 0.8)
   ctx.translate(-250, -82)
   cube(d, progress)
