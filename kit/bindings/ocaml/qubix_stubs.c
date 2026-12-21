@@ -862,19 +862,32 @@ static qubix_list_entry_with name_entry(value name, size_t index) {
     return (qubix_list_entry_with){{string_of(name), {"", 0}, QUBIX_ICON_NONE}, -1, NULL};
 }
 
-/* Rows are names or items; entry makes a row of the kit of either. The options are
- * { scroll_bar; compact; dense; disabled }. */
+/* The options are { scroll_bar; compact; dense; disabled }. */
+static qubix_list_options list_options_of(value options) {
+    return (qubix_list_options){.scroll_bar = Bool_val(Field(options, 0)),
+                                .compact = Bool_val(Field(options, 1)),
+                                .dense = Bool_val(Field(options, 2)),
+                                .disabled = Bool_val(Field(options, 3))};
+}
+
+/* Rows are names or items; entry makes a row of the kit of either. */
 static value list_window(value state, value rows, qubix_list_entry_with (*entry)(value, size_t), value options) {
     qubix_list_state list = list_state_of(state);
     size_t total = Wosize_val(rows), first = qubix_list_first(&list, total);
     size_t shown = list.rows == 0 || first + list.rows > total ? total - first : list.rows;
     if (shown > QUBIX_MAX_LIST_ITEMS) shown = QUBIX_MAX_LIST_ITEMS;
     for (size_t index = 0; index < shown; index++) entries[index] = entry(Field(rows, first + index), index);
-    qubix_list_options kit_options = {.scroll_bar = Bool_val(Field(options, 0)),
-                                      .compact = Bool_val(Field(options, 1)),
-                                      .dense = Bool_val(Field(options, 2)),
-                                      .disabled = Bool_val(Field(options, 3))};
-    return Val_long(qubix_ui_list_window_with(&list, entries, shown, total, kit_options));
+    return Val_long(qubix_ui_list_window_with(&list, entries, shown, total, list_options_of(options)));
+}
+
+/* A list too long to pass whole: shown has the names in view, from the first on, and total
+ * counts every row. */
+value qubix_ml_ui_list_window(value state, value shown_names, value total, value options) {
+    qubix_list_state list = list_state_of(state);
+    size_t shown = Wosize_val(shown_names);
+    if (shown > QUBIX_MAX_LIST_ITEMS) shown = QUBIX_MAX_LIST_ITEMS;
+    for (size_t index = 0; index < shown; index++) entries[index] = name_entry(Field(shown_names, index), index);
+    return Val_long(qubix_ui_list_window_with(&list, entries, shown, (size_t)Long_val(total), list_options_of(options)));
 }
 
 value qubix_ml_ui_list(value state, value names, value options) { return list_window(state, names, name_entry, options); }

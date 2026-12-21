@@ -376,6 +376,11 @@ value qubix_ml_ui_list(value state, value names, value options) {
     note_list(state, names, options);
     return Val_long(made++);
 }
+/* A window of a longer list is noted by its selection, the rows it shows and the total. */
+value qubix_ml_ui_list_window(value state, value shown, value total, value options) {
+    note("list window %ld %ld of %ld %d", Long_val(Field(state, 0)), (long)Wosize_val(shown), Long_val(total), Bool_val(Field(options, 0)));
+    return Val_long(made++);
+}
 /* Items also note the colour of the first and the first row of its bitmap. */
 value qubix_ml_ui_list_items(value state, value items, value options) {
     note_list(state, items, options);

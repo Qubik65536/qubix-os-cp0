@@ -668,6 +668,7 @@ module Ui = struct
   module Stub = struct
     external list : List_state.t -> string array -> list_options -> element = "qubix_ml_ui_list" [@@noalloc]
     external list_items : List_state.t -> item array -> list_options -> element = "qubix_ml_ui_list_items" [@@noalloc]
+    external list_window : List_state.t -> string array -> int -> list_options -> element = "qubix_ml_ui_list_window" [@@noalloc]
     external list_row : item -> bool -> role option -> bitmap option -> element = "qubix_ml_ui_list_row" [@@noalloc]
     external tabs : Tabs_state.t -> string array -> int array -> tab_style -> element = "qubix_ml_ui_tabs" [@@noalloc]
     external button : string -> bool -> bool -> element = "qubix_ml_ui_button" [@@noalloc]
@@ -700,6 +701,11 @@ module Ui = struct
      with no row marked. *)
   let list ?(scroll_bar = false) ?(compact = false) ?(dense = false) ?(disabled = false) state names =
     Stub.list state names { scroll_bar; compact; dense; disabled }
+
+  (* The rows in view of a list too long to pass whole, such as a log: shown has the names from
+     List_state.first state total on, and total counts every row. Only those rows are made. *)
+  let list_window ?(scroll_bar = false) ?(compact = false) ?(dense = false) ?(disabled = false) state shown ~total =
+    Stub.list_window state shown total { scroll_bar; compact; dense; disabled }
 
   (* The rows in view of a list of items, with values, icons, coloured values and bitmaps. *)
   let list_items ?(scroll_bar = false) ?(compact = false) ?(dense = false) ?(disabled = false) state items =

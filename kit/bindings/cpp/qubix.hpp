@@ -1347,15 +1347,18 @@ class Ui {
     }
     static int32_t index_or_none(std::optional<size_t> index) { return index ? static_cast<int32_t>(*index) : -1; }
     /// Only the rows in view go to the kit, so a list may be as long as it likes.
-    template <class Row> Element list_of(const ListState &state, std::span<const Row> rows, ListOptions options) {
+    template <class Row> Element window_of(const ListState &state, std::span<const Row> shown, size_t total, ListOptions options) {
         qubix_list_state raw = state.raw();
+        std::array<qubix_list_entry_with, QUBIX_MAX_LIST_ITEMS> entries;
+        size_t count = std::min(shown.size(), entries.size());
+        for (size_t index = 0; index < count; index++) entries[index] = entry_with(shown[index]);
+        qubix_list_options raw_options{options.scroll_bar, options.compact, options.disabled, options.dense};
+        return Element(qubix_ui_list_window_with(&raw, entries.data(), count, total, raw_options));
+    }
+    template <class Row> Element list_of(const ListState &state, std::span<const Row> rows, ListOptions options) {
         size_t first = state.first(rows.size());
         size_t shown = state.rows == 0 ? rows.size() - first : std::min(first + state.rows, rows.size()) - first;
-        std::array<qubix_list_entry_with, QUBIX_MAX_LIST_ITEMS> entries;
-        shown = std::min(shown, entries.size());
-        for (size_t index = 0; index < shown; index++) entries[index] = entry_with(rows[first + index]);
-        qubix_list_options raw_options{options.scroll_bar, options.compact, options.disabled, options.dense};
-        return Element(qubix_ui_list_window_with(&raw, entries.data(), shown, rows.size(), raw_options));
+        return window_of(state, rows.subspan(first, shown), rows.size(), options);
     }
 
     /// Copies a value into the frame, for a drawing that runs when the frame ends. None when
@@ -1470,6 +1473,11 @@ class Ui {
     /// The rows in view of a list of names. The state says which is selected and how many show.
     Element list(const ListState &state, std::span<const std::string_view> names, ListOptions options = {}) { return list_of(state, names, options); }
     Element list(const ListState &state, std::span<const ListItem> items, ListOptions options = {}) { return list_of(state, items, options); }
+    /// The rows in view of a list too long to pass whole, such as a log: shown has the names from
+    /// state.first(total) on, and total counts every row. Only those rows are made.
+    Element list_window(const ListState &state, std::span<const std::string_view> shown, size_t total, ListOptions options = {}) {
+        return window_of(state, shown, total, options);
+    }
     /// A row as lists draw it, with the item's bitmap and value colour when it has them.
     Element list_row(const ListItem &item, bool selected) {
         if (!item.bitmap && !item.value_color) return Element(qubix_ui_list_row(entry(item), selected));

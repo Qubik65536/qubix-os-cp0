@@ -2135,20 +2135,32 @@ impl<'frame> Ui<'frame> {
         Element::of(unsafe { qubix_ui_paint(painted::<F>, at as *mut c_void) })
     }
 
+    /// The rows in view of a list too long to pass whole, such as a log: shown has the rows from
+    /// state.first(total) on, and total counts every row. Only those rows are made.
+    pub fn list_window<T: ListRow>(
+        &self,
+        state: &ListState,
+        shown: &[T],
+        total: usize,
+        options: ListOptions,
+    ) -> Element<'frame> {
+        let count = shown.len().min(MAX_LIST_ITEMS);
+        let mut entries = [RawListEntryWith::of(ListItem::default()); MAX_LIST_ITEMS];
+        for (entry, item) in entries.iter_mut().zip(&shown[..count]) {
+            *entry = RawListEntryWith::of(item.item());
+        }
+        let ListOptions { scroll_bar, compact, dense, disabled } = options;
+        let options = RawListOptions { scroll_bar, compact, disabled, dense };
+        Element::of(unsafe { qubix_ui_list_window_with(state, entries.as_ptr(), count, total, options) })
+    }
+
     /// The rows in view of a list: names, or ListItems with values and icons. The state says
     /// which is selected and how many rows show.
     pub fn list<T: ListRow>(&self, state: &ListState, items: &[T], options: ListOptions) -> Element<'frame> {
         let first = state.first(items.len());
         let shown = if state.rows == 0 { items.len() } else { (first + state.rows as usize).min(items.len()) } - first;
-        let shown = shown.min(MAX_LIST_ITEMS);
-        let mut entries = [RawListEntryWith::of(ListItem::default()); MAX_LIST_ITEMS];
-        for (entry, item) in entries.iter_mut().zip(&items[first..first + shown]) {
-            *entry = RawListEntryWith::of(item.item());
-        }
         // Only the rows in view go to the kit, so a list may be as long as it likes.
-        let ListOptions { scroll_bar, compact, dense, disabled } = options;
-        let options = RawListOptions { scroll_bar, compact, disabled, dense };
-        Element::of(unsafe { qubix_ui_list_window_with(state, entries.as_ptr(), shown, items.len(), options) })
+        self.list_window(state, &items[first..first + shown], items.len(), options)
     }
 
     /// A row as lists draw it, with the item's coloured value and bitmap when it has them.
