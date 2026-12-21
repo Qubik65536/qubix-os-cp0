@@ -385,6 +385,46 @@ Keep the existing `Now` work separate. For the UI kit, start with the
 [press and release cases](../ui-kit-review.md#b1-define-who-owns-each-press-repeat-and-release).
 Record the checks run, outstanding device checks and the next group here.
 
+**Checklist.** One line per finding: `[ ]` open, `[x]` done. A done line says what changed
+and how it is checked, and what is left to check on the device.
+
+- Group 1, input
+  - [ ] B1. Who owns each press, repeat and release
+  - [ ] B2. One focus and text input contract (the input parts)
+  - [ ] E3. The lessons affected by input (Calculator's language toggles, Enter held into a demo)
+- Group 2, screen and control contracts
+  - [ ] A1. A screen's view returns `kit.Screen`
+  - [ ] A2. Composition predictable from the type and method name
+  - [ ] A3. Lifetimes and copying visible
+  - [ ] A5. Navigation shared by custom and standard menus
+  - [ ] B2. One focus and text input contract (form focus, typed change events)
+  - [ ] B3. Interaction state reused like rendering
+  - [ ] B4. Modal behaviour as an explicit policy, named confirmation outcomes
+  - [ ] Hints generated from active bindings
+- Group 3, layout, limits and shared controls
+  - [ ] C1. Predictable available space
+  - [ ] C2. Narrow, long and dense content
+  - [ ] C3. Layers and clipping
+  - [ ] C4. States legible in both themes
+  - [ ] C5. Diagnosable resource limits
+  - [ ] D2. Reusable behaviour found in several apps
+- Group 4, bindings
+  - [ ] F1. One idiomatic way to run the same app in each language
+  - [ ] F2. The compatibility boundary for C and the copied wrappers
+- Group 5, starter and catalogue
+  - [ ] A4. One route from a new project to an app (Counter starter, `--catalogue`)
+  - [ ] D1. Public components told apart from examples of composition
+  - [ ] E1. Each catalogue entry useful for learning and adoption
+  - [ ] E2. Browser and native catalogues comparable
+  - [ ] E3. The individual lesson corrections
+- From the owner
+  - [ ] T1. Terminal leaves too little room for the command at 40 columns
+  - [ ] T2. An app's title takes too much of the title bar
+- End-to-end checks
+  - [ ] Create, run, change and test a fresh Counter app
+  - [ ] Two independent Counter screens in Tools, with navigation
+  - [ ] A searchable form in two languages, with validation and a confirmation
+
 **[Screen results](design.md#what-a-view-returns) (Dec 21, 2026).
 Decided, not yet built.** A screen's `view` takes a `kit.Builder` and
 returns a `kit.Screen` with its title, body, hints and optional layers.

@@ -3674,9 +3674,4 @@ revision when an older binding or template is needed.
   for the documentation commit exercise the existing implementation. They
   cannot establish the usability or correctness of the new API.
 
-Relevant reference material includes [GPUI views and elements](https://gpui.rs/docs/concepts/views-elements/)
-for the relationship between a view and its returned tree,
-[GPUI focus](https://gpui.rs/docs/concepts/focus/) for explicit keyboard focus,
-and the [GPUI Kit slider reference](https://gpui-kit.com/component/slider/)
-for documenting a control's state, range, step and change events together.
 The recommendations retain Qubix's device constraints and application model.
