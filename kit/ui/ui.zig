@@ -59,6 +59,7 @@ pub const bindings = @import("bindings.zig");
 pub const confirmations = @import("confirmation.zig");
 pub const controls = @import("controls.zig");
 pub const forms = @import("form.zig");
+pub const navigation = @import("navigation.zig");
 pub const screens = @import("builder.zig");
 
 const Confirmation = confirmations.Confirmation;
@@ -623,7 +624,7 @@ test {
     _ = @import("builder.zig");
     _ = @import("bindings.zig");
     _ = @import("tests.zig");
-    _ = .{ confirmations, controls, forms };
+    _ = .{ confirmations, controls, forms, navigation };
     _ = @import("control_tests.zig");
     _ = @import("prompt.zig");
     _ = .{ charts, popovers, sheets, splits, tables };

@@ -1,4 +1,4 @@
-//! Opens Tools: a menu of two counters, an inventory and a stopwatch.
+//! Opens Tools: a menu of two counters, an inventory, a stopwatch and two forms.
 //!
 //!     zig build examples        builds tools and counter in zig-out/bin
 //!     zig build test            runs their tests with the kit's

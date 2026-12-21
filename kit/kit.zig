@@ -79,12 +79,16 @@ pub const HeldKeys = held_keys.HeldKeys;
 pub const KeyEvent = event.KeyEvent;
 pub const ListState = ui.ListState;
 pub const ListOptions = ui.screens.ListOptions;
+/// An app that is a menu of pages, each with its own state. See ui/navigation.zig.
+pub const MenuApp = ui.navigation.MenuApp;
 /// A layer that takes the keys while it is open, such as a question.
 pub const Modal = ui.screens.Modal;
 pub const Leave = child.Leave;
 pub const OpenProgram = child.OpenProgram;
 pub const NamedKey = event.NamedKey;
 pub const Nav = ui.Nav;
+/// The pages of an app that open from one place, for an app with a home of its own.
+pub const Navigation = ui.navigation.Navigation;
 /// A label and its value, for a description list.
 pub const Pair = ui.screens.Pair;
 /// What a view returns: the title, the body, the hints and any layers of a frame.
@@ -122,6 +126,8 @@ pub const clock = font.clock;
 pub const large = font.large;
 pub const mono = font.mono;
 pub const nav = ui.nav;
+/// A page of a kit.MenuApp: its name in the menu and its screen type.
+pub const page = ui.navigation.page;
 pub const run = app.run;
 pub const small = font.small;
 

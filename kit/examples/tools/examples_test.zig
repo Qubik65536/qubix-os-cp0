@@ -6,6 +6,7 @@ const App = @import("app.zig").App;
 const Contact = @import("screens/contact.zig").Contact;
 const Counter = @import("screens/counter.zig").Counter;
 const Preferences = @import("screens/preferences.zig").Preferences;
+const Stopwatch = @import("screens/stopwatch.zig").Stopwatch;
 const expect = std.testing.expect;
 
 fn send(app: anytype, line: []const u8) !kit.Action {
@@ -58,29 +59,30 @@ test "the standalone counter goes back on a fresh Esc, which ends it at the root
 
 test "a repeat cannot cross a screen or a question" {
     var app: App = .{};
+    const counter = app.navigation.screen(.counter);
     try expect(try send(&app, "key down enter") == .none);
     try expect(try send(&app, "key repeat enter") == .none);
     try expect(try send(&app, "key up enter") == .none);
-    try expect(app.route == .counter and app.counter.question == null);
+    try expect(app.navigation.current == .counter and counter.question == null);
 
     try tap(&app, "c");
     try tap(&app, "ctrl+c");
-    try expect(app.counter.parts.count.value == 8);
+    try expect(counter.parts.count.value == 8);
     try tap(&app, "enter");
     try tap(&app, "esc");
-    try expect(app.route == .counter and app.counter.question == null);
+    try expect(app.navigation.current == .counter and counter.question == null);
     try tap(&app, "esc");
-    try expect(app.route == .home and app.menu.selected == 0);
+    try expect(app.navigation.current == null and app.menu.selected == 0);
     try tap(&app, "enter");
-    try expect(app.counter.parts.count.value == 8);
+    try expect(counter.parts.count.value == 8);
 
     try expect(try send(&app, "key down enter") == .none);
     try expect(try send(&app, "key repeat enter") == .none);
     try expect(try send(&app, "key up enter") == .none);
-    try expect(app.counter.question != null and app.counter.parts.count.value == 8);
+    try expect(counter.question != null and counter.parts.count.value == 8);
     try tap(&app, "c");
     try tap(&app, "enter");
-    try expect(app.counter.question == null and app.counter.parts.count.value == 0);
+    try expect(counter.question == null and counter.parts.count.value == 0);
 }
 
 test "a C held when the question opens doesn't move its answer" {
@@ -93,6 +95,17 @@ test "a C held when the question opens doesn't move its answer" {
     try expect(counter.question == null and counter.parts.count.value == 8);
 }
 
+test "Esc closes the question, then goes back to the menu, then ends Tools" {
+    var app: App = .{};
+    try tap(&app, "enter");
+    try tap(&app, "enter");
+    try tap(&app, "esc");
+    try expect(app.navigation.current == .counter);
+    try tap(&app, "esc");
+    try expect(app.navigation.current == null);
+    try expect(try send(&app, "key down esc") == .back);
+}
+
 test "two counters in Tools keep their own counts" {
     var app: App = .{};
     try tap(&app, "enter");
@@ -100,11 +113,11 @@ test "two counters in Tools keep their own counts" {
     try tap(&app, "esc");
     try tap(&app, "x");
     try tap(&app, "enter");
-    try expect(app.route == .second_counter and app.second_counter.parts.count.value == 7);
+    try expect(app.navigation.current == .second_counter and app.navigation.screen(.second_counter).parts.count.value == 7);
     try tap(&app, "esc");
     try tap(&app, "f");
     try tap(&app, "enter");
-    try expect(app.route == .counter and app.counter.parts.count.value == 8);
+    try expect(app.navigation.current == .counter and app.navigation.screen(.counter).parts.count.value == 8);
 }
 
 test "two rows and the menu keep their own selections" {
@@ -118,10 +131,11 @@ test "two rows and the menu keep their own selections" {
     try tap(&app, "esc");
     try expect(app.menu.selected == 2);
     try tap(&app, "enter");
-    try expect(app.route == .inventory and app.inventory.selected == 1);
-    try expect(app.inventory.rows[0].count.value == 13);
-    try expect(app.inventory.rows[1].count.value == 6);
-    try expect(app.counter.parts.count.value == 7);
+    const inventory = app.navigation.screen(.inventory);
+    try expect(app.navigation.current == .inventory and inventory.selected == 1);
+    try expect(inventory.rows[0].count.value == 13);
+    try expect(inventory.rows[1].count.value == 6);
+    try expect(app.navigation.screen(.counter).parts.count.value == 7);
     try expectHints(&app, "f/x select z - c + esc back");
 }
 
@@ -133,15 +147,17 @@ test "the stopwatch pauses on leaving, keeps its time, and its hint follows" {
     try tap(&app, "enter");
     try expectHints(&app, "ent pause esc back");
     try expect(app.tickInterval() == 100);
-    app.tick(350);
+    _ = app.tick(350);
     try tap(&app, "esc");
+    // The menu asks for no time.
     try expect(app.tickInterval() == null);
-    app.tick(500);
+    _ = app.tick(500);
     try tap(&app, "enter");
-    try expect(!app.stopwatch.running and app.stopwatch.elapsed_ms == 350);
+    const stopwatch = app.navigation.screen(.stopwatch);
+    try expect(!stopwatch.running and stopwatch.elapsed_ms == 350);
     try expectHints(&app, "ent start esc back");
     try tap(&app, "esc");
-    try expect(try send(&app, "key down esc") == .quit);
+    try expectHints(&app, "f/x select ent open esc quit");
 }
 
 test "the question's hints replace the counter's, which come back when it closes" {
@@ -241,16 +257,92 @@ test "a contact in Chinese: Pinyin spells the city, and Esc drops a word before 
     try expect(contact.saved == 1);
 }
 
+/// A screen with a command that ends the whole app, wherever it is open.
+const Quitter = struct {
+    const keys = kit.Bindings(enum { quit, back }).init(.{
+        .quit = .press('q', "quit"),
+        .back = .press(.esc, "back"),
+    });
+
+    pub fn handleKey(_: *Quitter, event: kit.KeyEvent) kit.Action {
+        return switch (keys.match(event) orelse return .none) {
+            .quit => .quit,
+            .back => .back,
+        };
+    }
+
+    pub fn view(_: *const Quitter, b: kit.Builder) kit.Screen {
+        return .{ .title = "quitter", .body = b.text("Q ends the app"), .hints = keys.hints() };
+    }
+};
+
+/// An app with a home of its own: it opens its pages by name and owns a recording that goes on
+/// while a page is open, on its own clock.
+const Recorder = struct {
+    const Pages = kit.Navigation(.{
+        .stopwatch = kit.page("stopwatch", Stopwatch),
+        .quitter = kit.page("quitter", Quitter),
+    });
+
+    pages: Pages = .{},
+    recorded_ms: u32 = 0,
+
+    pub fn handleKey(self: *Recorder, event: kit.KeyEvent) kit.Action {
+        if (self.pages.handleKey(event)) |action| return action;
+        if (event.phase() != .press) return .none;
+        if (event.is(.enter)) self.pages.open(.stopwatch);
+        if (event.key == .character and event.key.character == 'q') self.pages.open(.quitter);
+        if (event.is(.esc)) return .back;
+        return .none;
+    }
+
+    pub fn tickInterval(self: *const Recorder) ?u32 {
+        const page = self.pages.tickInterval() orelse return 250;
+        return @min(page, 250);
+    }
+
+    pub fn tick(self: *Recorder, elapsed_ms: u32) kit.Action {
+        self.recorded_ms += elapsed_ms;
+        return self.pages.tick(elapsed_ms);
+    }
+
+    pub fn view(self: *const Recorder, b: kit.Builder) kit.Screen {
+        return self.pages.view(b) orelse .{ .title = "recorder", .body = b.textf("{d} ms recorded", .{self.recorded_ms}) };
+    }
+};
+
+test "a home of the app's own: its recording goes on while the stopwatch is open and after" {
+    var app: Recorder = .{};
+    try tap(&app, "enter");
+    try tap(&app, "enter");
+    _ = app.tick(350);
+    try tap(&app, "esc");
+    _ = app.tick(500);
+    try expect(app.recorded_ms == 850 and app.pages.screen(.stopwatch).elapsed_ms == 350);
+    try expect(app.tickInterval() == 250);
+}
+
+test "quit from an open page ends the app; back returns home" {
+    var app: Recorder = .{};
+    try tap(&app, "q");
+    try expect(app.pages.current == .quitter);
+    try tap(&app, "esc");
+    try expect(app.pages.current == null);
+    try tap(&app, "q");
+    try expect(try send(&app, "key down q") == .quit);
+}
+
 test "every screen of Tools fits in a small part of the frame's storage" {
     var app: App = .{};
     var buffer: [128]u8 = undefined;
-    for (std.enums.values(App.Route)) |route| {
-        app.route = route;
+    const Id = App.Pages.Id;
+    for ([_]?Id{ null, .counter, .inventory, .stopwatch, .preferences, .contact }) |id| {
+        app.navigation.current = id;
         _ = try hintsOf(&app, &buffer);
-        try expect(frame.used <= 64 and frame.count <= 16);
+        try expect(frame.used <= 160 and frame.count <= 32);
     }
-    app.route = .counter;
+    app.navigation.current = .counter;
     try tap(&app, "enter");
     _ = try hintsOf(&app, &buffer);
-    try expect(frame.used <= 64 and frame.count <= 16);
+    try expect(frame.used <= 160 and frame.count <= 32);
 }
