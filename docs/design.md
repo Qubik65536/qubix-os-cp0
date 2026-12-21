@@ -1885,8 +1885,15 @@ follows the question on the same line, as on a terminal. Ctrl+C stops the progra
 ends its input, and Esc on an empty line stops it and returns to the list. When it has
 ended, the last row says `Exited with status 0`, and the hints are Esc for the scripts, E
 to edit, F5 to run again and T to run the same command in Terminal, for a program that
-draws a full screen. T on the list does the same. Tested headless with a program on a real
-pseudoterminal and with a fake; not on the device.
+draws a full screen. T on the list does the same. Errors are told apart by how they start:
+Python's traceback, rustc's `error:` or `error[E0425]:` up to the next blank line, a Rust
+panic, the OCaml compiler's `File "..."` place followed by its `Error`, an uncaught OCaml
+exception, and yaegi's errors. A line that a program prints, such as `errors: 0` or
+`Line 3`, stays ordinary output. Tested headless; not on the device. Only Python ran on a
+real pseudoterminal, with a stand-in for `python3`. OCaml, Rust and Go runs have render
+tests and tests of how their errors are told apart, but none ran on a real pseudoterminal.
+The interactive prompts of `python3`, `ocaml` and `yaegi` have live tests, which run
+where the interpreter is installed.
 
 **Built: New without a file** (decided Dec 20, 2026). New opens Editor on the first free
 name, such as `untitled-1.py`, and writes nothing. The file exists, and is listed and
@@ -1917,8 +1924,9 @@ press Enter to run it or `E` to open it in [Editor](#text-editor).
 | --- | --- |
 | ![Python with convert.py selected above Interactive prompt and New script](pictures/sketch-python-scripts.png) | ![Output from convert.py showing 69.8 and exit status 0](pictures/sketch-python-output.png) |
 
-Run the selected file with `python3` in [Terminal](#terminal). Show the
-output and exit status. Press Esc to return to the script list.
+Enter runs the selected file on the output screen, which shows the output and the exit
+status. Esc returns to the script list. T, on the list or once the run has ended, runs the
+same command in [Terminal](#terminal).
 **New script** starts a Python document in Editor. Save with `Ctrl+S`
 so the file is available from the recent list.
 
