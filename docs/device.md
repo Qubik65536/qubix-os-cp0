@@ -93,13 +93,15 @@ Each key has up to three legends:
   [input event codes](https://www.kernel.org/doc/html/latest/input/event-codes.html)).
   Shift is code 42 on the left and 54 on the right. A key event's value is 1 for a press,
   0 for a release and 2 for a repeat while the key is held.
-  [keyboard.zig](../kit/keyboard.zig) passes Shift and repeats on to apps. To check: that
-  the driver sends Shift as 42, how soon and how fast it repeats, and whether Settings can
-  turn repeats off with EVIOCSREP.
-- **Sym** (to check). [keyboard.zig](../kit/keyboard.zig) takes code 383 for Sym, from other
-  software (see the table below), and also reports Sym for a code that only the Sym layer
-  sends, such as that of `!`. To check: that the driver sends 383, and whether a tapped Sym
-  is still down when the key after it arrives.
+  [keyboard.zig](../kit/keyboard.zig) passes Shift and repeats on to apps. Checked on the
+  device: Shift is 42, and the driver sends **no repeats** (value 2) at all, so a held key
+  arrives as one press and one release.
+- **Sym** (checked on the device). [keyboard.zig](../kit/keyboard.zig) takes code 383 for Sym,
+  and also reports Sym for a code that only the Sym layer sends, such as that of `!`.
+- **Tapped modifiers** (checked on the device). The driver latches Shift, Sym and Fn itself: a
+  tapped one is sent as down at the tap and up right after the next key, so it is still down
+  when that key arrives. A double tap locks it, sent as down until the next tap. Ctrl is
+  not latched: a tap sends down and up at once, so Ctrl has to be held.
 
 ## Checked on a device
 
@@ -110,6 +112,7 @@ Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
 | System | Debian 13 (trixie), Linux 6.18 for the Raspberry Pi, arm64. 352 MB of memory for Linux and 351 MB of swap. A 29 GB root on `/dev/mmcblk0p2` |
 | Display | `/dev/fb_lcd`, a link to `/dev/fb0` (`panel-mipi-dbid`): 320 x 170, 16 bits per pixel, 640 bytes per row. Its device file is 110,592 bytes, the frame rounded up to whole 4 KB pages. The group `video` may open it |
 | Keyboard | `/dev/input/by-path/platform-3f804000.i2c-event` (`tca8418c`). The group `input` may open it. Writing input events into it, as root, reaches every program that reads it, as key presses do |
+| Key codes | Esc 1, Tab 15, Shift 42, Ctrl 29, Sym 383, Fn 389. The driver applies the Fn layer: Fn+F is 103 (up), Fn+L 104 and Fn+M 109 (Page Up and Down), Fn+Q, W and E 164, 165 and 163, Fn+A 113 (mute). Fn+Tab, Fn+Space and Fn+Esc arrive as 389 with 15, 57 and 1; Fn+Esc in the order Fn down, Esc down, Esc up, Fn up. Sym+1 is 383 with 26, the code of `[` |
 | Other input | the infrared receiver (`gpio_ir_recv`), HDMI and the headphone jack are input devices of their own |
 | Backlight | `/sys/class/backlight/backlight`, from 0 to 100 |
 | Battery | `/sys/class/power_supply/bq27220-0` |
@@ -173,8 +176,6 @@ source or notes. Check it before relying on it.
   block when the computer doesn't read.
 - Check the [shortcuts](design.md#shortcuts) with each release order.
   The [decoder](../kit/keyboard.zig) ignores Fn itself (code 389).
-  Verify what the driver sends for Fn+Tab, Fn+Space, Fn+Esc and the Page Up and Page Down
-  keys (Fn+L and Fn+M).
   Check that Ctrl+Tab changes files without inserting a tab or locking.
   In Type, confirm that Fn+Esc sends one Escape, Esc returns to Devices,
   and Fn+Space opens Modes locally. Alt+Tab and Ctrl+Esc should reach
@@ -201,8 +202,6 @@ source or notes. Check it before relying on it.
   a clipped input. Check that switching views while frozen keeps the same samples.
 - Measure [push-to-talk](design.md#lora-text-and-voice) delay, intelligibility and packet
   loss on two devices. Check the permitted radio settings and airtime for the intended region.
-- The keyboard's driver should handle the Fn layer itself, so that Fn with F arrives as "up".
-  Check the codes of Fn (389) and Sym (383) with real key presses.
 - The Wi-Fi signal in `/proc/net/wireless`, and the battery's files in
   `/sys/class/power_supply/bq27220-0`.
 - The time zone: which one the stock image sets in `/etc/localtime`, and whether its zone
