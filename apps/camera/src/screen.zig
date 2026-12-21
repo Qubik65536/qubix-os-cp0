@@ -121,11 +121,11 @@ fn drawCentred(canvas: *kit.Canvas, box: kit.Rect, picture: image.Image) void {
     canvas.image(.{ .x = box.x + @divTrunc(box.w - w, 2), .y = box.y + @divTrunc(box.h - h, 2), .w = w, .h = h }, picture.rgb);
 }
 
-/// Screens for the documentation.
-pub const Example = enum { full, zoomed, gallery, no_camera };
-
 /// What is happening to the photo asked for last.
 const Step = enum { idle, taking, saving };
+
+/// Screens for the documentation.
+pub const Example = enum { full, zoomed, gallery, no_camera };
 
 pub const Camera = struct {
     io: std.Io,
@@ -139,9 +139,6 @@ pub const Camera = struct {
     thumbnail: ?image.Image = null,
     /// Time left of the shutter's flash.
     flash_left: u32 = 0,
-    /// While Gallery is open: the photo shown, by its place in the list.
-    gallery: ?usize = null,
-    /// The photo Gallery shows, or null when it can't be read.
     /// One photo at a time: until it is saved, a press takes no other.
     step: Step = .idle,
     /// The framing and the time of that press, whatever is pressed meanwhile.
@@ -150,6 +147,9 @@ pub const Camera = struct {
     /// Why the last photo wasn't taken or saved, and the time left to show it.
     message: ?[]const u8 = null,
     message_left: u32 = 0,
+    /// While Gallery is open: the photo shown, by its place in the list.
+    gallery: ?usize = null,
+    /// The photo Gallery shows, or null when it can't be read.
     shown: ?image.Image = null,
     /// For tests and pictures: the time of the next photo, instead of the clock.
     now_ms: ?i64 = null,
@@ -192,9 +192,6 @@ pub const Camera = struct {
         self.shown = gallery_shrink.image();
     }
 
-    /// Opens Gallery on the latest photo. The folder is read again: Files may have changed it.
-    fn openGallery(self: *Camera) void {
-        self.list.read(self.io, self.home);
     /// Puts a photo that was just saved on the list. Gallery, when it shows the latest photo,
     /// goes on to this one.
     fn addPhoto(self: *Camera, name: []const u8) void {
@@ -264,6 +261,9 @@ pub const Camera = struct {
         self.source.close();
     }
 
+    /// Opens Gallery on the latest photo. The folder is read again: Files may have changed it.
+    fn openGallery(self: *Camera) void {
+        self.list.read(self.io, self.home);
         self.gallery = self.list.count -| 1;
         self.showPhoto();
     }
@@ -275,15 +275,22 @@ pub const Camera = struct {
             self.shown = null;
             return;
         }
-        const older = event.is(.left) or (event.key == .character and event.key.character == 'z');
-        const newer = event.is(.right) or (event.key == .character and event.key.character == 'c');
+        const character: u8 = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
+        const older = event.is(.left) or character == 'z';
+        const newer = event.is(.right) or character == 'c';
         if (self.list.count == 0 or !(older or newer)) return;
         self.gallery = if (newer) (index + 1) % self.list.count else (index + self.list.count - 1) % self.list.count;
         self.showPhoto();
     }
 
     pub fn handleKey(self: *Camera, event: kit.KeyEvent) kit.Action {
-        if (!event.down or event.ctrl or event.alt or event.function) return .none;
+        if (!event.down or event.ctrl or event.alt) return .none;
+        // On the device Fn is down while Fn+F arrives as Up. With any other key it means nothing here.
+        const is_arrow = event.is(.up) or event.is(.down) or event.is(.left) or event.is(.right);
+        if (event.function and !is_arrow) return .none;
+        // Held, the keys that zoom, pan and browse go on; the others act once for each press.
+        const character: u8 = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
+        if (event.repeat and !is_arrow and character != 'c' and character != 'z') return .none;
         if (self.gallery != null) {
             self.galleryKey(event);
             return .none;
@@ -298,9 +305,9 @@ pub const Camera = struct {
                 .down => self.framing.pan(0, 1),
                 else => {},
             },
-            .character => |character| switch (character) {
-                'c', 'C' => self.framing.zoomBy(1),
-                'z', 'Z' => self.framing.zoomBy(-1),
+            .character => switch (character) {
+                'c' => self.framing.zoomBy(1),
+                'z' => self.framing.zoomBy(-1),
                 '6' => self.shoot(),
                 '4' => self.openGallery(),
                 else => {},
@@ -322,7 +329,10 @@ pub const Camera = struct {
 
     pub fn tick(self: *Camera, elapsed_ms: u32) void {
         self.flash_left -|= elapsed_ms;
+        self.message_left -|= elapsed_ms;
+        if (self.message_left == 0) self.message = null;
         _ = self.source.poll();
+        self.advance();
     }
 
     /// The zoom scale, its keys and the marker, in the strip on the left.
@@ -332,10 +342,7 @@ pub const Camera = struct {
         drawBadge(canvas, theme, .{ .x = x + 6, .y = 147, .w = 32, .h = 17 }, "Z -");
         const top = markY(image.max_zoom);
         canvas.fill(.{ .x = x + 34, .y = top - 1, .w = 1, .h = markY(image.min_zoom) - top + 2 }, theme.main);
-        self.message_left -|= elapsed_ms;
-        if (self.message_left == 0) self.message = null;
         var zoom: u8 = image.min_zoom;
-        self.advance();
         while (zoom <= image.max_zoom) : (zoom += 1) {
             const y = markY(zoom);
             if (zoom % 10 == 0) {
@@ -420,6 +427,7 @@ pub const Camera = struct {
             ui.box().width(line_width).fillHeight().background(.wallpaper),
             ui.paint(self, drawControls).width(strip_width).fillHeight().background(.background),
         }));
+        if (self.message) |message| ui.notification(message);
     }
 
     fn drawPhoto(picture: image.Image, canvas: *kit.Canvas, box: kit.Rect, _: *const kit.Theme) void {
@@ -433,7 +441,6 @@ pub const Camera = struct {
         ui.hint("esc", "camera");
         if (self.list.count == 0) return ui.add(ui.emptyState("No photos yet.", .{ .detail = "Enter or 6 takes one in Camera." }));
         const picture = self.shown orelse
-        if (self.message) |message| ui.notification(message);
             return ui.add(ui.emptyState("Can't open this photo.", .{ .detail = self.list.names[index].slice() }));
         // The photo fills the room between the bars, from edge to edge.
         _ = ui.root().padding(.none);
@@ -499,6 +506,15 @@ fn startCamera(home: []const u8) *Camera {
     return &test_camera;
 }
 
+/// Waits until the photo asked for last is saved, or can't be.
+fn settle(camera: *Camera) void {
+    while (camera.step != .idle) {
+        camera.tick(0);
+        std.testing.io.sleep(.fromMicroseconds(200), .awake) catch {};
+    }
+}
+
+/// A press, and all that follows from it.
 fn press(camera: *Camera, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
     const action = camera.handleKey(.{ .key = key, .down = true });
     settle(camera);
@@ -514,15 +530,6 @@ fn renderTest(camera: *const Camera, theme: *const kit.Theme) void {
     camera.render(&test_canvas, .{ .theme = theme, .status = .{} });
 }
 
-/// Waits until the photo asked for last is saved, or can't be.
-fn settle(camera: *Camera) void {
-    while (camera.step != .idle) {
-        camera.tick(0);
-        std.testing.io.sleep(.fromMicroseconds(200), .awake) catch {};
-    }
-}
-
-/// A press, and all that follows from it.
 test "the marker follows the zoom, and the shutter flashes for a photo" {
     var home: TestHome = undefined;
     try makeHome(&home);
@@ -571,19 +578,6 @@ test "the count and the latest shot change only when a photo is saved" {
     try std.testing.expectEqual(1, camera.list.total);
     try std.testing.expectEqualSlices(u8, &first, &camera.thumbnail_pixels);
     try std.testing.expectEqual(0, camera.flash_left);
-
-    // A camera that fails: the same.
-    camera.home = home.path;
-    test_simulated.fails = true;
-    _ = press(camera, .{ .character = '6' });
-    try std.testing.expectEqual(1, camera.list.total);
-    try std.testing.expectEqualSlices(u8, &first, &camera.thumbnail_pixels);
-
-    // The next good photo is zoomed, so its thumbnail differs, and the count goes on.
-    test_simulated.fails = false;
-    _ = press(camera, .{ .character = '6' });
-    try std.testing.expectEqual(2, camera.list.total);
-    try std.testing.expect(!std.mem.eql(u8, &first, &camera.thumbnail_pixels));
     // It says why, for a few seconds.
     try std.testing.expectEqualStrings("Can't save the photo.", camera.message.?);
     try std.testing.expect(camera.tickInterval() != null);
@@ -591,13 +585,26 @@ test "the count and the latest shot change only when a photo is saved" {
     try std.testing.expectEqual(null, camera.message);
     try std.testing.expectEqual(null, camera.tickInterval());
 
+    // A camera that fails: the same.
+    camera.home = home.path;
+    test_simulated.fails = true;
+    _ = press(camera, .{ .character = '6' });
+    try std.testing.expectEqual(1, camera.list.total);
+    try std.testing.expectEqualSlices(u8, &first, &camera.thumbnail_pixels);
+    try std.testing.expectEqualStrings("The camera gave no photo.", camera.message.?);
+
+    // The next good photo is zoomed, so its thumbnail differs, and the count goes on.
+    test_simulated.fails = false;
+    _ = press(camera, .{ .character = '6' });
+    try std.testing.expectEqual(2, camera.list.total);
+    try std.testing.expect(!std.mem.eql(u8, &first, &camera.thumbnail_pixels));
+
     // Opened again, the app finds the same count and latest shot.
     const second = camera.thumbnail_pixels;
     _ = startCamera(home.path);
     try std.testing.expectEqual(2, test_camera.list.total);
     // The saved photo, read back and shrunk, is close to the thumbnail made from the frame.
     for (test_camera.thumbnail.?.rgb, second[0..test_camera.thumbnail.?.rgb.len]) |read, made| {
-    try std.testing.expectEqualStrings("The camera gave no photo.", camera.message.?);
         try std.testing.expect(@abs(@as(i16, read) - made) <= 2);
     }
 }
@@ -657,13 +664,6 @@ test "each edge of the scene is in the photo, as in the viewfinder" {
     try std.testing.expect(!std.mem.eql(u8, &scene.left_band, &[3]u8{ left.r, left.g, left.b }));
 }
 
-test "Gallery browses the photos, and Esc returns to the same framing" {
-    var home: TestHome = undefined;
-    try makeHome(&home);
-    defer home.dir.cleanup();
-    const camera = startCamera(home.path);
-    const theme = kit.BuiltInTheme.orange.load();
-    _ = press(camera, .{ .character = '4' });
 test "Fn with F, X, Z and C pans, as the device sends them" {
     test_camera = .{ .io = std.testing.io, .home = "/no/such/home" };
     test_camera.framing.zoomBy(10);
@@ -758,6 +758,13 @@ test "a label of the scale is whole or absent beside the marker" {
     try std.testing.expect(seen_whole >= 6);
 }
 
+test "Gallery browses the photos, and Esc returns to the same framing" {
+    var home: TestHome = undefined;
+    try makeHome(&home);
+    defer home.dir.cleanup();
+    const camera = startCamera(home.path);
+    const theme = kit.BuiltInTheme.orange.load();
+    _ = press(camera, .{ .character = '4' });
     renderTest(camera, &theme); // no photos yet
     _ = press(camera, .{ .character = 'c' });
     _ = press(camera, .{ .named = .esc });
