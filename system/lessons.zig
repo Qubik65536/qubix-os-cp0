@@ -267,11 +267,15 @@ pub const Practice = struct {
     pub fn handleKey(self: *Practice, event: kit.KeyEvent) Outcome {
         if (!event.down) return .none;
         if (self.reference) |*list| {
+            // A held key still moves through the list, but closes it only once.
             if (event.is(.esc) or event.is(.enter) or event.is(.help)) {
-                self.reference = null;
+                if (!event.repeat) self.reference = null;
             } else _ = list.handleKey(event, shortcuts.len);
             return .none;
         }
+        // A held key repeats. Only its first press is a step, or the repeats would do the next
+        // steps, or count as wrong keys.
+        if (event.repeat) return .none;
         if (event.is(.help)) {
             self.reference = .{ .rows = 7 };
             return .none;
@@ -424,6 +428,23 @@ test "a symbol typed with Sym does its Sym step too, and backspace undoes both" 
     try std.testing.expect(practice.wrong and practice.part == 0);
     for ("!@#") |character| _ = practice.handleKey(with(character, .sym));
     try std.testing.expect(practice.isReady());
+}
+
+test "a held key is one step: its repeats do nothing" {
+    var practice: Practice = .init(first_five);
+    practice.lesson = 2;
+    var held = with('!', .sym);
+    _ = practice.handleKey(held);
+    held.repeat = true;
+    _ = practice.handleKey(held);
+    _ = practice.handleKey(held);
+    try std.testing.expect(practice.part == 2 and !practice.wrong);
+    _ = practice.handleKey(with('@', .sym));
+    try std.testing.expectEqual(4, practice.part);
+    // A held Fn+H opens the shortcuts and leaves them open.
+    _ = practice.handleKey(.{ .key = .{ .named = .help }, .down = true });
+    _ = practice.handleKey(.{ .key = .{ .named = .help }, .down = true, .repeat = true });
+    try std.testing.expect(practice.reference != null);
 }
 
 test "a capital with Shift does the Shift step, and a small letter ends Shift lock" {
