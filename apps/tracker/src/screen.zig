@@ -269,6 +269,7 @@ pub const Tracker = struct {
         ui.hint("f/x", "part");
         ui.hint("z/c", "step");
         ui.hint("ent", "note");
+        ui.help(&.{.{ .key = "+/-", .action = "note up or down" }});
         ui.add(.{ ui.paint(self, drawGrid).grow().fillWidth(), self.status(ui) });
     }
 
@@ -287,6 +288,23 @@ fn press(tracker: *Tracker, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
 
 fn typeKeys(tracker: *Tracker, keys: []const u8) void {
     for (keys) |key| _ = press(tracker, if (key == ' ') .{ .named = .space } else if (key == '\n') .{ .named = .enter } else .{ .character = key });
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
 }
 
 fn startInFolder(directory: *std.testing.TmpDir) !*Tracker {
@@ -341,6 +359,12 @@ test "Enter removes a note and puts it back, and moves wrap around the grid" {
     try std.testing.expectEqual(0, tracker.step);
     try std.testing.expectEqual(Part.lead, tracker.part);
     try std.testing.expectEqual(kit.Action.quit, press(&tracker, .{ .named = .esc }));
+}
+
+test "the help on Fn+H has the keys that change a note, which the hints leave out" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try expectHelp(try startInFolder(&directory), "+/-");
 }
 
 test "a broken file is left alone and the line below the grid says where" {
