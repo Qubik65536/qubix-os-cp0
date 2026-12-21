@@ -15,7 +15,9 @@ const Dir = std.Io.Dir;
 
 /// Samples a second: what speech-to-text programs expect.
 pub const rate = 16000;
-pub const max_name = 64;
+/// The longest name of a recording: a file's name has up to 255 bytes with its ending.
+pub const max_name = 255;
+/// The newest recordings that the list shows. Older ones stay in the folder.
 pub const max_recordings = 200;
 /// Bars in a recording's outline: one every three pixels of the screen's width.
 pub const outline_bars = 101;
@@ -39,7 +41,9 @@ pub fn nameAt(time: kit.time.DateTime, buffer: *[max_name]u8) []const u8 {
 /// A name to show. A time name reads "Dec 20, 14:07"; another, such as packing-list, reads
 /// "Packing list".
 pub fn title(name: []const u8, buffer: *[max_name]u8) []const u8 {
-    if (name.len >= 17 and name[4] == '-' and name[10] == '-') {
+    // Six digits for the time, so that 2026-12-20-meeting is no time name.
+    const has_time = name.len >= 17 and std.mem.indexOfNone(u8, name[11..17], "0123456789") == null;
+    if (has_time and name[4] == '-' and name[10] == '-' and (name.len == 17 or name[17] == '-')) {
         if (kit.Date.parse(name[0..10])) |date| {
             var date_text: [12]u8 = undefined;
             const shown = date.print(&date_text);
@@ -102,7 +106,6 @@ pub const List = struct {
         defer folder.close(io);
         var iterator = folder.iterate();
         while (iterator.next(io) catch null) |found| {
-            if (self.count == max_recordings) break;
             const name = found.name;
             if (name.len == 0 or name[0] == '.' or !std.mem.endsWith(u8, name, ".wav")) continue;
             const stem = name[0 .. name.len - 4];
@@ -114,8 +117,16 @@ pub const List = struct {
             var transcript_name: [max_name]u8 = undefined;
             const text_name = std.fmt.bufPrint(&transcript_name, "{s}.txt", .{stem}) catch unreachable;
             entry.has_transcript = if (folder.access(io, text_name, .{})) true else |_| false;
-            self.entries[self.count] = entry;
-            self.count += 1;
+            var place = self.count;
+            if (self.count == max_recordings) {
+                // Full: the new one takes the place of the oldest, or is older still.
+                place = 0;
+                for (self.entries[1..], 1..) |other, index| if (newerFirst({}, self.entries[place], other)) {
+                    place = index;
+                };
+                if (!newerFirst({}, entry, self.entries[place])) continue;
+            } else self.count += 1;
+            self.entries[place] = entry;
         }
         std.mem.sort(Entry, self.entries[0..self.count], {}, newerFirst);
     }
@@ -177,6 +188,11 @@ pub fn recover(io: std.Io, folder_path: []const u8) usize {
         const part_name = name_buffer[0..length];
         const file = folder.openFile(io, part_name, .{ .mode = .read_write }) catch continue;
         defer file.close(io);
+        // A take that ended before its first sample holds nothing to keep.
+        if ((file.length(io) catch continue) < wav.header_size + 2) {
+            folder.deleteFile(io, part_name) catch {};
+            continue;
+        }
         var buffer: [max_name]u8 = undefined;
         _ = completePart(io, folder, file, part_name, part_name[1 .. length - ".wav.part".len], &buffer) catch continue;
         recovered += 1;
@@ -194,6 +210,8 @@ pub const Take = struct {
     name_buffer: [max_name]u8 = undefined,
     name_len: usize = 0,
     samples: u64 = 0,
+    /// For tests: how many samples fit, before writing fails as on a full card.
+    room: u64 = std.math.maxInt(u64),
 
     fn partName(self: *const Take) []const u8 {
         return self.part_buffer[0..self.part_len];
@@ -232,6 +250,7 @@ pub const Take = struct {
         while (rest.len > 0) {
             const count = @min(rest.len, bytes.len / 2);
             const encoded = wav.encode(rest[0..count], &bytes);
+            if (self.samples + count > self.room) return error.NoSpaceLeft;
             try self.file.writePositionalAll(self.io, encoded, wav.header_size + self.samples * 2);
             self.samples += count;
             rest = rest[count..];
@@ -253,6 +272,16 @@ pub const Take = struct {
     }
 };
 
+/// How much of a recording is read at a time for its outline, and how often for each bar.
+const outline_chunk = 4096;
+const chunks_per_bar = 16;
+
+/// The distance between the chunks read for a bar of `frames`: a long recording is looked at
+/// in places all along each bar, as reading all of it takes the device seconds.
+fn outlineStep(frames: usize, chunk_frames: usize) usize {
+    return @max(chunk_frames, std.math.divCeil(usize, frames, chunks_per_bar) catch unreachable);
+}
+
 /// Fills the outline of a recording: the level of each part. Returns the file's header.
 pub fn readOutline(io: std.Io, folder_path: []const u8, name: []const u8, bars: *[outline_bars]u8) ?wav.Info {
     @memset(bars, 0);
@@ -265,22 +294,24 @@ pub fn readOutline(io: std.Io, folder_path: []const u8, name: []const u8, bars: 
     defer file.close(io);
     const frames = info.frames();
     if (frames == 0) return info;
-    var chunk: [16384]u8 = undefined;
-    var peaks: [outline_bars]u16 = @splat(0);
-    var frame: usize = 0;
+    var chunk: [outline_chunk]u8 = undefined;
     const frame_size = 2 * @as(usize, info.channels);
-    while (frame < frames) {
-        const want = @min(chunk.len / frame_size, frames - frame) * frame_size;
-        const got = file.readPositionalAll(io, chunk[0..want], info.data_start + frame * frame_size) catch break;
-        if (got < frame_size) break;
-        for (0..got / frame_size) |index| {
-            const value = std.mem.readInt(i16, chunk[index * frame_size ..][0..2], .little);
-            const bar = (frame + index) * outline_bars / frames;
-            peaks[bar] = @max(peaks[bar], @abs(value));
+    const chunk_frames = chunk.len / frame_size;
+    for (bars, 0..) |*bar, number| {
+        const start = number * frames / outline_bars;
+        const end = (number + 1) * frames / outline_bars;
+        const step = outlineStep(end - start, chunk_frames);
+        var peak: u16 = 0;
+        var frame = start;
+        while (frame < end) : (frame += step) {
+            const wanted = chunk[0 .. @min(chunk_frames, end - frame) * frame_size];
+            const got = file.readPositionalAll(io, wanted, info.data_start + frame * frame_size) catch break;
+            for (0..got / frame_size) |index| {
+                peak = @max(peak, @abs(std.mem.readInt(i16, chunk[index * frame_size ..][0..2], .little)));
+            }
         }
-        frame += got / frame_size;
+        bar.* = level(peak);
     }
-    for (bars, peaks) |*bar, peak| bar.* = level(peak);
     return info;
 }
 
@@ -326,6 +357,41 @@ test "names follow the time, and titles read well" {
     try std.testing.expectEqualStrings("Dec 20, 14:07", title("2026-12-20-140712", &shown));
     try std.testing.expectEqualStrings("Dec 20, 14:07", title("2026-12-20-140712-2", &shown));
     try std.testing.expectEqualStrings("Packing list", title("packing-list", &shown));
+    try std.testing.expectEqualStrings("2026 12 20 meeting notes", title("2026-12-20-meeting-notes", &shown));
+    try std.testing.expectEqualStrings("2026 12 20 room 7", title("2026-12-20-room-7", &shown));
+}
+
+test "the outline of a long recording is read in places, a short one whole" {
+    // A bar of 30 minutes, and one of 10 seconds.
+    const long = 30 * 60 * rate / outline_bars;
+    const step = outlineStep(long, outline_chunk / 2);
+    try std.testing.expect(step > outline_chunk / 2);
+    try std.testing.expect(long / step <= chunks_per_bar);
+    try std.testing.expectEqual(outline_chunk / 2, outlineStep(10 * rate / outline_bars, outline_chunk / 2));
+}
+
+test "the list has the newest recordings of a full folder, and long names" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path_buffer: [256]u8 = undefined;
+    const folder = try testFolder(&directory, &path_buffer);
+    const sound = wav.header(rate, 2) ++ [2]u8{ 1, 0 };
+    var name_buffer: [16]u8 = undefined;
+    for (0..2 * max_recordings) |number| {
+        try directory.dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&name_buffer, "{d:0>4}.wav", .{number}), .data = &sound });
+    }
+    test_list.read(io, folder);
+    try std.testing.expectEqual(max_recordings, test_list.count);
+    for (test_list.entries[0..test_list.count], 0..) |*entry, index| {
+        try std.testing.expectEqualStrings(try std.fmt.bufPrint(&name_buffer, "{d:0>4}", .{2 * max_recordings - 1 - index}), entry.name());
+    }
+    // 80 Chinese characters: 240 bytes.
+    const characters: [80][3]u8 = @splat("音".*);
+    const long: *const [240]u8 = @ptrCast(&characters);
+    try directory.dir.writeFile(io, .{ .sub_path = long ++ ".wav", .data = &sound });
+    test_list.read(io, folder);
+    try std.testing.expect(test_list.find(long) != null);
 }
 
 test "levels: silence is zero and full scale is the top" {
@@ -389,6 +455,14 @@ test "a discarded take leaves nothing, and a crashed one is recovered" {
     const stat = try directory.dir.statFile(io, "2026-12-20-140712.wav", .{});
     try std.testing.expectEqual(wav.header_size + 8, stat.size);
     try std.testing.expectEqual(0, recover(io, folder));
+
+    // One cut short before its first sample leaves no empty recording.
+    var empty = try Take.begin(io, folder, "empty");
+    empty.file.close(io);
+    empty.folder.close(io);
+    try std.testing.expectEqual(0, recover(io, folder));
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "empty.wav", .{}));
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, ".empty.wav.part", .{}));
 }
 
 test "a transcript is saved beside its recording and read back" {
