@@ -342,8 +342,9 @@ pub const Ssh = struct {
             const first = if (self.config_read) "No saved connections." else "No ~/.ssh/config yet.";
             return ui.add(ui.emptyState(first, .{ .detail = "Add Host entries to ~/.ssh/config to list them." }));
         }
-        // The place in the list follows the title, as in "qubix@cp0:~/ssh 2/8".
-        ui.title(ui.print("{s} {d}/{d}", .{ title, self.selected + 1, self.count() }));
+        // The place in the list follows the title, as in "qubix@cp0:~/ssh 2/8", and stays when a
+        // long name is cut.
+        ui.titleWith(title, .{ .suffix = ui.print(" {d}/{d}", .{ self.selected + 1, self.count() }) });
         const rows: kit.ListState = .{ .selected = self.selected, .rows = visible_rows, .scroll = .as_needed, .top = self.top };
         const first = rows.first(self.count());
         var items: [visible_rows]kit.ui.ListItem = undefined;
