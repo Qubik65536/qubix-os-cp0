@@ -11,6 +11,11 @@ const rows = 2;
 const Favourite = kit.settings.Favourite;
 const favourite_keys = kit.settings.favourite_keys;
 
+/// The title without a device to ask, as in the emulator and the browser.
+const sample_prompt = "qubix@cp0:~$";
+/// Linux's longest user name and host name, and the rest of the prompt.
+pub const max_prompt = 32 + 64 + 4;
+
 const badge_width = 16;
 const badge_height = 15;
 
@@ -50,6 +55,25 @@ fn positionOf(character: u8) ?usize {
 /// The favourite slot of a key from 7 to 0.
 fn favouriteOf(character: u8) ?usize {
     return std.mem.indexOfScalar(u8, favourite_keys, character);
+}
+
+/// The user and the name of the device as a shell's prompt shows them, the title of Home. With
+/// long names the folder goes first, so that more of the names shows.
+pub fn promptOf(user: []const u8, host: []const u8, buffer: *[max_prompt]u8) []const u8 {
+    const full = std.fmt.bufPrint(buffer, "{s}@{s}:~$", .{ user, host }) catch return sample_prompt;
+    return if (full.len <= kit.widgets.title_room) full else full[0 .. full.len - ":~$".len];
+}
+
+/// The user with an id, from the text of /etc/passwd: "name:password:id:...".
+pub fn userOf(passwd: []const u8, id: u32) ?[]const u8 {
+    var lines = std.mem.tokenizeScalar(u8, passwd, '\n');
+    while (lines.next()) |line| {
+        var fields = std.mem.splitScalar(u8, line, ':');
+        const name = fields.first();
+        _ = fields.next();
+        if ((std.fmt.parseInt(u32, fields.next() orelse continue, 10) catch continue) == id) return name;
+    }
+    return null;
 }
 
 /// Finds an app by name on any page.
@@ -93,6 +117,8 @@ fn drawWallpaper(canvas: *kit.Canvas, context: kit.Context, count: usize) void {
 }
 
 pub const Home = struct {
+    /// The title: the user and the name of the device.
+    prompt: []const u8 = sample_prompt,
     pages: apps.Pages = &apps.built_in,
     group: usize = 0,
     selected: usize = 0,
@@ -178,7 +204,7 @@ pub const Home = struct {
             app.drawTile(canvas, context.theme, tileRect(index), is_selected);
             drawKeys(canvas, context.theme, tileRect(index), index, favouriteKey(favourites, app.name), is_selected);
         }
-        kit.widgets.drawTitleBar(canvas, context.theme, "qubix@cp0:~$", context.status);
+        kit.widgets.drawTitleBar(canvas, context.theme, self.prompt, context.status);
         kit.widgets.drawHintBar(canvas, context.theme, &.{
             .{ .key = "ent", .action = "open" },
             .{ .key = "fxzc", .action = "move" },
@@ -195,6 +221,17 @@ fn pressKeys(home: *Home, keys: []const u8) void {
 
 fn pressDigit(home: *Home, digit: u8, favourites: []const Favourite) ?App {
     return home.handleKey(.{ .key = .{ .character = digit }, .down = true }, favourites);
+}
+
+test "the title is the user and the device, and long names keep the most room" {
+    var buffer: [max_prompt]u8 = undefined;
+    try std.testing.expectEqualStrings("ada@cardputer:~$", promptOf("ada", "cardputer", &buffer));
+    try std.testing.expectEqualStrings("ada@cardputer-zero-lab", promptOf("ada", "cardputer-zero-lab", &buffer));
+    try std.testing.expectEqualStrings(sample_prompt, promptOf("ada", &@as([200]u8, @splat('x')), &buffer));
+    const passwd = "root:x:0:0:root:/root:/bin/bash\nbroken\nada:x:1000:1000:,,,:/home/ada:/bin/bash\n";
+    try std.testing.expectEqualStrings("ada", userOf(passwd, 1000).?);
+    try std.testing.expectEqualStrings("root", userOf(passwd, 0).?);
+    try std.testing.expect(userOf(passwd, 7) == null);
 }
 
 test "the arrows move between tiles and stop at the edges" {

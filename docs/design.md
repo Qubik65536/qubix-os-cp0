@@ -81,6 +81,9 @@ launcher. See the [device test plan](plan.md#8-on-the-device).
 ```
 
 - `F X Z C` move, as printed on the keys. Enter opens, Space searches.
+- The title is the prompt of the device: your user name and its host name, such as
+  `ada@cardputer:~$`. Names longer than the 22 characters of a title show without `:~$`, and
+  are then cut. The emulator shows `qubix@cp0:~$`.
 - At the right edge you get to the next page, at the left edge to the one before.
 - Apps you installed through the store before switching get their own group.
 - Apps you install yourself come after the built-in pages. See [installed apps](#installed-apps).

@@ -1,8 +1,12 @@
 //! Qubix OS, the part you see.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const Installed = @import("installed.zig").Installed;
+const max_prompt = @import("home.zig").max_prompt;
+const promptOf = @import("home.zig").promptOf;
+const userOf = @import("home.zig").userOf;
 const System = @import("system.zig").System;
 const walkthrough = @import("walkthrough.zig");
 const wifi = @import("wifi.zig");
@@ -17,6 +21,7 @@ var simulation: Simulation = undefined;
 var database: Database = undefined;
 var zone_folder: [512]u8 = undefined;
 var scan_path: [512]u8 = undefined;
+var prompt: [max_prompt]u8 = undefined;
 // What reading the installed apps again needs, kept from the start.
 var started: std.process.Init = undefined;
 
@@ -29,6 +34,18 @@ fn networkName(buffer: *[32]u8) []const u8 {
     const name = network.name();
     @memcpy(buffer[0..name.len], name);
     return buffer[0..name.len];
+}
+
+/// The title of Home on the device: who it runs as, and the name of the device. In the emulator
+/// it stays the sample, so that its pictures don't depend on the computer.
+fn readPrompt(io: std.Io, environment: *const std.process.Environ.Map) ?[]const u8 {
+    if (builtin.os.tag != .linux or environment.get("QUBIX_FRAMEBUFFER") != null) return null;
+    var name_buffer: [80]u8 = undefined;
+    const host = std.Io.Dir.cwd().readFile(io, "/proc/sys/kernel/hostname", &name_buffer) catch return null;
+    var passwd_buffer: [16 * 1024]u8 = undefined;
+    const passwd = std.Io.Dir.cwd().readFile(io, "/etc/passwd", &passwd_buffer) catch return null;
+    const user = userOf(passwd, std.os.linux.getuid()) orelse return null;
+    return promptOf(user, std.mem.trim(u8, host, " \n"), &prompt);
 }
 
 /// Reads the installed apps again, such as after the Store installed one.
@@ -45,6 +62,7 @@ pub fn main(init: std.process.Init) !void {
     installed.findBuiltIn(arena, init.io, folder);
     installed.load(arena, init.io, init.environ_map);
     var system: System = .{ .home = .{ .pages = installed.pages() }, .open_at_start = init.environ_map.get("QUBIX_OPEN"), .reload_apps = reloadApps, .network_name = networkName };
+    if (readPrompt(init.io, init.environ_map)) |read| system.home.prompt = read;
     simulation = .{ .io = init.io, .path = "", .scan_path = wifi.samplePath(init.environ_map, &scan_path) };
     const settings = kit.settings.path(init.environ_map, &settings_path);
     if (settings) |path| {
