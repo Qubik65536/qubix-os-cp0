@@ -133,7 +133,9 @@ pub const Folders = struct {
                 const old = oldPath(name["old-".len..], &old_buffer);
                 if (parent.statFile(self.io, app, .{})) |_| {} else |_| {
                     parent.createDirPath(self.io, self.apps) catch {};
-                    if (parent.rename(old, parent, app, self.io)) |_| continue else |_| {}
+                    // It is the only copy of the app: if it can't go back now, it waits.
+                    parent.rename(old, parent, app, self.io) catch |err| std.log.info("can't put {s} back: {t}", .{ name["old-".len..], err });
+                    continue;
                 }
             }
             work.deleteTree(self.io, name) catch {};
@@ -268,4 +270,22 @@ test "an app moved out by an interrupted update comes back" {
     folders.load(&installed);
     try std.testing.expectEqualStrings("1.0.0", installed.apps[0].version.get());
     try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, ".qubix-store/pocket-timer.tar", .{}));
+}
+
+test "an app that can't come back yet is kept" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var path: [1024]u8 = undefined;
+    const folders = try testFolders(&directory, &path);
+    try testInstall(io, directory.dir, ".qubix-store/old-pocket-timer", "1.0.0");
+    // A file where the apps folder should be, so nothing can move there.
+    try directory.dir.writeFile(io, .{ .sub_path = "apps", .data = "" });
+    folders.recover();
+    _ = try directory.dir.statFile(io, ".qubix-store/old-pocket-timer/app", .{});
+    try directory.dir.deleteFile(io, "apps");
+    folders.recover();
+    var installed: Installed = .{};
+    folders.load(&installed);
+    try std.testing.expectEqual(1, installed.count);
 }
