@@ -2392,11 +2392,12 @@ draws a full screen. T on the list does the same. Errors are told apart by how t
 Python's traceback, rustc's `error:` or `error[E0425]:` up to the next blank line, a Rust
 panic, the OCaml compiler's `File "..."` place followed by its `Error`, an uncaught OCaml
 exception, and yaegi's errors. A line that a program prints, such as `errors: 0` or
-`Line 3`, stays ordinary output. Tested headless; not on the device. Only Python ran on a
-real pseudoterminal, with a stand-in for `python3`. OCaml, Rust and Go runs have render
-tests and tests of how their errors are told apart, but none ran on a real pseudoterminal.
+`Line 3`, stays ordinary output. The test of a run uses a stand-in for `python3` on a real
+pseudoterminal. On macOS, a file in each language also ran with the real tools, by hand.
+Not checked on the device.
 The interactive prompts of `python3`, `ocaml` and `yaegi` have live tests, which run
-where the interpreter is installed.
+where the interpreter is installed. The one for `python3` also passes in an arm64 Linux
+container.
 
 **Built: New without a file** (decided Dec 20, 2026). New opens Editor on the first free
 name, such as `untitled-1.py`, and writes nothing. The file exists, and is listed and
@@ -2451,7 +2452,8 @@ run it again for `77.0`.
 **Built: the first version.** A catalogue lists apps with their version, size, share code
 and SHA-256 checksum, and each package is a tar of an app folder. The Store checks the
 size and checksum, unpacks beside the apps folder and moves the app in, so a failed or
-cancelled install changes nothing. Home shows a new app as soon as the Store quits.
+cancelled install changes nothing. It refuses a package with an unsafe path, a link or no
+program that can run. Home shows a new app as soon as the Store quits.
 Browse, Installed and Updates are tabs, with the count of updates as a badge on its tab, over
 four list rows that show each app's icon and status. Search has a text field with Pinyin
 input, as on Home, and finds apps by name or share code. The details show the app's icon,
