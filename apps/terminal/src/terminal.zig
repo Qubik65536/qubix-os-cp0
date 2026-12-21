@@ -1379,8 +1379,9 @@ test "while a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn the whe
     typeEvents(terminal, &.{ alt_page_up, alt_page_down });
     try waitFor(terminal, "readyE[<64;6;1ME[<65;6;1M");
     try std.testing.expectEqual(0, terminal.back);
-    // On the alternate screen PgUp and PgDn alone are the program's.
-    terminal = try startCommand(arena.allocator(), "stty -icanon -echo min 1; printf '\\033[?1049hready'; head -c 8 | tr '\\033' E");
+    // On the alternate screen PgUp and PgDn alone are the program's. The alternate screen goes
+    // when the program ends, so cat keeps it running.
+    terminal = try startCommand(arena.allocator(), "stty -icanon -echo min 1; printf '\\033[?1049hready'; head -c 8 | tr '\\033' E; cat");
     try waitFor(terminal, "ready");
     _ = press(terminal, .pgup, false);
     _ = press(terminal, .pgdn, false);
