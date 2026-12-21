@@ -1,6 +1,6 @@
 (* What a demo gives the catalogue: a description for its list and guide, and its behaviour. *)
 
-(* Where a demo is listed. The kit's examples fill the first page, the proposed controls the second. *)
+(* Where a demo is listed. The kit's examples fill the first page, the components the second. *)
 type category = Widgets | Input | Drawing | Style | Runtime | Recipes | Actions | Fields | Navigation | Feedback | Views | Data
 
 let categories = [| Widgets; Input; Drawing; Style; Runtime; Recipes; Actions; Fields; Navigation; Feedback; Views; Data |]

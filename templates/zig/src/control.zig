@@ -1,4 +1,4 @@
-//! What the proposed controls share: states along the top, which the guide picks, a line for
+//! What the components share: states along the top, which the guide picks, a line for
 //! the result of the last action, and the hint bar. Control is that frame; the functions after
 //! it read the keys that change a control. The demo keeps every key but Esc, so F/X can move
 //! through a menu and letters can type into a field.

@@ -3,7 +3,7 @@
 const std = @import("std");
 const kit = @import("kit");
 
-/// Where a demo is listed. The kit's examples fill the first page, the proposed controls the second.
+/// Where a demo is listed. The kit's examples fill the first page, the components the second.
 pub const Category = enum {
     widgets,
     input,

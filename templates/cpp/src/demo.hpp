@@ -8,7 +8,7 @@
 #include <span>
 #include <string_view>
 
-/// Where a demo is listed. The kit's examples fill the first page, the proposed controls the second.
+/// Where a demo is listed. The kit's examples fill the first page, the components the second.
 enum class Category { widgets, input, drawing, style, runtime, recipes, actions, fields, navigation, feedback, views, data };
 constexpr int category_count = 12;
 

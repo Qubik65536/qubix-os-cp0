@@ -802,6 +802,14 @@ example, with an inventory, a stopwatch and two forms besides: `zig build test` 
 `cargo run -- ../kit/zig-out/bin/tools` in `emulator/`, opens it. In C++, Rust and OCaml the menu
 is `qubix::MenuApp`, `MenuApp` and `Menu_app` ([below](#apps-in-c-rust-and-ocaml)).
 
+**Next: a search and a form.** [Invite](../kit/examples/invite) began as a Zig starter: its screen
+replaces Counter and its entry point registers it instead. Typing finds a guest, with a count of
+matches and an empty state; Enter opens a form with a note in English or Pinyin (`Ctrl+Space`) and
+the number of guests, made with `kit.Form`. Enter checks both: a wrong number is marked and gets
+the focus, and a right one asks with `kit.Confirmation`, whose Edit returns to the same field with
+the draft kept. Its tests, in `invite.zig`, try each step; `zig build test` in `kit/` runs them and
+`zig build examples` builds `invite`. The same screen in Rust drew the same frames.
+
 **Built: the catalogue.** `./qubix new <language> <app> --catalogue` makes the catalogue of the
 kit instead, the same 72 demos in each language. The catalogues stay in `templates/<language>`,
 where the browser catalogue, `./qubix compare` and the automatic builds take them, and the
@@ -818,6 +826,7 @@ kit/include/qubix.h       the kit's C interface, for C++, Rust and OCaml
 kit/bindings/             the C++, Rust and OCaml bindings, their stand-ins and tests
 kit/c_app.zig             the main program of an app in those languages
 kit/examples/tools/       Counter and Tools, a menu of screens, with their tests
+kit/examples/invite/      Invite, a search and a checked form, with its tests
 templates/starter/zig/    what ./qubix new zig copies: the Counter starter
   app.conf, icon.txt      the name, language and icon of the app
   build.zig, .zon         zig build, zig build test, zig build device
@@ -831,7 +840,7 @@ templates/zig/            what ./qubix new zig --catalogue copies
   src/demos.zig           the index: one line per demo
   src/demos/<name>.zig    one demo each
   src/ui.zig              movement keys and page turning
-  src/control.zig         what the proposed controls share: states, result, hints
+  src/control.zig         what the components share: states, result, hints
 templates/cpp/, rust/, ocaml/   the same catalogue in each language
 apps/                     apps made with ./qubix new
 ```
@@ -1057,11 +1066,12 @@ device's glibc. OCaml has no device build yet: it needs an OCaml cross compiler.
 
 A demo is a module with its own state and three things: a description for the list and its
 guide, `handleKey` and `view`. A demo written as a struct with `view` becomes one with
-`Demo.of`, which keeps its state and titles the screen with its name. The proposed controls
-also use `control.zig`: F/X steps through their states, such as Normal, Fine and Disabled,
-and extra hints give way when the bar is full. Its `Control` is the frame of a control
-written with `view`: the states along the top, the result line and the hints, so the demo
-describes only its control. An animated demo adds `tickInterval` and `tick`. The
+`Demo.of`, which keeps its state and titles the screen with its name. The description gives
+the demo's kind and the public names it uses, which search finds in any spelling. The
+components also use `control.zig`: their states, such as Normal, Fine and Disabled, are picked
+in the guide with Z/C, and `stateChanged` sets what a state starts with, so the demo keeps F/X
+and the letters for itself. Its `Control` is the frame of a control written with `view`: the
+states along the top, the result line and the hints, so the demo describes only its control. An animated demo adds `tickInterval` and `tick`. The
 catalogue asks for ticks only while a demo is open and its guide is closed, so a closed or
 paused demo costs nothing. Delete a demo's file and its line in `src/demos.zig`, and the app
 still builds. Tests check that every guide fits on the screen, by laying it out, and that
@@ -1121,22 +1131,22 @@ with Python 3 available as `python3`. No server is needed.
 | Offline demo | Build output | What to try |
 | --- | --- | --- |
 | [First-time setup](walkthrough.html) | `zig-out/setup.html` | Type `hi`, press Enter and follow the highlighted keys in the keyboard guide. |
-| [UI Kit catalogue](catalogue.html) | `zig-out/catalogue.html` | Open `#message`. Press `Z/C` to select a bubble, `F/X` to change its state and `Fn+H` (F1 in a browser) for help. |
+| [UI Kit catalogue](catalogue.html) | `zig-out/catalogue.html` | Open `#command` and type `op`. Press F1 for its guide, where `Z/C` picks Disabled, and F1 again. |
 
 To refresh the saved demos after a change, copy the two build outputs to
 `docs/walkthrough.html` and `docs/catalogue.html` respectively.
 
-The build compiles the [launcher](../system/system.zig) and
-[kit](../kit/kit.zig) to WebAssembly so the browser runs their drawing
-code. The [adapter](../catalogue/bridge.zig) supplies simulated events
-and frames. It draws the catalogue's grid, lists, search and guides with
-the screen functions of the Zig template's
-[catalogue](../templates/zig/src/catalogue.zig), so the browser shows the
-app's screens. The [bundler](../catalogue/bundle.py) includes the code,
-font, licence and themes in the HTML file. The
-[proposed controls](../catalogue/components.js) are interactive sketches.
-The language selector previews example paths for the
-[planned templates](design.md#app-templates).
+The build compiles the [launcher](../system/system.zig), the
+[kit](../kit/kit.zig) and the Zig template's [catalogue](../templates/zig/src/catalogue.zig)
+to WebAssembly. The [adapter](../catalogue/bridge.zig) runs the catalogue app itself: the page
+sends it key events, ticks while it asks for them and device events, and draws its frames, so
+every demo is the one the app runs. The adapter also gives the page the index of demos: each
+entry's kind, public names, keys, expected result and its source in Zig, C++, Rust and OCaml,
+where OCaml's List is `list_screen.ml`. The [panel](../catalogue/components.js) beside the screen
+shows the entry in front with links to the kit and to the example in the chosen language, a
+stable link such as `#slider` and a reset; the list below searches with the catalogue's own
+search. The [bundler](../catalogue/bundle.py) includes the code, font, licence and themes in the
+HTML file.
 
 ### First-time setup
 
@@ -1263,8 +1273,10 @@ keys.
   with `--fuzz 100`.
 - **Browser checks** run when you append `?test` to the catalogue URL
   before any `#` fragment. The result appears at the top of the page
-  and in the tab title. They check navigation, shared pixels and text
-  inside each message bubble in both themes. Open `setup.html?test` for the
+  and in the tab title. They check the index of all 72 entries and their sources, search by
+  public names in any spelling, open every entry and its guide in both themes, reach demos with
+  the device's keys, and check a reset, a state picked in a guide, ticks, a device event and the
+  live launcher. Open `setup.html?test` for the
   [setup checks](../catalogue/setup-checks.js). These cover three starting systems,
   all three cube faces, completing and skipping the keyboard guide,
   automatic recaps for all 24 examples, pausing and resuming, bilingual input,

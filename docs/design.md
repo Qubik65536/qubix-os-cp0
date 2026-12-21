@@ -400,8 +400,8 @@ point registers a menu with a page for each screen, as Tools in the
 [examples](../kit/examples/tools) does with two counters that keep their own counts.
 
 `./qubix new <language> <app> --catalogue` creates the interactive catalogue of the
-[Qubix kit](../kit/kit.zig) instead: the 34 kit examples and the 38 proposed controls, each in
-its own file. Run the app in the emulator, try a demo, then edit its source in the language you
+[Qubix kit](../kit/kit.zig) instead: the 34 kit examples and recipes and the 38 components,
+each in its own file. Run the app in the emulator, try a demo, then edit its source in the language you
 chose. All four draw the same frames, which `./qubix compare` checks. The
 [offline browser catalogue](how-it-works.md#browser-catalogue) (`zig build catalogue`) shows the
 same demos without building anything. The choice affects new projects only. The C++, Rust and
@@ -410,13 +410,32 @@ OCaml apps take their binding from the kit, so a new app has no copy of its own
 
 #### Catalogue entries
 
-**Decided, not yet built.** One index describes all 72 demos. Each entry
-identifies a component, behaviour helper, recipe, simulation or sketch.
-Give its public names, source files in each language, keys and expected
-result. Search includes public names. Show the shortest usable example,
-defaults, state owner, events and limits in the reference. The browser
-uses the native example through WebAssembly where it can. Label simulations
-and describe any differences. Keep a stable link and a reset for each example.
+**Built.** One index describes all 72 demos: each demo's file gives its name, category, kind,
+the public names it uses, other search terms, and its use, keys and expected result. It says
+which of four kinds it is, and the guide shows the kind above the source path:
+
+- **Kit component**: the kit draws it, and the demo gives it values and keys, as Slider and Tabs.
+- **Kit helper**: the kit does the work, such as reading a key or drawing pixels, as Key events
+  and Shapes.
+- **Recipe**: the demo builds it from simpler parts of the kit, as Command and Tree. To reuse
+  it, copy the file.
+- **Simulation**: the effect is pretend, as the copy of Clipboard and the insert of Editor.
+
+No entry is a sketch. Search compares names, public names and terms in lowercase, without
+underscores, spaces or dashes, so `list_window`, `listWindow` and `list window` find Virtual
+list, and a qualified name such as `kit.ListState` also matches by its last part. Names come
+first, then a public name that is the query, then the rest. The public names are spelt as in Zig;
+the C++, Rust and OCaml bindings use the same names in their own case.
+
+The [browser catalogue](how-it-works.md#browser-catalogue) runs the Zig catalogue app itself
+through WebAssembly, so its demos, keys and frames are those of the app. Beside the screen it
+shows the entry in front: its kind, its public names with links into the kit, its keys and what
+to check, its example in each language, a stable link such as `#slider` and a reset. Buttons send
+the device events of the emulator's panel, arrows stand in for Fn with F, X, Z and C, and F1 for
+Fn+H. What differs from the device is listed on the page: the clock stays at 14:07 and nothing is
+saved. Tested by the page's checks, which open all 72 entries and their guides in both themes.
+Not built: a reference with each entry's defaults, state owner, events and limits; the kit's doc
+comments, which the public names link to, hold them for now.
 
 Give every shared launcher, OS and bundled app component its own working
 demo. Use the same [Zig widgets](../kit/widgets.zig) and inputs as the
@@ -427,6 +446,8 @@ the size, font, colours and spacing. Put instructions outside the widget.
 it with a `LIVE DEMO` label and an arrow outside its bounds. Use this for
 Title bar, Key hints, Page dots, Text field, Empty state, Battery, Caps
 and Device status. Tab shows the original screen with the same inputs.
+*Not built*: the demos show the component on a screen of their own, and Tab
+has no job in them.
 
 | Sketch · Title bar | Sketch · Key hints | Sketch · Page dots |
 | --- | --- | --- |
@@ -474,8 +495,9 @@ title shows the input language, such as `find EN`. As on Home, a held Space open
 once and types nothing until it is released. A category's list fills the screen with five
 rows, and search shows four under its field, with the hints `ent open`, `fn+f/x move` and
 `esc back`. The guide shows when to use the demo, its keys and what to check, a small gap
-apart, with the source path at the bottom in the highlight colour. Tested headless in each
-language and compared pixel by pixel with `./qubix compare`; not yet on the device.
+apart, then the kind of demo and the source path at the bottom in the highlight colour. Tested
+headless in each language and compared pixel by pixel with `./qubix compare`; not yet on the
+device.
 
 | Sketch · Parts counter | Sketch · Palette |
 | --- | --- |
@@ -483,8 +505,8 @@ language and compared pixel by pixel with `./qubix compare`; not yet on the devi
 
 #### Catalogue coverage
 
-The catalogue sketch has 72 entries. The 34 kit examples and recipes below
-share an index with the [38 proposed controls](#component-reference).
+The catalogue has 72 entries. The 34 kit examples and recipes below
+share an index with the [38 components](#component-reference).
 Coverage follows the public kit as it grows.
 Each example should give the reader a key to try, a visible result to check
 and a source module to edit. Recipes combine simpler examples into small apps.
@@ -508,26 +530,29 @@ for device events so the examples work without hardware.
 
 #### Component reference
 
-*Planned.* Both the demo app and generated templates use a live control,
-switchable states and a guide. Press `Fn+H` for the use case, keys, expected
-result and source path in the selected language. Return to the same state
-and value. Fn+H never types, so letter keys stay free for text fields.
+**Built.** Each control demo shows its states along the top, the control in the middle and the
+result of the last key under it. Its guide, `Fn+H`, picks the state with `Z/C` and shows the use
+case, keys, expected result, kind and source path in the language of the app. The demo keeps
+every key but Esc, as an app would: `F/X` move through menus, lists and tables, `Z/C` across,
+and letters type into a field, where Fn with the arrows moves. Fn+H never types. Leaving the
+guide returns to the same state and value.
 
-For example, press `C` to raise the slider from 70% to 80%. Use `F/X` to try Fine and Disabled. The same key adds one point
-in Fine and does nothing in Disabled. The Zig guide points to
-`src/demos/slider.zig` in the generated project.
+For example, press `C` to raise the slider from 70% to 80%. In its guide, `C` picks Fine; back
+in the demo the same key adds one point. In Disabled it does nothing and says so. The Zig guide
+points to `src/demos/slider.zig` in the generated project. Tested headless in each language,
+with `./qubix compare` picking a state in every guide; not yet on the device.
 
-**Proposed controls.** These sketches use the Qubix keyboard and theme.
-They are separate from the widgets available in the kit today.
+**The controls.** They use the Qubix keyboard and theme, and draw with the kit's components;
+the kind of each says whether the kit or the demo does the work.
 
 | Category | Examples | Try it |
 | --- | --- | --- |
-| Actions | Button, checkbox, switch, clipboard, rating, toolbar | Press a busy button twice. Check that only one save runs. |
+| Actions | Button, checkbox, switch, clipboard, rating, toolbar | Press Enter twice while a save runs. Check that only one starts. |
 | Fields | Slider, number input, radio, select, time field, colour picker, date picker | Choose one unit. Cancel a selection. Cross midnight. |
-| Navigation | Tabs, menu, accordion, command, steps, scroll view | Expand a section. Try an empty command search. |
+| Navigation | Tabs, menu, accordion, command, steps, scroll view | Expand a section. Type a command that doesn't exist, then delete it. |
 | Feedback | Alert, progress, spinner, notification, badge, skeleton, message | Dismiss a notice. Compare loading, empty and loaded rows. |
 | Views | Dialog, sheet, popover, image, editor, split view | Move focus inside a dialog. Cancel and check where focus returns. |
-| Data | Table, tree, chart, virtual list, diff, description list | Compare changes. Jump through a thousand rows with only visible rows drawn. |
+| Data | Table, tree, chart, virtual list, diff, description list | Jump to row 1,000 and page back, with only the rows in view made. |
 
 Keep one entry and one example module per control. Index alternative names
 and behaviours as search terms. `Choices` finds Radio, `Toggle` finds the

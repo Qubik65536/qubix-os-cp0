@@ -2,7 +2,7 @@
 
 use qubix::{icon, Key, Ui};
 
-/// Where a demo is listed. The kit's examples fill the first page, the proposed controls the second.
+/// Where a demo is listed. The kit's examples fill the first page, the components the second.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Category {
     Widgets,
