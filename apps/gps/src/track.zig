@@ -51,10 +51,12 @@ pub const Track = struct {
         return if (self.moving > 0) self.distance / self.moving * 3.6 else null;
     }
 
-    /// Metres east and north of the first point.
+    /// Metres east and north of the first point, the short way round where 180 degrees east
+    /// meets 180 degrees west.
     fn local(self: *const Track, latitude: f64, longitude: f64) [2]f64 {
         const origin = self.origin.?;
-        const east = (longitude - origin.longitude) * metres_per_degree * @cos(origin.latitude * std.math.pi / 180);
+        const degrees_east = @mod(longitude - origin.longitude + 180, 360) - 180;
+        const east = degrees_east * metres_per_degree * @cos(origin.latitude * std.math.pi / 180);
         return .{ east, (latitude - origin.latitude) * metres_per_degree };
     }
 
@@ -153,6 +155,14 @@ test "a gap adds no distance, time or elevation, and starts a segment" {
     track.add(0.01, 0.0001, 88, 5, 601, null);
     try std.testing.expectEqual(2, track.loss);
     try std.testing.expectApproxEqAbs(11.13, track.distance, 0.01);
+}
+
+test "a track that crosses 180 degrees counts the short way" {
+    var track: Track = .{};
+    track.add(0, 179.9999, null, null, 0, null);
+    track.add(0, -179.9999, null, null, 10, null);
+    try std.testing.expectApproxEqAbs(22.26, track.distance, 0.01);
+    try std.testing.expectApproxEqAbs(22.26, track.points[1].east, 0.01);
 }
 
 test "a track that crosses midnight keeps counting" {
