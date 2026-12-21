@@ -246,6 +246,17 @@ pub const Settings = struct {
         return self.rows[@backingInt(group)];
     }
 
+    /// Back in front: Quick Controls on Home may have changed a value meanwhile, which the next
+    /// save would undo.
+    pub fn focused(self: *Settings, on: bool) void {
+        const storage = self.storage orelse return;
+        if (!on) return;
+        const before = self.values.theme;
+        self.values = settings.load(storage.io, storage.path);
+        self.save_error = null;
+        if (self.values.theme != before) self.theme = self.values.theme.load();
+    }
+
     fn save(self: *Settings) void {
         const storage = self.storage orelse return;
         settings.save(storage.io, storage.path, &self.values) catch |err| {
@@ -306,6 +317,8 @@ pub const Settings = struct {
     fn handleQuickKey(self: *Settings, event: kit.KeyEvent) void {
         const selected = &self.rows[@backingInt(Group.quick_controls)];
         if (rowNumber(event)) |row| {
+            // Held, a number would pick its row and drop it again.
+            if (event.repeat) return;
             selected.* = row;
             return self.pickOrSwap(row);
         }
@@ -317,8 +330,6 @@ pub const Settings = struct {
             } else {
                 self.picked = null;
             },
-            // Held, a number would pick its row and drop it again.
-            if (event.repeat) return;
         }
     }
 
@@ -565,6 +576,35 @@ test "Enter picks and swaps, and Esc cancels a pick" {
     _ = press(&screen, "22");
     try std.testing.expectEqual(Control.wifi, screen.values.quick_controls[1]);
     try std.testing.expectEqual(kit.Action.back, press(&screen, "qq"));
+}
+
+test "a held number picks its row once" {
+    var screen = Settings.showing(.{}, .quick_controls, 0, null);
+    _ = press(&screen, "3");
+    for (0..3) |_| _ = screen.handleKey(.{ .key = .{ .character = '3' }, .down = true, .repeat = true });
+    try std.testing.expectEqual(2, screen.picked.?);
+}
+
+test "a change made on Home meanwhile shows, and the next save keeps it" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const length = try directory.dir.realPathFile(io, ".", &buffer);
+    var path_buffer: [1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/settings.conf", .{buffer[0..length]});
+    var screen: Settings = .{ .storage = .{ .io = io, .path = path } };
+    _ = press(&screen, "\nz");
+    // Quick Controls turns Bluetooth on while Settings is behind Home.
+    screen.focused(false);
+    var values = settings.load(io, path);
+    try std.testing.expect(!values.bluetooth);
+    values.change(.bluetooth, true);
+    try settings.save(io, path, &values);
+    screen.focused(true);
+    _ = press(&screen, "z");
+    try std.testing.expectEqual(50, settings.load(io, path).brightness);
+    try std.testing.expect(settings.load(io, path).bluetooth);
 }
 
 test "every change is saved, and a failed save is shown" {
