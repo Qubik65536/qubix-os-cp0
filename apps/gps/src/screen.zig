@@ -1,10 +1,12 @@
 //! The GPS screen: the recording state above, the trail and its distance on the left, and one of
 //! three pages of readings on the right. Enter starts and stops recording, Z/C turn the page.
+//! A recording that stops, by Enter or Esc, is saved as a GPX file in ~/tracks.
 
 const std = @import("std");
 const kit = @import("kit");
 const nmea = @import("nmea.zig");
 const Track = @import("track.zig").Track;
+const gpx = @import("gpx.zig");
 
 const Page = enum {
     motion,
@@ -28,6 +30,9 @@ pub const Source = union(enum) {
     /// A device, such as the cap's serial port, read as sentences arrive.
     device: std.Io.File,
 };
+
+/// How long the line about a saved track shows.
+const notice_ms = 3000;
 
 /// The trail's tile: about half the width, as the readings need the rest.
 const trail_width = 152;
@@ -94,6 +99,17 @@ pub const Gps = struct {
     /// Sentences from a device that have arrived only in part.
     pending: [1024]u8 = undefined,
     pending_len: usize = 0,
+    /// The home folder, where tracks are saved.
+    home: []const u8 = "",
+    /// The time zone that names the tracks.
+    zone: kit.time.Zone = .utc,
+    /// The time in seconds since 1970, for the tests; else the real clock.
+    fixed_now_s: ?i64 = null,
+    /// When the recording started, which names its file.
+    started_s: i64 = 0,
+    notice: [64]u8 = undefined,
+    notice_len: usize = 0,
+    notice_left_ms: u32 = 0,
 
     /// One sentence. GGA ends a second, so the point goes into the track then.
     fn take(self: *Gps, line: []const u8) void {
@@ -102,7 +118,8 @@ pub const Gps = struct {
         if (!reading.has_fix or reading.latitude == null or reading.longitude == null) return self.track.lose();
         const time = reading.time orelse .{ 0, 0, 0 };
         const seconds = @as(f64, @floatFromInt(time[0])) * 3600 + @as(f64, @floatFromInt(time[1])) * 60 + @as(f64, @floatFromInt(time[2]));
-        self.track.add(reading.latitude.?, reading.longitude.?, reading.altitude, reading.speed_kmh, seconds);
+        const utc_s: ?i64 = if (reading.date != null and reading.time != null) gpx.utcSeconds(reading.date.?, reading.time.?) else null;
+        self.track.add(reading.latitude.?, reading.longitude.?, reading.altitude, reading.speed_kmh, seconds, utc_s);
     }
 
     /// Plays the next second of a file: the lines up to the next RMC. At the end it starts over,
@@ -140,15 +157,42 @@ pub const Gps = struct {
         }
     }
 
+    fn now(self: *const Gps) i64 {
+        return self.fixed_now_s orelse std.Io.Clock.real.now(self.io).toSeconds();
+    }
+
+    fn say(self: *Gps, comptime format: []const u8, arguments: anytype) void {
+        self.notice_len = (std.fmt.bufPrint(&self.notice, format, arguments) catch return).len;
+        self.notice_left_ms = notice_ms;
+    }
+
+    /// Ends the recording and saves its track. A track without a point isn't saved.
+    fn stopRecording(self: *Gps) void {
+        self.recording = false;
+        if (self.track.count == 0) return self.say("No points: nothing saved", .{});
+        var name: [48]u8 = undefined;
+        const saved = gpx.save(self.io, self.home, self.zone.local(self.started_s), &self.track, &name) catch |err| {
+            std.log.info("track not saved: {t}", .{err});
+            return self.say("Track not saved: {t}", .{err});
+        };
+        self.say("Saved {s}", .{saved});
+    }
+
     pub fn handleKey(self: *Gps, event: kit.KeyEvent) kit.Action {
         if (!event.down) return .none;
-        if (event.is(.esc)) return .quit;
+        if (event.is(.esc)) {
+            if (self.recording) self.stopRecording();
+            return .quit;
+        }
         if (event.is(.enter)) {
-            if (!self.recording) {
+            if (self.recording) {
+                self.stopRecording();
+            } else {
                 self.track = .{};
                 self.elapsed_ms = 0;
+                self.started_s = self.now();
+                self.recording = true;
             }
-            self.recording = !self.recording;
         }
         const left = event.is(.left) or (event.key == .character and event.key.character == 'z');
         const right = event.is(.right) or (event.key == .character and event.key.character == 'c');
@@ -168,6 +212,7 @@ pub const Gps = struct {
 
     pub fn tick(self: *Gps, elapsed_ms: u32) void {
         if (self.recording) self.elapsed_ms += elapsed_ms;
+        self.notice_left_ms -|= elapsed_ms;
         switch (self.source) {
             .none => {},
             .replay => self.replaySecond(),
@@ -247,6 +292,7 @@ pub const Gps = struct {
         ui.hint("z/c", "page");
         ui.hint("esc", "back");
         ui.pages(std.enums.values(Page).len, @backingInt(self.page));
+        if (self.notice_left_ms > 0) ui.notification(self.notice[0..self.notice_len]);
         ui.add(.{
             self.statusRow(ui),
             ui.row().grow().gap(.medium).children(.{
@@ -343,6 +389,41 @@ test "a recorded walk has its distance, gap and statistics" {
     try std.testing.expect(!gps.recording);
     gps.tick(1000);
     try std.testing.expectEqual(118, gps.elapsed_ms / 1000); // stopped: the time holds
+}
+
+test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    var path_buffer: [1024]u8 = undefined;
+    test_gps = .{ .io = io, .source = .{ .replay = .{ .text = sample } }, .fixed_now_s = gpx.utcSeconds(.{ 2026, 12, 19 }, .{ 12, 0, 0 }) };
+    const gps = &test_gps;
+    gps.home = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    press(gps, .{ .named = .enter });
+    press(gps, .{ .named = .enter });
+    try std.testing.expectEqualStrings("No points: nothing saved", gps.notice[0..gps.notice_len]);
+    press(gps, .{ .named = .enter });
+    for (0..20) |_| gps.tick(1000);
+    const count = gps.track.count;
+    press(gps, .{ .named = .enter });
+    try std.testing.expectEqualStrings("Saved track-20261219-120000.gpx", gps.notice[0..gps.notice_len]);
+    var text_buffer: [16 * 1024]u8 = undefined;
+    const text = try home.dir.readFile(io, "tracks/track-20261219-120000.gpx", &text_buffer);
+    try std.testing.expectEqual(count, std.mem.count(u8, text, "<trkpt "));
+    try std.testing.expectEqual(count, std.mem.count(u8, text, "<time>2026-12-19T12:00:"));
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        gps.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    }
+    gps.tick(notice_ms);
+    try std.testing.expectEqual(0, gps.notice_left_ms);
+    // Esc while recording saves too; without a home folder it says why.
+    press(gps, .{ .named = .enter });
+    gps.tick(1000);
+    gps.home = "";
+    try std.testing.expectEqual(kit.Action.quit, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+    try std.testing.expect(!gps.recording);
+    try std.testing.expectEqualStrings("Track not saved: NoHomeFolder", gps.notice[0..gps.notice_len]);
 }
 
 test "pages turn both ways, and every screen renders in both themes" {

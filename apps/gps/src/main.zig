@@ -19,7 +19,7 @@ fn openSource(io: std.Io, path: []const u8) !@import("screen.zig").Source {
 }
 
 pub fn main(init: std.process.Init) !void {
-    gps = .{ .io = init.io };
+    gps = .{ .io = init.io, .home = kit.paths.home(init.environ_map) orelse "", .zone = .load(init.io, init.environ_map) };
     if (init.environ_map.get("QUBIX_GPS")) |path| {
         gps.source = openSource(init.io, path) catch |err| blk: {
             std.log.info("can't read {s}: {t}", .{ path, err });
@@ -30,6 +30,7 @@ pub fn main(init: std.process.Init) !void {
 }
 
 test {
+    _ = @import("gpx.zig");
     _ = @import("nmea.zig");
     _ = @import("screen.zig");
     _ = @import("track.zig");

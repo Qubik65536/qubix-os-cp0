@@ -8,6 +8,15 @@ pub const max_points = 4096;
 /// Metres per degree of latitude.
 const metres_per_degree = 111_320.0;
 
+/// Where a point is on the earth and when, as a GPX file keeps it.
+pub const Fix = struct {
+    latitude: f64,
+    longitude: f64,
+    altitude: ?f64,
+    /// Seconds since 1970 in UTC, when the receiver has sent the date.
+    utc_s: ?i64,
+};
+
 pub const Point = struct {
     east: f32,
     north: f32,
@@ -19,6 +28,7 @@ const Last = struct { latitude: f64, longitude: f64, altitude: ?f64, seconds: f6
 
 pub const Track = struct {
     points: [max_points]Point = undefined,
+    fixes: [max_points]Fix = undefined,
     count: usize = 0,
     origin: ?struct { latitude: f64, longitude: f64 } = null,
     last: ?Last = null,
@@ -41,8 +51,9 @@ pub const Track = struct {
         return .{ east, (latitude - origin.latitude) * metres_per_degree };
     }
 
-    /// Adds a point with a fix. `seconds` is the time of day in seconds, from the receiver.
-    pub fn add(self: *Track, latitude: f64, longitude: f64, altitude: ?f64, speed_kmh: ?f64, seconds: f64) void {
+    /// Adds a point with a fix. `seconds` is the time of day in seconds, from the receiver, and
+    /// `utc_s` the whole time when the receiver has sent the date.
+    pub fn add(self: *Track, latitude: f64, longitude: f64, altitude: ?f64, speed_kmh: ?f64, seconds: f64, utc_s: ?i64) void {
         if (self.origin == null) self.origin = .{ .latitude = latitude, .longitude = longitude };
         const here = self.local(latitude, longitude);
         if (self.last) |last| {
@@ -59,6 +70,7 @@ pub const Track = struct {
         if (speed_kmh) |speed| self.peak_kmh = @max(self.peak_kmh, speed);
         if (self.count < max_points) {
             self.points[self.count] = .{ .east = @floatCast(here[0]), .north = @floatCast(here[1]), .starts_segment = self.last == null };
+            self.fixes[self.count] = .{ .latitude = latitude, .longitude = longitude, .altitude = altitude, .utc_s = utc_s };
             self.count += 1;
         }
         self.last = .{ .latitude = latitude, .longitude = longitude, .altitude = altitude, .seconds = seconds };
@@ -74,8 +86,8 @@ pub const Track = struct {
 
 test "distance, moving time and average speed" {
     var track: Track = .{};
-    track.add(0, 0, 100, 5, 0);
-    track.add(0.001, 0, 103, 6, 60); // about 111 m north in a minute
+    track.add(0, 0, 100, 5, 0, null);
+    track.add(0.001, 0, 103, 6, 60, null); // about 111 m north in a minute
     try std.testing.expectApproxEqAbs(111.32, track.distance, 0.01);
     try std.testing.expectApproxEqAbs(6.68, track.averageKmh().?, 0.01);
     try std.testing.expectEqual(6, track.peak_kmh);
@@ -85,24 +97,24 @@ test "distance, moving time and average speed" {
 
 test "a gap adds no distance, time or elevation, and starts a segment" {
     var track: Track = .{};
-    track.add(0, 0, 100, 5, 0);
+    track.add(0, 0, 100, 5, 0, null);
     track.lose();
     track.lose(); // still the same gap
-    track.add(0.01, 0, 90, 5, 600); // far away, ten minutes later
+    track.add(0.01, 0, 90, 5, 600, null); // far away, ten minutes later
     try std.testing.expectEqual(1, track.gaps);
     try std.testing.expectEqual(0, track.distance);
     try std.testing.expectEqual(0, track.moving);
     try std.testing.expectEqual(0, track.loss);
     try std.testing.expect(track.points[1].starts_segment);
-    track.add(0.01, 0.0001, 88, 5, 601);
+    track.add(0.01, 0.0001, 88, 5, 601, null);
     try std.testing.expectEqual(2, track.loss);
     try std.testing.expectApproxEqAbs(11.13, track.distance, 0.01);
 }
 
 test "a track that crosses midnight keeps counting" {
     var track: Track = .{};
-    track.add(0, 0, null, null, 86_399);
-    track.add(0, 0.0001, null, null, 1);
+    track.add(0, 0, null, null, 86_399, null);
+    track.add(0, 0.0001, null, null, 1, null);
     try std.testing.expectEqual(2, track.moving);
     try std.testing.expectEqual(null, (Track{}).averageKmh());
 }

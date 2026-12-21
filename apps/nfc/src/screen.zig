@@ -1,7 +1,8 @@
 //! The NFC screens. Read shows what a tapped tag holds, Tab its tag information. S shares what
 //! was read, and N writes a plain-text note to share: by writing it to a blank tag, checked by
 //! reading it back, or by presenting it as a temporary card for one read, at most 30 seconds.
-//! A music card shows its album and Enter plays it. The source tag's ID is shown, but never
+//! A music card shows its album and Enter plays it. Enter on a web link asks, with its whole
+//! address, before it opens it in the browser. The source tag's ID is shown, but never
 //! written or shared.
 
 const std = @import("std");
@@ -32,6 +33,20 @@ const right = 311;
 /// 255 bytes also holds a status byte and the two letters of the language.
 pub const note_limit = 255 - 1 - 2;
 const too_long = std.fmt.comptimePrint("A note holds {d} bytes", .{note_limit});
+/// What opens a web link: xdg-open hands it to the browser. QUBIX_OPENER names another
+/// program, such as a stand-in for the tests.
+pub const default_opener = "xdg-open";
+/// The longest address the question shows whole, in five lines of the dialog. A longer one
+/// isn't opened, as it couldn't be checked first.
+const max_address = 150;
+/// The answers of the question before a link opens. Cancel has the focus first, so a stray
+/// Enter opens nothing.
+const open_answers = [_][]const u8{ "Cancel", "Open" };
+const open_answer = 1;
+/// How long the browser has to take the link.
+const open_timeout_ms = 10_000;
+/// How long a line about an opened link shows.
+const notice_ms = 3000;
 
 pub const View = enum { read, info, music, share, write, tap, compose };
 pub const Method = enum { write, tap };
@@ -290,6 +305,20 @@ pub const Nfc = struct {
     draft: kit.TextField = .{ .limit = note_limit, .wrap = true },
     /// Why the note didn't change or can't be shared, in place of its label.
     draft_notice: ?[]const u8 = null,
+    /// The program that opens web links.
+    opener: []const u8 = default_opener,
+    /// The web link that the question asks to open, whole.
+    address: [max_address]u8 = undefined,
+    address_len: usize = 0,
+    asking_open: bool = false,
+    open_focus: kit.TabsState = .{ .wrap = false },
+    /// The opener while it hands the link on.
+    opening: ?kit.Job = null,
+    opening_output: [256]u8 = undefined,
+    /// What happened to the last link, over the top for a few seconds.
+    notice: [64]u8 = undefined,
+    notice_len: usize = 0,
+    notice_left_ms: u32 = 0,
 
     fn layout(self: *const Nfc) ?type2.Layout {
         if (self.found != .tag) return null;
@@ -307,6 +336,7 @@ pub const Nfc = struct {
 
     fn readTag(self: *Nfc) void {
         self.scroll = 0;
+        self.asking_open = false;
         self.card = null;
         self.view_kind = .read;
         const memory = self.reader.read(&self.memory) catch {
@@ -516,6 +546,66 @@ pub const Nfc = struct {
         }
     }
 
+    fn say(self: *Nfc, comptime format: []const u8, arguments: anytype) void {
+        self.notice_len = (std.fmt.bufPrint(&self.notice, format, arguments) catch return).len;
+        self.notice_left_ms = notice_ms;
+    }
+
+    /// The web link the tag holds, or nothing.
+    fn link(self: *const Nfc, buffer: *content.Buffer) ?content.Link {
+        const parsed = ndef.parse(self.message()) catch return null;
+        return switch (content.classify(parsed, buffer)) {
+            .link => |found| found,
+            else => null,
+        };
+    }
+
+    /// Asks before opening the link, with its whole address.
+    fn askOpen(self: *Nfc) void {
+        if (self.opening != null) return;
+        var buffer: content.Buffer = undefined;
+        const found = self.link(&buffer) orelse return;
+        if (found.uri.len > self.address.len) return self.say("Too long to show whole: not opened", .{});
+        @memcpy(self.address[0..found.uri.len], found.uri);
+        self.address_len = found.uri.len;
+        self.asking_open = true;
+        self.open_focus = .{ .wrap = false };
+    }
+
+    fn handleOpenKey(self: *Nfc, event: kit.KeyEvent) void {
+        if (event.is(.esc)) {
+            self.asking_open = false;
+            return;
+        }
+        if (event.is(.enter)) {
+            self.asking_open = false;
+            if (self.open_focus.selected != open_answer) return;
+            self.opening = kit.Job.init(self.io, &self.opening_output);
+            _ = self.opening.?.start(&.{ self.opener, self.address[0..self.address_len] }, open_timeout_ms);
+            return self.say("Opening in the browser", .{});
+        }
+        var plain = event;
+        if (event.key == .character) plain.key = .{ .character = std.ascii.toLower(event.key.character) };
+        _ = self.open_focus.handleKey(plain, open_answers.len);
+    }
+
+    /// Says how the opener ended, once it has.
+    fn checkOpening(self: *Nfc) void {
+        const job = if (self.opening) |*running| running else return;
+        std.debug.print("check {} {} {}\n", .{ job.is_done, job.command != null, @intFromPtr(job.buffer.ptr) == @intFromPtr(&self.opening_output) });
+        const done = job.finished();
+        std.debug.print("done {} {}\n", .{ done, job.is_done });
+        if (!done) return;
+        self.opening = null;
+        std.debug.print("null {}\n", .{self.opening == null});
+        switch (job.outcome) {
+            .exited => if (job.code == 0) self.say("Opened in the browser", .{}) else self.say("No browser could open it", .{}),
+            .missing => self.say("No browser: {s} is missing", .{self.opener}),
+            .timed_out => self.say("The browser didn't answer", .{}),
+            .failed => self.say("No browser could open it", .{}),
+        }
+    }
+
     fn readLines(self: *const Nfc, lines: *Lines, buffer: *content.Buffer) void {
         const bytes = self.message();
         if (bytes.len == 0) {
@@ -565,6 +655,11 @@ pub const Nfc = struct {
         };
         switch (self.view_kind) {
             .read => {
+                if (self.asking_open) {
+                    self.handleOpenKey(event);
+                    return .none;
+                }
+                if (event.is(.enter)) self.askOpen();
                 if (event.is(.esc)) return .quit;
                 if (isCharacter(event, 's')) self.startShare();
                 if (isCharacter(event, 'n') and !event.ctrl and !event.alt) {
@@ -609,6 +704,8 @@ pub const Nfc = struct {
     }
 
     pub fn tickInterval(self: *const Nfc) ?u32 {
+        if (self.opening != null) return 50;
+        if (self.notice_left_ms > 0 and self.reader != .simulated) return 250;
         if (self.view_kind == .write and self.step == .writing) return 40;
         if (self.view_kind == .tap) return 100;
         return switch (self.reader) {
@@ -618,6 +715,8 @@ pub const Nfc = struct {
     }
 
     pub fn tick(self: *Nfc, elapsed_ms: u32) void {
+        self.notice_left_ms -|= elapsed_ms;
+        self.checkOpening();
         self.poll();
         if (self.view_kind == .write and self.step == .writing) self.writeSome();
         if (self.view_kind == .tap) {
@@ -795,8 +894,17 @@ pub const Nfc = struct {
 
     fn hints(self: *const Nfc) []const kit.widgets.Hint {
         const can_share = self.found == .tag and self.message().len > 0;
+        var buffer: content.Buffer = undefined;
+        const has_link = can_share and self.link(&buffer) != null;
         return switch (self.view_kind) {
-            .read => if (can_share)
+            .read => if (self.asking_open)
+                if (self.open_focus.selected == open_answer)
+                    &.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "cancel" }, .{ .key = "z/c", .action = "move" } }
+                else
+                    &.{ .{ .key = "ent", .action = "cancel" }, .{ .key = "esc", .action = "cancel" }, .{ .key = "z/c", .action = "move" } }
+            else if (has_link)
+                &.{ .{ .key = "ent", .action = "open" }, .{ .key = "s", .action = "share" }, .{ .key = "n", .action = "note" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
+            else if (can_share)
                 &.{ .{ .key = "s", .action = "share" }, .{ .key = "n", .action = "note" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
             else if (self.found == .tag)
                 &.{ .{ .key = "n", .action = "note" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
@@ -843,6 +951,8 @@ pub const Nfc = struct {
             .tap => self.tapCard(ui),
             .compose => self.compose(ui),
         }
+        if (self.view_kind == .read and self.asking_open) ui.dialog(ui.print("Open {s} in the browser?", .{self.address[0..self.address_len]}), &open_answers, &self.open_focus);
+        if (self.notice_left_ms > 0) ui.notification(self.notice[0..self.notice_len]);
     }
 
     /// The whole frame, for the snapshots, which draw NFC outside the runtime.
@@ -869,6 +979,12 @@ pub const Nfc = struct {
             },
         }
         return nfc;
+    }
+
+    /// Asks to open the link on the reader, with Open focused, for the pictures.
+    pub fn showOpenQuestion(self: *Nfc) void {
+        self.askOpen();
+        self.open_focus.selected = open_answer;
     }
 
     /// Holds a sample tag to the simulated reader in Write, for the pictures: a blank one asks
@@ -1039,6 +1155,76 @@ test "a message too large for the tag is offered by tap instead" {
     renderBoth(screen);
     _ = pressNamed(screen, .esc);
     try std.testing.expectEqual(Note.card_cancelled, screen.note);
+}
+
+/// Ticks until the opener has ended, as the runtime would.
+fn waitForOpener(screen: *Nfc) void {
+    for (0..2000) |_| {
+        if (screen.opening == null) return;
+        screen.tick(50);
+        std.testing.io.sleep(.fromMilliseconds(5), .awake) catch {};
+    }
+}
+
+fn noticeOf(screen: *const Nfc) []const u8 {
+    return screen.notice[0..screen.notice_len];
+}
+
+test "Enter on a link asks with its whole address, and Cancel or Esc open nothing" {
+    const screen = startSamples();
+    tapSample(screen, "02-link.tag");
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(screen.asking_open);
+    try std.testing.expectEqualStrings("https://example.org/events/open-day", screen.address[0..screen.address_len]);
+    renderBoth(screen);
+    // Cancel has the focus, so a second Enter opens nothing.
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(!screen.asking_open);
+    try std.testing.expectEqual(null, screen.opening);
+    _ = pressNamed(screen, .enter);
+    _ = pressCharacter(screen, 'c');
+    try std.testing.expectEqual(kit.Action.none, pressNamed(screen, .esc));
+    try std.testing.expect(!screen.asking_open);
+    try std.testing.expectEqual(View.read, screen.view_kind);
+    try std.testing.expectEqual(null, screen.opening);
+    // Other kinds have nothing to open.
+    tapSample(screen, "04-pin.tag");
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(!screen.asking_open);
+    // Without a browser, Open says so.
+    tapSample(screen, "02-link.tag");
+    screen.opener = "qubix-no-such-program";
+    _ = pressNamed(screen, .enter);
+    _ = pressCharacter(screen, 'c');
+    _ = pressNamed(screen, .enter);
+    waitForOpener(screen);
+    try std.testing.expectEqualStrings("No browser: qubix-no-such-program is missing", noticeOf(screen));
+    renderBoth(screen);
+    screen.tick(notice_ms);
+    try std.testing.expectEqual(0, screen.notice_left_ms);
+}
+
+test "Open hands the whole address to the opener, and says how it went" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const screen = startSamples();
+    tapSample(screen, "02-link.tag");
+    for ([_]struct { []const u8, []const u8 }{
+        .{ "echo", "Opened in the browser" },
+        .{ "false", "No browser could open it" },
+    }) |case| {
+        screen.opener = case[0];
+        _ = pressNamed(screen, .enter);
+        _ = pressCharacter(screen, 'c');
+        _ = pressNamed(screen, .enter);
+        try std.testing.expect(screen.opening != null);
+        try std.testing.expectEqualStrings("Opening in the browser", noticeOf(screen));
+        // A second Enter while it opens asks nothing.
+        _ = pressNamed(screen, .enter);
+        try std.testing.expect(!screen.asking_open);
+        waitForOpener(screen);
+        try std.testing.expectEqualStrings(case[1], noticeOf(screen));
+    }
+    try std.testing.expect(std.mem.startsWith(u8, &screen.opening_output, "https://example.org/events/open-day\n"));
 }
 
 test "a cancelled write changes nothing, before or while writing" {

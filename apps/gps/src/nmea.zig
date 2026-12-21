@@ -7,6 +7,8 @@ const std = @import("std");
 pub const Reading = struct {
     /// UTC hours, minutes and seconds.
     time: ?[3]u8 = null,
+    /// The UTC date from RMC: the year, month and day.
+    date: ?[3]u16 = null,
     has_fix: bool = false,
     latitude: ?f64 = null,
     longitude: ?f64 = null,
@@ -62,6 +64,16 @@ fn parseTime(text: []const u8) ?[3]u8 {
     return .{ hours, minutes, seconds };
 }
 
+/// "191226" is Dec 19, 2026. Receivers send two digits of the year: this century's.
+fn parseDate(text: []const u8) ?[3]u16 {
+    if (text.len != 6) return null;
+    const day = std.fmt.parseInt(u16, text[0..2], 10) catch return null;
+    const month = std.fmt.parseInt(u16, text[2..4], 10) catch return null;
+    const year = std.fmt.parseInt(u16, text[4..6], 10) catch return null;
+    if (day < 1 or day > 31 or month < 1 or month > 12) return null;
+    return .{ 2000 + year, month, day };
+}
+
 fn number(text: []const u8) ?f64 {
     if (text.len == 0) return null;
     return std.fmt.parseFloat(f64, text) catch null;
@@ -89,6 +101,7 @@ pub fn apply(raw: []const u8, reading: *Reading) Kind {
     const all = fields[0..count];
     if (std.mem.eql(u8, name, "RMC")) {
         reading.time = parseTime(field(all, 1)) orelse reading.time;
+        reading.date = parseDate(field(all, 9)) orelse reading.date;
         if (!std.mem.eql(u8, field(all, 2), "A")) {
             reading.loseFix();
             return .rmc;
@@ -129,6 +142,7 @@ test "a fix is read from RMC and GGA" {
     try std.testing.expectEqual(8, reading.used.?);
     try std.testing.expectEqual(12, reading.in_view.?);
     try std.testing.expectEqual([3]u8{ 12, 0, 0 }, reading.time.?);
+    try std.testing.expectEqual([3]u16{ 2026, 12, 19 }, reading.date.?);
 }
 
 test "a lost fix clears the live values" {
