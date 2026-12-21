@@ -47,6 +47,18 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     return run;
 }
 
+/// An export that can't be done must say so, not open the app or write another tune.
+fn addExportTest(b: *std.Build, app: *std.Build.Step.Compile, arguments: []const []const u8, message: []const u8) *std.Build.Step.Run {
+    const run = b.addRunArtifact(app);
+    run.setCwd(b.path("."));
+    run.setEnvironmentVariable("QUBIX_HOME", ".zig-cache/no-such-home");
+    run.addArg("--export");
+    run.addArgs(arguments);
+    run.addCheck(.{ .expect_stderr_match = message });
+    run.expectExitCode(1);
+    return run;
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     // Not Debug, which is too slow for sound. This one keeps every safety check.
@@ -64,4 +76,6 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run the tests, then start the app without a screen and press keys");
     test_step.dependOn(&b.addRunArtifact(tests).step);
     test_step.dependOn(&addSmokeTest(b, app).step);
+    test_step.dependOn(&addExportTest(b, app, &.{}, "use: tracker --export").step);
+    test_step.dependOn(&addExportTest(b, app, &.{ ".zig-cache/none.wav", "many" }, "number of passes").step);
 }

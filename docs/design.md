@@ -2005,7 +2005,8 @@ drum, mixed so it never clips. On the device it plays through `pacat`; on macOS 
 `afplay`. `tracker --export song.wav` writes the loop to a file. It keeps playing in the
 background while another app is in front. `+` and `-` change a note by a semitone, or a drum
 hit to the next or previous sound: kick, snare, hat and tom. The title names the pattern and
-its tempo, `tracker / p01 120 bpm`, beside the device status. Tested by measuring the
+its tempo, `tracker / p01 120 bpm`, beside the device status. A file that can't be read
+whole is left as it is, and `--export` then writes nothing. Tested by measuring the
 exported sound; nobody has listened to it on the device yet.
 
 Edit a repeating pattern on one screen. Each row is a musical part.

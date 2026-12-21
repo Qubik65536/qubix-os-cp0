@@ -17,9 +17,17 @@ const wav = @import("wav.zig");
 var tracker: screen.Tracker = undefined;
 var clip_path: [1024]u8 = undefined;
 
-/// Writes the saved pattern, or the sample, to a WAV file.
+fn fail(comptime format: []const u8, arguments: anytype) noreturn {
+    std.log.err(format, arguments);
+    std.process.exit(1);
+}
+
+/// Writes the saved pattern, or the sample when there is none yet, to a WAV file.
 fn exportTo(io: std.Io, path: []const u8, loops_text: ?[]const u8) !void {
-    const loops = if (loops_text) |text| try std.fmt.parseInt(u32, text, 10) else 4;
+    // The app would show the sample then, but a file of another tune is no export.
+    if (tracker.file_problem) |problem| fail("nothing exported: {s}", .{problem});
+    const loops = if (loops_text) |text| std.fmt.parseInt(u32, text, 10) catch 0 else 4;
+    if (loops == 0) fail("the number of passes must be 1 or more: {s}", .{loops_text.?});
     const samples = try wav.exportPattern(io, path, &tracker.pattern, loops);
     std.log.info("wrote {s}: {d} passes, {d} samples", .{ path, loops, samples });
 }
@@ -33,8 +41,10 @@ pub fn main(init: std.process.Init) !void {
     tracker.init(io, .init(io, environment, synth.rate, clip), home);
 
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
-    if (arguments.len > 2 and std.mem.eql(u8, arguments[1], "--export"))
+    if (arguments.len > 1 and std.mem.eql(u8, arguments[1], "--export")) {
+        if (arguments.len < 3) fail("use: tracker --export song.wav [passes]", .{});
         return exportTo(io, arguments[2], if (arguments.len > 3) arguments[3] else null);
+    }
 
     // The player must not outlive the app, whatever way it ends.
     defer tracker.player.stop();
