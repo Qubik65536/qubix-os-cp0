@@ -216,7 +216,8 @@ pub const Gps = struct {
             self.stopRecording();
             return .none;
         }
-        if (event.is(.enter)) {
+        // Held, Enter would start and stop again and again, and save a file each time.
+        if (event.is(.enter) and !event.repeat) {
             if (self.recording) {
                 self.stopRecording();
             } else {
@@ -509,6 +510,16 @@ test "a stopped recording of the walk is saved as GPX, and an empty one isn't" {
     try std.testing.expect(gps.notice_left_ms > 0);
     try std.testing.expectEqualStrings("Track not saved: no home folder", gps.notice[0..gps.notice_len]);
     try std.testing.expectEqual(kit.Action.quit, gps.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+}
+
+test "a held Enter starts one recording" {
+    test_gps = .{ .io = std.testing.io, .source = .{ .replay = .{ .text = sample } } };
+    const gps = &test_gps;
+    press(gps, .{ .named = .enter });
+    gps.tick(1000);
+    for (0..3) |_| _ = gps.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true });
+    try std.testing.expect(gps.recording);
+    try std.testing.expectEqual(1, gps.track.count);
 }
 
 test "a tracks folder that can't be written is named in plain words" {
