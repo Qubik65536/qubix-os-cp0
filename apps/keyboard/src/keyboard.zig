@@ -508,6 +508,15 @@ test "Type sends fxzc as keys going down and up" {
     try expectIdle(app);
 }
 
+test "a capital comes up on the computer when Shift came up first" {
+    const app = startApp(0);
+    connectByUsb(app);
+    _ = send(app, "key down A");
+    try std.testing.expectEqual(0x04, keyboardReport(app, 0).keys[0]);
+    _ = send(app, "key up a");
+    try expectIdle(app);
+}
+
 test "Shift reaches the computer with every key in Type" {
     const app = startApp(0);
     connectByUsb(app);

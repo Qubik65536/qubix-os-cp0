@@ -67,6 +67,14 @@ pub const character_ms = 25;
 /// A key of Type that the computer holds down.
 const Held = struct { key: keys.Key, usage: u8, modifiers: hid.Modifiers };
 
+/// Whether two events are of one key. A letter that went down with Shift comes up without it
+/// when Shift came up first.
+fn isSameKey(one: keys.Key, other: keys.Key) bool {
+    if (one == .character and other == .character)
+        return std.ascii.toLower(one.character) == std.ascii.toLower(other.character);
+    return std.meta.eql(one, other);
+}
+
 /// Text on its way, one character at a time. It is a copy, so editing can't change it.
 pub const Typing = struct {
     text: [macros.max_text]u8 = undefined,
@@ -235,7 +243,7 @@ pub const Session = struct {
         }
         if (!press.down) {
             for (self.held[0..self.held_count], 0..) |held, index| {
-                if (!std.meta.eql(held.key, press.key)) continue;
+                if (!isSameKey(held.key, press.key)) continue;
                 std.mem.copyForwards(Held, self.held[index .. self.held_count - 1], self.held[index + 1 .. self.held_count]);
                 self.held_count -= 1;
                 out.send(.{ .keyboard = self.heldReport() });
