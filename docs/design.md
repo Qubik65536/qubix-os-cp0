@@ -1939,6 +1939,28 @@ before an app is removed: `Z/C` move between Keep and Remove, Remove has the foc
 can go in `QUBIX_STORE_URL` or a `store-url` line of the settings file. There is no Qubix
 server yet. Tested headless and with a local web server.
 
+**Decided (Dec 21, 2026): the official catalogue too.** Every app in the
+[official CardputerZero catalogue](https://cardputer.cc/#/apps) can be installed from the
+Store and opened from Home, and the Qubix catalogue adds Qubix's own apps on top. Apps from
+the Qubix catalogue follow this design; the others draw in their own style. *Not built yet.*
+
+- The title says which catalogue is shown, `store / official` or `store / qubix`, and a
+  tap of Tab switches between them. Browse, Installed and Updates show the apps of that
+  catalogue, and the Updates tab counts its own updates. The hints add `tab source`.
+- The Store opens on the catalogue used last, and on `official` the first time, while
+  there is no Qubix server.
+- Space searches both catalogues, by name or share code, such as `DOOM` or `N42`.
+  Opening a result shows its catalogue in the title.
+- An official app is a Debian package. The Store checks its checksum against the catalogue
+  and installs it with `apt`, which brings the packages it depends on and needs root.
+  Updating and removing go through `apt` too.
+- Home shows every installed app that has a desktop entry in the stock launcher's
+  applications folder. Enter gives it the screen and the keyboard until it quits, then Home
+  draws again. An entry with `Terminal=true` opens in [Terminal](#terminal).
+- Still to decide: browsing about 400 apps by category, how the Store gets root for `apt`,
+  how their tiles look (their icons are colour pictures), and which keys Qubix keeps while
+  one has the screen.
+
 The Store opens on **Browse**. Press `Z/C` to change tabs,
 `F/X` to move through apps and Enter to open details. Four apps fit on
 screen. Each row shows whether you can install the app, already have it

@@ -56,7 +56,12 @@ Without it, the guide still comes back as tried.
 where Ctrl+V pastes (bracketed when the program asks) and Fn+Ctrl+V sends Ctrl+V; Fn+H opens
 a help layer drawn by the kit. The kit's chart gets a bar gap, labelled guide lines and a
 colour for unlit bars, and its title cut can keep a suffix or the end, so Files shows a deep
-folder's last name again. Still open: more settings (time zone, device name, SSH
+folder's last name again.
+
+**Decided (Dec 21, 2026), not built yet:** the [Store](design.md#store) offers every app
+of the official CardputerZero catalogue as well as Qubix's own, and a tap of Tab switches
+between the two. Official apps install with `apt` and open from Home, where Qubix hands
+them the screen and keyboard. Still open: more settings (time zone, device name, SSH
 server, key sounds) and the folder for themes.
 
 **Next.** Work on several of these at once, in parallel where the work splits by folder,
