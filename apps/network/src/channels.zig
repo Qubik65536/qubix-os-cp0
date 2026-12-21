@@ -35,6 +35,16 @@ const Source = enum { iw, nmcli, iw_dump };
 // Too large for the stack.
 var scan_output: [256 * 1024]u8 = undefined;
 
+/// F, X, Z and C or the arrows; Shift doesn't change what a letter does. Null for other keys.
+pub fn navOf(event: kit.KeyEvent) ?kit.Nav {
+    var plain = event;
+    if (event.key == .character) plain.key = .{ .character = std.ascii.toLower(event.key.character) };
+    return switch (kit.nav(plain) orelse return null) {
+        .up, .down, .left, .right => |direction| direction,
+        else => null,
+    };
+}
+
 fn isLetter(event: kit.KeyEvent, letter: u8) bool {
     return event.key == .character and std.ascii.toLower(event.key.character) == letter;
 }
@@ -175,9 +185,10 @@ pub const Channels = struct {
     /// Z/C, or the arrows, move along the band; B changes it. Returns false for other keys.
     pub fn handleKey(self: *Channels, event: kit.KeyEvent) bool {
         const slot = &self.selected[@backingInt(self.band)];
-        if (event.is(.left) or isLetter(event, 'z')) {
+        const direction = navOf(event);
+        if (direction == .left) {
             slot.* -|= 1;
-        } else if (event.is(.right) or isLetter(event, 'c')) {
+        } else if (direction == .right) {
             if (slot.* + 1 < self.band.channels().len) slot.* += 1;
         } else if (isLetter(event, 'b')) {
             self.band = self.band.other();

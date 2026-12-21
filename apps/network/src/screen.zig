@@ -66,7 +66,9 @@ pub const Network = struct {
     }
 
     pub fn handleKey(self: *Network, event: kit.KeyEvent) kit.Action {
-        if (!event.down) return .none;
+        const direction = channels.navOf(event);
+        // A held key moves, but opens, changes bands and leaves only once.
+        if (!event.down or (event.repeat and direction == null)) return .none;
         if (self.showing == .channels) {
             if (event.is(.esc)) self.showing = .ip;
             _ = self.wifi.handleKey(event);
@@ -78,10 +80,8 @@ pub const Network = struct {
             // Fresh readings for the chart.
             if (!self.wifi.isScanning() and self.wifi.since_scan_ms >= refresh_ms) self.scan();
         }
-        const up = event.is(.up) or (event.key == .character and event.key.character == 'f');
-        const down = event.is(.down) or (event.key == .character and event.key.character == 'x');
-        if (up) self.selected -|= 1;
-        if (down and self.selected + 1 < self.snapshot.count) self.selected += 1;
+        if (direction == .up) self.selected -|= 1;
+        if (direction == .down and self.selected + 1 < self.snapshot.count) self.selected += 1;
         return .none;
     }
 
@@ -225,6 +225,31 @@ test "the selection stays on the list and on its connection" {
     _ = network.handleKey(.{ .key = .{ .named = .up }, .down = true });
     try std.testing.expectEqual(0, network.selected);
     try std.testing.expectEqual(kit.Action.quit, network.handleKey(.{ .key = .{ .named = .esc }, .down = true }));
+}
+
+test "a held key moves, but opens, changes bands and leaves only once" {
+    var network = sampleNetwork();
+    const held = struct {
+        fn of(event: kit.KeyEvent) kit.KeyEvent {
+            var again = event;
+            again.repeat = true;
+            return again;
+        }
+    }.of;
+    // A letter typed with Shift is the same key.
+    _ = network.handleKey(letterKey('X'));
+    try std.testing.expectEqual(1, network.selected);
+    _ = network.handleKey(held(letterKey('f')));
+    try std.testing.expectEqual(0, network.selected);
+    _ = network.handleKey(held(namedKey(.enter)));
+    try std.testing.expectEqual(View.ip, network.showing);
+    _ = network.handleKey(namedKey(.enter));
+    _ = network.handleKey(held(letterKey('b')));
+    try std.testing.expectEqual(scans.Band.ghz_2_4, network.wifi.band);
+    _ = network.handleKey(held(letterKey('c')));
+    try std.testing.expectEqual(7, network.wifi.channel());
+    _ = network.handleKey(namedKey(.esc));
+    try std.testing.expectEqual(kit.Action.none, network.handleKey(held(namedKey(.esc))));
 }
 
 const route_both =
