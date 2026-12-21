@@ -67,6 +67,12 @@ const Answer = struct {
     text: []const u8 = "",
     reason: []const u8 = "",
 
+    /// Why it failed, in words even when the command gave none.
+    fn why(self: Answer) []const u8 {
+        if (self.outcome == .timed_out) return "it took too long";
+        return if (self.reason.len > 0) self.reason else "no answer";
+    }
+
     fn ok(self: Answer) bool {
         return self.outcome == .exited and self.code == 0;
     }
@@ -122,7 +128,7 @@ pub const Tailscale = struct {
     tailnet: status.Tailnet = .{},
     extras: [status.max_devices]Extra = @splat(.{}),
     problem: ?Problem = .checking,
-    reason_buffer: [80]u8 = undefined,
+    reason_buffer: [160]u8 = undefined,
     reason_len: usize = 0,
     selected: usize = 0,
     profiles: saved.Profiles = .{},
@@ -143,7 +149,7 @@ pub const Tailscale = struct {
     question_text: [128]u8 = undefined,
     /// Shown over the top of the screen until the next key.
     message: ?[]const u8 = null,
-    message_buffer: [64]u8 = undefined,
+    message_buffer: [192]u8 = undefined,
     terminal: [max_path]u8 = undefined,
     terminal_len: usize = 0,
     ssh_command: [64]u8 = undefined,
@@ -171,7 +177,10 @@ pub const Tailscale = struct {
     }
 
     fn say(self: *Tailscale, comptime format: []const u8, arguments: anytype) void {
-        self.message = std.fmt.bufPrint(&self.message_buffer, format, arguments) catch format;
+        // A reason from the command can be long: what doesn't fit is cut.
+        var writer: std.Io.Writer = .fixed(&self.message_buffer);
+        writer.print(format, arguments) catch {};
+        self.message = writer.buffered();
     }
 
     /// A recorded answer: a file in the sample folder, named from "format" and "arguments".
@@ -280,7 +289,7 @@ pub const Tailscale = struct {
         var next: status.Tailnet = .{};
         status.parse(got.text, &parse_scratch, &next) catch {
             self.problem = .failed;
-            self.setReason(if (got.reason.len > 0) got.reason else "unreadable status");
+            self.setReason(if (got.ok()) "unreadable status" else got.why());
             return;
         };
         // Keep each device's checks and the selection, found again by name.
@@ -327,7 +336,7 @@ pub const Tailscale = struct {
         if (!got.ok()) {
             self.screen = .networks;
             if (got.outcome == .missing) return self.say("Tailscale isn't installed", .{});
-            return self.say("Can't switch: {s}", .{if (got.reason.len > 0) got.reason else "no answer"});
+            return self.say("Can't switch: {s}", .{got.why()});
         }
         if (self.profiles.find(id)) |index| self.profiles.activate(index);
         self.tailnet = .{};
