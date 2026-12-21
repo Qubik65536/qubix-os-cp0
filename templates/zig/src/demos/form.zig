@@ -107,6 +107,33 @@ const Form = struct {
     }
 };
 
+/// A press and its release, as the keyboard sends them.
+fn tap(form: *Form, event: kit.KeyEvent) Reply {
+    const reply = form.handleKey(event);
+    var release = event;
+    release.down = false;
+    _ = form.handleKey(release);
+    return reply;
+}
+
+test "a field types Space, switches language and keeps Esc while a word is spelled" {
+    var form: Form = .{};
+    const ctrl_space: kit.KeyEvent = .{ .key = .{ .named = .space }, .down = true, .ctrl = true };
+    const esc: kit.KeyEvent = .{ .key = .{ .named = .esc }, .down = true };
+    _ = tap(&form, .{ .key = .{ .named = .space }, .down = true });
+    try std.testing.expectEqualStrings("Washers ", form.name.text());
+    _ = tap(&form, ctrl_space);
+    _ = tap(&form, .{ .key = .{ .character = 'n' }, .down = true });
+    try std.testing.expect(form.name.isComposing());
+    try std.testing.expectEqual(Reply.stay, tap(&form, esc));
+    try std.testing.expect(!form.name.isComposing());
+    try std.testing.expectEqualStrings("Washers ", form.name.text());
+    // Two taps of Ctrl+Space bring English back, and the next Esc leaves.
+    _ = tap(&form, ctrl_space);
+    try std.testing.expectEqual(kit.InputLanguage.english, form.name.language());
+    try std.testing.expectEqual(Reply.leave, tap(&form, esc));
+}
+
 pub const demo = Demo.of(Form, .{
     .info = .{
         .name = "Form",

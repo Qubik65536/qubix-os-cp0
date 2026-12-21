@@ -1,5 +1,6 @@
 //! Text entry: a field where plain letters type, with Backspace and a line to commit.
 
+const std = @import("std");
 const kit = @import("kit");
 const Demo = @import("../demo.zig").Demo;
 const Reply = @import("../demo.zig").Reply;
@@ -59,6 +60,25 @@ const TextEntry = struct {
         });
     }
 };
+
+/// A press and its release, as the keyboard sends them.
+fn tap(entry: *TextEntry, event: kit.KeyEvent) void {
+    _ = entry.handleKey(event);
+    var release = event;
+    release.down = false;
+    _ = entry.handleKey(release);
+}
+
+test "Enter keeps the Pinyin letters first, and commits the line at the next press" {
+    var entry: TextEntry = .{};
+    tap(&entry, .{ .key = .{ .named = .space }, .down = true, .ctrl = true });
+    for ("ni") |letter| tap(&entry, .{ .key = .{ .character = letter }, .down = true });
+    tap(&entry, .{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqualStrings("ni", entry.line.text());
+    try std.testing.expectEqual(0, entry.count);
+    tap(&entry, .{ .key = .{ .named = .enter }, .down = true });
+    try std.testing.expectEqual(1, entry.count);
+}
 
 pub const demo = Demo.of(TextEntry, .{
     .info = .{
