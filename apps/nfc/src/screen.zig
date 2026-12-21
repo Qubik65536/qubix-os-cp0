@@ -907,8 +907,10 @@ pub const Nfc = struct {
             // The question gives its own.
             .read => if (self.asking_open)
                 &.{}
+                // Five don't fit the bar, so a link leaves N out: a new note is started more often
+                // from a screen that shows no link, where its hint stays.
             else if (has_link)
-                &.{ .{ .key = "ent", .action = "open" }, .{ .key = "s", .action = "share" }, .{ .key = "n", .action = "note" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
+                &.{ .{ .key = "ent", .action = "open" }, .{ .key = "s", .action = "share" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
             else if (can_share)
                 &.{ .{ .key = "s", .action = "share" }, .{ .key = "n", .action = "note" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } }
             else if (self.found == .tag)
@@ -1274,6 +1276,15 @@ fn tapLink(screen: *Nfc, uri: []const u8) !void {
     screen.poll();
 }
 
+/// Lays out a frame and checks that the hint bar holds every hint the screen gives.
+fn expectHintsFit(screen: *const Nfc) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    screen.view(&ui);
+    ui.end();
+    try std.testing.expectEqual(screen.hints().len, ui.fittingHints().len);
+}
+
 /// Lays out a frame and checks that the question lies between the bars, so that no line of
 /// it is cut.
 fn expectQuestionFits(screen: *const Nfc) !void {
@@ -1301,6 +1312,7 @@ test "only an http or https link is opened, and other URIs are only shown" {
     }
     for ([_][]const u8{ "http://example.org/", "HTTPS://example.org/guide" }) |uri| {
         try tapLink(screen, uri);
+        try expectHintsFit(screen);
         _ = pressNamed(screen, .enter);
         try std.testing.expect(screen.asking_open);
         try std.testing.expectEqualStrings(uri, screen.address[0..screen.address_len]);
@@ -1589,6 +1601,7 @@ test "without a reader or tag, and in every state for the pictures, it renders" 
         tapSample(&test_screen, if (view == .music) "06-music-card.tag" else "05-event.tag");
         const shown = Nfc.showing(std.testing.io, test_screen.reader, test_screen.library, view);
         if (view != .read) try std.testing.expectEqual(view, shown.view_kind);
+        try expectHintsFit(&shown);
         renderBoth(&shown);
     }
 }

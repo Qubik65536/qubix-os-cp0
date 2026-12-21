@@ -2064,7 +2064,8 @@ Esc. Music cards map a tag to an album in the library's `cards.txt`; without a l
 tag reads as what it holds, a test checks it. The NFC chip's driver only checks its ID.
 The screens are built from the kit's elements: the share methods are a list and writing
 shows a progress bar. N on Read writes a plain-text note in the kit's text field, with Pinyin
-through Ctrl+Space. Enter takes it to Share and Esc drops it; Esc in Share returns to the note.
+through Ctrl+Space. N's hint shows on Read, except beside a link, whose Enter, S, Tab and Esc
+fill the bar; N still works there. Enter takes it to Share and Esc drops it; Esc in Share returns to the note.
 An empty note isn't shared: Enter says "Type a note first" where the label was. A note holds
 252 bytes, so that it fits one short NDEF text record; a key past that changes nothing and
 says "A note holds 252 bytes". The note's language is `zh` when it has a Chinese character,
