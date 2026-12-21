@@ -50,7 +50,8 @@ pub const KeyLab = struct {
     }
 
     pub fn handleKey(self: *KeyLab, event: kit.KeyEvent) kit.Action {
-        if (!event.down or event.ctrl or event.alt) return .none;
+        // Each press counts once, however long the key is held.
+        if (!event.down or event.repeat or event.ctrl or event.alt) return .none;
         switch (event.key) {
             .character => |character| if (history.shown(character)) |key| {
                 self.replay = null;
@@ -219,6 +220,19 @@ test "typing during a replay stops it, and other keys are left out" {
     typeText(&key_lab, "7");
     try std.testing.expectEqual(null, key_lab.replay);
     try std.testing.expectEqualStrings("QUBIX7", key_lab.history.items());
+}
+
+test "a held key is one press, and a held Space doesn't start the replay again" {
+    var key_lab: KeyLab = .{};
+    typeText(&key_lab, "ab");
+    for (0..20) |_| _ = key_lab.handleKey(.{ .key = .{ .character = 'b' }, .down = true, .repeat = true });
+    try std.testing.expectEqualStrings("AB", key_lab.history.items());
+    _ = press(&key_lab, .{ .named = .space });
+    for (0..30) |_| {
+        _ = key_lab.handleKey(.{ .key = .{ .named = .space }, .down = true, .repeat = true });
+        key_lab.tick(30);
+    }
+    try std.testing.expectEqual(null, key_lab.replay);
 }
 
 test "every state renders in both themes" {
