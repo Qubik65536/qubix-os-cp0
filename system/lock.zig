@@ -41,14 +41,6 @@ fn printUptime(buffer: []u8, minutes: u32) []const u8 {
 /// The room for a value beside its label, in characters of the mono font.
 const value_room = @divTrunc(panel.x + panel.w - 8 - (left + 36), kit.mono.advance);
 
-/// A name that fits beside its label. A longer one is cut and ends in ~, as on Home's tiles.
-fn fitted(name: []const u8, buffer: *[value_room]u8) []const u8 {
-    if (name.len <= value_room) return name;
-    @memcpy(buffer[0 .. value_room - 1], name[0 .. value_room - 1]);
-    buffer[value_room - 1] = '~';
-    return buffer;
-}
-
 fn drawStatus(canvas: *kit.Canvas, context: kit.Context, network: []const u8) void {
     const status = context.status;
     var network_buffer: [value_room]u8 = undefined;
@@ -57,7 +49,7 @@ fn drawStatus(canvas: *kit.Canvas, context: kit.Context, network: []const u8) vo
     var uptime_buffer: [16]u8 = undefined;
     const lines = [_][2][]const u8{
         .{ "bat", std.fmt.bufPrint(&battery_buffer, "{d}%{s}", .{ status.battery, charging }) catch unreachable },
-        .{ "net", if (status.wifi == 0) "off" else if (network.len > 0) fitted(network, &network_buffer) else "wi-fi" },
+        .{ "net", if (status.wifi == 0) "off" else if (network.len > 0) kit.fit(network, value_room, .{}, &network_buffer) else "wi-fi" },
         .{ "cap", switch (status.cap) {
             .none => "none",
             .lora => "lora + gps",
@@ -183,8 +175,8 @@ test "the screen goes dark after the timeout, and the first key only wakes it" {
 
 test "a long network name is cut to fit" {
     var buffer: [value_room]u8 = undefined;
-    try std.testing.expectEqualStrings("home", fitted("home", &buffer));
-    const cut = fitted("a-network-with-a-very-long-name", &buffer);
+    try std.testing.expectEqualStrings("home", kit.fit("home", value_room, .{}, &buffer));
+    const cut = kit.fit("a-network-with-a-very-long-name", value_room, .{}, &buffer);
     try std.testing.expectEqual(value_room, cut.len);
     try std.testing.expectEqual('~', cut[cut.len - 1]);
 }

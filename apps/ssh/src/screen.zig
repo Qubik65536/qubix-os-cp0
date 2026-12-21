@@ -77,15 +77,6 @@ pub const Places = struct {
     device: ?[]const u8 = null,
 };
 
-/// A name in `room` characters; a longer one is cut and ends in ~.
-fn fitted(name: []const u8, room: usize, buffer: []u8) []const u8 {
-    if (name.len <= room) return name;
-    const kept = @min(room -| 1, buffer.len - 1);
-    @memcpy(buffer[0..kept], name[0..kept]);
-    buffer[kept] = '~';
-    return buffer[0 .. kept + 1];
-}
-
 /// Whether host `a` comes before `b` among the hosts that aren't pinned: alphabetical
 /// without regard to case, then by bytes, so that the order is always the same.
 fn alphabetical(hosts: *const config.Hosts, a: u8, b: u8) bool {
@@ -315,9 +306,9 @@ pub const Ssh = struct {
         var detail_buffer: [40]u8 = undefined;
         // The name keeps up to half the room, and the destination gets the rest.
         const name_room = @min(host.name.len, row_room / 2);
-        const detail = fitted(config.destination(host, &destination_buffer), row_room - name_room - 1, &detail_buffer);
+        const detail = kit.fit(config.destination(host, &destination_buffer), row_room - name_room - 1, .{}, &detail_buffer);
         var name_buffer: [64]u8 = undefined;
-        const name = fitted(host.name.slice(), row_room - detail.len - 1, &name_buffer);
+        const name = kit.fit(host.name.slice(), row_room - kit.cells(detail) - 1, .{}, &name_buffer);
         return .{
             .label = ui.print("{s}{s}", .{ if (self.isPinned(row)) pin_marker else "  ", name }),
             .value = ui.keepBytes(detail),

@@ -184,23 +184,6 @@ fn columnsFor(line_count: usize) usize {
     return @intCast(@divTrunc(content_width - textLeft(line_count), kit.mono.advance));
 }
 
-/// A name cut to a number of cells, ending in ~ when it was cut. Characters stay whole.
-fn fitted(line: []const u8, cells: usize, buffer: []u8) []const u8 {
-    if (kit.cells(line) <= cells and line.len <= buffer.len) return line;
-    var used: usize = 0;
-    var kept: usize = 0;
-    while (kept < line.len) {
-        const decoded = kit.utf8.decode(line, kept);
-        const width = kit.cellsOf(decoded.code);
-        if (used + width > cells -| 1 or kept + decoded.length >= buffer.len) break;
-        used += width;
-        kept += decoded.length;
-    }
-    @memcpy(buffer[0..kept], line[0..kept]);
-    buffer[kept] = '~';
-    return buffer[0 .. kept + 1];
-}
-
 /// Words for the errors that a save meets most often.
 fn describeError(err: anyerror) []const u8 {
     return switch (err) {
@@ -1061,7 +1044,7 @@ pub const Editor = struct {
         for (labels[0..shown], self.documents[first..][0..shown]) |*label, *tab| {
             var fit_buffer: [80]u8 = undefined;
             const star = if (tab.isModified()) " *" else "";
-            const name = fitted(tab.name(), cells - star.len, &fit_buffer);
+            const name = kit.fit(tab.name(), cells - star.len, .{}, &fit_buffer);
             label.* = ui.print("{s}{s}", .{ name, star });
         }
         return ui.tabs(&.{ .selected = self.current - first }, labels[0..shown], .{});
@@ -1074,7 +1057,7 @@ pub const Editor = struct {
         return ui.column().padding(.medium).gap(.medium).children(.{
             ui.text("This file isn't open.").color(.highlight),
             ui.text(ui.keepBytes(refused.refusal.?.describe(&reason_buffer))).color(.name),
-            ui.text(ui.keepBytes(fitted(refused.path(), room, &path_buffer))),
+            ui.text(ui.keepBytes(kit.fit(refused.path(), room, .{}, &path_buffer))),
         });
     }
 

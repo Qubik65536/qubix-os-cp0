@@ -69,12 +69,6 @@ fn describe(problem: anyerror) []const u8 {
     };
 }
 
-/// A title that fits its room. A longer one is cut and ends in ~, as on Home.
-fn fitted(ui: *kit.Ui, text: []const u8, room: usize) []const u8 {
-    if (text.len <= room) return text;
-    return ui.print("{s}~", .{text[0 .. room - 1]});
-}
-
 /// The selected row of a list, and the first row in view.
 const Selection = struct {
     index: usize = 0,
@@ -454,8 +448,9 @@ pub const Store = struct {
         const filled = ui.theme.selected == .fill;
         for (rows_[0..shown.len], shown, first..) |*row, item, index| {
             const status = apps_.status(item);
+            var title_buffer: [4 * title_room]u8 = undefined;
             row.* = .{
-                .label = fitted(ui, apps_.title(item), title_room),
+                .label = ui.keepBytes(kit.fit(apps_.title(item), title_room, .{}, &title_buffer)),
                 .value = status.label(),
                 .bitmap = apps_.icon(item),
                 .icon = .apps,

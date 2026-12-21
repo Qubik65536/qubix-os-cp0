@@ -104,15 +104,6 @@ fn moves(event: kit.KeyEvent) bool {
     return isUp(event) or isDown(event) or event.is(.left) or event.is(.right) or isLetter(event, 'z') or isLetter(event, 'c');
 }
 
-/// Text that fits "room" characters; a longer one is cut and ends in ~.
-fn fitted(text: []const u8, room: usize, buffer: []u8) []const u8 {
-    if (text.len <= room) return text;
-    const kept = @min(room -| 1, buffer.len - 1);
-    @memcpy(buffer[0..kept], text[0..kept]);
-    buffer[kept] = '~';
-    return buffer[0 .. kept + 1];
-}
-
 /// The line of a recorded ping file for the given ping, so repeated pings walk through it.
 fn recordedLine(text: []const u8, index: u32) []const u8 {
     var count: u32 = 0;
@@ -532,7 +523,7 @@ pub const Tailscale = struct {
         const strong = device.online and !std.mem.eql(u8, path, "relay") and !std.mem.eql(u8, path, "no reply");
         var name: [name_room + 1]u8 = undefined;
         return .{
-            .label = ui.keepBytes(fitted(device.name(), name_room, &name)),
+            .label = ui.keepBytes(kit.fit(device.name(), name_room, .{}, &name)),
             .value = ui.print("{s:<9}{s:>7}", .{ path, ms }),
             .icon = .network,
             .value_color = if (strong and index != self.selected) .name else null,
@@ -553,7 +544,7 @@ pub const Tailscale = struct {
         if (self.problemNote(ui)) |note| return ui.add(note);
         var cut: [32]u8 = undefined;
         ui.add(.{
-            ui.textf("{s} / {d} online", .{ fitted(self.tailnet.name(), 26, &cut), self.tailnet.online() }).paddingX(.small),
+            ui.textf("{s} / {d} online", .{ kit.fit(self.tailnet.name(), 26, .{}, &cut), self.tailnet.online() }).paddingX(.small),
             self.window(ui, self.selected, self.tailnet.count, deviceItem),
         });
     }
@@ -595,7 +586,7 @@ pub const Tailscale = struct {
         const device = self.selectedDevice() orelse return;
         const history = &self.extras[self.selected].history;
         var cut: [24]u8 = undefined;
-        const name = fitted(device.name(), 20, &cut);
+        const name = kit.fit(device.name(), 20, .{}, &cut);
         const checking = device.online and self.isChecking(device.name());
         // An offline device keeps no live readings.
         const now = if (device.online) history.latest(0) else null;
@@ -616,7 +607,7 @@ pub const Tailscale = struct {
     fn profileItem(self: *const Tailscale, ui: *kit.Ui, index: usize) kit.ui.ListItem {
         const profile = &self.profiles.profiles[index];
         var name: [24]u8 = undefined;
-        return .{ .label = ui.keepBytes(fitted(profile.name(), 24, &name)), .value = if (profile.active) "active" else "saved", .icon = .network };
+        return .{ .label = ui.keepBytes(kit.fit(profile.name(), 24, .{}, &name)), .value = if (profile.active) "active" else "saved", .icon = .network };
     }
 
     fn networksView(self: *const Tailscale, ui: *kit.Ui) void {
