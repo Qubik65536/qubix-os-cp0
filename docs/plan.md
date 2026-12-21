@@ -403,14 +403,22 @@ and how it is checked, and what is left to check on the device.
   - [x] E3. The lessons affected by input: a held Enter into a demo, Help over Hold key,
     Ctrl+C in Slider, Checkbox toggling once, Modifiers and Key events showing every flag.
 - Group 2, screen and control contracts
-  - [ ] A1. A screen's view returns `kit.Screen`
-  - [ ] A2. Composition predictable from the type and method name
-  - [ ] A3. Lifetimes and copying visible
+  - [x] A1. A screen's view returns `kit.Screen`: `view(self, b: kit.Builder) kit.Screen` with
+    title, body, hints, layers and status; old `view(ui)` still runs on the same renderer.
+    Search and Settings migrated with identical pixels (800 random frames for Search);
+    Counter, Inventory, Stopwatch and Tools in `kit/examples/tools`. Same on the device.
+  - [x] A2. Composition predictable: every child slot takes one element, an optional one or a
+    list; borders and overflow compose; text alignment apart from child placement.
+  - [x] A3. Lifetimes visible: builder text is copied into the frame (`b.format`,
+    `b.borrowText`); misuse is recorded and logged once. Frame storage: Settings 137 B and
+    36 elements per frame, of 8 KiB and 256.
   - [ ] A5. Navigation shared by custom and standard menus
   - [ ] B2. One focus and text input contract (form focus, typed change events)
   - [ ] B3. Interaction state reused like rendering
   - [ ] B4. Modal behaviour as an explicit policy, named confirmation outcomes
-  - [ ] Hints generated from active bindings
+  - [x] Hints generated from active bindings: `kit.Bindings` with `match`, `hints`, `remap`,
+    `relabel` and `group`; a dialog's hints replace the screen's and come back; `.back`
+    joins `kit.Action`.
 - Group 3, layout, limits and shared controls
   - [ ] C1. Predictable available space
   - [ ] C2. Narrow, long and dense content
