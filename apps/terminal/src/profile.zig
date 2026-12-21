@@ -57,16 +57,21 @@ pub fn load(io: std.Io, environment: *const std.process.Environ.Map) Profile {
     return parse(text);
 }
 
+/// Whether the program at `path` is there and may run.
+fn canRun(io: std.Io, path: []const u8) bool {
+    const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch return false;
+    if (stat.kind != .file) return false;
+    std.Io.Dir.cwd().access(io, path, .{ .execute = true }) catch return false;
+    return true;
+}
+
 /// Where a program lies in PATH, if it is there and may run.
 pub fn findProgram(io: std.Io, environment: *const std.process.Environ.Map, name: []const u8, buffer: []u8) ?[]const u8 {
     const search = environment.get("PATH") orelse return null;
     var folders = std.mem.tokenizeScalar(u8, search, ':');
     while (folders.next()) |folder| {
         const path = std.fmt.bufPrint(buffer, "{s}/{s}", .{ folder, name }) catch continue;
-        const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch continue;
-        if (stat.kind != .file) continue;
-        std.Io.Dir.cwd().access(io, path, .{ .execute = true }) catch continue;
-        return path;
+        if (canRun(io, path)) return path;
     }
     return null;
 }
@@ -85,9 +90,19 @@ fn writeStarshipPreset(arena: std.mem.Allocator, io: std.Io, environment: *const
     return writeStateFile(arena, io, environment, "terminal/starship.toml", starship_preset);
 }
 
-/// The user's shell with Terminal's prompt, through Terminal's rc file when it is bash.
+/// The user's shell with Terminal's prompt, through Terminal's rc file when it is bash. When
+/// SHELL names a program that can't run, it is /bin/sh, with a notice that says so.
 pub fn prepareShell(arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) !ptys.Command {
-    const bash = ptys.shellKind(ptys.Command.shellPath(environment)) == .bash;
+    const path = ptys.Command.shellPath(environment);
+    if (!canRun(io, path)) {
+        // sh gets its own prompt, since it can't read that of bash or zsh.
+        var plain = try environment.clone(arena);
+        try plain.put("SHELL", "/bin/sh");
+        var command = try ptys.Command.shell(arena, &plain, null, null);
+        command.notice = try std.fmt.allocPrint(arena, "can't run {s}: using sh.", .{std.fs.path.basenamePosix(path)});
+        return command;
+    }
+    const bash = ptys.shellKind(path) == .bash;
     if (!bash) return ptys.Command.shell(arena, environment, null, null);
     const rc = writeStateFile(arena, io, environment, "terminal/bashrc", bash_rc);
     return ptys.Command.shell(arena, environment, rc, writeStarshipPreset(arena, io, environment));
@@ -133,7 +148,7 @@ pub fn prepareFish(arena: std.mem.Allocator, io: std.Io, environment: *const std
         if (fishCommand(arena, environment, fish, writeStarshipPreset(arena, io, environment))) |command| return command else |_| {}
     }
     var command = try prepareShell(arena, io, environment);
-    const shell = std.fs.path.basenamePosix(ptys.Command.shellPath(environment));
+    const shell = std.fs.path.basenamePosix(std.mem.span(command.path));
     command.notice = try std.fmt.allocPrint(arena, "fish isn't installed: using {s}.", .{shell});
     return command;
 }
@@ -274,12 +289,28 @@ test "fish is found in PATH; without it the shell runs and says why" {
     var environment = std.process.Environ.Map.init(arena.allocator());
     try environment.put("PATH", folder);
     try environment.put("HOME", folder);
-    try environment.put("SHELL", "/bin/zsh");
+    const shell = try std.fmt.allocPrint(arena.allocator(), "{s}/zsh", .{folder});
+    try environment.put("SHELL", shell);
+
+    // SHELL names a program that isn't there: sh runs, with a prompt that it can read.
+    const missing = try prepareShell(arena.allocator(), io, &environment);
+    try std.testing.expectEqualStrings("/bin/sh", std.mem.span(missing.path));
+    try std.testing.expectEqualStrings("can't run zsh: using sh.", missing.notice.?);
+    var index: usize = 0;
+    while (missing.envp[index]) |entry| : (index += 1) {
+        const variable = std.mem.span(entry);
+        try std.testing.expect(!std.mem.startsWith(u8, variable, "PS1=") or std.mem.find(u8, variable, "${PWD}") != null);
+    }
+    try directory.dir.writeFile(io, .{ .sub_path = "zsh", .data = "#!/bin/sh\n" });
+    const zsh = try directory.dir.openFile(io, "zsh", .{});
+    try zsh.setPermissions(io, .executable_file);
+    zsh.close(io);
+    try std.testing.expectEqual(null, (try prepareShell(arena.allocator(), io, &environment)).notice);
 
     var fish_buffer: [max_path]u8 = undefined;
     try std.testing.expectEqual(null, findProgram(io, &environment, "fish", &fish_buffer));
     const fallback = try prepareFish(arena.allocator(), io, &environment);
-    try std.testing.expectEqualStrings("/bin/zsh", std.mem.span(fallback.path));
+    try std.testing.expectEqualStrings(shell, std.mem.span(fallback.path));
     try std.testing.expectEqualStrings("fish isn't installed: using zsh.", fallback.notice.?);
 
     // A file named fish that may not run doesn't count; one that may, does.
