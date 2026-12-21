@@ -3,8 +3,7 @@
 //! pipe, so a long recording starts at once and a full card doesn't matter. afplay on macOS
 //! reads only files, so there the rest of the recording is copied to a hidden clip,
 //! .playing.wav. QUBIX_AUDIO_OUT names one of them, or "none" for silence. Without a player the
-//! position still moves, silently, and the screen says why. Untested on a device.
-
+//! position still moves, silently, and the screen says why.
 const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");

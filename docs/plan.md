@@ -11,31 +11,25 @@ device.
 
 > [!IMPORTANT]
 > Qubix OS first ran on a CardputerZero on Dec 21, 2026: `./qubix push` opens it there.
-> Most apps have only been tested with the emulator and simulated Linux files. Track
+> The apps for the caps have only been tested with simulated hardware. Track
 > [hardware checks](device.md#to-check).
 
-**Check every app that is built**, one after the other, in this order: the system and the
-kit; Settings, Files, Terminal, Editor, Calculator, Network, SSH, Tailscale and Keyboard; the
-language apps, Store, Recorder, Scope, Tracker, Camera and the games; then the apps that need
-a cap or an infrared remote.
+**Build what is decided**, as listed under [Where things stand](#where-things-stand-dec-21-2026):
+the chart options, Fn+H help, the shared clipboard, the 13 example reports, and the official
+catalogue in the [Store](design.md#store), so that every official app installs and can be used
+from Home. The Store's [open points](design.md#store) are design rounds.
 
-1. On the desk: compare the [design](design.md), the code, the tests and the pictures.
-2. On the device: open the app with `./qubix push`, do its main tasks and look at each screen.
-3. Fix each bug with a test that fails without the fix. A new function is a
-   [design round](../AGENTS.md#design-round) first.
-4. Move what was checked out of [To check](device.md#to-check).
-
-The lists under [Core apps](#6-core-apps) and
-[Network and hardware tools](#7-network-and-hardware-tools) say what to try in each app.
+Before it, on Dec 21, 2026, every app was compared with its design, code, tests and pictures,
+and every bug found got a fix with a test. On the device, all that need no cap were opened and
+tried. Still to try there: Listener, NFC and Infrared, which speak to their hardware as soon
+as they open, and Keyboard, GPS and Messages with their hardware.
 
 ### Where things stand (Dec 21, 2026)
 
 Read this first when picking up the work.
 
 **Built.** Every Home tile opens a first version of its app, all tested headless with
-simulated hardware. On the device, the key codes, held Esc and Tab, the modifiers, the
-disabled colour, Terminal's prompt, the lessons, Search, Settings, Calculator, a starter app
-and the Christmas tree have been checked. The apps are Settings, Files, Terminal, Network with Wi-Fi channels, SSH, Keyboard
+simulated hardware. The apps that need no cap have been tried on the device. The apps are Settings, Files, Terminal, Network with Wi-Fi channels, SSH, Keyboard
 and mouse, GPS, Messages, the Sub-GHz listener, NFC, Calculator, Editor, Tailscale, Python,
 OCaml, Rust, Go, Infrared, Store, Recorder, Scope, Tracker, Camera, Trace, Bank Shot and
 Key Lab. Home has Quick Controls, settings in Search, number keys, the app switcher, Tab
@@ -326,17 +320,13 @@ What to try in each:
 
 In this order:
 
-1. **Build what is decided**, as listed under [Where things stand](#where-things-stand-dec-21-2026):
-   the 13 example reports, the shared clipboard, Fn+H help, the chart options, and the
-   official catalogue in the [Store](design.md#store), so that every official app installs and
-   can be used from Home. The Store's [open points](design.md#store) are design rounds.
-2. **Choose what is open**, one design round at a time: more settings (time zone, device
+1. **Choose what is open**, one design round at a time: more settings (time zone, device
    name, SSH server, key sounds and others), then the folder that [themes](design.md#themes)
    come from.
-3. **Grow the apps** where the [design](design.md) still says planned: connect the settings to
+2. **Grow the apps** where the [design](design.md) still says planned: connect the settings to
    the hardware, the menu of a Home tile, switching the default launcher, Bluetooth LE in
    Keyboard, voice audio in Messages, and applying OS setup.
-4. **The Debian package and the first release**, [below](#8-on-the-device).
+3. **The Debian package and the first release**, [below](#8-on-the-device).
 
 ## Later
 

@@ -1104,7 +1104,7 @@ way before a key closes it. On the alternate screen, where `vi` and `less` run, 
 are the program's, and the hint bar names only F6. A pager that stays on the main screen, as
 `git log` starts `less`, doesn't get them: there Space and B turn its pages. Lines go into
 the scrollback at 40 and 80 columns and after F6. `clear` empties it, as in xterm, and
-Ctrl+L keeps it. Tested headless, with bash and `less` on macOS; not yet on the device.
+Ctrl+L keeps it. Tested headless, with bash and `less` on macOS, and on the device on Dec 21, 2026, with `less` and `top` too.
 
 **Decided (Dec 20, 2026): Alt+PgUp and Alt+PgDn are the wheel.** The device has no mouse.
 When a program asks for mouse reports (modes 1000, 1002 or 1003), such as `less` or `vi`
@@ -1322,8 +1322,8 @@ Tab shows a second set of keys: n makes a file, m a
 folder, r renames and d deletes after asking. The name field is the kit's text field, so
 Ctrl+Space types names in [Pinyin](#simplified-chinese-input), such as `A你好B`. Nothing
 outside the home folder can be deleted. Tested headless with `apps/files/sample` and
-temporary folders, in both themes, and through the system as the emulator runs it; not yet
-on the device.
+temporary folders, in both themes, and through the system as the emulator runs it. Making,
+opening and renaming were tried on the device on Dec 21, 2026.
 
 | Rename | Delete |
 | --- | --- |
@@ -1489,7 +1489,8 @@ down clears its address, mask and gateway, and without a default route the detai
 [channel chart](#wi-fi-channels), and the signal in dBm.
 `QUBIX_LINUX_ROOT=apps/network/sample` shows simulated files in the emulator. Tested
 headless with simulated files, with links going down and coming back, and in a Linux container
-with two links on one network and a tunnel, where each shows its own address; not yet on the device.
+with two links on one network and a tunnel, where each shows its own address. The connection and the scan were
+checked on the device on Dec 21, 2026.
 
 The IP panel in Network shows the CardputerZero's local Wi-Fi and
 Ethernet addresses together. Use `F/X` to select a connection. Its network mask,
@@ -2397,7 +2398,8 @@ panic, the OCaml compiler's `File "..."` place followed by its `Error`, an uncau
 exception, and yaegi's errors. A line that a program prints, such as `errors: 0` or
 `Line 3`, stays ordinary output. The test of a run uses a stand-in for `python3` on a real
 pseudoterminal. On macOS, a file in each language also ran with the real tools, by hand.
-Not checked on the device.
+On the device, Python's prompt, `input()` and Ctrl+C were checked on Dec 21, 2026. The other
+languages say there which program is missing.
 The interactive prompts of `python3`, `ocaml` and `yaegi` have live tests, which run
 where the interpreter is installed. The one for `python3` also passes in an arm64 Linux
 container.
@@ -2532,8 +2534,9 @@ again when it is back. A USB webcam is read through V4L2 (YUYV only); in the emu
 screen fills the display without the bars; Gallery has them, with the photo from edge to
 edge between them. It opens on the newest; Z goes to older photos and C to newer ones,
 wrapping at the ends. Esc returns to the same zoom and framing. Tested headless, with
-stand-ins for the camera programs. On the device the preview and saving work; the turned
-picture, the sensor mode, leaving the front and a webcam are untested.
+stand-ins for the camera programs. On the device, checked on Dec 21, 2026: the picture is upright,
+a photo shows what the viewfinder framed at 1× and zoomed, one press takes one photo, and
+the sensor is free while the app is out of the front. A webcam is untested.
 
 At 1×, fit the entire photo on the screen. Keep its proportions
 and use the side margins for controls. Leave the image clear from edge to
@@ -2548,8 +2551,7 @@ scale follows the zoom level. On the right, the aperture icon flashes when
 you take a photo. After a successful save, the count increases and the
 thumbnail above `4` shows the latest shot. A failed save leaves both unchanged.
 
-The sketches use an illustrated 4∶3 scene and example zoom levels. The
-[camera's output format and framing](device.md#to-check) still need a device check.
+The sketches use an illustrated 4∶3 scene and example zoom levels.
 
 Press `C` to zoom in and `Z` to zoom out. Enter or `6` takes a photo.
 Press `4` to open Gallery. Use `Z/C` there to browse the shots.
