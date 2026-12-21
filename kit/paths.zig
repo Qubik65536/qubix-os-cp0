@@ -8,6 +8,7 @@
 //!     settings an app keeps    ~/.config/qubix/terminal.conf       config("terminal.conf")
 //!     state it can rebuild     ~/.local/state/qubix/editor         state("editor")
 
+const builtin = @import("builtin");
 const std = @import("std");
 
 const Map = std.process.Environ.Map;
@@ -47,6 +48,18 @@ pub fn state(environment: *const Map, name: []const u8, buffer: []u8) ?[]const u
     return inBase(environment, "XDG_STATE_HOME", ".local/state", name, buffer);
 }
 
+/// PATH with ~/.local/bin in front, where a user puts programs of their own, such as yaegi. A
+/// login shell adds it, but a service starts Qubix without one. Null when nothing changes.
+pub fn withUserPrograms(allocator: std.mem.Allocator, environment: *const Map) !?[]const u8 {
+    if (builtin.os.tag == .windows) return null;
+    const user = nonEmpty(environment.get("HOME")) orelse return null;
+    const path = environment.get("PATH") orelse "";
+    const folder = try std.fmt.allocPrint(allocator, "{s}/.local/bin", .{user});
+    var folders = std.mem.tokenizeScalar(u8, path, ':');
+    while (folders.next()) |each| if (std.mem.eql(u8, each, folder)) return null;
+    return if (path.len == 0) folder else try std.fmt.allocPrint(allocator, "{s}:{s}", .{ folder, path });
+}
+
 /// Makes the folder that holds a file, and the folders above it, so that the file can be
 /// written.
 pub fn makeParent(io: std.Io, path: []const u8) !void {
@@ -83,6 +96,20 @@ test "state goes to the state folder" {
     try std.testing.expectEqualStrings("/state/qubix/editor", state(&environment, "editor", &buffer).?);
     try environment.put("QUBIX_HOME", "/tmp/try");
     try std.testing.expectEqualStrings("/tmp/try/.local/state/qubix/editor", state(&environment, "editor", &buffer).?);
+}
+
+test "the user's own programs come first in PATH, once" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var environment: Map = .init(arena.allocator());
+    try environment.put("PATH", "/usr/bin:/bin");
+    try std.testing.expectEqual(null, try withUserPrograms(arena.allocator(), &environment));
+    try environment.put("HOME", "/home/pi");
+    const path = (try withUserPrograms(arena.allocator(), &environment)).?;
+    try std.testing.expectEqualStrings("/home/pi/.local/bin:/usr/bin:/bin", path);
+    try environment.put("PATH", path);
+    try std.testing.expectEqual(null, try withUserPrograms(arena.allocator(), &environment));
 }
 
 test "the folder of a file is made" {

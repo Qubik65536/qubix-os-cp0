@@ -58,6 +58,8 @@ fn reloadApps() @import("apps.zig").Pages {
 pub fn main(init: std.process.Init) !void {
     started = init;
     const arena = init.arena.allocator();
+    // For the apps it opens, which look for programs such as yaegi and whisper-cli.
+    if (try kit.paths.withUserPrograms(arena, init.environ_map)) |path| try init.environ_map.put("PATH", path);
     // The built-in apps lie beside the system.
     const folder = std.process.executableDirPathAlloc(init.io, arena) catch null;
     installed.findBuiltIn(arena, init.io, folder);

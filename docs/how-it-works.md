@@ -558,6 +558,11 @@ C interface (see below). Their own standard libraries run programs and write fil
 WAV stay in Zig until an app in another language needs them. When an app quits, the system
 reads the installed apps again, so an app that the Store installed appears on Home at once.
 
+The system puts `~/.local/bin` in front of `PATH` for the programs it opens, so that a program
+which the user puts there, such as `yaegi`, is found. A program on a pseudoterminal, in
+Terminal or a language app, starts with its signals as usual, so Ctrl+C stops it however
+Qubix was started.
+
 The language apps open their REPL on a pseudoterminal with echo off, and set prompts of their
 own where the interpreter allows, so the screen knows when an entry has finished. Python,
 OCaml and Go have a REPL; Rust has none, so its list has no prompt row. yaegi, Go's
