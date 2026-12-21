@@ -29,6 +29,9 @@ fn drawCentred(canvas: *kit.Canvas, rect: kit.Rect, character: u8, color: kit.Co
     kit.mono.draw(canvas, x, y, &.{character}, color);
 }
 
+/// The keys that the hint bar has no room for, for the help on Fn+H.
+const other_keys = [_]kit.widgets.Hint{.{ .key = "0-9", .action = "type" }};
+
 pub const KeyLab = struct {
     history: History = .{},
     /// The press shown during a replay.
@@ -155,6 +158,17 @@ pub const KeyLab = struct {
         }
     }
 
+    fn hints(self: *const KeyLab) []const kit.widgets.Hint {
+        return if (self.history.count == 0) &.{
+            .{ .key = "a-z", .action = "type" },
+            .{ .key = "esc", .action = "back" },
+        } else &.{
+            .{ .key = "a-z", .action = "type" },
+            .{ .key = "spc", .action = "play" },
+            .{ .key = "esc", .action = "clear" },
+        };
+    }
+
     pub fn render(self: *const KeyLab, canvas: *kit.Canvas, context: kit.Context) void {
         const theme = context.theme;
         canvas.clear(theme.background);
@@ -162,14 +176,8 @@ pub const KeyLab = struct {
         self.renderPanel(canvas, theme);
         self.renderHistory(canvas, theme);
         kit.widgets.drawTitleBar(canvas, theme, if (self.replay == null) "key lab / live" else "key lab / replay", context.status);
-        kit.widgets.drawHintBar(canvas, theme, if (self.history.count == 0) &.{
-            .{ .key = "a-z", .action = "type" },
-            .{ .key = "esc", .action = "back" },
-        } else &.{
-            .{ .key = "a-z", .action = "type" },
-            .{ .key = "spc", .action = "play" },
-            .{ .key = "esc", .action = "clear" },
-        }, null);
+        kit.widgets.drawHintBar(canvas, theme, self.hints(), null);
+        kit.help.offer(context, self.hints(), &other_keys);
     }
 };
 
@@ -233,6 +241,23 @@ test "a held key is one press, and a held Space doesn't start the replay again" 
         key_lab.tick(30);
     }
     try std.testing.expectEqual(null, key_lab.replay);
+}
+
+test "Fn+H opens the help, and Esc closes it without leaving the game" {
+    var key_lab: KeyLab = .sketched();
+    const theme = kit.BuiltInTheme.default.load();
+    const context: kit.Context = .{ .theme = &theme, .status = .{} };
+    var help: kit.help.Layer = .{};
+    var held: kit.HeldKeys = .{};
+    for ([_]kit.NamedKey{ .help, .esc }, [_]bool{ true, false }) |name, is_open| {
+        const event: kit.KeyEvent = .{ .key = .{ .named = name }, .down = true };
+        try std.testing.expectEqual(kit.Action.none, help.handleKey(&key_lab, &held, event, &test_canvas, context));
+        try std.testing.expectEqual(is_open, help.is_open);
+    }
+    // The help adds no key that the hints have, and each one types.
+    for (key_lab.hints()) |hint| for (other_keys) |other| try std.testing.expect(!std.mem.eql(u8, hint.key, other.key));
+    typeText(&key_lab, "09");
+    try std.testing.expectEqualStrings("QUBIX09", key_lab.history.items());
 }
 
 test "every state renders in both themes" {
