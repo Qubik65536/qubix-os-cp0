@@ -563,6 +563,12 @@ pub const Infrared = struct {
         return .none;
     }
 
+    /// The system says the app left the front or came back. The release of a held Enter goes to
+    /// the next app, so its repeat codes end here.
+    pub fn focused(self: *Infrared, on: bool) void {
+        if (!on) self.hold = null;
+    }
+
     pub fn tickInterval(self: *const Infrared) ?u32 {
         if (self.hold) |hold| return @intCast(@max(1, (hold.next_us -| hold.elapsed_us + 999) / 1000));
         if (self.mode == .listening) return listen_ms;
@@ -638,8 +644,8 @@ pub const Infrared = struct {
 
     /// One of the two names while renaming: the focused one is a text field, the other looks
     /// like one without a cursor, with a quieter prompt.
-    fn nameField(ui: *kit.Ui, field: *const kit.TextField, prompt: []const u8, focused: bool) *kit.ui.Element {
-        if (focused) return ui.input(field, prompt);
+    fn nameField(ui: *kit.Ui, field: *const kit.TextField, prompt: []const u8, is_focused: bool) *kit.ui.Element {
+        if (is_focused) return ui.input(field, prompt);
         return ui.row().height(kit.ui.field_height).alignment(.center).paddingX(.medium).gap(.medium)
             .background(.tile).corners(.main).children(.{ ui.text(prompt).color(.text), ui.text(field.text()).color(.name) });
     }
@@ -950,6 +956,17 @@ test "a label with a space or a remote without a name isn't saved, and Pinyin ty
     // Without a file the names change in memory, and the line says so.
     try std.testing.expectEqual(Message.rename_not_saved, app.message);
     renderBoth(app);
+}
+
+test "a held button stops sending when the app leaves the front" {
+    const app = startSimulated(null);
+    _ = key(app, .{ .named = .enter }, true); // Power
+    play(app, 120);
+    try std.testing.expectEqual(2, test_simulated.sends);
+    app.focused(false);
+    app.tick(1000);
+    try std.testing.expectEqual(2, test_simulated.sends);
+    try std.testing.expectEqual(null, app.tickInterval());
 }
 
 test "a held button sends its frame, then repeat codes only while held" {
