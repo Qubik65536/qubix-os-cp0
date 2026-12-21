@@ -1,5 +1,6 @@
 (* Tests for the ./qubix command: names, app.conf, paths, Zig manifests and new apps; and that the
-   code samples of docs/how-it-works.md match the files they come from. *)
+   code samples and the component reference of docs/how-it-works.md match the files they come
+   from. *)
 
 open Qubix
 
@@ -167,6 +168,95 @@ let samples () =
   check "a sample that differs is found" (not (found_in [ "a"; "  b"; "c" ] [ "a"; "b" ]));
   check "a sample may leave lines out between paragraphs" (found_in [ "  a"; "  x"; "  b" ] [ "a"; ""; "b" ])
 
+(* The pieces of a line between pairs of backquotes, as Markdown shows them as code. *)
+let code_spans line =
+  let rec go from found =
+    match String.index_from_opt line from '`' with
+    | None -> List.rev found
+    | Some start -> (
+        match String.index_from_opt line (start + 1) '`' with
+        | None -> List.rev found
+        | Some stop -> go (stop + 1) (String.sub line (start + 1) (stop - start - 1) :: found))
+  in
+  go 0 []
+
+(* Where the links of a line go, such as ../kit/ui/keys.zig. *)
+let link_targets line =
+  let rec go from found =
+    match Str_find.index_from line from "](" with
+    | None -> List.rev found
+    | Some start -> (
+        match String.index_from_opt line (start + 2) ')' with
+        | None -> List.rev found
+        | Some stop -> go (stop + 1) (String.sub line (start + 2) (stop - start - 2) :: found))
+  in
+  go 0 []
+
+(* The lines of docs/how-it-works.md under a heading, up to the next heading. *)
+let section lines heading =
+  let rec skip = function [] -> [] | line :: rest -> if line = heading then take rest [] else skip rest
+  and take lines kept =
+    match lines with [] -> List.rev kept | line :: rest -> if String.starts_with ~prefix:"#" line then List.rev kept else take rest (line :: kept)
+  in
+  skip lines
+
+(* A name without the "ui." or "b." that the reference writes before a component. *)
+let bare name =
+  List.fold_left
+    (fun name prefix ->
+      if String.starts_with ~prefix name then String.sub name (String.length prefix) (String.length name - String.length prefix) else name)
+    name [ "ui."; "b." ]
+
+(* The component reference of docs/how-it-works.md can't drift from the kit: each piece of code
+   in a row is in a file that the row links to, its names without "ui." or "b.", and every
+   component of the Ui and every control state has a row. *)
+let reference () =
+  let root = repository () in
+  let docs = Filename.concat root "docs" in
+  let read_lines path = String.split_on_char '\n' (Files.read (Filename.concat root path)) in
+  let rows =
+    List.filter (String.starts_with ~prefix:"| [")
+      (section (String.split_on_char '\n' (Files.read (Filename.concat docs "how-it-works.md"))) "### Component reference")
+  in
+  check "the component reference has rows" (List.length rows > 20);
+  let named = ref [] in
+  List.iter
+    (fun row ->
+      let sources = List.map (fun target -> Files.read (Filename.concat docs target)) (link_targets row) in
+      check ("a row links its source: " ^ row) (sources <> []);
+      let first = match String.split_on_char '|' row with _ :: cell :: _ -> cell | _ -> "" in
+      let found text = List.exists (fun source -> Str_find.contains source text) sources in
+      List.iter
+        (fun name ->
+          named := name :: !named;
+          check (Printf.sprintf "the reference names %s, which its source has" name) (found (bare name)))
+        (code_spans first);
+      List.iter
+        (fun code -> check (Printf.sprintf "the reference's %S is in the source its row links to" code) (found code))
+        (code_spans (String.sub row (String.length first + 1) (String.length row - String.length first - 1))))
+    rows;
+  let components =
+    List.filter_map
+      (fun line ->
+        match String.split_on_char ' ' (String.trim line) with
+        | [ "pub"; "const"; name; "="; value ] when name.[0] >= 'a' && name.[0] <= 'z' && String.contains value '.' -> Some ("ui." ^ name)
+        | _ -> None)
+      (List.filter (String.starts_with ~prefix:"    pub const ") (read_lines "kit/ui/ui.zig"))
+  in
+  let states =
+    List.filter_map
+      (fun line ->
+        match String.split_on_char ' ' line with
+        | "pub" :: "const" :: name :: _ when String.ends_with ~suffix:"State" name -> Some name
+        | _ -> None)
+      (read_lines "kit/kit.zig")
+  in
+  let layers = [ "ui.dialog"; "ui.confirmation"; "ui.notification"; "ui.sheet"; "ui.popover"; "ui.menuLayer" ] in
+  let others = [ "Confirmation"; "Form"; "Navigation"; "MenuApp"; "TextField"; "Bindings"; "HeldKeys" ] in
+  check "the Ui's components are read from ui.zig" (List.mem "ui.listWindow" components);
+  check "the control states are read from kit.zig" (List.mem "SliderState" states);
+  List.iter (fun name -> check ("the component reference has a row for " ^ name) (List.mem name !named)) (components @ states @ layers @ others)
+
 let device () =
   check "where" (Device.parse_where "pi /home/pi\n" = Ok ("pi", "/home/pi"));
   check "where error" (Result.is_error (Device.parse_where "sh: runuser: not found"));
@@ -197,5 +287,6 @@ let () =
   folders ();
   new_apps ();
   samples ();
+  reference ();
   device ();
   print_endline "qubix: all tests passed"

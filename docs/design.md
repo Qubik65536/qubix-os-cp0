@@ -434,8 +434,9 @@ to check, its example in each language, a stable link such as `#slider` and a re
 the device events of the emulator's panel, arrows stand in for Fn with F, X, Z and C, and F1 for
 Fn+H. What differs from the device is listed on the page: the clock stays at 14:07 and nothing is
 saved. Tested by the page's checks, which open all 72 entries and their guides in both themes.
-Not built: a reference with each entry's defaults, state owner, events and limits; the kit's doc
-comments, which the public names link to, hold them for now.
+The [component reference](how-it-works.md#component-reference) gives each component and control
+its defaults, who keeps its state, what it answers, its keys and hints, and its limits. The tests
+of scripts/qubix check it against the kit, so it can't drift.
 
 Give every shared launcher, OS and bundled app component its own working
 demo. Use the same [Zig widgets](../kit/widgets.zig) and inputs as the
