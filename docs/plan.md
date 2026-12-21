@@ -393,8 +393,12 @@ and how it is checked, and what is left to check on the device.
     who saw it go down (`kit.HeldKeys`, `KeyEvent.phase()`); a transition hands held keys
     over; a fresh press always counts. Tests fail without each fix. On the device (Dec 21,
     injected keys): holding Esc over Terminal goes Home, Fn+Tab opens the switcher once, and
-    an Enter held on a tile opens it once without reaching the shell. Still to check with
-    real keys: Sym and Fn flags in the Modifiers demo, Esc and Tab held over an app.
+    an Enter held on a tile opens it once without reaching the shell. Real keys: the Sym and
+    Fn flags in the Modifiers demo are right. Found on the device and fixed (Dec 21): an app
+    acted on a held Esc before the system took it, and the system also passed each tapped Esc
+    or Tab to the app over its pipe, so a tap counted twice. Now a plain Esc or Tab is held
+    back until it is known to be a tap; a hold is the system's alone. Checked with written
+    key events; still to check with your own presses.
     Tailscale, Recorder and Keyboard follow the same rule: a fresh press always counts, and
     a held key acts once.
   - [x] B2. One focus and text input contract (the input parts). Releases reach the text
