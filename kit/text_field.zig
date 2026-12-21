@@ -75,10 +75,11 @@ pub const TextField = struct {
         return self.input.language;
     }
 
-    /// Drops an unfinished word: call it when the field loses focus, so that the letters can't
-    /// reach another field.
+    /// Drops an unfinished word and lets go of a held key: call it when the field loses focus,
+    /// so that the letters can't reach another field and a release that goes elsewhere can't
+    /// swallow the next press here.
     pub fn leave(self: *TextField) void {
-        self.input.cancel();
+        self.input.leave();
     }
 
     /// The title with the input language, such as "find EN".
@@ -348,6 +349,16 @@ test "A, then ctrl+space, nihao and 1, then ctrl+space and B make A你好B" {
     try std.testing.expectEqualSlices(u8, "A\xe4\xbd\xa0\xe5\xa5\xbdB", field.text());
     try std.testing.expectEqual(8, field.cursor);
     try std.testing.expect(!field.isComposing());
+}
+
+test "a field that loses focus with Ctrl+Space down switches at the next press" {
+    var field: TextField = .init(64);
+    _ = field.handleKey(switch_key);
+    try std.testing.expectEqual(Language.chinese, field.language());
+    // The release goes to the screen that has the focus now.
+    field.leave();
+    _ = field.handleKey(switch_key);
+    try std.testing.expectEqual(Language.english, field.language());
 }
 
 test "a held ctrl+space switches once and types no space" {

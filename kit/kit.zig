@@ -7,6 +7,7 @@ const command = @import("command.zig");
 const date = @import("date.zig");
 const event = @import("event.zig");
 const font = @import("font.zig");
+const held_keys = @import("held_keys.zig");
 const host = @import("host.zig");
 const icon = @import("icon.zig");
 const input = @import("input.zig");
@@ -52,6 +53,8 @@ pub const InputMethod = input_method.InputMethod;
 pub const InputLanguage = input_method.Language;
 /// A command run to its end within a time limit, polled on ticks.
 pub const Job = command.Job;
+/// Who a held key belongs to, across changes of screen.
+pub const HeldKeys = held_keys.HeldKeys;
 pub const KeyEvent = event.KeyEvent;
 pub const ListState = ui.ListState;
 pub const Leave = child.Leave;
@@ -215,5 +218,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, audio, canvas, child, command, date, event, example, font, host, icon, input, input_method, keyboard, linux, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
+    _ = .{ app, audio, canvas, child, command, date, event, example, font, held_keys, host, icon, input, input_method, keyboard, linux, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
 }

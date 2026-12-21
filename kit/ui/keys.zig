@@ -4,6 +4,9 @@
 //! The device has no arrow keys. They are printed on F, X, Z and C, and Fn with those letters
 //! gives the arrows. So a screen without a text field moves with the plain letters, and one
 //! with a field moves only with the arrows, because there the letters type.
+//!
+//! Lists and tabs leave keys with Ctrl or Alt to the app's shortcuts. Moving repeats while a
+//! key is held; Enter and Esc act only on a fresh press, so a held Enter opens one row.
 
 const std = @import("std");
 const events = @import("../event.zig");
@@ -96,7 +99,7 @@ pub const ListState = struct {
     }
 
     pub fn handleKey(self: *ListState, event: KeyEvent, count: usize) ?Event {
-        if (!event.down) return null;
+        if (!event.down or event.ctrl or event.alt) return null;
         self.clamp(count);
         defer self.top = self.first(count);
         const key = (if (self.typing) arrow(event) else nav(event)) orelse return null;
@@ -117,8 +120,8 @@ pub const ListState = struct {
                 } else return null;
                 return .{ .select = self.selected };
             },
-            .enter => return if (count > 0) .{ .confirm = self.selected } else null,
-            .back => return .cancel,
+            .enter => return if (count > 0 and !event.repeat) .{ .confirm = self.selected } else null,
+            .back => return if (event.repeat) null else .cancel,
             .left, .right => return null,
         }
     }
@@ -157,7 +160,7 @@ pub const TabsState = struct {
     }
 
     pub fn handleKey(self: *TabsState, event: KeyEvent, count: usize) ?Event {
-        if (!event.down) return null;
+        if (!event.down or event.ctrl or event.alt) return null;
         self.selected = @min(self.selected, count -| 1);
         const key = nav(event) orelse return null;
         const back: Nav, const forward: Nav = if (self.vertical) .{ .up, .down } else .{ .left, .right };
@@ -230,6 +233,35 @@ test "random keys keep the selection on the list and in view" {
             try std.testing.expect(top + rows <= @max(count, rows));
         }
     }
+}
+
+test "a held Enter or Esc acts once, and moving repeats" {
+    var list: ListState = .{};
+    const enter = press(.{ .named = .enter });
+    var held = enter;
+    held.repeat = true;
+    try std.testing.expectEqual(ListState.Event{ .confirm = 0 }, list.handleKey(enter, 3).?);
+    try std.testing.expectEqual(null, list.handleKey(held, 3));
+    held.key = .{ .named = .esc };
+    try std.testing.expectEqual(null, list.handleKey(held, 3));
+    held.key = letter_x.key;
+    try std.testing.expectEqual(ListState.Event{ .select = 1 }, list.handleKey(held, 3).?);
+}
+
+test "keys with Ctrl or Alt are left to the app" {
+    var list: ListState = .{};
+    var tabs: TabsState = .{};
+    for ([_]KeyEvent{
+        .{ .key = .{ .character = 'x' }, .down = true, .ctrl = true },
+        .{ .key = .{ .character = 'c' }, .down = true, .ctrl = true },
+        .{ .key = .{ .named = .enter }, .down = true, .alt = true },
+        .{ .key = .{ .named = .right }, .down = true, .ctrl = true },
+    }) |event| {
+        try std.testing.expectEqual(null, list.handleKey(event, 3));
+        try std.testing.expectEqual(null, tabs.handleKey(event, 3));
+    }
+    try std.testing.expectEqual(0, list.selected);
+    try std.testing.expectEqual(0, tabs.selected);
 }
 
 test "tabs wrap, follow their axis, and refuse while disabled" {

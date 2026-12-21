@@ -40,7 +40,12 @@
 //! The system says when the app leaves the front and comes back: "focus off" and "focus on".
 //! Out of the front the runtime draws nothing and passes no keys, but ticks go on, so an app
 //! that works in the background, such as GPS while it records, keeps working. An app that
-//! wants to know has `pub fn focused(self: *App, on: bool) void`.
+//! wants to know has `pub fn focused(self: *App, on: bool) void`. It ends there what a held
+//! key started: that key's release goes elsewhere.
+//!
+//! The app gets a key's repeats and its release only after its press (see held_keys.zig). So
+//! the Enter that opened the app, or a key held while a program it opened was in front, gives
+//! it nothing until it is pressed again.
 //!
 //! With QUBIX_CLOCK=manual, time passes only with "tick" events, so a test sees the same
 //! frames every time.
@@ -51,6 +56,7 @@ const canvases = @import("canvas.zig");
 const child = @import("child.zig");
 const events = @import("event.zig");
 const example = @import("example.zig");
+const HeldKeys = @import("held_keys.zig").HeldKeys;
 const Host = @import("host.zig").Host;
 const settings = @import("settings.zig");
 const themes = @import("theme.zig");
@@ -144,9 +150,11 @@ var frame: [canvases.max_frame_size]u8 = undefined;
 
 /// Does what the app asked for, and tells it when a program it opened has left the front.
 /// Returns true when the app quits.
-fn act(io: std.Io, host: *Host, environment: *Environment, app: anytype, action: Action) !bool {
+fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app: anytype, action: Action) !bool {
     const App = std.meta.Child(@TypeOf(app));
     const keeps_open = @hasDecl(App, "left");
+    // The keys that are down now went to the program, and so do their releases.
+    if (action == .open) _ = held.handOver();
     const outcome: ?child.Outcome = switch (action) {
         .none => return false,
         .quit => return true,
@@ -174,10 +182,10 @@ fn draw(app: anytype, context: Context) void {
 }
 
 /// Passes the time to the app. Returns true when the app quits.
-fn tickApp(io: std.Io, host: *Host, environment: *Environment, app: anytype, elapsed_ms: u32) !bool {
+fn tickApp(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app: anytype, elapsed_ms: u32) !bool {
     const App = std.meta.Child(@TypeOf(app));
     if (@typeInfo(@TypeOf(App.tick)).@"fn".return_type.? == Action)
-        return act(io, host, environment, app, app.tick(elapsed_ms));
+        return act(io, host, environment, held, app, app.tick(elapsed_ms));
     app.tick(elapsed_ms);
     return false;
 }
@@ -187,7 +195,8 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     const App = std.meta.Child(@TypeOf(app));
     const has_ticks = comptime @hasDecl(App, "tick");
     const keeps_open = comptime @hasDecl(App, "left");
-    if (@hasDecl(App, "start") and try act(io, host, environment, app, app.start())) return;
+    var held: HeldKeys = .{};
+    if (@hasDecl(App, "start") and try act(io, host, environment, &held, app, app.start())) return;
     var needs_frame = true;
     // Out of the front the app draws nothing and gets no keys. See event.zig.
     var hidden = false;
@@ -219,7 +228,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                 const elapsed = now - (ticked_at orelse now);
                 if (ticked_at == null) ticked_at = now;
                 if (elapsed >= interval) {
-                    if (try tickApp(io, host, environment, app, @intCast(elapsed))) return;
+                    if (try tickApp(io, host, environment, &held, app, @intCast(elapsed))) return;
                     ticked_at = now;
                     needs_frame = true;
                     continue;
@@ -237,17 +246,22 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (event == .sync) syncs += 1;
         if (event == .focus) {
             hidden = !event.focus;
+            // What comes up after this went down somewhere else.
+            held.forget();
             if (@hasDecl(App, "focused")) app.focused(event.focus);
             needs_frame = true;
             continue;
         }
-        if (has_ticks and event == .tick and app.tickInterval() != null and try tickApp(io, host, environment, app, event.tick)) return;
+        if (has_ticks and event == .tick and app.tickInterval() != null and try tickApp(io, host, environment, &held, app, event.tick)) return;
         // On Linux an app out of the front still reads the keys of the one in front.
         if (hidden and event == .key) continue;
         // Fn+Tab belongs to the system. On Linux an app reads it from the keyboard too.
         const is_switch_key = event == .key and event.key.function and event.key.is(.tab);
         if (is_switch_key and !keeps_open) continue;
-        if (event == .key and try act(io, host, environment, app, app.handleKey(event.key))) return;
+        if (event == .key) {
+            const key = held.filter(event.key) orelse continue;
+            if (try act(io, host, environment, &held, app, app.handleKey(key))) return;
+        }
         needs_frame = true;
     }
 }
@@ -346,6 +360,56 @@ test "out of the front the app runs on, draws nothing and gets no keys" {
     try std.testing.expectEqualSlices(bool, &.{ false, true }, counter.focus[0..counter.focus_count]);
 }
 
+/// An app for the tests of key ownership, which writes down each key it gets.
+const Listener = struct {
+    heard: [16]u8 = undefined,
+    count: usize = 0,
+
+    /// A key as a letter and its phase: "e+" for a press of Enter, "e=" for a repeat, "e-" for
+    /// a release.
+    pub fn handleKey(self: *Listener, event: events.KeyEvent) Action {
+        self.heard[self.count] = if (event.key == .character) event.key.character else @tagName(event.key.named)[0];
+        self.heard[self.count + 1] = switch (event.phase()) {
+            .press => '+',
+            .repeat => '=',
+            .release => '-',
+        };
+        self.count += 2;
+        return .none;
+    }
+
+    pub fn render(_: *const Listener, _: *canvases.Canvas, _: Context) void {}
+};
+
+/// Runs a Listener on event lines, as the emulator sends them, and returns what it heard.
+fn listen(lines: []const u8, listener: *Listener) ![]const u8 {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "events", .data = lines });
+    const input = try directory.dir.openFile(io, "events", .{});
+    defer input.close(io);
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    try loop(io, &host, &environment, listener, true);
+    return listener.heard[0..listener.count];
+}
+
+test "a key that went down before the app started gives it no repeat and no release" {
+    var listener: Listener = .{};
+    // The Enter that opened the app, then a fresh press of its own.
+    const heard = try listen("key repeat enter\nkey up enter\nkey down enter\nkey repeat enter\nkey up enter\n", &listener);
+    try std.testing.expectEqualStrings("e+e=e-", heard);
+}
+
+test "a key held while the app leaves the front is not its own when it comes back" {
+    var listener: Listener = .{};
+    const heard = try listen("key down a\nfocus off\nkey down b\nfocus on\nkey repeat a\nkey up a\nkey up b\nkey down a\nkey up a\n", &listener);
+    try std.testing.expectEqualStrings("a+a+a-", heard);
+}
+
 /// An app for the test of view: a title, a line of text and a hint.
 const Viewer = struct {
     pub fn handleKey(_: *Viewer, _: events.KeyEvent) Action {
@@ -379,7 +443,8 @@ test "ending a program that isn't open does nothing" {
     var counter: Counter = .{};
     var host: Host = undefined;
     var environment: Environment = .init();
-    try std.testing.expect(!try act(std.testing.io, &host, &environment, &counter, .{ .end = 7 }));
+    var held: HeldKeys = .{};
+    try std.testing.expect(!try act(std.testing.io, &host, &environment, &held, &counter, .{ .end = 7 }));
     try std.testing.expect(!child.endProgram(std.testing.io, 7));
 }
 
@@ -433,14 +498,15 @@ test "a program opened for an example gets its name, and its report reaches the 
     var environment: Environment = .init();
 
     var keeper: Keeper = .{};
-    try std.testing.expect(!try act(io, &host, &environment, &keeper, .{ .open = .{ .path = "/bin/sh", .argument = script, .example = "camera-zoom" } }));
+    var held: HeldKeys = .{};
+    try std.testing.expect(!try act(io, &host, &environment, &held, &keeper, .{ .open = .{ .path = "/bin/sh", .argument = script, .example = "camera-zoom" } }));
     try std.testing.expectEqual(1, keeper.leaves);
     try std.testing.expect(keeper.reported != null);
     // The example belongs to that program alone.
     try std.testing.expectEqual(null, map.get("QUBIX_EXAMPLE"));
 
     keeper = .{};
-    _ = try act(io, &host, &environment, &keeper, .{ .open = .{ .path = "/bin/sh", .argument = script, .example = "files-rename" } });
+    _ = try act(io, &host, &environment, &held, &keeper, .{ .open = .{ .path = "/bin/sh", .argument = script, .example = "files-rename" } });
     try std.testing.expectEqual(1, keeper.leaves);
     try std.testing.expectEqual(null, keeper.reported);
 

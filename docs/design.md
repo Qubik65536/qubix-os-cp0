@@ -656,6 +656,15 @@ the function that creates the element.
 
 #### Input and layers
 
+**Built: one owner for each press.** The runtime gives an app a key's repeats and its
+release only after its press. So the Enter that opened an app, or a key held while another
+program was in front, acts there only when it is pressed again. Leaving the front forgets
+every key. A screen change inside an app hands the held keys over with `kit.HeldKeys`:
+their repeats and release are dropped, and the screen that had them can end what they
+started. A fresh press always counts, even when a release was lost. Lists, tabs and the app
+switcher move while a key repeats, and open, close or go back only on a fresh press. They
+leave keys with Ctrl or Alt to the app. Tested headless.
+
 **Decided, not yet built.** Follow each press until release or cancellation.
 After system shortcuts, give the top active layer and its focused control
 first use of the event. The input method handles composition keys and

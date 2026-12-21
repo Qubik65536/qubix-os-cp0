@@ -92,6 +92,14 @@ pub const KeyEvent = struct {
     pub fn is(self: KeyEvent, named: NamedKey) bool {
         return self.key == .named and self.key.named == named;
     }
+
+    /// What happened to the key: it went down, it is held and comes again, or it came up.
+    pub const Phase = enum { press, repeat, release };
+
+    pub fn phase(self: KeyEvent) Phase {
+        if (!self.down) return .release;
+        return if (self.repeat) .repeat else .press;
+    }
 };
 
 pub const Cap = enum { none, lora, cc1101 };
@@ -250,6 +258,9 @@ test "sym is reported, and the character is the one its layer gives" {
 test "a repeat is a press that says so" {
     const repeat = (try Event.parse("key repeat enter")).key;
     try std.testing.expect(repeat.down and repeat.repeat and repeat.is(.enter));
+    try std.testing.expectEqual(KeyEvent.Phase.repeat, repeat.phase());
+    try std.testing.expectEqual(KeyEvent.Phase.press, (try Event.parse("key down enter")).key.phase());
+    try std.testing.expectEqual(KeyEvent.Phase.release, (try Event.parse("key up enter")).key.phase());
     const press = (try Event.parse("key down enter")).key;
     try std.testing.expect(press.down and !press.repeat);
     try std.testing.expect(!(try Event.parse("key up enter")).key.repeat);

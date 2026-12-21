@@ -100,7 +100,14 @@ pub const InputMethod = struct {
         self.held = key;
     }
 
-    /// Drops an unfinished word, such as when the field loses focus.
+    /// Drops an unfinished word and lets go of a held key, when the field loses focus: the
+    /// key's release goes elsewhere, and must not swallow the next press here.
+    pub fn leave(self: *InputMethod) void {
+        self.cancel();
+        self.held = null;
+    }
+
+    /// Drops an unfinished word.
     pub fn cancel(self: *InputMethod) void {
         self.spelling_length = 0;
         self.candidate_count = 0;

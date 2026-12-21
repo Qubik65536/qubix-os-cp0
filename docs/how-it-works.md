@@ -416,6 +416,18 @@ sends keys on, such as Keyboard, can tell a held key from a new press. The emula
 `key repeat` when the key of the computer repeats, and the clicked keys of the skin never
 repeat.
 
+Each press has one owner. The runtime passes an app a key's repeats and its release only
+after it passed the press ([held_keys.zig](../kit/held_keys.zig)), so the Enter that opened an
+app, or a key held while a program it opened was in front, reaches the app again only as a
+new press. Leaving or coming back to the front forgets every key. Inside an app, a change of
+screen hands the keys that are down over with `kit.HeldKeys`: their repeats and their release
+are dropped, and the screen that had them can get their releases at once to end what they
+started, as a demo under the catalogue's help does. A fresh press always goes through, so a
+release that never came can't swallow the next press. Lists, tabs and the app switcher move
+while a key repeats, but open, close or go back only on a fresh press, and leave keys with
+Ctrl or Alt to the app's shortcuts. A text field that loses focus (`leave`) drops its
+unfinished word and the key its input method was holding.
+
 Installed apps live in `QUBIX_APPS`, or else `~/.local/share/qubix/apps`, the same place on
 the device and on a computer. Each has its own folder with `app.conf`, `icon.txt` and the
 program, called `app`. [installed.zig](../system/installed.zig) reads them when the system
