@@ -1832,7 +1832,9 @@ screen. A remote's name has up to 12 bytes and can't be empty. Remotes are saved
 `~/.config/qubix/infrared.conf`. The device uses the Linux LIRC devices of the receiver and
 transmitter; in the emulator `QUBIX_IR_SIM` plays recorded timings and `QUBIX_IR_SENT`
 records what is sent. Tested headless, renaming in English and Pinyin too; the LIRC path is
-untested. A first start has the TV and Sound examples. M opens the
+untested. Without a transmitter or receiver the line under the buttons says so at once.
+Leaving the app ends the repeat codes of a button still held. A first start has the TV and
+Sound examples. M opens the
 [edit menu](#editing-remotes), which adds and deletes remotes and pages and clears a button,
 up to six remotes; tested headless, with the file saved and read back.
 
