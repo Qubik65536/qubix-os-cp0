@@ -56,16 +56,29 @@ fn describe(problem: anyerror) []const u8 {
         error.WrongSize, error.TooBig => "The download has the wrong size.",
         error.Timeout => "The store didn't answer in time.",
         error.FileNotFound => "The package is missing.",
-        error.WrongApp, error.WrongVersion, error.NoAppConf, error.NoProgram => "The package isn't this app.",
+        error.WrongApp, error.WrongVersion, error.NoAppConf => "The package isn't this app.",
+        error.NoProgram => "The package has no program.",
         error.UnsafePath, error.LinkInPackage, error.TooManyFiles => "The package isn't allowed.",
-        error.UnexpectedEndOfStream, error.EndOfStream, error.TarHeader, error.TarHeaderChksum, error.TarUnsupportedHeader => "The package is broken.",
-        error.NoSpaceLeft => "The disk is full.",
-        error.AccessDenied, error.PermissionDenied => "The apps folder can't be changed.",
+        error.BrokenPackage, error.EndOfStream => "The package is broken.",
+        error.CutShort => "The download broke off.",
+        error.NoSpaceLeft, error.DiskQuota => "The disk is full.",
+        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => "The apps folder can't be changed.",
         error.NoAppsFolder => "There is no apps folder.",
         error.NotInstalled => "It isn't installed.",
         error.NotACatalogue => "It isn't a catalogue.",
-        error.ConnectionRefused, error.NetworkUnreachable, error.UnknownHostName, error.ConnectionTimedOut, error.HttpStatus => "Can't reach the store.",
+        error.TlsInitializationFailed, error.CertificateBundleLoadFailure => "Can't connect securely.",
+        error.ConnectionRefused, error.ConnectionResetByPeer, error.ConnectionTimedOut, error.NetworkUnreachable, error.NetworkDown, error.HostUnreachable, error.UnknownHostName, error.NameServerFailure, error.NoAddressReturned, error.HttpConnectionClosing, error.HttpStatus => "Can't reach the store.",
         else => @errorName(problem),
+    };
+}
+
+/// The same for the catalogue, which has no package and changes nothing.
+fn describeLoading(problem: anyerror) []const u8 {
+    return switch (problem) {
+        error.FileNotFound, error.NotDir, error.HttpStatus => "It isn't there.",
+        error.AccessDenied, error.PermissionDenied => "Reading it isn't allowed.",
+        error.TooBig => "It is too large.",
+        else => describe(problem),
     };
 }
 
@@ -118,6 +131,8 @@ pub const Store = struct {
     screen: Screen = .list,
     tab: Tab = .browse,
     selections: [tab_count]kit.ListState = @splat(list_state),
+    /// The keys that are down: a held key that opened a screen does nothing more there.
+    held: kit.HeldKeys = .{},
     query: kit.TextField = .init(max_query),
     results: [lists.max_items]Item = undefined,
     result_count: usize = 0,
@@ -161,20 +176,28 @@ pub const Store = struct {
     /// background; one in a folder is read at once.
     pub fn init(self: *Store, io: std.Io, source: Source, apps_path: ?[]const u8) void {
         self.* = .{ .io = io, .source = source, .folders = if (apps_path) |path| Folders.init(io, path) else null };
+        self.refresh();
         switch (source) {
             .none => {},
             .folder => {
                 var place: [sources.max_place]u8 = undefined;
                 const path = source.indexPlace(&place) catch |err| return self.failLoading(err);
                 const text = std.Io.Dir.cwd().readFile(io, path, &self.index) catch |err| return self.failLoading(err);
-                self.useIndex(text);
+                // A file that fills the memory may go on after it.
+                if (text.len == max_index) self.failLoading(error.TooBig) else self.useIndex(text);
             },
             .web => |address| {
                 self.loading = .loading;
                 self.index_transfer.start(io, address, .{ .memory = &self.index }, max_index) catch |err| self.failLoading(err);
             },
         }
-        self.refresh();
+    }
+
+    /// Stops what still runs in the background. Without this, quitting would wait until a
+    /// server that doesn't answer gives up, for a minute or more.
+    pub fn close(self: *Store) void {
+        self.job.cancel();
+        self.index_transfer.cancel();
     }
 
     fn detailsItem(self: *const Store) ?Item {
@@ -348,7 +371,17 @@ pub const Store = struct {
         }
     }
 
-    pub fn handleKey(self: *Store, event: kit.KeyEvent) kit.Action {
+    /// What has the keys: a screen, or the question over one.
+    fn owner(self: *const Store) struct { Screen, bool } {
+        return .{ self.screen, self.screen == .details and self.details.confirming };
+    }
+
+    pub fn handleKey(self: *Store, key: kit.KeyEvent) kit.Action {
+        const event = self.held.filter(key) orelse return .none;
+        const before = self.owner();
+        defer if (!std.meta.eql(before, self.owner())) {
+            _ = self.held.handOver();
+        };
         // The question has every key, its repeats and releases too.
         if (self.screen == .details and self.details.confirming) {
             self.handleQuestionKey(event);
@@ -362,7 +395,8 @@ pub const Store = struct {
         switch (self.screen) {
             .list => return self.handleListKey(event),
             .find => self.handleFindKey(event),
-            .details => self.handleDetailsKey(event),
+            // Nothing here moves, so each action takes a fresh press.
+            .details => if (!event.repeat) self.handleDetailsKey(event),
         }
         return .none;
     }
@@ -435,7 +469,7 @@ pub const Store = struct {
             .browse => switch (self.loading) {
                 .none => .{ "No store is set.", "Set QUBIX_STORE or store-url." },
                 .loading => .{ "Loading the catalogue...", "" },
-                .failed => .{ "Can't read the catalogue.", describe(self.load_problem orelse error.Unknown) },
+                .failed => .{ "Can't read the catalogue.", describeLoading(self.load_problem orelse error.Unknown) },
                 .ready => .{ "The catalogue is empty.", "" },
             },
             .installed => .{ "No apps are installed.", "Browse has apps to install." },
@@ -528,8 +562,12 @@ pub const Store = struct {
 
     fn hints(self: *const Store) []const kit.widgets.Hint {
         return switch (self.screen) {
-            .list => &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "ent", .action = "details" }, .{ .key = "spc", .action = "find" } },
-            .find => &.{ .{ .key = "ent", .action = "details" }, .{ .key = "esc", .action = "back" } },
+            // An empty list has nothing to open.
+            .list => if (self.lists.of(self.tab).len == 0)
+                &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "spc", .action = "find" }, .{ .key = "esc", .action = "quit" } }
+            else
+                &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "ent", .action = "details" }, .{ .key = "spc", .action = "find" } },
+            .find => if (self.result_count == 0) &.{.{ .key = "esc", .action = "back" }} else &.{ .{ .key = "ent", .action = "details" }, .{ .key = "esc", .action = "back" } },
             .details => self.detailsHints(),
         };
     }
@@ -759,6 +797,55 @@ test "without a store, Browse says how to set one, and Installed still works" {
     test_store.init(std.testing.io, .{ .folder = "/no/such/store" }, paths.apps);
     try std.testing.expectEqual(Loading.failed, test_store.loading);
     renderBoth(&test_store);
+}
+
+test "a store that isn't there, is too large or doesn't answer says so" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const paths = try fixture.make(&directory, null, .none);
+    test_store.init(io, .{ .folder = "/no/such/store" }, paths.apps);
+    try std.testing.expectEqualStrings("It isn't there.", test_store.emptyMessage()[1]);
+    // Installed apps stay in reach, and the empty list doesn't offer Enter.
+    try std.testing.expectEqual(3, test_store.lists.of(.installed).len);
+    for (test_store.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, "ent", hint.key));
+
+    test_store.index = @splat('\n');
+    try directory.dir.writeFile(io, .{ .sub_path = "store/index", .data = &test_store.index });
+    test_store.init(io, .{ .folder = paths.store }, paths.apps);
+    try std.testing.expectEqualStrings("It is too large.", test_store.emptyMessage()[1]);
+
+    // Quitting while the catalogue loads doesn't wait for the server.
+    const address = try sources.test_server.start(io, "");
+    defer sources.test_server.stop();
+    test_store.init(io, .{ .web = address }, paths.apps);
+    try std.testing.expectEqual(Loading.loading, test_store.loading);
+    try std.testing.expectEqual(kit.Action.quit, press(&test_store, .{ .named = .esc }));
+    test_store.close();
+    try std.testing.expect(!test_store.index_transfer.isRunning());
+}
+
+test "a held Enter opens the details and installs nothing" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const store = try openStore(&directory, null, .none);
+    const held: kit.KeyEvent = .{ .key = .{ .named = .enter }, .down = true, .repeat = true };
+    _ = press(store, .{ .named = .enter });
+    for (0..5) |_| _ = store.handleKey(held);
+    try std.testing.expectEqual(Screen.details, store.screen);
+    try std.testing.expect(!store.job.isBusy());
+    // Held in the details, Enter doesn't start again after it was cancelled.
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expect(store.job.isBusy());
+    store.job.cancel();
+    store.settle();
+    _ = store.handleKey(held);
+    try std.testing.expect(!store.job.isBusy());
+    // A held Space opens the search and types nothing into it.
+    _ = press(store, .{ .named = .esc });
+    _ = press(store, .{ .named = .space });
+    _ = store.handleKey(.{ .key = .{ .named = .space }, .down = true, .repeat = true });
+    try std.testing.expectEqualStrings("", store.query.text());
 }
 
 test "the documentation states show what they ask for" {

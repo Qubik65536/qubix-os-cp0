@@ -100,6 +100,7 @@ pub const Transfer = struct {
         if (response.head.status != .ok) return error.HttpStatus;
         if (response.head.content_encoding != .identity) return error.Compressed;
         var transfer_buffer: [4096]u8 = undefined;
+        const whole = response.head.content_length;
         const body = response.reader(&transfer_buffer);
         var chunk: [4096]u8 = undefined;
         var total: u64 = 0;
@@ -107,7 +108,8 @@ pub const Transfer = struct {
             // Whatever has arrived, so that the progress moves with the network.
             var vector = [_][]u8{&chunk};
             const length = body.readVec(&vector) catch |err| switch (err) {
-                error.EndOfStream => return,
+                // A connection that closes early leaves the rest out.
+                error.EndOfStream => return if (total < whole orelse 0) error.CutShort,
                 error.ReadFailed => return response.bodyErr() orelse error.ReadFailed,
             };
             if (total + length > self.limit) return error.TooBig;
@@ -192,6 +194,81 @@ test "a package lies beside the index unless it has its own address" {
     try std.testing.expectEqualStrings("sample/store/packages/a.tar", try folder.packagePlace("packages/a.tar", &buffer));
     try std.testing.expectError(error.WebPackageInFolder, folder.packagePlace("https://example.org/a.tar", &buffer));
     try std.testing.expectEqualStrings("sample/store/index", try folder.indexPlace(&buffer));
+}
+
+/// A web server on this computer for the tests, which gives every request the same answer. An
+/// empty answer is none: the connection stays open.
+pub const TestServer = struct {
+    io: std.Io,
+    server: std.Io.net.Server,
+    answer: []const u8,
+    future: std.Io.Future(void) = undefined,
+    address: [64]u8 = undefined,
+
+    fn serve(self: *TestServer) void {
+        const stream = self.server.accept(self.io) catch return;
+        defer stream.close(self.io);
+        var buffer: [1024]u8 = undefined;
+        var reader = stream.reader(self.io, &buffer);
+        // The request ends with an empty line.
+        while (reader.interface.takeDelimiterInclusive('\n')) |line| {
+            if (line.len <= 2) break;
+        } else |_| return;
+        if (self.answer.len == 0) {
+            std.Io.sleep(self.io, .fromMilliseconds(30_000), .awake) catch {};
+            return;
+        }
+        var writer = stream.writer(self.io, &.{});
+        writer.interface.writeAll(self.answer) catch {};
+    }
+
+    pub fn start(self: *TestServer, io: std.Io, answer: []const u8) ![]const u8 {
+        const any: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+        self.* = .{ .io = io, .server = try any.listen(io, .{}), .answer = answer };
+        self.future = try io.concurrent(serve, .{self});
+        return std.fmt.bufPrint(&self.address, "http://127.0.0.1:{d}/index", .{self.server.socket.address.getPort()});
+    }
+
+    pub fn stop(self: *TestServer) void {
+        self.future.cancel(self.io);
+        self.server.deinit(self.io);
+    }
+};
+
+pub var test_server: TestServer = undefined;
+
+test "a download that the server cuts short is an error, and a whole one isn't" {
+    const io = std.testing.io;
+    const answers = [_]struct { []const u8, ?anyerror }{
+        .{ "HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nqubix-store 1", null },
+        .{ "HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\nqubix-store 1", error.CutShort },
+    };
+    for (answers) |answer| {
+        const address = try test_server.start(io, answer[0]);
+        defer test_server.stop();
+        var memory: [64]u8 = undefined;
+        var transfer: Transfer = .{};
+        try transfer.start(io, address, .{ .memory = &memory }, memory.len);
+        while (!transfer.finished()) try std.Io.sleep(io, .fromMilliseconds(5), .awake);
+        if (answer[1]) |problem| try std.testing.expectError(problem, transfer.result) else {
+            try transfer.result;
+            try std.testing.expectEqualStrings("qubix-store 1", transfer.bytes());
+        }
+    }
+}
+
+test "a download from a server that doesn't answer stops at once" {
+    const io = std.testing.io;
+    const address = try test_server.start(io, "");
+    defer test_server.stop();
+    var memory: [64]u8 = undefined;
+    var transfer: Transfer = .{};
+    try transfer.start(io, address, .{ .memory = &memory }, memory.len);
+    try std.Io.sleep(io, .fromMilliseconds(100), .awake);
+    const before = std.Io.Clock.awake.now(io);
+    transfer.cancel();
+    try std.testing.expect(before.durationTo(std.Io.Clock.awake.now(io)).toMilliseconds() < 5_000);
+    try std.testing.expect(!transfer.isRunning());
 }
 
 test "a web address that can't be reached ends the transfer with an error" {

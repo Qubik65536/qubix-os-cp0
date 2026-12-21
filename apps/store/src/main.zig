@@ -35,6 +35,7 @@ pub fn main(init: std.process.Init) !void {
     // An install or a removal that was interrupted finishes first, so the lists are right.
     if (apps) |path| Folders.init(init.io, path).recover();
     store.init(init.io, source, apps);
+    defer store.close();
     try kit.run(init, &store);
 }
 
