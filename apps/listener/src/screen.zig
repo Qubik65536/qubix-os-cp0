@@ -269,7 +269,8 @@ pub const Listener = struct {
                 self.burst = self.log.newest(chosen).id;
             },
         };
-        if (event.is(.enter)) self.save();
+        // Held, Enter would save a file with every repeat.
+        if (event.is(.enter) and !event.repeat) self.save();
         return .none;
     }
 
@@ -511,6 +512,14 @@ test "an older burst stays selected across views, and Enter saves that one" {
     var writer: std.Io.Writer = .fixed(&expected);
     try readings.burst(&writer, &chosen);
     try std.testing.expectEqualStrings(writer.buffered(), text);
+    // Held, Enter saves once.
+    for (0..3) |_| _ = listener.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true });
+    var folder = try home.dir.openDir(io, readings.folder_name, .{ .iterate = true });
+    defer folder.close(io);
+    var files: usize = 0;
+    var entries = folder.iterate();
+    while (try entries.next(io)) |_| files += 1;
+    try std.testing.expectEqual(1, files);
     // Levels and Scope save too; without a home folder saving says so.
     for ([_]View{ .levels, .scope }) |view| {
         listener.current = view;
