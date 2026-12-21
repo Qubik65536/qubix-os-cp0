@@ -317,6 +317,8 @@ pub const Settings = struct {
             } else {
                 self.picked = null;
             },
+            // Held, a number would pick its row and drop it again.
+            if (event.repeat) return;
         }
     }
 
