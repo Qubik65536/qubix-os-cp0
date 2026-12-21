@@ -121,6 +121,9 @@ fn buttonTile(ui: *kit.Ui, label: []const u8, detail: []const u8, is_selected: b
     return ui.selectableTile(tile, is_selected);
 }
 
+// For the pictures of the documents.
+var example_port: Simulated = .{};
+
 // Too large to read or write on the stack: the remotes' file.
 var file_text: [1 << 20]u8 = undefined;
 
@@ -611,7 +614,10 @@ pub const Infrared = struct {
                 .no_receiver => "No infrared receiver",
                 .send_failed => "Sending failed",
                 .file_error => std.fmt.bufPrint(buffer, "infrared.conf line {d} unread", .{self.file_line}) catch "",
-                .none => if (shown.command == null) "Empty / press L to learn" else "Ready to send",
+                .none => if (shown.command == null)
+                    (if (self.port.canLearn()) "Empty / press L to learn" else "Empty / no infrared receiver")
+                else
+                    (if (self.port.canSend()) "Ready to send" else "No infrared transmitter"),
             },
         };
     }
@@ -724,9 +730,11 @@ pub const Infrared = struct {
     };
 
     /// Puts the app in a state for a picture of the documents: the example remotes, with a
-    /// remote, page and button selected, while learning if asked. It sends nothing.
+    /// remote, page and button selected, while learning if asked. The receiver and transmitter
+    /// are simulated, and nothing is sent.
     pub fn showing(self: *Infrared, io: std.Io, wanted: Showing) void {
-        self.* = .{ .io = io };
+        example_port = .{ .samples = &.{timings.sample(.timeout, 0)} };
+        self.* = .{ .io = io, .port = .{ .simulated = &example_port } };
         self.remotes.loadSample();
         self.remote = @min(wanted.remote, self.remotes.count - 1);
         self.pages[self.remote] = @min(wanted.page, self.current().pages() - 1);
@@ -980,6 +988,21 @@ test "a held button stops sending when the app leaves the front" {
     app.tick(1000);
     try std.testing.expectEqual(2, test_simulated.sends);
     try std.testing.expectEqual(null, app.tickInterval());
+}
+
+test "without a transmitter or receiver the line says so, not that it is ready" {
+    test_app = .{ .io = std.testing.io };
+    const app = &test_app;
+    app.load();
+    var buffer: [48]u8 = undefined;
+    try std.testing.expectEqualStrings("No infrared transmitter", app.status(&buffer)); // Power
+    _ = letter(app, 'x'); // Mute, which is empty
+    try std.testing.expectEqualStrings("Empty / no infrared receiver", app.status(&buffer));
+    renderBoth(app);
+    const simulated = startSimulated(null);
+    try std.testing.expectEqualStrings("Ready to send", simulated.status(&buffer));
+    _ = letter(simulated, 'x');
+    try std.testing.expectEqualStrings("Empty / press L to learn", simulated.status(&buffer));
 }
 
 test "a held button sends its frame, then repeat codes only while held" {
