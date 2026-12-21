@@ -130,7 +130,7 @@ test "an alert has a bar down its left side, in the highlight when something fai
             _ = alert.child(extra);
             ui.add(alert);
             ui.end();
-            const bar = if (disabled) theme.wallpaper else if (failed) theme.highlight else theme.main;
+            const bar = if (disabled) theme.disabled else if (failed) theme.highlight else theme.main;
             try std.testing.expectEqual(bar, pixel(alert.rect.x, alert.rect.y + 1));
             try std.testing.expectEqual(bar, pixel(alert.rect.x + 3, alert.rect.y + alert.rect.h - 1));
             try std.testing.expectEqual(theme.tile, pixel(alert.rect.x + 4, alert.rect.y + 1));
@@ -151,7 +151,7 @@ test "a rating lights its first stars, and mutes them when disabled" {
             try std.testing.expectEqual(5 * 18 + 4 * 8, rating.rect.w);
             const third = ui.element(ui.element(ui.element(rating.first).next).next);
             const fourth = ui.element(third.next);
-            const lit = if (disabled) theme.wallpaper else theme.highlight;
+            const lit = if (disabled) theme.disabled else theme.highlight;
             try std.testing.expectEqual(lit, pixel(third.rect.x + 9, third.rect.y + 10));
             try std.testing.expectEqual(theme.tile, pixel(fourth.rect.x + 9, fourth.rect.y + 10));
             // A diamond leaves the corners of its rect alone.
@@ -190,7 +190,7 @@ test "steps share the width, their marks joined by lines, a failed one in the hi
             try std.testing.expectEqual(4 + 104, second.rect.x);
             // The marks sit in the middle of their shares.
             const mark_y = steps.rect.y + 8;
-            const reached = if (disabled) theme.wallpaper else theme.main;
+            const reached = if (disabled) theme.disabled else theme.main;
             try std.testing.expectEqual(reached, pixel(4 + 52, mark_y));
             try std.testing.expectEqual(theme.highlight, pixel(4 + 104 + 52, mark_y));
             try std.testing.expectEqual(theme.tile, pixel(4 + 208 + 52, mark_y));

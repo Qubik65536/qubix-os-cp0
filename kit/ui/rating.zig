@@ -21,7 +21,7 @@ fn drawStar(star: Star, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
     const top: f32 = @floatFromInt(rect.y);
     const middle = left + star_width / 2;
     const level = top + star_height / 2;
-    const color = if (!star.lit) theme.tile else if (star.disabled) theme.wallpaper else theme.highlight;
+    const color = if (!star.lit) theme.tile else if (star.disabled) theme.disabled else theme.highlight;
     canvas.fillPolygon(&.{ .{ middle, top }, .{ left + star_width, level }, .{ middle, top + star_height }, .{ left, level } }, color);
 }
 

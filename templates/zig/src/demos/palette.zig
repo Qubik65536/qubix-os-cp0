@@ -9,11 +9,12 @@ const themes = [_]kit.BuiltInTheme{ .default, .orange };
 /// The roles in two columns.
 const per_column = 5;
 
-/// The roles: every colour field of a theme.
+/// The roles: every colour field of a theme that the C interface has too, so that the four
+/// languages show the same ten. The disabled role joins them with the shared bindings.
 const roles = list: {
     var names: []const []const u8 = &.{};
     for (std.meta.fieldNames(kit.Theme)) |field| {
-        if (@FieldType(kit.Theme, field) == kit.Color) names = names ++ .{field};
+        if (@FieldType(kit.Theme, field) == kit.Color and !std.mem.eql(u8, field, "disabled")) names = names ++ .{field};
     }
     break :list names;
 };

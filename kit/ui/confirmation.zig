@@ -55,6 +55,9 @@ pub const Confirmation = struct {
         default_choice: Choice,
         order: Order = .cancel_first,
         keys: Keys = default_keys,
+        /// The confirm answer shows but can't be given, such as Apply before every choice is
+        /// made. Enter on it keeps the question open; the screen says why.
+        confirm_disabled: bool = false,
     };
 
     message: []const u8,
@@ -63,6 +66,7 @@ pub const Confirmation = struct {
     order: Order,
     keys: Keys,
     selected: Choice,
+    confirm_disabled: bool = false,
     /// The keys pressed while the question is open: only theirs repeat and release here.
     held: HeldKeys = .{},
     /// The cancel answer in small letters, for Esc's hint.
@@ -79,6 +83,7 @@ pub const Confirmation = struct {
             .order = options.order,
             .keys = options.keys,
             .selected = options.default_choice,
+            .confirm_disabled = options.confirm_disabled,
         };
         const hint = utf8.cut(options.cancel_label, question.cancel_hint.len);
         for (question.cancel_hint[0..hint.len], hint) |*small, letter| small.* = std.ascii.toLower(letter);
@@ -113,7 +118,7 @@ pub const Confirmation = struct {
         switch (self.keys.match(own) orelse return .pending) {
             .previous => self.selected = self.answers()[0],
             .next => self.selected = self.answers()[1],
-            .choose => return if (self.selected == .confirm) .confirmed else .cancelled,
+            .choose => return if (self.selected == .cancel) .cancelled else if (self.confirm_disabled) .pending else .confirmed,
             .cancel => return .cancelled,
         }
         return .pending;
@@ -123,6 +128,8 @@ pub const Confirmation = struct {
     pub fn hints(self: *const Confirmation) Hints {
         var shown = self.keys;
         if (shown.get(.cancel).label.len == 0) shown = shown.relabel(.cancel, self.cancel_hint[0..self.cancel_hint_length]);
+        // A disabled answer offers no Enter.
+        if (self.confirm_disabled and self.selected == .confirm) shown = shown.relabel(.choose, "");
         return shown.hints();
     }
 };
@@ -142,6 +149,17 @@ const right: events.Key = .{ .character = 'c' };
 
 fn reset(default_choice: Confirmation.Choice, order: Confirmation.Order) Confirmation {
     return .init(.{ .message = "Reset the count?", .confirm_label = "Reset", .cancel_label = "Keep", .default_choice = default_choice, .order = order });
+}
+
+test "a disabled confirm answer can be selected but not given" {
+    var question: Confirmation = .init(.{ .message = "Apply?", .confirm_label = "Apply", .cancel_label = "Review", .default_choice = .confirm, .confirm_disabled = true });
+    try std.testing.expectEqual(.pending, question.handleKey(press(enter)));
+    // No "ent choose" while the disabled answer is selected.
+    try std.testing.expectEqual(2, question.hints().len);
+    _ = question.handleKey(release(enter));
+    _ = question.handleKey(press(left));
+    try std.testing.expectEqual(3, question.hints().len);
+    try std.testing.expectEqual(.cancelled, question.handleKey(press(enter)));
 }
 
 test "Enter gives the answer that starts selected, whichever side it is on" {

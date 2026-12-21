@@ -264,7 +264,8 @@ A theme is one small file that gives every **colour role** a colour. Code asks f
 | icon | icons, small coloured labels | `#7490A9` | `#FF7E30` |
 | name | names and titles | `#CFDAE2` | `#E6E8EA` |
 | text | other text | `#94A9BA` | `#A6ABB0` |
-| wallpaper | the wallpaper | `#2F4252` | `#3A3F44` |
+| wallpaper | the wallpaper, quiet lines | `#2F4252` | `#3A3F44` |
+| disabled | text, icons and lines of a disabled control | `#647A8E` | `#70757A` |
 
 A theme also says how the selected tile looks. In the default theme it is filled. In the orange
 theme it has a frame and a solid square behind the icon, because a whole tile in bright orange
@@ -596,8 +597,9 @@ screen free of numbers.
   in `...`, and its value stays whole. One fitting rule serves titles, tiles, labels and
   the names in apps: characters stay whole, a Chinese one takes two cells, and the mark of
   a cut shrinks to the room, so nothing reaches into its neighbour.
-- **Disabled and busy.** A disabled control is drawn in the muted colour, the
-  wallpaper role, and keeps its place. A key it ignores says why on the result line,
+- **Disabled and busy.** A disabled control is drawn in the disabled role and keeps
+  its place: dimmer than text, but at least 3 to 1 against a tile and the background.
+  A theme without the role uses its text colour. A key it ignores says why on the result line,
   such as `Disabled: no change`. Work in progress shows a spinner or a progress bar,
   and a key that would start it again does nothing. The state is always on the
   screen.
@@ -858,6 +860,15 @@ control state for drawing, keys, hints and feedback.
 Keep storage bounded. Report the affected component and limit during
 development and in headless checks. If a question cannot be drawn, cancel
 it safely. A hidden question cannot accept a key.
+
+**Built in Zig: states that read.** The disabled role replaces the
+wallpaper colour for disabled text, icons and lines. A read-only field
+shows its text without a cursor, its corners in the disabled colour. A
+question can show an answer that can't be given: it keeps its place in the
+disabled colour, framed rather than filled when selected, and Enter on it
+keeps the question open with no `ent` hint. The C interface and the other
+languages gain the role with the shared bindings. Tested headless in both
+themes; readability on the display is still to check.
 
 **Built in Zig: limits that say so.** Each fixed buffer of the kit, from
 the elements of a frame to the keys followed at once, writes one line in

@@ -9,4 +9,5 @@ icon = #FF7E30
 name = #E6E8EA
 text = #A6ABB0
 wallpaper = #3A3F44
+disabled = #70757A
 selected = frame

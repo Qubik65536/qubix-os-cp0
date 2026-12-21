@@ -587,6 +587,35 @@ test "a clipped pane cuts its field and drawings, but not the candidates of a wo
     }
 }
 
+test "a read-only field has no cursor, and a disabled answer is framed, not filled, in both themes" {
+    loadThemes();
+    for ([_]*const themes.Theme{ &default_theme, &orange_theme }) |theme| {
+        var field: TextField = .init(8);
+        field.setText("ab");
+        canvas.clear(theme.background);
+        var ui: Ui = .begin(&canvas, context(theme));
+        const b = ui.builder();
+        const shown = b.inputWith(&field, ">", .{ .read_only = true });
+        ui.submit(.{ .body = shown });
+        ui.end();
+        // Where the cursor would be after "ab", the tile shows.
+        const cursor_x = shown.rect.x + 8 + font.mono.measure(">") + font.mono.advance + font.mono.measure("ab") + 2;
+        try std.testing.expectEqual(theme.tile, canvas.pixels[@intCast((shown.rect.y + 11) * canvases.width + cursor_x)]);
+        try std.testing.expectEqual(theme.disabled, canvas.pixels[@intCast(shown.rect.y * canvases.width + shown.rect.x)]);
+
+        var question: kit.Confirmation = .init(.{ .message = "Apply?", .confirm_label = "Apply", .cancel_label = "Review", .default_choice = .confirm, .order = .confirm_first, .confirm_disabled = true });
+        canvas.clear(theme.background);
+        var asked: Ui = .begin(&canvas, context(theme));
+        const ab = asked.builder();
+        asked.submit(.{ .body = ab.text("behind"), .modal = ab.dialog(&question) });
+        asked.end();
+        const box = asked.element(asked.overlays[0].index);
+        const apply = asked.element(asked.element(box.last).first);
+        try std.testing.expectEqual(theme.disabled, canvas.pixels[@intCast(apply.rect.y * canvases.width + apply.rect.x)]);
+        try std.testing.expectEqual(theme.background, canvas.pixels[@intCast((apply.rect.y + 2) * canvases.width + apply.rect.x + 2)]);
+    }
+}
+
 test "a test finds a row by its label, with its value, selection and place" {
     loadThemes();
     var ui: Ui = .begin(&canvas, context(&default_theme));

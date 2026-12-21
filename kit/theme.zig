@@ -26,6 +26,9 @@ pub const Theme = struct {
     name: Color,
     text: Color,
     wallpaper: Color,
+    /// Text, icons and lines of a disabled control: dimmer than text, but readable on a tile.
+    /// A theme without it uses its text colour.
+    disabled: Color,
     selected: SelectionStyle,
 
     pub fn parse(source: []const u8) !Theme {
@@ -44,7 +47,14 @@ pub const Theme = struct {
             if (seen[index]) return error.DuplicateRole;
             seen[index] = true;
         }
-        for (seen) |is_set| if (!is_set) return error.MissingRole;
+        for (seen, roles) |is_set, role| if (!is_set) {
+            // Themes written before the disabled role read on, with readable disabled text.
+            if (std.mem.eql(u8, role, "disabled")) {
+                theme.disabled = theme.text;
+                continue;
+            }
+            return error.MissingRole;
+        };
         return theme;
     }
 
@@ -97,6 +107,46 @@ test "the two brand colours are never changed" {
     try std.testing.expectEqual(blue, BuiltIn.default.load().main);
     try std.testing.expectEqual(orange, BuiltIn.default.load().highlight);
     try std.testing.expectEqual(orange, BuiltIn.orange.load().main);
+}
+
+/// The contrast of two colours, from 1 to 21, as WCAG measures it from their sRGB values.
+fn contrast(a: Color, b: Color) f32 {
+    const Luminance = struct {
+        fn channel(value: u8) f32 {
+            const c = @as(f32, @floatFromInt(value)) / 255;
+            return if (c <= 0.03928) c / 12.92 else std.math.pow(f32, (c + 0.055) / 1.055, 2.4);
+        }
+        fn of(color: Color) f32 {
+            return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
+        }
+    };
+    const x = Luminance.of(a);
+    const y = Luminance.of(b);
+    return (@max(x, y) + 0.05) / (@min(x, y) + 0.05);
+}
+
+test "disabled text is readable on a tile and the background, and dimmer than text" {
+    for ([_]BuiltIn{ .default, .orange }) |name| {
+        const theme = name.load();
+        try std.testing.expect(contrast(theme.disabled, theme.tile) >= 3);
+        try std.testing.expect(contrast(theme.disabled, theme.background) >= 3);
+        try std.testing.expect(contrast(theme.disabled, theme.tile) < contrast(theme.text, theme.tile) / 1.5);
+        // The wallpaper colour it replaces could hardly be read.
+        try std.testing.expect(contrast(theme.wallpaper, theme.tile) < 2);
+    }
+}
+
+test "a theme without the disabled role uses its text colour" {
+    var older: [complete.len]u8 = undefined;
+    var length: usize = 0;
+    var lines = std.mem.tokenizeScalar(u8, complete, '\n');
+    while (lines.next()) |line| if (!std.mem.startsWith(u8, line, "disabled")) {
+        @memcpy(older[length..][0..line.len], line);
+        older[length + line.len] = '\n';
+        length += line.len + 1;
+    };
+    const theme = try Theme.parse(older[0..length]);
+    try std.testing.expectEqual(theme.text, theme.disabled);
 }
 
 test "a broken theme says what is wrong" {

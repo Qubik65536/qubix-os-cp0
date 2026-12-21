@@ -85,5 +85,5 @@ test "a split view shares the room and puts the handle on the divider" {
     try std.testing.expectEqual(24, first.rect.h);
     try std.testing.expectEqual(56, ui.element(first.next).rect.h);
     // Disabled, the frames are muted.
-    try std.testing.expectEqual(theme.wallpaper, test_canvas.pixels[@intCast(view.rect.y * canvases.width + view.rect.x)]);
+    try std.testing.expectEqual(theme.disabled, test_canvas.pixels[@intCast(view.rect.y * canvases.width + view.rect.x)]);
 }

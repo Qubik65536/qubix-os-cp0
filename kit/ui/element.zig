@@ -29,9 +29,10 @@ pub const Role = enum {
     name,
     text,
     wallpaper,
+    disabled,
 
     /// The role of disabled parts: their text, icons and lines.
-    pub const muted: Role = .wallpaper;
+    pub const muted: Role = .disabled;
 
     pub fn of(self: Role, theme: *const Theme) Color {
         return switch (self) {

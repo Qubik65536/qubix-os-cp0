@@ -198,6 +198,9 @@ pub const TextField = struct {
         invalid: bool = false,
         /// Where the field may draw, such as a pane that clips it. Its candidates may go past.
         clip: ?Rect = null,
+        /// Its text can be read but not changed, such as a name a form shows for reference: no
+        /// cursor, quieter text and corners in the disabled colour. The screen gives it no keys.
+        read_only: bool = false,
     };
 
     /// Draws the field in `rect`, and the candidates of a word being spelled over what is
@@ -212,7 +215,7 @@ pub const TextField = struct {
         if (look.clip) |bounds| _ = canvas.setClip(bounds.intersect(outside));
         canvas.fill(rect, theme.tile);
         // A whole frame, not corners: the mark shows even where main and highlight look alike.
-        if (look.invalid) canvas.stroke(rect, 1, theme.highlight) else canvas.strokeCorners(rect, 4, theme.main);
+        if (look.invalid) canvas.stroke(rect, 1, theme.highlight) else canvas.strokeCorners(rect, 4, if (look.read_only) theme.disabled else theme.main);
         const single_top = rect.y + @divTrunc(rect.h - mono.cap_height, 2);
         const top = if (self.wrap) rect.y + 5 else single_top;
         var left = rect.x + 8;
@@ -265,6 +268,7 @@ pub const TextField = struct {
             /// The character after the cursor, which the block cursor covers.
             is_under_cursor: bool = false,
             active: bool,
+            read_only: bool,
 
             fn place(painter: *const @This(), element: Element) ?[2]i32 {
                 if (element.row < painter.first_row or element.row >= painter.first_row + painter.rows) return null;
@@ -285,7 +289,7 @@ pub const TextField = struct {
                 const x, const y = at;
                 switch (element.kind) {
                     .text => {
-                        const color = if (painter.is_under_cursor) roles.text_on_main else roles.name;
+                        const color = if (painter.is_under_cursor) roles.text_on_main else if (painter.read_only) roles.text else roles.name;
                         if (painter.is_under_cursor) {
                             painter.canvas.fill(.{ .x = x + 1, .y = y - 2, .w = @as(i32, @intCast(element.cells)) * mono.advance - 1, .h = mono.cap_height + 4 }, roles.highlight);
                         }
@@ -316,11 +320,12 @@ pub const TextField = struct {
             .rows = rows,
             .first_row = first_row,
             .first_column = first_column,
-            .active = look.active,
+            .active = look.active and !look.read_only,
+            .read_only = look.read_only,
         };
         self.layOut(columns, &painter);
         _ = canvas.setClip(outside);
-        if (!look.active) return;
+        if (!look.active or look.read_only) return;
 
         const word = finder.spelling orelse return;
         const x, const y = painter.place(word) orelse .{ left, top };

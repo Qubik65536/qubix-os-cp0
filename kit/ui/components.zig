@@ -231,8 +231,8 @@ fn drawSlider(data: SliderData, canvas: *Canvas, rect: Rect, theme: *const Theme
     const track = rect.w - 8;
     const filled = @divTrunc(track * data.percent, 100);
     canvas.fill(.{ .x = rect.x + 4, .y = rect.y + 6, .w = track, .h = 4 }, theme.tile);
-    canvas.fill(.{ .x = rect.x + 4, .y = rect.y + 6, .w = filled, .h = 4 }, if (data.disabled) theme.wallpaper else theme.main);
-    canvas.fill(.{ .x = rect.x + filled, .y = rect.y, .w = 8, .h = 16 }, if (data.disabled) theme.wallpaper else theme.highlight);
+    canvas.fill(.{ .x = rect.x + 4, .y = rect.y + 6, .w = filled, .h = 4 }, if (data.disabled) theme.disabled else theme.main);
+    canvas.fill(.{ .x = rect.x + filled, .y = rect.y, .w = 8, .h = 16 }, if (data.disabled) theme.disabled else theme.highlight);
 }
 
 /// A value from 0 to 100 on a track, with a thumb that reaches 4 pixels past each end. It is
@@ -348,13 +348,21 @@ pub fn tile(ui: *Ui, icon: icons.Icon, name: []const u8, selected: bool) *Elemen
 
 /// The box of a dialog: the question, and a button for each answer, the focused one filled.
 pub fn dialogBox(ui: *Ui, message: []const u8, answers: []const []const u8, focus: *const keys.TabsState) *Element {
+    return dialogBoxWith(ui, message, answers, focus, null);
+}
+
+/// The same, with one answer that can't be given: its label in the disabled colour, and a
+/// frame instead of a fill where it has the focus.
+pub fn dialogBoxWith(ui: *Ui, message: []const u8, answers: []const []const u8, focus: *const keys.TabsState, disabled_answer: ?usize) *Element {
     const buttons = ui.row().gap(.small).justify(.end).disabled(focus.disabled);
     for (answers, 0..) |answer, index| {
         const focused = index == focus.selected;
-        _ = buttons.child(ui.row().height(compact_height).alignment(.center).paddingX(.medium)
-            .background(if (focused) .main else .background)
-            .color(if (focused) .text_on_main else .text)
-            .child(ui.text(answer)));
+        const button_box = ui.row().height(compact_height).alignment(.center).paddingX(.medium).child(ui.text(answer));
+        if (disabled_answer == index) {
+            _ = button_box.background(.background).disabled(true);
+            if (focused) _ = button_box.border(.muted);
+        } else _ = button_box.background(if (focused) .main else .background).color(if (focused) .text_on_main else .text);
+        _ = buttons.child(button_box);
     }
     return ui.column().padding(.large).gap(.large).background(.tile).border(.main).children(.{
         ui.text(message).wrap().color(.name),

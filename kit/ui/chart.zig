@@ -111,7 +111,8 @@ fn draw(data: Data, canvas: *Canvas, rect: Rect, theme: *const Theme) void {
             canvas.fill(.{ .x = x, .y = bottom - high, .w = 1, .h = @max(1, high - low) }, color);
         }
     }
-    canvas.fill(.{ .x = rect.x, .y = rect.y + rect.h - 1, .w = rect.w, .h = 1 }, muted);
+    // The baseline is a quiet line, not a disabled part.
+    canvas.fill(.{ .x = rect.x, .y = rect.y + rect.h - 1, .w = rect.w, .h = 1 }, theme.wallpaper);
 }
 
 /// Values over time, such as the strength of a signal. It grows to the room it is given.
@@ -154,8 +155,8 @@ test "a chart draws values to scale, marks the cursor and mutes when disabled" {
     const points = chart(&ui, &.{ -80, -40 }, .{ .low = -80, .high = -40, .cursor = 0, .style = .points, .disabled = true });
     ui.add(ui.box().size(40, 41).child(points));
     ui.end();
-    // A point sits on its value, in the muted colour, and the cursor isn't lit.
-    try std.testing.expectEqual(theme.wallpaper, at(points.rect.x + 30, points.rect.y));
+    // A point sits on its value, in the disabled colour, and the cursor isn't lit.
+    try std.testing.expectEqual(theme.disabled, at(points.rect.x + 30, points.rect.y));
     try std.testing.expectEqual(theme.background, at(points.rect.x + 30, points.rect.y + 20));
 }
 

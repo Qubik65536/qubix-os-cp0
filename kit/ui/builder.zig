@@ -282,7 +282,8 @@ pub const Builder = struct {
         const answers = question.answers();
         const labels = [2][]const u8{ question.label(answers[0]), question.label(answers[1]) };
         const focus: keys.TabsState = .{ .selected = question.selectedIndex() };
-        return .{ .content = components.dialogBox(self.frame, question.message, &labels, &focus), .hints = question.hints() };
+        const disabled: ?usize = if (!question.confirm_disabled) null else if (answers[0] == .confirm) 0 else 1;
+        return .{ .content = components.dialogBoxWith(self.frame, question.message, &labels, &focus, disabled), .hints = question.hints() };
     }
 
     /// The box of a question of the app's own, with a button for each answer and the selected
