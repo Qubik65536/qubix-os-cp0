@@ -124,6 +124,12 @@ pub const Tracker = struct {
             }
             return;
         };
+        // Only the start of it was read, so saving would lose the rest.
+        if (read.len == text.len) {
+            self.can_save = false;
+            self.file_problem = "File too long";
+            return;
+        }
         var line: usize = 0;
         self.pattern = Pattern.parse(read, &line) catch |err| {
             std.log.info("{s}, line {d}: {t}. It is left as it is.", .{ path, line, err });
@@ -167,14 +173,14 @@ pub const Tracker = struct {
 
     pub fn handleKey(self: *Tracker, event: kit.KeyEvent) kit.Action {
         if (!event.down or event.ctrl or event.alt) return .none;
+        // Held, the keys that move and change the pitch go on; the others act once for each press.
+        if (event.repeat and (event.is(.esc) or event.is(.enter) or event.is(.space))) return .none;
         if (event.is(.esc)) {
             self.player.stop();
             return .quit;
         }
         if (movement(event)) |by| {
             const part_count: i32 = patterns.parts;
-        // Held, the keys that move and change the pitch go on; the others act once for each press.
-        if (event.repeat and (event.is(.esc) or event.is(.enter) or event.is(.space))) return .none;
             self.part = @fromBackingInt(@intCast(@mod(@as(i32, @backingInt(self.part)) + by[1], part_count)));
             self.step = @intCast(@mod(@as(i32, @intCast(self.step)) + by[0], patterns.steps));
         } else if (event.is(.enter)) {
@@ -349,12 +355,6 @@ test "a broken file is left alone and the line below the grid says where" {
     try std.testing.expectEqualStrings("tempo 120\nlead E5\n", try directory.dir.readFile(std.testing.io, folder_name ++ "/" ++ file_name, &text));
 }
 
-test "the examples of the documentation render in both themes" {
-    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
-        const theme = name.load();
-        for (std.enums.values(Example)) |example| {
-            test_tracker = .{ .io = std.testing.io, .player = .{ .output = .{ .io = std.testing.io, .rate = synth.rate, .choice = .off } } };
-            test_tracker.showExample(example);
 test "a file too long to read whole is left alone" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
@@ -385,6 +385,12 @@ test "held, Enter adds one note and Space starts once, while + goes on" {
     tracker.player.stop();
 }
 
+test "the examples of the documentation render in both themes" {
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        for (std.enums.values(Example)) |example| {
+            test_tracker = .{ .io = std.testing.io, .player = .{ .output = .{ .io = std.testing.io, .rate = synth.rate, .choice = .off } } };
+            test_tracker.showExample(example);
             test_tracker.render(&test_canvas, .{ .theme = &theme, .status = .{} });
         }
     }
