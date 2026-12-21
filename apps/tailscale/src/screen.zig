@@ -671,6 +671,7 @@ pub const Tailscale = struct {
             .networks, .confirm => "tailscale / networks",
         });
         ui.hints(self.hints());
+        if (self.screen == .devices and self.listShows() and self.tailnet.count > 1) ui.help(&.{.{ .key = "f/x", .action = "select" }});
         if (self.message) |message| ui.notification(message);
         switch (self.screen) {
             .devices => self.devicesView(ui),
@@ -757,6 +758,23 @@ const nas_offline =
     \\  "d": { "DNSName": "phone.home.example.", "TailscaleIPs": ["100.64.0.5"], "Online": true, "Relay": "fra" } } }
 ;
 
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
+}
+
 fn select(app: *Tailscale, name: []const u8) void {
     while (app.selected > 0) _ = app.handleKey(letterKey('f'));
     const index = app.tailnet.find(name).?;
@@ -777,6 +795,10 @@ test "it opens on the active network's devices, each online one checked once" {
     const path, const ms = app.rowReading(0, &time);
     try std.testing.expectEqualStrings("direct", path);
     try std.testing.expectEqualStrings("8 ms", ms);
+}
+
+test "the help on Fn+H has the keys that select a device, which the hints leave out" {
+    try expectHelp(startInSample(null), "f/x");
 }
 
 test "S opens SSH in Terminal for an online device, never for an offline one" {
