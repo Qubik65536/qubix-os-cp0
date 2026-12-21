@@ -212,6 +212,8 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run every test");
     test_step.dependOn(&compare.step);
+    // What two apps do together, with the screens that the snapshots import.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = snapshot_root })).step);
     // The headless run of the real system needs GPS and Editor beside it.
     const headless_folder = b.addWriteFiles();
     _ = headless_folder.addCopyFile(system.getEmittedBin(), system.out_filename);

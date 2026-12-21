@@ -815,3 +815,42 @@ pub fn main(init: std.process.Init) !void {
         std.process.exit(1);
     }
 }
+
+/// Lets the program in Terminal run until a row shows the text, or 10 s have passed.
+fn waitForRow(row: usize, wanted: []const u8) !void {
+    var text: [256]u8 = undefined;
+    for (0..1000) |_| {
+        _ = terminal.tick(10);
+        if (std.mem.eql(u8, terminal.grid.rowText(row, &text), wanted)) return;
+        try std.Io.sleep(std.testing.io, .fromMilliseconds(10), .awake);
+    }
+    return error.Timeout;
+}
+
+test "a line copied in Editor pastes into a program in Terminal" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    // The two apps are programs of their own: all they share is one file, here in a folder of the
+    // test.
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder: [1024]u8 = undefined;
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_HOME", folder[0..try directory.dir.realPathFile(std.testing.io, ".", &folder)]);
+
+    editor.init(std.testing.io);
+    editor.shareClipboard(&environment);
+    editor.showExample(.view);
+    _ = editor.handleKey(.{ .key = .{ .character = 'c' }, .down = true, .ctrl = true });
+
+    const argv = [_:null]?[*:0]const u8{ "/bin/sh", "-c", "stty -echo; printf ready; read line; printf '\\n[%s]' \"$line\"; read line" };
+    const envp = [_:null]?[*:0]const u8{"PATH=/usr/bin:/bin"};
+    terminal.setUp(.{ .path = "/bin/sh", .argv = &argv, .envp = &envp });
+    terminal.shareClipboard(std.testing.io, &environment);
+    _ = terminal.start();
+    try waitForRow(0, "ready");
+    // The line end of the copy is the Enter that ends the line.
+    _ = terminal.handleKey(.{ .key = .{ .character = 'v' }, .down = true, .ctrl = true });
+    try waitForRow(1, "[const area = square(12);]");
+    _ = terminal.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+}
