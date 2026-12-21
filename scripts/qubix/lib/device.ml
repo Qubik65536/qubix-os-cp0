@@ -174,10 +174,10 @@ type press = { keys : int list; hold_ms : int }
 
 let parse_press text =
   let name, hold_ms =
-    match String.split_on_char ':' text with
-    | [ name ] -> (name, 30)
-    | [ name; ms ] -> (name, Option.value (int_of_string_opt ms) ~default:(-1))
-    | _ -> (text, -1)
+    (* The last colon starts the hold time; one at the front is the colon key. *)
+    match String.rindex_opt text ':' with
+    | Some i when i > 0 -> (String.sub text 0 i, Option.value (int_of_string_opt (String.sub text (i + 1) (String.length text - i - 1))) ~default:(-1))
+    | _ -> (text, 30)
   in
   let names = if name = "+" then [ "+" ] else String.split_on_char '+' name in
   (* A capital letter is its key with Shift, as the device sends it. *)

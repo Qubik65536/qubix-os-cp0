@@ -265,6 +265,9 @@ let device () =
   check "hold" (Device.parse_press "esc:800" = Ok { Device.keys = [ 1 ]; hold_ms = 800 });
   check "slash" (Device.parse_press "/" = Ok { Device.keys = [ 92 ]; hold_ms = 30 });
   check "plus" (Device.parse_press "+" = Ok { Device.keys = [ 72 ]; hold_ms = 30 });
+  check "colon" (Device.parse_press ":" = Ok { Device.keys = [ 80 ]; hold_ms = 30 });
+  check "held colon" (Device.parse_press "::800" = Ok { Device.keys = [ 80 ]; hold_ms = 800 });
+  check "no hold time" (Result.is_error (Device.parse_press "esc:"));
   check "capital" (Device.parse_press "A" = Ok { Device.keys = [ 42; 30 ]; hold_ms = 30 });
   check "unknown key" (Result.is_error (Device.parse_press "ctrl+nope"));
   let press = Device.event 1 28 1 in
