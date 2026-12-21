@@ -69,9 +69,11 @@ fn glyphFor(character: u21) u8 {
     };
 }
 
-/// A character as the font draws it: UTF-8 for a wide one, else the glyph of glyphFor.
+/// A character as the font draws it: UTF-8 for a wide one, else the glyph of glyphFor. The
+/// Chinese font also has wide forms of quotes, dashes and dots, which programs count as one
+/// cell, so those draw as ASCII.
 fn glyphBytes(character: u21, buffer: *[4]u8) []const u8 {
-    if (kit.cellsOf(character) == 2) {
+    if (kit.cellsOf(character) == 2 and grids.characterWidth(character) == 2) {
         const length = std.unicode.utf8Encode(character, buffer) catch return "?";
         return buffer[0..length];
     }
@@ -100,7 +102,7 @@ fn drawable(text: []const u8, room: usize, buffer: []u8) []const u8 {
     while (characters.nextCodepoint()) |character| {
         var bytes: [4]u8 = undefined;
         const glyph = glyphBytes(character, &bytes);
-        const width = kit.cellsOf(character);
+        const width = kit.cells(glyph);
         if (cells + width > room or length + glyph.len > buffer.len) {
             // The last cell says that the rest is cut.
             while (length > 0 and cells + 1 > room) {
@@ -506,7 +508,7 @@ pub const Terminal = struct {
 
     /// The command, or else the title that the program set, or else "terminal", in `room` cells.
     /// A shell's "user@host: path" shows as the path alone.
-    fn titleText(self: *const Terminal, room: usize, buffer: *[64]u8) []const u8 {
+    fn titleText(self: *const Terminal, room: usize, buffer: []u8) []const u8 {
         const back = self.lookingBack();
         if (back > 0) return std.fmt.bufPrint(buffer, "scrollback -{d}", .{back}) catch unreachable;
         if (self.title_command) |command| return drawable(command, room, buffer);
@@ -526,7 +528,7 @@ pub const Terminal = struct {
     fn setTitle(self: *const Terminal, ui: *kit.Ui) void {
         var columns_buffer: [16]u8 = undefined;
         const suffix = ui.print(" {s} {s}", .{ self.columnsText(&columns_buffer), self.input.language.label() });
-        var title_buffer: [64]u8 = undefined;
+        var title_buffer: [256]u8 = undefined;
         const title = self.titleText(title_buffer.len, &title_buffer);
         const is_path = title.len > 0 and (title[0] == '~' or title[0] == '/');
         ui.titleWith(ui.keepBytes(title), .{ .keep = if (is_path) .end else .start, .suffix = suffix });
@@ -808,6 +810,10 @@ test "wide characters keep their glyphs, and a long title is cut to its cells" {
     var bytes: [4]u8 = undefined;
     try std.testing.expectEqualStrings("\u{4f60}", glyphBytes(0x4f60, &bytes));
     try std.testing.expectEqualStrings("-", glyphBytes(0x2500, &bytes));
+    // Quotes, a dash and dots take one cell in a program's text, though the font has wide ones.
+    for ([_]u21{ 0x2018, 0x2019, 0x201C, 0x201D, 0x2014, 0x2026 }, "''\"\"-.") |character, expected| {
+        try std.testing.expectEqualStrings(&.{expected}, glyphBytes(character, &bytes));
+    }
     var buffer: [64]u8 = undefined;
     try std.testing.expectEqualStrings("abcdef", drawable("abcdef", 6, &buffer));
     try std.testing.expectEqualStrings("abc~", drawable("abcdef", 4, &buffer));
@@ -885,6 +891,12 @@ test "a long title is cut by the kit: a program's keeps its start, a path its en
         terminal.grid.feed("\x07");
         try std.testing.expectEqualStrings(pair[1], shownTitle(terminal, &ui, &shown));
     }
+    // A very deep folder keeps its end too, also in Chinese.
+    terminal.setUp(null);
+    terminal.grid.feed("\x1b]0;qubix@cp0:~");
+    for (0..20) |_| terminal.grid.feed("/\u{9879}\u{76ee}");
+    terminal.grid.feed("/end\x07");
+    try std.testing.expectEqualStrings("...\u{9879}\u{76ee}/\u{9879}\u{76ee}/end 40 EN", shownTitle(terminal, &ui, &shown));
     // At 80 columns the suffix is longer, and stays whole all the same.
     terminal.showExample(.wide);
     terminal.grid.feed("\x1b]0;qubix@cp0:~/projects/qubix/apps/terminal\x07");

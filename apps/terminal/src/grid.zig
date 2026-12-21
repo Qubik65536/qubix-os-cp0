@@ -53,7 +53,8 @@ const Cursor = struct {
 const State = enum { ground, escape, escape_intermediate, csi, osc, string };
 
 const max_parameters = 16;
-const max_title = 64;
+/// Room for a deep folder, whose end is what the title bar shows.
+const max_title = 256;
 
 /// What the DEC line drawing set shows for the characters from '_' to '~'.
 const line_drawing_set = [_]u21{
@@ -62,9 +63,9 @@ const line_drawing_set = [_]u21{
     0x2524, 0x2534, 0x252C, 0x2502, 0x2264, 0x2265, 0x03C0, 0x2260, 0x00A3, 0x00B7,
 };
 
-/// Columns a character takes: 2 for East Asian wide characters and most emoji, 0 for
-/// combining marks. An approximation of wcwidth, enough to keep the cursor where programs
-/// expect it.
+/// Columns a character takes: 2 for East Asian wide characters and emoji, 0 for combining
+/// marks. The wide ones are those of Unicode's EastAsianWidth.txt, as wcwidth has them, so
+/// that the cursor stays where programs expect it.
 pub fn characterWidth(character: u21) u2 {
     const zero = [_][2]u21{
         .{ 0x0300, 0x036F }, .{ 0x0483, 0x0489 }, .{ 0x0591, 0x05BD }, .{ 0x0610, 0x061A },
@@ -72,10 +73,28 @@ pub fn characterWidth(character: u21) u2 {
         .{ 0x20D0, 0x20FF }, .{ 0xFE00, 0xFE0F }, .{ 0xFE20, 0xFE2F }, .{ 0xE0100, 0xE01EF },
     };
     const wide = [_][2]u21{
-        .{ 0x1100, 0x115F },   .{ 0x2E80, 0x303E },   .{ 0x3041, 0x33FF }, .{ 0x3400, 0x4DBF },
-        .{ 0x4E00, 0x9FFF },   .{ 0xA000, 0xA4CF },   .{ 0xAC00, 0xD7A3 }, .{ 0xF900, 0xFAFF },
-        .{ 0xFE30, 0xFE4F },   .{ 0xFF00, 0xFF60 },   .{ 0xFFE0, 0xFFE6 }, .{ 0x1F300, 0x1F64F },
-        .{ 0x1F900, 0x1F9FF }, .{ 0x20000, 0x3FFFD },
+        .{ 0x1100, 0x115F },   .{ 0x231A, 0x231B },   .{ 0x2329, 0x232A },   .{ 0x23E9, 0x23EC },
+        .{ 0x23F0, 0x23F0 },   .{ 0x23F3, 0x23F3 },   .{ 0x25FD, 0x25FE },   .{ 0x2614, 0x2615 },
+        .{ 0x2648, 0x2653 },   .{ 0x267F, 0x267F },   .{ 0x2693, 0x2693 },   .{ 0x26A1, 0x26A1 },
+        .{ 0x26AA, 0x26AB },   .{ 0x26BD, 0x26BE },   .{ 0x26C4, 0x26C5 },   .{ 0x26CE, 0x26CE },
+        .{ 0x26D4, 0x26D4 },   .{ 0x26EA, 0x26EA },   .{ 0x26F2, 0x26F3 },   .{ 0x26F5, 0x26F5 },
+        .{ 0x26FA, 0x26FA },   .{ 0x26FD, 0x26FD },   .{ 0x2705, 0x2705 },   .{ 0x270A, 0x270B },
+        .{ 0x2728, 0x2728 },   .{ 0x274C, 0x274C },   .{ 0x274E, 0x274E },   .{ 0x2753, 0x2755 },
+        .{ 0x2757, 0x2757 },   .{ 0x2795, 0x2797 },   .{ 0x27B0, 0x27B0 },   .{ 0x27BF, 0x27BF },
+        .{ 0x2B1B, 0x2B1C },   .{ 0x2B50, 0x2B50 },   .{ 0x2B55, 0x2B55 },   .{ 0x2E80, 0x303E },
+        .{ 0x3041, 0x3247 },   .{ 0x3250, 0x4DBF },   .{ 0x4E00, 0xA4C6 },   .{ 0xA960, 0xA97C },
+        .{ 0xAC00, 0xD7A3 },   .{ 0xF900, 0xFAD9 },   .{ 0xFE10, 0xFE19 },   .{ 0xFE30, 0xFE6B },
+        .{ 0xFF01, 0xFF60 },   .{ 0xFFE0, 0xFFE6 },   .{ 0x16FE0, 0x18CD5 }, .{ 0x18D00, 0x18D08 },
+        .{ 0x1AFF0, 0x1B2FB }, .{ 0x1F004, 0x1F004 }, .{ 0x1F0CF, 0x1F0CF }, .{ 0x1F18E, 0x1F18E },
+        .{ 0x1F191, 0x1F19A }, .{ 0x1F200, 0x1F265 }, .{ 0x1F300, 0x1F320 }, .{ 0x1F32D, 0x1F335 },
+        .{ 0x1F337, 0x1F37C }, .{ 0x1F37E, 0x1F393 }, .{ 0x1F3A0, 0x1F3CA }, .{ 0x1F3CF, 0x1F3D3 },
+        .{ 0x1F3E0, 0x1F3F0 }, .{ 0x1F3F4, 0x1F3F4 }, .{ 0x1F3F8, 0x1F43E }, .{ 0x1F440, 0x1F440 },
+        .{ 0x1F442, 0x1F4FC }, .{ 0x1F4FF, 0x1F53D }, .{ 0x1F54B, 0x1F54E }, .{ 0x1F550, 0x1F567 },
+        .{ 0x1F57A, 0x1F57A }, .{ 0x1F595, 0x1F596 }, .{ 0x1F5A4, 0x1F5A4 }, .{ 0x1F5FB, 0x1F64F },
+        .{ 0x1F680, 0x1F6C5 }, .{ 0x1F6CC, 0x1F6CC }, .{ 0x1F6D0, 0x1F6D2 }, .{ 0x1F6D5, 0x1F6DF },
+        .{ 0x1F6EB, 0x1F6EC }, .{ 0x1F6F4, 0x1F6FC }, .{ 0x1F7E0, 0x1F7F0 }, .{ 0x1F90C, 0x1F93A },
+        .{ 0x1F93C, 0x1F945 }, .{ 0x1F947, 0x1F9FF }, .{ 0x1FA70, 0x1FAF8 }, .{ 0x20000, 0x2EE5D },
+        .{ 0x2F800, 0x2FA1D }, .{ 0x30000, 0x323AF },
     };
     if (character < 0x300) return 1;
     for (zero) |range| if (character >= range[0] and character <= range[1]) return 0;
@@ -120,6 +139,9 @@ pub const Grid = struct {
     history: [scrollback_lines]Line = undefined,
     history_start: usize = 0,
     history_count: usize = 0,
+    /// Counts the lines that went into the scrollback, so that a view of it can stay on its
+    /// lines while more arrive.
+    scrolled: usize = 0,
 
     columns: usize = 40,
     rows: usize = 8,
@@ -176,7 +198,7 @@ pub const Grid = struct {
     pub fn reset(self: *Grid, columns: usize, rows: usize) void {
         const info = @typeInfo(Grid).@"struct";
         inline for (info.field_names, info.field_types, info.field_attrs) |name, Field, attributes| {
-            const kept = comptime for ([_][]const u8{ "main", "alternate", "history", "history_start", "history_count" }) |big| {
+            const kept = comptime for ([_][]const u8{ "main", "alternate", "history", "history_start", "history_count", "scrolled" }) |big| {
                 if (std.mem.eql(u8, name, big)) break true;
             } else false;
             if (!kept) @field(self, name) = attributes.defaultValue(Field).?;
@@ -215,6 +237,7 @@ pub const Grid = struct {
     }
 
     fn pushHistory(self: *Grid, line: *const Line) void {
+        self.scrolled +%= 1;
         if (self.history_count < scrollback_lines) {
             self.history[(self.history_start + self.history_count) % scrollback_lines] = line.*;
             self.history_count += 1;
@@ -365,6 +388,18 @@ pub const Grid = struct {
         }
     }
 
+    /// Clears each half of a wide character that lost its other half, as when a part of the
+    /// line was erased or moved.
+    fn mend(self: *const Grid, line: *Line) void {
+        for (line[0..self.columns], 0..) |*cell, x| {
+            if (cell.character == 0) {
+                if (x == 0 or characterWidth(line[x - 1].character) != 2) cell.character = ' ';
+            } else if (characterWidth(cell.character) == 2) {
+                if (x + 1 == self.columns or line[x + 1].character != 0) cell.character = ' ';
+            }
+        }
+    }
+
     fn eraseLine(self: *Grid, mode: usize) void {
         const line = &self.lines()[self.cursor.y];
         const x = self.cursor.x;
@@ -374,6 +409,7 @@ pub const Grid = struct {
             2 => self.fill(line[0..self.columns]),
             else => {},
         }
+        self.mend(line);
         self.cursor.pending_wrap = false;
     }
 
@@ -402,6 +438,7 @@ pub const Grid = struct {
     fn eraseCharacters(self: *Grid, n: usize) void {
         const line = &self.lines()[self.cursor.y];
         self.fill(line[self.cursor.x..@min(self.cursor.x +| n, self.columns)]);
+        self.mend(line);
         self.cursor.pending_wrap = false;
     }
 
@@ -411,6 +448,7 @@ pub const Grid = struct {
         const n = @min(count, self.columns - x);
         std.mem.copyBackwards(Cell, line[x + n ..], line[x .. self.columns - n]);
         self.fill(line[x .. x + n]);
+        self.mend(&self.lines()[self.cursor.y]);
         self.cursor.pending_wrap = false;
     }
 
@@ -420,6 +458,7 @@ pub const Grid = struct {
         const n = @min(count, self.columns - x);
         std.mem.copyForwards(Cell, line[x .. self.columns - n], line[x + n ..]);
         self.fill(line[self.columns - n ..]);
+        self.mend(&self.lines()[self.cursor.y]);
         self.cursor.pending_wrap = false;
     }
 
@@ -455,6 +494,8 @@ pub const Grid = struct {
         var character = code_point;
         const drawing = if (self.cursor.shifted) self.cursor.g1_line_drawing else self.cursor.g0_line_drawing;
         if (drawing and character >= '_' and character <= '~') character = line_drawing_set[character - '_'];
+        // C1 control characters, which arrive as UTF-8, show nothing.
+        if (character >= 0x80 and character < 0xA0) return;
         const width = characterWidth(character);
         if (width == 0) return;
         if (self.cursor.pending_wrap) {
@@ -547,6 +588,9 @@ pub const Grid = struct {
         }
         self.columns = new_columns;
         self.rows = new_rows;
+        for (screens) |screen| {
+            for (screen) |*line| self.mend(line);
+        }
         self.scroll_top = 0;
         self.scroll_bottom = new_rows - 1;
         for ([_]*Cursor{ &self.cursor, &self.saved, &self.saved_for_alternate }) |cursor| {
@@ -769,7 +813,11 @@ pub const Grid = struct {
         const command = self.osc[0..self.osc_length];
         if (command.len < 2 or command[1] != ';' or (command[0] != '0' and command[0] != '2')) return;
         const title = command[2..];
-        const length = @min(title.len, max_title);
+        var length = @min(title.len, max_title);
+        // A title too long to keep ends before a character that is cut.
+        if (length < title.len) while (length > 0 and title[length] & 0xc0 == 0x80) {
+            length -= 1;
+        };
         @memcpy(self.title[0..length], title[0..length]);
         self.title_length = length;
     }
@@ -1235,6 +1283,52 @@ test "a wide character that doesn't fit starts the next line" {
     try std.testing.expectEqualStrings("\u{4e2d}", grid.rowText(1, &buffer));
     grid.feed("\r\x1b[2;2Hx");
     try std.testing.expectEqualStrings(" x", grid.rowText(1, &buffer));
+}
+
+test "a wide character that loses a half goes whole" {
+    const grid = fresh(6, 2);
+    var buffer: [64]u8 = undefined;
+    const pair = "\r\u{4e2d}\u{6587}ab";
+    // Each cuts through 中 or 文: erase to the left and right, erase, delete and insert.
+    const cuts = [_][2][]const u8{
+        .{ "\x1b[1;4H\x1b[K", "\u{4e2d}" },
+        .{ "\x1b[1;1H\x1b[1K", "  \u{6587}ab" },
+        .{ "\x1b[1;2H\x1b[2X", "    ab" },
+        .{ "\x1b[1;2H\x1b[P", " \u{6587}ab" },
+        .{ "\x1b[1;4H\x1b[@", "\u{4e2d}   a" },
+        .{ "\x1b[1;1H\x1b[3@", "   \u{4e2d}" },
+    };
+    for (cuts) |cut| {
+        grid.feed(pair);
+        grid.feed(cut[0]);
+        try std.testing.expectEqualStrings(cut[1], grid.rowText(0, &buffer));
+        for (grid.lines()[0][0..6], 0..) |cell, x| if (cell.character == 0) try std.testing.expectEqual(2, characterWidth(grid.lines()[0][x - 1].character));
+    }
+    // Narrower by one, the last character doesn't fit.
+    grid.feed("\x1b[2J\x1b[1;5H\u{4e2d}");
+    grid.resize(5, 2);
+    try std.testing.expectEqualStrings("", grid.rowText(0, &buffer));
+}
+
+test "emoji take two cells as wcwidth counts them, and C1 controls none" {
+    for ([_]u21{ 0x2705, 0x26A1, 0x1F680, 0x1F600, 0x1FA80, 0x4E2D }) |character| try std.testing.expectEqual(2, characterWidth(character));
+    for ([_]u21{ 0x26A0, 0x2714, 0x1F321, 0x2019, 0x2500 }) |character| try std.testing.expectEqual(1, characterWidth(character));
+    const grid = fresh(10, 2);
+    grid.feed("\xc2\x9ba\u{1f680}b");
+    try expectCursor(grid, 4, 0);
+}
+
+test "a title too long to keep ends at a whole character" {
+    const grid = fresh(10, 2);
+    grid.feed("\x1b]2;x");
+    for (0..100) |_| grid.feed("\u{4e2d}");
+    grid.feed("\x07");
+    try std.testing.expect(std.unicode.utf8ValidateSlice(grid.titleText()));
+    try std.testing.expectEqual(256, grid.title_length);
+    grid.feed("\x1b]2;xy");
+    for (0..100) |_| grid.feed("\u{4e2d}");
+    grid.feed("\x07");
+    try std.testing.expect(std.unicode.utf8ValidateSlice(grid.titleText()));
 }
 
 test "DEC line drawing, as ncurses draws boxes" {
