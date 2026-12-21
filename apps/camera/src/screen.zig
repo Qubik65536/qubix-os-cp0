@@ -20,8 +20,9 @@ const viewfinder: image.Size = .{ .w = kit.width - 2 * (strip_width + line_width
 const gallery_box: image.Size = .{ .w = kit.width, .h = kit.widgets.content.h };
 const thumbnail_box: image.Size = .{ .w = 32, .h = 24 };
 const thumbnail_top = 111;
-/// How long the shutter shows that a photo was taken.
+/// How long the shutter shows that a photo was taken, and a message why none was.
 const flash_ms = 250;
+const message_ms = 3000;
 /// The middle of the strip on the right, from its left edge, and of the shutter in it.
 const right_middle = 21;
 const shutter_y = 51;
@@ -33,6 +34,8 @@ pub const scene_photo: image.Size = .{ .w = 1280, .h = 960 };
 // Too large for the stack, and needed while rendering, which can't change the app.
 /// Also reads a picture file that stands in for the camera.
 pub var work: photos.Work = .{};
+/// Has buffers of its own: Gallery reads photos while one is saved.
+var saver: photos.Saver = .{};
 var viewfinder_pixels: [viewfinder.w * viewfinder.h * 3]u8 = undefined;
 var gallery_shrink: image.Shrink(gallery_box) = .{};
 var thumbnail_shrink: image.Shrink(thumbnail_box) = .{};
@@ -118,6 +121,9 @@ fn drawCentred(canvas: *kit.Canvas, box: kit.Rect, picture: image.Image) void {
 /// Screens for the documentation.
 pub const Example = enum { full, zoomed, gallery, no_camera };
 
+/// What is happening to the photo asked for last.
+const Step = enum { idle, taking, saving };
+
 pub const Camera = struct {
     io: std.Io,
     source: Source = .none,
@@ -133,6 +139,14 @@ pub const Camera = struct {
     /// While Gallery is open: the photo shown, by its place in the list.
     gallery: ?usize = null,
     /// The photo Gallery shows, or null when it can't be read.
+    /// One photo at a time: until it is saved, a press takes no other.
+    step: Step = .idle,
+    /// The framing and the time of that press, whatever is pressed meanwhile.
+    shot_framing: image.View = .{},
+    shot_ms: i64 = 0,
+    /// Why the last photo wasn't taken or saved, and the time left to show it.
+    message: ?[]const u8 = null,
+    message_left: u32 = 0,
     shown: ?image.Image = null,
     /// For tests and pictures: the time of the next photo, instead of the clock.
     now_ms: ?i64 = null,
@@ -157,24 +171,9 @@ pub const Camera = struct {
         return self.now_ms orelse std.Io.Clock.real.now(self.io).toMilliseconds();
     }
 
-    /// Takes a photo of what the viewfinder frames, from the camera's full frame. Only a saved
-    /// photo changes the count and the latest shot.
-    fn shoot(self: *Camera) void {
-        const frame = self.source.capture() catch |err| {
-            std.log.info("no photo: {t}", .{err});
-            return;
-        };
-        const area = self.framing.crop(frame.width, frame.height);
-        var name: photos.Name = undefined;
-        photos.save(self.io, self.home, self.zone.local(@divFloor(self.now(), 1000)), frame, area, &work, &name) catch |err| {
-            std.log.info("photo not saved: {t}", .{err});
-            return;
-        };
-        self.list.add(name.slice());
-        const size = image.fit(.{ .w = area.w, .h = area.h }, thumbnail_box);
-        image.scale(frame, area, &self.thumbnail_pixels, size.w, size.h);
-        self.thumbnail = .{ .width = size.w, .height = size.h, .rgb = self.thumbnail_pixels[0 .. size.w * size.h * 3] };
-        self.flash_left = flash_ms;
+    fn say(self: *Camera, text: []const u8) void {
+        self.message = text;
+        self.message_left = message_ms;
     }
 
     /// Reads the photo Gallery shows, scaled to fit the screen.
@@ -193,6 +192,75 @@ pub const Camera = struct {
     /// Opens Gallery on the latest photo. The folder is read again: Files may have changed it.
     fn openGallery(self: *Camera) void {
         self.list.read(self.io, self.home);
+    /// Puts a photo that was just saved on the list. Gallery, when it shows the latest photo,
+    /// goes on to this one.
+    fn addPhoto(self: *Camera, name: []const u8) void {
+        // Gallery may have read the folder just after the photo got there.
+        if (self.list.has(name)) return;
+        const was_latest = if (self.gallery) |index| index + 1 >= self.list.count else false;
+        const was_full = self.list.count == photos.max_listed;
+        self.list.add(name);
+        if (was_latest) {
+            self.gallery = self.list.count - 1;
+            self.showPhoto();
+        } else if (was_full) if (self.gallery) |index| {
+            self.gallery = index -| 1;
+        };
+    }
+
+    /// Takes the photo a step further, once the camera or the card is ready for it. Only a saved
+    /// photo changes the count and the latest shot.
+    fn advance(self: *Camera) void {
+        switch (self.step) {
+            .idle => {},
+            .taking => {
+                const captured = self.source.captured() catch |err| {
+                    std.log.info("no photo: {t}", .{err});
+                    self.step = .idle;
+                    return self.say("The camera gave no photo.");
+                };
+                const frame = captured orelse return;
+                saver.start(self.io, self.home, self.zone.local(@divFloor(self.shot_ms, 1000)), frame, self.shot_framing.crop(frame.width, frame.height));
+                self.step = .saving;
+            },
+            .saving => {
+                if (!saver.finished()) return;
+                self.step = .idle;
+                saver.result catch |err| {
+                    std.log.info("photo not saved: {t}", .{err});
+                    return self.say(if (err == error.NoSpaceLeft) "The card is full: photo not saved." else "Can't save the photo.");
+                };
+                const area = saver.area;
+                const size = image.fit(.{ .w = area.w, .h = area.h }, thumbnail_box);
+                image.scale(saver.picture, area, &self.thumbnail_pixels, size.w, size.h);
+                self.thumbnail = .{ .width = size.w, .height = size.h, .rgb = self.thumbnail_pixels[0 .. size.w * size.h * 3] };
+                self.flash_left = flash_ms;
+                self.addPhoto(saver.name.slice());
+            },
+        }
+    }
+
+    /// Takes a photo of what the viewfinder frames, from the camera's full frame.
+    fn shoot(self: *Camera) void {
+        if (self.step != .idle) return;
+        self.message = null;
+        // Without a camera, the screen says so all the time.
+        self.source.beginCapture() catch return;
+        self.step = .taking;
+        self.shot_framing = self.framing;
+        self.shot_ms = self.now();
+        self.advance();
+    }
+
+    /// Finishes the photo asked for last, when the app ends, and lets go of the camera.
+    pub fn close(self: *Camera) void {
+        while (self.step != .idle) {
+            self.advance();
+            self.io.sleep(.fromMilliseconds(5), .awake) catch {};
+        }
+        self.source.close();
+    }
+
         self.gallery = self.list.count -| 1;
         self.showPhoto();
     }
@@ -239,10 +307,14 @@ pub const Camera = struct {
     }
 
     pub fn tickInterval(self: *const Camera) ?u32 {
-        const flash: ?u32 = if (self.flash_left > 0) 50 else null;
+        const flash: ?u32 = if (self.flash_left > 0 or self.step != .idle) 50 else null;
         const frames = if (self.gallery == null) self.source.interval() else null;
-        if (flash != null and frames != null) return @min(flash.?, frames.?);
-        return flash orelse frames;
+        const message: ?u32 = if (self.message != null) 250 else null;
+        var shortest: ?u32 = null;
+        for ([_]?u32{ flash, frames, message }) |wanted| if (wanted) |ms| {
+            shortest = @min(ms, shortest orelse ms);
+        };
+        return shortest;
     }
 
     pub fn tick(self: *Camera, elapsed_ms: u32) void {
@@ -257,7 +329,10 @@ pub const Camera = struct {
         drawBadge(canvas, theme, .{ .x = x + 6, .y = 147, .w = 32, .h = 17 }, "Z -");
         const top = markY(image.max_zoom);
         canvas.fill(.{ .x = x + 34, .y = top - 1, .w = 1, .h = markY(image.min_zoom) - top + 2 }, theme.main);
+        self.message_left -|= elapsed_ms;
+        if (self.message_left == 0) self.message = null;
         var zoom: u8 = image.min_zoom;
+        self.advance();
         while (zoom <= image.max_zoom) : (zoom += 1) {
             const y = markY(zoom);
             if (zoom % 10 == 0) {
@@ -297,7 +372,8 @@ pub const Camera = struct {
         const count = std.fmt.bufPrint(&buffer, "{d:0>3}", .{self.list.total}) catch unreachable;
         kit.mono.draw(canvas, middle - @divTrunc(kit.mono.measure(count), 2), 8, count, theme.name);
         canvas.fill(.{ .x = middle - 15, .y = 25, .w = 30, .h = 1 }, theme.wallpaper);
-        drawShutter(canvas, theme, middle, self.flash_left > 0);
+        // Lit from the press until the photo is saved, and a moment longer.
+        drawShutter(canvas, theme, middle, self.flash_left > 0 or self.step != .idle);
         drawBadge(canvas, theme, .{ .x = middle - 16, .y = 76, .w = 32, .h = 17 }, "ent");
         canvas.fill(.{ .x = middle - 15, .y = 102, .w = 30, .h = 1 }, theme.wallpaper);
         const place: kit.Rect = .{ .x = middle - 16, .y = thumbnail_top, .w = thumbnail_box.w, .h = thumbnail_box.h };
@@ -313,7 +389,12 @@ pub const Camera = struct {
     fn noPicture(self: *const Camera, ui: *kit.Ui) *kit.ui.Element {
         const message: [2][]const u8 = switch (self.source) {
             .none => .{ "No camera.", "The Lite has none. A USB webcam works too." },
-            else => if (self.source.ended()) .{ "The camera stopped.", "Another app may hold it. Open Camera again." } else .{ "Starting the camera.", "" },
+            else => if (!self.source.ended())
+                .{ "Starting the camera.", "" }
+            else if (self.source == .webcam)
+                .{ "The webcam stopped.", "Plug it in and open Camera again." }
+            else
+                .{ "The camera stopped.", "Another app may hold it. Open Camera again." },
         };
         return ui.emptyState(message[0], .{ .detail = message[1] }).grow().justify(.center).background(.background);
     }
@@ -321,7 +402,7 @@ pub const Camera = struct {
     /// The Aperture layout fills the screen without bars: the scale, the viewfinder and the
     /// controls side by side, with a line between them.
     fn cameraScreen(self: *const Camera, ui: *kit.Ui) void {
-        const middle = if (self.source.preview() != null)
+        const middle = if (self.source.preview() != null and !self.source.ended())
             ui.paint(self, drawViewfinder).grow().fillHeight().background(.background)
         else
             self.noPicture(ui);
@@ -346,6 +427,7 @@ pub const Camera = struct {
         ui.hint("esc", "camera");
         if (self.list.count == 0) return ui.add(ui.emptyState("No photos yet.", .{ .detail = "Enter or 6 takes one in Camera." }));
         const picture = self.shown orelse
+        if (self.message) |message| ui.notification(message);
             return ui.add(ui.emptyState("Can't open this photo.", .{ .detail = self.list.names[index].slice() }));
         // The photo fills the room between the bars, from edge to edge.
         _ = ui.root().padding(.none);
@@ -412,7 +494,9 @@ fn startCamera(home: []const u8) *Camera {
 }
 
 fn press(camera: *Camera, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
-    return camera.handleKey(.{ .key = key, .down = true });
+    const action = camera.handleKey(.{ .key = key, .down = true });
+    settle(camera);
+    return action;
 }
 
 fn pixel(x: usize, y: usize) kit.Color {
@@ -424,6 +508,15 @@ fn renderTest(camera: *const Camera, theme: *const kit.Theme) void {
     camera.render(&test_canvas, .{ .theme = theme, .status = .{} });
 }
 
+/// Waits until the photo asked for last is saved, or can't be.
+fn settle(camera: *Camera) void {
+    while (camera.step != .idle) {
+        camera.tick(0);
+        std.testing.io.sleep(.fromMicroseconds(200), .awake) catch {};
+    }
+}
+
+/// A press, and all that follows from it.
 test "the marker follows the zoom, and the shutter flashes for a photo" {
     var home: TestHome = undefined;
     try makeHome(&home);
@@ -485,6 +578,12 @@ test "the count and the latest shot change only when a photo is saved" {
     _ = press(camera, .{ .character = '6' });
     try std.testing.expectEqual(2, camera.list.total);
     try std.testing.expect(!std.mem.eql(u8, &first, &camera.thumbnail_pixels));
+    // It says why, for a few seconds.
+    try std.testing.expectEqualStrings("Can't save the photo.", camera.message.?);
+    try std.testing.expect(camera.tickInterval() != null);
+    camera.tick(message_ms);
+    try std.testing.expectEqual(null, camera.message);
+    try std.testing.expectEqual(null, camera.tickInterval());
 
     // Opened again, the app finds the same count and latest shot.
     const second = camera.thumbnail_pixels;
@@ -492,6 +591,7 @@ test "the count and the latest shot change only when a photo is saved" {
     try std.testing.expectEqual(2, test_camera.list.total);
     // The saved photo, read back and shrunk, is close to the thumbnail made from the frame.
     for (test_camera.thumbnail.?.rgb, second[0..test_camera.thumbnail.?.rgb.len]) |read, made| {
+    try std.testing.expectEqualStrings("The camera gave no photo.", camera.message.?);
         try std.testing.expect(@abs(@as(i16, read) - made) <= 2);
     }
 }
@@ -541,7 +641,7 @@ test "each edge of the scene is in the photo, as in the viewfinder" {
     try std.testing.expect(!std.mem.eql(u8, &scene.top_band, &corner.at(80, 0)));
     try std.testing.expect(!std.mem.eql(u8, &scene.left_band, &corner.at(0, 60)));
     // The photo is the frame's own pixels: the same as the crop of a frame drawn at its size.
-    const frame = try camera.source.capture();
+    const frame = (try camera.source.captured()).?;
     for (0..corner.height) |y| for (0..corner.width) |x| {
         try std.testing.expectEqual(frame.at(160 + x, 120 + y), corner.at(x, y));
     };

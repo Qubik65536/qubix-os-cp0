@@ -2509,14 +2509,17 @@ to the previous list. The apps and codes shown here are examples.
 
 **Built: the first version.** Z/C zoom from 1× to 3×, Fn+F/X/Z/C pan when zoomed, Enter or 6
 saves the zoomed part of the full frame as a PNG in `~/photos`, named by the local time, and
-4 opens Gallery.
-The count and thumbnail change only after a successful save. On the device the built-in
-camera is read with `rpicam-vid` and `rpicam-still`, and a USB webcam through V4L2
-(YUYV only); in the emulator `QUBIX_CAMERA` gives a drawn test scene or a PNG. The camera
+4 opens Gallery. A held key takes one photo. The screen goes on while a photo is saved, which
+takes the device a few seconds: the shutter stays lit, and Enter takes the next photo once it
+is done. The count and thumbnail change only after a successful save; when it fails, a
+notification says why. On the device the built-in camera is read with `rpicam-vid` and
+`rpicam-still`, turned by 180 degrees (`--rotation 180`), as the picture is upside down
+without it. Both read the whole sensor. A USB webcam is read through V4L2 (YUYV only); in the emulator `QUBIX_CAMERA` gives a drawn test scene or a PNG. The camera
 screen fills the display without the bars; Gallery has them, with the photo from edge to
 edge between them. It opens on the newest; Z goes to older photos and C to newer ones,
-wrapping at the ends. Esc returns to the same zoom and framing. Tested headless; the camera
-paths are untested.
+wrapping at the ends. Esc returns to the same zoom and framing. Tested headless, with
+stand-ins for the camera programs. On the device the preview and saving work; the turned
+picture and a webcam are untested.
 
 At 1×, fit the entire photo on the screen. Keep its proportions
 and use the side margins for controls. Leave the image clear from edge to

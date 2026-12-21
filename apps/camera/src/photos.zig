@@ -85,6 +85,11 @@ pub const List = struct {
         return if (self.count == 0) null else self.names[self.count - 1].slice();
     }
 
+    pub fn has(self: *const List, name: []const u8) bool {
+        for (self.names[0..self.count]) |*listed| if (std.mem.eql(u8, listed.slice(), name)) return true;
+        return false;
+    }
+
     /// Adds a name in order. When the list is full, the oldest one leaves it.
     pub fn add(self: *List, name: []const u8) void {
         if (!isPhoto(name)) return;
@@ -141,6 +146,52 @@ pub fn save(io: std.Io, home: []const u8, time: kit.time.DateTime, picture: imag
     }
     return error.PathAlreadyExists;
 }
+
+/// Saves one photo at a time beside the app: compressing a large one takes the device seconds.
+/// Too large for the stack: the app keeps one.
+pub const Saver = struct {
+    work: Work = .{},
+    io: std.Io = undefined,
+    home: []const u8 = "",
+    time: kit.time.DateTime = undefined,
+    picture: image.Image = undefined,
+    area: image.Crop = undefined,
+    /// Once `finished` says true: the photo's name, or why it wasn't saved.
+    name: Name = .{},
+    result: anyerror!void = {},
+    done: std.atomic.Value(bool) = .init(false),
+    future: ?std.Io.Future(void) = null,
+
+    fn run(self: *Saver) void {
+        defer self.done.store(true, .release);
+        self.result = save(self.io, self.home, self.time, self.picture, self.area, &self.work, &self.name);
+    }
+
+    /// Starts saving. The picture must stay as it is until the end. Without a second task it is
+    /// saved here and now.
+    pub fn start(self: *Saver, io: std.Io, home: []const u8, time: kit.time.DateTime, picture: image.Image, area: image.Crop) void {
+        std.debug.assert(self.future == null);
+        self.io = io;
+        self.home = home;
+        self.time = time;
+        self.picture = picture;
+        self.area = area;
+        self.done.store(false, .release);
+        self.future = io.concurrent(run, .{self}) catch blk: {
+            self.run();
+            break :blk .{ .any_future = null, .result = {} };
+        };
+    }
+
+    /// True once, when the photo is saved or can't be.
+    pub fn finished(self: *Saver) bool {
+        var future = self.future orelse return false;
+        if (!self.done.load(.acquire)) return false;
+        future.await(self.io);
+        self.future = null;
+        return true;
+    }
+};
 
 /// Reads a picture file at `path` and hands its rows to `sink`.
 pub fn readPicture(io: std.Io, dir: std.Io.Dir, path: []const u8, work: *Work, sink: anytype) !void {

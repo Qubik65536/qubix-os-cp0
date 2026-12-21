@@ -2,7 +2,7 @@
 //! 480, read from buffers that the driver shares with the app (memory-mapped streaming). A
 //! webcam that only sends MJPEG is refused, as is the built-in camera's raw node. Linux only.
 //!
-//! UNTESTED: there is no device yet. The layouts below are those of 64-bit Linux.
+//! Untested with a webcam. The layouts below are those of 64-bit Linux.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -118,11 +118,15 @@ const LinuxWebcam = struct {
     height: usize = 0,
     /// Where frames are converted to RGB.
     out: []u8,
+    /// The device has gone: the webcam was unplugged.
+    ended: bool = false,
 
     fn control(fd: linux.fd_t, number: u32, argument: anytype) !void {
         return switch (linux.errno(linux.ioctl(fd, number, @intFromPtr(argument)))) {
             .SUCCESS => {},
             .AGAIN => error.WouldBlock,
+            // A frame was lost, such as on a busy bus. The next one may come.
+            .IO => error.FrameLost,
             else => error.DeviceFailed,
         };
     }
@@ -173,7 +177,10 @@ const LinuxWebcam = struct {
         var latest: ?image.Image = null;
         while (true) {
             var buffer: Buffer = .{ .index = 0, .type = capture_type, .memory = memory_mmap };
-            control(self.fd, dequeue_buffer, &buffer) catch break;
+            control(self.fd, dequeue_buffer, &buffer) catch |err| {
+                if (err == error.DeviceFailed) self.ended = true;
+                break;
+            };
             if (buffer.index < self.count) {
                 const frame = self.maps[buffer.index][0..@min(buffer.bytesused, self.lengths[buffer.index])];
                 // Webcams send video levels, Y from 16 to 235.
@@ -195,6 +202,8 @@ const LinuxWebcam = struct {
 
 /// Stands in on systems without V4L2, such as the computer that runs the emulator.
 const NoWebcam = struct {
+    ended: bool = false,
+
     pub fn open(path: []const u8, out: []u8) !NoWebcam {
         _ = .{ path, out };
         return error.Unsupported;
@@ -208,6 +217,18 @@ const NoWebcam = struct {
 };
 
 pub const Webcam = if (supported) LinuxWebcam else NoWebcam;
+
+test "a device that fails has ended, rather than showing its last frame for ever" {
+    if (!supported) return error.SkipZigTest;
+    // Not a camera, so it refuses the request as an unplugged one does.
+    const linux = std.os.linux;
+    const opened = linux.open("/dev/null", .{ .ACCMODE = .RDWR }, 0);
+    try std.testing.expectEqual(.SUCCESS, linux.errno(opened));
+    var webcam: LinuxWebcam = .{ .fd = @intCast(opened), .out = &.{} };
+    defer webcam.close();
+    try std.testing.expectEqual(null, webcam.poll());
+    try std.testing.expect(webcam.ended);
+}
 
 test "the request numbers are those of the Linux headers" {
     try std.testing.expectEqual(0xc0d05605, set_format);

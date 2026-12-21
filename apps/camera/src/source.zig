@@ -1,6 +1,6 @@
 //! Where frames come from. A simulated camera serves a drawn scene or a picture file, for the
 //! emulator and the tests. On the device, the built-in camera runs through rpicam-vid and
-//! rpicam-still, and a USB webcam through V4L2; both are untested.
+//! rpicam-still, and a USB webcam through V4L2, which is untested.
 
 const std = @import("std");
 const image = @import("image.zig");
@@ -38,7 +38,8 @@ pub const Source = union(enum) {
     none,
     simulated: *Simulated,
     rpicam: *Rpicam,
-    webcam: struct { device: *Webcam, latest: ?image.Image = null },
+    /// `photo_out` keeps the frame of a photo while newer ones arrive.
+    webcam: struct { device: *Webcam, photo_out: []u8, latest: ?image.Image = null },
 
     /// The newest frame for the viewfinder.
     pub fn preview(self: Source) ?image.Image {
@@ -62,16 +63,32 @@ pub const Source = union(enum) {
         }
     }
 
-    /// A frame for a photo, at the camera's full size.
-    pub fn capture(self: *Source) !image.Image {
-        return switch (self.*) {
-            .none => error.NoCamera,
-            .simulated => |camera| camera.capture(),
-            .rpicam => |camera| camera.capture(),
+    /// Starts taking a photo, which `captured` gives.
+    pub fn beginCapture(self: *Source) !void {
+        switch (self.*) {
+            .none => return error.NoCamera,
+            .simulated, .webcam => {},
+            .rpicam => |camera| camera.beginCapture(),
+        }
+    }
+
+    /// The frame of the photo, at the camera's full size, or null while the camera still takes
+    /// it. It stays as it is until the next `beginCapture`.
+    pub fn captured(self: *Source) !?image.Image {
+        switch (self.*) {
+            .none => return error.NoCamera,
+            .simulated => |camera| return try camera.capture(),
+            .rpicam => |camera| return camera.captured(),
             // A webcam's photo is its newest frame: restarting its stream for a larger one can
             // stall some cameras.
-            .webcam => |camera| camera.latest orelse error.NoFrame,
-        };
+            .webcam => |camera| {
+                if (camera.device.ended) return error.CameraFailed;
+                const frame = camera.latest orelse return error.NoFrame;
+                const copy = camera.photo_out[0..frame.rgb.len];
+                @memcpy(copy, frame.rgb);
+                return .{ .width = frame.width, .height = frame.height, .rgb = copy };
+            },
+        }
     }
 
     /// How often to read the camera, in milliseconds, or null when the picture stands still.
@@ -80,14 +97,16 @@ pub const Source = union(enum) {
             .none, .simulated => null,
             // A little faster than the 15 frames a second asked for, so none waits long.
             .rpicam => |camera| if (camera.ended) null else 50,
-            .webcam => 50,
+            .webcam => |camera| if (camera.device.ended) null else 50,
         };
     }
 
-    /// Whether the camera stopped by itself, as rpicam-vid does without a camera.
+    /// Whether the camera stopped by itself, as rpicam-vid does when another app holds the
+    /// camera, and a webcam does when it is unplugged. Its last frame is no viewfinder then.
     pub fn ended(self: Source) bool {
         return switch (self) {
-            .rpicam => |camera| camera.ended and camera.latest == null,
+            .rpicam => |camera| camera.ended,
+            .webcam => |camera| camera.device.ended,
             else => false,
         };
     }
@@ -109,13 +128,14 @@ test "the simulated camera takes photos larger than its preview, and can fail" {
     var camera: Simulated = .drawn(&test_preview, .{ .w = 64, .h = 48 }, &test_photo, .{ .w = 128, .h = 96 });
     var source: Source = .{ .simulated = &camera };
     try std.testing.expectEqual(64, source.preview().?.width);
-    const photo = try source.capture();
+    try source.beginCapture();
+    const photo = (try source.captured()).?;
     try std.testing.expectEqual(128, photo.width);
     try std.testing.expectEqual(scene.top_band, photo.at(64, 0));
     try std.testing.expectEqual(null, source.interval());
     try std.testing.expect(!source.poll());
     camera.fails = true;
-    try std.testing.expectError(error.CameraFailed, source.capture());
+    try std.testing.expectError(error.CameraFailed, source.captured());
     var nothing: Source = .none;
-    try std.testing.expectError(error.NoCamera, nothing.capture());
+    try std.testing.expectError(error.NoCamera, nothing.beginCapture());
 }

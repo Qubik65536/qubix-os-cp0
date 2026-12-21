@@ -40,7 +40,7 @@ fn openRpicam(io: std.Io) !sources.Source {
 
 fn openWebcam(path: []const u8) !sources.Source {
     webcam = try .open(path, &preview_frame);
-    return .{ .webcam = .{ .device = &webcam } };
+    return .{ .webcam = .{ .device = &webcam, .photo_out = &photo_frame } };
 }
 
 /// The built-in camera first, then the first webcam that sends YUYV.
@@ -82,7 +82,7 @@ pub fn main(init: std.process.Init) !void {
     const environment = init.environ_map;
     const home = kit.paths.home(environment) orelse ".";
     camera = .{ .io = init.io, .home = home, .source = openSource(init.io, environment), .zone = .load(init.io, environment) };
-    defer camera.source.close();
+    defer camera.close();
     camera.readFolder();
     try kit.run(init, &camera);
 }
