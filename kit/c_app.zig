@@ -34,7 +34,7 @@ const Status = extern struct {
     cap: u8,
 };
 const Context = extern struct { theme: *const Theme, status: Status, scale: u32, frame_size: usize };
-/// New fields go at the end, so an app built against an older qubix.h still reads the first ones.
+/// Passed by value, so a new field changes how it is passed: an app is built with this kit's qubix.h.
 const Key = extern struct {
     named: u32,
     character: u8,

@@ -769,8 +769,11 @@ selected look, `qubix_ui_selected_role` the role of a part inside it, and
 missing sample.
 
 A `qubix_key` has the fields of a Zig key: `named` or `character`, `down`, and `ctrl`,
-`alt`, `shift`, `function`, `repeat` and `sym`. New fields go at the end, so an app built before
-them still reads the first ones. `qubix_local_time` gives the date and time of a moment in
+`alt`, `shift`, `function`, `repeat` and `sym`. A field added at the end does not keep an older
+app working: the key is passed by value, and a larger struct can be passed another way, as
+on Windows x64, where a key of 8 bytes goes in a register and one of 12 bytes by reference.
+So an app, its language binding and the kit it runs with must come from the same kit and
+be built together. `qubix_local_time` gives the date and time of a moment in
 the device's time zone, `qubix_config_path` and `qubix_state_path` where an app keeps a
 file, and `qubix_spi_open`, `_transfer` and `_close` an SPI device by number.
 `qubix_example_name` gives the tour example the app was opened for, or `NULL`, and

@@ -106,7 +106,8 @@ enum {
 /* A key that goes down, repeats while held, or comes up. A letter typed with Shift is its
  * capital, with shift set. A repeat has down and repeat set. function is set only for a key
  * that has nothing of its own on the Fn layer, such as Fn+Tab. sym is set for a key typed with
- * Sym, which arrives as its layer gives it, such as !. New fields go at the end. */
+ * Sym, which arrives as its layer gives it, such as !. It is passed by value, so a change to it
+ * changes how it is passed: an app must be built with the header of the kit it runs with. */
 typedef struct {
     uint32_t named;    /* QUBIX_KEY_CHARACTER for a character */
     uint8_t character; /* when named is QUBIX_KEY_CHARACTER */
