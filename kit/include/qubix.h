@@ -256,6 +256,14 @@ qubix_date_time qubix_local_time(int64_t seconds);
 size_t qubix_config_path(const char *name, size_t name_length, char *buffer, size_t size);
 size_t qubix_state_path(const char *name, size_t name_length, char *buffer, size_t size);
 
+/* The example of the system's tour that the app was opened for, such as "camera-zoom", or
+ * NULL with length 0 when there is none. Once the app shows the result that the example asks
+ * for, qubix_example_done writes "example done" on standard output, and the system counts the
+ * example done instead of tried when the app leaves. A second report writes nothing, and
+ * without an example nothing happens. */
+const char *qubix_example_name(size_t *length);
+void qubix_example_done(void);
+
 /* SPI through Linux's spidev, for the radios and readers of the caps, such as /dev/spidev0.1.
  * Up to QUBIX_MAX_SPI are open at once; each has a number, or -1 when it can't be opened: not
  * Linux, no such device, or a mode other than 0 to 3. A transfer sends length bytes of out

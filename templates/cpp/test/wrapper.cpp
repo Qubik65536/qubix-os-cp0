@@ -401,6 +401,14 @@ void files_and_devices_reach_the_kit() {
     check(!radio.is_open() && !radio.transfer(bytes, bytes), test, "a device opened");
 }
 
+void the_tour_example_reaches_the_kit() {
+    const char *test = "the name of the tour example and its report reach the kit";
+    check(qubix::example_name() == "camera-zoom", test, "the name");
+    stand_ins::forget();
+    qubix::example_done();
+    check(stand_ins::calls().size() == 1 && stand_ins::calls()[0].function == "qubix_example_done", test, "the report");
+}
+
 } // namespace
 
 int run_wrapper_tests() {
@@ -419,6 +427,7 @@ int run_wrapper_tests() {
     a_whole_list_carries_coloured_values_and_bitmaps();
     the_ui_knows_the_scale_and_size_of_its_frame();
     files_and_devices_reach_the_kit();
+    the_tour_example_reaches_the_kit();
     the_catalogues_components_reach_the_kit();
     a_table_sends_its_cells_row_by_row();
     a_view_gets_the_context_and_ends_its_frame();

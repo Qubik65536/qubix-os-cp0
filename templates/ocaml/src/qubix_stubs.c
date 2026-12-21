@@ -355,6 +355,22 @@ static value path_option(size_t (*find)(const char *, size_t, char *, size_t), v
 value qubix_ml_config_path(value name) { return path_option(qubix_config_path, name); }
 value qubix_ml_state_path(value name) { return path_option(qubix_state_path, name); }
 
+value qubix_ml_example_name(value unit) {
+    CAMLparam1(unit);
+    CAMLlocal1(name);
+    size_t length = 0;
+    const char *found = qubix_example_name(&length);
+    if (found == NULL) CAMLreturn(Val_none);
+    name = caml_alloc_initialized_string(length, found);
+    CAMLreturn(caml_alloc_some(name));
+}
+
+value qubix_ml_example_done(value unit) {
+    (void)unit;
+    qubix_example_done();
+    return Val_unit;
+}
+
 value qubix_ml_spi_open(value path, value mode, value speed) {
     CAMLparam3(path, mode, speed);
     int32_t number = qubix_spi_open(String_val(path), caml_string_length(path), (uint8_t)Int_val(mode), (uint32_t)Long_val(speed));

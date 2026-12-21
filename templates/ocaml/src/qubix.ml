@@ -279,6 +279,12 @@ external local_time : int -> date_time = "qubix_ml_local_time"
 external config_path : string -> string option = "qubix_ml_config_path"
 external state_path : string -> string option = "qubix_ml_state_path"
 
+(* The example of the system's tour that the app was opened for, such as "camera-zoom".
+   example_done reports that the app shows the result the example asks for, so the system
+   counts the example done. A second report, or one without an example, does nothing. *)
+external example_name : unit -> string option = "qubix_ml_example_name"
+external example_done : unit -> unit = "qubix_ml_example_done"
+
 (* An SPI device of a cap, such as /dev/spidev0.1, by number: None when it can't be opened (not
    Linux, no such device, or a mode other than 0 to 3). A transfer sends the bytes and puts what
    came back in their place, with chip select held. *)

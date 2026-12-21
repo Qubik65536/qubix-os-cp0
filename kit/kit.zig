@@ -19,6 +19,8 @@ const theme = @import("theme.zig");
 
 /// Sound in and out through the system's programs, such as arecord and aplay.
 pub const audio = @import("audio.zig");
+/// The example of the system's tour that the app was opened for, and how it reports it done.
+pub const example = @import("example.zig");
 /// Where apps keep their files: the home folder, settings and state.
 pub const paths = @import("paths.zig");
 pub const settings = @import("settings.zig");
@@ -212,5 +214,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, audio, canvas, child, command, date, event, font, host, icon, input, input_method, keyboard, linux, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
+    _ = .{ app, audio, canvas, child, command, date, event, example, font, host, icon, input, input_method, keyboard, linux, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
 }

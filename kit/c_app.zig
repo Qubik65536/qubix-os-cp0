@@ -357,6 +357,19 @@ export fn qubix_icon_count() u32 {
     return std.enums.values(kit.Icon).len;
 }
 
+export fn qubix_example_name(length: *usize) ?[*]const u8 {
+    const name = kit.example.name() orelse {
+        length.* = 0;
+        return null;
+    };
+    length.* = name.len;
+    return name.ptr;
+}
+
+export fn qubix_example_done() void {
+    kit.example.done();
+}
+
 export fn qubix_icon_name(index: i32, length: *usize) [*]const u8 {
     const name = if (iconOf(index)) |icon| @tagName(icon) else "";
     length.* = name.len;
@@ -1194,6 +1207,7 @@ pub fn main(init: std.process.Init) !void {
     // Before the app starts, so that it can read its settings at once.
     environment = init.environ_map;
     zone = .load(init.io, init.environ_map);
+    kit.example.load(init.io, init.environ_map);
     qubix_app_start();
     var app: App = .{};
     try kit.run(init, &app);
@@ -1388,6 +1402,9 @@ test "local time, the paths of files and SPI through the C interface" {
     try std.testing.expectEqual(DateTime{ .year = 2026, .month = 12, .day = 20, .hour = 12, .minute = 7, .second = 0 }, qubix_local_time(1_797_768_420));
     var buffer: [64]u8 = undefined;
     try std.testing.expectEqual(0, qubix_config_path("tree.conf", 9, &buffer, buffer.len));
+    var name_length: usize = 9;
+    try std.testing.expect(qubix_example_name(&name_length) == null and name_length == 0);
+    qubix_example_done();
     var map: std.process.Environ.Map = .init(std.testing.allocator);
     defer map.deinit();
     try map.put("QUBIX_HOME", "/home/pi");

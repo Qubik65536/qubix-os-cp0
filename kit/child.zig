@@ -24,6 +24,13 @@
 //! signals: there programs run one at a time, and holding Esc ends the one in front.
 //!
 //! Other apps run one program at a time. Holding Esc ends it, as the sticker on the device says.
+//!
+//! A program opened for an example of the tour gets QUBIX_EXAMPLE, and its standard output
+//! comes through a pipe to this app: "example done" says that it showed the example's result
+//! (see example.zig), and every other line goes on to this app's standard output, where the
+//! emulator reads the answers to "sync". Opening it for the same example brings it back; for
+//! another example, or one opened before without it, it starts over. Opened without an
+//! example, as from the switcher, any copy of it comes back.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -33,6 +40,7 @@ const Event = @import("event.zig").Event;
 const KeyEvent = @import("event.zig").KeyEvent;
 const NamedKey = @import("event.zig").NamedKey;
 const Program = @import("app.zig").Program;
+const example = @import("example.zig");
 const Host = @import("host.zig").Host;
 
 /// How long Esc or Tab must be down to count as held.
@@ -50,6 +58,8 @@ const poll_ms = 50;
 const settle_ms = 20;
 /// The longest path or argument that is kept for an open program.
 const max_text = 512;
+/// The longest name of an example that is kept.
+const max_example = 64;
 /// Linux's request to read a keyboard alone: _IOW('E', 0x90, int).
 const grab_request = 0x40044590;
 
@@ -81,11 +91,45 @@ pub const OpenProgram = struct {
     background: bool = false,
 };
 
+/// Where the lines of a program's output go that are not for this app: its standard output.
+/// Tests give a file, since the test runner's standard output carries its own protocol.
+pub var forward_to: ?std.Io.File = null;
+
+fn forward(io: std.Io, text: []const u8) void {
+    (forward_to orelse std.Io.File.stdout()).writeStreamingAll(io, text) catch {};
+}
+
+/// Reads a program's standard output to its end: "example done" sets `example_done`, and every
+/// other line goes on.
+fn readOutput(io: std.Io, output: std.Io.File, example_done: *std.atomic.Value(bool)) void {
+    var buffer: [256]u8 = undefined;
+    var length: usize = 0;
+    while (true) {
+        length += output.readStreaming(io, &.{buffer[length..]}) catch break;
+        while (std.mem.indexOfScalar(u8, buffer[0..length], '\n')) |last| {
+            const line = buffer[0 .. last + 1];
+            if (std.mem.eql(u8, std.mem.trimEnd(u8, line, "\r\n"), example.line)) example_done.store(true, .release) else forward(io, line);
+            std.mem.copyForwards(u8, &buffer, buffer[last + 1 .. length]);
+            length -= last + 1;
+        }
+        // A line longer than the buffer is no report: it goes on in parts.
+        if (length == buffer.len) {
+            forward(io, &buffer);
+            length = 0;
+        }
+    }
+    forward(io, buffer[0..length]);
+}
+
 const Watch = struct {
     child: std.process.Child,
     done: std.atomic.Value(bool) = .init(false),
+    /// The program said "example done" on its standard output.
+    example_done: std.atomic.Value(bool) = .init(false),
 
     fn wait(self: *Watch, io: std.Io) void {
+        // Its output ends with it: a kit app never passes its own on (see command.zig).
+        if (self.child.stdout) |output| readOutput(io, output, &self.example_done);
         _ = self.child.wait(io) catch {};
         self.done.store(true, .release);
     }
@@ -113,6 +157,8 @@ const Slot = struct {
     path_length: usize = 0,
     argument: [max_text]u8 = undefined,
     argument_length: ?usize = null,
+    example: [max_example]u8 = undefined,
+    example_length: usize = 0,
     has_preview: bool = false,
     memory_kib: ?u32 = null,
 
@@ -124,9 +170,12 @@ const Slot = struct {
         return if (self.argument_length) |length| self.argument[0..length] else null;
     }
 
+    /// Whether opening the program brings this one back: the same program and argument, and
+    /// the same example when it is opened for one.
     fn isProgram(self: *const Slot, program: Program) bool {
         const argument = self.argumentText();
         if (!std.mem.eql(u8, self.pathText(), program.path)) return false;
+        if (program.example) |name| if (!std.mem.eql(u8, self.example[0..self.example_length], name)) return false;
         if (argument == null or program.argument == null) return argument == null and program.argument == null;
         return std.mem.eql(u8, argument.?, program.argument.?);
     }
@@ -330,15 +379,31 @@ fn copyText(buffer: *[max_text]u8, text: []const u8) !usize {
     return text.len;
 }
 
-fn start(io: std.Io, host: *const Host, environment: *const Environment, program: Program, keeps_open: bool) !*Slot {
+/// The environment that the programs of this app get, or null where they inherit its own.
+fn environmentMap(host: *Host) ?*std.process.Environ.Map {
+    return switch (host.*) {
+        .linux => |*linux| if (linux.child_environment) |*map| map else null,
+        .emulator => |*emulator| emulator.environment,
+    };
+}
+
+/// The environment of a program: QUBIX_EXAMPLE only for one opened for an example, so that
+/// the programs it opens in turn don't get it. `start` takes the name out again.
+fn environmentOf(host: *Host, program: Program) ?*const std.process.Environ.Map {
+    const map = environmentMap(host) orelse return null;
+    _ = map.swapRemove("QUBIX_EXAMPLE");
+    if (program.example) |name| map.put("QUBIX_EXAMPLE", name) catch {};
+    return map;
+}
+
+fn start(io: std.Io, host: *Host, environment: *const Environment, program: Program, keeps_open: bool) !*Slot {
     const index = freeSlot(io);
     const own_group = can_pause and keeps_open;
     // On Linux the program reads the keyboard itself, and its input says only where it is.
     const gets_events = host.* == .emulator;
-    const child_environment = switch (host.*) {
-        .linux => |*linux| if (linux.child_environment) |*map| map else null,
-        .emulator => null,
-    };
+    const child_environment = environmentOf(host, program);
+    // Its report comes through its output, which only a program opened for an example needs.
+    const reports = program.example != null and child_environment != null;
     const with_argument = [_][]const u8{ program.path, program.argument orelse "" };
     slots[index] = .{
         .id = next_id,
@@ -352,12 +417,20 @@ fn start(io: std.Io, host: *const Host, environment: *const Environment, program
     errdefer slots[index] = null;
     slot.path_length = try copyText(&slot.path, program.path);
     if (program.argument) |argument| slot.argument_length = try copyText(&slot.argument, argument);
+    if (reports) {
+        const name = program.example.?;
+        if (name.len > max_example) return error.NameTooLong;
+        @memcpy(slot.example[0..name.len], name);
+        slot.example_length = name.len;
+    }
     slot.watch.child = try std.process.spawn(io, .{
         .argv = if (program.argument != null) &with_argument else with_argument[0..1],
         .stdin = if (gets_events or child_environment != null) .pipe else .inherit,
+        .stdout = if (reports) .pipe else .inherit,
         .pgid = if (own_group) 0 else null,
         .environ_map = child_environment,
     });
+    if (environmentMap(host)) |map| _ = map.swapRemove("QUBIX_EXAMPLE");
     next_id += 1;
     // This app closes the pipe, so that the program can be asked to quit while it is waited for.
     slot.pipe = slot.watch.child.stdin;
@@ -383,17 +456,31 @@ fn escChange(event: Event) ?bool {
     return event.key.down;
 }
 
+/// What happened to a program in front: why it left, which one it was, and whether it reported
+/// its example done.
+pub const Outcome = struct { leave: Leave, id: u32, example_done: bool = false };
+
+fn outcomeOf(slot: *const Slot, leave: Leave) Outcome {
+    return .{ .leave = leave, .id = slot.id, .example_done = slot.watch.example_done.load(.acquire) };
+}
+
+/// The program has quit: its place is freed, after what it said is kept.
+fn quit(io: std.Io, slot: *Slot) Outcome {
+    const outcome = outcomeOf(slot, .quit);
+    finish(io, slot);
+    return outcome;
+}
+
 /// Gives the program the screen and the keys until it quits, or, when this app keeps programs
 /// open, until a key pauses it. Returns error.EndOfStream when the host of this app has gone.
-fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_open: bool) !Leave {
+fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_open: bool) !Outcome {
     const pid = slot.watch.child.id;
     // The keys are the program's again, also when another one was paused last.
     grabKeyboard(host, false);
     // Without a task that waits, nothing would notice the end: run it on its own.
     if (slot.waiting == null) {
         slot.watch.wait(io);
-        finish(io, slot);
-        return .quit;
+        return quit(io, slot);
     }
     // Esc or Tab while it is down, kept from the program until it is a tap.
     var held: ?struct { key: NamedKey, at: i64 } = null;
@@ -407,7 +494,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         };
         if (held) |key| if (now - key.at >= hold_ms) {
             pause(io, host, slot);
-            return if (key.key == .esc) .home else .lock;
+            return outcomeOf(slot, if (key.key == .esc) .home else .lock);
         };
         if (esc_down_at) |at| if (quit_by == null and now - at >= hold_ms) {
             // A kit app quits at the end of its input.
@@ -446,7 +533,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         if (isSwitchKey(event.key)) {
             if (!event.key.down) continue;
             pause(io, host, slot);
-            return .switcher;
+            return outcomeOf(slot, .switcher);
         }
         const key = holdKey(event.key) orelse continue;
         if (event.key.down) {
@@ -457,22 +544,18 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
             pass(io, slot.pipe, if (key == .esc) "key down esc\nkey up esc\n" else "key down tab\nkey up tab\n");
         }
     }
-    finish(io, slot);
-    return .quit;
+    return quit(io, slot);
 }
-
-/// What happened to a program in front: why it left, and which one it was.
-pub const Outcome = struct { leave: Leave, id: u32 };
 
 /// Brings a paused program back to the front.
 fn bringBack(io: std.Io, host: *Host, environment: *Environment, slot: *Slot) !Outcome {
-    const id = slot.id;
     proceed(io, host, environment, slot);
-    return .{ .leave = try front(io, host, environment, slot, true), .id = id };
+    return front(io, host, environment, slot, true);
 }
 
 /// Runs a program in front of this app. When this app keeps programs open, the same program
-/// with the same argument continues instead, and one with another argument starts over.
+/// with the same argument continues instead, and one with another argument starts over, as
+/// does one opened for another example (see Slot.isProgram).
 pub fn open(io: std.Io, host: *Host, environment: *Environment, program: Program, keeps_open: bool) !Outcome {
     for (&slots) |*entry| if (entry.*) |*slot| {
         if (!std.mem.eql(u8, slot.pathText(), program.path)) continue;
@@ -482,8 +565,7 @@ pub fn open(io: std.Io, host: *Host, environment: *Environment, program: Program
     const slot = try start(io, host, environment, program, keeps_open and can_pause);
     uses += 1;
     slot.used = uses;
-    const id = slot.id;
-    return .{ .leave = try front(io, host, environment, slot, keeps_open and can_pause), .id = id };
+    return front(io, host, environment, slot, keeps_open and can_pause);
 }
 
 /// The open programs, in the order they were opened. Valid until the next open or end.
@@ -554,4 +636,17 @@ test "held keys and the switch key are told apart from modified ones" {
     try std.testing.expectEqual(null, holdKey(.{ .key = .{ .named = .tab }, .down = true, .function = true }));
     try std.testing.expect(isSwitchKey(.{ .key = .{ .named = .tab }, .down = true, .function = true }));
     try std.testing.expect(!isSwitchKey(.{ .key = .{ .named = .space }, .down = true, .function = true }));
+}
+
+test "a program opened for an example comes back only when opened for the same one" {
+    var slot: Slot = .{ .id = 1, .watch = .{ .child = undefined }, .pipe = null, .gets_events = true, .own_group = false };
+    slot.path_length = try copyText(&slot.path, "/bin/qubix-camera");
+    @memcpy(slot.example[0.."camera-zoom".len], "camera-zoom");
+    slot.example_length = "camera-zoom".len;
+    // Opened without an example, as from the switcher, it comes back as it is.
+    try std.testing.expect(slot.isProgram(.{ .path = "/bin/qubix-camera" }));
+    try std.testing.expect(slot.isProgram(.{ .path = "/bin/qubix-camera", .example = "camera-zoom" }));
+    try std.testing.expect(!slot.isProgram(.{ .path = "/bin/qubix-camera", .example = "files-rename" }));
+    slot.example_length = 0;
+    try std.testing.expect(!slot.isProgram(.{ .path = "/bin/qubix-camera", .example = "camera-zoom" }));
 }

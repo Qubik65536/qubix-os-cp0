@@ -104,6 +104,8 @@ pub const System = struct {
     /// What happened to an app that left the front, for the tour to see once the settings
     /// are read again.
     pending: tours.Happened = .none,
+    /// The program that reported its example of the tour done, as it left the front.
+    example_done_by: ?u32 = null,
 
     /// Follows how long Esc and Tab are down. Returns whether the event is only a repeat. With
     /// a modifier they are other keys, such as Ctrl+Tab in Editor.
@@ -157,11 +159,20 @@ pub const System = struct {
         return .none;
     }
 
+    /// The example of the tour that an app is opened for: the one that runs now, when it
+    /// starts in that app.
+    fn exampleFor(self: *const System, name: []const u8) ?[]const u8 {
+        const walkthrough = if (self.walkthrough) |*shown| shown else return null;
+        if (walkthrough.stage != .tour) return null;
+        return walkthrough.tour.exampleFor(name);
+    }
+
     /// Runs an installed app, or shows the placeholder of a built-in one. An app that is
-    /// open already comes back as it was.
+    /// open already comes back as it was, unless it opens for an example of the tour.
     fn openApp(self: *System, app: App, by: tours.By) kit.Action {
         const page = self.home.group;
-        const program = app.launch() orelse return self.showPlaceholder(app, by, page);
+        var program = app.launch() orelse return self.showPlaceholder(app, by, page);
+        program.example = self.exampleFor(app.name);
         // Home is behind the app, with its tile selected, when the app quits.
         self.screen = .home;
         _ = self.home.select(app.name);
@@ -197,6 +208,12 @@ pub const System = struct {
         if (values.theme != self.values.theme) environment.apply(.{ .theme = values.theme });
     }
 
+    /// The program that is leaving the front reported its example of the tour done. `left`
+    /// follows.
+    pub fn exampleDone(self: *System, id: u32) void {
+        self.example_done_by = id;
+    }
+
     /// A program has left the front: it quit, it was closed in the switcher, or a held key or
     /// Fn+Tab took it out of the front.
     pub fn left(self: *System, leave: kit.Leave, id: u32, programs: []const kit.OpenProgram) void {
@@ -205,7 +222,9 @@ pub const System = struct {
         if (self.front == null and leave == .quit) for (self.open[0..self.open_count]) |entry| {
             if (entry.id == id) closed = entry.app.name;
         };
-        self.pending = if (self.front) |name| .{ .left = .{ .app = name, .leave = leave } } else if (closed) |name| .{ .closed = name } else .none;
+        const example_done = self.example_done_by == id;
+        self.example_done_by = null;
+        self.pending = if (self.front) |name| .{ .left = .{ .app = name, .leave = leave, .example_done = example_done } } else if (closed) |name| .{ .closed = name } else .none;
         self.front = null;
         self.open_count = programs.len;
         for (programs, self.open[0..programs.len]) |program, *entry| {
@@ -919,7 +938,8 @@ test "first launch: the greeting, the five lessons with held keys kept inside, t
     tap(&system, .enter);
     typeAll(&system, "A");
     tap(&system, .enter);
-    typeAll(&system, "!@#");
+    // Each symbol carries Sym, which does the Sym step before it.
+    for ("!@#") |character| _ = system.handleKey(.{ .key = .{ .character = character }, .down = true, .sym = true });
     tap(&system, .enter);
     for ([_]kit.NamedKey{ .up, .down, .quieter, .louder }) |key| tap(&system, key);
     tap(&system, .enter);
@@ -1040,6 +1060,37 @@ test "an example that starts in an app opens it, and Esc at its top brings the g
     leavesFront(&system, .quit, 1, &.{});
     try std.testing.expectEqual(.card, system.walkthrough.?.tour.screen);
     try std.testing.expectEqual(tours.Result.tried, system.walkthrough.?.tour.result);
+}
+
+test "an app opened for an example gets its name, and its report makes the example done" {
+    var system: System = undefined;
+    const opened = inExample(&system, 14).open;
+    try std.testing.expectEqualStrings("camera-zoom", opened.example.?);
+    // Held out of the front, then opened from its tile: the same example.
+    leavesFront(&system, .home, 1, &.{.{ .id = 1, .path = "/bin/qubix-camera", .argument = null, .preview = null, .memory_kib = null }});
+    try std.testing.expectEqualStrings("camera-zoom", system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open.example.?);
+    // Other apps open without it.
+    try std.testing.expectEqual(null, system.openByName("editor").open.example);
+    leavesFront(&system, .quit, 2, &.{});
+    try std.testing.expect(!system.walkthrough.?.tour.complete);
+    _ = system.openByName("camera");
+    system.exampleDone(1);
+    leavesFront(&system, .quit, 1, &.{});
+    try std.testing.expectEqual(.card, system.walkthrough.?.tour.screen);
+    try std.testing.expectEqual(tours.Result.done, system.walkthrough.?.tour.result);
+    // Once over, the app opens as usual.
+    tap(&system, .esc);
+    try std.testing.expectEqual(null, system.openByName("camera").open.example);
+}
+
+test "an example app that doesn't report brings the guide back as tried, as do other reports" {
+    var system: System = undefined;
+    _ = inExample(&system, 14);
+    // A report from another program than the one that leaves counts for nothing.
+    system.exampleDone(7);
+    leavesFront(&system, .quit, 1, &.{});
+    try std.testing.expectEqual(tours.Result.tried, system.walkthrough.?.tour.result);
+    try std.testing.expectEqual(null, system.example_done_by);
 }
 
 test "the Settings example is done by the timeout that Settings saved" {

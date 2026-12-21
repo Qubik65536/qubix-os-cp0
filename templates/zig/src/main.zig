@@ -9,6 +9,17 @@ pub fn main(init: std.process.Init) !void {
     try kit.run(init, &catalogue);
 }
 
+test "the app reads the tour example it was opened for, and may report it twice" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", "camera-zoom");
+    // Without io the report writes nothing: the test runner's standard output is its own.
+    kit.example.load(null, &environment);
+    try std.testing.expectEqualStrings("camera-zoom", kit.example.name().?);
+    kit.example.done();
+    kit.example.done();
+}
+
 test {
     _ = @import("catalogue.zig");
     _ = @import("demos.zig");

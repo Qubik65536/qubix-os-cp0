@@ -155,7 +155,8 @@ const setup_to_review = setup_to_network ++ "key down x\nkey down x\nkey down en
 /// Takes the tour that Home offers and skips its lessons.
 const take_tour = "key down enter\nkey down 0\n";
 /// The tour's lessons up to the Pinyin one, done with the keys as the device sends them.
-const tour_lessons = "key down enter\n" ++ typed("Ab") ++ typed("ABC") ++ typed("a") ++ typed("Hi Qubix!") ++
+const tour_lessons = "key down enter\n" ++ "key down shift+a\n" ++ typed("b") ++ "key down shift+a\nkey down shift+b\nkey down shift+c\nkey down enter\n" ++
+    typed("a") ++ "key down shift+h\n" ++ drafted("i ") ++ "key down shift+q\n" ++ drafted("ubix") ++ "key down sym+!\nkey down enter\n" ++
     "key down c\nkey down space\nkey down enter\nkey down f\nkey down down\nkey down enter\n";
 const installed_page = second_page ++ second_page;
 

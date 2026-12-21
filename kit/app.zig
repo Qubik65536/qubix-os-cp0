@@ -33,6 +33,10 @@
 //! programs are open. Opening the same program with the same argument brings it back, and
 //! `.{ .end = id }` closes one. See child.zig.
 //!
+//! A program opened for an example of the tour (`Program.example`) may report the example
+//! done (see example.zig). An app that wants to know has `pub fn exampleDone(self: *App, id:
+//! u32) void`, which runs before `left` each time that program leaves the front.
+//!
 //! The system says when the app leaves the front and comes back: "focus off" and "focus on".
 //! Out of the front the runtime draws nothing and passes no keys, but ticks go on, so an app
 //! that works in the background, such as GPS while it records, keeps working. An app that
@@ -41,10 +45,12 @@
 //! With QUBIX_CLOCK=manual, time passes only with "tick" events, so a test sees the same
 //! frames every time.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const canvases = @import("canvas.zig");
 const child = @import("child.zig");
 const events = @import("event.zig");
+const example = @import("example.zig");
 const Host = @import("host.zig").Host;
 const settings = @import("settings.zig");
 const themes = @import("theme.zig");
@@ -72,6 +78,9 @@ pub const Program = struct {
     /// It keeps running when it leaves the front, rather than being paused, as GPS does to
     /// record. Only an app that keeps programs open lets it.
     background: bool = false,
+    /// The example of the tour it is opened for, such as camera-zoom: it gets QUBIX_EXAMPLE,
+    /// and its standard output is read for "example done".
+    example: ?[]const u8 = null,
 };
 
 /// What an app needs to render, besides its own state.
@@ -152,6 +161,7 @@ fn act(io: std.Io, host: *Host, environment: *Environment, app: anytype, action:
     };
     if (keeps_open) if (outcome) |done| {
         child.reap(io);
+        if (@hasDecl(App, "exampleDone") and done.example_done) app.exampleDone(done.id);
         app.left(done.leave, done.id, child.list());
     };
     if (@hasDecl(App, "resumed")) app.resumed(environment);
@@ -245,6 +255,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
 /// Runs the app until it quits or the host has gone.
 pub fn run(init: std.process.Init, app: anytype) !void {
     const io = init.io;
+    example.load(io, init.environ_map);
     var host: Host = try .open(init);
     defer host.close(io);
     // Programs kept open end with this app, rather than wait paused for ever.
@@ -370,4 +381,70 @@ test "ending a program that isn't open does nothing" {
     var environment: Environment = .init();
     try std.testing.expect(!try act(std.testing.io, &host, &environment, &counter, .{ .end = 7 }));
     try std.testing.expect(!child.endProgram(std.testing.io, 7));
+}
+
+/// An app that keeps programs open, for the test of a program opened for an example.
+const Keeper = struct {
+    reported: ?u32 = null,
+    leaves: usize = 0,
+
+    pub fn handleKey(_: *Keeper, _: events.KeyEvent) Action {
+        return .none;
+    }
+
+    pub fn render(_: *const Keeper, _: *canvases.Canvas, _: Context) void {}
+
+    pub fn left(self: *Keeper, _: child.Leave, _: u32, _: []const child.OpenProgram) void {
+        self.leaves += 1;
+    }
+
+    pub fn exampleDone(self: *Keeper, id: u32) void {
+        self.reported = id;
+    }
+};
+
+test "a program opened for an example gets its name, and its report reaches the app" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = folder_buffer[0..try directory.dir.realPathFile(io, ".", &folder_buffer)];
+    // A stand-in for an app: it answers a sync, and reports only the example of Camera.
+    try directory.dir.writeFile(io, .{ .sub_path = "app.sh", .data = "echo sync none\n[ \"$QUBIX_EXAMPLE\" = camera-zoom ] && echo example done\nexit 0\n" });
+    var script_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const script = try std.fmt.bufPrint(&script_buffer, "{s}/app.sh", .{folder});
+    const forwarded = try directory.dir.createFile(io, "forwarded", .{ .read = true });
+    defer forwarded.close(io);
+    child.forward_to = forwarded;
+    defer child.forward_to = null;
+
+    // No events come while the program runs: the host's input is a pipe that stays open.
+    const ends = try std.Io.Threaded.pipe2(.{});
+    const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    defer input.close(io);
+    defer writer.close(io);
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    var map: std.process.Environ.Map = .init(std.testing.allocator);
+    defer map.deinit();
+    var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input }, .environment = &map } };
+    var environment: Environment = .init();
+
+    var keeper: Keeper = .{};
+    try std.testing.expect(!try act(io, &host, &environment, &keeper, .{ .open = .{ .path = "/bin/sh", .argument = script, .example = "camera-zoom" } }));
+    try std.testing.expectEqual(1, keeper.leaves);
+    try std.testing.expect(keeper.reported != null);
+    // The example belongs to that program alone.
+    try std.testing.expectEqual(null, map.get("QUBIX_EXAMPLE"));
+
+    keeper = .{};
+    _ = try act(io, &host, &environment, &keeper, .{ .open = .{ .path = "/bin/sh", .argument = script, .example = "files-rename" } });
+    try std.testing.expectEqual(1, keeper.leaves);
+    try std.testing.expectEqual(null, keeper.reported);
+
+    // Both answers to sync went on; the report did not.
+    var shown: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("sync none\nsync none\n", shown[0..try forwarded.readPositionalAll(io, &shown, 0)]);
 }

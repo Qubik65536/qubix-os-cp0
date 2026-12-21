@@ -19,9 +19,8 @@ pub const Match = union(enum) {
     tap: kit.NamedKey,
     hold: kit.NamedKey,
     ctrl_space,
-    /// Shift, Sym or Fn on its own. The kit doesn't report these keys yet, so such a step is
-    /// done by the key after it, which arrives with the layer applied. modifierOf is where a
-    /// key event that reports them will be read.
+    /// Shift, Sym or Fn on its own. A modifier alone is no key event, so the key after it does
+    /// the step when it carries the modifier: see carries.
     modifier: Modifier,
 };
 
@@ -124,10 +123,17 @@ pub const shortcuts = [_]kit.ui.ListItem{
     .{ .label = "Ctrl+Space", .value = "EN / CN input" },
 };
 
-/// The modifier that an event reports on its own. None yet: see Match.modifier.
-fn modifierOf(event: kit.KeyEvent) ?Modifier {
-    _ = event;
-    return null;
+/// Whether a key carries the modifier of the step before it. It reports Shift and Sym, such as
+/// `A` with Shift or `!` with Sym, so a `!` typed as Shift+1 on a computer doesn't do a Sym
+/// step. A small letter does a Shift step too: that tap ends Shift lock, so the letter comes
+/// without Shift. Fn is not reported with a key that has its own on the Fn layer, such as
+/// Fn+F, which arrives as up, so any key does an Fn step.
+fn carries(modifier: Modifier, event: kit.KeyEvent) bool {
+    return switch (modifier) {
+        .shift => event.shift or (event.key == .character and std.ascii.isLower(event.key.character)),
+        .sym => event.sym,
+        .function => true,
+    };
 }
 
 fn matches(match: Match, event: kit.KeyEvent) bool {
@@ -136,7 +142,8 @@ fn matches(match: Match, event: kit.KeyEvent) bool {
         .character => |character| !event.ctrl and event.key == .character and event.key.character == character,
         .named => |key| !event.ctrl and event.is(key),
         .ctrl_space => event.ctrl and event.is(.space),
-        .modifier => |modifier| modifierOf(event) == modifier,
+        // The key after it does the step: see Practice.target.
+        .modifier => false,
         // The system reports taps and holds through tapped and held.
         .tap, .hold => false,
     };
@@ -218,10 +225,13 @@ pub const Practice = struct {
         return self.part == self.steps().len;
     }
 
-    /// The step that the next key must do: past modifiers that the kit can't report yet.
-    fn target(self: *const Practice) usize {
+    /// The step that the key does: past the modifier steps before it that it carries.
+    fn target(self: *const Practice, event: kit.KeyEvent) usize {
         var index: usize = self.part;
-        while (index < self.steps().len and self.steps()[index].match == .modifier) index += 1;
+        while (index < self.steps().len) : (index += 1) {
+            const match = self.steps()[index].match;
+            if (match != .modifier or !carries(match.modifier, event)) break;
+        }
         return index;
     }
 
@@ -278,11 +288,7 @@ pub const Practice = struct {
         }
         if (self.isReady()) return if (event.is(.enter)) self.nextLesson() else .none;
         if (event.key == .character and event.key.character == '0' and !event.ctrl) return .skipped;
-        if (self.part < self.steps().len and matches(self.steps()[self.part].match, event)) {
-            self.advance(self.part + 1, event);
-            return .none;
-        }
-        const goal = self.target();
+        const goal = self.target(event);
         if (goal < self.steps().len and matches(self.steps()[goal].match, event)) {
             self.advance(goal + 1, event);
         } else self.wrong = true;
@@ -401,14 +407,41 @@ test "letters, then a capital that carries Shift" {
     try std.testing.expectEqual(2, practice.lesson);
 }
 
-test "a symbol does its Sym step too, and backspace undoes both" {
+/// A character typed with a modifier, as the kit reports it.
+fn with(character: u8, modifier: Modifier) kit.KeyEvent {
+    return .{ .key = .{ .character = character }, .down = true, .shift = modifier == .shift, .sym = modifier == .sym };
+}
+
+test "a symbol typed with Sym does its Sym step too, and backspace undoes both" {
     var practice: Practice = .init(first_five);
     practice.lesson = 2;
-    _ = press(&practice, "!");
+    _ = practice.handleKey(with('!', .sym));
     try std.testing.expectEqual(2, practice.part);
     _ = press(&practice, "<");
     try std.testing.expectEqual(0, practice.part);
-    _ = press(&practice, "!@#");
+    // A ! typed another way, such as Shift+1 on a computer, asks for Sym.
+    _ = practice.handleKey(with('!', .shift));
+    try std.testing.expect(practice.wrong and practice.part == 0);
+    for ("!@#") |character| _ = practice.handleKey(with(character, .sym));
+    try std.testing.expect(practice.isReady());
+}
+
+test "a capital with Shift does the Shift step, and a small letter ends Shift lock" {
+    var practice: Practice = .init(all);
+    practice.lesson = 5;
+    // A capital without Shift, as from Caps Lock on a computer, asks for Shift.
+    _ = press(&practice, "A");
+    try std.testing.expect(practice.wrong and practice.part == 0);
+    _ = practice.handleKey(with('A', .shift));
+    try std.testing.expectEqual(2, practice.part);
+    _ = press(&practice, "b\n");
+    // Lock Shift: one capital does both taps.
+    _ = practice.handleKey(with('A', .shift));
+    try std.testing.expectEqual(3, practice.part);
+    for ("BC") |character| _ = practice.handleKey(with(character, .shift));
+    _ = press(&practice, "\n");
+    // Unlock: the tap leaves the letter without Shift.
+    _ = press(&practice, "a");
     try std.testing.expect(practice.isReady());
 }
 
@@ -464,11 +497,25 @@ test "the Pinyin lesson types into a real field" {
 test "every lesson can be done with the keys it shows" {
     var practice: Practice = .init(all);
     while (true) {
+        // The modifiers that the next key carries.
+        var with_shift = false;
+        var with_sym = false;
         for (practice.steps()) |step| switch (step.match) {
-            .modifier => {},
+            .modifier => |modifier| switch (modifier) {
+                .shift => with_shift = true,
+                .sym => with_sym = true,
+                .function => {},
+            },
             .tap => |key| _ = practice.tapped(key),
             .hold => |key| practice.held(key),
-            else => _ = practice.handleKey(Practice.eventOf(step)),
+            else => {
+                var event = Practice.eventOf(step);
+                event.shift = with_shift;
+                event.sym = with_sym;
+                with_shift = false;
+                with_sym = false;
+                _ = practice.handleKey(event);
+            },
         };
         try std.testing.expect(practice.isReady());
         if (press(&practice, "\n") == .finished) break;

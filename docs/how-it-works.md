@@ -125,6 +125,9 @@ Linux and Windows, it shows up readable in a log, and you can type it.
 With `QUBIX_CLOCK=manual` time passes only with `tick` events. Tests use this and `sync`
 to get the same frames every time.
 
+An app writes two lines on its standard output: the answer to `sync`, and `example done`
+when it reports its [tour example](#the-walkthrough-on-the-device) done.
+
 [event.zig](../kit/event.zig) is the reference. This opens the first tile without the emulator:
 
 ```sh
@@ -353,10 +356,11 @@ Settings saves it, so apps can keep their own settings there.
 | `kit.time` ([time.zig](../kit/time.zig)) | Local time. A `Zone` comes from `TZ` or `/etc/localtime`: a list of changes, and the POSIX rule for the years after it, such as `CET-1CEST,M3.5.0,M10.5.0/3`. `zone.local(seconds)` gives a `DateTime`, for file names and dates. The clock of the status bar uses it too. |
 | `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples to aplay or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
 | `kit.spi` ([spi.zig](../kit/spi.zig)) | SPI through Linux's spidev, for the caps' radios and readers. |
+| `kit.example` ([example.zig](../kit/example.zig)) | The [tour example](#the-walkthrough-on-the-device) the app was opened for: `name()` gives it, such as `camera-zoom`, or null, and `done()` reports it done. |
 
 None of them allocates or starts a thread; a `Zone` and the buffers are the app's. Apps in
-C++, Rust and OCaml get local time, the paths of files and SPI through the C interface (see
-below). Their own standard libraries run programs and write files, so commands, sound and
+C++, Rust and OCaml get local time, the paths of files, SPI and the tour example through the
+C interface (see below). Their own standard libraries run programs and write files, so commands, sound and
 WAV stay in Zig until an app in another language needs them. When an app quits, the system
 reads the installed apps again, so an app that the Store installed appears on Home at once.
 
@@ -471,8 +475,11 @@ after the screen timeout of the settings: it draws only the background and asks 
 
 While a walkthrough screen is in front, the system holds Esc and Tab back until they are
 released or held, and tells the walkthrough which: a tap acts as Esc or Tab, a hold is
-practised in the lessons. The device's keyboard driver applies Shift and Sym itself, so a
-lesson step such as Sym, then 1, is done by the `!` that arrives.
+practised in the lessons. A modifier alone sends no key event, so a lesson step such as Sym
+is done by the key after it, when that key carries Sym: the `!` of Sym and 1 does both steps,
+and a `!` typed as Shift+1 on a computer asks for Sym. A Shift step needs a key with Shift,
+or a small letter, which is what follows the tap that ends Shift lock. Fn isn't reported with
+a key that has its own on the Fn layer, so any key after it does an Fn step.
 
 An example of the tour runs on the system's own screens or in a built-in app. After each key
 and tick, the system tells the tour what it shows (the page of Home, the lock screen, the
@@ -483,6 +490,23 @@ same way Home does. When the task is done the tour opens its guide; when an app 
 without a result the system can see, the guide comes back as tried. The guide shows a small
 copy of the screen, taken from the canvas just before. Search finds **Launcher tour** and
 **Keyboard guide** to replay them.
+
+Only the app sees some results, such as a zoomed photo in Camera. While an example that
+starts in an app runs, the system opens that app with `QUBIX_EXAMPLE` set to the example's
+name. The app reads it with `kit.example.name()` and, once it sees the result, calls
+`kit.example.done()`, which writes `example done` on its standard output. The kit reads the
+output of a program opened for an example through a pipe: it keeps that line, passes every
+other line on to the system's own output, where the emulator reads the answers to `sync`, and
+tells the system, through `exampleDone`, when the program leaves the front. When the app quits,
+the guide comes back as done instead of tried. A second report writes nothing, and one without
+an example does nothing. The program gets the name alone: the kit takes it out of the
+environment of the programs that the app opens in turn. Opening the app for the same example
+brings it back; opened for it while a copy without the example is open, it starts over. The
+names are `files-rename`, `editor-find`, `calculator-plot`, `store-code`, `messages-radio`,
+`nfc-share`, `camera-zoom`, `keyboard-mouse`, `scope-clipping`, `listener-bursts`,
+`infrared-back`, `terminal-columns` and `python-output`, and `settings-timeout` and
+`gps-record`, whose examples the system checks itself. No app reports yet. See
+[design](design.md#first-boot-and-keyboard-guide) for what each app should see.
 
 ## Apps from a template
 
@@ -546,7 +570,10 @@ A `qubix_key` has the fields of a Zig key: `named` or `character`, `down`, and `
 `alt`, `shift`, `function`, `repeat` and `sym`. New fields go at the end, so an app built before
 them still reads the first ones. `qubix_local_time` gives the date and time of a moment in
 the device's time zone, `qubix_config_path` and `qubix_state_path` where an app keeps a
-file, and `qubix_spi_open`, `_transfer` and `_close` an SPI device by number. These are
+file, and `qubix_spi_open`, `_transfer` and `_close` an SPI device by number.
+`qubix_example_name` gives the tour example the app was opened for, or `NULL`, and
+`qubix_example_done` reports it done; the templates wrap them as `example_name` and
+`example_done`. These are
 there because the languages lack them or reach them only through a library: Rust's standard
 library has no local time, and Rust and OCaml can't make spidev's ioctl calls without one.
 One tested place serves all three. They take buffers from the app and keep nothing on the

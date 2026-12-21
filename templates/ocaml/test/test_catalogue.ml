@@ -29,6 +29,12 @@ let test_files_and_devices () =
   check "local time reaches the kit" (moment.year = 1970);
   check "no SPI device opens without the kit" (Qubix.spi_open "/dev/spidev0.1" ~mode:0 ~speed_hz:2_000_000 = None)
 
+let test_example () =
+  check "the name of the tour example reaches the kit" (Qubix.example_name () = Some "camera-zoom");
+  ignore (notes ());
+  Qubix.example_done ();
+  check "the report of the example reaches the kit" (notes () = "example done\n")
+
 let test_pages () =
   check "pages turn at the side edges" (Ui.turn_page 2 Ui.Right 12 = 6 && Ui.turn_page 6 Ui.Left 12 = 2 && Ui.turn_page 5 Ui.Right 12 = 9);
   check "pages stop at the outer edges" (Ui.turn_page 0 Ui.Left 12 = 0 && Ui.turn_page 0 Ui.Up 12 = 0 && Ui.turn_page 11 Ui.Right 12 = 11);
@@ -320,6 +326,7 @@ let test_control () =
 
 let () =
   test_files_and_devices ();
+  test_example ();
   test_pages ();
   test_search ();
   test_selection ();

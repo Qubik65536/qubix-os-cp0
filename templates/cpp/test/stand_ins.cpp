@@ -1,8 +1,8 @@
 // Stand-ins for the kit's drawing functions, so that the unit tests run without the kit.
 //
 // They draw nothing. The few that answer give simple values: every character is 8 pixels
-// wide, there are two themes, every date is Jan 1, 1970, the home folder is /home/pi, and no
-// SPI device opens. A text field types characters and Space, and Backspace removes the last;
+// wide, there are two themes, every date is Jan 1, 1970, the home folder is /home/pi, the app
+// was opened for the example camera-zoom, and no SPI device opens. A text field types characters and Space, and Backspace removes the last;
 // it has no Pinyin. The Ui's
 // functions number elements from 0 in each frame and note each call, for test/wrapper.cpp.
 #include "stand_ins.hpp"
@@ -124,6 +124,12 @@ size_t qubix_config_path(const char *name, size_t length, char *buffer, size_t s
 size_t qubix_state_path(const char *name, size_t length, char *buffer, size_t size) {
     return sample_path("/home/pi/.local/state/qubix/", name, length, buffer, size);
 }
+// The app was opened for the example of Camera. A report is noted as a call.
+const char *qubix_example_name(size_t *length) {
+    *length = 11;
+    return "camera-zoom";
+}
+void qubix_example_done() { note("qubix_example_done"); }
 // No SPI device opens here.
 int32_t qubix_spi_open(const char *, size_t, uint8_t, uint32_t) { return -1; }
 bool qubix_spi_transfer(int32_t, const uint8_t *, uint8_t *, size_t) { return false; }

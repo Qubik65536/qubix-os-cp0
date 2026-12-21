@@ -296,8 +296,9 @@ An app is a process that writes frames into a framebuffer and reads input events
 emulator provide the same two interfaces. [How it works](how-it-works.md#how-an-app-works) shows the
 details.
 
-The kit provides the canvas, text, widgets, themes and events. It is written in Zig; C++, Rust and
-OCaml use it through bindings to its C interface. An app may skip the kit. Command-line programs run in
+The kit provides the canvas, text, widgets, themes and events. It also tells an app which
+[tour example](#first-boot-and-keyboard-guide) it was opened for, and lets it report that example done. It is
+written in Zig; C++, Rust and OCaml use it through bindings to its C interface. An app may skip the kit. Command-line programs run in
 [Terminal](#terminal).
 
 *Planned.* All Qubix text inputs share [English and Pinyin input](#simplified-chinese-input).
@@ -2065,14 +2066,40 @@ and changes nothing in Linux yet; it waits for the device. Tested headless with
 simulated keys and a manual clock, not on the device. See
 [how it works](how-it-works.md#the-walkthrough-on-the-device).
 
-The system can't see inside an app, because the app reads the keys itself. So an
-example is **done** only when the system sees the result: a page of Home, the lock
-screen, a search, Screen timeout in the settings file after Settings, the number
-keys, apps closed and resumed in the switcher, GPS still open after Editor, or
-every app of a list visited. That is 11 examples. In the other 13 the result
-stays inside the app, such as a zoomed photo in Camera. Leaving the app brings
-the guide back as **tried**, never as done. Tried examples count apart in the
-progress, and All topics marks them **Tried**.
+The system can't see inside an app, because the app reads the keys itself. So
+the system marks an example **done** itself only when it sees the result: a page
+of Home, the lock screen, a search, Screen timeout in the settings file after
+Settings, the number keys, apps closed and resumed in the switcher, GPS still
+open after Editor, or every app of a list visited. That is 11 examples. In the
+other 13 the result stays inside the app, such as a zoomed photo in Camera, and
+only the app can see it. The system opens the app of an example with
+`QUBIX_EXAMPLE` set to the example's name, and the app reports the example done
+through the kit once it sees the result. Leaving the app then brings the guide
+back as **done**. Without the report it comes back as **tried**. Tried examples
+count apart in the progress, and All topics marks them **Tried**.
+
+The kit, the C interface and the system handle the report today; no app sends
+it yet, so the 13 examples still come back as tried. The names are stable, so
+an app can compare them. Settings and GPS get a name too, but the system checks
+their examples itself.
+
+| Example | Name | The app reports it done when |
+| --- | --- | --- |
+| One field, two inputs | `files-rename` | a folder is renamed to a name with a Chinese character |
+| Editor | `editor-find` | a line was copied, and Ctrl+F then finds `square` |
+| Calculator | `calculator-plot` | the graph of `plot(square(x))` is drawn |
+| Find apps in Store | `store-code` | a search for the share code `N42` shows Field Notes |
+| Messages and Radio | `messages-radio` | a talk is sent on Radio, and Tab is back in Chat |
+| NFC cards | `nfc-share` | Share opens for the note of the tag |
+| Camera | `camera-zoom` | a photo taken zoomed in opens in Gallery |
+| Keyboard and mouse | `keyboard-mouse` | Modes switches to Mouse |
+| Audio scope | `scope-clipping` | Waveform shows, the view that marks clipping |
+| Sub-GHz listener | `listener-bursts` | Bursts shows the recent bursts |
+| Infrared remote | `infrared-back` | after the Sound remote, the TV page with Back shows |
+| Linux terminal | `terminal-columns` | the view switched to 80 columns and back to 40 |
+| Run a script | `python-output` | a script has run to its end, with its output and exit status |
+| Settings | `settings-timeout` | (checked by the system) |
+| GPS track | `gps-record` | (checked by the system) |
 
 | Light the cube | A lesson | The guide after an example |
 | --- | --- | --- |
@@ -2091,8 +2118,13 @@ Details on the device, where the sketches are silent:
   before setup.
 - **The offer** is a dialog over Home with **Tour** and **Later**. Enter takes
   the focused answer, Z/C move it and Esc means later.
-- **Shift, Sym and Fn steps** are done by the key after them, which arrives with
-  its layer applied, such as `A` or `!`, until the kit reports modifier keys.
+- **Shift, Sym and Fn steps** are done by the key after them, since a modifier
+  alone sends no key. That key arrives with its layer applied and says which
+  modifier it carries: `A` with Shift, `!` with Sym. A `!` typed as Shift+1 on a
+  computer asks for Sym, and a capital without Shift asks for Shift. A small
+  letter does a Shift step, as the tap that ends Shift lock leaves it without
+  Shift. Fn isn't reported with a key whose Fn layer gives another key, such as
+  Fn+F, which arrives as up, so the arrow does the Fn step.
 - **The guide** has no room for Fn+H in its hint bar, so it names it beside the
   next example. While an example runs on Home, the lock screen or Search, the
   hint bar shows its first key and **esc guide**. Once it is done, a check mark

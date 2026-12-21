@@ -161,6 +161,18 @@ value stand_in_notes(value unit) {
     return text;
 }
 
+/* The app was opened for the example of Camera. A report is noted. */
+value qubix_ml_example_name(value unit) {
+    CAMLparam1(unit);
+    CAMLlocal1(name);
+    name = caml_copy_string("camera-zoom");
+    CAMLreturn(caml_alloc_some(name));
+}
+value qubix_ml_example_done() {
+    note("example done");
+    return Val_unit;
+}
+
 static value made_as(const char *what) {
     note("%s %ld", what, made);
     return Val_long(made++);

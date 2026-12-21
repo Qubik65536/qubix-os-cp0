@@ -130,6 +130,17 @@ inline std::string state_path(std::string_view name) {
     return std::string(buffer, qubix_state_path(name.data(), name.size(), buffer, sizeof buffer));
 }
 
+/// The example of the system's tour that the app was opened for, such as "camera-zoom".
+inline std::optional<std::string_view> example_name() {
+    size_t length = 0;
+    const char *name = qubix_example_name(&length);
+    if (name == nullptr) return std::nullopt;
+    return std::string_view(name, length);
+}
+/// Reports that the app shows the result its example asks for, so the system counts the
+/// example done. A second report, or one without an example, does nothing.
+inline void example_done() { qubix_example_done(); }
+
 /// An SPI device of a cap, such as /dev/spidev0.1, open while the object lives.
 class Spi {
   public:

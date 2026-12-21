@@ -13,6 +13,8 @@ const Event = events.Event;
 pub const Emulator = struct {
     framebuffer: std.Io.File,
     input: Input,
+    /// This app's environment, which the programs it opens get. Null where they inherit it.
+    environment: ?*std.process.Environ.Map = null,
 
     fn open(io: std.Io, path: []const u8) !Emulator {
         return .{
@@ -58,7 +60,11 @@ pub const Host = union(enum) {
     linux: Linux,
 
     pub fn open(init: std.process.Init) !Host {
-        if (init.environ_map.get("QUBIX_FRAMEBUFFER")) |path| return .{ .emulator = try .open(init.io, path) };
+        if (init.environ_map.get("QUBIX_FRAMEBUFFER")) |path| {
+            var emulator: Emulator = try .open(init.io, path);
+            emulator.environment = init.environ_map;
+            return .{ .emulator = emulator };
+        }
         const linux = Linux.open(init.io, init.gpa, init.environ_map) catch |err| {
             std.log.err("can't use the display and the keyboard of Linux: {t}. On a computer, start this program in the emulator.", .{err});
             return err;

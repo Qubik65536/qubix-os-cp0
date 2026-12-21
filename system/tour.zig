@@ -10,9 +10,11 @@
 //! The system can't see inside an app: on the device the app reads the keys itself. So an
 //! example is done when the system sees its result: a page of Home, the lock screen, a search,
 //! the settings file after Settings, the number keys, or apps opened, closed and resumed.
-//! Where the result stays inside the app, such as a zoomed photo in Camera, Esc at the top of
-//! the app brings the guide back as tried, never as done. Examples that compare apps list them
-//! when one quits: F/X and Enter open another, and Esc opens the guide.
+//! Where the result stays inside the app, such as a zoomed photo in Camera, only the app can
+//! see it. The system opens the app with QUBIX_EXAMPLE set to the example's name, and an app
+//! that sees the result reports "example done" (kit/example.zig). Esc at the top of the app
+//! then brings the guide back as done, and without the report as tried. Examples that compare
+//! apps list them when one quits: F/X and Enter open another, and Esc opens the guide.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -89,6 +91,9 @@ pub const Stop = struct {
     /// The three steps of How to.
     how: [3][]const u8,
     start: Start = .home,
+    /// The name that the app it starts in gets as QUBIX_EXAMPLE, such as camera-zoom. It stays
+    /// the same, as apps compare it.
+    name: []const u8 = "",
     check: Check = .tried,
     /// The key that starts it on Home, and what it does, for the hint bar. Examples that start
     /// in an app have the app's tile selected on Home: Enter opens it again.
@@ -115,7 +120,7 @@ pub const stops = [_]Stop{
         "Press Space, type quick, then press Enter for all 8 rows in Settings.",
         "Press 3 to pick Airplane. Press 7 to swap in EXT power. Esc returns.",
     } },
-    .{ .title = "Settings", .task = "Set Screen timeout to 5 min.", .takeaway = "Display shows when the screen sleeps.", .start = .{ .app = "settings" }, .check = .timeout, .how = .{
+    .{ .title = "Settings", .task = "Set Screen timeout to 5 min.", .takeaway = "Display shows when the screen sleeps.", .start = .{ .app = "settings" }, .name = "settings-timeout", .check = .timeout, .how = .{
         "Display is highlighted. Press Enter to open it.",
         "Select Screen timeout and tap C until it says 5 min.",
         "Press Esc until Settings closes. The guide checks the timeout.",
@@ -125,22 +130,22 @@ pub const stops = [_]Stop{
         "Fn+L moves back three. Fn+F and Fn+X move one row.",
         "Type ssh to narrow the list. Enter opens a match.",
     } },
-    .{ .title = "One field, two inputs", .task = "Rename Hello with a Chinese word.", .takeaway = "Tab shows the file keys. Ctrl+Space keeps the text.", .start = .{ .app = "files" }, .how = .{
+    .{ .title = "One field, two inputs", .task = "Rename Hello with a Chinese word.", .takeaway = "Tab shows the file keys. Ctrl+Space keeps the text.", .start = .{ .app = "files" }, .name = "files-rename", .how = .{
         "In Files press Tab for N, M, R and D. R renames a folder, such as Hello.",
         "Add a space. Ctrl+Space switches to Pinyin. Type shijie, press 1.",
         "Press Ctrl+Space again and type ! to finish. Esc returns.",
     } },
-    .{ .title = "Editor", .task = "Copy a line, check notes, find square.", .takeaway = "Ctrl+M selects, and Ctrl+F finds text while editing.", .start = .{ .app = "editor" }, .how = .{
+    .{ .title = "Editor", .task = "Copy a line, check notes, find square.", .takeaway = "Ctrl+M selects, and Ctrl+F finds text while editing.", .start = .{ .app = "editor" }, .name = "editor-find", .how = .{
         "Press Enter to edit. Tab indents in Edit.",
         "Ctrl+M sets a mark. Fn+X selects down. Ctrl+C copies.",
         "Ctrl+Tab switches files. Ctrl+F finds square. Esc returns.",
     } },
-    .{ .title = "Calculator", .task = "Plot the function square(x).", .takeaway = "The curve shows y = 4 at x = 2.", .start = .{ .app = "calculator" }, .how = .{
+    .{ .title = "Calculator", .task = "Plot the function square(x).", .takeaway = "The curve shows y = 4 at x = 2.", .start = .{ .app = "calculator" }, .name = "calculator-plot", .how = .{
         "Define square(x) = x^2 if the history doesn't have it.",
         "Press Tab for tools. Plot graph inserts plot(square(x)).",
         "Press Enter to draw the curve. Esc returns.",
     } },
-    .{ .title = "Find apps in Store", .task = "Find Field Notes by code N42.", .takeaway = "A share code can find an app by itself.", .start = .{ .app = "store" }, .how = .{
+    .{ .title = "Find apps in Store", .task = "Find Field Notes by code N42.", .takeaway = "A share code can find an app by itself.", .start = .{ .app = "store" }, .name = "store-code", .how = .{
         "Press C twice in Store to move from Browse to Updates.",
         "Press Space and type N42 to find Field Notes by share code.",
         "Esc closes the search. Esc again returns.",
@@ -160,52 +165,52 @@ pub const stops = [_]Stop{
         "From SSH, press Esc, X and Enter to open Tailscale.",
         "Press T for saved networks. Esc in the list opens the guide.",
     } },
-    .{ .title = "Messages and Radio", .task = "Talk on Radio while Chat stays open.", .takeaway = "Radio shows new texts. Tab returns to Chat.", .start = .{ .app = "messages" }, .how = .{
+    .{ .title = "Messages and Radio", .task = "Talk on Radio while Chat stays open.", .takeaway = "Radio shows new texts. Tab returns to Chat.", .start = .{ .app = "messages" }, .name = "messages-radio", .how = .{
         "In Messages, press Tab to switch from Chat to Radio.",
         "Hold Space to talk. Release to listen.",
         "Tab returns to Chat. Esc returns.",
     } },
-    .{ .title = "NFC cards", .task = "Share the note from this tag.", .takeaway = "You can read a tag or share a note.", .start = .{ .app = "nfc" }, .how = .{
+    .{ .title = "NFC cards", .task = "Share the note from this tag.", .takeaway = "You can read a tag or share a note.", .start = .{ .app = "nfc" }, .name = "nfc-share", .how = .{
         "NFC reads a tag with the CC1101 cap.",
         "Press S to open Share for the note.",
         "Compare Write a tag and Share by tap. Esc returns.",
     } },
-    .{ .title = "Camera", .task = "Take and review a zoomed photo.", .takeaway = "Z/C zoom. Press 4 for Gallery.", .start = .{ .app = "camera" }, .how = .{
+    .{ .title = "Camera", .task = "Take and review a zoomed photo.", .takeaway = "Z/C zoom. Press 4 for Gallery.", .start = .{ .app = "camera" }, .name = "camera-zoom", .how = .{
         "Press C to zoom in. Watch the marker on the left.",
         "Press 6 or Enter to take a photo. Press 4 to open Gallery.",
         "Esc returns to the same framing. Esc again returns.",
     } },
-    .{ .title = "Keyboard and mouse", .task = "Switch from typing to mouse control.", .takeaway = "Switch modes to control a pointer or type.", .start = .{ .app = "keyboard" }, .how = .{
+    .{ .title = "Keyboard and mouse", .task = "Switch from typing to mouse control.", .takeaway = "Switch modes to control a pointer or type.", .start = .{ .app = "keyboard" }, .name = "keyboard-mouse", .how = .{
         "Press Enter on USB cable.",
         "Fn+Esc sends Esc to the computer. Esc returns to Devices.",
         "Press Fn+Space for Modes, then 2 for Mouse.",
     } },
-    .{ .title = "GPS track", .task = "Keep recording while you use Editor.", .takeaway = "GPS kept recording while Editor was in front.", .start = .{ .app = "gps" }, .check = .keep_recording, .how = .{
+    .{ .title = "GPS track", .task = "Keep recording while you use Editor.", .takeaway = "GPS kept recording while Editor was in front.", .start = .{ .app = "gps" }, .name = "gps-record", .check = .keep_recording, .how = .{
         "GPS opens. Enter records. C turns to Position and Trip.",
         "Hold Esc for Home. GPS keeps recording. Press 6 for Editor.",
         "Press Fn+Tab, Z for GPS and Enter. The time has moved on.",
     } },
-    .{ .title = "Audio scope", .task = "Look for clipping in the waveform.", .takeaway = "Spectrum shows the frequency peaks.", .start = .{ .app = "scope" }, .how = .{
+    .{ .title = "Audio scope", .task = "Look for clipping in the waveform.", .takeaway = "Spectrum shows the frequency peaks.", .start = .{ .app = "scope" }, .name = "scope-clipping", .how = .{
         "The microphone supplies all three views.",
         "Tap C to see Waveform. Look for the flat peaks.",
         "Tap C again for Spectrum. Esc returns.",
     } },
-    .{ .title = "Sub-GHz listener", .task = "Find recent radio bursts.", .takeaway = "Compare bursts with signal levels.", .start = .{ .app = "listener" }, .how = .{
+    .{ .title = "Sub-GHz listener", .task = "Find recent radio bursts.", .takeaway = "Compare bursts with signal levels.", .start = .{ .app = "listener" }, .name = "listener-bursts", .how = .{
         "The listener uses the CC1101 cap.",
         "Use Z/C to compare Levels, Scope and Bursts.",
         "Esc returns.",
     } },
-    .{ .title = "Infrared remote", .task = "Try Sound, then find Back on TV.", .takeaway = "Tab changes remotes. N turns a page.", .start = .{ .app = "infrared" }, .how = .{
+    .{ .title = "Infrared remote", .task = "Try Sound, then find Back on TV.", .takeaway = "Tab changes remotes. N turns a page.", .start = .{ .app = "infrared" }, .name = "infrared-back", .how = .{
         "Tap Tab on the TV remote to switch to Sound.",
         "Tap Tab again to return to TV. Holding Tab locks.",
         "Press N to find Back on page two. Esc returns.",
     } },
-    .{ .title = "Linux terminal", .task = "Compare 40 and 80 column views.", .takeaway = "F6 switches the terminal width.", .start = .{ .app = "terminal" }, .how = .{
+    .{ .title = "Linux terminal", .task = "Compare 40 and 80 column views.", .takeaway = "F6 switches the terminal width.", .start = .{ .app = "terminal" }, .name = "terminal-columns", .how = .{
         "Terminal opens the local Linux shell.",
         "Press Fn+6 (F6) to change from 40 to 80 columns.",
         "Press F6 again. Type exit to end the shell and return.",
     } },
-    .{ .title = "Run a script", .task = "Check the output of a script.", .takeaway = "Check the output and exit status after each run.", .start = .{ .app = "python" }, .how = .{
+    .{ .title = "Run a script", .task = "Check the output of a script.", .takeaway = "Check the output and exit status after each run.", .start = .{ .app = "python" }, .name = "python-output", .how = .{
         "Open Python. Select a script.",
         "Enter runs it and shows the output.",
         "Check the exit status: zero means it worked. Esc returns.",
@@ -239,8 +244,9 @@ pub const Happened = union(enum) {
     none,
     /// An app came to the front: opened, or resumed.
     opened: struct { app: []const u8, by: By, page: usize = 0 },
-    /// The app in front left it: it quit, or a held key or Fn+Tab took it out of the front.
-    left: struct { app: []const u8, leave: kit.Leave },
+    /// The app in front left it: it quit, or a held key or Fn+Tab took it out of the front. An
+    /// app opened for the example may have reported it done.
+    left: struct { app: []const u8, leave: kit.Leave, example_done: bool = false },
     /// An open app was closed in the switcher.
     closed: []const u8,
 };
@@ -369,6 +375,15 @@ pub const Tour = struct {
             .app => |name| name,
             .list => |names| names[0],
         };
+    }
+
+    /// The name of the example for the app, while the example runs and starts in that app: the
+    /// system opens the app with it.
+    pub fn exampleFor(self: *const Tour, app: []const u8) ?[]const u8 {
+        if (self.screen != .example or self.complete) return null;
+        const stop = stops[self.stop];
+        if (stop.start != .app or !std.mem.eql(u8, stop.start.app, app)) return null;
+        return stop.name;
     }
 
     /// The app that the list chose.
@@ -511,7 +526,12 @@ pub const Tour = struct {
                 } else 0 };
                 self.screen = .list;
             },
-            else => if (stops[self.stop].check == .tried) self.finish(.tried) else self.openCard(),
+            else => if (facts.happened.left.example_done)
+                self.finish(.done)
+            else if (stops[self.stop].check == .tried)
+                self.finish(.tried)
+            else
+                self.openCard(),
         }
         return true;
     }
@@ -815,6 +835,10 @@ fn leftFacts(app: []const u8, leave: kit.Leave) Facts {
     return .{ .on_home = leave != .quit, .happened = .{ .left = .{ .app = app, .leave = leave } } };
 }
 
+fn reportedFacts(app: []const u8) Facts {
+    return .{ .on_home = false, .happened = .{ .left = .{ .app = app, .leave = .quit, .example_done = true } } };
+}
+
 /// Opens an example from all topics, as Tab and Enter on the guide do.
 fn openExample(tour: *Tour, stop: usize) Command {
     tour.browsing = true;
@@ -924,6 +948,39 @@ test "an app whose result the system can't see is tried, never done" {
     try std.testing.expectEqual(Result.tried, tour.result);
     try std.testing.expectEqualStrings("tried", tour.status());
     try std.testing.expect(tour.tried & (1 << 14) != 0);
+}
+
+test "an app that reports its example brings the guide back as done" {
+    var tour: Tour = .start();
+    _ = openExample(&tour, 14);
+    try std.testing.expectEqualStrings("camera-zoom", tour.exampleFor("camera").?);
+    try std.testing.expectEqual(null, tour.exampleFor("files"));
+    try std.testing.expect(!tour.watch(openedFacts("camera", .tour, 0)));
+    // Held out of the front after the report: still no guide.
+    var held = leftFacts("camera", .home);
+    held.happened.left.example_done = true;
+    try std.testing.expect(!tour.watch(held));
+    try std.testing.expect(tour.watch(reportedFacts("camera")));
+    try std.testing.expectEqual(Result.done, tour.result);
+    try std.testing.expect(tour.tried == 0);
+    // Over: the app is opened as usual again.
+    try std.testing.expectEqual(null, tour.exampleFor("camera"));
+    // Another app's report doesn't count.
+    _ = openExample(&tour, 5);
+    try std.testing.expect(!tour.watch(reportedFacts("camera")));
+    try std.testing.expect(tour.watch(leftFacts("files", .quit)));
+    try std.testing.expectEqual(Result.tried, tour.result);
+}
+
+test "every example that starts in an app has a name of its own, as QUBIX_EXAMPLE gives it" {
+    for (stops, 0..) |stop, index| {
+        try std.testing.expectEqual(stop.start == .app, stop.name.len > 0);
+        if (stop.start != .app) continue;
+        // Lower case words joined by hyphens, starting with the app's name.
+        try std.testing.expect(std.mem.startsWith(u8, stop.name, stop.start.app) and stop.name[stop.start.app.len] == '-');
+        for (stop.name) |character| try std.testing.expect(std.ascii.isLower(character) or character == '-');
+        for (stops[index + 1 ..]) |other| try std.testing.expect(!std.mem.eql(u8, stop.name, other.name));
+    }
 }
 
 test "a list compares apps, and the guide opens once each was opened" {

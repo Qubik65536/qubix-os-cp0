@@ -348,6 +348,8 @@ extern "C" {
     fn qubix_local_time(seconds: i64) -> DateTime;
     fn qubix_config_path(name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize;
     fn qubix_state_path(name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize;
+    fn qubix_example_name(length: *mut usize) -> *const u8;
+    fn qubix_example_done();
     fn qubix_spi_open(path: *const u8, length: usize, mode: u8, speed_hz: u32) -> i32;
     fn qubix_spi_transfer(spi: i32, out: *const u8, into: *mut u8, length: usize) -> bool;
     fn qubix_spi_close(spi: i32);
@@ -496,6 +498,19 @@ pub fn config_path(name: &str) -> Option<String> {
 /// Where the app keeps state it could rebuild, such as scores, in ~/.local/state/qubix.
 pub fn state_path(name: &str) -> Option<String> {
     path_of(qubix_state_path, name)
+}
+
+/// The example of the system's tour that the app was opened for, such as "camera-zoom".
+pub fn example_name() -> Option<&'static str> {
+    let mut length = 0;
+    let text = unsafe { qubix_example_name(&mut length) };
+    (!text.is_null()).then(|| kept(text, length))
+}
+
+/// Reports that the app shows the result its example asks for, so the system counts the
+/// example done. A second report, or one without an example, does nothing.
+pub fn example_done() {
+    unsafe { qubix_example_done() }
 }
 
 /// An SPI device of a cap, such as /dev/spidev0.1, closed when dropped.
@@ -2445,6 +2460,16 @@ pub mod stand_ins {
     extern "C" fn qubix_state_path(name: *const u8, length: usize, buffer: *mut u8, size: usize) -> usize {
         sample_path("/home/pi/.local/state/qubix/", name, length, buffer, size)
     }
+    // The app was opened for the example of Camera. A report is noted as a call.
+    #[no_mangle]
+    extern "C" fn qubix_example_name(length: *mut usize) -> *const u8 {
+        unsafe { *length = 11 };
+        b"camera-zoom".as_ptr()
+    }
+    #[no_mangle]
+    extern "C" fn qubix_example_done() {
+        call("example done".into());
+    }
     // No SPI device opens here.
     #[no_mangle]
     extern "C" fn qubix_spi_open(_: *const u8, _: usize, _: u8, _: u32) -> i32 {
@@ -3303,6 +3328,13 @@ mod tests {
         assert_eq!(state_path("scores").as_deref(), Some("/home/pi/.local/state/qubix/scores"));
         assert_eq!(local_time(0).year, 1970);
         assert!(Spi::open("/dev/spidev0.1", 0, 2_000_000).is_none());
+    }
+
+    #[test]
+    fn the_tour_example_reaches_the_kit() {
+        assert_eq!(example_name(), Some("camera-zoom"));
+        example_done();
+        assert!(built(|frame| frame.calls.iter().any(|call| call == "example done")));
     }
 
     #[test]
