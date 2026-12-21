@@ -139,7 +139,7 @@ pub const System = struct {
         self.screen = .home;
         self.quick = null;
         self.switcher = null;
-        self.home = .{ .pages = self.home.pages };
+        self.home = .{ .pages = self.home.pages, .prompt = self.home.prompt };
     }
 
     /// Runs a program in front, and tells the tour.
@@ -1010,6 +1010,17 @@ fn holdKey(system: *System, named: kit.NamedKey) void {
     system.tick(hold_ms);
     sendRepeat(system, named);
     send(system, named, false);
+}
+
+test "Home keeps the user and the device in its title after a held Esc and after the lock" {
+    var system: System = .{ .home = .{ .pages = &tour_pages, .prompt = "ada@cardputer:~$" } };
+    _ = press(&system, 'c');
+    holdKey(&system, .esc);
+    try std.testing.expectEqualStrings("ada@cardputer:~$", system.home.prompt);
+    holdKey(&system, .tab);
+    tapShort(&system, .tab);
+    tapShort(&system, .enter);
+    try std.testing.expectEqualStrings("ada@cardputer:~$", system.home.prompt);
 }
 
 fn typeAll(system: *System, text: []const u8) void {
