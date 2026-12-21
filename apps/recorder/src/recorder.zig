@@ -665,7 +665,8 @@ pub const Recorder = struct {
             else if (self.hasLines())
                 &.{ .{ .key = "f/x", .action = "line" }, .{ .key = "ent", .action = play }, .{ .key = "r/spc", .action = "rec" }, .{ .key = "b", .action = "list" } }
             else
-                &.{ .{ .key = "z/c", .action = "seek" }, .{ .key = "ent", .action = play }, .{ .key = "t", .action = "text" }, .{ .key = "b", .action = "list" } },
+                // The message on the screen names T.
+                &.{ .{ .key = "z/c", .action = "seek" }, .{ .key = "ent", .action = play }, .{ .key = "r", .action = "rec" }, .{ .key = "b", .action = "list" } },
         });
     }
 
@@ -693,6 +694,7 @@ pub const Recorder = struct {
 
 var test_recorder: Recorder = undefined;
 var test_canvas: kit.Canvas = .{};
+var test_frame: kit.Ui = undefined;
 
 fn press(recorder: *Recorder, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
     return recorder.handleKey(.{ .key = key, .down = true });
@@ -762,6 +764,14 @@ test "a take is recorded, saved and played by sentence" {
     // The tone comes and goes, and so do the bars.
     try std.testing.expect(recorder.outline[5] > quiet_level and recorder.outline[25] < quiet_level);
     try std.testing.expectEqual(Transcription.missing_model, recorder.transcription);
+    // The bar still says how to record the next one, and all of it fits.
+    const theme = kit.BuiltInTheme.default.load();
+    test_frame = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&test_frame, recorder);
+    test_frame.end();
+    const hints_shown = test_frame.fittingHints();
+    try std.testing.expectEqual(4, hints_shown.len);
+    try std.testing.expectEqualStrings("rec", hints_shown[2].action);
 
     // A transcript arrives: here, written by hand.
     recorder.transcript.parse(transcripts.sample);
