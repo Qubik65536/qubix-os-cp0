@@ -37,9 +37,21 @@ pub fn settingsValue(text: []const u8, key: []const u8) ?[]const u8 {
     return null;
 }
 
+/// Where the program and the model may be. The strings must live as long as the app.
+pub const Places = struct {
+    program: []const u8 = "whisper-cli",
+    model: ?[]const u8 = null,
+    /// The text of the settings file.
+    settings: ?[]const u8 = null,
+    home: ?[]const u8 = null,
+    /// PATH. Without it, only starting the program tells whether it is there.
+    path: ?[]const u8 = null,
+};
+
 pub const Speech = struct {
     io: std.Io,
-    program: []const u8 = "whisper-cli",
+    places: Places = .{},
+    has_program: bool = true,
     model_buffer: [Dir.max_path_bytes]u8 = undefined,
     model_len: usize = 0,
     command: ?kit.Command = null,
@@ -64,14 +76,38 @@ pub const Speech = struct {
         return true;
     }
 
+    fn findProgram(self: *const Speech) bool {
+        const search = self.places.path orelse return true;
+        // A name with a folder in it isn't looked for in PATH.
+        if (std.mem.indexOfScalar(u8, self.places.program, '/') != null) {
+            Dir.cwd().access(self.io, self.places.program, .{ .execute = true }) catch return false;
+            return true;
+        }
+        var folders = std.mem.tokenizeScalar(u8, search, std.fs.path.delimiter);
+        while (folders.next()) |folder| {
+            var buffer: [Dir.max_path_bytes]u8 = undefined;
+            const path = std.fmt.bufPrint(&buffer, "{s}/{s}", .{ folder, self.places.program }) catch continue;
+            Dir.cwd().access(self.io, path, .{ .execute = true }) catch continue;
+            return true;
+        }
+        return false;
+    }
+
+    /// What keeps a recording from being transcribed, as far as can be told without trying.
+    pub fn missing(self: *const Speech) ?Outcome {
+        if (self.model() == null) return .missing_model;
+        return if (self.has_program) null else .missing_program;
+    }
+
     /// Finds the program and the model: from the environment, the settings, or where they are
     /// usually put.
-    pub fn configure(self: *Speech, program: ?[]const u8, model_path: ?[]const u8, settings_text: ?[]const u8, home: ?[]const u8) void {
-        self.program = program orelse "whisper-cli";
+    pub fn configure(self: *Speech, places: Places) void {
+        self.places = places;
+        self.has_program = self.findProgram();
         self.model_len = 0;
-        if (model_path) |path| if (self.setModel(path)) return;
-        if (settings_text) |settings| if (settingsValue(settings, "speech-model")) |path| if (self.setModel(path)) return;
-        if (home) |folder| for (home_models) |relative| {
+        if (places.model) |path| if (self.setModel(path)) return;
+        if (places.settings) |settings| if (settingsValue(settings, "speech-model")) |path| if (self.setModel(path)) return;
+        if (places.home) |folder| for (home_models) |relative| {
             var buffer: [Dir.max_path_bytes]u8 = undefined;
             const path = std.fmt.bufPrint(&buffer, "{s}/{s}", .{ folder, relative }) catch continue;
             if (self.setModel(path)) return;
@@ -94,12 +130,16 @@ pub const Speech = struct {
     /// Starts transcribing. Returns an outcome at once when it can't start.
     pub fn start(self: *Speech, wav_path: []const u8) ?Outcome {
         self.cancel();
+        // Looks again: the user may have put there what was missing, as the screen says to.
+        if (self.missing() != null) self.configure(self.places);
         const model_path = self.model() orelse return .missing_model;
         self.output_len = 0;
         self.elapsed_ms = 0;
-        const argv = [_][]const u8{ self.program, "-m", model_path, "-f", wav_path, "-np" };
+        const argv = [_][]const u8{ self.places.program, "-m", model_path, "-f", wav_path, "-np" };
         self.command = kit.Command.start(self.io, &argv, .{}) catch |err| {
-            return if (err == error.FileNotFound) .missing_program else .failed;
+            if (err != error.FileNotFound) return .failed;
+            self.has_program = false;
+            return .missing_program;
         };
         return null;
     }
@@ -141,12 +181,37 @@ test "a settings line names the model" {
 test "without a model or a program, transcription says what is missing" {
     const io = std.testing.io;
     test_speech = .{ .io = io };
-    test_speech.configure("qubix-no-such-program", "/no/such/model.bin", null, "/no/such/home");
+    test_speech.configure(.{ .program = "qubix-no-such-program", .model = "/no/such/model.bin", .home = "/no/such/home" });
     try std.testing.expectEqual(Outcome.missing_model, test_speech.start("note.wav").?);
     // Any readable file stands in for the model.
-    test_speech.configure("qubix-no-such-program", "build.zig", null, null);
+    test_speech.configure(.{ .program = "qubix-no-such-program", .model = "build.zig" });
     try std.testing.expectEqual(Outcome.missing_program, test_speech.start("note.wav").?);
     try std.testing.expect(!test_speech.isRunning());
+}
+
+test "a model put there after the app started is found at the next try" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "whisper-cli", .data = "#!/bin/sh\nexit 0\n", .flags = .{ .permissions = .executable_file } });
+    var home_buffer: [128]u8 = undefined;
+    const home = try std.fmt.bufPrint(&home_buffer, ".zig-cache/tmp/{s}", .{directory.sub_path});
+    var program_buffer: [128]u8 = undefined;
+    const program = try std.fmt.bufPrint(&program_buffer, "{s}/whisper-cli", .{home});
+    test_speech = .{ .io = io };
+    test_speech.configure(.{ .program = program, .home = home, .path = home });
+    try std.testing.expectEqual(Outcome.missing_model, test_speech.missing().?);
+    try directory.dir.createDirPath(io, ".local/share/whisper");
+    try directory.dir.writeFile(io, .{ .sub_path = ".local/share/whisper/ggml-base.en.bin", .data = "model" });
+    try std.testing.expectEqual(null, test_speech.start("note.wav"));
+    try std.testing.expectEqual(Outcome.done, waitFor(&test_speech));
+    try std.testing.expectEqual(null, test_speech.missing());
+    // By its name alone, the program is looked for in PATH.
+    test_speech.configure(.{ .home = home, .path = home });
+    try std.testing.expectEqual(null, test_speech.missing());
+    test_speech.configure(.{ .home = home, .path = "/no/such/folder" });
+    try std.testing.expectEqual(Outcome.missing_program, test_speech.missing().?);
 }
 
 test "a program's output is read to the end, and a failure is told apart" {
@@ -160,12 +225,12 @@ test "a program's output is read to the end, and a failure is told apart" {
     var buffer: [256]u8 = undefined;
     const program = try std.fmt.bufPrint(&buffer, ".zig-cache/tmp/{s}/speaks", .{directory.sub_path});
     test_speech = .{ .io = io };
-    test_speech.configure(program, "build.zig", null, null);
+    test_speech.configure(.{ .program = program, .model = "build.zig" });
     try std.testing.expectEqual(null, test_speech.start("note.wav"));
     try std.testing.expectEqual(Outcome.done, waitFor(&test_speech));
     try std.testing.expect(std.mem.startsWith(u8, test_speech.text(), "[00:00:00.000 --> 00:00:02.000]  Hello."));
     var failing: [256]u8 = undefined;
-    test_speech.configure(try std.fmt.bufPrint(&failing, ".zig-cache/tmp/{s}/fails", .{directory.sub_path}), "build.zig", null, null);
+    test_speech.configure(.{ .program = try std.fmt.bufPrint(&failing, ".zig-cache/tmp/{s}/fails", .{directory.sub_path}), .model = "build.zig" });
     try std.testing.expectEqual(null, test_speech.start("note.wav"));
     try std.testing.expectEqual(Outcome.failed, waitFor(&test_speech));
 }

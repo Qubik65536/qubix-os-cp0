@@ -1927,12 +1927,17 @@ Mute, select it, press `M`, then `X` twice and Enter on Clear button; its label 
 
 **Built: the first version.** Recordings are 16 kHz WAV files in `~/recordings`, named by
 the local time they started and written whole before they appear, and a take cut short by a
-crash is recovered. Timed Notes uses `whisper-cli` when it and a speech model are installed
-and never downloads anything; without them the recording still plays. On the device the
-microphone is read with `parec` and played with `pacat`, or
-`arecord` and `aplay` without them; in the emulator `QUBIX_AUDIO_IN` gives a WAV file or a
-tone. It keeps recording in the background while another app is in front. B lists the
-recordings, Z/C seek by five seconds and T starts the transcript again. Esc during a take asks
+crash is recovered. The first 100 ms are left out: the microphone starts with a loud click.
+A take that ends by itself, because the card is full, the microphone stopped or 30 minutes
+are over, is saved and says why. A take without any sound data leaves no recording. The list
+shows the newest 200. Playing hands the player the samples as it needs them, so a long
+recording starts at once. Timed Notes uses `whisper-cli` when it and a speech model are
+installed and never downloads anything; without them the recording still plays, and the
+screen says which one is missing. On the device the microphone is read with `parec` and
+played with `pacat`, or `arecord` and `aplay` without them; in the emulator `QUBIX_AUDIO_IN`
+gives a WAV file or a tone. It keeps recording in the background while another app is in
+front. B lists the recordings, Z/C seek by five seconds and T starts the transcript again,
+after looking for the program and the model anew. Esc during a take asks
 with `kit.Confirmation` while it goes on recording: Keep starts selected, so Enter keeps
 recording, and Esc again or Discard drops the take, because the question names Discard as
 the answer Esc gives (`esc discard`). Until it is answered, R and Space save

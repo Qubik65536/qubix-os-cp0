@@ -206,10 +206,11 @@ pub const Recorder = struct {
         var folder_copy: [Dir.max_path_bytes]u8 = undefined;
         const folder_path = folder_copy[0..self.folder_len];
         @memcpy(folder_path, self.folder());
-        const kept = .{ self.input_spec, self.device_name, self.file_buffer, self.zone, self.speech.program, self.speech.model_buffer, self.speech.model_len };
+        const kept = .{ self.input_spec, self.device_name, self.file_buffer, self.zone, self.speech.places };
         const output = self.player.output;
         self.init(self.io, folder_path, .init(.{ .io = self.io, .rate = output.rate, .choice = output.choice }));
-        self.input_spec, self.device_name, self.file_buffer, self.zone, self.speech.program, self.speech.model_buffer, self.speech.model_len = kept;
+        self.input_spec, self.device_name, self.file_buffer, self.zone, const places = kept;
+        self.speech.configure(places);
     }
 
     fn startTranscription(self: *Recorder) void {
@@ -563,7 +564,14 @@ pub const Recorder = struct {
 
     /// Why there are no sentences, and what to do about it. Work in progress shows a spinner.
     fn transcriptState(self: *const Recorder, ui: *kit.Ui) *kit.ui.Element {
-        const message: [2][]const u8 = switch (self.transcription) {
+        // Before the first try too, it says what is missing rather than to try.
+        const missing: ?Transcription = if (self.speech.missing()) |outcome| switch (outcome) {
+            .missing_program => .missing_program,
+            .missing_model => .missing_model,
+            else => null,
+        } else null;
+        const now = if (self.transcription == .none) missing orelse .none else self.transcription;
+        const message: [2][]const u8 = switch (now) {
             .none => .{ "No transcript yet.", "Press T to transcribe." },
             .running => .{ ui.print("Transcribing... {s}", .{clockText(ui, self.speech.elapsed_ms)}), "Esc cancels it. The audio plays meanwhile." },
             .done, .empty => .{ "No speech found in this recording.", "" },
@@ -594,7 +602,10 @@ pub const Recorder = struct {
             ui.paint(self, drawTake).height(live_height).fillWidth().background(.tile),
             ui.column().paddingX(.medium).gap(.small).children(.{
                 ui.text("Recording audio").color(.highlight),
-                ui.text(if (self.speech.model() == null) "Audio only: no speech model" else "Transcribe after saving"),
+                ui.text(if (self.speech.missing()) |outcome| switch (outcome) {
+                    .missing_program => "Audio only: no speech-to-text program",
+                    else => "Audio only: no speech model",
+                } else "Transcribe after saving"),
             }),
         });
         if (self.asking) ui.confirmation(&self.question);
@@ -680,7 +691,7 @@ fn startEmpty(directory: *const std.testing.TmpDir, buffer: []u8) !*Recorder {
     const folder = try std.fmt.bufPrint(buffer, ".zig-cache/tmp/{s}/recordings", .{directory.sub_path});
     test_recorder.init(std.testing.io, folder, .silent(std.testing.io));
     test_recorder.input_spec = "tone:220:bursts";
-    test_recorder.speech.configure("qubix-no-whisper", "/no/such/model.bin", null, null);
+    test_recorder.speech.configure(.{ .program = "qubix-no-whisper", .model = "/no/such/model.bin" });
     return &test_recorder;
 }
 
@@ -869,7 +880,7 @@ test "transcription runs the program, and its sentences appear" {
         .flags = .{ .permissions = .executable_file },
     });
     var program: [256]u8 = undefined;
-    recorder.speech.configure(try std.fmt.bufPrint(&program, ".zig-cache/tmp/{s}/whisper", .{directory.sub_path}), "build.zig", null, null);
+    recorder.speech.configure(.{ .program = try std.fmt.bufPrint(&program, ".zig-cache/tmp/{s}/whisper", .{directory.sub_path}), .model = "build.zig" });
     tap(recorder, 'r');
     ticks(recorder, 60, 100);
     tap(recorder, 'r');
