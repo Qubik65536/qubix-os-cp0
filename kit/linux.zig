@@ -7,11 +7,16 @@
 //! leaves and comes back to the front: "focus off" and "focus on" on its standard input. The
 //! system sets QUBIX_CONTROL to its own process ID, so that only its own children read their
 //! input that way. A program that a shell in Terminal runs has another parent.
+//!
+//! The system times Esc and Tab on the same keyboard: holding one goes Home or locks. So an app
+//! that the system opened holds a plain Esc or Tab back until it comes up, and gets it as a tap
+//! only when it came up before the hold time. Fn+Tab, the app switcher, never reaches it.
 
 const builtin = @import("builtin");
 const std = @import("std");
 const canvases = @import("canvas.zig");
 const events = @import("event.zig");
+const child = @import("child.zig");
 const keyboard = @import("keyboard.zig");
 const settings = @import("settings.zig");
 const Date = @import("date.zig").Date;
@@ -198,6 +203,14 @@ fn firstReady(files: []const std.Io.File, timeout_ms: i64) !?usize {
     return null;
 }
 
+/// When Linux saw a key event, in milliseconds, or null for a file that has no times.
+fn recordTime(record: *const [record_size]u8) ?i64 {
+    const seconds = std.mem.readInt(i64, record[0..8], .little);
+    const microseconds = std.mem.readInt(i64, record[8..16], .little);
+    if (seconds == 0 and microseconds == 0) return null;
+    return seconds * 1000 + @divTrunc(microseconds, 1000);
+}
+
 /// Makes the repeats of a held key. The keyboard driver of the device sends none, so held keys
 /// would never scroll or delete more than once. Only the last key pressed repeats.
 const Repeater = struct {
@@ -259,6 +272,48 @@ const Repeater = struct {
     }
 };
 
+/// Keeps a plain Esc or Tab from an app that the system opened, until it is known to be a tap.
+/// Held for the hold time, it is the system's, and the app gets nothing of it: no press, no
+/// repeat and no release. Keys are matched by their code, since a tapped modifier may be down
+/// by the time the key comes up.
+const HoldBack = struct {
+    /// A plain Esc or Tab that is down, and when it went down.
+    pending: ?struct { code: u16, press: KeyEvent, at_ms: i64 } = null,
+    /// Fn+Tab while it is down: its repeats and its release are dropped too.
+    switch_code: ?u16 = null,
+    /// The release of a tap, which the app gets right after its press.
+    release: ?KeyEvent = null,
+
+    /// The event the app gets now, if any. `at_ms` is when the key changed.
+    fn filter(self: *HoldBack, code: u16, event: KeyEvent, at_ms: i64) ?KeyEvent {
+        if (event.phase() == .press) {
+            if (child.isSwitchKey(event)) {
+                self.switch_code = code;
+                return null;
+            }
+            if (child.holdKey(event) == null) return event;
+            self.pending = .{ .code = code, .press = event, .at_ms = at_ms };
+            return null;
+        }
+        if (self.switch_code == code) {
+            if (!event.down) self.switch_code = null;
+            return null;
+        }
+        const pending = self.pending orelse return event;
+        if (pending.code != code) return event;
+        if (event.down) return null;
+        self.pending = null;
+        if (at_ms - pending.at_ms >= child.hold_ms) return null;
+        self.release = event;
+        return pending.press;
+    }
+
+    fn takeRelease(self: *HoldBack) ?KeyEvent {
+        defer self.release = null;
+        return self.release;
+    }
+};
+
 /// Where the settings file is. One host per program, so it can live here.
 var settings_buffer: [512]u8 = undefined;
 
@@ -276,6 +331,8 @@ pub const Linux = struct {
     /// When the state is read again, in milliseconds of the real clock.
     read_at: i64 = 0,
     repeater: Repeater = .{},
+    /// Only in an app that the system opened, which times Esc and Tab on the same keyboard.
+    hold_back: ?HoldBack = null,
     /// The settings file, which says whether held keys repeat.
     settings_path: ?[]const u8 = null,
 
@@ -284,13 +341,15 @@ pub const Linux = struct {
         const path = simulated orelse environment.get("LV_LINUX_KEYBOARD_DEVICE") orelse default_keyboard;
         const framebuffer = try Framebuffer.open(io, environment);
         errdefer framebuffer.file.close(io);
+        const controlled = isControlled(environment);
         var linux: Linux = .{
             .framebuffer = framebuffer,
             .input = .{ .file = try Dir.cwd().openFile(io, path, .{}) },
             .decoder = .{ .layout = if (simulated == null) .device else .us },
             // Without a time zone the clock shows UTC.
             .zone = .load(io, environment),
-            .control = if (isControlled(environment)) .{ .file = std.Io.File.stdin() } else null,
+            .control = if (controlled) .{ .file = std.Io.File.stdin() } else null,
+            .hold_back = if (controlled) .{} else null,
             .child_environment = if (has_control) controlEnvironment(gpa, environment) catch null else null,
             .settings_path = settings.path(environment, &settings_buffer),
         };
@@ -331,7 +390,8 @@ pub const Linux = struct {
 
     pub fn hasPending(self: *const Linux) bool {
         const has_line = if (self.control) |*control| std.mem.indexOfScalar(u8, control.unread(), '\n') != null else false;
-        return has_line or self.input.unread().len >= record_size or !std.meta.eql(self.reported, self.current);
+        const has_release = if (self.hold_back) |back| back.release != null else false;
+        return has_line or has_release or self.input.unread().len >= record_size or !std.meta.eql(self.reported, self.current);
     }
 
     /// Drops the keys that have arrived and not been read: they were meant for another app.
@@ -353,8 +413,9 @@ pub const Linux = struct {
             control.skip(length + 1);
             const event = Event.parse(line) catch continue;
             if (event == .focus) {
-                // A key held before is not this app's to repeat.
+                // A key held before is not this app's to repeat, nor to tap.
                 self.repeater.held = null;
+                if (self.hold_back) |*back| back.* = .{};
                 if (event.focus) {
                     self.dropKeys(io);
                     self.readSettings(io);
@@ -363,6 +424,12 @@ pub const Linux = struct {
             return event;
         }
         return null;
+    }
+
+    /// The event the app gets of a key event, which a plain Esc or Tab may be held back from.
+    fn holdBack(self: *Linux, code: u16, event: KeyEvent, at_ms: i64) ?KeyEvent {
+        const back = if (self.hold_back) |*back| back else return event;
+        return back.filter(code, event, at_ms);
     }
 
     /// The key event of a code and value, with the repeats it starts or stops.
@@ -375,6 +442,7 @@ pub const Linux = struct {
     /// The next event, or nothing if there was none until `timeout_ms`, the next repeat of a
     /// held key or the next look at the state of the device.
     pub fn next(self: *Linux, io: std.Io, timeout_ms: ?i64) !?Event {
+        if (self.hold_back) |*back| if (back.takeRelease()) |release| return .{ .key = release };
         const now_ms = std.Io.Clock.real.now(io).toMilliseconds();
         // Also when the clock was set back.
         if (now_ms >= self.read_at or self.read_at - now_ms > state_interval_ms) self.readState(io, now_ms);
@@ -403,9 +471,13 @@ pub const Linux = struct {
         const kind = std.mem.readInt(u16, record[16..18], .little);
         const code = std.mem.readInt(u16, record[18..20], .little);
         const value = std.mem.readInt(i32, record[20..24], .little);
+        const at_ms = recordTime(record);
         self.input.skip(record_size);
         if (kind != key_type) return null;
-        return .{ .key = self.keyEvent(code, value, std.Io.Clock.awake.now(io).toMilliseconds()) orelse return null };
+        const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
+        const event = self.keyEvent(code, value, awake_ms) orelse return null;
+        // The time Linux gave the key, so that a slow frame can't make a tap look held.
+        return .{ .key = self.holdBack(code, event, at_ms orelse awake_ms) orelse return null };
     }
 };
 
@@ -594,4 +666,127 @@ test "key repeat follows the settings, read again when the app comes back to the
     try std.testing.expect(!linux.repeater.enabled);
     try std.testing.expectEqual(Event{ .focus = true }, linux.controlEvent(io).?);
     try std.testing.expect(linux.repeater.enabled);
+}
+
+/// A key of the device as an app that the system opened gets it, at a time in milliseconds.
+fn heldBack(linux: *Linux, code: u16, value: i32, ms: i64) ?KeyEvent {
+    const event = linux.keyEvent(code, value, ms) orelse return null;
+    return linux.holdBack(code, event, ms);
+}
+
+test "an app that the system opened gets a tapped Esc or Tab as a tap, and nothing of a held one" {
+    var linux = deviceKeyboard();
+    linux.hold_back = .{};
+    for ([_]struct { u16, events.NamedKey }{ .{ 1, .esc }, .{ 15, .tab } }) |key| {
+        try std.testing.expect(heldBack(&linux, key[0], 1, 0) == null);
+        const press = heldBack(&linux, key[0], 0, child.hold_ms - 1).?;
+        try std.testing.expect(press.is(key[1]) and press.phase() == .press);
+        const release = linux.hold_back.?.takeRelease().?;
+        try std.testing.expect(release.is(key[1]) and release.phase() == .release);
+        try std.testing.expect(linux.hold_back.?.takeRelease() == null);
+        // Held: no press, no repeat, not even the keyboard's own, and no release.
+        try std.testing.expect(heldBack(&linux, key[0], 1, 1000) == null);
+        try std.testing.expect(linux.repeater.dueIn(1000) == null);
+        try std.testing.expect(heldBack(&linux, key[0], 2, 1300) == null);
+        try std.testing.expect(heldBack(&linux, key[0], 0, 1000 + child.hold_ms) == null);
+        try std.testing.expect(linux.hold_back.?.takeRelease() == null);
+    }
+    // Other keys go on while Esc is down, and a Shift tapped meanwhile leaves it a tap.
+    _ = heldBack(&linux, 1, 1, 2000);
+    try std.testing.expectEqual('a', heldBack(&linux, 30, 1, 2100).?.key.character);
+    _ = heldBack(&linux, 42, 1, 2200);
+    try std.testing.expect(heldBack(&linux, 1, 0, 2300).?.is(.esc));
+}
+
+test "Fn+Tab never reaches an app that the system opened, and other modified keys go at once" {
+    var linux = deviceKeyboard();
+    linux.hold_back = .{};
+    // A tapped Fn is latched: Fn down, Tab down and up, then Fn up.
+    _ = heldBack(&linux, 389, 1, 0);
+    try std.testing.expect(heldBack(&linux, 15, 1, 0) == null);
+    try std.testing.expect(heldBack(&linux, 15, 0, 100) == null);
+    _ = heldBack(&linux, 389, 0, 100);
+    // Fn let go before Tab.
+    _ = heldBack(&linux, 389, 1, 200);
+    try std.testing.expect(heldBack(&linux, 15, 1, 200) == null);
+    _ = heldBack(&linux, 389, 0, 300);
+    try std.testing.expect(heldBack(&linux, 15, 0, 400) == null);
+    // Ctrl+Tab, Fn+Esc and Shift+Tab come down and up as they happen, also when held long.
+    for ([_][2]u16{ .{ 29, 15 }, .{ 389, 1 }, .{ 42, 15 } }) |keys| {
+        _ = heldBack(&linux, keys[0], 1, 1000);
+        const press = heldBack(&linux, keys[1], 1, 1000).?;
+        try std.testing.expect(press.down and (press.ctrl or press.function or press.shift));
+        try std.testing.expect(!heldBack(&linux, keys[1], 0, 1000 + child.hold_ms).?.down);
+        _ = heldBack(&linux, keys[0], 0, 1000 + child.hold_ms);
+    }
+    try std.testing.expect(linux.hold_back.?.takeRelease() == null);
+}
+
+test "a held Esc is forgotten when the app leaves the front, and the system's lines say so" {
+    if (!has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "control", .data = "focus off\nfocus on\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = "" });
+    const control = try directory.dir.openFile(io, "control", .{});
+    defer control.close(io);
+    const keys = try directory.dir.openFile(io, "keys", .{});
+    defer keys.close(io);
+    var linux = deviceKeyboard();
+    linux.input = .{ .file = keys };
+    linux.control = .{ .file = control };
+    linux.hold_back = .{};
+
+    try std.testing.expect(heldBack(&linux, 1, 1, 0) == null);
+    _ = try linux.control.?.fill(io, .none);
+    try std.testing.expectEqual(Event{ .focus = false }, linux.controlEvent(io).?);
+    try std.testing.expectEqual(Event{ .focus = true }, linux.controlEvent(io).?);
+    // Up in time, but the press went to the system: the release alone goes on, and the runtime
+    // drops it, as it never passed the press (see held_keys.zig).
+    const release = heldBack(&linux, 1, 0, 100).?;
+    try std.testing.expect(!release.down);
+    try std.testing.expect(linux.hold_back.?.takeRelease() == null);
+}
+
+/// A key event as Linux writes it, at a time in milliseconds.
+fn keyRecord(ms: i64, code: u16, value: i32) [record_size]u8 {
+    var bytes: [record_size]u8 = undefined;
+    std.mem.writeInt(i64, bytes[0..8], @divTrunc(ms, 1000), .little);
+    std.mem.writeInt(i64, bytes[8..16], @mod(ms, 1000) * 1000, .little);
+    std.mem.writeInt(u16, bytes[16..18], key_type, .little);
+    std.mem.writeInt(u16, bytes[18..20], code, .little);
+    std.mem.writeInt(i32, bytes[20..24], value, .little);
+    return bytes;
+}
+
+test "a tap and a hold are told apart by the times Linux gave the keys" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    // A tap of Esc, read all at once as after a slow frame, then a hold of Tab.
+    const start_ms = 1_700_000_000_000;
+    const data = keyRecord(start_ms, 1, 1) ++ keyRecord(start_ms + 150, 1, 0) ++
+        keyRecord(start_ms + 1000, 15, 1) ++ keyRecord(start_ms + 1000 + child.hold_ms, 15, 0);
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &data });
+    const keys = try directory.dir.openFile(io, "keys", .{});
+    defer keys.close(io);
+    var linux = deviceKeyboard();
+    linux.input = .{ .file = keys };
+    linux.hold_back = .{};
+    var heard: [4]KeyEvent = undefined;
+    var count: usize = 0;
+    _ = try linux.input.fill(io, .none);
+    // The state of the device comes first, a change at a time: skip it. The end of the file
+    // ends the keys.
+    for (0..32) |_| {
+        const event = linux.next(io, 0) catch break orelse continue;
+        if (event == .key) {
+            heard[count] = event.key;
+            count += 1;
+        }
+    }
+    try std.testing.expectEqual(2, count);
+    try std.testing.expect(heard[0].is(.esc) and heard[0].phase() == .press);
+    try std.testing.expect(heard[1].is(.esc) and heard[1].phase() == .release);
 }

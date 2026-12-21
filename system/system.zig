@@ -111,13 +111,17 @@ pub const System = struct {
     /// a modifier they are other keys, such as Ctrl+Tab in Editor. A fresh press starts over,
     /// also when the release of the last one went to a program.
     fn trackHold(self: *System, event: kit.KeyEvent) bool {
-        if (event.ctrl or event.alt or event.function) return false;
-        const key: kit.NamedKey = if (event.is(.esc)) .esc else if (event.is(.tab)) .tab else return false;
+        // The release ends a hold also when a modifier, such as a tapped Shift, went down since.
+        if (!event.down) {
+            if (self.held) |held| if (event.is(held.key)) {
+                self.held = null;
+            };
+            return false;
+        }
+        const key = kit.holdKey(event) orelse return false;
         const is_held = if (self.held) |held| held.key == key else false;
-        if (event.down) {
-            if (is_held and event.repeat) return true;
-            self.held = .{ .key = key };
-        } else if (is_held) self.held = null;
+        if (is_held and event.repeat) return true;
+        self.held = .{ .key = key };
         return false;
     }
 
@@ -356,8 +360,7 @@ pub const System = struct {
     /// Keys while the walkthrough is in front. Esc and Tab act when they are released, so that
     /// a hold can be practised.
     fn walkthroughKey(self: *System, walkthrough: *Walkthrough, event: kit.KeyEvent, was_held: bool) kit.Action {
-        const is_plain = !event.ctrl and !event.alt and !event.function;
-        if (is_plain and (event.is(.esc) or event.is(.tab))) {
+        if (kit.holdKey(event) != null) {
             if (event.down or was_held) return .none;
             return self.follow(walkthrough.tapped(event.key.named));
         }
@@ -573,6 +576,19 @@ test "a tap on tab does nothing, holding it locks" {
     sendRepeat(&system, .tab); // the repeats of a held key don't start over
     system.tick(hold_ms);
     try std.testing.expect(system.lock != null);
+}
+
+test "a modified Tab never locks, and a plain one comes up also with a modifier" {
+    var system: System = .{};
+    _ = system.handleKey(.{ .key = .{ .named = .tab }, .down = true, .shift = true });
+    system.tick(hold_ms);
+    try std.testing.expect(system.lock == null);
+    _ = system.handleKey(.{ .key = .{ .named = .tab }, .down = false, .shift = true });
+    // Shift was tapped while Tab was down, and the driver keeps it down until the next key.
+    send(&system, .tab, true);
+    _ = system.handleKey(.{ .key = .{ .named = .tab }, .down = false, .shift = true });
+    system.tick(hold_ms);
+    try std.testing.expect(system.lock == null);
 }
 
 test "a press after a release that went to a program is a press" {

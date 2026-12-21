@@ -13,7 +13,7 @@
 //! is kept for the switcher. Opening the same program with the same argument brings it back:
 //! SIGCONT continues a paused one, and "focus on" makes it draw again with the device state it
 //! missed. In the emulator a held Esc or Tab never reaches the program: it gets a tap only when
-//! the key comes up in time. `end` closes an open program from the switcher.
+//! the key comes up in time. On Linux the program's kit holds them back itself (see linux.zig). `end` closes an open program from the switcher.
 //!
 //! On Linux the program reads the keyboard itself, so this app grabs the keyboard
 //! (EVIOCGRAB) while no program is in front. Otherwise the keys of the lock screen or the
@@ -441,21 +441,46 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
     return slot;
 }
 
-/// Plain Esc or Tab: held, they mean home and lock.
-fn holdKey(event: KeyEvent) ?NamedKey {
-    if (event.ctrl or event.alt or event.function) return null;
+/// Plain Esc or Tab: held, they mean home and lock. With any modifier, Shift and Sym too, they
+/// are other keys, such as Shift+Tab in a form, and reach the program at once.
+pub fn holdKey(event: KeyEvent) ?NamedKey {
+    if (event.ctrl or event.alt or event.function or event.shift or event.sym) return null;
     return if (event.is(.esc)) .esc else if (event.is(.tab)) .tab else null;
 }
 
-fn isSwitchKey(event: KeyEvent) bool {
+/// Fn+Tab, which opens the app switcher.
+pub fn isSwitchKey(event: KeyEvent) bool {
     return event.function and !event.ctrl and !event.alt and event.is(.tab);
 }
 
-/// Whether the event is Esc going down (true), coming up (false), or something else (null).
+/// Whether the event is a plain Esc going down (true), any Esc coming up (false), or something
+/// else (null). Fn+Esc is a key of its own, and holding it ends nothing.
 fn escChange(event: Event) ?bool {
     if (event != .key or !event.key.is(.esc)) return null;
+    if (event.key.down and holdKey(event.key) == null) return null;
     return event.key.down;
 }
+
+/// Esc or Tab while it is down, kept from the program until it is a tap.
+const Hold = struct {
+    key: NamedKey,
+    at: i64,
+
+    /// Follows a key event at a time in milliseconds. Returns the key whose tap the program
+    /// gets: it came up before the hold time. The release ends the hold also when a modifier,
+    /// such as a tapped Shift, went down since.
+    fn follow(hold: *?Hold, event: KeyEvent, now: i64) ?NamedKey {
+        if (!event.down) {
+            const key = (hold.* orelse return null).key;
+            if (!event.is(key)) return null;
+            hold.* = null;
+            return key;
+        }
+        const key = holdKey(event) orelse return null;
+        if (hold.* == null or hold.*.?.key != key) hold.* = .{ .key = key, .at = now };
+        return null;
+    }
+};
 
 /// What happened to a program in front: why it left, which one it was, and whether it reported
 /// its example done.
@@ -483,8 +508,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         slot.watch.wait(io);
         return quit(io, slot);
     }
-    // Esc or Tab while it is down, kept from the program until it is a tap.
-    var held: ?struct { key: NamedKey, at: i64 } = null;
+    var held: ?Hold = null;
     var esc_down_at: ?i64 = null;
     var quit_by: ?i64 = null;
     while (!slot.watch.done.load(.acquire)) {
@@ -536,14 +560,8 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
             pause(io, host, slot);
             return outcomeOf(slot, .switcher);
         }
-        const key = holdKey(event.key) orelse continue;
-        if (event.key.down) {
-            if (held == null or held.?.key != key) held = .{ .key = key, .at = now };
-        } else if (held != null and held.?.key == key) {
-            held = null;
-            // Up in time: the program gets the tap it was kept from.
-            pass(io, slot.pipe, if (key == .esc) "key down esc\nkey up esc\n" else "key down tab\nkey up tab\n");
-        }
+        // Up in time: the program gets the tap it was kept from.
+        if (Hold.follow(&held, event.key, now)) |key| pass(io, slot.pipe, if (key == .esc) "key down esc\nkey up esc\n" else "key down tab\nkey up tab\n");
     }
     return quit(io, slot);
 }
@@ -635,8 +653,27 @@ test "held keys and the switch key are told apart from modified ones" {
     try std.testing.expectEqual(NamedKey.tab, holdKey(.{ .key = .{ .named = .tab }, .down = true }).?);
     try std.testing.expectEqual(null, holdKey(.{ .key = .{ .named = .tab }, .down = true, .ctrl = true }));
     try std.testing.expectEqual(null, holdKey(.{ .key = .{ .named = .tab }, .down = true, .function = true }));
+    try std.testing.expectEqual(null, holdKey(.{ .key = .{ .named = .tab }, .down = true, .shift = true }));
+    try std.testing.expectEqual(null, holdKey(.{ .key = .{ .named = .esc }, .down = true, .sym = true }));
     try std.testing.expect(isSwitchKey(.{ .key = .{ .named = .tab }, .down = true, .function = true }));
     try std.testing.expect(!isSwitchKey(.{ .key = .{ .named = .space }, .down = true, .function = true }));
+}
+
+test "a tapped Esc or Tab is a tap also when a modifier went down before it came up" {
+    var held: ?Hold = null;
+    try std.testing.expectEqual(null, Hold.follow(&held, .{ .key = .{ .named = .tab }, .down = true }, 0));
+    try std.testing.expectEqual(null, Hold.follow(&held, .{ .key = .{ .named = .tab }, .down = true, .repeat = true }, 300));
+    try std.testing.expectEqual(0, held.?.at);
+    // Shift was tapped while Tab was down, and the driver keeps it down until the next key.
+    try std.testing.expectEqual(NamedKey.tab, Hold.follow(&held, .{ .key = .{ .named = .tab }, .down = false, .shift = true }, 400).?);
+    try std.testing.expectEqual(null, held);
+    // Shift+Tab is a key of its own.
+    try std.testing.expectEqual(null, Hold.follow(&held, .{ .key = .{ .named = .tab }, .down = true, .shift = true }, 500));
+    try std.testing.expectEqual(null, held);
+    // A held Fn+Esc ends nothing; its release still ends a plain hold of Esc.
+    try std.testing.expectEqual(null, escChange(.{ .key = .{ .key = .{ .named = .esc }, .down = true, .function = true } }));
+    try std.testing.expectEqual(true, escChange(.{ .key = .{ .key = .{ .named = .esc }, .down = true } }).?);
+    try std.testing.expectEqual(false, escChange(.{ .key = .{ .key = .{ .named = .esc }, .down = false, .function = true } }).?);
 }
 
 test "a program opened for an example comes back only when opened for the same one" {

@@ -597,7 +597,14 @@ background still reads its keys, and its runtime drops them. Its standard input 
 that carries only `focus off` and `focus on`. The system sets `QUBIX_CONTROL` to its own
 process ID, and an app reads that pipe only when the system is its parent, so a program that
 a shell in Terminal runs leaves its input alone. When an app comes back to the front it
-drops the keys that arrived while it was away. Key events carry `fn` for keys the Fn layer
+drops the keys that arrived while it was away. The system times Esc and Tab on the same
+keyboard, so the kit of an app that the system opened holds a plain Esc or Tab back, as the
+system does in the emulator. It reaches the app as a press and a release when it comes up
+within the hold time, 0.6 s as the system's, measured with the times Linux gives the key
+events, so a slow frame can't make a tap look held. Held longer, it is the system's: the app
+gets no press, no repeat and no release of it. Fn+Tab never reaches the app. With any
+modifier, Shift and Sym too, Esc and Tab are other keys, such as Shift+Tab or Fn+Esc: they
+reach the app at once, and the system never takes them. Key events carry `fn` for keys the Fn layer
 doesn't change, such as `key down fn+tab`, and Shift for every key, such as Shift+Enter; a
 letter typed with Shift is still its capital. They carry Sym for a key typed with it, such
 as the `!` of Sym and 1, so the keyboard lessons can tell it from a `!` typed another way.

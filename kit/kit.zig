@@ -117,6 +117,8 @@ pub const Ui = ui.Ui;
 
 /// How long Esc or Tab must be down to count as held.
 pub const hold_ms = child.hold_ms;
+/// Plain Esc or Tab, whose hold the system takes, or null for any other key.
+pub const holdKey = child.holdKey;
 pub const height = canvas.height;
 pub const max_frame_size = canvas.max_frame_size;
 pub const max_open = child.max_open;

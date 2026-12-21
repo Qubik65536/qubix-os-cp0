@@ -129,7 +129,10 @@ numbers type into the query. Apps keep their own number keys.
 ### Esc and Tab
 
 **Built.** While an app runs, the system holds back Esc and Tab until it knows whether
-they are tapped or held. A tap reaches the app. Holding Tab locks, with the app paused
+they are tapped or held. A tap reaches the app. On the device each app reads the keyboard
+itself, so its kit holds them back the same way, and Fn+Tab never reaches it. With a
+modifier, such as Shift+Tab, Ctrl+Tab or Fn+Esc, they are other keys: they reach the app
+at once and never go Home or lock. Holding Tab locks, with the app paused
 behind the lock screen. Holding Esc goes Home and keeps the app paused, so the
 [app switcher](#app-switcher) can resume it, and Backspace there closes it. An app that
 works in the background, such as GPS while it records, keeps running instead of pausing
