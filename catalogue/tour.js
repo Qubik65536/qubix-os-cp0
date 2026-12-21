@@ -207,10 +207,10 @@ const instructions = {
   home: [
     'Start on Home. Press C three times to reach page two.',
     'Watch the page dots. Z moves left and F/X changes rows.',
-    'Enter opens a tile. Hold Esc to return Home.',
+    'Enter opens a tile. Hold Esc 3 seconds to return Home.',
   ],
   style: [
-    'Hold Tab until the screen locks. This works on any screen.',
+    'Hold Tab 3 seconds to lock. This works on any screen.',
     'Release Tab. Tap Tab once, then press Enter to unlock.',
     'You return to the same place, even in the middle of a search.',
   ],

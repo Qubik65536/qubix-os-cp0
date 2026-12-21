@@ -64,7 +64,7 @@ const lessons = [
     'Esc and Tab',
     'Try tap and hold',
     'Esc Hold-Esc Tab Hold-Tab',
-    'Tap Esc for Back. Hold it for Home. Tap Tab to change fields or hold it to lock. These actions stay inside practice.',
+    'Tap Esc for Back. Hold it 3 seconds for Home. Tap Tab to change fields or hold it 3 seconds to lock. These actions stay inside practice.',
   ],
   ['Tap Shift', 'Tap Shift, then type a b', 'Shift a b', 'A single tap applies Shift to just the next key.'],
   [
@@ -1262,8 +1262,20 @@ $('resume').onclick = () => {
 }
 // Measure the two dual-purpose keys without leaving the final lesson.
 const held = new Map()
-// As long as on the device (hold_ms in kit/event.zig).
+// As long as on the device (tap_ms and hold_ms in kit/event.zig).
+const tapMs = 600
 const holdMs = 3000
+// What a key does on its release: the tap, the hold, or nothing for a hold given up early.
+function releasedKey(start, tap, name) {
+  const ms = performance.now() - start.time
+  return ms >= holdMs ? 'Hold-' + name : ms < tapMs ? tap : null
+}
+function release(start, tap, name) {
+  const k = releasedKey(start, tap, name)
+  if (!k) return
+  act(start.d, k)
+  render()
+}
 function sameScreen(start) {
   return start.d === current() && start.view === start.d.view && start.trial === start.d.trial
 }
@@ -1307,15 +1319,12 @@ document.addEventListener('keyup', (e) => {
   const start = held.get(e.key)
   held.delete(e.key)
   if (start && sameScreen(start)) {
-    const key = e.key === 'Tab' ? 'Tab' : 'Esc'
-    act(start.d, performance.now() - start.time >= holdMs ? 'Hold-' + key : e.key)
-    render()
+    release(start, e.key, e.key === 'Tab' ? 'Tab' : 'Esc')
     return
   }
   if (!start || start.d !== current() || start.d.view !== 'guide' || start.d.lesson !== holdLesson) return
   const key = e.key === 'Escape' ? 'Esc' : 'Tab'
-  act(start.d, performance.now() - start.time >= holdMs ? 'Hold-' + key : key)
-  render()
+  release(start, key, key)
 })
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || ![$('lcd'), document.body].includes(e.target)) return
