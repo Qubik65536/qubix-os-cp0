@@ -592,14 +592,13 @@ pub const Nfc = struct {
     /// Says how the opener ended, once it has.
     fn checkOpening(self: *Nfc) void {
         const job = if (self.opening) |*running| running else return;
-        std.debug.print("check {} {} {}\n", .{ job.is_done, job.command != null, @intFromPtr(job.buffer.ptr) == @intFromPtr(&self.opening_output) });
-        const done = job.finished();
-        std.debug.print("done {} {}\n", .{ done, job.is_done });
-        if (!done) return;
+        if (!job.finished()) return;
+        // Read before the job goes: clearing it may leave nothing of it.
+        const outcome = job.outcome;
+        const code = job.code;
         self.opening = null;
-        std.debug.print("null {}\n", .{self.opening == null});
-        switch (job.outcome) {
-            .exited => if (job.code == 0) self.say("Opened in the browser", .{}) else self.say("No browser could open it", .{}),
+        switch (outcome) {
+            .exited => if (code == 0) self.say("Opened in the browser", .{}) else self.say("No browser could open it", .{}),
             .missing => self.say("No browser: {s} is missing", .{self.opener}),
             .timed_out => self.say("The browser didn't answer", .{}),
             .failed => self.say("No browser could open it", .{}),

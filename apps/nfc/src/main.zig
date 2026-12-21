@@ -3,12 +3,14 @@
 //!
 //! QUBIX_NFC_SIM names a folder of tag images for a simulated reader, such as sample/tags.
 //! QUBIX_MUSIC names the music library, ~/Music by default: Music in QUBIX_HOME, else in HOME.
+//! QUBIX_OPENER names the program that opens web links, xdg-open by default.
 
 const std = @import("std");
 const kit = @import("kit");
 const readers = @import("reader.zig");
 const st25r3916 = @import("st25r3916.zig");
-const Nfc = @import("screen.zig").Nfc;
+const screen = @import("screen.zig");
+const Nfc = screen.Nfc;
 
 // Too large for the stack: tag images and messages.
 var nfc: Nfc = undefined;
@@ -18,7 +20,7 @@ var library_buffer: [1024]u8 = undefined;
 
 pub fn main(init: std.process.Init) !void {
     const environment = init.environ_map;
-    nfc = .{ .io = init.io };
+    nfc = .{ .io = init.io, .opener = environment.get("QUBIX_OPENER") orelse screen.default_opener };
     if (environment.get("QUBIX_NFC_SIM")) |folder| {
         simulator.load(init.io, folder);
         nfc.reader = .{ .simulated = &simulator };

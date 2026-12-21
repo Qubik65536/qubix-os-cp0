@@ -94,6 +94,7 @@ const Picture = enum {
     nfc_tap,
     nfc_note,
     nfc_link,
+    nfc_open,
     nfc_contact,
     nfc_pin,
     listener,
@@ -263,6 +264,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "nfc-tap", .events = device, .picture = .nfc_tap, .in_documents = false },
     .{ .name = "nfc-note", .events = device, .picture = .nfc_note },
     .{ .name = "nfc-link", .events = device, .picture = .nfc_link },
+    .{ .name = "nfc-open", .events = device, .picture = .nfc_open },
     .{ .name = "nfc-contact", .events = device, .picture = .nfc_contact },
     .{ .name = "nfc-pin", .events = device, .picture = .nfc_pin },
     .{ .name = "listener", .events = device, .picture = .listener },
@@ -442,16 +444,16 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             });
             keyboard.render(&canvas, context);
         },
-        .nfc, .nfc_share, .nfc_music, .nfc_write, .nfc_tap, .nfc_note, .nfc_link, .nfc_contact, .nfc_pin => {
+        .nfc, .nfc_share, .nfc_music, .nfc_write, .nfc_tap, .nfc_note, .nfc_link, .nfc_open, .nfc_contact, .nfc_pin => {
             tapSampleTag(io, switch (picture) {
                 .nfc_music => "06-music-card.tag",
-                .nfc_link => "02-link.tag",
+                .nfc_link, .nfc_open => "02-link.tag",
                 .nfc_contact => "03-contact.tag",
                 .nfc_pin => "04-pin.tag",
                 else => "05-event.tag",
             });
             nfc = .showing(io, .{ .simulated = &nfc_simulator }, "apps/nfc/sample/music", switch (picture) {
-                .nfc, .nfc_link, .nfc_contact, .nfc_pin => .read,
+                .nfc, .nfc_link, .nfc_open, .nfc_contact, .nfc_pin => .read,
                 .nfc_music => .music,
                 .nfc_write => .write,
                 .nfc_tap => .tap,
@@ -459,6 +461,7 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
                 else => .share,
             });
             if (picture == .nfc_write) nfc.showConfirm("09-blank-ntag216.tag");
+            if (picture == .nfc_open) nfc.showOpenQuestion();
             nfc.render(&canvas, context);
         },
         .listener, .listener_scope, .listener_bursts => {
