@@ -50,8 +50,9 @@ pub const Files = struct {
     /// The first visible row.
     top: usize = 0,
     show_hidden: bool = false,
-    /// Shown in place of the key hints until the next key.
+    /// Shown over the top of the list, or under the field of a form, until the next key.
     message: ?[]const u8 = null,
+    message_buffer: [48]u8 = undefined,
     /// Editor's program, or "" when there is no folder to look in.
     editor: [paths.max_path]u8 = undefined,
     editor_len: usize = 0,
@@ -69,9 +70,9 @@ pub const Files = struct {
     question: kit.Confirmation = undefined,
     /// The question's text, with the entry's name: the question shows it from here.
     question_text: [4 * dialog_name_room + 64]u8 = undefined,
-    /// The hint bar shows the keys that change files instead of those that browse.
     /// The keys that are down, so that the one that opened a form doesn't type in it.
     held: kit.HeldKeys = .{},
+    /// The hint bar shows the keys that change files instead of those that browse.
     more_keys: bool = false,
 
     pub fn folder(self: *const Files) []const u8 {
@@ -105,6 +106,8 @@ pub const Files = struct {
         if (kept_len) |length| self.selected = self.entries.find(kept[0..length]) orelse self.selected;
         self.selected = @min(self.selected, self.entries.count -| 1);
         self.showSelected();
+        const total = self.entries.count + self.entries.left_out;
+        if (self.entries.left_out > 0) self.message = std.fmt.bufPrint(&self.message_buffer, "Only {d} of {d} entries fit here", .{ self.entries.count, total }) catch unreachable;
     }
 
     /// Reads the folder again, keeping the selection on the same entry.
@@ -228,22 +231,22 @@ pub const Files = struct {
         const is_folder = self.isSelectedFolder();
         const shown = kit.fit(self.selectedName().?, dialog_name_room, .{ .suffix = if (is_folder) "/" else "" }, &name);
         // The text has room for the longest name the question shows.
+        if (self.entries.entries[self.selected].is_link) return std.fmt.bufPrint(&self.question_text, "Delete the link {s}? What it points to stays.", .{shown}) catch unreachable;
         return std.fmt.bufPrint(&self.question_text, "Delete {s}{s}? It can't be undone.", .{ shown, if (is_folder) " and all it holds" else "" }) catch unreachable;
     }
 
     fn openForm(self: *Files, form: Form) void {
         if (form == .rename or form == .delete) if (self.selectedName() == null) return;
-        if (self.entries.entries[self.selected].is_link) return std.fmt.bufPrint(&self.question_text, "Delete the link {s}? What it points to stays.", .{shown}) catch unreachable;
         if (self.entries.failed) return;
         if (!self.mayChange()) {
             self.message = "This folder is outside home";
             return;
         }
         self.form = form;
+        _ = self.held.handOver();
         if (form == .delete) self.question = .init(.{
             .message = self.deleteQuestion(),
             .confirm_label = "Delete",
-        _ = self.held.handOver();
             .cancel_label = "Keep",
             .default_choice = .confirm,
         });
@@ -341,6 +344,8 @@ pub const Files = struct {
         defer parent.close(self.io);
         const stat = parent.statFile(self.io, name, .{ .follow_symlinks = false }) catch |err| {
             self.message = describeError(err);
+            // Something else deleted it, so the list is old.
+            if (err == error.FileNotFound) self.read(null);
             return;
         };
         if (stat.kind == .directory) {
@@ -434,6 +439,12 @@ pub const Files = struct {
     /// Editor has quit: the folder is read again, for new sizes.
     pub fn resumed(self: *Files, _: *kit.Environment) void {
         self.reread();
+    }
+
+    /// Back in front, such as from Terminal in the app switcher: the folder may have changed. A
+    /// form keeps the entry it is about.
+    pub fn focused(self: *Files, on: bool) void {
+        if (on and self.form == null) self.reread();
     }
 
     /// Puts a form in front, such as for a picture: `form` for the selected entry, with the
@@ -690,7 +701,7 @@ test "a file opens in Editor when Editor is beside Files" {
     try std.testing.expect(std.mem.endsWith(u8, action.open.argument.?, "/notes.md"));
 }
 
-test "without Editor a message replaces the key hints until the next key" {
+test "without Editor a message shows until the next key" {
     const files = startInSample("/no/such/folder");
     try files.goTo("", "todo.txt");
     try std.testing.expectEqual(kit.Action.none, files.handleKey(namedKey(.enter)));
@@ -1002,6 +1013,110 @@ test "Tab swaps the key hints, and every form renders in both themes" {
         files.render(&test_canvas, context);
         _ = files.handleKey(namedKey(.esc));
     }
+}
+
+/// A key that is held, as the keyboard sends it again.
+fn heldKey(event: kit.KeyEvent) kit.KeyEvent {
+    var again = event;
+    again.repeat = true;
+    return again;
+}
+
+test "a held key moves, but opens, goes up and shows hidden entries only once" {
+    const files = startInSample(null);
+    _ = files.handleKey(letterKey('X'));
+    try std.testing.expectEqualStrings("projects", files.selectedName().?);
+    _ = files.handleKey(namedKey(.enter));
+    _ = files.handleKey(heldKey(namedKey(.enter)));
+    try std.testing.expectEqualStrings("~/projects/", titleOf(files));
+    _ = files.handleKey(namedKey(.enter));
+    _ = files.handleKey(namedKey(.backspace));
+    _ = files.handleKey(heldKey(namedKey(.backspace)));
+    try std.testing.expectEqualStrings("~/projects/", titleOf(files));
+    _ = files.handleKey(letterKey('.'));
+    _ = files.handleKey(heldKey(letterKey('.')));
+    try std.testing.expect(files.show_hidden);
+    _ = files.handleKey(letterKey('.'));
+    _ = files.handleKey(namedKey(.esc));
+    _ = files.handleKey(letterKey('x'));
+    _ = files.handleKey(heldKey(letterKey('x')));
+    try std.testing.expectEqualStrings("todo.txt", files.selectedName().?);
+}
+
+test "the held key that opened a form types nothing in it, and Enter there opens nothing after it" {
+    // Files refuses every change on Windows, as the tests above say.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    _ = files.handleKey(letterKey('m'));
+    for (0..5) |_| _ = files.handleKey(heldKey(letterKey('m')));
+    try std.testing.expectEqualStrings("", files.typedName());
+    // A key pressed in the form repeats there.
+    typeName(files, "zo");
+    _ = files.handleKey(heldKey(letterKey('o')));
+    try std.testing.expectEqualStrings("zoo", files.typedName());
+    _ = files.handleKey(namedKey(.enter));
+    _ = files.handleKey(heldKey(namedKey(.enter)));
+    try std.testing.expectEqualStrings("~/", titleOf(files));
+    try std.testing.expectEqualStrings("zoo", files.selectedName().?);
+}
+
+test "the question before deleting a link says that only the link goes" {
+    // Files refuses every change on Windows, as the tests above say.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(std.testing.io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    try files.goTo("", "elsewhere");
+    _ = files.handleKey(letterKey('d'));
+    try std.testing.expectEqualStrings("Delete the link elsewhere/? What it points to stays.", files.question.message);
+    _ = files.handleKey(namedKey(.esc));
+    try files.goTo("", "photos");
+    _ = files.handleKey(letterKey('d'));
+    try std.testing.expectEqualStrings("Delete photos/ and all it holds? It can't be undone.", files.question.message);
+}
+
+test "back in front, the folder is read again, and an entry that is gone leaves the list" {
+    // Files refuses every change on Windows, as the tests above say.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    try files.goTo("", "notes.md");
+    try directory.dir.writeFile(io, .{ .sub_path = "home/added.txt", .data = "" });
+    files.focused(true);
+    try std.testing.expect(files.entries.find("added.txt") != null);
+    try std.testing.expectEqualStrings("notes.md", files.selectedName().?);
+    _ = files.handleKey(letterKey('d'));
+    try directory.dir.deleteFile(io, "home/notes.md");
+    // The question stays about the entry it named.
+    files.focused(true);
+    try std.testing.expectEqualStrings("notes.md", files.selectedName().?);
+    _ = files.handleKey(namedKey(.enter));
+    try std.testing.expectEqualStrings("It is gone", files.message.?);
+    try std.testing.expectEqual(null, files.entries.find("notes.md"));
+}
+
+test "a folder with more entries than fit says so" {
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    for (0..listing.max_entries + 2) |number| {
+        var name: [16]u8 = undefined;
+        try home.dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&name, "{d}", .{number}), .data = "" });
+    }
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, home_buffer[0..try home.dir.realPathFile(io, ".", &home_buffer)], null);
+    try std.testing.expectEqualStrings("Only 2048 of 2050 entries fit here", test_files.message.?);
 }
 
 fn ctrlSpace() kit.KeyEvent {

@@ -27,7 +27,7 @@ pub fn join(buffer: []u8, length: usize, name: []const u8) ?usize {
 }
 
 /// The folder as the title shows it: `home` as ~, ending in a slash as folders do in the list.
-/// The path stays whole; the title bar cuts a long one and ends it in ~, as every title.
+/// The path stays whole; the title bar cuts a long one at its start.
 pub fn title(path: []const u8, home: []const u8, buffer: *[max_path + 2]u8) []const u8 {
     const is_home = std.mem.startsWith(u8, path, home) and
         (path.len == home.len or path[home.len] == '/' or std.mem.endsWith(u8, home, "/"));
