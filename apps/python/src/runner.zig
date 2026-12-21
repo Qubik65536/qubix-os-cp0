@@ -29,6 +29,9 @@ const exe = if (builtin.os.tag == .windows) ".exe" else "";
 const terminal_name = "qubix-terminal" ++ exe;
 const editor_name = "qubix-editor" ++ exe;
 
+/// The example of the system's tour that this app reports done; see kit/example.zig.
+const example_name = "python-output";
+
 /// Screens for the documentation.
 pub const Example = enum { recent, missing_tool, empty };
 /// Screens of the interactive prompt for the documentation: see showPromptExample.
@@ -124,6 +127,8 @@ pub const Runner = struct {
     /// what the runtime opens after handleKey returns.
     command: shell.Line = .{},
     argument: [max_path]u8 = undefined,
+    /// The result of the tour's example was seen, for the tests.
+    example_reached: bool = false,
 
     fn about(self: *const Runner) language.Info {
         return self.language.info();
@@ -554,8 +559,20 @@ pub const Runner = struct {
         return if (self.prompt_open) self.repl.tickInterval() else null;
     }
 
+    /// A script ran to its end on the output screen. Only when the system's tour opened
+    /// the app for this example.
+    fn reachExample(self: *Runner) void {
+        if (!std.mem.eql(u8, kit.example.name() orelse return, example_name)) return;
+        self.example_reached = true;
+        kit.example.done();
+    }
+
     pub fn tick(self: *Runner, elapsed_ms: u32) void {
-        if (self.output_open) self.output.tick(elapsed_ms);
+        if (self.output_open) {
+            const was_running = self.output.isRunning();
+            self.output.tick(elapsed_ms);
+            if (was_running and self.language == .python and self.output.ranToEnd()) self.reachExample();
+        }
         if (self.prompt_open) self.repl.tick(elapsed_ms);
     }
 
@@ -659,6 +676,31 @@ fn letterKey(letter: u8) kit.KeyEvent {
 
 fn namedKey(key: kit.NamedKey) kit.KeyEvent {
     return .{ .key = .{ .named = key }, .down = true };
+}
+
+/// As if the system opened the app for this example of its tour, or for none with "".
+fn setExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
 }
 
 /// A home folder with a copy of the sample's files for one language, and a folder with
@@ -906,6 +948,50 @@ test "a held Enter or F5 starts one run, and answers nothing in it" {
     _ = runner.handleKey(namedKey(.enter));
     _ = runner.handleKey(namedKey(.esc));
     try std.testing.expectEqual(kit.Action.none, runner.handleKey(heldKey(.esc)));
+}
+
+test "the tour's example is done when a Python script ran to its end here, and only then" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    defer setExample("") catch {};
+    const Case = struct { example: []const u8, chosen: Language = .python, is_stopped: bool = false, done: bool = false };
+    for ([_]Case{
+        .{ .example = example_name, .done = true },
+        .{ .example = example_name, .is_stopped = true },
+        .{ .example = example_name, .chosen = .ocaml },
+        .{ .example = "nfc-share" },
+        .{ .example = "" },
+    }) |case| {
+        try setExample(case.example);
+        var scratch: Scratch = undefined;
+        try scratch.init(case.chosen, &.{case.chosen.info().file_tool});
+        defer scratch.directory.cleanup();
+        const runner = &test_runner;
+        runner.init(std.testing.io, case.chosen, scratch.places());
+        runner.fake = &test_fake;
+        _ = runner.handleKey(namedKey(.enter));
+        runner.tick(10);
+        try std.testing.expect(runner.output.isRunning() and !runner.example_reached);
+        if (case.is_stopped) {
+            _ = runner.handleKey(.{ .key = .{ .character = 'c' }, .down = true, .ctrl = true });
+        } else typeLine(runner, "Ada");
+        runner.tick(10);
+        try std.testing.expect(!runner.output.isRunning());
+        try std.testing.expectEqual(case.done, runner.example_reached);
+    }
+}
+
+test "the help on Fn+H has the keys that the hints leave out" {
+    const runner = &test_runner;
+    runner.init(std.testing.io, .python, .{ .home = "." });
+    runner.showPromptExample(.python, .sketch);
+    try expectHelp(runner, "ctrl+spc");
+    try expectHelp(runner, "^l");
+    runner.showOutputExample(.python, .done);
+    for (0..20) |_| runner.output.lines.add(.output, "a line");
+    try expectHelp(runner, "fn+l/m");
+    runner.output.openFake(.python, "python3 python/ask.py", &test_fake);
+    runner.output.tick(10);
+    try expectHelp(runner, "^u");
 }
 
 test "a missing tool is named with how to get it, instead of failing in Terminal" {

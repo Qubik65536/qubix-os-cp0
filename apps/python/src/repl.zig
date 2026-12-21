@@ -475,9 +475,27 @@ pub const Repl = struct {
         }
     }
 
+    /// The keys that the hint bar doesn't show, for the help.
+    fn help(self: *const Repl, ui: *kit.Ui) void {
+        if (self.problem != null or self.session.state == .ended) return;
+        if (self.scroll > 0) {
+            ui.help(&.{.{ .key = "^d", .action = "exit" }});
+        } else if (self.rowsTotal() > visible_rows) ui.help(&.{.{ .key = "fn+l/m", .action = "scroll" }});
+        // While an entry runs the hints have it, and say what it does there.
+        if (self.scroll > 0 or self.session.state != .busy) ui.help(&.{.{ .key = "^c", .action = "cancel" }});
+        ui.help(&.{
+            .{ .key = "ctrl+spc", .action = "input language" },
+            .{ .key = "tab", .action = "indent" },
+            .{ .key = "^a/e", .action = "start or end" },
+            .{ .key = "^u", .action = "clear the line" },
+            .{ .key = "^l", .action = "clear the screen" },
+        });
+    }
+
     pub fn view(self: *const Repl, ui: *kit.Ui) void {
         ui.title(ui.print("{s} {s}", .{ self.language.info().name, self.input.language.label() }));
         ui.hints(self.hints());
+        self.help(ui);
         if (self.problem) |problem| return ui.add(ui.emptyState(problem, .{}));
         // The rows take the whole width, as Terminal's do.
         const root = ui.root();

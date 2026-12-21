@@ -136,6 +136,13 @@ pub const Output = struct {
         self.session.end();
     }
 
+    /// Whether a program ran and ended by itself, with whatever status: not one that never
+    /// started, and not one that was stopped.
+    pub fn ranToEnd(self: *const Output) bool {
+        if (self.problem != null or self.session.state != .ended or self.session.interrupted) return false;
+        return (self.session.exit orelse return false) == .code;
+    }
+
     pub fn isRunning(self: *const Output) bool {
         return self.problem == null and self.session.state != .ended;
     }
@@ -382,11 +389,30 @@ pub const Output = struct {
         return &.{ .{ .key = "ent", .action = "send" }, .{ .key = "^c", .action = "stop" }, .{ .key = "esc", .action = "scripts" } };
     }
 
+    /// The keys that the hint bar doesn't show, for the help.
+    fn help(self: *const Output, ui: *kit.Ui) void {
+        if (self.problem != null) return;
+        const running = self.isRunning();
+        // Scrolled back while a program runs, the hints have these two instead of the others.
+        const is_scrolled = running and self.scroll > 0;
+        if (!is_scrolled and self.rowsTotal() > body_rows) ui.help(&.{.{ .key = "fn+l/m", .action = "scroll" }});
+        if (!running) return;
+        if (is_scrolled) ui.help(&.{.{ .key = "^c", .action = "stop" }});
+        ui.help(&.{
+            .{ .key = "ctrl+spc", .action = "input language" },
+            .{ .key = "fn+f/x", .action = "history" },
+            .{ .key = "^d", .action = "end of input" },
+            .{ .key = "^a/e", .action = "start or end" },
+            .{ .key = "^u", .action = "clear the line" },
+        });
+    }
+
     pub fn view(self: *const Output, ui: *kit.Ui) void {
         const name = self.language.info().name;
         // While the program runs, lines can be typed for it, in either input language.
         ui.title(if (self.isRunning()) ui.print("{s} / output {s}", .{ name, self.input.language.label() }) else ui.print("{s} / output", .{name}));
         ui.hints(self.hints());
+        self.help(ui);
         if (self.problem) |problem| return ui.add(ui.emptyState(problem, .{}));
         // The rows take the whole width, as at the prompt.
         const root = ui.root();
