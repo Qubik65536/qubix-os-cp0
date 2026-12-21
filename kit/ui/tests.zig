@@ -513,11 +513,31 @@ test "a long label ends in dots before its value, which stays whole" {
     try std.testing.expectEqual(font.mono.measure("12.5"), value.rect.w);
     try std.testing.expectEqual(row.rect.x + row.rect.w - row.style.padding.right, value.rect.x + value.rect.w);
     try std.testing.expect(label.style.ellipsis);
-    // The label ends two gaps before the value, one each side of the spacer that does not grow.
-    try std.testing.expectEqual(value.rect.x - 2 * row.style.gap, label.rect.x + label.rect.w);
+    // The label's text ends two gaps before the value.
+    try std.testing.expectEqual(value.rect.x - 2 * row.style.gap, label.rect.x + label.rect.w - label.style.padding.right);
     // A label that fits starts where it always did, and its value ends the row all the same.
     try std.testing.expectEqual(label.rect.x, ui.element(short.first).rect.x);
     try std.testing.expectEqual(value.rect.x, ui.element(short.last).rect.x);
+}
+
+test "a test finds a row by its label, with its value, selection and place" {
+    loadThemes();
+    var ui: Ui = .begin(&canvas, context(&default_theme));
+    const items = [_]ui_module.ListItem{ .{ .label = "Volume", .value = "60%" }, .{ .label = "Brightness" }, .{ .label = "Theme", .value = "orange" } };
+    const state: ui_module.ListState = .{ .selected = 2, .rows = 2 };
+    ui.add(ui.list(&state, &items, .{}));
+    ui.end();
+    var buffer: [4]Ui.RowView = undefined;
+    const rows = ui.listedRows(&buffer);
+    // The list shows the last two rows, with the selection on the last.
+    try std.testing.expectEqual(2, rows.len);
+    try std.testing.expectEqualStrings("Brightness", rows[0].label);
+    try std.testing.expectEqual(null, rows[0].value);
+    const theme_row = ui.findRow("Theme").?;
+    try std.testing.expectEqualStrings("orange", theme_row.value.?);
+    try std.testing.expect(theme_row.selected and !rows[0].selected);
+    try std.testing.expectEqual(rows[0].rect.y + ui_module.row_height, theme_row.rect.y);
+    try std.testing.expectEqual(null, ui.findRow("Volume"));
 }
 
 test "a title too long for the bar ends in ~ before the device status" {

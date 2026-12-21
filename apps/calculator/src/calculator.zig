@@ -16,10 +16,10 @@ const max_input = expression.max_body;
 const max_output = 48;
 const max_history = 32;
 const max_query = 24;
-/// The room between the bars, less the prompt below the history and the gap above it.
-const room_above_prompt = kit.widgets.content.h - kit.ui.screen_padding.top - kit.ui.screen_padding.bottom - kit.ui.field_height - kit.ui.screen_gap;
-const history_rows = @divTrunc(room_above_prompt, kit.ui.row_height);
-const tool_rows = @divTrunc(room_above_prompt, kit.ui.compact_height);
+/// The room above the prompt, or below the field of the tools, and the rows that fit in it.
+const room_above_prompt = kit.ui.roomLeft(&.{kit.ui.field_height});
+const history_rows = kit.ui.rowsThatFit(room_above_prompt, kit.ui.row_height);
+const tool_rows = kit.ui.rowsThatFit(room_above_prompt, kit.ui.compact_height);
 
 const Entry = struct {
     input: [max_input]u8 = undefined,
@@ -272,7 +272,8 @@ pub const Calculator = struct {
         if (self.selected == null) {
             ui.hints(&.{ .{ .key = "ent", .action = "run" }, .{ .key = "fn+f/x", .action = "history" }, .{ .key = "tab", .action = "tools" } });
         } else ui.hints(&.{ .{ .key = "ent", .action = "edit" }, .{ .key = "fn+f/x", .action = "history" }, .{ .key = "esc", .action = "back" } });
-        ui.add(.{ self.historyList(ui), ui.spacer(), ui.input(&self.prompt, ">") });
+        // The history takes the room above the prompt, which stays one gap above the hint bar.
+        ui.add(.{ self.historyList(ui).grow(), ui.input(&self.prompt, ">") });
     }
 
     fn toolsView(self: *const Calculator, ui: *kit.Ui) void {
@@ -556,16 +557,45 @@ test "every screen draws in both themes, with a long line cut before its result"
     calculator.screen = .history;
     calculator.view(&ui);
     ui.end();
-    var screen_parts = ui.root().iterator();
-    var rows = screen_parts.next().?.iterator();
-    var parts = rows.next().?.iterator();
-    const label = parts.next().?;
+    const long = ui.findRow("1 + 2 + 3").?;
+    try std.testing.expectEqualStrings("91", long.value.?);
+    // The label's room is what the value leaves: less than the whole input needs.
+    try std.testing.expect(kit.mono.measure(long.label) + kit.mono.measure("91") > long.rect.w);
+}
+
+/// The top and the bottom of the prompt on the history screen.
+fn promptEdges(calculator: *const Calculator) [2]i32 {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    calculator.view(&ui);
+    ui.end();
+    var parts = ui.root().iterator();
     _ = parts.next();
-    const value = parts.next().?;
-    try std.testing.expect(label.style.ellipsis);
-    try std.testing.expect(label.rect.w < kit.mono.measure(calculator.history[0].inputText()));
-    try std.testing.expect(label.rect.x + label.rect.w <= value.rect.x);
-    try std.testing.expectEqual(kit.mono.measure("91"), value.rect.w);
+    const prompt = parts.next().?;
+    std.debug.assert(prompt.content == .input);
+    std.testing.expectEqual(null, ui.problem) catch unreachable;
+    return .{ prompt.rect.y, prompt.rect.y + prompt.rect.h };
+}
+
+test "the prompt keeps its place with none to five lines of history, inside the body" {
+    var calculator: Calculator = .{};
+    const edges = promptEdges(&calculator);
+    // One gap above the hint bar's line, as the body's padding keeps.
+    try std.testing.expectEqual(kit.widgets.content.y + kit.widgets.content.h - kit.ui.screen_padding.bottom, edges[1]);
+    for (1..6) |count| {
+        typeLine(&calculator, "1 + 1");
+        try std.testing.expectEqual(count, calculator.count);
+        try std.testing.expectEqual(edges, promptEdges(&calculator));
+    }
+    // Four rows show, the newest last, right above the prompt.
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    calculator.view(&ui);
+    ui.end();
+    var buffer: [8]kit.Ui.RowView = undefined;
+    const rows = ui.listedRows(&buffer);
+    try std.testing.expectEqual(4, rows.len);
+    try std.testing.expectEqual(edges[0] - kit.ui.screen_gap, rows[3].rect.y + rows[3].rect.h);
 }
 
 test "random keys keep the selection in the history and never crash" {

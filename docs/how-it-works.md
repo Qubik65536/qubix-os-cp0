@@ -298,6 +298,16 @@ a second parent or a sheet beside an element that isn't shown, leaves that part 
 with safety checks says once in its log which mistake it was, and tests read it as
 `ui.problem`.
 
+**Room and rows.** The content box is `kit.ui.body_height`, 130 pixels high.
+`kit.ui.roomLeft(&.{kit.ui.field_height})` is the height left under a field and its gap, and
+`kit.ui.rowsThatFit(room, kit.ui.row_height)` the whole rows in it, for a list's
+`ListState.rows`, so that its keys page by the rows that show before anything is drawn. A
+part that should take the rest of the room grows, as Calculator's history does above its
+prompt. A column whose parts need more height than it has is reported in a development
+build, as `ui.problem == .overflow` in tests. Tests check what a list shows with
+`ui.listedRows(&buffer)` or `ui.findRow("Volume")`: each row's label, value, selection and
+place, whatever elements make it.
+
 The kit's buffers have fixed sizes, and `kit.limits` names each: the 256 elements and 8 KiB
 of a frame, 8 hints, the room of the hint bar, 6 layers (one kept for a dialog, so a question
 is never crowded out), 8 text fields a frame and the 8 keys `kit.HeldKeys` follows. When one

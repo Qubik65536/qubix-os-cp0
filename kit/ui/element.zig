@@ -177,6 +177,10 @@ pub const Content = union(enum) {
 
 pub const none: u16 = std.math.maxInt(u16);
 
+/// What a part of a component means, for the queries that tests make: a row of a list, its
+/// label or its value. Most elements are none.
+pub const Part = enum { none, row, selected_row, row_label, row_value };
+
 /// What an element inherits from its parents, worked out before layout.
 pub const Resolved = struct {
     font: Font = .mono,
@@ -200,6 +204,8 @@ pub const Element = struct {
     frozen: bool = false,
     /// The frame that made it. An element lasts one frame; see Ui.Problem.
     frame: u32 = 0,
+    /// What it means in a component, for tests: see Ui.listedRows.
+    part: Part = .none,
 
     /// Adds children: an element, an optional one, null, or a tuple, array or slice of
     /// these, in order. Absent ones are left out. An element that has a parent already stays

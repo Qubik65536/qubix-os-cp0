@@ -13,9 +13,9 @@ const App = apps.App;
 const Setting = kit.settings.Setting;
 
 /// A result is two line boxes with room around them, so three fit under the query.
-const row_height = 35;
-const visible_rows = 3;
-const page = visible_rows;
+const row_height = 34;
+const visible_rows = kit.ui.rowsThatFit(kit.ui.roomLeft(&.{kit.ui.field_height}), row_height);
+const page: isize = visible_rows;
 
 /// The walkthrough again, at any time: the launcher tour or the keyboard guide.
 pub const Guide = enum {

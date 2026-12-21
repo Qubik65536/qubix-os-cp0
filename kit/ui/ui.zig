@@ -72,6 +72,7 @@ pub const missing_sample = charts.missing;
 pub const TableColumn = tables.Column;
 pub const Corner = elements.Corner;
 pub const Element = elements.Element;
+pub const Part = elements.Part;
 pub const Font = elements.Font;
 pub const Justify = elements.Justify;
 pub const ListItem = components.ListItem;
@@ -100,6 +101,25 @@ pub const TitleFit = widgets.TitleFit;
 /// So the content box is 312 by 130 pixels, at 4, 22.
 pub const screen_padding: elements.Sides = .{ .top = screen_gap, .right = Space.small.pixels(), .bottom = 1, .left = Space.small.pixels() };
 
+/// The height of the content box of the standard screen: 130 pixels.
+pub const body_height = widgets.content.h - screen_padding.top - screen_padding.bottom;
+
+/// The height left in the content box for one part, such as a list, after the parts above and
+/// below it, each a screen gap away: roomLeft(&.{field_height}) is the room under a field.
+pub fn roomLeft(parts: []const i32) i32 {
+    var room: i32 = body_height;
+    for (parts) |part| room -= part + screen_gap;
+    return room;
+}
+
+/// How many whole rows of a height fit in a room. A list's ListState.rows takes it, so that
+/// drawing, scrolling and paging agree before the screen is drawn:
+///
+///     .rows = kit.ui.rowsThatFit(kit.ui.roomLeft(&.{kit.ui.field_height}), kit.ui.row_height)
+pub fn rowsThatFit(room: i32, height: i32) usize {
+    return @intCast(@max(0, @divTrunc(room, height)));
+}
+
 pub const max_elements = 256;
 /// Room for text that the Ui keeps or prints, and for the data of drawings, each frame.
 pub const max_bytes = 8192;
@@ -123,6 +143,9 @@ pub const Problem = enum {
     missing_anchor,
     /// A theme preview asked for after elements were built in the other theme.
     late_theme,
+    /// Parts one under the other that need more height than their box has, so the last ones
+    /// reach past it, such as into the hint bar.
+    overflow,
 
     pub fn message(self: Problem) []const u8 {
         return switch (self) {
@@ -132,6 +155,7 @@ pub const Problem = enum {
             .nested_frame => "a frame was used after another one began",
             .missing_anchor => "a sheet or popover is beside an element that isn't on the screen",
             .late_theme => "useTheme came after elements were built; call it first",
+            .overflow => "parts need more height than their box; let one grow and clip, or fit the rows with kit.ui.rowsThatFit",
         };
     }
 };
@@ -535,6 +559,36 @@ pub const Ui = struct {
         if (at == self.root_index or at == self.body_index) return true;
         for (self.overlays[0..self.overlay_count]) |shown| if (shown.index == at) return true;
         return false;
+    }
+
+    /// A row of a list as a test sees it: what it says, whether it is selected and where it
+    /// is. Tests that check these, and not how the elements nest, keep working when a
+    /// component's insides change.
+    pub const RowView = struct { label: []const u8, value: ?[]const u8 = null, selected: bool, rect: Rect };
+
+    /// The rows of the lists on the screen, from the first built, after Ui.end.
+    pub fn listedRows(self: *Ui, buffer: []RowView) []RowView {
+        var count: usize = 0;
+        for (storage[0..self.count]) |*each| {
+            if ((each.part != .row and each.part != .selected_row) or !self.isShown(each) or count == buffer.len) continue;
+            var view: RowView = .{ .label = "", .selected = each.part == .selected_row, .rect = each.rect };
+            var parts = each.iterator();
+            while (parts.next()) |part| switch (part.part) {
+                .row_label => view.label = part.content.text,
+                .row_value => view.value = part.content.text,
+                else => {},
+            };
+            buffer[count] = view;
+            count += 1;
+        }
+        return buffer[0..count];
+    }
+
+    /// The first row on the screen whose label starts with this text.
+    pub fn findRow(self: *Ui, label: []const u8) ?RowView {
+        var buffer: [max_elements / 4]RowView = undefined;
+        for (self.listedRows(&buffer)) |each| if (std.mem.startsWith(u8, each.label, label)) return each;
+        return null;
     }
 
     /// The area between the bars that are shown.

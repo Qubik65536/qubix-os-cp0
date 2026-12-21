@@ -81,16 +81,17 @@ pub fn listRow(ui: *Ui, item: ListItem, selected: bool) *Element {
     if (item.bitmap) |shown| {
         _ = row.child(ui.bitmap(shown).color(icon_color));
     } else if (item.icon) |shown| _ = row.child(ui.icon(shown).color(icon_color));
+    row.part = if (selected) .selected_row else .row;
     const label = ui.text(item.label);
+    label.part = .row_label;
     _ = row.child(label);
     if (item.value) |value| {
         // The label takes the room the value leaves, so a long one ends in dots and the value
-        // stays whole. The spacer stays, not growing, so apps that look at a row's parts still
-        // find the label, a spacer and the value.
-        _ = label.ellipsis().grow();
-        const spacer = ui.spacer();
-        spacer.style.grow = 0;
-        _ = row.children(.{ spacer, ui.text(value).color(item.value_color orelse selectedRole(ui, selected, .text)) });
+        // stays whole, two gaps away.
+        _ = label.ellipsis().grow().paddingRight(.px(row.style.gap));
+        const shown = ui.text(value).color(item.value_color orelse selectedRole(ui, selected, .text));
+        shown.part = .row_value;
+        _ = row.child(shown);
     }
     return row;
 }

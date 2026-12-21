@@ -569,8 +569,8 @@ screen free of numbers.
 - **Standard screen.** The title bar at the top, the hint bar at the bottom, the
   content between them. The content box is 312 by 130 pixels at x 4, y 22: 4 pixels
   from the sides, 3 below the title bar's line and 1 above the hint bar's line, as the
-  bar's badges keep. Its parts stack 3 pixels apart, like the tiles of Home. Search
-  fills it exactly: a field of 23 pixels and four rows.
+  bar's badges keep. Its parts stack 3 pixels apart, like the tiles of Home. Calculator
+  fills it exactly: four rows of history, a gap and its prompt of 23 pixels.
 - **Full width lines up.** Content that fills the width, such as a list, a table or a
   progress bar, lines up with what is above it, such as the state tabs of a control: it
   gets no inset of its own. A narrower control sits in the middle.
@@ -809,11 +809,23 @@ replacing those foundations, keep explicit routing for that case.
 
 #### Layout and control refinements
 
-**Decided, not yet built.** Keep the current spacing and theme conventions.
+**Decided.** Keep the current spacing and theme conventions.
 Use the same available area for list drawing, scrolling and page movement.
 Reserve room for fixed controls, hints and page dots before filling the rest.
 Fit text by display cells and keep clipped content inside its bounds.
 Open menus towards the available space and scroll long menus.
+
+**Built in Zig: rows that fit.** A screen asks how many rows fit with
+`kit.ui.rowsThatFit(kit.ui.roomLeft(&.{kit.ui.field_height}), row_height)`:
+the room the content box leaves under a field, a screen gap away, in whole
+rows. The list's `ListState.rows` takes the answer in one place, so
+drawing, scrolling and paging agree before the screen is drawn. A part that
+takes the rest of the room grows, and a fixed part below it, such as
+Calculator's prompt, stays one gap above the hint bar. Parts one under the
+other that need more height than their box are reported in a development
+build. Calculator keeps its prompt in place with none to five lines of
+history, and Search fits three results of 34 pixels under its query.
+Tested headless.
 
 Add a disabled foreground role. For older themes, fall back to the readable
 text colour for the current surface. Keep the disabled cue and reason.

@@ -217,6 +217,8 @@ pub fn place(element: *Element, rect: Rect) void {
         }
         if (!changed) break;
     }
+    // Parts one under the other that reach past their box: a mistake unless the box clips.
+    if (along == 1 and room < 0 and !element.style.clip) element.ui.report(.overflow);
     // Growing children take the free room. What their rounding leaves is not spread.
     const free = if (weights > 0 or room < 0) 0 else room;
     var offset: i32 = switch (element.style.justify) {
