@@ -1,13 +1,15 @@
 //! Modifiers: which of Ctrl, Alt, Shift, Sym and Fn came with the last key, and whether it
 //! repeats because it is held.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Element, Key, Role, Space, Ui, ROW_HEIGHT, SCREEN_GAP};
 
 pub static INFO: Info = Info {
     name: "Modifiers",
     category: Category::Input,
-    terms: &["ctrl", "alt", "shift", "sym", "fn", "KeyEvent"],
+    kind: Kind::Helper,
+    api: &["KeyEvent"],
+    terms: &["ctrl", "alt", "shift", "sym", "fn"],
     use_case: "Shortcuts such as Ctrl+S check the modifier flags of a key event.",
     keys: "Press Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space, then hold a key.",
     result: "Each modifier lights with its key. Shift+A is a capital A, Sym+1 is !. A held key says held.",

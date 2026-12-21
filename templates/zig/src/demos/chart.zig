@@ -40,9 +40,11 @@ pub const demo = Demo.of(Chart, .{
     .info = .{
         .name = "Chart",
         .category = .data,
+        .kind = .component,
+        .api = &.{"ui.chart"},
         .terms = &.{ "graph", "bars", "line", "history", "signal" },
         .use = "A history of values, such as Wi-Fi signal.",
-        .keys = "Z/C moves the cursor. F/X: Normal, Line and Disabled.",
+        .keys = "Z/C moves the cursor.",
         .result = "The selected sample gives its exact value beside the chart.",
     },
     .file = "chart",

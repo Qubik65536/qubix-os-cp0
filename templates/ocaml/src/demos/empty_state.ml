@@ -43,7 +43,9 @@ let demo =
     {
       name = "Empty state";
       category = Widgets;
+      kind = Component;
       file = "empty_state";
+      api = [ "ui.emptyState"; "ui.list"; "ListState" ];
       terms = [ "empty"; "no results"; "nothing found" ];
       use_case = "A list with nothing to show still explains itself and offers the way back.";
       keys = "Backspace clears the filter and the list returns. Type to empty it again.";

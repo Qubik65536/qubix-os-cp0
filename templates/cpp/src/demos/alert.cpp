@@ -15,11 +15,13 @@ struct Alert {
     Control<State> control{states};
     bool shown = true;
 
+    /// The guide picked another state.
+    void state_changed() {
+        shown = true;
+    }
+
     Reply handle_key(const qubix::Key &key) {
-        if (auto reply = control.handle_key(key)) {
-            if (control.changed) shown = true;
-            return *reply;
-        }
+        if (auto reply = control.handle_key(key)) return *reply;
         if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;
         shown = !shown;
         control.result = shown ? "" : "Dismissed. Enter shows it again.";
@@ -37,6 +39,7 @@ struct Alert {
     }
 };
 
+constexpr std::string_view api[] = {"ui.alert"};
 constexpr std::string_view terms[] = {"warning", "error", "notice"};
 } // namespace
 
@@ -44,9 +47,11 @@ extern constexpr Demo demo = Demo::of<Alert>({
     .info = {
         .name = "Alert",
         .category = Category::feedback,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Something needs attention, such as a failed save.",
-        .keys = "Enter dismisses or shows it. F/X: Normal, Error and Disabled.",
+        .keys = "Enter dismisses or shows it.",
         .result = "The error says what to do to retry, not only what failed.",
     },
     .file = "alert",

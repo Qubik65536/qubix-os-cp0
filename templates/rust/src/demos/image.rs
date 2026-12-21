@@ -1,15 +1,17 @@
 //! Image: a picture with a name, and the name alone when the picture is missing.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Align, Canvas, Color, Hint, Key, Rect, Role, Space, Theme, Ui};
 
 pub static INFO: Info = Info {
     name: "Image",
     category: Category::Views,
-    terms: &["picture", "cover", "album art", "thumbnail", "Canvas.image", "pixels"],
+    kind: Kind::Recipe,
+    api: &["Canvas.image", "Canvas.fillPolygon", "ui.paint"],
+    terms: &["picture", "cover", "album art", "thumbnail", "pixels"],
     use_case: "A picture, such as album art, with its name beside it.",
-    keys: "Z/C chooses a cover. F/X: Normal, Missing and Disabled.",
+    keys: "Z/C chooses a cover.",
     result: "Missing art shows the name in its place. The layout stays.",
 };
 
@@ -63,6 +65,8 @@ pub struct Image {
 }
 
 impl Demo for Image {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

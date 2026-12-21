@@ -5,11 +5,12 @@ type state = Normal | Error | Disabled
 let control = Control.make [| (Normal, "Normal"); (Error, "Error"); (Disabled, "Disabled") |]
 let shown = ref true
 
+(* The guide picked another state. *)
+let state_changed () = shown := true
+
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
-  | Some reply ->
-      if control.changed then shown := true;
-      reply
+  match Control.handle_key key with
+  | Some reply -> reply
   | None ->
       if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
         shown := not !shown;
@@ -33,14 +34,16 @@ let view () =
   Control.view control ~hints:[ ("ent", "dismiss") ] notice
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control ~state_changed)
     {
       name = "Alert";
       category = Feedback;
+      kind = Component;
       file = "alert";
+      api = [ "ui.alert" ];
       terms = [ "warning"; "error"; "notice" ];
       use_case = "Something needs attention, such as a failed save.";
-      keys = "Enter dismisses or shows it. F/X: Normal, Error and Disabled.";
+      keys = "Enter dismisses or shows it.";
       result = "The error says what to do to retry, not only what failed.";
     }
     ~handle_key view

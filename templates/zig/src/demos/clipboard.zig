@@ -39,9 +39,10 @@ pub const demo = Demo.of(Clipboard, .{
     .info = .{
         .name = "Clipboard",
         .category = .actions,
+        .kind = .simulation,
         .terms = &.{ "copy", "paste", "selection" },
         .use = "Copy what is selected, for pasting elsewhere.",
-        .keys = "Enter copies. F/X: Normal, No text and Disabled.",
+        .keys = "Enter copies.",
         .result = "With nothing selected, the clipboard keeps what it had.",
     },
     .file = "clipboard",

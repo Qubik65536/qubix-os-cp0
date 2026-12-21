@@ -1,16 +1,18 @@
 //! Popover: a short explanation next to what has the focus.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Font, Hint, Key, ListItem, Role, Ui};
 
 pub static INFO: Info = Info {
     name: "Popover",
     category: Category::Views,
+    kind: Kind::Component,
+    api: &["ui.popover", "ui.listRow"],
     terms: &["tooltip", "hint", "explain", "help"],
     use_case: "A short explanation of one setting, next to it.",
-    keys: "Z/C moves, Enter shows or hides the hint. F/X: Normal, Extended, Disabled.",
-    result: "Esc closes the hint first, then leaves.",
+    keys: "Z/C moves, Enter shows or hides the hint.",
+    result: "Esc closes the hint, then leaves.",
 };
 
 const ROWS: [&str; 3] = ["Screen timeout", "Key sounds", "Theme"];
@@ -27,6 +29,8 @@ pub struct Popover {
 }
 
 impl Demo for Popover {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;

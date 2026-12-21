@@ -1,15 +1,17 @@
 //! Spinner: work of unknown length. It turns only while the job runs.
 
-use crate::control::{states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Hint, Key, Ui};
 
 pub static INFO: Info = Info {
     name: "Spinner",
     category: Category::Feedback,
+    kind: Kind::Component,
+    api: &["ui.spinner"],
     terms: &["loading", "busy", "activity", "refresh"],
     use_case: "Work of unknown length, such as refreshing the Store.",
-    keys: "Enter starts or stops. F/X: Normal, Retry and Disabled.",
+    keys: "Enter starts or stops.",
     result: "Stopped, it asks for no ticks, so the app sleeps.",
 };
 
@@ -28,14 +30,17 @@ pub struct Spinner {
 }
 
 impl Demo for Spinner {
+    guide_picks_states!();
+
+    fn state_changed(&mut self) {
+        self.running = false;
+        if self.control.state() == State::Retry {
+            self.control.result = "Refresh failed. Enter retries.".into();
+        }
+    }
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
-            if self.control.changed {
-                self.running = false;
-                if self.control.state() == State::Retry {
-                    self.control.result = "Refresh failed. Enter retries.".into();
-                }
-            }
             return reply;
         }
         if !key.is(key::ENTER) || self.control.refused() {

@@ -23,7 +23,9 @@ let demo =
     {
       name = "Device status";
       category = Runtime;
+      kind = Helper;
       file = "device_status";
+      api = [ "Context.status"; "ui.descriptionList" ];
       terms = [ "DeviceStatus"; "context"; "clock"; "uptime"; "wifi" ];
       use_case = "Every render gets the device status in its context. No polling needed.";
       keys = "Change values in the emulator panel and watch the readout.";

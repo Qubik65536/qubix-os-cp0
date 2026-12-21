@@ -1,12 +1,14 @@
 //! Motion: a ball you push around, with live physics numbers. It animates with ticks.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Hint, Key, Nav, Rect, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Motion",
     category: Category::Runtime,
-    terms: &["tick", "tickInterval", "animation", "physics"],
+    kind: Kind::Helper,
+    api: &["tickInterval", "tick", "ui.paint"],
+    terms: &["animation", "physics"],
     use_case: "Animation with ticks. The app sleeps when nothing moves.",
     keys: "F/X/Z/C push the ball. Space pauses, Enter stops it.",
     result: "It slows down and stops asking for ticks. Paused, it asks for none.",

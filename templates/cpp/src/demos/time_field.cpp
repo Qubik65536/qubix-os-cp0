@@ -42,9 +42,11 @@ extern constexpr Demo demo = Demo::of<TimeField>({
     .info = {
         .name = "Time field",
         .category = Category::fields,
+        .kind = Kind::recipe,
+        .api = {},
         .terms = terms,
         .use = "A time of day, such as an alarm.",
-        .keys = "C passes 23:59 to 00:00. F/X: Normal, Hours and Disabled.",
+        .keys = "C passes 23:59 to 00:00.",
         .result = "It wraps at midnight both ways and says so.",
     },
     .file = "time_field",

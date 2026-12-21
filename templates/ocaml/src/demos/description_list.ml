@@ -11,7 +11,7 @@ let values () =
   [| (if long then "A very long title that does not fit on this line" else "Night train"); "Platforms"; "3:18" |]
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then begin
@@ -29,14 +29,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "select") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Description list";
       category = Data;
+      kind = Component;
       file = "description_list";
+      api = [ "ui.descriptionList" ];
       terms = [ "properties"; "details"; "key value"; "info" ];
       use_case = "Named properties of one thing, such as a track.";
-      keys = "Z/C selects a property. F/X: Normal, Long value and Disabled.";
+      keys = "Z/C selects a property.";
       result = "Long values end in ... and the labels stay aligned.";
     }
     ~handle_key view

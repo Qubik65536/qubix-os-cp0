@@ -15,12 +15,14 @@ const Radio = struct {
         return if (self.control.state() == .two_choices) 2 else units.len;
     }
 
+    /// The guide picked another state.
+    pub fn stateChanged(self: *Radio) void {
+        // Fewer choices keep a valid one.
+        self.chosen.selected = @min(self.chosen.selected, self.count() - 1);
+    }
+
     pub fn handleKey(self: *Radio, event: kit.KeyEvent) Reply {
-        if (self.control.handleKey(event)) |reply| {
-            // Fewer choices keep a valid one.
-            self.chosen.selected = @min(self.chosen.selected, self.count() - 1);
-            return reply;
-        }
+        if (self.control.handleKey(event)) |reply| return reply;
         if (control.step(event) == 0 or self.control.refused()) return .stay;
         _ = self.chosen.handleKey(event, self.count());
         self.control.result = units[self.chosen.selected];
@@ -40,9 +42,11 @@ pub const demo = Demo.of(Radio, .{
     .info = .{
         .name = "Radio",
         .category = .fields,
+        .kind = .component,
+        .api = &.{ "ui.radio", "TabsState" },
         .terms = &.{ "Choices", "option", "single choice", "radio button" },
         .use = "One of a few choices, all visible, such as the angle unit.",
-        .keys = "Z/C picks the previous or next. F/X: Normal, Two choices and Disabled.",
+        .keys = "Z/C picks the previous or next.",
         .result = "Exactly one is chosen. Fewer choices keep a valid one.",
     },
     .file = "radio",

@@ -1,12 +1,14 @@
 //! Hit test: which rectangle a point is in, with Rect.contains.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Canvas, Hint, Key, Nav, Rect, Role, Space, Theme, Ui, WIDTH};
 
 pub static INFO: Info = Info {
     name: "Hit test",
     category: Category::Drawing,
-    terms: &["contains", "Rect", "pointer", "mouse"],
+    kind: Kind::Recipe,
+    api: &["Rect.contains", "Canvas.fill", "ui.paint"],
+    terms: &["Rect", "pointer", "mouse"],
     use_case: "Find what lies under a point, for a pointer or a touch.",
     keys: "F/X/Z/C move the cross over the three areas.",
     result: "An edge pixel counts as inside on the left and top, outside on the right and bottom.",

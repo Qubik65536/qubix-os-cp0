@@ -8,7 +8,7 @@ let total = 1000
 let rows = Qubix.List_state.make ~rows:4 ()
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then begin
@@ -32,14 +32,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "row") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Virtual list";
       category = Data;
+      kind = Recipe;
       file = "virtual_list";
+      api = [ "ListState"; "ui.listRow" ];
       terms = [ "long list"; "lazy"; "thousand rows"; "performance" ];
       use_case = "A very long list, such as a log, drawn only where it shows.";
-      keys = "Z/C moves a row. F/X: Normal, Jump 100 and Disabled.";
+      keys = "Z/C moves a row.";
       result = "Four rows are drawn at any position, from the first to 1000.";
     }
     ~handle_key view

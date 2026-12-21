@@ -58,13 +58,16 @@ struct TitleBar {
     }
 };
 
-constexpr std::string_view terms[] = {"drawTitleBar", "status", "battery", "clock"};
+constexpr std::string_view api[] = {"ui.title", "drawTitleBar", "Context.status"};
+constexpr std::string_view terms[] = {"battery", "clock"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<TitleBar>({
     .info = {
         .name = "Title bar",
         .category = Category::widgets,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "The title names the screen. The right side shows the device.",
         .keys = "Z/C: Wi-Fi bars. F: full battery. X: charging. Enter: a later clock.",

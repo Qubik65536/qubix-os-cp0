@@ -20,12 +20,14 @@ struct Radio {
 
     size_t count() const { return control.state() == State::two_choices ? 2 : std::size(units); }
 
+    /// The guide picked another state.
+    void state_changed() {
+        // Fewer choices keep a valid one.
+        chosen.selected = std::min(chosen.selected, count() - 1);
+    }
+
     Reply handle_key(const qubix::Key &key) {
-        if (auto reply = control.handle_key(key)) {
-            // Fewer choices keep a valid one.
-            chosen.selected = std::min(chosen.selected, count() - 1);
-            return *reply;
-        }
+        if (auto reply = control.handle_key(key)) return *reply;
         if (control::step(key) == 0 || control.refused()) return Reply::stay;
         chosen.handle_key(key, count());
         control.result = units[chosen.selected];
@@ -40,6 +42,7 @@ struct Radio {
     }
 };
 
+constexpr std::string_view api[] = {"ui.radio", "TabsState"};
 constexpr std::string_view terms[] = {"Choices", "option", "single choice", "radio button"};
 } // namespace
 
@@ -47,9 +50,11 @@ extern constexpr Demo demo = Demo::of<Radio>({
     .info = {
         .name = "Radio",
         .category = Category::fields,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "One of a few choices, all visible, such as the angle unit.",
-        .keys = "Z/C picks the previous or next. F/X: Normal, Two choices and Disabled.",
+        .keys = "Z/C picks the previous or next.",
         .result = "Exactly one is chosen. Fewer choices keep a valid one.",
     },
     .file = "radio",

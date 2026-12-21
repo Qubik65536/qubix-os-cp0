@@ -61,9 +61,11 @@ pub const demo = Demo.of(Tree, .{
     .info = .{
         .name = "Tree",
         .category = .data,
+        .kind = .recipe,
+        .api = &.{ "ui.list", "ListState" },
         .terms = &.{ "folders", "hierarchy", "outline", "files" },
-        .use = "Things inside things, such as folders.",
-        .keys = "Z/C moves, Enter opens or closes a folder. F/X: Normal, Empty folder.",
+        .use = "Things inside things, as folders.",
+        .keys = "Z/C moves, Enter opens or closes a folder.",
         .result = "An empty folder says so instead of showing nothing.",
     },
     .file = "tree",

@@ -1,15 +1,17 @@
 //! Steps: where you are in a sequence, and what blocks the next step.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Hint, Key, StepsOptions, Ui};
 
 pub static INFO: Info = Info {
     name: "Steps",
     category: Category::Navigation,
+    kind: Kind::Component,
+    api: &["ui.steps"],
     terms: &["progress", "wizard", "setup", "stepper"],
     use_case: "A sequence such as setup: done, current and still to come.",
-    keys: "Z/C moves between steps. F/X: Normal, Error and Disabled.",
+    keys: "Z/C moves between steps.",
     result: "An error stops you moving past it until it is fixed.",
 };
 
@@ -26,11 +28,14 @@ pub struct Steps {
 }
 
 impl Demo for Steps {
+    guide_picks_states!();
+
+    fn state_changed(&mut self) {
+        self.current = self.current.min(NETWORK);
+    }
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
-            if self.control.changed {
-                self.current = self.current.min(NETWORK);
-            }
             return reply;
         }
         let step = control::step(key);

@@ -18,7 +18,7 @@ let swatch role ~contrast ~chosen =
   if chosen then border Name frame else frame
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then begin
@@ -35,14 +35,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "choose") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Colour picker";
       category = Fields;
+      kind = Recipe;
       file = "colour_picker";
+      api = [ "Role"; "TabsState" ];
       terms = [ "color picker"; "colour role"; "accent"; "swatch" ];
       use_case = "Let someone pick a theme colour by its role name.";
-      keys = "Z/C chooses a role. F/X: Normal, Contrast and Disabled.";
+      keys = "Z/C chooses a role.";
       result = "The role name names the choice, so it survives a theme change.";
     }
     ~handle_key view

@@ -1,11 +1,13 @@
 //! Wallpaper: the Qubix cube, or a plain background, behind the content.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Hint, Key, Role, Space, Ui, CONTENT};
 
 pub static INFO: Info = Info {
     name: "Wallpaper",
     category: Category::Style,
+    kind: Kind::Helper,
+    api: &["wallpaper.draw", "ui.paint"],
     terms: &["wallpaper", "background", "cube"],
     use_case: "Fill space that has no content, such as the end of a short page.",
     keys: "Z/C switches between the cube and a plain background.",

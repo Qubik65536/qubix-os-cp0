@@ -34,7 +34,7 @@ let insert () =
   cursor_column := min (!cursor_column + 1) (width - 1)
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.acts key && not (Control.refused control) then begin
@@ -65,14 +65,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "cursor"); ("ent", "insert") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Editor";
       category = Views;
+      kind = Simulation;
       file = "editor";
+      api = [];
       terms = [ "text area"; "multiline"; "cursor"; "notes" ];
-      use_case = "Text over several lines, such as a note.";
-      keys = "Z/C moves the cursor, Enter inserts an a. F/X: Normal, Read only, Disabled.";
+      use_case = "Text over several lines, as a note.";
+      keys = "Z/C moves the cursor, Enter inserts an a.";
       result = "Read only still moves the cursor but changes nothing.";
     }
     ~handle_key view

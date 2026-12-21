@@ -21,7 +21,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
       Stay
     end
   else
-    match Control.handle_key control key with
+    match Control.handle_key key with
     | Some reply -> reply
     | None ->
         if Control.acts key && not (Control.refused control) then begin
@@ -42,14 +42,16 @@ let view () =
     |> popover shown.(!focus)
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Popover";
       category = Views;
+      kind = Component;
       file = "popover";
+      api = [ "ui.popover"; "ui.listRow" ];
       terms = [ "tooltip"; "hint"; "explain"; "help" ];
       use_case = "A short explanation of one setting, next to it.";
-      keys = "Z/C moves, Enter shows or hides the hint. F/X: Normal, Extended, Disabled.";
-      result = "Esc closes the hint first, then leaves.";
+      keys = "Z/C moves, Enter shows or hides the hint.";
+      result = "Esc closes the hint, then leaves.";
     }
     ~handle_key view

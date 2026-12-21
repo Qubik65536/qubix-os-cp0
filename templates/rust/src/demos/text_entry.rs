@@ -1,14 +1,16 @@
 //! Text entry: a field where plain letters type, with Backspace and a line to commit.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Field, FieldOutcome, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Text entry",
     category: Category::Input,
-    terms: &["drawTextField", "typing", "field", "input"],
+    kind: Kind::Component,
+    api: &["ui.input", "TextField", "drawTextField"],
+    terms: &["typing", "field"],
     use_case: "Typing into a field. Plain letters type, so they cannot move.",
-    keys: "Type fxzc: they appear as text. Ctrl+Space types Pinyin. Ctrl+U clears, Enter commits.",
+    keys: "Type fxzc: it is text. Ctrl+Space: Pinyin. Ctrl+U clears, Enter commits.",
     result: "The field stops at 30 bytes: a Chinese character takes 3. Committed lines list below.",
 };
 

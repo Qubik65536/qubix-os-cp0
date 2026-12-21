@@ -1,15 +1,17 @@
 //! Checkbox: marks an item for inclusion. Mixed means only some of a group are on.
 
-use crate::control::{states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, CheckboxOptions, Hint, Key, Ui};
 
 pub static INFO: Info = Info {
     name: "Checkbox",
     category: Category::Actions,
+    kind: Kind::Component,
+    api: &["ui.checkbox"],
     terms: &["tick", "mixed", "indeterminate", "include"],
     use_case: "Choose items to include, such as rows to copy.",
-    keys: "Enter checks or clears. F/X: Normal, Mixed and Disabled.",
+    keys: "Enter checks or clears.",
     result: "From Mixed, Enter checks all. A switch changes a setting at once.",
 };
 
@@ -24,11 +26,14 @@ pub struct Checkbox {
 }
 
 impl Demo for Checkbox {
+    guide_picks_states!();
+
+    fn state_changed(&mut self) {
+        self.mixed = self.control.state() == State::Mixed;
+    }
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
-            if self.control.changed {
-                self.mixed = self.control.state() == State::Mixed;
-            }
             return reply;
         }
         if !key.is(key::ENTER) || self.control.refused() {

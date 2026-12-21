@@ -114,6 +114,7 @@ struct Form {
     }
 };
 
+constexpr std::string_view api[] = {"TextField", "ui.input", "ui.listRow"};
 constexpr std::string_view terms[] = {"validation", "fields", "tab", "save"};
 } // namespace
 
@@ -121,6 +122,8 @@ extern constexpr Demo demo = Demo::of<Form>({
     .info = {
         .name = "Form",
         .category = Category::recipes,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "Several fields, Tab between them, and checks before saving.",
         .keys = "Tab to Quantity, type x, then Save with Enter. Fix it and save again. Ctrl+Space types Pinyin.",

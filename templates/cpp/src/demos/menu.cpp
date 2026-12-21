@@ -53,6 +53,7 @@ struct Menu {
     }
 };
 
+constexpr std::string_view api[] = {"ui.menu", "TabsState"};
 constexpr std::string_view terms[] = {"actions", "context menu", "app menu"};
 } // namespace
 
@@ -60,9 +61,11 @@ extern constexpr Demo demo = Demo::of<Menu>({
     .info = {
         .name = "Menu",
         .category = Category::navigation,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "The actions for one item, such as a file.",
-        .keys = "Z/C moves, Enter picks. F/X: Normal, Compact and Disabled.",
+        .keys = "Z/C moves, Enter picks.",
         .result = "The action applies to the item named beside the menu.",
     },
     .file = "menu",

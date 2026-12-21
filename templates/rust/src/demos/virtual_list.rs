@@ -1,15 +1,17 @@
 //! Virtual list: a thousand rows, of which only the visible ones are drawn.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Font, Hint, Key, ListItem, ListState, Ui, COMPACT_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Virtual list",
     category: Category::Data,
+    kind: Kind::Recipe,
+    api: &["ListState", "ui.listRow"],
     terms: &["long list", "lazy", "thousand rows", "performance"],
     use_case: "A very long list, such as a log, drawn only where it shows.",
-    keys: "Z/C moves a row. F/X: Normal, Jump 100 and Disabled.",
+    keys: "Z/C moves a row.",
     result: "Four rows are drawn at any position, from the first to 1000.",
 };
 
@@ -29,6 +31,8 @@ impl Default for VirtualList {
 }
 
 impl Demo for VirtualList {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

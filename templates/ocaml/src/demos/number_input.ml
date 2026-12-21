@@ -8,7 +8,7 @@ let highest = 99
 let value = ref 1
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then begin
@@ -26,14 +26,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "-/+") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Number input";
       category = Fields;
+      kind = Recipe;
       file = "number_input";
+      api = [ "ui.button" ];
       terms = [ "stepper"; "quantity"; "spin box"; "count" ];
       use_case = "A small quantity, such as the number of copies.";
-      keys = "Z/C changes it. F/X: Normal, Step 5 and Disabled.";
+      keys = "Z/C changes it.";
       result = "It never leaves 1 to 99, and says so at either end.";
     }
     ~handle_key view

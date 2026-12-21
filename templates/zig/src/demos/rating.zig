@@ -13,11 +13,13 @@ const Rating = struct {
         return if (self.control.state() == .three_stars) 3 else 5;
     }
 
+    /// The guide picked another state.
+    pub fn stateChanged(self: *Rating) void {
+        self.stars = @min(self.stars, self.most());
+    }
+
     pub fn handleKey(self: *Rating, event: kit.KeyEvent) Reply {
-        if (self.control.handleKey(event)) |reply| {
-            self.stars = @min(self.stars, self.most());
-            return reply;
-        }
+        if (self.control.handleKey(event)) |reply| return reply;
         if (control.step(event) == 0 or self.control.refused()) return .stay;
         self.stars = control.adjust(self.stars, 1, 0, self.most(), event);
         self.control.result = if (self.stars == 0) "Rating cleared" else "";
@@ -36,9 +38,11 @@ pub const demo = Demo.of(Rating, .{
     .info = .{
         .name = "Rating",
         .category = .actions,
+        .kind = .component,
+        .api = &.{"ui.rating"},
         .terms = &.{ "stars", "favourite", "score" },
         .use = "A quick score, such as for a track.",
-        .keys = "Z/C removes or adds a star. F/X: Normal, Three stars and Disabled.",
+        .keys = "Z/C removes or adds a star.",
         .result = "It stops at zero and at the most stars. Zero clears the rating.",
     },
     .file = "rating",

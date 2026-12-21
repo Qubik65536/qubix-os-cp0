@@ -1,15 +1,17 @@
 //! Split view: two panes side by side, with a divider you can move.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Hint, Key, Role, SplitOptions, Ui};
 
 pub static INFO: Info = Info {
     name: "Split view",
     category: Category::Views,
+    kind: Kind::Component,
+    api: &["ui.splitView"],
     terms: &["panes", "divider", "preview", "columns"],
     use_case: "Two things side by side, such as files and a preview.",
-    keys: "Z/C moves the divider. F/X: Normal, Stacked and Disabled.",
+    keys: "Z/C moves the divider.",
     result: "Neither pane gets smaller than three tenths.",
 };
 
@@ -31,6 +33,8 @@ impl Default for SplitView {
 }
 
 impl Demo for SplitView {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

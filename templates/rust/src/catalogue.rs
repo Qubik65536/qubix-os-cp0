@@ -2,12 +2,13 @@
 //! them, and a guide for every demo. Fn+H opens the guide, Esc goes back. Its screens are
 //! built with the kit's Ui.
 
-use crate::demo::{Category, Entry, Reply};
+use crate::control;
+use crate::demo::{Category, Entry, Info, Reply};
 use crate::demos;
-use crate::ui::{self, COLUMNS, PER_PAGE};
+use crate::ui::{self, Direction, COLUMNS, PER_PAGE};
 use qubix::{
     key, Canvas, Context, EmptyStateOptions, Field, FieldOutcome, HeldKeys, Hint, Key, ListEvent, ListOptions,
-    ListState, Role, Space, Ui, SCREEN_GAP,
+    ListState, Role, Space, TabsState, Ui, SCREEN_GAP,
 };
 
 /// Rows that fill the screen: a list alone, and a list under the search field.
@@ -84,21 +85,70 @@ fn search_screen(ui: &mut Ui, field: &Field, state: &ListState, names: &[&str]) 
     ]);
 }
 
-/// The guide of a demo: when to use it, which keys to try and what to check, with its source
-/// at the bottom.
+/// The guide of a demo: its states, if it has some, at the place the demo shows them; when to
+/// use it, which keys to try and what to check; and at the bottom what kind of demo it is and
+/// its source.
 fn guide_screen(ui: &mut Ui, entry: &Entry) {
-    let info = entry.info;
+    let Entry { info, demo } = entry;
+    let states = demo.states();
     ui.title(&info.name.to_lowercase());
-    ui.hints(&[Hint { key: "fn+h", action: "demo" }, Hint { key: "esc", action: "back" }]);
-    ui.add(ui.column().grow().padding_x(Space::Medium).padding_y(Space::Tiny).children([
-        ui.column().gap(Space::Small).children([
-            ui.text(info.use_case).wrap().color(Role::Name),
-            ui.text(info.keys).wrap(),
-            ui.text(info.result).wrap(),
-        ]),
-        ui.spacer(),
-        ui.textf(format_args!("src/demos/{}.rs", info.file())).color(Role::Highlight),
-    ]));
+    if !states.is_empty() {
+        ui.hint("z/c", "state");
+    }
+    ui.hint("fn+h", "demo");
+    ui.hint("esc", "back");
+    let picked = TabsState { selected: demo.state() as u32, ..TabsState::new() };
+    ui.add([
+        (!states.is_empty()).then(|| control::strip(ui, &picked, states)),
+        Some(ui.column().grow().padding_x(Space::Medium).padding_y(Space::Tiny).children([
+            ui.column().gap(Space::Small).children([
+                ui.text(info.use_case).wrap().color(Role::Name),
+                ui.text(info.keys).wrap(),
+                ui.text(info.result).wrap(),
+            ]),
+            ui.spacer(),
+            ui.text(info.kind.label()),
+            ui.textf(format_args!("src/demos/{}.rs", info.file())).color(Role::Highlight),
+        ])),
+    ]);
+}
+
+/// A name as search compares it: in lowercase, without the underscores, spaces and dashes that
+/// part words, so list_window, listWindow and "list window" are the same.
+fn normalize(text: &str) -> String {
+    text.chars()
+        .filter(|character| !matches!(character, '_' | ' ' | '-'))
+        .map(|character| character.to_ascii_lowercase())
+        .collect()
+}
+
+/// The last part of a qualified name: ListState in kit.ListState.
+fn last_part(name: &str) -> &str {
+    name.rfind('.').map_or(name, |dot| &name[dot + 1..])
+}
+
+/// Whether a demo matches, best first: 0 when its name starts with the query, 1 when its name
+/// contains it, 2 when the query is one of its public names, 3 when a public name or another
+/// term contains it, and none otherwise. A qualified query such as kit.ListState also matches
+/// by its last part.
+fn rank(info: &Info, query: &str) -> Option<u8> {
+    let (wanted, short) = (normalize(query), normalize(last_part(query)));
+    let name = normalize(info.name);
+    if name.starts_with(&wanted) {
+        return Some(0);
+    }
+    if name.contains(&wanted) {
+        return Some(1);
+    }
+    if info.api.iter().any(|api| normalize(last_part(api)) == short) {
+        return Some(2);
+    }
+    let public = |api: &&str| {
+        let public = normalize(api);
+        public.contains(&wanted) || public.contains(&short)
+    };
+    let term = |term: &&str| normalize(term).contains(&wanted);
+    (info.api.iter().any(public) || info.terms.iter().any(term)).then_some(3)
 }
 
 pub struct Catalogue {
@@ -140,16 +190,13 @@ impl Catalogue {
         (0..self.demos.len()).filter(|index| self.demos[*index].info.category == Category::ALL[category]).collect()
     }
 
-    /// Demos for a query, as on Home: names that start with it come first, then other matches.
+    /// Demos for a query, as on Home: names that start with it come first, then by rank and
+    /// in the order of the index.
     fn search(&self, query: &str) -> Vec<usize> {
-        let contains = |text: &str| ui::find_ignore_case(text, query).is_some();
-        let starts = |index: &usize| ui::find_ignore_case(self.demos[*index].info.name, query) == Some(0);
-        let other = |index: &usize| {
-            let info = self.demos[*index].info;
-            contains(info.name) || info.terms.iter().any(|term| contains(term))
-        };
-        let all = 0..self.demos.len();
-        all.clone().filter(starts).chain(all.filter(|index| !starts(index) && other(index))).collect()
+        let ranked = self.demos.iter().enumerate().filter_map(|(index, entry)| Some((rank(entry.info, query)?, index)));
+        let mut found: Vec<(u8, usize)> = ranked.collect();
+        found.sort();
+        found.into_iter().map(|(_, index)| index).collect()
     }
 
     /// The names of demos, for a list.
@@ -215,13 +262,28 @@ impl Catalogue {
         }
     }
 
+    /// In the guide of a control demo, Z/C picks its state, as the strip on top shows.
+    fn guide_key(&mut self, key: &Key) {
+        if !key.down {
+            return;
+        }
+        if key.is(key::ESC) && !key.repeat {
+            self.guide = false;
+        }
+        let demo = &mut self.demos[self.open].demo;
+        let now = demo.state();
+        match ui::direction(key) {
+            Some(Direction::Left) if now > 0 => demo.pick(now - 1),
+            Some(Direction::Right) if now + 1 < demo.states().len() => demo.pick(now + 1),
+            _ => {}
+        }
+    }
+
     fn demo_key(&mut self, key: &Key) {
         if key.down && key.is(key::HELP) {
             self.guide = !self.guide;
         } else if self.guide {
-            if key.down && key.is(key::ESC) {
-                self.guide = false;
-            }
+            self.guide_key(key);
         } else if self.demos[self.open].demo.handle_key(key) == Reply::Leave {
             self.screen = self.open_from;
         }
@@ -364,6 +426,57 @@ mod tests {
             assert!(!found.is_empty(), "nothing found for {query}");
             assert_eq!(catalogue.demos[found[0]].info.name, name);
         }
+    }
+
+    #[test]
+    fn search_finds_a_public_name_in_any_spelling_and_qualified() {
+        let catalogue = Catalogue::new();
+        for (query, name) in [
+            ("ListState", "List"),
+            ("kit.ListState", "List"),
+            ("list_state", "List"),
+            ("LISTSTATE", "List"),
+            ("drawTile", "Tiles"),
+            ("draw_tile", "Tiles"),
+            ("ui.toggleSwitch", "Switch"),
+            ("Canvas.blendPixel", "Blending"),
+            ("confirmation", "Dialog"),
+            ("focus trap", "Dialog"),
+        ] {
+            let found = catalogue.search(query);
+            assert!(!found.is_empty(), "nothing found for {query}");
+            assert_eq!(catalogue.demos[found[0]].info.name, name, "{query} should find {name} first");
+        }
+    }
+
+    #[test]
+    fn a_public_name_a_demo_uses_finds_it() {
+        let catalogue = Catalogue::new();
+        for (index, entry) in catalogue.demos.iter().enumerate() {
+            for api in entry.info.api {
+                assert!(catalogue.search(api).contains(&index), "{api} should find {}", entry.info.name);
+            }
+        }
+    }
+
+    #[test]
+    fn the_guide_picks_a_controls_state_with_z_and_c_and_the_demo_keeps_f_and_x() {
+        let mut catalogue = Catalogue::new();
+        catalogue.open_demo(index_of(&catalogue, "Slider"), Screen::List);
+        let state = |catalogue: &Catalogue| catalogue.demos[catalogue.open].demo.state();
+        let last = catalogue.demos[catalogue.open].demo.states().len() - 1;
+        press(&mut catalogue, key::HELP);
+        type_text(&mut catalogue, "c");
+        assert_eq!(state(&catalogue), 1);
+        type_text(&mut catalogue, "ccc");
+        assert_eq!(state(&catalogue), last);
+        type_text(&mut catalogue, "z");
+        assert_eq!(state(&catalogue), 1);
+        press(&mut catalogue, key::ESC);
+        assert!(!catalogue.guide);
+        type_text(&mut catalogue, "fxfx");
+        assert_eq!(state(&catalogue), 1);
+        assert_eq!(catalogue.screen, Screen::Demo);
     }
 
     #[test]

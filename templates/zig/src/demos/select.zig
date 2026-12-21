@@ -63,8 +63,10 @@ pub const demo = Demo.of(Select, .{
     .info = .{
         .name = "Select",
         .category = .fields,
+        .kind = .component,
+        .api = &.{ "ui.select", "TabsState" },
         .terms = &.{ "dropdown", "combo box", "picker", "list box" },
-        .use = "One choice from a list too long to show at once, such as a theme.",
+        .use = "One of many choices, such as a theme.",
         .keys = "Enter opens, Z/C moves, Enter saves. Esc cancels while open.",
         .result = "Cancelling keeps the saved choice. Esc leaves only when closed.",
     },

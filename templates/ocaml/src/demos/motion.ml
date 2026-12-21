@@ -79,8 +79,10 @@ let demo =
     {
       name = "Motion";
       category = Runtime;
+      kind = Helper;
       file = "motion";
-      terms = [ "tick"; "tickInterval"; "animation"; "physics" ];
+      api = [ "tickInterval"; "tick"; "ui.paint" ];
+      terms = [ "animation"; "physics" ];
       use_case = "Animation with ticks. The app sleeps when nothing moves.";
       keys = "F/X/Z/C push the ball. Space pauses, Enter stops it.";
       result = "It slows down and stops asking for ticks. Paused, it asks for none.";

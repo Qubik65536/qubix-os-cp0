@@ -1,15 +1,17 @@
 //! Clipboard: copies the selection. An empty selection copies nothing.
 
-use crate::control::{states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Align, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Clipboard",
     category: Category::Actions,
+    kind: Kind::Simulation,
+    api: &[],
     terms: &["copy", "paste", "selection"],
     use_case: "Copy what is selected, for pasting elsewhere.",
-    keys: "Enter copies. F/X: Normal, No text and Disabled.",
+    keys: "Enter copies.",
     result: "With nothing selected, the clipboard keeps what it had.",
 };
 
@@ -24,6 +26,8 @@ pub struct Clipboard {
 }
 
 impl Demo for Clipboard {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

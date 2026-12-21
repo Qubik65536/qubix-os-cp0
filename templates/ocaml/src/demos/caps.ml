@@ -27,7 +27,9 @@ let demo =
     {
       name = "Caps";
       category = Runtime;
+      kind = Helper;
       file = "caps";
+      api = [ "Context.status" ];
       terms = [ "cap"; "lora"; "cc1101"; "hardware" ];
       use_case = "Some apps need a cap. Show what works with the one attached.";
       keys = "Switch caps in the emulator panel.";

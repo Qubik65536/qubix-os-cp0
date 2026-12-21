@@ -31,9 +31,11 @@ pub const demo = Demo.of(Badge, .{
     .info = .{
         .name = "Badge",
         .category = .feedback,
+        .kind = .component,
+        .api = &.{ "ui.badge", "ui.tile" },
         .terms = &.{ "count", "unread", "dot" },
         .use = "A count that waits for you, such as unread messages.",
-        .keys = "Z/C changes the count. F/X: Normal, Compact and Disabled.",
+        .keys = "Z/C changes the count.",
         .result = "Above 99 it shows 99+. At zero it disappears.",
     },
     .file = "badge",

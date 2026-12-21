@@ -91,13 +91,16 @@ struct ThemeFiles {
     }
 };
 
-constexpr std::string_view terms[] = {"Theme.parse", "theme", ".theme", "MissingRole", "DuplicateRole"};
+constexpr std::string_view api[] = {"Theme.parse"};
+constexpr std::string_view terms[] = {"theme", ".theme", "MissingRole", "DuplicateRole"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<ThemeFiles>({
     .info = {
         .name = "Theme files",
         .category = Category::style,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "A theme is a text file, so a new look needs no code. Errors show early.",
         .keys = "Z/C shows a complete file, a missing role, a repeated role and a bad colour.",

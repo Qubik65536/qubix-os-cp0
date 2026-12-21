@@ -1,11 +1,13 @@
 //! Device status: everything the host reports, in one readout.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Date, DescriptionListOptions, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Device status",
     category: Category::Runtime,
+    kind: Kind::Helper,
+    api: &["Context.status", "ui.descriptionList"],
     terms: &["DeviceStatus", "context", "clock", "uptime", "wifi"],
     use_case: "Every render gets the device status in its context. No polling needed.",
     keys: "Change values in the emulator panel and watch the readout.",

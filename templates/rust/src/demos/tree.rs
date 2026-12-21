@@ -1,15 +1,17 @@
 //! Tree: folders that open in place, with empty folders shown as empty.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Hint, Key, ListOptions, ListState, Ui};
 
 pub static INFO: Info = Info {
     name: "Tree",
     category: Category::Data,
+    kind: Kind::Recipe,
+    api: &["ui.list", "ListState"],
     terms: &["folders", "hierarchy", "outline", "files"],
-    use_case: "Things inside things, such as folders.",
-    keys: "Z/C moves, Enter opens or closes a folder. F/X: Normal, Empty folder.",
+    use_case: "Things inside things, as folders.",
+    keys: "Z/C moves, Enter opens or closes a folder.",
     result: "An empty folder says so instead of showing nothing.",
 };
 
@@ -45,6 +47,8 @@ impl Default for Tree {
 }
 
 impl Demo for Tree {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

@@ -1,11 +1,13 @@
 //! Hold key: telling a tap from a hold, as Esc and Tab do on the device.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Hint, Key, ProgressOptions, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Hold key",
     category: Category::Input,
+    kind: Kind::Recipe,
+    api: &["KeyEvent.phase", "tickInterval", "ui.progress"],
     terms: &["hold", "tap", "long press", "key up"],
     use_case: "One key, two actions: tap for one, hold for the other.",
     keys: "Tap Enter, then hold it for a second.",

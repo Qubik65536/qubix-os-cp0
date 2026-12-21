@@ -54,9 +54,11 @@ pub const demo = Demo.of(Command, .{
     .info = .{
         .name = "Command",
         .category = .navigation,
+        .kind = .recipe,
+        .api = &.{ "TextField", "ui.input", "ui.menu", "ui.emptyState" },
         .terms = &.{ "command palette", "quick action", "run" },
         .use = "Reach any action by name, without menus.",
-        .keys = "Z/C moves, Enter runs. F/X: Normal, No matches and Disabled.",
+        .keys = "Z/C moves, Enter runs.",
         .result = "With no match, a hint says how to widen the search.",
     },
     .file = "command",

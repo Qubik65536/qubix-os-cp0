@@ -20,11 +20,13 @@ struct Steps {
     Control<State> control{states};
     size_t current = 0;
 
+    /// The guide picked another state.
+    void state_changed() {
+        current = std::min(current, network);
+    }
+
     Reply handle_key(const qubix::Key &key) {
-        if (auto reply = control.handle_key(key)) {
-            if (control.changed) current = std::min(current, network);
-            return *reply;
-        }
+        if (auto reply = control.handle_key(key)) return *reply;
         int step = control::step(key);
         if (step == 0 || control.refused()) return Reply::stay;
         if (step > 0 && control.state() == State::error && current == network) {
@@ -44,6 +46,7 @@ struct Steps {
     }
 };
 
+constexpr std::string_view api[] = {"ui.steps"};
 constexpr std::string_view terms[] = {"progress", "wizard", "setup", "stepper"};
 } // namespace
 
@@ -51,9 +54,11 @@ extern constexpr Demo demo = Demo::of<Steps>({
     .info = {
         .name = "Steps",
         .category = Category::navigation,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "A sequence such as setup: done, current and still to come.",
-        .keys = "Z/C moves between steps. F/X: Normal, Error and Disabled.",
+        .keys = "Z/C moves between steps.",
         .result = "An error stops you moving past it until it is fixed.",
     },
     .file = "steps",

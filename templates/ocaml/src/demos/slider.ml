@@ -6,7 +6,7 @@ let control = Control.make [| (Normal, "Normal"); (Fine, "Fine"); (Disabled, "Di
 let value = ref 70
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then begin
@@ -33,14 +33,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "-/+") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Slider";
       category = Fields;
+      kind = Component;
       file = "slider";
+      api = [ "ui.slider" ];
       terms = [ "range"; "volume"; "value" ];
       use_case = "A value between two ends, such as volume.";
-      keys = "C raises it from 70% to 80%. F/X: Normal, Fine and Disabled.";
+      keys = "C raises it from 70% to 80%.";
       result = "The same key adds one point in Fine and nothing in Disabled.";
     }
     ~handle_key view

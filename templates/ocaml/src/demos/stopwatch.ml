@@ -43,8 +43,10 @@ let demo =
     {
       name = "Stopwatch";
       category = Recipes;
+      kind = Recipe;
       file = "stopwatch";
-      terms = [ "timer"; "tick"; "lap"; "time" ];
+      api = [ "tickInterval"; "tick" ];
+      terms = [ "timer"; "lap"; "time" ];
       use_case = "Time with ticks: ten a second while running, none while stopped.";
       keys = "Space starts and stops. Enter takes a lap. Backspace resets when stopped.";
       result = "Stopped, the time holds still. Reset only works when stopped.";

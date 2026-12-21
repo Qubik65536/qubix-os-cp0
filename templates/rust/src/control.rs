@@ -1,6 +1,7 @@
-//! What the proposed controls share: states along the top that F/X steps through, a line for
+//! What the proposed controls share: states along the top, which the guide picks, a line for
 //! the result of the last action, and the hint bar. Control is that frame; the functions after
-//! it read the keys that change a control.
+//! it read the keys that change a control. The demo keeps every key but Esc, so F/X can move
+//! through a menu and letters can type into a field.
 
 use std::borrow::Cow;
 use std::marker::PhantomData;
@@ -55,26 +56,48 @@ fn words(name: &str) -> String {
     words
 }
 
+/// The states along the top, `selected` marked, as the demo and its guide show them.
+pub fn strip<'frame>(ui: &Ui<'frame>, selected: &TabsState, names: &[&str]) -> Element<'frame> {
+    let names: Vec<String> = names.iter().map(|name| words(name)).collect();
+    let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+    ui.tabs(selected, &labels, TabsOptions { style: TabStyle::Segmented, ..TabsOptions::default() })
+}
+
+/// Lets the guide pick the states of the demo's field `control`: write
+/// `guide_picks_states!();` in its `impl Demo`. After a pick, the demo's state_changed sets
+/// what the new state starts with.
+macro_rules! guide_picks_states {
+    () => {
+        fn states(&self) -> &'static [&'static str] {
+            self.control.names()
+        }
+
+        fn state(&self) -> usize {
+            self.control.index()
+        }
+
+        fn pick(&mut self, index: usize) {
+            self.control.select(index);
+            self.state_changed();
+        }
+    };
+}
+pub(crate) use guide_picks_states;
+
 /// The frame of a control demo: its states along the top, the control in the middle, the
-/// result of the last key under it, and the hints.
+/// result of the last key under it, and the hints. The guide picks the state (see
+/// guide_picks_states).
 pub struct Control<S: States> {
     pub states: TabsState,
     /// What the last key did, or why it did nothing: a text such as "Saved", or one made with
     /// format!, both with .into().
     pub result: Cow<'static, str>,
-    /// The last key moved to another state, so a demo can reset what the state starts with.
-    pub changed: bool,
     kind: PhantomData<S>,
 }
 
 impl<S: States> Default for Control<S> {
     fn default() -> Self {
-        Control {
-            states: TabsState { vertical: true, ..TabsState::new() },
-            result: "".into(),
-            changed: false,
-            kind: PhantomData,
-        }
+        Control { states: TabsState::new(), result: "".into(), kind: PhantomData }
     }
 }
 
@@ -83,14 +106,26 @@ impl<S: States> Control<S> {
         S::ALL[self.states.selected as usize]
     }
 
+    pub fn index(&self) -> usize {
+        self.states.selected as usize
+    }
+
+    pub fn names(&self) -> &'static [&'static str] {
+        S::NAMES
+    }
+
+    /// Moves to another state, as the guide does, and clears the result.
+    pub fn select(&mut self, index: usize) {
+        self.states.selected = index.min(S::NAMES.len() - 1) as u32;
+        self.result = "".into();
+    }
+
     pub fn disabled(&self) -> bool {
         S::NAMES[self.states.selected as usize] == "Disabled"
     }
 
-    /// The keys every control shares: Esc leaves, and F/X moves to another state and clears
-    /// the result. None when the key is the control's own.
-    pub fn handle_key(&mut self, key: &Key) -> Option<Reply> {
-        self.changed = false;
+    /// The keys every control shares: Esc leaves. None when the key is the control's own.
+    pub fn handle_key(&self, key: &Key) -> Option<Reply> {
         if !key.down {
             return Some(Reply::Stay);
         }
@@ -102,10 +137,7 @@ impl<S: States> Control<S> {
         if key.is(key::ESC) {
             return Some(Reply::Leave);
         }
-        self.states.handle_key(key, S::NAMES.len())?;
-        self.result = "".into();
-        self.changed = true;
-        Some(Reply::Stay)
+        None
     }
 
     /// In the Disabled state, says that the key changes nothing. Returns whether it did.
@@ -116,17 +148,14 @@ impl<S: States> Control<S> {
         self.disabled()
     }
 
-    /// The screen: the control's own hints, then F/X and Fn+H while they fit. A control that
-    /// fills the width, such as a list or a table, lines up with the states above it; a
-    /// narrower one sits in the middle.
+    /// The screen: the control's own hints, then Fn+H while it fits. A control that fills the
+    /// width, such as a list or a table, lines up with the states above it; a narrower one
+    /// sits in the middle.
     pub fn view<'frame>(&self, ui: &Ui<'frame>, hints: &[Hint], control: Element<'frame>) {
         ui.hints(hints);
-        ui.hint("f/x", "state");
-        ui.hint("fn+h", "help");
-        let names: Vec<String> = S::NAMES.iter().map(|name| words(name)).collect();
-        let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+        ui.hint("fn+h", "state");
         ui.add([
-            ui.tabs(&self.states, &labels, TabsOptions { style: TabStyle::Segmented, ..TabsOptions::default() }),
+            strip(ui, &self.states, S::NAMES),
             ui.column().grow().center().child(control),
             ui.text(&self.result).color(Role::Highlight).padding(Space::Small),
         ]);
@@ -169,10 +198,14 @@ mod tests {
     }
 
     #[test]
-    fn f_and_x_change_the_state_and_disabled_refuses() {
+    fn f_and_x_are_the_controls_own_and_disabled_refuses() {
         let mut control = Control::<State> { result: "Saved".into(), ..Control::default() };
         assert_eq!(control.handle_key(&Key::named(key::ENTER)), None);
-        assert_eq!(control.handle_key(&Key::typed('x')), Some(Reply::Stay));
+        // A held Enter acts once, and moving repeats.
+        assert_eq!(control.handle_key(&Key { repeat: true, ..Key::named(key::ENTER) }), Some(Reply::Stay));
+        assert_eq!(control.handle_key(&Key { repeat: true, ..Key::typed('x') }), None);
+        assert_eq!(control.index(), 0);
+        control.select(5);
         assert_eq!((control.state(), control.result.as_ref()), (State::Disabled, ""));
         assert!(control.refused());
         assert_eq!(control.result, DISABLED_RESULT);

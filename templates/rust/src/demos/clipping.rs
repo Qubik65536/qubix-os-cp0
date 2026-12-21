@@ -1,11 +1,13 @@
 //! Clipping: drawing past the edge of the screen is safe. The canvas cuts it off.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Hint, Key, Nav, Rect, Space, Ui, HEIGHT, WIDTH};
 
 pub static INFO: Info = Info {
     name: "Clipping",
     category: Category::Drawing,
+    kind: Kind::Helper,
+    api: &["Canvas.fill", "Canvas.stroke", "ui.paint"],
     terms: &["clip", "bounds", "edge", "offscreen"],
     use_case: "Shapes can start or end outside the screen, as when scrolling.",
     keys: "F/X/Z/C move the rectangle past each edge.",

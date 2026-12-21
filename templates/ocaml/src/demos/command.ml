@@ -16,7 +16,7 @@ let nothing = search "xyz"
 let focus = Qubix.Tabs_state.make ()
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.acts key && not (Control.refused control) then
@@ -39,14 +39,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "move"); ("ent", "run") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Command";
       category = Navigation;
+      kind = Recipe;
       file = "command";
+      api = [ "TextField"; "ui.input"; "ui.menu"; "ui.emptyState" ];
       terms = [ "command palette"; "quick action"; "run" ];
       use_case = "Reach any action by name, without menus.";
-      keys = "Z/C moves, Enter runs. F/X: Normal, No matches and Disabled.";
+      keys = "Z/C moves, Enter runs.";
       result = "With no match, a hint says how to widen the search.";
     }
     ~handle_key view

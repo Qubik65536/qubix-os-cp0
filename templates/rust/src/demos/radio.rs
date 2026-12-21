@@ -1,15 +1,17 @@
 //! Radio: exactly one of a few choices. A new choice clears the old one.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Hint, Key, RadioOptions, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Radio",
     category: Category::Fields,
+    kind: Kind::Component,
+    api: &["ui.radio", "TabsState"],
     terms: &["Choices", "option", "single choice", "radio button"],
     use_case: "One of a few choices, all visible, such as the angle unit.",
-    keys: "Z/C picks the previous or next. F/X: Normal, Two choices and Disabled.",
+    keys: "Z/C picks the previous or next.",
     result: "Exactly one is chosen. Fewer choices keep a valid one.",
 };
 
@@ -34,10 +36,15 @@ impl Radio {
 }
 
 impl Demo for Radio {
+    guide_picks_states!();
+
+    fn state_changed(&mut self) {
+        // Fewer choices keep a valid one.
+        self.chosen.selected = self.chosen.selected.min(self.count() as u32 - 1);
+    }
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
-            // Fewer choices keep a valid one.
-            self.chosen.selected = self.chosen.selected.min(self.count() as u32 - 1);
             return reply;
         }
         if control::step(key) == 0 || self.control.refused() {

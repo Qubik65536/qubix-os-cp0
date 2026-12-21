@@ -39,8 +39,10 @@ let demo =
     {
       name = "Blending";
       category = Drawing;
+      kind = Helper;
       file = "blending";
-      terms = [ "blendPixel"; "alpha"; "opacity"; "transparency" ];
+      api = [ "Canvas.blendPixel"; "ui.paint" ];
+      terms = [ "alpha"; "opacity"; "transparency" ];
       use_case = "Mix a colour over what is already drawn, for shadows and highlights.";
       keys = "Z/C lowers or raises the opacity in steps of 32.";
       result = "At 0 the orange square vanishes; at 255 it covers the blue one.";

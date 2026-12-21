@@ -9,6 +9,12 @@ let focus = Qubix.Tabs_state.make ()
 let answered = ref false
 let answers () = if Control.state control = Three_keys then three else two
 
+(* The guide picked another state. *)
+let state_changed () =
+  focus.selected <- 0;
+  focus.disabled <- Control.disabled control;
+  answered := false
+
 let handle_key (key : Qubix.key) : Demo.reply =
   if not key.down then Stay
   else if Qubix.is key Qubix.Key.esc then
@@ -20,12 +26,8 @@ let handle_key (key : Qubix.key) : Demo.reply =
       Stay
     end
   else
-    match Control.handle_key control key with
-    | Some reply ->
-        focus.selected <- 0;
-        focus.disabled <- Control.disabled control;
-        answered := false;
-        reply
+    match Control.handle_key key with
+    | Some reply -> reply
     | None ->
         if !answered then begin
           if Qubix.is key Qubix.Key.enter then begin
@@ -54,14 +56,16 @@ let view () =
   column () |> fill_width |> fill_height |> children editor |> Control.view control ~hints
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control ~state_changed)
     {
       name = "Dialog";
       category = Views;
+      kind = Component;
       file = "dialog";
+      api = [ "ui.dialog"; "TabsState" ];
       terms = [ "Confirmation"; "Focus trap"; "modal"; "question"; "discard" ];
       use_case = "A question that must be answered first, such as discarding edits.";
-      keys = "Z/C moves inside it, Enter chooses, Esc cancels. F/X: Normal, Three keys.";
-      result = "Focus cannot leave the dialog. Cancel keeps the edits.";
+      keys = "Z/C moves inside it, Enter chooses, Esc cancels.";
+      result = "Cancel keeps the edits and the focus.";
     }
     ~handle_key view

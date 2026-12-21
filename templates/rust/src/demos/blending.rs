@@ -1,12 +1,14 @@
 //! Blending: a colour laid over another at a chosen opacity.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Canvas, Color, Hint, Key, Nav, Rect, Role, Space, Theme, Ui};
 
 pub static INFO: Info = Info {
     name: "Blending",
     category: Category::Drawing,
-    terms: &["blendPixel", "alpha", "opacity", "transparency"],
+    kind: Kind::Helper,
+    api: &["Canvas.blendPixel", "ui.paint"],
+    terms: &["alpha", "opacity", "transparency"],
     use_case: "Mix a colour over what is already drawn, for shadows and highlights.",
     keys: "Z/C lowers or raises the opacity in steps of 32.",
     result: "At 0 the orange square vanishes; at 255 it covers the blue one.",

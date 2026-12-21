@@ -45,8 +45,10 @@ let demo =
     {
       name = "Shapes";
       category = Drawing;
+      kind = Helper;
       file = "shapes";
-      terms = [ "fill"; "stroke"; "strokeCorners"; "fillPolygon"; "Rect" ];
+      api = [ "Canvas.fill"; "Canvas.stroke"; "Canvas.strokeCorners"; "Canvas.fillPolygon"; "ui.paint" ];
+      terms = [ "Rect" ];
       use_case = "The canvas draws rectangles, outlines, corners and convex polygons.";
       keys = "Z/C turns the triangle. F/X makes it bigger or smaller.";
       result = "Polygon edges are anti-aliased at every turn. Rectangles stay sharp.";

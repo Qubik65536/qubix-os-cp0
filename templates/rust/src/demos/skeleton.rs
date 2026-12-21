@@ -1,15 +1,17 @@
 //! Skeleton: grey bars in the shape of the content, while it loads.
 
-use crate::control::{states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Element, EmptyStateOptions, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Skeleton",
     category: Category::Feedback,
+    kind: Kind::Component,
+    api: &["ui.skeleton", "ui.emptyState"],
     terms: &["loading", "placeholder", "shimmer", "empty"],
     use_case: "Rows that are on their way, such as a folder being read.",
-    keys: "Enter loads or unloads. F/X: Normal, No results and Disabled.",
+    keys: "Enter loads or unloads.",
     result: "Rows keep their places when content arrives. Empty says so.",
 };
 
@@ -42,11 +44,14 @@ impl Skeleton {
 }
 
 impl Demo for Skeleton {
+    guide_picks_states!();
+
+    fn state_changed(&mut self) {
+        self.loaded = false;
+    }
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
-            if self.control.changed {
-                self.loaded = false;
-            }
             return reply;
         }
         if !key.is(key::ENTER) || self.control.refused() {

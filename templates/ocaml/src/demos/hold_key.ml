@@ -47,7 +47,9 @@ let demo =
     {
       name = "Hold key";
       category = Input;
+      kind = Recipe;
       file = "hold_key";
+      api = [ "KeyEvent.phase"; "tickInterval"; "ui.progress" ];
       terms = [ "hold"; "tap"; "long press"; "key up" ];
       use_case = "One key, two actions: tap for one, hold for the other.";
       keys = "Tap Enter, then hold it for a second.";

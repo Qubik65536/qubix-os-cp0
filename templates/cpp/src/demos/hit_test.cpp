@@ -79,13 +79,16 @@ struct HitTest {
     }
 };
 
-constexpr std::string_view terms[] = {"contains", "Rect", "pointer", "mouse"};
+constexpr std::string_view api[] = {"Rect.contains", "Canvas.fill", "ui.paint"};
+constexpr std::string_view terms[] = {"Rect", "pointer", "mouse"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<HitTest>({
     .info = {
         .name = "Hit test",
         .category = Category::drawing,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "Find what lies under a point, for a pointer or a touch.",
         .keys = "F/X/Z/C move the cross over the three areas.",

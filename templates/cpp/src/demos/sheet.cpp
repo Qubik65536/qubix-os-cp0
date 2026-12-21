@@ -45,6 +45,7 @@ struct Sheet {
     }
 };
 
+constexpr std::string_view api[] = {"ui.sheet", "ui.list"};
 constexpr std::string_view terms[] = {"bottom sheet", "details", "drawer", "panel"};
 } // namespace
 
@@ -52,9 +53,11 @@ extern constexpr Demo demo = Demo::of<Sheet>({
     .info = {
         .name = "Sheet",
         .category = Category::views,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Details of one item without leaving the list, such as a track.",
-        .keys = "Enter opens or closes; Esc closes. F/X: Normal, Expanded and Disabled.",
+        .keys = "Enter opens or closes; Esc closes.",
         .result = "A strip of the list always stays visible above it.",
     },
     .file = "sheet",

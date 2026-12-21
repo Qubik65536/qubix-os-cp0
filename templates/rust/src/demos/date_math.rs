@@ -1,12 +1,14 @@
 //! Date math: days since 1970 to a date and its weekday.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Date, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Date math",
     category: Category::Runtime,
-    terms: &["Date", "fromDays", "weekday", "print", "calendar"],
+    kind: Kind::Helper,
+    api: &["Date", "Date.fromDays"],
+    terms: &["weekday", "print", "calendar"],
     use_case: "Dates are written Dec 18, 2026 everywhere. The kit does the calendar.",
     keys: "Z/C moves a day. F/X moves 365 days.",
     result: "Feb 29 appears in leap years only. The weekday follows.",

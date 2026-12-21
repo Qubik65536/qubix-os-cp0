@@ -55,8 +55,10 @@ let demo =
     {
       name = "Hit test";
       category = Drawing;
+      kind = Recipe;
       file = "hit_test";
-      terms = [ "contains"; "Rect"; "pointer"; "mouse" ];
+      api = [ "Rect.contains"; "Canvas.fill"; "ui.paint" ];
+      terms = [ "Rect"; "pointer"; "mouse" ];
       use_case = "Find what lies under a point, for a pointer or a touch.";
       keys = "F/X/Z/C move the cross over the three areas.";
       result = "An edge pixel counts as inside on the left and top, outside on the right and bottom.";

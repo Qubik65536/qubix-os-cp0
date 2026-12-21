@@ -38,6 +38,7 @@ struct Alignment {
     }
 };
 
+constexpr std::string_view api[] = {"Justify", "Align"};
 constexpr std::string_view terms[] = {"drawRightAligned", "measure", "centre", "center"};
 } // namespace
 
@@ -45,6 +46,8 @@ extern constexpr Demo demo = Demo::of<Alignment>({
     .info = {
         .name = "Alignment",
         .category = Category::style,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Numbers line up on the right, titles on the left, single words in the middle.",
         .keys = "Z/C moves the text left, centre and right.",

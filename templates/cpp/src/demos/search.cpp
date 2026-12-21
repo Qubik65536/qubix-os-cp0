@@ -69,6 +69,7 @@ struct Search {
     }
 };
 
+constexpr std::string_view api[] = {"TextField", "ui.input", "ui.list", "ListState", "ui.emptyState"};
 constexpr std::string_view terms[] = {"filter", "inventory", "stock", "find"};
 } // namespace
 
@@ -76,6 +77,8 @@ extern constexpr Demo demo = Demo::of<Search>({
     .info = {
         .name = "Search",
         .category = Category::recipes,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "Text entry, a list and an empty state together: find a part in stock.",
         .keys = "Type m3, then lora, then zz. Fn+F/X moves through matches.",

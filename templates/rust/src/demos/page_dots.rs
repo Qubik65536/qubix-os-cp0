@@ -1,12 +1,14 @@
 //! Page dots: which page of several is showing, at the right of the hint bar.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{nav, DescriptionListOptions, Hint, Justify, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Page dots",
     category: Category::Widgets,
-    terms: &["PageIndicator", "pages", "drawHintBar"],
+    kind: Kind::Component,
+    api: &["ui.pages", "PageIndicator"],
+    terms: &["drawHintBar"],
     use_case: "Shows that a screen has more pages, and which one you are on.",
     keys: "Z/C changes the page. F/X adds or removes pages, from one to six.",
     result: "The highlighted dot follows the page. One page still shows one dot.",

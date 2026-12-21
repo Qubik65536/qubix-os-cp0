@@ -41,13 +41,16 @@ struct Modifiers {
     }
 };
 
-constexpr std::string_view terms[] = {"ctrl", "alt", "shift", "sym", "fn", "KeyEvent"};
+constexpr std::string_view api[] = {"KeyEvent"};
+constexpr std::string_view terms[] = {"ctrl", "alt", "shift", "sym", "fn"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Modifiers>({
     .info = {
         .name = "Modifiers",
         .category = Category::input,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Shortcuts such as Ctrl+S check the modifier flags of a key event.",
         .keys = "Press Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space, then hold a key.",

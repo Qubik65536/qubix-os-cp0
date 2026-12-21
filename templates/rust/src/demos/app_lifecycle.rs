@@ -1,12 +1,14 @@
 //! App lifecycle: what the runtime calls, and when.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, DescriptionListOptions, Hint, Key, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "App lifecycle",
     category: Category::Runtime,
-    terms: &["handleKey", "render", "tick", "tickInterval", "run", "quit"],
+    kind: Kind::Helper,
+    api: &["run", "handleKey", "view", "tickInterval", "tick"],
+    terms: &["render", "quit"],
     use_case: "An app handles keys and draws frames. Ticks add time.",
     keys: "Space runs or pauses the seconds. Any key counts.",
     result: "Paused, nothing ticks and the CPU rests. Esc on the catalogue quits.",

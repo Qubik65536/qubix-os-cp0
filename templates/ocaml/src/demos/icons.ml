@@ -34,8 +34,10 @@ let demo =
     {
       name = "Icons";
       category = Style;
+      kind = Component;
       file = "icons";
-      terms = [ "Icon"; "icon.draw"; "kit/assets/icons"; "icon.txt" ];
+      api = [ "ui.icon"; "Icon" ];
+      terms = [ "icon.draw"; "kit/assets/icons"; "icon.txt" ];
       use_case = "Icons are text files where # is a pixel, like your app's icon.txt. The kit's are in kit/assets/icons.";
       keys = "Z/C browses every icon.";
       result = "Each icon is centred at 24 by 24 and drawn in the icon role.";

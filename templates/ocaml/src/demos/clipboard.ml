@@ -7,7 +7,7 @@ let sample = "Hello Qubix"
 let copied = ref false
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Qubix.is key Qubix.Key.enter && not (Control.refused control) then
@@ -32,14 +32,16 @@ let view () =
   |> Control.view control ~hints:[ ("ent", "copy") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Clipboard";
       category = Actions;
+      kind = Simulation;
       file = "clipboard";
+      api = [];
       terms = [ "copy"; "paste"; "selection" ];
       use_case = "Copy what is selected, for pasting elsewhere.";
-      keys = "Enter copies. F/X: Normal, No text and Disabled.";
+      keys = "Enter copies.";
       result = "With nothing selected, the clipboard keeps what it had.";
     }
     ~handle_key view

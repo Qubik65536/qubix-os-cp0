@@ -40,8 +40,10 @@ let demo =
     {
       name = "Key hints";
       category = Widgets;
+      kind = Component;
       file = "key_hints";
-      terms = [ "drawHintBar"; "hint bar"; "Hint" ];
+      api = [ "ui.hints"; "drawHintBar"; "Hint" ];
+      terms = [ "hint bar" ];
       use_case = "The keys a screen answers to, so nobody has to remember them.";
       keys = "Z/C switches between Home, Search and an app.";
       result = "Short key names in badges, actions beside them, page dots at the right end.";

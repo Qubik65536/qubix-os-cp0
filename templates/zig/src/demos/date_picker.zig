@@ -35,9 +35,11 @@ pub const demo = Demo.of(DatePicker, .{
     .info = .{
         .name = "Date picker",
         .category = .fields,
+        .kind = .recipe,
+        .api = &.{"Date.fromDays"},
         .terms = &.{ "calendar", "day", "Date" },
         .use = "A day, such as for an event.",
-        .keys = "Z/C moves a day. F/X: Normal, Week and Disabled.",
+        .keys = "Z/C moves a day.",
         .result = "Crossing the end of a month says so. Dec 31 leads to Jan 1.",
     },
     .file = "date_picker",

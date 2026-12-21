@@ -52,8 +52,10 @@ let demo =
     {
       name = "Title bar";
       category = Widgets;
+      kind = Component;
       file = "title_bar";
-      terms = [ "drawTitleBar"; "status"; "battery"; "clock" ];
+      api = [ "ui.title"; "drawTitleBar"; "Context.status" ];
+      terms = [ "battery"; "clock" ];
       use_case = "The title names the screen. The right side shows the device.";
       keys = "Z/C: Wi-Fi bars. F: full battery. X: charging. Enter: a later clock.";
       result = "The clock stays put whatever the battery shows. No bars: Wi-Fi off.";

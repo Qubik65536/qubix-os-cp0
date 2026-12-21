@@ -31,7 +31,9 @@ let demo =
     {
       name = "Alignment";
       category = Style;
+      kind = Helper;
       file = "alignment";
+      api = [ "Justify"; "Align" ];
       terms = [ "drawRightAligned"; "measure"; "centre"; "center" ];
       use_case = "Numbers line up on the right, titles on the left, single words in the middle.";
       keys = "Z/C moves the text left, centre and right.";

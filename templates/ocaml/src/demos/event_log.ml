@@ -54,7 +54,9 @@ let demo =
     {
       name = "Event log";
       category = Recipes;
+      kind = Recipe;
       file = "event_log";
+      api = [ "tickInterval"; "tick" ];
       terms = [ "log"; "history"; "scroll"; "timestamps" ];
       use_case = "Keep the last twenty events and scroll through them.";
       keys = "Press 1, 2 and 3 a few times. F/X scrolls, Backspace clears.";

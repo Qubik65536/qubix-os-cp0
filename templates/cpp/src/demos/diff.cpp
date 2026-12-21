@@ -56,6 +56,7 @@ struct Diff {
     }
 };
 
+constexpr std::string_view api[] = {"ui.table", "TableColumn"};
 constexpr std::string_view terms[] = {"changes", "compare", "before after", "review"};
 } // namespace
 
@@ -63,9 +64,11 @@ extern constexpr Demo demo = Demo::of<Diff>({
     .info = {
         .name = "Diff",
         .category = Category::data,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "Review changes before applying them, such as settings.",
-        .keys = "Z/C selects a change. F/X: Normal, Inline and Disabled.",
+        .keys = "Z/C selects a change.",
         .result = "Old and new values stay on the same line in both layouts.",
     },
     .file = "diff",

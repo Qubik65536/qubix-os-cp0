@@ -1,15 +1,17 @@
 //! Date picker: a day that Z and C move, across months and years.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Align, Date, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Date picker",
     category: Category::Fields,
+    kind: Kind::Recipe,
+    api: &["Date.fromDays"],
     terms: &["calendar", "day", "Date"],
     use_case: "A day, such as for an event.",
-    keys: "Z/C moves a day. F/X: Normal, Week and Disabled.",
+    keys: "Z/C moves a day.",
     result: "Crossing the end of a month says so. Dec 31 leads to Jan 1.",
 };
 
@@ -28,6 +30,8 @@ impl Default for DatePicker {
 }
 
 impl Demo for DatePicker {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

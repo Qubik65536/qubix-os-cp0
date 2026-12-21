@@ -71,13 +71,16 @@ struct Palette {
     }
 };
 
-constexpr std::string_view terms[] = {"Theme", "colour role", "color", "theme.main", "highlight"};
+constexpr std::string_view api[] = {"Theme", "BuiltInTheme", "Role"};
+constexpr std::string_view terms[] = {"colour role", "color", "theme.main", "highlight"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Palette>({
     .info = {
         .name = "Palette",
         .category = Category::style,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Ask for a role such as main or highlight. The theme picks the colour.",
         .keys = "F/X selects a role. Z/C switches the default and orange themes.",

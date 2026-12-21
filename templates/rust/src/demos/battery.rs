@@ -1,12 +1,14 @@
 //! Battery: the charge and charging state, as the host reports them.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Align, Font, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Battery",
     category: Category::Runtime,
-    terms: &["battery", "charging", "DeviceStatus", "status"],
+    kind: Kind::Helper,
+    api: &["Context.status"],
+    terms: &["battery", "charging", "DeviceStatus"],
     use_case: "Show the real charge. The host sends battery and charging events.",
     keys: "Change the battery and charging in the emulator panel.",
     result: "The next frame shows the new level. At 20% or less the bar turns orange.",

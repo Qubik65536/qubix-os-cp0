@@ -1,12 +1,14 @@
 //! Empty state: what a list says when nothing is in it, and how to get out of it.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use crate::ui;
 use qubix::{key, EmptyStateOptions, Field, Hint, Key, ListOptions, ListState, Ui};
 
 pub static INFO: Info = Info {
     name: "Empty state",
     category: Category::Widgets,
+    kind: Kind::Component,
+    api: &["ui.emptyState", "ui.list", "ListState"],
     terms: &["empty", "no results", "nothing found"],
     use_case: "A list with nothing to show still explains itself and offers the way back.",
     keys: "Backspace clears the filter and the list returns. Type to empty it again.",

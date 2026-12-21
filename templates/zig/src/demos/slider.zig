@@ -34,9 +34,11 @@ pub const demo = Demo.of(Slider, .{
     .info = .{
         .name = "Slider",
         .category = .fields,
+        .kind = .component,
+        .api = &.{"ui.slider"},
         .terms = &.{ "range", "volume", "value" },
         .use = "A value between two ends, such as volume.",
-        .keys = "C raises it from 70% to 80%. F/X: Normal, Fine and Disabled.",
+        .keys = "C raises it from 70% to 80%.",
         .result = "The same key adds one point in Fine and nothing in Disabled.",
     },
     .file = "slider",

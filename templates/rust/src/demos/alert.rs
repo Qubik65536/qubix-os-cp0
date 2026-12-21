@@ -1,15 +1,17 @@
 //! Alert: a notice that stays until dismissed, and says what to do next.
 
-use crate::control::{states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, AlertOptions, Hint, Key, Ui};
 
 pub static INFO: Info = Info {
     name: "Alert",
     category: Category::Feedback,
+    kind: Kind::Component,
+    api: &["ui.alert"],
     terms: &["warning", "error", "notice"],
     use_case: "Something needs attention, such as a failed save.",
-    keys: "Enter dismisses or shows it. F/X: Normal, Error and Disabled.",
+    keys: "Enter dismisses or shows it.",
     result: "The error says what to do to retry, not only what failed.",
 };
 
@@ -27,11 +29,14 @@ impl Default for Alert {
 }
 
 impl Demo for Alert {
+    guide_picks_states!();
+
+    fn state_changed(&mut self) {
+        self.shown = true;
+    }
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
-            if self.control.changed {
-                self.shown = true;
-            }
             return reply;
         }
         if !key.is(key::ENTER) || self.control.refused() {

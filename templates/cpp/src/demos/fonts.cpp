@@ -50,13 +50,16 @@ struct Fonts {
     }
 };
 
-constexpr std::string_view terms[] = {"mono", "small", "clock", "Font", "measure", "text"};
+constexpr std::string_view api[] = {"mono", "small", "clock", "Font"};
+constexpr std::string_view terms[] = {"measure", "text"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Fonts>({
     .info = {
         .name = "Fonts",
         .category = Category::style,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "One typeface in three sizes: small labels, body text and the big clock.",
         .keys = "Z/C switches between small, mono and clock.",

@@ -11,11 +11,13 @@ const Tabs = struct {
     control: Control(enum { normal, modified, disabled }) = .{},
     documents: kit.TabsState = .{},
 
+    /// The guide picked another state.
+    pub fn stateChanged(self: *Tabs) void {
+        self.documents.disabled = self.control.disabled();
+    }
+
     pub fn handleKey(self: *Tabs, event: kit.KeyEvent) Reply {
-        if (self.control.handleKey(event)) |reply| {
-            self.documents.disabled = self.control.disabled();
-            return reply;
-        }
+        if (self.control.handleKey(event)) |reply| return reply;
         const next = event.is(.tab) and event.ctrl;
         const moved = if (next) self.documents.next(documents.len) else self.documents.handleKey(event, documents.len);
         if (moved) |outcome| if (outcome == .disabled) {
@@ -41,9 +43,11 @@ pub const demo = Demo.of(Tabs, .{
     .info = .{
         .name = "Tabs",
         .category = .navigation,
+        .kind = .component,
+        .api = &.{ "ui.tabs", "TabsState", "TabsState.next" },
         .terms = &.{ "documents", "ctrl+tab", "pages" },
         .use = "Several documents or views in one place, as in Editor.",
-        .keys = "Ctrl+Tab or Z/C switches. F/X: Normal, Modified and Disabled.",
+        .keys = "Ctrl+Tab or Z/C switches.",
         .result = "An asterisk marks a modified document.",
     },
     .file = "tabs",

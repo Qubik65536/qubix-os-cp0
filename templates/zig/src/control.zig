@@ -1,6 +1,7 @@
-//! What the proposed controls share: states along the top that F/X steps through, a line for
+//! What the proposed controls share: states along the top, which the guide picks, a line for
 //! the result of the last action, and the hint bar. Control is that frame; the functions after
-//! it read the keys that change a control.
+//! it read the keys that change a control. The demo keeps every key but Esc, so F/X can move
+//! through a menu and letters can type into a field.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -27,39 +28,43 @@ fn stateNames(comptime State: type) [std.meta.fieldNames(State).len][]const u8 {
 
 /// The frame of a control demo: its states along the top, the control in the middle, the
 /// result of the last key under it, and the hints. State lists the states, such as
-/// enum { normal, mixed, disabled }; the one called disabled refuses every key.
+/// enum { normal, mixed, disabled }; the one called disabled refuses every key. The guide
+/// picks the state (see Demo.of).
 pub fn Control(comptime State: type) type {
     return struct {
         const Self = @This();
-        const names = stateNames(State);
+        pub const names = stateNames(State);
 
-        states: kit.TabsState = .{ .vertical = true },
+        states: kit.TabsState = .{},
         /// What the last key did, or why it did nothing.
         result: []const u8 = "",
-        /// The last key moved to another state, so a demo can reset what the state starts with.
-        changed: bool = false,
 
         pub fn state(self: *const Self) State {
             return @fromBackingInt(@intCast(self.states.selected));
+        }
+
+        pub fn index(self: *const Self) usize {
+            return self.states.selected;
+        }
+
+        /// Moves to another state, as the guide does, and clears the result.
+        pub fn select(self: *Self, to: usize) void {
+            self.states.selected = @min(to, names.len - 1);
+            self.result = "";
         }
 
         pub fn disabled(self: *const Self) bool {
             return self.state() == .disabled;
         }
 
-        /// The keys every control shares: Esc leaves, and F/X moves to another state and
-        /// clears the result. Null when the key is the control's own.
-        pub fn handleKey(self: *Self, event: kit.KeyEvent) ?Reply {
-            self.changed = false;
+        /// The keys every control shares: Esc leaves. Null when the key is the control's own.
+        pub fn handleKey(_: *Self, event: kit.KeyEvent) ?Reply {
             if (!event.down) return .stay;
             // Moving and adjusting repeat while a key is held. Every other key acts once for
             // each press, so a held Enter checks a box once.
             if (event.repeat and ui.direction(event) == null) return .stay;
             if (event.is(.esc)) return .leave;
-            if (self.states.handleKey(event, names.len) == null) return null;
-            self.result = "";
-            self.changed = true;
-            return .stay;
+            return null;
         }
 
         /// In the Disabled state, says that the key changes nothing. Returns whether it did.
@@ -68,13 +73,12 @@ pub fn Control(comptime State: type) type {
             return self.disabled();
         }
 
-        /// The screen: the control's own hints, then F/X and Fn+H while they fit. A control
-        /// that fills the width, such as a list or a table, lines up with the states above
-        /// it; a narrower one sits in the middle.
+        /// The screen: the control's own hints, then Fn+H while it fits. A control that fills
+        /// the width, such as a list or a table, lines up with the states above it; a
+        /// narrower one sits in the middle.
         pub fn view(self: *const Self, screen: *kit.Ui, hints: []const kit.widgets.Hint, control: *kit.ui.Element) void {
             screen.hints(hints);
-            screen.hint("f/x", "state");
-            screen.hint("fn+h", "help");
+            screen.hint("fn+h", "state");
             screen.add(.{
                 screen.tabs(&self.states, &names, .{ .style = .segmented }),
                 screen.column().grow().center().child(control),
@@ -120,9 +124,13 @@ test "Ctrl+C is a shortcut, not a step, and a held Enter acts once" {
     // The Enter is the control's own when pressed, and nobody's while it repeats.
     try std.testing.expectEqual(null, frame.handleKey(.{ .key = .{ .named = .enter }, .down = true }));
     try std.testing.expectEqual(Reply.stay, frame.handleKey(.{ .key = .{ .named = .enter }, .down = true, .repeat = true }).?);
-    // Moving repeats.
-    try std.testing.expectEqual(Reply.stay, frame.handleKey(.{ .key = .{ .character = 'x' }, .down = true, .repeat = true }).?);
-    try std.testing.expect(frame.changed);
+    // Moving repeats, and F/X are the control's own: the guide picks the state.
+    try std.testing.expectEqual(null, frame.handleKey(.{ .key = .{ .character = 'x' }, .down = true, .repeat = true }));
+    try std.testing.expectEqual(0, frame.index());
+    frame.result = "Saved";
+    frame.select(1);
+    try std.testing.expect(frame.disabled());
+    try std.testing.expectEqualStrings("", frame.result);
 }
 
 test "states are named from their enum" {

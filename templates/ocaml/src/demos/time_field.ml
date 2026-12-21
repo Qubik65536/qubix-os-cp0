@@ -7,7 +7,7 @@ let day = 24 * 60
 let minutes = ref ((23 * 60) + 58)
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       let step = Control.step key in
@@ -25,14 +25,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "-/+") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Time field";
       category = Fields;
+      kind = Recipe;
       file = "time_field";
+      api = [];
       terms = [ "clock"; "alarm"; "hours"; "minutes" ];
       use_case = "A time of day, such as an alarm.";
-      keys = "C passes 23:59 to 00:00. F/X: Normal, Hours and Disabled.";
+      keys = "C passes 23:59 to 00:00.";
       result = "It wraps at midnight both ways and says so.";
     }
     ~handle_key view

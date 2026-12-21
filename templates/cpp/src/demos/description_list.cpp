@@ -41,6 +41,7 @@ struct DescriptionList {
     }
 };
 
+constexpr std::string_view api[] = {"ui.descriptionList"};
 constexpr std::string_view terms[] = {"properties", "details", "key value", "info"};
 } // namespace
 
@@ -48,9 +49,11 @@ extern constexpr Demo demo = Demo::of<DescriptionList>({
     .info = {
         .name = "Description list",
         .category = Category::data,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Named properties of one thing, such as a track.",
-        .keys = "Z/C selects a property. F/X: Normal, Long value and Disabled.",
+        .keys = "Z/C selects a property.",
         .result = "Long values end in ... and the labels stay aligned.",
     },
     .file = "description_list",

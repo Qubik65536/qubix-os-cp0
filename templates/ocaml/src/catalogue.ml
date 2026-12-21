@@ -78,36 +78,67 @@ let search_screen field state names =
   add (input field "~$");
   add (if names = [||] then empty_state "no example has this in its name" else list state names)
 
-(* The guide of a demo: when to use it, which keys to try and what to check, with its source at
-   the bottom. *)
-let guide_screen (info : Demo.info) =
+(* The guide of a demo: its states, if it has some, at the place the demo shows them; when to use
+   it, which keys to try and what to check; and at the bottom what kind of demo it is and its
+   source. *)
+let guide_screen (demo : Demo.t) =
   let open Qubix.Ui in
+  let info = demo.info in
   title (String.lowercase_ascii info.name);
-  hints [ ("fn+h", "demo"); ("esc", "back") ];
+  (match demo.states with
+  | Some states ->
+      hints [ ("z/c", "state"); ("fn+h", "demo"); ("esc", "back") ];
+      add (tabs ~style:Segmented { (Qubix.Tabs_state.make ()) with selected = states.current () } states.names)
+  | None -> hints [ ("fn+h", "demo"); ("esc", "back") ]);
   let paragraphs = column () |> gap Small |> children [ text info.use_case |> wrap |> color Name; text info.keys |> wrap; text info.result |> wrap ] in
   column () |> grow |> padding_x Medium |> padding_y Tiny
-  |> children [ paragraphs; spacer (); text ("src/demos/" ^ info.file ^ ".ml") |> color Highlight ]
+  |> children [ paragraphs; spacer (); text (Demo.label info.kind); text ("src/demos/" ^ info.file ^ ".ml") |> color Highlight ]
   |> add
 
 (* The demos of a category, as indexes into the index. *)
 let in_category catalogue category =
   List.filter (fun index -> catalogue.demos.(index).Demo.info.category = Demo.categories.(category)) (List.init (Array.length catalogue.demos) Fun.id)
 
+(* The longest name that search compares, in bytes, as in the other languages. *)
+let longest_name = 64
+
+(* A name as search compares it: in lowercase, without the underscores, spaces and dashes that part
+   words, so list_window, listWindow and "list window" are the same. *)
+let normalize text =
+  let kept = Buffer.create longest_name in
+  String.iter
+    (fun c -> if c <> '_' && c <> ' ' && c <> '-' && Buffer.length kept < longest_name then Buffer.add_char kept (Char.lowercase_ascii c))
+    text;
+  Buffer.contents kept
+
+(* The last part of a qualified name: ListState in kit.ListState. *)
+let last_part name =
+  match String.rindex_opt name '.' with Some dot -> String.sub name (dot + 1) (String.length name - dot - 1) | None -> name
+
 let contains text part =
-  let text = String.lowercase_ascii text and part = String.lowercase_ascii part in
   let n = String.length text and m = String.length part in
   let rec at i = i + m <= n && (String.sub text i m = part || at (i + 1)) in
   at 0
 
-let starts_with text part = String.starts_with ~prefix:(String.lowercase_ascii part) (String.lowercase_ascii text)
+(* Whether a demo matches, best first: 0 when its name starts with the query, 1 when its name
+   contains it, 2 when the query is one of its public names, 3 when a public name or another term
+   contains it, and none otherwise. A qualified query such as kit.ListState also matches by its
+   last part. *)
+let rank (info : Demo.info) query =
+  let wanted = normalize query and short = normalize (last_part query) and name = normalize info.name in
+  if wanted = "" || String.starts_with ~prefix:wanted name then Some 0
+  else if contains name wanted then Some 1
+  else if List.exists (fun api -> normalize (last_part api) = short) info.api then Some 2
+  else if
+    List.exists (fun api -> contains (normalize api) wanted || contains (normalize api) short) info.api
+    || List.exists (fun term -> contains (normalize term) wanted) info.terms
+  then Some 3
+  else None
 
-(* Demos for a query, as on Home: names that start with it come first, then other matches. *)
+(* Demos for a query, as on Home: names that start with it come first, then the other ranks. *)
 let search catalogue query =
-  let all = List.init (Array.length catalogue.demos) Fun.id in
-  let info index = catalogue.demos.(index).Demo.info in
-  let starts index = starts_with (info index).name query in
-  let other index = contains (info index).name query || List.exists (fun term -> contains term query) (info index).terms in
-  List.filter starts all @ List.filter (fun index -> (not (starts index)) && other index) all
+  let ranked = List.init (Array.length catalogue.demos) (fun index -> (rank catalogue.demos.(index).Demo.info query, index)) in
+  List.concat_map (fun wanted -> List.filter_map (fun (found, index) -> if found = Some wanted then Some index else None) ranked) [ 0; 1; 2; 3 ]
 
 (* The names of demos, for a list. *)
 let names catalogue indexes = Array.of_list (List.map (fun index -> catalogue.demos.(index).Demo.info.name) indexes)
@@ -156,9 +187,23 @@ let search_key catalogue (key : Qubix.key) =
       | Some Cancel -> catalogue.screen <- catalogue.search_from
       | Some (Select _) | None -> ())
 
+(* In the guide of a control demo, Z/C picks its state, as the strip on top shows. *)
+let guide_key catalogue (key : Qubix.key) =
+  if key.down then begin
+    if Qubix.is key Qubix.Key.esc && not key.repeat then catalogue.guide <- false;
+    match catalogue.demos.(catalogue.opened).states with
+    | Some states -> (
+        let now = states.current () in
+        match Ui.direction key with
+        | Some Ui.Left when now > 0 -> states.pick (now - 1)
+        | Some Ui.Right when now + 1 < Array.length states.names -> states.pick (now + 1)
+        | _ -> ())
+    | None -> ()
+  end
+
 let demo_key catalogue (key : Qubix.key) =
   if key.down && Qubix.is key Qubix.Key.help then catalogue.guide <- not catalogue.guide
-  else if catalogue.guide then (if key.down && Qubix.is key Qubix.Key.esc then catalogue.guide <- false)
+  else if catalogue.guide then guide_key catalogue key
   else if catalogue.demos.(catalogue.opened).handle_key key = Demo.Leave then catalogue.screen <- catalogue.opened_from
 
 (* Returns true when the app should quit. A demo and the search field see releases too, for keys
@@ -215,7 +260,7 @@ let view catalogue () =
   | Search -> search_screen catalogue.query catalogue.found (names catalogue (search catalogue (Qubix.field_text catalogue.query)))
   | Demo_view ->
       let demo = catalogue.demos.(catalogue.opened) in
-      if catalogue.guide then guide_screen demo.info else demo.view ()
+      if catalogue.guide then guide_screen demo else demo.view ()
 
 let render catalogue (_ : Qubix.context) =
   Qubix.background ();

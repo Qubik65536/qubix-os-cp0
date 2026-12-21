@@ -22,7 +22,7 @@ let bubble label ~mine ~chosen =
   row () |> justify (if mine then End else Start) |> child box
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then
@@ -40,14 +40,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "select") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Message";
       category = Feedback;
+      kind = Recipe;
       file = "message";
+      api = [ "TabsState" ];
       terms = [ "chat"; "bubble"; "conversation"; "lora" ];
       use_case = "A conversation, such as LoRa Messages.";
-      keys = "Z/C selects a message. F/X: Normal, Attachment and Disabled.";
+      keys = "Z/C selects a message.";
       result = "Yours sit on the right. The selection shows in context.";
     }
     ~handle_key view

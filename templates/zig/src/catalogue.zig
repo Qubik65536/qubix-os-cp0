@@ -9,6 +9,7 @@ const demos = @import("demos.zig");
 const paging = @import("ui.zig");
 
 pub const Category = demo.Category;
+pub const Kind = demo.Kind;
 const Demo = demo.Demo;
 const Element = kit.ui.Element;
 
@@ -72,24 +73,41 @@ pub fn searchScreen(ui: *kit.Ui, field: *const kit.TextField, state: *const kit.
     ui.add(.{ input, ui.list(state, names, .{}) });
 }
 
-/// The guide of a demo: when to use it, which keys to try and what to check, with its source
-/// at the bottom. It returns the line of the source, so a test can check that it fits.
-pub fn guideScreen(ui: *kit.Ui, title: []const u8, use: []const u8, keys: []const u8, result: []const u8, source: []const u8) *Element {
-    ui.title(title);
-    ui.hints(&.{
-        .{ .key = "fn+h", .action = "demo" },
-        .{ .key = "esc", .action = "back" },
-    });
-    const path = ui.text(source).color(.highlight);
-    ui.add(ui.column().grow().paddingX(.medium).paddingY(.tiny).children(.{
-        ui.column().gap(.small).children(.{
-            ui.text(use).wrap().color(.name),
-            ui.text(keys).wrap(),
-            if (result.len > 0) ui.text(result).wrap() else null,
+/// What the guide of a demo shows. A control demo has states, which the guide picks.
+pub const Guide = struct {
+    title: []const u8,
+    kind: demo.Kind,
+    use: []const u8,
+    keys: []const u8,
+    result: []const u8,
+    source: []const u8,
+    states: []const []const u8 = &.{},
+    state: usize = 0,
+};
+
+/// The guide of a demo: its states, if it has some, at the place the demo shows them; when to
+/// use it, which keys to try and what to check; and at the bottom what kind of demo it is and
+/// its source. It returns the line of the source, so a test can check that it fits.
+pub fn guideScreen(ui: *kit.Ui, guide: Guide) *Element {
+    ui.title(guide.title);
+    if (guide.states.len > 0) ui.hint("z/c", "state");
+    ui.hint("fn+h", "demo");
+    ui.hint("esc", "back");
+    const picked: kit.TabsState = .{ .selected = guide.state };
+    const path = ui.text(guide.source).color(.highlight);
+    ui.add(.{
+        if (guide.states.len > 0) ui.tabs(&picked, guide.states, .{ .style = .segmented }) else null,
+        ui.column().grow().paddingX(.medium).paddingY(.tiny).children(.{
+            ui.column().gap(.small).children(.{
+                ui.text(guide.use).wrap().color(.name),
+                ui.text(guide.keys).wrap(),
+                if (guide.result.len > 0) ui.text(guide.result).wrap() else null,
+            }),
+            ui.spacer(),
+            ui.text(guide.kind.label()),
+            path,
         }),
-        ui.spacer(),
-        path,
-    }));
+    });
     return path;
 }
 
@@ -104,19 +122,52 @@ fn inCategory(category: Category, buffer: *[demos.all.len]usize) []const usize {
     return buffer[0..count];
 }
 
-/// Whether a demo matches: 0 when its name starts with the query, 1 when its name or another
-/// term contains it, and none otherwise.
-fn rank(entry: Demo, query: []const u8) ?u1 {
-    if (std.ascii.startsWithIgnoreCase(entry.info.name, query)) return 0;
-    if (std.ascii.findIgnoreCase(entry.info.name, query) != null) return 1;
-    for (entry.info.terms) |term| if (std.ascii.findIgnoreCase(term, query) != null) return 1;
+/// A name as search compares it: in lowercase, without the underscores, spaces and dashes that
+/// part words, so list_window, listWindow and "list window" are the same.
+fn normalize(text: []const u8, buffer: *[64]u8) []const u8 {
+    var length: usize = 0;
+    for (text) |character| {
+        if (character == '_' or character == ' ' or character == '-') continue;
+        if (length == buffer.len) break;
+        buffer[length] = std.ascii.toLower(character);
+        length += 1;
+    }
+    return buffer[0..length];
+}
+
+/// The last part of a qualified name: ListState in kit.ListState.
+fn lastPart(name: []const u8) []const u8 {
+    const dot = std.mem.lastIndexOfScalar(u8, name, '.') orelse return name;
+    return name[dot + 1 ..];
+}
+
+/// Whether a demo matches, best first: 0 when its name starts with the query, 1 when its name
+/// contains it, 2 when the query is one of its public names, 3 when a public name or another
+/// term contains it, and none otherwise. A qualified query such as kit.ListState also matches
+/// by its last part.
+fn rank(entry: Demo, query: []const u8) ?u2 {
+    var buffers: [4][64]u8 = undefined;
+    const wanted = normalize(query, &buffers[0]);
+    const short = normalize(lastPart(query), &buffers[1]);
+    if (wanted.len == 0) return 0;
+    const name = normalize(entry.info.name, &buffers[2]);
+    if (std.mem.startsWith(u8, name, wanted)) return 0;
+    if (std.mem.indexOf(u8, name, wanted) != null) return 1;
+    for (entry.info.api) |api| {
+        if (std.mem.eql(u8, normalize(lastPart(api), &buffers[3]), short)) return 2;
+    }
+    for (entry.info.api) |api| {
+        const public = normalize(api, &buffers[3]);
+        if (std.mem.indexOf(u8, public, wanted) != null or std.mem.indexOf(u8, public, short) != null) return 3;
+    }
+    for (entry.info.terms) |term| if (std.mem.indexOf(u8, normalize(term, &buffers[3]), wanted) != null) return 3;
     return null;
 }
 
 /// Demos for a query, as on Home: names that start with it come first.
-fn search(query: []const u8, buffer: *[demos.all.len]usize) []const usize {
+pub fn search(query: []const u8, buffer: *[demos.all.len]usize) []const usize {
     var count: usize = 0;
-    for ([_]u1{ 0, 1 }) |wanted| {
+    for ([_]u2{ 0, 1, 2, 3 }) |wanted| {
         for (demos.all, 0..) |entry, index| {
             if (rank(entry, query) != wanted) continue;
             buffer[count] = index;
@@ -205,12 +256,27 @@ pub const Catalogue = struct {
         }
     }
 
+    /// In the guide of a control demo, Z/C picks its state, as the strip on top shows.
+    fn guideKey(self: *Catalogue, event: kit.KeyEvent) void {
+        if (!event.down) return;
+        if (event.is(.esc) and !event.repeat) self.guide = false;
+        const entry = demos.all[self.open];
+        const pick = entry.pick orelse return;
+        const now = entry.state.?();
+        const to = paging.direction(event) orelse return;
+        switch (to) {
+            .left => if (now > 0) pick(now - 1),
+            .right => if (now + 1 < entry.states.len) pick(now + 1),
+            .up, .down => {},
+        }
+    }
+
     fn demoKey(self: *Catalogue, event: kit.KeyEvent) kit.Action {
         const entry = demos.all[self.open];
         if (event.down and event.is(.help)) {
             self.guide = !self.guide;
         } else if (self.guide) {
-            if (event.down and event.is(.esc)) self.guide = false;
+            self.guideKey(event);
         } else if (entry.handleKey(event) == .leave) self.screen = self.open_from;
         return .none;
     }
@@ -262,8 +328,16 @@ pub const Catalogue = struct {
 
     fn guideOf(self: *const Catalogue, ui: *kit.Ui) *Element {
         const entry = demos.all[self.open];
-        const source = ui.print("src/demos/{s}.zig", .{entry.file});
-        return guideScreen(ui, entry.title, entry.info.use, entry.info.keys, entry.info.result, source);
+        return guideScreen(ui, .{
+            .title = entry.title,
+            .kind = entry.info.kind,
+            .use = entry.info.use,
+            .keys = entry.info.keys,
+            .result = entry.info.result,
+            .source = ui.print("src/demos/{s}.zig", .{entry.file}),
+            .states = entry.states,
+            .state = if (entry.state) |state| state() else 0,
+        });
     }
 
     pub fn view(self: *const Catalogue, ui: *kit.Ui) void {
@@ -340,6 +414,58 @@ test "other names find a control" {
         try std.testing.expect(found.len > 0);
         try std.testing.expectEqualStrings(pair[1], demos.all[found[0]].info.name);
     }
+}
+
+test "search finds a public name in any spelling, and qualified" {
+    for ([_][2][]const u8{
+        .{ "ListState", "List" },
+        .{ "kit.ListState", "List" },
+        .{ "list_state", "List" },
+        .{ "LISTSTATE", "List" },
+        .{ "drawTile", "Tiles" },
+        .{ "draw_tile", "Tiles" },
+        .{ "ui.toggleSwitch", "Switch" },
+        .{ "Canvas.blendPixel", "Blending" },
+        .{ "confirmation", "Dialog" },
+        .{ "focus trap", "Dialog" },
+    }) |pair| {
+        var buffer: [demos.all.len]usize = undefined;
+        const found = search(pair[0], &buffer);
+        std.testing.expect(found.len > 0 and std.mem.eql(u8, pair[1], demos.all[found[0]].info.name)) catch |err| {
+            std.debug.print("{s} should find {s} first\n", .{ pair[0], pair[1] });
+            return err;
+        };
+    }
+}
+
+test "every demo says what it is, and a public name it uses finds it" {
+    for (demos.all, 0..) |entry, index| {
+        for (entry.info.api) |api| {
+            var buffer: [demos.all.len]usize = undefined;
+            try std.testing.expect(std.mem.indexOfScalar(usize, search(api, &buffer), index) != null);
+        }
+    }
+}
+
+test "the guide picks a control's state with Z/C, and the demo keeps F/X" {
+    var catalogue: Catalogue = .{};
+    catalogue.openDemo(indexOf("Slider"), .list);
+    const slider = demos.all[catalogue.open];
+    slider.reset();
+    _ = pressNamed(&catalogue, .help);
+    typeText(&catalogue, "c");
+    try std.testing.expectEqual(1, slider.state.?());
+    typeText(&catalogue, "ccc");
+    try std.testing.expectEqual(slider.states.len - 1, slider.state.?());
+    typeText(&catalogue, "z");
+    try std.testing.expectEqual(1, slider.state.?());
+    _ = pressNamed(&catalogue, .esc);
+    try std.testing.expect(!catalogue.guide);
+    typeText(&catalogue, "fxfx");
+    try std.testing.expectEqual(1, slider.state.?());
+    try std.testing.expectEqual(Screen.demo, catalogue.screen);
+    slider.reset();
+    try std.testing.expectEqual(0, slider.state.?());
 }
 
 fn repeatNamed(catalogue: *Catalogue, named: kit.NamedKey) kit.Action {
@@ -440,6 +566,7 @@ test "a list keeps its selection across a demo" {
 test "every guide fits above its source path" {
     const theme = kit.BuiltInTheme.default.load();
     var catalogue: Catalogue = .{};
+    var too_long: usize = 0;
     for (demos.all, 0..) |entry, index| {
         catalogue.openDemo(index, .list);
         test_canvas.clear(theme.background);
@@ -448,11 +575,12 @@ test "every guide fits above its source path" {
         ui.end();
         // Text that needs more lines than there is room for pushes the path past the content.
         const content = kit.widgets.content;
-        std.testing.expect(path.rect.y + path.rect.h <= content.y + content.h) catch |err| {
-            std.debug.print("the guide of {s} is too long\n", .{entry.info.name});
-            return err;
-        };
+        if (path.rect.y + path.rect.h > content.y + content.h) {
+            std.debug.print("the guide of {s} is {d} pixels too long\n", .{ entry.info.name, path.rect.y + path.rect.h - content.y - content.h });
+            too_long += 1;
+        }
     }
+    try std.testing.expectEqual(0, too_long);
 }
 
 test "Esc on the grid quits" {

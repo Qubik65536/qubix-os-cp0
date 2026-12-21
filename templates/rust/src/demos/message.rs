@@ -1,15 +1,17 @@
 //! Message: a conversation of bubbles, one selected at a time.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Align, Element, Hint, Justify, Key, Role, Space, TabsState, Ui, COMPACT_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Message",
     category: Category::Feedback,
+    kind: Kind::Recipe,
+    api: &["TabsState"],
     terms: &["chat", "bubble", "conversation", "lora"],
     use_case: "A conversation, such as LoRa Messages.",
-    keys: "Z/C selects a message. F/X: Normal, Attachment and Disabled.",
+    keys: "Z/C selects a message.",
     result: "Yours sit on the right. The selection shows in context.",
 };
 
@@ -46,6 +48,8 @@ impl Default for Message {
 }
 
 impl Demo for Message {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

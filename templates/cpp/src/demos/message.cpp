@@ -54,6 +54,7 @@ struct Message {
     }
 };
 
+constexpr std::string_view api[] = {"TabsState"};
 constexpr std::string_view terms[] = {"chat", "bubble", "conversation", "lora"};
 } // namespace
 
@@ -61,9 +62,11 @@ extern constexpr Demo demo = Demo::of<Message>({
     .info = {
         .name = "Message",
         .category = Category::feedback,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "A conversation, such as LoRa Messages.",
-        .keys = "Z/C selects a message. F/X: Normal, Attachment and Disabled.",
+        .keys = "Z/C selects a message.",
         .result = "Yours sit on the right. The selection shows in context.",
     },
     .file = "message",

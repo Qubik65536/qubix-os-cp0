@@ -59,13 +59,16 @@ struct Shapes {
     }
 };
 
-constexpr std::string_view terms[] = {"fill", "stroke", "strokeCorners", "fillPolygon", "Rect"};
+constexpr std::string_view api[] = {"Canvas.fill", "Canvas.stroke", "Canvas.strokeCorners", "Canvas.fillPolygon", "ui.paint"};
+constexpr std::string_view terms[] = {"Rect"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Shapes>({
     .info = {
         .name = "Shapes",
         .category = Category::drawing,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "The canvas draws rectangles, outlines, corners and convex polygons.",
         .keys = "Z/C turns the triangle. F/X makes it bigger or smaller.",

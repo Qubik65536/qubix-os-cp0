@@ -1,15 +1,17 @@
 //! Time field: hours and minutes that wrap around midnight in both directions.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Align, Font, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Time field",
     category: Category::Fields,
+    kind: Kind::Recipe,
+    api: &[],
     terms: &["clock", "alarm", "hours", "minutes"],
     use_case: "A time of day, such as an alarm.",
-    keys: "C passes 23:59 to 00:00. F/X: Normal, Hours and Disabled.",
+    keys: "C passes 23:59 to 00:00.",
     result: "It wraps at midnight both ways and says so.",
 };
 
@@ -29,6 +31,8 @@ impl Default for TimeField {
 }
 
 impl Demo for TimeField {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

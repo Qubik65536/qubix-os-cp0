@@ -8,11 +8,12 @@ let checked = ref false
 (* Only the Mixed state starts with some of the group on. *)
 let mixed = ref false
 
+(* The guide picked another state. *)
+let state_changed () = mixed := Control.state control = Mixed
+
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
-  | Some reply ->
-      if control.changed then mixed := Control.state control = Mixed;
-      reply
+  match Control.handle_key key with
+  | Some reply -> reply
   | None ->
       if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
         (* From mixed, Enter checks everything first. *)
@@ -27,14 +28,16 @@ let view () =
   |> Control.view control ~hints:[ ("ent", "check") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control ~state_changed)
     {
       name = "Checkbox";
       category = Actions;
+      kind = Component;
       file = "checkbox";
+      api = [ "ui.checkbox" ];
       terms = [ "tick"; "mixed"; "indeterminate"; "include" ];
       use_case = "Choose items to include, such as rows to copy.";
-      keys = "Enter checks or clears. F/X: Normal, Mixed and Disabled.";
+      keys = "Enter checks or clears.";
       result = "From Mixed, Enter checks all. A switch changes a setting at once.";
     }
     ~handle_key view

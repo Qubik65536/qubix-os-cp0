@@ -17,11 +17,13 @@ struct Checkbox {
     /// Only the Mixed state starts with some of the group on.
     bool mixed = false;
 
+    /// The guide picked another state.
+    void state_changed() {
+        mixed = control.state() == State::mixed;
+    }
+
     Reply handle_key(const qubix::Key &key) {
-        if (auto reply = control.handle_key(key)) {
-            if (control.changed) mixed = control.state() == State::mixed;
-            return *reply;
-        }
+        if (auto reply = control.handle_key(key)) return *reply;
         if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;
         // From mixed, Enter checks everything first.
         checked = mixed || !checked;
@@ -39,6 +41,7 @@ struct Checkbox {
     }
 };
 
+constexpr std::string_view api[] = {"ui.checkbox"};
 constexpr std::string_view terms[] = {"tick", "mixed", "indeterminate", "include"};
 } // namespace
 
@@ -46,9 +49,11 @@ extern constexpr Demo demo = Demo::of<Checkbox>({
     .info = {
         .name = "Checkbox",
         .category = Category::actions,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Choose items to include, such as rows to copy.",
-        .keys = "Enter checks or clears. F/X: Normal, Mixed and Disabled.",
+        .keys = "Enter checks or clears.",
         .result = "From Mixed, Enter checks all. A switch changes a setting at once.",
     },
     .file = "checkbox",

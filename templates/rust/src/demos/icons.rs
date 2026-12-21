@@ -1,12 +1,14 @@
 //! Icons: the kit's 24 by 24 icons, one at a time at its real size.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{icon_count, icon_name, key, nav, Align, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Icons",
     category: Category::Style,
-    terms: &["Icon", "icon.draw", "kit/assets/icons", "icon.txt"],
+    kind: Kind::Component,
+    api: &["ui.icon", "Icon"],
+    terms: &["icon.draw", "kit/assets/icons", "icon.txt"],
     use_case: "Icons are text files where # is a pixel, like your app's icon.txt. The kit's are in kit/assets/icons.",
     keys: "Z/C browses every icon.",
     result: "Each icon is centred at 24 by 24 and drawn in the icon role.",

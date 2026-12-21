@@ -11,11 +11,13 @@ const Checkbox = struct {
     /// Only the Mixed state starts with some of the group on.
     mixed: bool = false,
 
+    /// The guide picked another state.
+    pub fn stateChanged(self: *Checkbox) void {
+        self.mixed = self.control.state() == .mixed;
+    }
+
     pub fn handleKey(self: *Checkbox, event: kit.KeyEvent) Reply {
-        if (self.control.handleKey(event)) |reply| {
-            if (self.control.changed) self.mixed = self.control.state() == .mixed;
-            return reply;
-        }
+        if (self.control.handleKey(event)) |reply| return reply;
         if (!event.is(.enter) or self.control.refused()) return .stay;
         // From mixed, Enter checks everything first.
         self.checked = self.mixed or !self.checked;
@@ -37,9 +39,11 @@ pub const demo = Demo.of(Checkbox, .{
     .info = .{
         .name = "Checkbox",
         .category = .actions,
+        .kind = .component,
+        .api = &.{"ui.checkbox"},
         .terms = &.{ "tick", "mixed", "indeterminate", "include" },
         .use = "Choose items to include, such as rows to copy.",
-        .keys = "Enter checks or clears. F/X: Normal, Mixed and Disabled.",
+        .keys = "Enter checks or clears.",
         .result = "From Mixed, Enter checks all. A switch changes a setting at once.",
     },
     .file = "checkbox",

@@ -43,8 +43,10 @@ let demo =
     {
       name = "Parts counter";
       category = Recipes;
+      kind = Recipe;
       file = "parts_counter";
-      terms = [ "counter"; "confirm"; "list"; "inventory" ];
+      api = [ "ui.list"; "ListState"; "ui.dialog" ];
+      terms = [ "counter"; "confirm"; "inventory" ];
       use_case = "A list, values that change in place, and a question before losing data.";
       keys = "F/X picks a part, Z/C counts. Backspace asks to reset; Esc cancels.";
       result = "Cancelling keeps every count. The total follows each change.";

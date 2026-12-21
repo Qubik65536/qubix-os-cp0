@@ -79,16 +79,19 @@ struct Tiles {
     }
 };
 
-constexpr std::string_view terms[] = {"drawTile", "grid", "home"};
+constexpr std::string_view api[] = {"ui.tile", "drawTile", "ui.pages"};
+constexpr std::string_view terms[] = {"grid", "home"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Tiles>({
     .info = {
         .name = "Tiles",
         .category = Category::widgets,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "A launcher-style grid: big targets that four keys reach.",
-        .keys = "F/X/Z/C move, also across the page edge. Enter opens a placeholder, Esc returns.",
+        .keys = "F/X/Z/C move, across the page edge too. Enter opens, Esc returns.",
         .result = "A short last row ends at its last tile. The selection survives the placeholder.",
     },
     .file = "tiles",

@@ -64,8 +64,10 @@ let demo =
     {
       name = "Theme files";
       category = Style;
+      kind = Helper;
       file = "theme_files";
-      terms = [ "Theme.parse"; "theme"; ".theme"; "MissingRole"; "DuplicateRole" ];
+      api = [ "Theme.parse" ];
+      terms = [ "theme"; ".theme"; "MissingRole"; "DuplicateRole" ];
       use_case = "A theme is a text file, so a new look needs no code. Errors show early.";
       keys = "Z/C shows a complete file, a missing role, a repeated role and a bad colour.";
       result = "Only the complete file parses. The others name what is wrong.";

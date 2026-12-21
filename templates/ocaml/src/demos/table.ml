@@ -16,7 +16,7 @@ let columns =
 let selected = ref 0
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then selected := Control.cycle !selected (Array.length by_name) key;
@@ -31,14 +31,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "row") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Table";
       category = Data;
+      kind = Component;
       file = "table";
+      api = [ "ui.table"; "TableColumn" ];
       terms = [ "columns"; "grid"; "sort"; "levels" ];
       use_case = "Rows with several values each, such as track levels.";
-      keys = "Z/C selects a row. F/X: Normal, By peak and Disabled.";
+      keys = "Z/C selects a row.";
       result = "Numbers align on the right in both orders.";
     }
     ~handle_key view

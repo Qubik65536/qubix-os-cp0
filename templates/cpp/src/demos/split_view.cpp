@@ -37,6 +37,7 @@ struct SplitView {
     }
 };
 
+constexpr std::string_view api[] = {"ui.splitView"};
 constexpr std::string_view terms[] = {"panes", "divider", "preview", "columns"};
 } // namespace
 
@@ -44,9 +45,11 @@ extern constexpr Demo demo = Demo::of<SplitView>({
     .info = {
         .name = "Split view",
         .category = Category::views,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Two things side by side, such as files and a preview.",
-        .keys = "Z/C moves the divider. F/X: Normal, Stacked and Disabled.",
+        .keys = "Z/C moves the divider.",
         .result = "Neither pane gets smaller than three tenths.",
     },
     .file = "split_view",

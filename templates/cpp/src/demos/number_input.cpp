@@ -36,6 +36,7 @@ struct NumberInput {
     }
 };
 
+constexpr std::string_view api[] = {"ui.button"};
 constexpr std::string_view terms[] = {"stepper", "quantity", "spin box", "count"};
 } // namespace
 
@@ -43,9 +44,11 @@ extern constexpr Demo demo = Demo::of<NumberInput>({
     .info = {
         .name = "Number input",
         .category = Category::fields,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "A small quantity, such as the number of copies.",
-        .keys = "Z/C changes it. F/X: Normal, Step 5 and Disabled.",
+        .keys = "Z/C changes it.",
         .result = "It never leaves 1 to 99, and says so at either end.",
     },
     .file = "number_input",

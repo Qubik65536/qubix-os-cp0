@@ -86,16 +86,19 @@ struct Image {
     }
 };
 
-constexpr std::string_view terms[] = {"picture", "cover", "album art", "thumbnail", "Canvas.image", "pixels"};
+constexpr std::string_view api[] = {"Canvas.image", "Canvas.fillPolygon", "ui.paint"};
+constexpr std::string_view terms[] = {"picture", "cover", "album art", "thumbnail", "pixels"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Image>({
     .info = {
         .name = "Image",
         .category = Category::views,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "A picture, such as album art, with its name beside it.",
-        .keys = "Z/C chooses a cover. F/X: Normal, Missing and Disabled.",
+        .keys = "Z/C chooses a cover.",
         .result = "Missing art shows the name in its place. The layout stays.",
     },
     .file = "image",

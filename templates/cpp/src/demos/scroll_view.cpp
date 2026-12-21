@@ -46,16 +46,19 @@ struct ScrollView {
     }
 };
 
-constexpr std::string_view terms[] = {"scroll", "scrollbar", "long text", "pager"};
+constexpr std::string_view api[] = {"ui.scrollBar"};
+constexpr std::string_view terms[] = {"scroll", "long text", "pager"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<ScrollView>({
     .info = {
         .name = "Scroll view",
         .category = Category::navigation,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "Read text longer than the screen, such as help.",
-        .keys = "Z/C scrolls. F/X: Normal, Page and Disabled.",
+        .keys = "Z/C scrolls.",
         .result = "It stops at the last full view. The bar shows the position.",
     },
     .file = "scroll_view",

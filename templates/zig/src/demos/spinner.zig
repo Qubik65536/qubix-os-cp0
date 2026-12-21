@@ -15,14 +15,14 @@ const Spinner = struct {
     running: bool = false,
     angle: f32 = 0,
 
+    /// The guide picked another state.
+    pub fn stateChanged(self: *Spinner) void {
+        self.running = false;
+        if (self.control.state() == .retry) self.control.result = "Refresh failed. Enter retries.";
+    }
+
     pub fn handleKey(self: *Spinner, event: kit.KeyEvent) Reply {
-        if (self.control.handleKey(event)) |reply| {
-            if (self.control.changed) {
-                self.running = false;
-                if (self.control.state() == .retry) self.control.result = "Refresh failed. Enter retries.";
-            }
-            return reply;
-        }
+        if (self.control.handleKey(event)) |reply| return reply;
         if (!event.is(.enter) or self.control.refused()) return .stay;
         self.running = !self.running;
         self.control.result = if (self.running) "Refreshing" else "Stopped";
@@ -48,9 +48,11 @@ pub const demo = Demo.of(Spinner, .{
     .info = .{
         .name = "Spinner",
         .category = .feedback,
+        .kind = .component,
+        .api = &.{"ui.spinner"},
         .terms = &.{ "loading", "busy", "activity", "refresh" },
         .use = "Work of unknown length, such as refreshing the Store.",
-        .keys = "Enter starts or stops. F/X: Normal, Retry and Disabled.",
+        .keys = "Enter starts or stops.",
         .result = "Stopped, it asks for no ticks, so the app sleeps.",
     },
     .file = "spinner",

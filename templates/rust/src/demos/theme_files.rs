@@ -1,12 +1,14 @@
 //! Theme files: one line per colour role. A missing or repeated role is an error.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, parse_theme, Font, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Theme files",
     category: Category::Style,
-    terms: &["Theme.parse", "theme", ".theme", "MissingRole", "DuplicateRole"],
+    kind: Kind::Helper,
+    api: &["Theme.parse"],
+    terms: &["theme", ".theme", "MissingRole", "DuplicateRole"],
     use_case: "A theme is a text file, so a new look needs no code. Errors show early.",
     keys: "Z/C shows a complete file, a missing role, a repeated role and a bad colour.",
     result: "Only the complete file parses. The others name what is wrong.",

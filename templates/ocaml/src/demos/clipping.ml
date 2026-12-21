@@ -38,7 +38,9 @@ let demo =
     {
       name = "Clipping";
       category = Drawing;
+      kind = Helper;
       file = "clipping";
+      api = [ "Canvas.fill"; "Canvas.stroke"; "ui.paint" ];
       terms = [ "clip"; "bounds"; "edge"; "offscreen" ];
       use_case = "Shapes can start or end outside the screen, as when scrolling.";
       keys = "F/X/Z/C move the rectangle past each edge.";

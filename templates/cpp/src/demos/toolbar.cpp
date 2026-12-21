@@ -55,6 +55,7 @@ struct Toolbar {
     }
 };
 
+constexpr std::string_view api[] = {"TabsState"};
 constexpr std::string_view terms[] = {"formatting", "tools", "bold"};
 } // namespace
 
@@ -62,9 +63,11 @@ extern constexpr Demo demo = Demo::of<Toolbar>({
     .info = {
         .name = "Toolbar",
         .category = Category::actions,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "Several actions side by side, such as text styles in Editor.",
-        .keys = "Z/C moves, Enter applies or removes. F/X: Normal, Compact and Disabled.",
+        .keys = "Z/C moves, Enter applies or removes.",
         .result = "Applied styles stay filled while the focus moves on.",
     },
     .file = "toolbar",

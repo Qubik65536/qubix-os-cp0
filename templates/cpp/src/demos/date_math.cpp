@@ -45,13 +45,16 @@ struct DateMath {
     }
 };
 
-constexpr std::string_view terms[] = {"Date", "fromDays", "weekday", "print", "calendar"};
+constexpr std::string_view api[] = {"Date", "Date.fromDays"};
+constexpr std::string_view terms[] = {"weekday", "print", "calendar"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<DateMath>({
     .info = {
         .name = "Date math",
         .category = Category::runtime,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Dates are written Dec 18, 2026 everywhere. The kit does the calendar.",
         .keys = "Z/C moves a day. F/X moves 365 days.",

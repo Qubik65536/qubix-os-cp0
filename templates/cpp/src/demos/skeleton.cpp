@@ -21,11 +21,13 @@ struct Skeleton {
     Control<State> control{states};
     bool loaded = false;
 
+    /// The guide picked another state.
+    void state_changed() {
+        loaded = false;
+    }
+
     Reply handle_key(const qubix::Key &key) {
-        if (auto reply = control.handle_key(key)) {
-            if (control.changed) loaded = false;
-            return *reply;
-        }
+        if (auto reply = control.handle_key(key)) return *reply;
         if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;
         loaded = !loaded;
         control.result = loaded ? "Loaded" : "Loading";
@@ -51,6 +53,7 @@ struct Skeleton {
     }
 };
 
+constexpr std::string_view api[] = {"ui.skeleton", "ui.emptyState"};
 constexpr std::string_view terms[] = {"loading", "placeholder", "shimmer", "empty"};
 } // namespace
 
@@ -58,9 +61,11 @@ extern constexpr Demo demo = Demo::of<Skeleton>({
     .info = {
         .name = "Skeleton",
         .category = Category::feedback,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Rows that are on their way, such as a folder being read.",
-        .keys = "Enter loads or unloads. F/X: Normal, No results and Disabled.",
+        .keys = "Enter loads or unloads.",
         .result = "Rows keep their places when content arrives. Empty says so.",
     },
     .file = "skeleton",

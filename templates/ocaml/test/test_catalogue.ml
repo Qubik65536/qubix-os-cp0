@@ -58,9 +58,28 @@ let test_search () =
   List.iter
     (fun (query, name) ->
       match Catalogue.search catalogue query with
-      | first :: _ -> check ("other names: " ^ query) (catalogue.demos.(first).info.name = name)
-      | [] -> check ("other names: " ^ query) false)
-    [ ("Choices", "Radio"); ("Toggle", "Button"); ("Focus trap", "Dialog"); ("Confirmation", "Dialog") ];
+      | first :: _ -> check (query ^ " finds " ^ name ^ " first") (catalogue.demos.(first).info.name = name)
+      | [] -> check (query ^ " finds " ^ name ^ " first") false)
+    [
+      ("Choices", "Radio");
+      ("Toggle", "Button");
+      ("Focus trap", "Dialog");
+      ("Confirmation", "Dialog");
+      ("ListState", "List");
+      ("kit.ListState", "List");
+      ("list_state", "List");
+      ("LISTSTATE", "List");
+      ("drawTile", "Tiles");
+      ("draw_tile", "Tiles");
+      ("ui.toggleSwitch", "Switch");
+      ("Canvas.blendPixel", "Blending");
+      ("confirmation", "Dialog");
+      ("focus trap", "Dialog");
+    ];
+  Array.iteri
+    (fun index (demo : Demo.t) ->
+      List.iter (fun api -> check ("a public name finds its demo: " ^ api) (List.mem index (Catalogue.search catalogue api))) demo.info.api)
+    catalogue.demos;
   let catalogue = Catalogue.create () in
   ignore (press catalogue Qubix.Key.space);
   type_text catalogue "qqq";
@@ -90,6 +109,27 @@ let test_selection () =
   ignore (press catalogue Qubix.Key.enter);
   check "the same demo opens again" (catalogue.opened = opened);
   check "Esc on the grid quits" (press (Catalogue.create ()) Qubix.Key.esc)
+
+let test_guide () =
+  let catalogue = Catalogue.create () in
+  Catalogue.open_demo catalogue (index_of "Slider") Catalogue.List_view;
+  let states = Option.get catalogue.demos.(catalogue.opened).states in
+  ignore (press catalogue Qubix.Key.help);
+  type_text catalogue "c";
+  check "C in the guide picks the next state" (states.current () = 1);
+  type_text catalogue "ccc";
+  check "the guide stops at the last state" (states.current () = Array.length states.names - 1);
+  type_text catalogue "z";
+  check "Z in the guide picks the previous state" (states.current () = 1);
+  ignore (press catalogue Qubix.Key.esc);
+  check "Esc closes the guide" (not catalogue.guide);
+  type_text catalogue "fxfx";
+  check "F/X are the demo's" (states.current () = 1 && catalogue.screen = Catalogue.Demo_view);
+  states.pick 0;
+  check "a pick goes back to the first state" (states.current () = 0);
+  check "a demo that is no control has no states" (catalogue.demos.(index_of "Tiles").states = None);
+  (* The kit keeps 16 fields, and each catalogue has one. *)
+  Qubix.field_close catalogue.query
 
 let test_held_keys () =
   let enter = key Qubix.Key.enter in
@@ -337,19 +377,23 @@ type state = Normal | Disabled
 let test_control () =
   let control = Control.make [| (Normal, "Normal"); (Disabled, "Disabled") |] in
   control.result <- "done";
-  check "a release stays" (Control.handle_key control { (typed 'x') with down = false } = Some Stay);
-  check "Enter is the control's own"
-    (Control.handle_key control (key Qubix.Key.enter) = None && control.result = "done" && not control.changed);
-  check "X moves to the next state and clears the result"
-    (Control.handle_key control (typed 'x') = Some Stay && Control.state control = Disabled && control.result = "" && control.changed);
+  check "a release stays" (Control.handle_key { (typed 'x') with down = false } = Some Stay);
+  check "Enter is the control's own" (Control.handle_key (key Qubix.Key.enter) = None && control.result = "done");
+  check "a held Enter is nobody's" (Control.handle_key { (key Qubix.Key.enter) with repeat = true } = Some Stay);
+  check "X is the control's own, also held"
+    (Control.handle_key { (typed 'x') with repeat = true } = None && Control.state control = Normal);
+  Control.select control 1;
+  check "a selected state clears the result" (Control.state control = Disabled && Control.index control = 1 && control.result = "");
+  Control.select control 5;
+  check "a selected state stays within the states" (Control.index control = 1);
   check "the state called Disabled refuses" (Control.refused control && control.result = Control.disabled_result);
-  check "Esc leaves" (Control.handle_key control (key Qubix.Key.esc) = Some Leave);
+  check "Esc leaves" (Control.handle_key (key Qubix.Key.esc) = Some Leave);
   ignore (notes ());
   Qubix.Ui.frame
     (Demo.of_view (List.hd Demos.all).info ~handle_key:(fun _ -> Stay) (fun () -> Control.view control ~hints:[ ("ent", "act") ] (Qubix.Ui.box ())))
       .view;
   check "a view has the demo's title, the control's hints and then the frame's"
-    (noted_in_order [ "begin"; "title title bar"; "box 0"; "hint ent act"; "hint f/x state"; "hint fn+h help"; "tabs 1 of 2 style 1"; "end" ])
+    (noted_in_order [ "begin"; "title title bar"; "box 0"; "hint ent act"; "hint fn+h state"; "tabs 1 of 2 style 1"; "end" ])
 
 let () =
   test_files_and_devices ();
@@ -357,6 +401,7 @@ let () =
   test_pages ();
   test_search ();
   test_selection ();
+  test_guide ();
   test_held_keys ();
   test_demos ();
   test_rendering ();

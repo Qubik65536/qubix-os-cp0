@@ -6,7 +6,7 @@ let control = Control.make [| (Normal, "Normal"); (Paused, "Paused"); (Disabled,
 let done_ = ref 60
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then begin
@@ -26,14 +26,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "-/+") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Progress";
       category = Feedback;
+      kind = Component;
       file = "progress";
+      api = [ "ui.progress" ];
       terms = [ "progress bar"; "percent"; "copy" ];
       use_case = "Work of known size, such as copying a file.";
-      keys = "C advances, Z goes back. F/X: Normal, Paused and Disabled.";
+      keys = "C advances, Z goes back.";
       result = "Paused keeps the known value instead of resetting it.";
     }
     ~handle_key view

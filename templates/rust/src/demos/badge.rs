@@ -1,15 +1,17 @@
 //! Badge: a small count on something, such as unread messages.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{icon, BadgeOptions, Corner, Hint, Key, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Badge",
     category: Category::Feedback,
+    kind: Kind::Component,
+    api: &["ui.badge", "ui.tile"],
     terms: &["count", "unread", "dot"],
     use_case: "A count that waits for you, such as unread messages.",
-    keys: "Z/C changes the count. F/X: Normal, Compact and Disabled.",
+    keys: "Z/C changes the count.",
     result: "Above 99 it shows 99+. At zero it disappears.",
 };
 
@@ -27,6 +29,8 @@ impl Default for Badge {
 }
 
 impl Demo for Badge {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

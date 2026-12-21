@@ -57,13 +57,16 @@ struct KeyHints {
     }
 };
 
-constexpr std::string_view terms[] = {"drawHintBar", "hint bar", "Hint"};
+constexpr std::string_view api[] = {"ui.hints", "drawHintBar", "Hint"};
+constexpr std::string_view terms[] = {"hint bar"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<KeyHints>({
     .info = {
         .name = "Key hints",
         .category = Category::widgets,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "The keys a screen answers to, so nobody has to remember them.",
         .keys = "Z/C switches between Home, Search and an app.",

@@ -71,6 +71,7 @@ struct Select {
     }
 };
 
+constexpr std::string_view api[] = {"ui.select", "TabsState"};
 constexpr std::string_view terms[] = {"dropdown", "combo box", "picker", "list box"};
 } // namespace
 
@@ -78,8 +79,10 @@ extern constexpr Demo demo = Demo::of<Select>({
     .info = {
         .name = "Select",
         .category = Category::fields,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
-        .use = "One choice from a list too long to show at once, such as a theme.",
+        .use = "One of many choices, such as a theme.",
         .keys = "Enter opens, Z/C moves, Enter saves. Esc cancels while open.",
         .result = "Cancelling keeps the saved choice. Esc leaves only when closed.",
     },

@@ -1,15 +1,17 @@
 //! Button: an action on Enter, a pressed state that stays, and a busy state that ignores repeats.
 
-use crate::control::{states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, ButtonOptions, Hint, Key, Ui};
 
 pub static INFO: Info = Info {
     name: "Button",
     category: Category::Actions,
+    kind: Kind::Component,
+    api: &["ui.button"],
     terms: &["Toggle", "pressed", "busy", "action"],
     use_case: "One action, such as Save. A toggle keeps its pressed state.",
-    keys: "Enter acts. F/X: Normal, Toggle, Busy and Disabled.",
+    keys: "Enter acts.",
     result: "Busy ignores a second Enter, so only one save runs.",
 };
 
@@ -23,6 +25,8 @@ pub struct Button {
 }
 
 impl Demo for Button {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

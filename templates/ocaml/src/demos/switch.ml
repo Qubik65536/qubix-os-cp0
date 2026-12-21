@@ -6,7 +6,7 @@ let control = Control.make [| (Normal, "Normal"); (Compact, "Compact"); (Disable
 let on = ref false
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
@@ -20,14 +20,16 @@ let view () =
   Qubix.Ui.toggle_switch !on ~label ~disabled:(Control.disabled control) |> Control.view control ~hints:[ ("ent", "switch") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Switch";
       category = Actions;
+      kind = Component;
       file = "switch";
-      terms = [ "toggle switch"; "on off"; "setting" ];
+      api = [ "ui.toggleSwitch" ];
+      terms = [ "on off"; "setting" ];
       use_case = "A setting that applies at once, such as Mute in Quick Controls.";
-      keys = "Enter switches. F/X: Normal, Compact and Disabled.";
+      keys = "Enter switches.";
       result = "The word on or off repeats the position, even in Compact.";
     }
     ~handle_key view

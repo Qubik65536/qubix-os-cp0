@@ -1,15 +1,17 @@
 //! Diff: what changed, with old and new values together.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Hint, Key, Role, TableColumn, TableOptions, Ui};
 
 pub static INFO: Info = Info {
     name: "Diff",
     category: Category::Data,
+    kind: Kind::Recipe,
+    api: &["ui.table", "TableColumn"],
     terms: &["changes", "compare", "before after", "review"],
     use_case: "Review changes before applying them, such as settings.",
-    keys: "Z/C selects a change. F/X: Normal, Inline and Disabled.",
+    keys: "Z/C selects a change.",
     result: "Old and new values stay on the same line in both layouts.",
 };
 
@@ -26,6 +28,8 @@ pub struct Diff {
 }
 
 impl Demo for Diff {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

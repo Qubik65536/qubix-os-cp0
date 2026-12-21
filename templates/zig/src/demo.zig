@@ -43,11 +43,37 @@ pub const Category = enum {
     }
 };
 
+/// What a demo is, which says what a developer takes from it. The guide shows it above the
+/// source.
+pub const Kind = enum {
+    /// The kit draws it, and the demo gives it values and keys.
+    component,
+    /// The kit does the work, such as reading keys or drawing pixels, and the demo shows it.
+    helper,
+    /// The demo builds it from simpler parts of the kit: copy its file and change it.
+    recipe,
+    /// The demo pretends the effect, such as a copy that goes nowhere, to show how it would look.
+    simulation,
+
+    pub fn label(self: Kind) []const u8 {
+        return switch (self) {
+            .component => "Kit component",
+            .helper => "Kit helper",
+            .recipe => "Recipe: built in this file",
+            .simulation => "Simulation: the effect is pretend",
+        };
+    }
+};
+
 /// What the guide shows. Keep each part to a sentence or two: the screen has nine lines.
 pub const Info = struct {
     name: []const u8,
     category: Category,
-    /// Other words that find this demo in search, such as kit functions or other names.
+    kind: Kind,
+    /// The public names of the kit that the demo uses, as Zig spells them, such as ListState
+    /// and ui.list. Search finds them in any spelling: list_window finds listWindow.
+    api: []const []const u8 = &.{},
+    /// Other words that find this demo in search, such as other names for it.
     terms: []const []const u8 = &.{},
     /// When you would use it.
     use: []const u8,
@@ -83,6 +109,13 @@ pub const Demo = struct {
     /// For animations: milliseconds until the next tick, or none while the demo rests.
     tickInterval: ?*const fn () ?u32 = null,
     tick: ?*const fn (elapsed_ms: u32) void = null,
+    /// Back to how the demo starts, for a run that must start the same each time.
+    reset: *const fn () void,
+    /// The states of a control demo, which its guide picks. Empty for other demos.
+    states: []const []const u8 = &.{},
+    /// The state shown, and a change of it.
+    state: ?*const fn () usize = null,
+    pick: ?*const fn (index: usize) void = null,
 
     /// A demo written as a struct whose fields are its state, with
     ///
@@ -92,6 +125,10 @@ pub const Demo = struct {
     /// and tickInterval and tick if it animates. The catalogue keeps one of each, so a demo
     /// keeps its state while you look elsewhere. The title bar shows the demo's name, in
     /// lowercase as titles are, unless the view sets another.
+    ///
+    /// A control demo has a field `control` (see control.zig), whose states its guide picks.
+    /// After a pick the catalogue calls `pub fn stateChanged(self: *T) void` if the demo has
+    /// one, to set what the new state starts with.
     pub fn of(comptime T: type, about: About) Demo {
         const Instance = struct {
             var state: T = .{};
@@ -113,8 +150,22 @@ pub const Demo = struct {
             fn tick(elapsed_ms: u32) void {
                 state.tick(elapsed_ms);
             }
+
+            fn reset() void {
+                state = .{};
+            }
+
+            fn current() usize {
+                return state.control.index();
+            }
+
+            fn pick(index: usize) void {
+                state.control.select(index);
+                if (@hasDecl(T, "stateChanged")) state.stateChanged();
+            }
         };
         const animates = @hasDecl(T, "tick");
+        const controlled = @hasField(T, "control");
         return .{
             .info = about.info,
             .file = about.file,
@@ -123,6 +174,10 @@ pub const Demo = struct {
             .view = Instance.view,
             .tickInterval = if (animates) Instance.tickInterval else null,
             .tick = if (animates) Instance.tick else null,
+            .reset = Instance.reset,
+            .states = if (controlled) &@FieldType(T, "control").names else &.{},
+            .state = if (controlled) Instance.current else null,
+            .pick = if (controlled) Instance.pick else null,
         };
     }
 };

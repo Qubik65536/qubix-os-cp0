@@ -45,7 +45,9 @@ let demo =
     {
       name = "Search";
       category = Recipes;
+      kind = Recipe;
       file = "search";
+      api = [ "TextField"; "ui.input"; "ui.list"; "ListState"; "ui.emptyState" ];
       terms = [ "filter"; "inventory"; "stock"; "find" ];
       use_case = "Text entry, a list and an empty state together: find a part in stock.";
       keys = "Type m3, then lora, then zz. Fn+F/X moves through matches.";

@@ -11,7 +11,7 @@ let largest = 10 - smallest
 let share = ref 5
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then begin
@@ -27,14 +27,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "resize") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Split view";
       category = Views;
+      kind = Component;
       file = "split_view";
+      api = [ "ui.splitView" ];
       terms = [ "panes"; "divider"; "preview"; "columns" ];
       use_case = "Two things side by side, such as files and a preview.";
-      keys = "Z/C moves the divider. F/X: Normal, Stacked and Disabled.";
+      keys = "Z/C moves the divider.";
       result = "Neither pane gets smaller than three tenths.";
     }
     ~handle_key view

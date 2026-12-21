@@ -51,6 +51,7 @@ struct EmptyState {
     }
 };
 
+constexpr std::string_view api[] = {"ui.emptyState", "ui.list", "ListState"};
 constexpr std::string_view terms[] = {"empty", "no results", "nothing found"};
 } // namespace
 
@@ -58,6 +59,8 @@ extern constexpr Demo demo = Demo::of<EmptyState>({
     .info = {
         .name = "Empty state",
         .category = Category::widgets,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "A list with nothing to show still explains itself and offers the way back.",
         .keys = "Backspace clears the filter and the list returns. Type to empty it again.",

@@ -1,15 +1,17 @@
 //! Slider: a value between two ends. Z and C step it, Fine steps by one.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{text_width, Align, Hint, Key, Role, SliderOptions, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Slider",
     category: Category::Fields,
+    kind: Kind::Component,
+    api: &["ui.slider"],
     terms: &["range", "volume", "value"],
     use_case: "A value between two ends, such as volume.",
-    keys: "C raises it from 70% to 80%. F/X: Normal, Fine and Disabled.",
+    keys: "C raises it from 70% to 80%.",
     result: "The same key adds one point in Fine and nothing in Disabled.",
 };
 
@@ -27,6 +29,8 @@ impl Default for Slider {
 }
 
 impl Demo for Slider {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

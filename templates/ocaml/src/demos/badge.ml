@@ -6,7 +6,7 @@ let control = Control.make [| (Normal, "Normal"); (Compact, "Compact"); (Disable
 let count = ref 98
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then begin
@@ -22,14 +22,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "-/+") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Badge";
       category = Feedback;
+      kind = Component;
       file = "badge";
+      api = [ "ui.badge"; "ui.tile" ];
       terms = [ "count"; "unread"; "dot" ];
       use_case = "A count that waits for you, such as unread messages.";
-      keys = "Z/C changes the count. F/X: Normal, Compact and Disabled.";
+      keys = "Z/C changes the count.";
       result = "Above 99 it shows 99+. At zero it disappears.";
     }
     ~handle_key view

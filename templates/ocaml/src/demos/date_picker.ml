@@ -8,7 +8,7 @@ let control = Control.make [| (Normal, "Normal"); (Week, "Week"); (Disabled, "Di
 let days = ref 20805
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       let step = Control.step key in
@@ -28,14 +28,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "day") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Date picker";
       category = Fields;
+      kind = Recipe;
       file = "date_picker";
+      api = [ "Date.fromDays" ];
       terms = [ "calendar"; "day"; "Date" ];
       use_case = "A day, such as for an event.";
-      keys = "Z/C moves a day. F/X: Normal, Week and Disabled.";
+      keys = "Z/C moves a day.";
       result = "Crossing the end of a month says so. Dec 31 leads to Jan 1.";
     }
     ~handle_key view

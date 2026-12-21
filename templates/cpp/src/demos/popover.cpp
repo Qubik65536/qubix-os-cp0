@@ -54,6 +54,7 @@ struct Popover {
     }
 };
 
+constexpr std::string_view api[] = {"ui.popover", "ui.listRow"};
 constexpr std::string_view terms[] = {"tooltip", "hint", "explain", "help"};
 } // namespace
 
@@ -61,10 +62,12 @@ extern constexpr Demo demo = Demo::of<Popover>({
     .info = {
         .name = "Popover",
         .category = Category::views,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "A short explanation of one setting, next to it.",
-        .keys = "Z/C moves, Enter shows or hides the hint. F/X: Normal, Extended, Disabled.",
-        .result = "Esc closes the hint first, then leaves.",
+        .keys = "Z/C moves, Enter shows or hides the hint.",
+        .result = "Esc closes the hint, then leaves.",
     },
     .file = "popover",
 });

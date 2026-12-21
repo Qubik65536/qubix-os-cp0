@@ -16,7 +16,7 @@ let rows () =
   Array.of_list (List.concat (Array.to_list (Array.mapi folder folders)))
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.acts key && not (Control.refused control) then begin
@@ -37,14 +37,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "move"); ("ent", "open") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Tree";
       category = Data;
+      kind = Recipe;
       file = "tree";
+      api = [ "ui.list"; "ListState" ];
       terms = [ "folders"; "hierarchy"; "outline"; "files" ];
-      use_case = "Things inside things, such as folders.";
-      keys = "Z/C moves, Enter opens or closes a folder. F/X: Normal, Empty folder.";
+      use_case = "Things inside things, as folders.";
+      keys = "Z/C moves, Enter opens or closes a folder.";
       result = "An empty folder says so instead of showing nothing.";
     }
     ~handle_key view

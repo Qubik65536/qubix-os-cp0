@@ -1,12 +1,14 @@
 //! Search: an inventory you narrow by typing, with counts and an empty state.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use crate::ui::find_ignore_case;
 use qubix::{EmptyStateOptions, Field, FieldOutcome, Hint, Key, ListEvent, ListItem, ListOptions, ListState, Ui};
 
 pub static INFO: Info = Info {
     name: "Search",
     category: Category::Recipes,
+    kind: Kind::Recipe,
+    api: &["TextField", "ui.input", "ui.list", "ListState", "ui.emptyState"],
     terms: &["filter", "inventory", "stock", "find"],
     use_case: "Text entry, a list and an empty state together: find a part in stock.",
     keys: "Type m3, then lora, then zz. Fn+F/X moves through matches.",

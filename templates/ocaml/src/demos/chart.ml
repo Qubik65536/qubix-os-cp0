@@ -10,7 +10,7 @@ let samples = [| -62; -58; -71; -55; -49; -60; -52; -47 |]
 let cursor = ref (Array.length samples - 1)
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then cursor := Control.cycle !cursor (Array.length samples) key;
@@ -30,14 +30,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "sample") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Chart";
       category = Data;
+      kind = Component;
       file = "chart";
+      api = [ "ui.chart" ];
       terms = [ "graph"; "bars"; "line"; "history"; "signal" ];
       use_case = "A history of values, such as Wi-Fi signal.";
-      keys = "Z/C moves the cursor. F/X: Normal, Line and Disabled.";
+      keys = "Z/C moves the cursor.";
       result = "The selected sample gives its exact value beside the chart.";
     }
     ~handle_key view

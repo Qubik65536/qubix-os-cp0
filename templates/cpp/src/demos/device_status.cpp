@@ -32,6 +32,7 @@ struct DeviceStatus {
     }
 };
 
+constexpr std::string_view api[] = {"Context.status", "ui.descriptionList"};
 constexpr std::string_view terms[] = {"DeviceStatus", "context", "clock", "uptime", "wifi"};
 } // namespace
 
@@ -39,6 +40,8 @@ extern constexpr Demo demo = Demo::of<DeviceStatus>({
     .info = {
         .name = "Device status",
         .category = Category::runtime,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Every render gets the device status in its context. No polling needed.",
         .keys = "Change values in the emulator panel and watch the readout.",

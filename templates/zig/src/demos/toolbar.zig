@@ -51,9 +51,11 @@ pub const demo = Demo.of(Toolbar, .{
     .info = .{
         .name = "Toolbar",
         .category = .actions,
+        .kind = .recipe,
+        .api = &.{"TabsState"},
         .terms = &.{ "formatting", "tools", "bold" },
         .use = "Several actions side by side, such as text styles in Editor.",
-        .keys = "Z/C moves, Enter applies or removes. F/X: Normal, Compact and Disabled.",
+        .keys = "Z/C moves, Enter applies or removes.",
         .result = "Applied styles stay filled while the focus moves on.",
     },
     .file = "toolbar",

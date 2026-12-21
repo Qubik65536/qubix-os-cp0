@@ -39,8 +39,10 @@ let demo =
     {
       name = "Date math";
       category = Runtime;
+      kind = Helper;
       file = "date_math";
-      terms = [ "Date"; "fromDays"; "weekday"; "print"; "calendar" ];
+      api = [ "Date"; "Date.fromDays" ];
+      terms = [ "weekday"; "print"; "calendar" ];
       use_case = "Dates are written Dec 18, 2026 everywhere. The kit does the calendar.";
       keys = "Z/C moves a day. F/X moves 365 days.";
       result = "Feb 29 appears in leap years only. The weekday follows.";

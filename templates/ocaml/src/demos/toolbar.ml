@@ -20,7 +20,7 @@ let tool label ~active ~focused ~muted =
   if focused then border Highlight box else box
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.acts key && not (Control.refused control) then begin
@@ -44,14 +44,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "move"); ("ent", "apply") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Toolbar";
       category = Actions;
+      kind = Recipe;
       file = "toolbar";
+      api = [ "TabsState" ];
       terms = [ "formatting"; "tools"; "bold" ];
       use_case = "Several actions side by side, such as text styles in Editor.";
-      keys = "Z/C moves, Enter applies or removes. F/X: Normal, Compact and Disabled.";
+      keys = "Z/C moves, Enter applies or removes.";
       result = "Applied styles stay filled while the focus moves on.";
     }
     ~handle_key view

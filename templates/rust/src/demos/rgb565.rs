@@ -1,11 +1,13 @@
 //! RGB565: the display has 32 steps of red and blue and 64 of green.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Color, Font, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "RGB565",
     category: Category::Drawing,
+    kind: Kind::Helper,
+    api: &["Color", "Canvas.fill", "ui.paint"],
     terms: &["encodeRgb565", "framebuffer", "colour depth", "pixel format"],
     use_case: "The framebuffer stores each pixel in 16 bits. Pick colours it can show.",
     keys: "F/X picks red, green or blue. Z/C changes it by 4.",

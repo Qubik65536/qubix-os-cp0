@@ -43,15 +43,18 @@ struct KeyEvents {
     }
 };
 
-constexpr std::string_view terms[] = {"KeyEvent", "handleKey", "modifiers", "repeat", "release", "ctrl", "Fn"};
+constexpr std::string_view api[] = {"KeyEvent", "KeyEvent.is", "NamedKey"};
+constexpr std::string_view terms[] = {"handleKey", "modifiers", "repeat", "release", "ctrl", "Fn"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<KeyEvents>({
     .info = {
         .name = "Key events",
         .category = Category::input,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
-        .use = "What an app receives for a key: the key, down, repeat or up, and its modifiers.",
+        .use = "What an app gets for a key: the key, its phase and its modifiers.",
         .keys = "Type fxzc, then Fn with the same keys, then Ctrl+C. Hold a key down.",
         .result = "Fn+F/X/Z/C arrive as up, down, left and right. A held key repeats until it comes up.",
     },

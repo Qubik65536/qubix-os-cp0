@@ -1,16 +1,18 @@
 //! Dialog: a question that keeps the focus until it is answered.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Hint, Key, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Dialog",
     category: Category::Views,
+    kind: Kind::Component,
+    api: &["ui.dialog", "TabsState"],
     terms: &["Confirmation", "Focus trap", "modal", "question", "discard"],
     use_case: "A question that must be answered first, such as discarding edits.",
-    keys: "Z/C moves inside it, Enter chooses, Esc cancels. F/X: Normal, Three keys.",
-    result: "Focus cannot leave the dialog. Cancel keeps the edits.",
+    keys: "Z/C moves inside it, Enter chooses, Esc cancels.",
+    result: "Cancel keeps the edits and the focus.",
 };
 
 const TWO: &[&str] = &["Cancel", "Discard"];
@@ -36,6 +38,13 @@ impl Dialog {
 }
 
 impl Demo for Dialog {
+    guide_picks_states!();
+
+    fn state_changed(&mut self) {
+        self.focus = TabsState { disabled: self.control.disabled(), ..TabsState::new() };
+        self.answered = false;
+    }
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;
@@ -50,8 +59,6 @@ impl Demo for Dialog {
             return Reply::Stay;
         }
         if let Some(reply) = self.control.handle_key(key) {
-            self.focus = TabsState { disabled: self.control.disabled(), ..TabsState::new() };
-            self.answered = false;
             return reply;
         }
         if self.answered {

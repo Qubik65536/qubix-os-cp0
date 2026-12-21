@@ -1,15 +1,17 @@
 //! Switch: turns a setting on or off at once, with the value in words too.
 
-use crate::control::{states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Hint, Key, SwitchOptions, Ui};
 
 pub static INFO: Info = Info {
     name: "Switch",
     category: Category::Actions,
-    terms: &["toggle switch", "on off", "setting"],
+    kind: Kind::Component,
+    api: &["ui.toggleSwitch"],
+    terms: &["on off", "setting"],
     use_case: "A setting that applies at once, such as Mute in Quick Controls.",
-    keys: "Enter switches. F/X: Normal, Compact and Disabled.",
+    keys: "Enter switches.",
     result: "The word on or off repeats the position, even in Compact.",
 };
 
@@ -22,6 +24,8 @@ pub struct Switch {
 }
 
 impl Demo for Switch {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

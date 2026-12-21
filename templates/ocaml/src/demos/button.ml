@@ -7,7 +7,7 @@ let saves = ref 0
 let pinned = ref false
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
@@ -31,14 +31,16 @@ let view () =
   |> Control.view control ~hints:[ ("ent", "act") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Button";
       category = Actions;
+      kind = Component;
       file = "button";
+      api = [ "ui.button" ];
       terms = [ "Toggle"; "pressed"; "busy"; "action" ];
       use_case = "One action, such as Save. A toggle keeps its pressed state.";
-      keys = "Enter acts. F/X: Normal, Toggle, Busy and Disabled.";
+      keys = "Enter acts.";
       result = "Busy ignores a second Enter, so only one save runs.";
     }
     ~handle_key view

@@ -1,15 +1,17 @@
 //! Number input: a whole number within limits, changed with Z and C.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Align, ButtonOptions, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Number input",
     category: Category::Fields,
+    kind: Kind::Recipe,
+    api: &["ui.button"],
     terms: &["stepper", "quantity", "spin box", "count"],
     use_case: "A small quantity, such as the number of copies.",
-    keys: "Z/C changes it. F/X: Normal, Step 5 and Disabled.",
+    keys: "Z/C changes it.",
     result: "It never leaves 1 to 99, and says so at either end.",
 };
 
@@ -30,6 +32,8 @@ impl Default for NumberInput {
 }
 
 impl Demo for NumberInput {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

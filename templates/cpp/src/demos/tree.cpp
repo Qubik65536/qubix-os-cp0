@@ -62,6 +62,7 @@ struct Tree {
     }
 };
 
+constexpr std::string_view api[] = {"ui.list", "ListState"};
 constexpr std::string_view terms[] = {"folders", "hierarchy", "outline", "files"};
 } // namespace
 
@@ -69,9 +70,11 @@ extern constexpr Demo demo = Demo::of<Tree>({
     .info = {
         .name = "Tree",
         .category = Category::data,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
-        .use = "Things inside things, such as folders.",
-        .keys = "Z/C moves, Enter opens or closes a folder. F/X: Normal, Empty folder.",
+        .use = "Things inside things, as folders.",
+        .keys = "Z/C moves, Enter opens or closes a folder.",
         .result = "An empty folder says so instead of showing nothing.",
     },
     .file = "tree",

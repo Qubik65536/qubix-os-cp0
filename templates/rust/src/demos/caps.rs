@@ -1,11 +1,13 @@
 //! Caps: which add-on board is on the device, LoRa, CC1101 or none.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Font, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Caps",
     category: Category::Runtime,
+    kind: Kind::Helper,
+    api: &["Context.status"],
     terms: &["cap", "lora", "cc1101", "hardware"],
     use_case: "Some apps need a cap. Show what works with the one attached.",
     keys: "Switch caps in the emulator panel.",

@@ -7,11 +7,12 @@ let chats = [| "Chat with Ana"; "Chat with Ben"; "Chat with Cai" |]
 let focus = { (Qubix.Tabs_state.make ()) with selected = 1 }
 let shown = ref true
 
+(* The guide picked another state. *)
+let state_changed () = shown := true
+
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
-  | Some reply ->
-      if control.changed then shown := true;
-      reply
+  match Control.handle_key key with
+  | Some reply -> reply
   | None ->
       if Control.acts key && not (Control.refused control) then begin
         (* The list keeps its focus while the banner shows. *)
@@ -31,14 +32,16 @@ let view () =
   menu focus chats |> fill_width |> disabled (Control.disabled control) |> Control.view control ~hints:[ ("z/c", "move"); ("ent", "dismiss") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control ~state_changed)
     {
       name = "Notification";
       category = Feedback;
+      kind = Component;
       file = "notification";
+      api = [ "ui.notification"; "ui.menu" ];
       terms = [ "banner"; "toast"; "incoming"; "notice" ];
       use_case = "Something arrived, such as a message, while you do something else.";
-      keys = "Z/C still moves the list. Enter dismisses. F/X: Normal, Long text, Disabled.";
-      result = "The focus stays where it was. Long text is shortened.";
+      keys = "Z/C still moves the list. Enter dismisses.";
+      result = "The focus stays. Long text is cut.";
     }
     ~handle_key view

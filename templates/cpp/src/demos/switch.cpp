@@ -32,16 +32,19 @@ struct Switch {
     }
 };
 
-constexpr std::string_view terms[] = {"toggle switch", "on off", "setting"};
+constexpr std::string_view api[] = {"ui.toggleSwitch"};
+constexpr std::string_view terms[] = {"on off", "setting"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Switch>({
     .info = {
         .name = "Switch",
         .category = Category::actions,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "A setting that applies at once, such as Mute in Quick Controls.",
-        .keys = "Enter switches. F/X: Normal, Compact and Disabled.",
+        .keys = "Enter switches.",
         .result = "The word on or off repeats the position, even in Compact.",
     },
     .file = "switch",

@@ -46,6 +46,7 @@ struct ColourPicker {
     }
 };
 
+constexpr std::string_view api[] = {"Role", "TabsState"};
 constexpr std::string_view terms[] = {"color picker", "colour role", "accent", "swatch"};
 } // namespace
 
@@ -53,9 +54,11 @@ extern constexpr Demo demo = Demo::of<ColourPicker>({
     .info = {
         .name = "Colour picker",
         .category = Category::fields,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "Let someone pick a theme colour by its role name.",
-        .keys = "Z/C chooses a role. F/X: Normal, Contrast and Disabled.",
+        .keys = "Z/C chooses a role.",
         .result = "The role name names the choice, so it survives a theme change.",
     },
     .file = "colour_picker",

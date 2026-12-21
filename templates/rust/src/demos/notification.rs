@@ -1,16 +1,18 @@
 //! Notification: a brief banner over what you are doing, without taking the focus.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Hint, Key, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Notification",
     category: Category::Feedback,
+    kind: Kind::Component,
+    api: &["ui.notification", "ui.menu"],
     terms: &["banner", "toast", "incoming", "notice"],
     use_case: "Something arrived, such as a message, while you do something else.",
-    keys: "Z/C still moves the list. Enter dismisses. F/X: Normal, Long text, Disabled.",
-    result: "The focus stays where it was. Long text is shortened.",
+    keys: "Z/C still moves the list. Enter dismisses.",
+    result: "The focus stays. Long text is cut.",
 };
 
 const CHATS: [&str; 3] = ["Chat with Ana", "Chat with Ben", "Chat with Cai"];
@@ -30,11 +32,14 @@ impl Default for Notification {
 }
 
 impl Demo for Notification {
+    guide_picks_states!();
+
+    fn state_changed(&mut self) {
+        self.shown = true;
+    }
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
-            if self.control.changed {
-                self.shown = true;
-            }
             return reply;
         }
         if !control::acts(key) || self.control.refused() {

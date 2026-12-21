@@ -54,13 +54,16 @@ struct PageDots {
     }
 };
 
-constexpr std::string_view terms[] = {"PageIndicator", "pages", "drawHintBar"};
+constexpr std::string_view api[] = {"ui.pages", "PageIndicator"};
+constexpr std::string_view terms[] = {"drawHintBar"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<PageDots>({
     .info = {
         .name = "Page dots",
         .category = Category::widgets,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Shows that a screen has more pages, and which one you are on.",
         .keys = "Z/C changes the page. F/X adds or removes pages, from one to six.",

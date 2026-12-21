@@ -1,6 +1,6 @@
 //! List: the full Search screen. Type to filter, move with Fn and the arrows, open with Enter.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use crate::ui;
 use qubix::{
     key, EmptyStateOptions, Field, FieldOutcome, Hint, Key, ListEvent, ListOptions, ListState, Role, Space, Ui,
@@ -9,9 +9,11 @@ use qubix::{
 pub static INFO: Info = Info {
     name: "List",
     category: Category::Widgets,
+    kind: Kind::Component,
+    api: &["ui.list", "ListState", "ui.input", "TextField"],
     terms: &["drawListItem", "drawTextField", "search", "filter"],
     use_case: "A long list that you narrow down by typing, like Search.",
-    keys: "Type to filter. Fn+F and Fn+X move, because plain letters type. Enter opens.",
+    keys: "Type to filter; letters type, so Fn+F/X move. Enter opens.",
     result: "Names that start with the text come first. The fifth match scrolls into view.",
 };
 

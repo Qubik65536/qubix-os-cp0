@@ -47,13 +47,16 @@ struct AppLifecycle {
     }
 };
 
-constexpr std::string_view terms[] = {"handleKey", "render", "tick", "tickInterval", "run", "quit"};
+constexpr std::string_view api[] = {"run", "handleKey", "view", "tickInterval", "tick"};
+constexpr std::string_view terms[] = {"render", "quit"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<AppLifecycle>({
     .info = {
         .name = "App lifecycle",
         .category = Category::runtime,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "An app handles keys and draws frames. Ticks add time.",
         .keys = "Space runs or pauses the seconds. Any key counts.",

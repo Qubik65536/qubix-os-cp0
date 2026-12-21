@@ -37,6 +37,7 @@ struct Slider {
     }
 };
 
+constexpr std::string_view api[] = {"ui.slider"};
 constexpr std::string_view terms[] = {"range", "volume", "value"};
 } // namespace
 
@@ -44,9 +45,11 @@ extern constexpr Demo demo = Demo::of<Slider>({
     .info = {
         .name = "Slider",
         .category = Category::fields,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "A value between two ends, such as volume.",
-        .keys = "C raises it from 70% to 80%. F/X: Normal, Fine and Disabled.",
+        .keys = "C raises it from 70% to 80%.",
         .result = "The same key adds one point in Fine and nothing in Disabled.",
     },
     .file = "slider",

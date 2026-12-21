@@ -99,7 +99,9 @@ let demo =
     {
       name = "Form";
       category = Recipes;
+      kind = Recipe;
       file = "form";
+      api = [ "TextField"; "ui.input"; "ui.listRow" ];
       terms = [ "validation"; "fields"; "tab"; "save" ];
       use_case = "Several fields, Tab between them, and checks before saving.";
       keys = "Tab to Quantity, type x, then Save with Enter. Fix it and save again. Ctrl+Space types Pinyin.";

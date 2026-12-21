@@ -32,8 +32,10 @@ let demo =
     {
       name = "App lifecycle";
       category = Runtime;
+      kind = Helper;
       file = "app_lifecycle";
-      terms = [ "handleKey"; "render"; "tick"; "tickInterval"; "run"; "quit" ];
+      api = [ "run"; "handleKey"; "view"; "tickInterval"; "tick" ];
+      terms = [ "render"; "quit" ];
       use_case = "An app handles keys and draws frames. Ticks add time.";
       keys = "Space runs or pauses the seconds. Any key counts.";
       result = "Paused, nothing ticks and the CPU rests. Esc on the catalogue quits.";

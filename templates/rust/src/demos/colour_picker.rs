@@ -1,15 +1,17 @@
 //! Colour picker: chooses a colour role, never a literal colour.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{line_height, text_width, Element, Font, Hint, Key, Role, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Colour picker",
     category: Category::Fields,
+    kind: Kind::Recipe,
+    api: &["Role", "TabsState"],
     terms: &["color picker", "colour role", "accent", "swatch"],
     use_case: "Let someone pick a theme colour by its role name.",
-    keys: "Z/C chooses a role. F/X: Normal, Contrast and Disabled.",
+    keys: "Z/C chooses a role.",
     result: "The role name names the choice, so it survives a theme change.",
 };
 
@@ -44,6 +46,8 @@ pub struct ColourPicker {
 }
 
 impl Demo for ColourPicker {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

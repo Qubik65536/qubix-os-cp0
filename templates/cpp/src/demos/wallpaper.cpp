@@ -34,6 +34,7 @@ struct Wallpaper {
     }
 };
 
+constexpr std::string_view api[] = {"wallpaper.draw", "ui.paint"};
 constexpr std::string_view terms[] = {"wallpaper", "background", "cube"};
 } // namespace
 
@@ -41,6 +42,8 @@ extern constexpr Demo demo = Demo::of<Wallpaper>({
     .info = {
         .name = "Wallpaper",
         .category = Category::style,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Fill space that has no content, such as the end of a short page.",
         .keys = "Z/C switches between the cube and a plain background.",

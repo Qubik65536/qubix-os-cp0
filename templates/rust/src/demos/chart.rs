@@ -1,15 +1,17 @@
 //! Chart: values over time, with a cursor that reads one exactly.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{ChartOptions, ChartStyle, Font, Hint, Justify, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Chart",
     category: Category::Data,
+    kind: Kind::Component,
+    api: &["ui.chart"],
     terms: &["graph", "bars", "line", "history", "signal"],
     use_case: "A history of values, such as Wi-Fi signal.",
-    keys: "Z/C moves the cursor. F/X: Normal, Line and Disabled.",
+    keys: "Z/C moves the cursor.",
     result: "The selected sample gives its exact value beside the chart.",
 };
 
@@ -30,6 +32,8 @@ impl Default for Chart {
 }
 
 impl Demo for Chart {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

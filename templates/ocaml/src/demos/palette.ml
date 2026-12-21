@@ -83,8 +83,10 @@ let demo =
     {
       name = "Palette";
       category = Style;
+      kind = Helper;
       file = "palette";
-      terms = [ "Theme"; "colour role"; "color"; "theme.main"; "highlight" ];
+      api = [ "Theme"; "BuiltInTheme"; "Role" ];
+      terms = [ "colour role"; "color"; "theme.main"; "highlight" ];
       use_case = "Ask for a role such as main or highlight. The theme picks the colour.";
       keys = "F/X selects a role. Z/C switches the default and orange themes.";
       result = "The same role has another colour in each theme. The code stays.";

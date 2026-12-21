@@ -77,6 +77,7 @@ struct List {
     }
 };
 
+constexpr std::string_view api[] = {"ui.list", "ListState", "ui.input", "TextField"};
 constexpr std::string_view terms[] = {"drawListItem", "drawTextField", "search", "filter"};
 } // namespace
 
@@ -84,9 +85,11 @@ extern constexpr Demo demo = Demo::of<List>({
     .info = {
         .name = "List",
         .category = Category::widgets,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "A long list that you narrow down by typing, like Search.",
-        .keys = "Type to filter. Fn+F and Fn+X move, because plain letters type. Enter opens.",
+        .keys = "Type to filter; letters type, so Fn+F/X move. Enter opens.",
         .result = "Names that start with the text come first. The fifth match scrolls into view.",
     },
     .file = "list",

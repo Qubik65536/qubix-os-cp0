@@ -51,6 +51,7 @@ struct Button {
     }
 };
 
+constexpr std::string_view api[] = {"ui.button"};
 constexpr std::string_view terms[] = {"Toggle", "pressed", "busy", "action"};
 } // namespace
 
@@ -58,9 +59,11 @@ extern constexpr Demo demo = Demo::of<Button>({
     .info = {
         .name = "Button",
         .category = Category::actions,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "One action, such as Save. A toggle keeps its pressed state.",
-        .keys = "Enter acts. F/X: Normal, Toggle, Busy and Disabled.",
+        .keys = "Enter acts.",
         .result = "Busy ignores a second Enter, so only one save runs.",
     },
     .file = "button",

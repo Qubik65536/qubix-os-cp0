@@ -6,11 +6,12 @@ let control = Control.make [| (Normal, "Normal"); (Modified, "Modified"); (Disab
 let documents = [| "main"; "notes"; "log" |]
 let shown = Qubix.Tabs_state.make ()
 
+(* The guide picked another state. *)
+let state_changed () = shown.disabled <- Control.disabled control
+
 let handle_key (key : Qubix.key) : Demo.reply =
-  match Control.handle_key control key with
-  | Some reply ->
-      shown.disabled <- Control.disabled control;
-      reply
+  match Control.handle_key key with
+  | Some reply -> reply
   | None ->
       let count = Array.length documents in
       let moved =
@@ -29,14 +30,16 @@ let view () =
   |> Control.view control ~hints:[ ("ctrl+tab", "next"); ("z/c", "move") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control ~state_changed)
     {
       name = "Tabs";
       category = Navigation;
+      kind = Component;
       file = "tabs";
+      api = [ "ui.tabs"; "TabsState"; "TabsState.next" ];
       terms = [ "documents"; "ctrl+tab"; "pages" ];
       use_case = "Several documents or views in one place, as in Editor.";
-      keys = "Ctrl+Tab or Z/C switches. F/X: Normal, Modified and Disabled.";
+      keys = "Ctrl+Tab or Z/C switches.";
       result = "An asterisk marks a modified document.";
     }
     ~handle_key view

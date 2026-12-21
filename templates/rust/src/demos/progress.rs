@@ -1,15 +1,17 @@
 //! Progress: how much of a known amount of work is done.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Hint, Key, ProgressOptions, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Progress",
     category: Category::Feedback,
+    kind: Kind::Component,
+    api: &["ui.progress"],
     terms: &["progress bar", "percent", "copy"],
     use_case: "Work of known size, such as copying a file.",
-    keys: "C advances, Z goes back. F/X: Normal, Paused and Disabled.",
+    keys: "C advances, Z goes back.",
     result: "Paused keeps the known value instead of resetting it.",
 };
 
@@ -27,6 +29,8 @@ impl Default for Progress {
 }
 
 impl Demo for Progress {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

@@ -34,9 +34,11 @@ pub const demo = Demo.of(NumberInput, .{
     .info = .{
         .name = "Number input",
         .category = .fields,
+        .kind = .recipe,
+        .api = &.{"ui.button"},
         .terms = &.{ "stepper", "quantity", "spin box", "count" },
         .use = "A small quantity, such as the number of copies.",
-        .keys = "Z/C changes it. F/X: Normal, Step 5 and Disabled.",
+        .keys = "Z/C changes it.",
         .result = "It never leaves 1 to 99, and says so at either end.",
     },
     .file = "number_input",

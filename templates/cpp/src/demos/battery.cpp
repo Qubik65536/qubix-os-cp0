@@ -40,13 +40,16 @@ struct Battery {
     }
 };
 
-constexpr std::string_view terms[] = {"battery", "charging", "DeviceStatus", "status"};
+constexpr std::string_view api[] = {"Context.status"};
+constexpr std::string_view terms[] = {"battery", "charging", "DeviceStatus"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Battery>({
     .info = {
         .name = "Battery",
         .category = Category::runtime,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Show the real charge. The host sends battery and charging events.",
         .keys = "Change the battery and charging in the emulator panel.",

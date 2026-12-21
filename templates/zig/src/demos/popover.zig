@@ -53,10 +53,12 @@ pub const demo = Demo.of(Popover, .{
     .info = .{
         .name = "Popover",
         .category = .views,
+        .kind = .component,
+        .api = &.{ "ui.popover", "ui.listRow" },
         .terms = &.{ "tooltip", "hint", "explain", "help" },
         .use = "A short explanation of one setting, next to it.",
-        .keys = "Z/C moves, Enter shows or hides the hint. F/X: Normal, Extended, Disabled.",
-        .result = "Esc closes the hint first, then leaves.",
+        .keys = "Z/C moves, Enter shows or hides the hint.",
+        .result = "Esc closes the hint, then leaves.",
     },
     .file = "popover",
 });

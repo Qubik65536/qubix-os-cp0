@@ -28,7 +28,7 @@ let last = Array.length lines - visible
 let first = ref 0
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       let step = Control.step key in
@@ -51,14 +51,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "scroll") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Scroll view";
       category = Navigation;
+      kind = Recipe;
       file = "scroll_view";
-      terms = [ "scroll"; "scrollbar"; "long text"; "pager" ];
+      api = [ "ui.scrollBar" ];
+      terms = [ "scroll"; "long text"; "pager" ];
       use_case = "Read text longer than the screen, such as help.";
-      keys = "Z/C scrolls. F/X: Normal, Page and Disabled.";
+      keys = "Z/C scrolls.";
       result = "It stops at the last full view. The bar shows the position.";
     }
     ~handle_key view

@@ -43,9 +43,11 @@ pub const demo = Demo.of(ScrollView, .{
     .info = .{
         .name = "Scroll view",
         .category = .navigation,
-        .terms = &.{ "scroll", "scrollbar", "long text", "pager" },
+        .kind = .recipe,
+        .api = &.{"ui.scrollBar"},
+        .terms = &.{ "scroll", "long text", "pager" },
         .use = "Read text longer than the screen, such as help.",
-        .keys = "Z/C scrolls. F/X: Normal, Page and Disabled.",
+        .keys = "Z/C scrolls.",
         .result = "It stops at the last full view. The bar shows the position.",
     },
     .file = "scroll_view",

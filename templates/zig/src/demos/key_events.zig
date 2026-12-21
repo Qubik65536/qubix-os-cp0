@@ -56,8 +56,10 @@ pub const demo = Demo.of(KeyEvents, .{
     .info = .{
         .name = "Key events",
         .category = .input,
-        .terms = &.{ "KeyEvent", "handleKey", "modifiers", "repeat", "release", "ctrl", "Fn" },
-        .use = "What an app receives for a key: the key, down, repeat or up, and its modifiers.",
+        .kind = .helper,
+        .api = &.{ "KeyEvent", "KeyEvent.is", "NamedKey" },
+        .terms = &.{ "handleKey", "modifiers", "repeat", "release", "ctrl", "Fn" },
+        .use = "What an app gets for a key: the key, its phase and its modifiers.",
         .keys = "Type fxzc, then Fn with the same keys, then Ctrl+C. Hold a key down.",
         .result = "Fn+F/X/Z/C arrive as up, down, left and right. A held key repeats until it comes up.",
     },

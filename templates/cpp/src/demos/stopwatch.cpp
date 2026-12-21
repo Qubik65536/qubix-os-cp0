@@ -62,13 +62,16 @@ struct Stopwatch {
     }
 };
 
-constexpr std::string_view terms[] = {"timer", "tick", "lap", "time"};
+constexpr std::string_view api[] = {"tickInterval", "tick"};
+constexpr std::string_view terms[] = {"timer", "lap", "time"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Stopwatch>({
     .info = {
         .name = "Stopwatch",
         .category = Category::recipes,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "Time with ticks: ten a second while running, none while stopped.",
         .keys = "Space starts and stops. Enter takes a lap. Backspace resets when stopped.",

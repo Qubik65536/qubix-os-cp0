@@ -38,9 +38,11 @@ pub const demo = Demo.of(DescriptionList, .{
     .info = .{
         .name = "Description list",
         .category = .data,
+        .kind = .component,
+        .api = &.{"ui.descriptionList"},
         .terms = &.{ "properties", "details", "key value", "info" },
         .use = "Named properties of one thing, such as a track.",
-        .keys = "Z/C selects a property. F/X: Normal, Long value and Disabled.",
+        .keys = "Z/C selects a property.",
         .result = "Long values end in ... and the labels stay aligned.",
     },
     .file = "description_list",

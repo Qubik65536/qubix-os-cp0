@@ -49,13 +49,16 @@ struct FrameSize {
     }
 };
 
-constexpr std::string_view terms[] = {"frameSize", "scale", "setScale", "resolution"};
+constexpr std::string_view api[] = {"Canvas.frameSize", "width", "height"};
+constexpr std::string_view terms[] = {"scale", "setScale", "resolution"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<FrameSize>({
     .info = {
         .name = "Frame size",
         .category = Category::drawing,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Apps draw in 320 by 170 logical pixels. The host may ask for more.",
         .keys = "Z/C picks a scale. Change the zoom in the emulator panel too.",

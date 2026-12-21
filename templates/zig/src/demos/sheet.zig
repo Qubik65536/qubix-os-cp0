@@ -43,9 +43,11 @@ pub const demo = Demo.of(Sheet, .{
     .info = .{
         .name = "Sheet",
         .category = .views,
+        .kind = .component,
+        .api = &.{ "ui.sheet", "ui.list" },
         .terms = &.{ "bottom sheet", "details", "drawer", "panel" },
         .use = "Details of one item without leaving the list, such as a track.",
-        .keys = "Enter opens or closes; Esc closes. F/X: Normal, Expanded and Disabled.",
+        .keys = "Enter opens or closes; Esc closes.",
         .result = "A strip of the list always stays visible above it.",
     },
     .file = "sheet",

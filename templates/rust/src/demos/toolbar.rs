@@ -1,15 +1,17 @@
 //! Toolbar: a row of actions. Z/C moves, Enter applies, and active styles stay marked.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Align, Element, Hint, Key, Role, Space, TabsState, Ui, ROW_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Toolbar",
     category: Category::Actions,
+    kind: Kind::Recipe,
+    api: &["TabsState"],
     terms: &["formatting", "tools", "bold"],
     use_case: "Several actions side by side, such as text styles in Editor.",
-    keys: "Z/C moves, Enter applies or removes. F/X: Normal, Compact and Disabled.",
+    keys: "Z/C moves, Enter applies or removes.",
     result: "Applied styles stay filled while the focus moves on.",
 };
 
@@ -44,6 +46,8 @@ pub struct Toolbar {
 }
 
 impl Demo for Toolbar {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

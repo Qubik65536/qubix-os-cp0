@@ -1,13 +1,15 @@
 //! Key events: every press, repeat and release as the app gets it, with its modifiers.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Key events",
     category: Category::Input,
-    terms: &["KeyEvent", "handleKey", "modifiers", "repeat", "release", "ctrl", "Fn"],
-    use_case: "What an app receives for a key: the key, down, repeat or up, and its modifiers.",
+    kind: Kind::Helper,
+    api: &["KeyEvent", "KeyEvent.is", "NamedKey"],
+    terms: &["handleKey", "modifiers", "repeat", "release", "ctrl", "Fn"],
+    use_case: "What an app gets for a key: the key, its phase and its modifiers.",
     keys: "Type fxzc, then Fn with the same keys, then Ctrl+C. Hold a key down.",
     result: "Fn+F/X/Z/C arrive as up, down, left and right. A held key repeats until it comes up.",
 };

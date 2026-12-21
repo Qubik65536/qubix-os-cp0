@@ -20,7 +20,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
       Stay
     end
   else
-    match Control.handle_key control key with
+    match Control.handle_key key with
     | Some reply -> reply
     | None ->
         if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
@@ -42,14 +42,16 @@ let view () =
     |> sheet shown
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Sheet";
       category = Views;
+      kind = Component;
       file = "sheet";
+      api = [ "ui.sheet"; "ui.list" ];
       terms = [ "bottom sheet"; "details"; "drawer"; "panel" ];
       use_case = "Details of one item without leaving the list, such as a track.";
-      keys = "Enter opens or closes; Esc closes. F/X: Normal, Expanded and Disabled.";
+      keys = "Enter opens or closes; Esc closes.";
       result = "A strip of the list always stays visible above it.";
     }
     ~handle_key view

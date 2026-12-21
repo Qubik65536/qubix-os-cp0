@@ -1,11 +1,13 @@
 //! Event log: a scrolling record of what happened, newest at the bottom.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Hint, Key, Nav, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Event log",
     category: Category::Recipes,
+    kind: Kind::Recipe,
+    api: &["tickInterval", "tick"],
     terms: &["log", "history", "scroll", "timestamps"],
     use_case: "Keep the last twenty events and scroll through them.",
     keys: "Press 1, 2 and 3 a few times. F/X scrolls, Backspace clears.",

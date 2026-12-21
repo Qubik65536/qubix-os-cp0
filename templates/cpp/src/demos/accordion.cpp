@@ -17,11 +17,13 @@ struct Accordion {
     Control<State> control{states};
     bool open = false;
 
+    /// The guide picked another state.
+    void state_changed() {
+        open = control.state() == State::details;
+    }
+
     Reply handle_key(const qubix::Key &key) {
-        if (auto reply = control.handle_key(key)) {
-            if (control.changed) open = control.state() == State::details;
-            return *reply;
-        }
+        if (auto reply = control.handle_key(key)) return *reply;
         if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;
         open = !open;
         control.result = open ? "Expanded" : "Collapsed";
@@ -39,6 +41,7 @@ struct Accordion {
     }
 };
 
+constexpr std::string_view api[] = {"ui.accordion", "ui.descriptionList"};
 constexpr std::string_view terms[] = {"expand", "collapse", "section", "show more"};
 } // namespace
 
@@ -46,9 +49,11 @@ extern constexpr Demo demo = Demo::of<Accordion>({
     .info = {
         .name = "Accordion",
         .category = Category::navigation,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Details that most people skip, such as extra audio settings.",
-        .keys = "Enter opens or closes. F/X: Normal, Details and Disabled.",
+        .keys = "Enter opens or closes.",
         .result = "Closed, a summary line still shows the values.",
     },
     .file = "accordion",

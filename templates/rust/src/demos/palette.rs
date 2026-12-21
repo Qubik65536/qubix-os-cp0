@@ -1,12 +1,14 @@
 //! Palette: the colour roles of a theme. Apps ask for a role, never for a colour.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{builtin_theme, key, nav, theme_name, Align, Hint, Key, Nav, Role, Space, Ui, COMPACT_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Palette",
     category: Category::Style,
-    terms: &["Theme", "colour role", "color", "theme.main", "highlight"],
+    kind: Kind::Helper,
+    api: &["Theme", "BuiltInTheme", "Role"],
+    terms: &["colour role", "color", "theme.main", "highlight"],
     use_case: "Ask for a role such as main or highlight. The theme picks the colour.",
     keys: "F/X selects a role. Z/C switches the default and orange themes.",
     result: "The same role has another colour in each theme. The code stays.",

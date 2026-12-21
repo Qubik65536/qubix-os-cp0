@@ -1,12 +1,14 @@
 //! Fonts: the three sizes of the kit's monospaced font.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{advance, cap_height, key, nav, Font, Hint, Key, Nav, Role, Space, Ui, WIDTH};
 
 pub static INFO: Info = Info {
     name: "Fonts",
     category: Category::Style,
-    terms: &["mono", "small", "clock", "Font", "measure", "text"],
+    kind: Kind::Helper,
+    api: &["mono", "small", "clock", "Font"],
+    terms: &["measure", "text"],
     use_case: "One typeface in three sizes: small labels, body text and the big clock.",
     keys: "Z/C switches between small, mono and clock.",
     result: "Mono fits 40 characters on a line. Measures stay the same at every scale.",

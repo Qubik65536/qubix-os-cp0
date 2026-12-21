@@ -81,9 +81,16 @@ fn catalogueScreen(c: *kit.Canvas, mode: Mode, selected: u32, lines: *std.mem.Sp
             screens.searchScreen(&ui, &query, &state, collect(lines, &names));
         },
         .guide => {
-            var parts: [5][]const u8 = @splat("");
+            var parts: [6][]const u8 = @splat("");
             for (&parts) |*part| part.* = lines.next() orelse "";
-            _ = screens.guideScreen(&ui, parts[0], parts[1], parts[2], parts[3], parts[4]);
+            _ = screens.guideScreen(&ui, .{
+                .title = parts[0],
+                .kind = std.meta.stringToEnum(screens.Kind, parts[1]) orelse .component,
+                .use = parts[2],
+                .keys = parts[3],
+                .result = parts[4],
+                .source = parts[5],
+            });
         },
         else => unreachable,
     }

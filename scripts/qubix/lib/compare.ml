@@ -30,8 +30,9 @@ let state ~theme ~scale =
 (* The keys every demo gets, each followed by a frame. Esc comes last: it leaves. *)
 let tried = [ "c"; "c"; "z"; "x"; "x"; "f"; "enter"; "space"; "a"; "1"; "backspace"; "ctrl+c"; "ctrl+v"; "tab"; "enter" ]
 
-(* Opens a demo by searching for its name, tries its keys, time, a held key, the guide and the
-   device state, and leaves. With `full` false it only opens the demo. *)
+(* Opens a demo by searching for its name, tries its keys, time, a held key, the guide and a
+   state picked there, and the device state, and leaves. With `full` false it only opens the
+   demo. *)
 let walk ~name ~full =
   let opened = key "space" @ typed name @ [ frame "search" ] @ key "enter" @ [ frame "open" ] in
   if not full then opened
@@ -44,6 +45,9 @@ let walk ~name ~full =
     @ [ frame "enter released" ]
     @ key "help"
     @ [ Frame { label = "guide"; mask = Some (130, 152) } ]
+    (* In a control demo's guide C picks the next state, which the demo then shows. *)
+    @ key "c"
+    @ [ Frame { label = "guide c"; mask = Some (130, 152) } ]
     @ key "esc"
     @ [ frame "guide closed"; Send "battery 15"; Send "charging on"; Send "wifi 0"; Send "cap lora"; frame "device state" ]
     (* Lines that are no events change nothing. *)

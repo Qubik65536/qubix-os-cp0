@@ -78,9 +78,11 @@ pub const demo = Demo.of(Image, .{
     .info = .{
         .name = "Image",
         .category = .views,
-        .terms = &.{ "picture", "cover", "album art", "thumbnail", "Canvas.image", "pixels" },
+        .kind = .recipe,
+        .api = &.{ "Canvas.image", "Canvas.fillPolygon", "ui.paint" },
+        .terms = &.{ "picture", "cover", "album art", "thumbnail", "pixels" },
         .use = "A picture, such as album art, with its name beside it.",
-        .keys = "Z/C chooses a cover. F/X: Normal, Missing and Disabled.",
+        .keys = "Z/C chooses a cover.",
         .result = "Missing art shows the name in its place. The layout stays.",
     },
     .file = "image",

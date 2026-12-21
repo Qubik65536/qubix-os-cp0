@@ -2,13 +2,15 @@
 
 use std::f32::consts::TAU;
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Canvas, Hint, Key, Nav, Rect, Space, Theme, Ui};
 
 pub static INFO: Info = Info {
     name: "Shapes",
     category: Category::Drawing,
-    terms: &["fill", "stroke", "strokeCorners", "fillPolygon", "Rect"],
+    kind: Kind::Helper,
+    api: &["Canvas.fill", "Canvas.stroke", "Canvas.strokeCorners", "Canvas.fillPolygon", "ui.paint"],
+    terms: &["Rect"],
     use_case: "The canvas draws rectangles, outlines, corners and convex polygons.",
     keys: "Z/C turns the triangle. F/X makes it bigger or smaller.",
     result: "Polygon edges are anti-aliased at every turn. Rectangles stay sharp.",

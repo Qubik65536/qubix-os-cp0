@@ -35,6 +35,7 @@ struct Badge {
     }
 };
 
+constexpr std::string_view api[] = {"ui.badge", "ui.tile"};
 constexpr std::string_view terms[] = {"count", "unread", "dot"};
 } // namespace
 
@@ -42,9 +43,11 @@ extern constexpr Demo demo = Demo::of<Badge>({
     .info = {
         .name = "Badge",
         .category = Category::feedback,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "A count that waits for you, such as unread messages.",
-        .keys = "Z/C changes the count. F/X: Normal, Compact and Disabled.",
+        .keys = "Z/C changes the count.",
         .result = "Above 99 it shows 99+. At zero it disappears.",
     },
     .file = "badge",

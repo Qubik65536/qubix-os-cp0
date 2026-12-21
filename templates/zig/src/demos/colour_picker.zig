@@ -42,9 +42,11 @@ pub const demo = Demo.of(ColourPicker, .{
     .info = .{
         .name = "Colour picker",
         .category = .fields,
+        .kind = .recipe,
+        .api = &.{ "Role", "TabsState" },
         .terms = &.{ "color picker", "colour role", "accent", "swatch" },
         .use = "Let someone pick a theme colour by its role name.",
-        .keys = "Z/C chooses a role. F/X: Normal, Contrast and Disabled.",
+        .keys = "Z/C chooses a role.",
         .result = "The role name names the choice, so it survives a theme change.",
     },
     .file = "colour_picker",

@@ -41,6 +41,7 @@ struct DatePicker {
     }
 };
 
+constexpr std::string_view api[] = {"Date.fromDays"};
 constexpr std::string_view terms[] = {"calendar", "day", "Date"};
 } // namespace
 
@@ -48,9 +49,11 @@ extern constexpr Demo demo = Demo::of<DatePicker>({
     .info = {
         .name = "Date picker",
         .category = Category::fields,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "A day, such as for an event.",
-        .keys = "Z/C moves a day. F/X: Normal, Week and Disabled.",
+        .keys = "Z/C moves a day.",
         .result = "Crossing the end of a month says so. Dec 31 leads to Jan 1.",
     },
     .file = "date_picker",

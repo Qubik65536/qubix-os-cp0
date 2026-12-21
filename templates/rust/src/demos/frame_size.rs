@@ -1,12 +1,14 @@
 //! Frame size: the bytes of one frame at each render scale.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Hint, Key, Nav, Role, Space, Ui, HEIGHT, WIDTH};
 
 pub static INFO: Info = Info {
     name: "Frame size",
     category: Category::Drawing,
-    terms: &["frameSize", "scale", "setScale", "resolution"],
+    kind: Kind::Helper,
+    api: &["Canvas.frameSize", "width", "height"],
+    terms: &["scale", "setScale", "resolution"],
     use_case: "Apps draw in 320 by 170 logical pixels. The host may ask for more.",
     keys: "Z/C picks a scale. Change the zoom in the emulator panel too.",
     result: "Twice the scale means four times the bytes.",

@@ -1,11 +1,13 @@
 //! Form: two fields and a save, with validation that keeps the last good value.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, text_width, Align, Element, Field, FieldOutcome, Hint, Key, ListItem, Role, Space, Ui, FIELD_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Form",
     category: Category::Recipes,
+    kind: Kind::Recipe,
+    api: &["TextField", "ui.input", "ui.listRow"],
     terms: &["validation", "fields", "tab", "save"],
     use_case: "Several fields, Tab between them, and checks before saving.",
     keys: "Tab to Quantity, type x, then Save with Enter. Fix it and save again. Ctrl+Space types Pinyin.",

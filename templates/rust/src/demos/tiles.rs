@@ -1,15 +1,17 @@
 //! Tiles: a full Home grid, six tiles a page, with the same movement as Home.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use crate::ui::{direction, turn_page, COLUMNS, PER_PAGE};
 use qubix::{icon, key, Element, Hint, Key, Role, Space, Ui, SCREEN_GAP};
 
 pub static INFO: Info = Info {
     name: "Tiles",
     category: Category::Widgets,
-    terms: &["drawTile", "grid", "home"],
+    kind: Kind::Component,
+    api: &["ui.tile", "drawTile", "ui.pages"],
+    terms: &["grid", "home"],
     use_case: "A launcher-style grid: big targets that four keys reach.",
-    keys: "F/X/Z/C move, also across the page edge. Enter opens a placeholder, Esc returns.",
+    keys: "F/X/Z/C move, across the page edge too. Enter opens, Esc returns.",
     result: "A short last row ends at its last tile. The selection survives the placeholder.",
 };
 

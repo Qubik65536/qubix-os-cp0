@@ -1,6 +1,7 @@
-// What the proposed controls share: states along the top that F/X steps through, a line for
+// What the proposed controls share: states along the top, which the guide picks, a line for
 // the result of the last action, and the hint bar. Control is that frame; the functions after
-// it read the keys that change a control.
+// it read the keys that change a control. The demo keeps every key but Esc, so F/X can move
+// through a menu and letters can type into a field.
 #pragma once
 
 #include "demo.hpp"
@@ -21,31 +22,31 @@ constexpr std::string_view disabled_result = "Disabled: no change";
 /// The frame of a control demo: its states along the top, the control in the middle, the
 /// result of the last key under it, and the hints. State lists the states, such as
 /// enum class State { normal, mixed, disabled }, and names are what the strip shows. The one
-/// called disabled refuses every key.
+/// called disabled refuses every key. The guide picks the state (see Demo::of).
 template <class State> struct Control {
     std::span<const std::string_view> names;
-    qubix::TabsState states{.vertical = true};
+    qubix::TabsState states{};
     /// What the last key did, or why it did nothing.
     std::string_view result = {};
-    /// The last key moved to another state, so a demo can reset what the state starts with.
-    bool changed = false;
 
     State state() const { return static_cast<State>(states.selected); }
+    size_t index() const { return states.selected; }
     bool disabled() const { return state() == State::disabled; }
 
-    /// The keys every control shares: Esc leaves, and F/X moves to another state and clears
-    /// the result. None when the key is the control's own.
-    std::optional<Reply> handle_key(const qubix::Key &key) {
-        changed = false;
+    /// Moves to another state, as the guide does, and clears the result.
+    void select(size_t to) {
+        states.selected = std::min(to, names.size() - 1);
+        result = {};
+    }
+
+    /// The keys every control shares: Esc leaves. None when the key is the control's own.
+    std::optional<Reply> handle_key(const qubix::Key &key) const {
         if (!key.down) return Reply::stay;
         // Moving and adjusting repeat while a key is held. Every other key acts once for each
         // press, so a held Enter checks a box once.
         if (key.repeat && !ui::direction(key)) return Reply::stay;
         if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-        if (!states.handle_key(key, names.size())) return std::nullopt;
-        result = {};
-        changed = true;
-        return Reply::stay;
+        return std::nullopt;
     }
 
     /// In the Disabled state, says that the key changes nothing. Returns whether it did.
@@ -54,13 +55,12 @@ template <class State> struct Control {
         return disabled();
     }
 
-    /// The screen: the control's own hints, then F/X and Fn+H while they fit. A control that
-    /// fills the width, such as a list or a table, lines up with the states above it; a
-    /// narrower one sits in the middle.
+    /// The screen: the control's own hints, then Fn+H while it fits. A control that fills the
+    /// width, such as a list or a table, lines up with the states above it; a narrower one
+    /// sits in the middle.
     void view(qubix::Ui &screen, std::span<const qubix::Hint> hints, qubix::Element control) const {
         screen.hints(hints);
-        screen.hint("f/x", "state");
-        screen.hint("fn+h", "help");
+        screen.hint("fn+h", "state");
         screen.add(screen.tabs(states, names, {.style = qubix::TabStyle::segmented}),
                    screen.column().grow().center().child(control),
                    screen.text(result).color(qubix::Role::highlight).padding(qubix::Space::small));

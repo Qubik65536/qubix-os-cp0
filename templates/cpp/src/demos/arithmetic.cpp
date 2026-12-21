@@ -140,6 +140,7 @@ struct Arithmetic {
     }
 };
 
+constexpr std::string_view api[] = {"TextField", "ui.input"};
 constexpr std::string_view terms[] = {"calculator", "parser", "expression", "repl"};
 } // namespace
 
@@ -147,6 +148,8 @@ extern constexpr Demo demo = Demo::of<Arithmetic>({
     .info = {
         .name = "Arithmetic",
         .category = Category::recipes,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "A line editor and a small parser: a starting point for a calculator.",
         .keys = "Type (1 + 2) * 3 / 4 and press Enter. Then try 1 / 0.",

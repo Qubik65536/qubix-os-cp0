@@ -50,13 +50,16 @@ struct Blending {
     }
 };
 
-constexpr std::string_view terms[] = {"blendPixel", "alpha", "opacity", "transparency"};
+constexpr std::string_view api[] = {"Canvas.blendPixel", "ui.paint"};
+constexpr std::string_view terms[] = {"alpha", "opacity", "transparency"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Blending>({
     .info = {
         .name = "Blending",
         .category = Category::drawing,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Mix a colour over what is already drawn, for shadows and highlights.",
         .keys = "Z/C lowers or raises the opacity in steps of 32.",

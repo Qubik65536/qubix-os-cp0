@@ -10,11 +10,12 @@ let network = 1
 
 let current = ref 0
 
+(* The guide picked another state. *)
+let state_changed () = current := min !current network
+
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
-  | Some reply ->
-      if control.changed then current := min !current network;
-      reply
+  match Control.handle_key key with
+  | Some reply -> reply
   | None ->
       let step = Control.step key in
       if step <> 0 && not (Control.refused control) then
@@ -30,14 +31,16 @@ let view () =
   Qubix.Ui.steps names !current ?failed ~disabled:(Control.disabled control) |> Control.view control ~hints:[ ("z/c", "step") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control ~state_changed)
     {
       name = "Steps";
       category = Navigation;
+      kind = Component;
       file = "steps";
+      api = [ "ui.steps" ];
       terms = [ "progress"; "wizard"; "setup"; "stepper" ];
       use_case = "A sequence such as setup: done, current and still to come.";
-      keys = "Z/C moves between steps. F/X: Normal, Error and Disabled.";
+      keys = "Z/C moves between steps.";
       result = "An error stops you moving past it until it is fixed.";
     }
     ~handle_key view

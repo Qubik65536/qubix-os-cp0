@@ -22,14 +22,14 @@ struct Spinner {
     bool running = false;
     float angle = 0;
 
+    /// The guide picked another state.
+    void state_changed() {
+        running = false;
+        if (control.state() == State::retry) control.result = "Refresh failed. Enter retries.";
+    }
+
     Reply handle_key(const qubix::Key &key) {
-        if (auto reply = control.handle_key(key)) {
-            if (control.changed) {
-                running = false;
-                if (control.state() == State::retry) control.result = "Refresh failed. Enter retries.";
-            }
-            return *reply;
-        }
+        if (auto reply = control.handle_key(key)) return *reply;
         if (!qubix::is(key, QUBIX_KEY_ENTER) || control.refused()) return Reply::stay;
         running = !running;
         control.result = running ? "Refreshing" : "Stopped";
@@ -50,6 +50,7 @@ struct Spinner {
     }
 };
 
+constexpr std::string_view api[] = {"ui.spinner"};
 constexpr std::string_view terms[] = {"loading", "busy", "activity", "refresh"};
 } // namespace
 
@@ -57,9 +58,11 @@ extern constexpr Demo demo = Demo::of<Spinner>({
     .info = {
         .name = "Spinner",
         .category = Category::feedback,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Work of unknown length, such as refreshing the Store.",
-        .keys = "Enter starts or stops. F/X: Normal, Retry and Disabled.",
+        .keys = "Enter starts or stops.",
         .result = "Stopped, it asks for no ticks, so the app sleeps.",
     },
     .file = "spinner",

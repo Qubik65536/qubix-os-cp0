@@ -1,15 +1,17 @@
 //! Tabs: several documents in one place. Ctrl+Tab moves to the next.
 
-use crate::control::{states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Hint, Key, Role, Space, TabsEvent, TabsOptions, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Tabs",
     category: Category::Navigation,
+    kind: Kind::Component,
+    api: &["ui.tabs", "TabsState", "TabsState.next"],
     terms: &["documents", "ctrl+tab", "pages"],
     use_case: "Several documents or views in one place, as in Editor.",
-    keys: "Ctrl+Tab or Z/C switches. F/X: Normal, Modified and Disabled.",
+    keys: "Ctrl+Tab or Z/C switches.",
     result: "An asterisk marks a modified document.",
 };
 
@@ -24,9 +26,14 @@ pub struct Tabs {
 }
 
 impl Demo for Tabs {
+    guide_picks_states!();
+
+    fn state_changed(&mut self) {
+        self.documents.disabled = self.control.disabled();
+    }
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
-            self.documents.disabled = self.control.disabled();
             return reply;
         }
         let next = key.is(key::TAB) && key.ctrl;

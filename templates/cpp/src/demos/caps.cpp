@@ -41,6 +41,7 @@ struct Caps {
     }
 };
 
+constexpr std::string_view api[] = {"Context.status"};
 constexpr std::string_view terms[] = {"cap", "lora", "cc1101", "hardware"};
 } // namespace
 
@@ -48,6 +49,8 @@ extern constexpr Demo demo = Demo::of<Caps>({
     .info = {
         .name = "Caps",
         .category = Category::runtime,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Some apps need a cap. Show what works with the one attached.",
         .keys = "Switch caps in the emulator panel.",

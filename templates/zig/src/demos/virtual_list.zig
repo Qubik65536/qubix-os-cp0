@@ -38,9 +38,11 @@ pub const demo = Demo.of(VirtualList, .{
     .info = .{
         .name = "Virtual list",
         .category = .data,
+        .kind = .recipe,
+        .api = &.{ "ListState", "ui.listRow" },
         .terms = &.{ "long list", "lazy", "thousand rows", "performance" },
         .use = "A very long list, such as a log, drawn only where it shows.",
-        .keys = "Z/C moves a row. F/X: Normal, Jump 100 and Disabled.",
+        .keys = "Z/C moves a row.",
         .result = "Four rows are drawn at any position, from the first to 1000.",
     },
     .file = "virtual_list",

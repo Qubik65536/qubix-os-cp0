@@ -1,15 +1,17 @@
 //! Description list: labels and values aligned, with long values shortened.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{DescriptionListOptions, Hint, Key, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Description list",
     category: Category::Data,
+    kind: Kind::Component,
+    api: &["ui.descriptionList"],
     terms: &["properties", "details", "key value", "info"],
     use_case: "Named properties of one thing, such as a track.",
-    keys: "Z/C selects a property. F/X: Normal, Long value and Disabled.",
+    keys: "Z/C selects a property.",
     result: "Long values end in ... and the labels stay aligned.",
 };
 
@@ -31,6 +33,8 @@ impl DescriptionList {
 }
 
 impl Demo for DescriptionList {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

@@ -1,15 +1,17 @@
 //! Editor: several lines of text with a cursor. Read only lets the cursor move but not change.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{advance, key, line_height, Corner, Font, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Editor",
     category: Category::Views,
+    kind: Kind::Simulation,
+    api: &[],
     terms: &["text area", "multiline", "cursor", "notes"],
-    use_case: "Text over several lines, such as a note.",
-    keys: "Z/C moves the cursor, Enter inserts an a. F/X: Normal, Read only, Disabled.",
+    use_case: "Text over several lines, as a note.",
+    keys: "Z/C moves the cursor, Enter inserts an a.",
     result: "Read only still moves the cursor but changes nothing.",
 };
 
@@ -67,6 +69,8 @@ impl Editor {
 }
 
 impl Demo for Editor {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

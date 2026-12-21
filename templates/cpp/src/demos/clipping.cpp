@@ -54,6 +54,7 @@ struct Clipping {
     }
 };
 
+constexpr std::string_view api[] = {"Canvas.fill", "Canvas.stroke", "ui.paint"};
 constexpr std::string_view terms[] = {"clip", "bounds", "edge", "offscreen"};
 } // namespace
 
@@ -61,6 +62,8 @@ extern constexpr Demo demo = Demo::of<Clipping>({
     .info = {
         .name = "Clipping",
         .category = Category::drawing,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Shapes can start or end outside the screen, as when scrolling.",
         .keys = "F/X/Z/C move the rectangle past each edge.",

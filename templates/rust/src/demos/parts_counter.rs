@@ -1,12 +1,14 @@
 //! Parts counter: a small app. Count three kinds of parts and reset with a confirmation.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Hint, Key, ListItem, ListOptions, ListState, Nav, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Parts counter",
     category: Category::Recipes,
-    terms: &["counter", "confirm", "list", "inventory"],
+    kind: Kind::Recipe,
+    api: &["ui.list", "ListState", "ui.dialog"],
+    terms: &["counter", "confirm", "inventory"],
     use_case: "A list, values that change in place, and a question before losing data.",
     keys: "F/X picks a part, Z/C counts. Backspace asks to reset; Esc cancels.",
     result: "Cancelling keeps every count. The total follows each change.",

@@ -51,9 +51,11 @@ pub const demo = Demo.of(Table, .{
     .info = .{
         .name = "Table",
         .category = .data,
+        .kind = .component,
+        .api = &.{ "ui.table", "TableColumn" },
         .terms = &.{ "columns", "grid", "sort", "levels" },
         .use = "Rows with several values each, such as track levels.",
-        .keys = "Z/C selects a row. F/X: Normal, By peak and Disabled.",
+        .keys = "Z/C selects a row.",
         .result = "Numbers align on the right in both orders.",
     },
     .file = "table",

@@ -355,15 +355,19 @@ void a_view_gets_the_context_and_ends_its_frame() {
 enum class State { normal, mixed, disabled };
 constexpr std::string_view states[] = {"Normal", "Mixed", "Disabled"};
 
-void a_control_changes_state_and_refuses_when_disabled() {
-    const char *test = "a control's F/X change its state, and Disabled refuses";
+void a_control_leaves_its_keys_to_the_demo_and_refuses_when_disabled() {
+    const char *test = "a control leaves F/X to the demo, the guide picks its state, and Disabled refuses";
     control::Control<State> control{states};
+    qubix::Key held_x = character('x'), held_enter = named(QUBIX_KEY_ENTER);
+    held_x.repeat = held_enter.repeat = true;
+    check(!control.handle_key(character('x')) && !control.handle_key(held_x) && control.index() == 0, test, "x is the demo's own");
+    check(!control.handle_key(named(QUBIX_KEY_ENTER)), test, "enter is the control's own");
+    check(control.handle_key(held_enter) == Reply::stay, test, "a held Enter acted again");
     control.result = "Labels included";
-    check(control.handle_key(character('x')) == Reply::stay && control.state() == State::mixed && control.changed, test, "x");
-    check(control.result.empty(), test, "the result stayed");
-    check(!control.handle_key(named(QUBIX_KEY_ENTER)) && !control.changed, test, "enter is the control's own");
+    control.select(1);
+    check(control.state() == State::mixed && control.result.empty(), test, "select");
     check(!control.refused(), test, "Mixed refused");
-    control.handle_key(character('x'));
+    control.select(9);
     check(control.disabled() && control.refused() && control.result == control::disabled_result, test, "Disabled");
     check(control.handle_key(named(QUBIX_KEY_ESC)) == Reply::leave, test, "esc");
     check(control.handle_key({QUBIX_KEY_CHARACTER, 'x', false, false, false, false, false, false, false}) == Reply::stay && control.disabled(), test, "a release");
@@ -378,17 +382,35 @@ struct Turning : Still {
     std::optional<uint32_t> tick_interval() const { return 40; }
     void tick(uint32_t elapsed_ms) { elapsed += elapsed_ms; }
 };
+struct Picked : Still {
+    control::Control<State> control{states};
+    bool mixed = false;
+    void state_changed() { mixed = control.state() == State::mixed; }
+};
 
 void a_demo_of_a_struct_ticks_only_if_it_animates() {
     const char *test = "a demo written as a struct ticks only if it animates";
-    constexpr Info info{.name = "Turning", .category = Category::views, .terms = {}, .use = "", .keys = "", .result = ""};
+    constexpr Info info{.name = "Turning", .category = Category::views, .kind = Kind::component, .api = {}, .terms = {}, .use = "", .keys = "", .result = ""};
     constexpr Demo still = Demo::of<Still>({.info = info, .file = "still"});
     constexpr Demo turning = Demo::of<Turning>({.info = info, .file = "turning"});
-    check(still.view && !still.tick && !still.tick_interval, test, "still");
+    check(still.view && !still.tick && !still.tick_interval && !still.states && !still.pick, test, "still");
     check(turning.tick && turning.tick_interval && turning.tick_interval() == 40, test, "turning");
     turning.tick(25);
     turning.tick(25);
     check(Instance<Turning>::state().elapsed == 50, test, "the state was not kept");
+    turning.reset();
+    check(Instance<Turning>::state().elapsed == 0, test, "reset kept the state");
+}
+
+void a_control_demo_lets_its_guide_pick_the_state() {
+    const char *test = "a control demo gives its guide the states, and a pick tells the demo";
+    constexpr Info info{.name = "Picked", .category = Category::actions, .kind = Kind::component, .api = {}, .terms = {}, .use = "", .keys = "", .result = ""};
+    constexpr Demo picked = Demo::of<Picked>({.info = info, .file = "picked"});
+    check(picked.states && picked.states().size() == std::size(states) && picked.state() == 0, test, "the states");
+    picked.pick(1);
+    check(picked.state() == 1 && Instance<Picked>::state().mixed, test, "state_changed wasn't called");
+    picked.reset();
+    check(picked.state() == 0 && !Instance<Picked>::state().mixed, test, "reset");
 }
 
 void files_and_devices_reach_the_kit() {
@@ -432,7 +454,8 @@ int run_wrapper_tests() {
     a_table_sends_its_cells_row_by_row();
     a_view_gets_the_context_and_ends_its_frame();
     the_small_screen_of_the_documents_builds();
-    a_control_changes_state_and_refuses_when_disabled();
+    a_control_leaves_its_keys_to_the_demo_and_refuses_when_disabled();
     a_demo_of_a_struct_ticks_only_if_it_animates();
+    a_control_demo_lets_its_guide_pick_the_state();
     return failures;
 }

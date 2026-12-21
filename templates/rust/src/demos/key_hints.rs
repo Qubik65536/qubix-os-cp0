@@ -1,12 +1,14 @@
 //! Key hints: the keys of a screen and what they do, at the bottom.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Hint, Key, Role, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Key hints",
     category: Category::Widgets,
-    terms: &["drawHintBar", "hint bar", "Hint"],
+    kind: Kind::Component,
+    api: &["ui.hints", "drawHintBar", "Hint"],
+    terms: &["hint bar"],
     use_case: "The keys a screen answers to, so nobody has to remember them.",
     keys: "Z/C switches between Home, Search and an app.",
     result: "Short key names in badges, actions beside them, page dots at the right end.",

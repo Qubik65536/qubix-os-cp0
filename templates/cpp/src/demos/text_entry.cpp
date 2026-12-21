@@ -56,16 +56,19 @@ struct TextEntry {
     }
 };
 
-constexpr std::string_view terms[] = {"drawTextField", "typing", "field", "input"};
+constexpr std::string_view api[] = {"ui.input", "TextField", "drawTextField"};
+constexpr std::string_view terms[] = {"typing", "field"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<TextEntry>({
     .info = {
         .name = "Text entry",
         .category = Category::input,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Typing into a field. Plain letters type, so they cannot move.",
-        .keys = "Type fxzc: they appear as text. Ctrl+Space types Pinyin. Ctrl+U clears, Enter commits.",
+        .keys = "Type fxzc: it is text. Ctrl+Space: Pinyin. Ctrl+U clears, Enter commits.",
         .result = "The field stops at 30 bytes: a Chinese character takes 3. Committed lines list below.",
     },
     .file = "text_entry",

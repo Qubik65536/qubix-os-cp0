@@ -11,11 +11,12 @@ let guesses = [| 15; 12; 10 |]
 
 let loaded = ref false
 
+(* The guide picked another state. *)
+let state_changed () = loaded := false
+
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
-  | Some reply ->
-      if control.changed then loaded := false;
-      reply
+  match Control.handle_key key with
+  | Some reply -> reply
   | None ->
       if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
         loaded := not !loaded;
@@ -43,14 +44,16 @@ let view () =
   content |> Qubix.Ui.disabled (Control.disabled control) |> Control.view control ~hints:[ ("ent", "load") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control ~state_changed)
     {
       name = "Skeleton";
       category = Feedback;
+      kind = Component;
       file = "skeleton";
+      api = [ "ui.skeleton"; "ui.emptyState" ];
       terms = [ "loading"; "placeholder"; "shimmer"; "empty" ];
       use_case = "Rows that are on their way, such as a folder being read.";
-      keys = "Enter loads or unloads. F/X: Normal, No results and Disabled.";
+      keys = "Enter loads or unloads.";
       result = "Rows keep their places when content arrives. Empty says so.";
     }
     ~handle_key view

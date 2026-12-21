@@ -40,8 +40,10 @@ let demo =
     {
       name = "Battery";
       category = Runtime;
+      kind = Helper;
       file = "battery";
-      terms = [ "battery"; "charging"; "DeviceStatus"; "status" ];
+      api = [ "Context.status" ];
+      terms = [ "battery"; "charging"; "DeviceStatus" ];
       use_case = "Show the real charge. The host sends battery and charging events.";
       keys = "Change the battery and charging in the emulator panel.";
       result = "The next frame shows the new level. At 20% or less the bar turns orange.";

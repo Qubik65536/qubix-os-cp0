@@ -48,9 +48,11 @@ pub const demo = Demo.of(Message, .{
     .info = .{
         .name = "Message",
         .category = .feedback,
+        .kind = .recipe,
+        .api = &.{"TabsState"},
         .terms = &.{ "chat", "bubble", "conversation", "lora" },
         .use = "A conversation, such as LoRa Messages.",
-        .keys = "Z/C selects a message. F/X: Normal, Attachment and Disabled.",
+        .keys = "Z/C selects a message.",
         .result = "Yours sit on the right. The selection shows in context.",
     },
     .file = "message",

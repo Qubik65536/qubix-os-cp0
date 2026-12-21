@@ -64,10 +64,12 @@ let demo =
     {
       name = "Tiles";
       category = Widgets;
+      kind = Component;
       file = "tiles";
-      terms = [ "drawTile"; "grid"; "home" ];
+      api = [ "ui.tile"; "drawTile"; "ui.pages" ];
+      terms = [ "grid"; "home" ];
       use_case = "A launcher-style grid: big targets that four keys reach.";
-      keys = "F/X/Z/C move, also across the page edge. Enter opens a placeholder, Esc returns.";
+      keys = "F/X/Z/C move, across the page edge too. Enter opens, Esc returns.";
       result = "A short last row ends at its last tile. The selection survives the placeholder.";
     }
     ~handle_key view

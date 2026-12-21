@@ -34,9 +34,11 @@ pub const demo = Demo.of(SplitView, .{
     .info = .{
         .name = "Split view",
         .category = .views,
+        .kind = .component,
+        .api = &.{"ui.splitView"},
         .terms = &.{ "panes", "divider", "preview", "columns" },
         .use = "Two things side by side, such as files and a preview.",
-        .keys = "Z/C moves the divider. F/X: Normal, Stacked and Disabled.",
+        .keys = "Z/C moves the divider.",
         .result = "Neither pane gets smaller than three tenths.",
     },
     .file = "split_view",

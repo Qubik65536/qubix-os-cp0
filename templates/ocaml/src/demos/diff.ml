@@ -10,7 +10,7 @@ let changes = [| ("timeout", "2 min", "5 min"); ("theme", "default", "orange"); 
 let selected = ref 0
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then selected := Control.cycle !selected (Array.length changes) key;
@@ -31,14 +31,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "line") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Diff";
       category = Data;
+      kind = Recipe;
       file = "diff";
+      api = [ "ui.table"; "TableColumn" ];
       terms = [ "changes"; "compare"; "before after"; "review" ];
       use_case = "Review changes before applying them, such as settings.";
-      keys = "Z/C selects a change. F/X: Normal, Inline and Disabled.";
+      keys = "Z/C selects a change.";
       result = "Old and new values stay on the same line in both layouts.";
     }
     ~handle_key view

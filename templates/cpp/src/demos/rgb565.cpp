@@ -72,6 +72,7 @@ struct Rgb565 {
     }
 };
 
+constexpr std::string_view api[] = {"Color", "Canvas.fill", "ui.paint"};
 constexpr std::string_view terms[] = {"encodeRgb565", "framebuffer", "colour depth", "pixel format"};
 } // namespace
 
@@ -79,6 +80,8 @@ extern constexpr Demo demo = Demo::of<Rgb565>({
     .info = {
         .name = "RGB565",
         .category = Category::drawing,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "The framebuffer stores each pixel in 16 bits. Pick colours it can show.",
         .keys = "F/X picks red, green or blue. Z/C changes it by 4.",

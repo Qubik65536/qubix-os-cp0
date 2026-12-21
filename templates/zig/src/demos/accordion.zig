@@ -9,11 +9,13 @@ const Accordion = struct {
     control: control.Control(enum { normal, details, disabled }) = .{},
     open: bool = false,
 
+    /// The guide picked another state.
+    pub fn stateChanged(self: *Accordion) void {
+        self.open = self.control.state() == .details;
+    }
+
     pub fn handleKey(self: *Accordion, event: kit.KeyEvent) Reply {
-        if (self.control.handleKey(event)) |reply| {
-            if (self.control.changed) self.open = self.control.state() == .details;
-            return reply;
-        }
+        if (self.control.handleKey(event)) |reply| return reply;
         if (!event.is(.enter) or self.control.refused()) return .stay;
         self.open = !self.open;
         self.control.result = if (self.open) "Expanded" else "Collapsed";
@@ -38,9 +40,11 @@ pub const demo = Demo.of(Accordion, .{
     .info = .{
         .name = "Accordion",
         .category = .navigation,
+        .kind = .component,
+        .api = &.{ "ui.accordion", "ui.descriptionList" },
         .terms = &.{ "expand", "collapse", "section", "show more" },
         .use = "Details that most people skip, such as extra audio settings.",
-        .keys = "Enter opens or closes. F/X: Normal, Details and Disabled.",
+        .keys = "Enter opens or closes.",
         .result = "Closed, a summary line still shows the values.",
     },
     .file = "accordion",

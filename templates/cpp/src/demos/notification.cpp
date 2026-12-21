@@ -17,11 +17,13 @@ struct Notification {
     qubix::TabsState focus{.selected = 1};
     bool shown = true;
 
+    /// The guide picked another state.
+    void state_changed() {
+        shown = true;
+    }
+
     Reply handle_key(const qubix::Key &key) {
-        if (auto reply = control.handle_key(key)) {
-            if (control.changed) shown = true;
-            return *reply;
-        }
+        if (auto reply = control.handle_key(key)) return *reply;
         if (!control::acts(key) || control.refused()) return Reply::stay;
         // The list keeps its focus while the banner shows.
         focus.handle_key(key, std::size(chats));
@@ -42,6 +44,7 @@ struct Notification {
     }
 };
 
+constexpr std::string_view api[] = {"ui.notification", "ui.menu"};
 constexpr std::string_view terms[] = {"banner", "toast", "incoming", "notice"};
 } // namespace
 
@@ -49,10 +52,12 @@ extern constexpr Demo demo = Demo::of<Notification>({
     .info = {
         .name = "Notification",
         .category = Category::feedback,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Something arrived, such as a message, while you do something else.",
-        .keys = "Z/C still moves the list. Enter dismisses. F/X: Normal, Long text, Disabled.",
-        .result = "The focus stays where it was. Long text is shortened.",
+        .keys = "Z/C still moves the list. Enter dismisses.",
+        .result = "The focus stays. Long text is cut.",
     },
     .file = "notification",
 });

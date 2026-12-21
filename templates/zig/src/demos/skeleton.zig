@@ -14,11 +14,13 @@ const Skeleton = struct {
     control: control.Control(enum { normal, no_results, disabled }) = .{},
     loaded: bool = false,
 
+    /// The guide picked another state.
+    pub fn stateChanged(self: *Skeleton) void {
+        self.loaded = false;
+    }
+
     pub fn handleKey(self: *Skeleton, event: kit.KeyEvent) Reply {
-        if (self.control.handleKey(event)) |reply| {
-            if (self.control.changed) self.loaded = false;
-            return reply;
-        }
+        if (self.control.handleKey(event)) |reply| return reply;
         if (!event.is(.enter) or self.control.refused()) return .stay;
         self.loaded = !self.loaded;
         self.control.result = if (self.loaded) "Loaded" else "Loading";
@@ -47,9 +49,11 @@ pub const demo = Demo.of(Skeleton, .{
     .info = .{
         .name = "Skeleton",
         .category = .feedback,
+        .kind = .component,
+        .api = &.{ "ui.skeleton", "ui.emptyState" },
         .terms = &.{ "loading", "placeholder", "shimmer", "empty" },
         .use = "Rows that are on their way, such as a folder being read.",
-        .keys = "Enter loads or unloads. F/X: Normal, No results and Disabled.",
+        .keys = "Enter loads or unloads.",
         .result = "Rows keep their places when content arrives. Empty says so.",
     },
     .file = "skeleton",

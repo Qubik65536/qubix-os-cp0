@@ -29,9 +29,11 @@ pub const demo = Demo.of(Switch, .{
     .info = .{
         .name = "Switch",
         .category = .actions,
-        .terms = &.{ "toggle switch", "on off", "setting" },
+        .kind = .component,
+        .api = &.{"ui.toggleSwitch"},
+        .terms = &.{ "on off", "setting" },
         .use = "A setting that applies at once, such as Mute in Quick Controls.",
-        .keys = "Enter switches. F/X: Normal, Compact and Disabled.",
+        .keys = "Enter switches.",
         .result = "The word on or off repeats the position, even in Compact.",
     },
     .file = "switch",

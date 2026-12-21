@@ -57,6 +57,7 @@ struct HoldKey {
     }
 };
 
+constexpr std::string_view api[] = {"KeyEvent.phase", "tickInterval", "ui.progress"};
 constexpr std::string_view terms[] = {"hold", "tap", "long press", "key up"};
 } // namespace
 
@@ -64,6 +65,8 @@ extern constexpr Demo demo = Demo::of<HoldKey>({
     .info = {
         .name = "Hold key",
         .category = Category::input,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "One key, two actions: tap for one, hold for the other.",
         .keys = "Tap Enter, then hold it for a second.",

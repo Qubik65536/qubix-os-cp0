@@ -1,15 +1,17 @@
 //! Menu: the actions for one item. Z/C moves, Enter picks.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Align, Hint, Key, Role, Space, TabsState, Ui, COMPACT_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Menu",
     category: Category::Navigation,
+    kind: Kind::Component,
+    api: &["ui.menu", "TabsState"],
     terms: &["actions", "context menu", "app menu"],
     use_case: "The actions for one item, such as a file.",
-    keys: "Z/C moves, Enter picks. F/X: Normal, Compact and Disabled.",
+    keys: "Z/C moves, Enter picks.",
     result: "The action applies to the item named beside the menu.",
 };
 
@@ -35,6 +37,8 @@ impl Menu {
 }
 
 impl Demo for Menu {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

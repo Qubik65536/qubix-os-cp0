@@ -9,11 +9,13 @@ const Alert = struct {
     control: control.Control(enum { normal, @"error", disabled }) = .{},
     shown: bool = true,
 
+    /// The guide picked another state.
+    pub fn stateChanged(self: *Alert) void {
+        self.shown = true;
+    }
+
     pub fn handleKey(self: *Alert, event: kit.KeyEvent) Reply {
-        if (self.control.handleKey(event)) |reply| {
-            if (self.control.changed) self.shown = true;
-            return reply;
-        }
+        if (self.control.handleKey(event)) |reply| return reply;
         if (!event.is(.enter) or self.control.refused()) return .stay;
         self.shown = !self.shown;
         self.control.result = if (self.shown) "" else "Dismissed. Enter shows it again.";
@@ -35,9 +37,11 @@ pub const demo = Demo.of(Alert, .{
     .info = .{
         .name = "Alert",
         .category = .feedback,
+        .kind = .component,
+        .api = &.{"ui.alert"},
         .terms = &.{ "warning", "error", "notice" },
         .use = "Something needs attention, such as a failed save.",
-        .keys = "Enter dismisses or shows it. F/X: Normal, Error and Disabled.",
+        .keys = "Enter dismisses or shows it.",
         .result = "The error says what to do to retry, not only what failed.",
     },
     .file = "alert",

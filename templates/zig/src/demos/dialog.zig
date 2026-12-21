@@ -19,6 +19,12 @@ const Dialog = struct {
         return if (self.control.state() == .three_keys) &three else &two;
     }
 
+    /// The guide picked another state.
+    pub fn stateChanged(self: *Dialog) void {
+        self.focus = .{ .disabled = self.control.disabled() };
+        self.answered = false;
+    }
+
     pub fn handleKey(self: *Dialog, event: kit.KeyEvent) Reply {
         if (!event.down) return .stay;
         if (event.is(.esc)) {
@@ -28,11 +34,7 @@ const Dialog = struct {
             self.control.result = "Cancelled: edits kept. Focus back on Editor.";
             return .stay;
         }
-        if (self.control.handleKey(event)) |reply| {
-            self.focus = .{ .disabled = self.control.disabled() };
-            self.answered = false;
-            return reply;
-        }
+        if (self.control.handleKey(event)) |reply| return reply;
         if (self.answered) {
             if (event.is(.enter)) {
                 self.answered = false;
@@ -70,10 +72,12 @@ pub const demo = Demo.of(Dialog, .{
     .info = .{
         .name = "Dialog",
         .category = .views,
+        .kind = .component,
+        .api = &.{ "ui.dialog", "TabsState" },
         .terms = &.{ "Confirmation", "Focus trap", "modal", "question", "discard" },
         .use = "A question that must be answered first, such as discarding edits.",
-        .keys = "Z/C moves inside it, Enter chooses, Esc cancels. F/X: Normal, Three keys.",
-        .result = "Focus cannot leave the dialog. Cancel keeps the edits.",
+        .keys = "Z/C moves inside it, Enter chooses, Esc cancels.",
+        .result = "Cancel keeps the edits and the focus.",
     },
     .file = "dialog",
 });

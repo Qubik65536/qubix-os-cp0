@@ -38,6 +38,7 @@ struct VirtualList {
     }
 };
 
+constexpr std::string_view api[] = {"ListState", "ui.listRow"};
 constexpr std::string_view terms[] = {"long list", "lazy", "thousand rows", "performance"};
 } // namespace
 
@@ -45,9 +46,11 @@ extern constexpr Demo demo = Demo::of<VirtualList>({
     .info = {
         .name = "Virtual list",
         .category = Category::data,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "A very long list, such as a log, drawn only where it shows.",
-        .keys = "Z/C moves a row. F/X: Normal, Jump 100 and Disabled.",
+        .keys = "Z/C moves a row.",
         .result = "Four rows are drawn at any position, from the first to 1000.",
     },
     .file = "virtual_list",

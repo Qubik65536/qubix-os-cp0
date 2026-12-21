@@ -1,14 +1,16 @@
 //! Select: a closed field that opens a list. Esc cancels a change not yet saved.
 
-use crate::control::{states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Align, Hint, Key, Role, SelectOptions, Space, TabsState, Ui};
 
 pub static INFO: Info = Info {
     name: "Select",
     category: Category::Fields,
+    kind: Kind::Component,
+    api: &["ui.select", "TabsState"],
     terms: &["dropdown", "combo box", "picker", "list box"],
-    use_case: "One choice from a list too long to show at once, such as a theme.",
+    use_case: "One of many choices, such as a theme.",
     keys: "Enter opens, Z/C moves, Enter saves. Esc cancels while open.",
     result: "Cancelling keeps the saved choice. Esc leaves only when closed.",
 };
@@ -44,6 +46,8 @@ impl Select {
 }
 
 impl Demo for Select {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;

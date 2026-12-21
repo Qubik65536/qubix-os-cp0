@@ -54,8 +54,10 @@ let demo =
     {
       name = "Modifiers";
       category = Input;
+      kind = Helper;
       file = "modifiers";
-      terms = [ "ctrl"; "alt"; "shift"; "sym"; "fn"; "KeyEvent" ];
+      api = [ "KeyEvent" ];
+      terms = [ "ctrl"; "alt"; "shift"; "sym"; "fn" ];
       use_case = "Shortcuts such as Ctrl+S check the modifier flags of a key event.";
       keys = "Press Ctrl+C, Alt+X, Shift+A, Sym+1 and Fn+Space, then hold a key.";
       result = "Each modifier lights with its key. Shift+A is a capital A, Sym+1 is !. A held key says held.";

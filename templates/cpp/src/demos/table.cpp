@@ -62,6 +62,7 @@ struct Table {
     }
 };
 
+constexpr std::string_view api[] = {"ui.table", "TableColumn"};
 constexpr std::string_view terms[] = {"columns", "grid", "sort", "levels"};
 } // namespace
 
@@ -69,9 +70,11 @@ extern constexpr Demo demo = Demo::of<Table>({
     .info = {
         .name = "Table",
         .category = Category::data,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Rows with several values each, such as track levels.",
-        .keys = "Z/C selects a row. F/X: Normal, By peak and Disabled.",
+        .keys = "Z/C selects a row.",
         .result = "Numbers align on the right in both orders.",
     },
     .file = "table",

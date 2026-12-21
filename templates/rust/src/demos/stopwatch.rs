@@ -1,12 +1,14 @@
 //! Stopwatch: start, stop, laps and reset, driven by ticks.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Font, Hint, Key, Printed, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Stopwatch",
     category: Category::Recipes,
-    terms: &["timer", "tick", "lap", "time"],
+    kind: Kind::Recipe,
+    api: &["tickInterval", "tick"],
+    terms: &["timer", "lap", "time"],
     use_case: "Time with ticks: ten a second while running, none while stopped.",
     keys: "Space starts and stops. Enter takes a lap. Backspace resets when stopped.",
     result: "Stopped, the time holds still. Reset only works when stopped.",

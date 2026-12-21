@@ -41,13 +41,16 @@ struct Icons {
     }
 };
 
-constexpr std::string_view terms[] = {"Icon", "icon.draw", "kit/assets/icons", "icon.txt"};
+constexpr std::string_view api[] = {"ui.icon", "Icon"};
+constexpr std::string_view terms[] = {"icon.draw", "kit/assets/icons", "icon.txt"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Icons>({
     .info = {
         .name = "Icons",
         .category = Category::style,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Icons are text files where # is a pixel, like your app's icon.txt. The kit's are in kit/assets/icons.",
         .keys = "Z/C browses every icon.",

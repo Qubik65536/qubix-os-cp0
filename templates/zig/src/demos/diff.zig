@@ -47,9 +47,11 @@ pub const demo = Demo.of(Diff, .{
     .info = .{
         .name = "Diff",
         .category = .data,
+        .kind = .recipe,
+        .api = &.{ "ui.table", "TableColumn" },
         .terms = &.{ "changes", "compare", "before after", "review" },
         .use = "Review changes before applying them, such as settings.",
-        .keys = "Z/C selects a change. F/X: Normal, Inline and Disabled.",
+        .keys = "Z/C selects a change.",
         .result = "Old and new values stay on the same line in both layouts.",
     },
     .file = "diff",

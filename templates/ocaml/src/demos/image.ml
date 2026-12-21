@@ -40,7 +40,7 @@ let draw_cover index (rect : Qubix.rect) (theme : Qubix.theme) =
   | _ -> Qubix.polygon [| x +. 35.0; y +. 10.0; x +. 60.0; y +. 35.0; x +. 35.0; y +. 60.0; x +. 10.0; y +. 35.0 |] theme.background
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.step key <> 0 && not (Control.refused control) then chosen := Control.cycle !chosen (Array.length covers) key;
@@ -60,14 +60,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "cover") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Image";
       category = Views;
+      kind = Recipe;
       file = "image";
-      terms = [ "picture"; "cover"; "album art"; "thumbnail"; "Canvas.image"; "pixels" ];
+      api = [ "Canvas.image"; "Canvas.fillPolygon"; "ui.paint" ];
+      terms = [ "picture"; "cover"; "album art"; "thumbnail"; "pixels" ];
       use_case = "A picture, such as album art, with its name beside it.";
-      keys = "Z/C chooses a cover. F/X: Normal, Missing and Disabled.";
+      keys = "Z/C chooses a cover.";
       result = "Missing art shows the name in its place. The layout stays.";
     }
     ~handle_key view

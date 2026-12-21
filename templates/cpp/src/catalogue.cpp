@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,20 +48,42 @@ std::vector<int> in_category(int category) {
     return found;
 }
 
-/// Demos for a query, as on Home: names that start with it come first, then other matches.
-std::vector<int> search(std::string_view query) {
-    std::vector<int> found;
-    auto demos = all_demos();
-    for (bool first : {true, false}) {
-        for (int index = 0; index < static_cast<int>(demos.size()); index++) {
-            const Info &info = demos[index]->info;
-            bool starts = ui::find_ignore_case(info.name, query) == 0;
-            bool other = ui::find_ignore_case(info.name, query) != std::string_view::npos ||
-                         std::any_of(info.terms.begin(), info.terms.end(), [&](std::string_view term) { return ui::find_ignore_case(term, query) != std::string_view::npos; });
-            if (first ? starts : (!starts && other)) found.push_back(index);
-        }
+/// A name as search compares it: in lowercase, without the underscores, spaces and dashes that
+/// part words, so list_window, listWindow and "list window" are the same.
+std::string normalize(std::string_view text) {
+    std::string result;
+    for (char character : text) {
+        if (character == '_' || character == ' ' || character == '-') continue;
+        result.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(character))));
     }
-    return found;
+    return result;
+}
+
+/// The last part of a qualified name: ListState in kit.ListState.
+std::string_view last_part(std::string_view name) {
+    size_t dot = name.rfind('.');
+    return dot == std::string_view::npos ? name : name.substr(dot + 1);
+}
+
+/// Whether a demo matches, best first: 0 when its name starts with the query, 1 when its name
+/// contains it, 2 when the query is one of its public names, 3 when a public name or another
+/// term contains it, and none otherwise. A qualified query such as kit.ListState also matches
+/// by its last part.
+std::optional<int> rank(const Info &info, std::string_view query) {
+    std::string wanted = normalize(query), short_name = normalize(last_part(query));
+    if (wanted.empty()) return 0;
+    std::string name = normalize(info.name);
+    if (name.starts_with(wanted)) return 0;
+    if (name.find(wanted) != std::string::npos) return 1;
+    auto has = [](std::span<const std::string_view> names, auto matches) { return std::any_of(names.begin(), names.end(), matches); };
+    if (has(info.api, [&](std::string_view api) { return normalize(last_part(api)) == short_name; })) return 2;
+    if (has(info.api, [&](std::string_view api) {
+            std::string public_name = normalize(api);
+            return public_name.find(wanted) != std::string::npos || public_name.find(short_name) != std::string::npos;
+        }))
+        return 3;
+    if (has(info.terms, [&](std::string_view term) { return normalize(term).find(wanted) != std::string::npos; })) return 3;
+    return std::nullopt;
 }
 
 /// The names of demos, for a list.
@@ -107,14 +130,17 @@ void search_screen(qubix::Ui &ui, const qubix::Field &field, const qubix::ListSt
     ui.add(ui.input(field, "~$"), names.empty() ? ui.empty_state("no example has this in its name") : ui.list(state, names));
 }
 
-/// The guide of a demo: when to use it, which keys to try and what to check, with its source
-/// at the bottom.
+/// The guide of a demo: its states, if it has some, at the place the demo shows them; when to
+/// use it, which keys to try and what to check; and at the bottom what kind of demo it is and
+/// its source.
 void guide_screen(qubix::Ui &ui, const Demo &demo) {
     ui.title(lower(demo.info.name));
+    if (demo.states) ui.hint("z/c", "state");
     ui.hints({{"fn+h", "demo"}, {"esc", "back"}});
+    if (demo.states) ui.add(ui.tabs({.selected = demo.state()}, demo.states(), {.style = qubix::TabStyle::segmented}));
     ui.add(ui.column().grow().padding_x(Space::medium).padding_y(Space::tiny).children(
         ui.column().gap(Space::small).children(ui.text(demo.info.use).wrap().color(Role::name), ui.text(demo.info.keys).wrap(), ui.text(demo.info.result).wrap()),
-        ui.spacer(), ui.textf("src/demos/{}.cpp", demo.file).color(Role::highlight)));
+        ui.spacer(), ui.text(label(demo.info.kind)), ui.textf("src/demos/{}.cpp", demo.file).color(Role::highlight)));
 }
 
 std::array<qubix::ListState, category_count> category_lists() {
@@ -124,6 +150,15 @@ std::array<qubix::ListState, category_count> category_lists() {
 }
 
 } // namespace
+
+std::vector<int> search(std::string_view query) {
+    std::vector<int> found;
+    auto demos = all_demos();
+    for (int wanted = 0; wanted < 4; wanted++)
+        for (int index = 0; index < static_cast<int>(demos.size()); index++)
+            if (rank(demos[index]->info, query) == wanted) found.push_back(index);
+    return found;
+}
 
 Catalogue::Catalogue() : lists_(category_lists()), query_(max_query), found_{.rows = search_rows, .typing = true} {}
 
@@ -179,11 +214,23 @@ void Catalogue::search_key(const qubix::Key &key) {
     }
 }
 
+void Catalogue::guide_key(const qubix::Key &key) {
+    // In the guide of a control demo, Z/C picks its state, as the strip on top shows.
+    if (!key.down) return;
+    if (qubix::is(key, QUBIX_KEY_ESC) && !key.repeat) guide_ = false;
+    const Demo &demo = *all_demos()[open_];
+    auto to = ui::direction(key);
+    if (!demo.pick || !to) return;
+    size_t now = demo.state();
+    if (*to == ui::Direction::left && now > 0) demo.pick(now - 1);
+    if (*to == ui::Direction::right && now + 1 < demo.states().size()) demo.pick(now + 1);
+}
+
 void Catalogue::demo_key(const qubix::Key &key) {
     const Demo &demo = *all_demos()[open_];
     if (key.down && qubix::is(key, QUBIX_KEY_HELP)) guide_ = !guide_;
     else if (guide_) {
-        if (key.down && qubix::is(key, QUBIX_KEY_ESC)) guide_ = false;
+        guide_key(key);
     } else if (demo.handle_key(key) == Reply::leave) {
         screen_ = open_from_;
     }

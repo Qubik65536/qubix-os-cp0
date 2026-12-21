@@ -4,6 +4,7 @@
 #include "../src/ui.hpp"
 #include "stand_ins.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <set>
@@ -127,6 +128,48 @@ struct CatalogueTest {
         }
     }
 
+    static void search_finds_a_public_name_in_any_spelling() {
+        const char *test = "search finds a public name in any spelling, and qualified";
+        for (auto [query, name] : {std::pair{"ListState", "List"}, {"kit.ListState", "List"}, {"list_state", "List"}, {"LISTSTATE", "List"}, {"drawTile", "Tiles"}, {"draw_tile", "Tiles"},
+                                   {"ui.toggleSwitch", "Switch"}, {"Canvas.blendPixel", "Blending"}, {"confirmation", "Dialog"}, {"focus trap", "Dialog"}}) {
+            auto found = search(query);
+            check(!found.empty() && all_demos()[found[0]]->info.name == name, test, std::string(query) + " should find " + name + " first");
+        }
+    }
+
+    static void every_public_name_finds_its_demo() {
+        const char *test = "every public name a demo uses finds it";
+        auto demos = all_demos();
+        for (int index = 0; index < static_cast<int>(demos.size()); index++) {
+            for (std::string_view api : demos[index]->info.api) {
+                auto found = search(api);
+                check(std::find(found.begin(), found.end(), index) != found.end(), test, std::string(api));
+            }
+        }
+    }
+
+    static void the_guide_picks_a_controls_state() {
+        const char *test = "the guide picks a control's state with Z/C, and the demo keeps F/X";
+        Catalogue catalogue;
+        catalogue.open_demo(index_of("Slider"), View::list);
+        const Demo &slider = *all_demos()[open(catalogue)];
+        slider.reset();
+        press(catalogue, QUBIX_KEY_HELP);
+        type(catalogue, "c");
+        check(slider.state() == 1, test, "C didn't pick the next state");
+        type(catalogue, "ccc");
+        check(slider.state() == slider.states().size() - 1, test, "C went past the last state");
+        type(catalogue, "z");
+        check(slider.state() == 1, test, "Z didn't pick the state before");
+        press(catalogue, QUBIX_KEY_ESC);
+        check(!guide(catalogue), test, "Esc didn't close the guide");
+        type(catalogue, "fxfx");
+        check(slider.state() == 1, test, "F/X changed the state");
+        check(view(catalogue) == View::demo, test, "the demo closed");
+        slider.reset();
+        check(slider.state() == 0, test, "reset kept the state");
+    }
+
     static void an_empty_search_opens_nothing() {
         Catalogue catalogue;
         press(catalogue, QUBIX_KEY_SPACE);
@@ -248,6 +291,9 @@ int main() {
     CatalogueTest::c_past_the_right_edge_turns_to_the_components();
     CatalogueTest::search_finds_kit_names_and_keeps_the_query();
     CatalogueTest::other_names_find_a_control();
+    CatalogueTest::search_finds_a_public_name_in_any_spelling();
+    CatalogueTest::every_public_name_finds_its_demo();
+    CatalogueTest::the_guide_picks_a_controls_state();
     CatalogueTest::an_empty_search_opens_nothing();
     CatalogueTest::a_list_keeps_its_selection_across_a_demo();
     CatalogueTest::esc_on_the_grid_quits();

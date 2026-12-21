@@ -46,8 +46,10 @@ let demo =
     {
       name = "Frame size";
       category = Drawing;
+      kind = Helper;
       file = "frame_size";
-      terms = [ "frameSize"; "scale"; "setScale"; "resolution" ];
+      api = [ "Canvas.frameSize"; "width"; "height" ];
+      terms = [ "scale"; "setScale"; "resolution" ];
       use_case = "Apps draw in 320 by 170 logical pixels. The host may ask for more.";
       keys = "Z/C picks a scale. Change the zoom in the emulator panel too.";
       result = "Twice the scale means four times the bytes.";

@@ -1,15 +1,17 @@
 //! Table: rows and aligned columns, sortable without losing alignment.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Hint, Justify, Key, TableColumn, TableOptions, Ui};
 
 pub static INFO: Info = Info {
     name: "Table",
     category: Category::Data,
+    kind: Kind::Component,
+    api: &["ui.table", "TableColumn"],
     terms: &["columns", "grid", "sort", "levels"],
     use_case: "Rows with several values each, such as track levels.",
-    keys: "Z/C selects a row. F/X: Normal, By peak and Disabled.",
+    keys: "Z/C selects a row.",
     result: "Numbers align on the right in both orders.",
 };
 
@@ -33,6 +35,8 @@ pub struct Table {
 }
 
 impl Demo for Table {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

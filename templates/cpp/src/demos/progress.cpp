@@ -42,6 +42,7 @@ struct Progress {
     }
 };
 
+constexpr std::string_view api[] = {"ui.progress"};
 constexpr std::string_view terms[] = {"progress bar", "percent", "copy"};
 } // namespace
 
@@ -49,9 +50,11 @@ extern constexpr Demo demo = Demo::of<Progress>({
     .info = {
         .name = "Progress",
         .category = Category::feedback,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "Work of known size, such as copying a file.",
-        .keys = "C advances, Z goes back. F/X: Normal, Paused and Disabled.",
+        .keys = "C advances, Z goes back.",
         .result = "Paused keeps the known value instead of resetting it.",
     },
     .file = "progress",

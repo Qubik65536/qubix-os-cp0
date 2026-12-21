@@ -9,7 +9,7 @@ let focus = Qubix.Tabs_state.make ()
 let actions () = if Control.state control = Compact then short else long
 
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
+  match Control.handle_key key with
   | Some reply -> reply
   | None ->
       if Control.acts key && not (Control.refused control) then begin
@@ -30,14 +30,16 @@ let view () =
   |> Control.view control ~hints:[ ("z/c", "move"); ("ent", "pick") ]
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Menu";
       category = Navigation;
+      kind = Component;
       file = "menu";
+      api = [ "ui.menu"; "TabsState" ];
       terms = [ "actions"; "context menu"; "app menu" ];
       use_case = "The actions for one item, such as a file.";
-      keys = "Z/C moves, Enter picks. F/X: Normal, Compact and Disabled.";
+      keys = "Z/C moves, Enter picks.";
       result = "The action applies to the item named beside the menu.";
     }
     ~handle_key view

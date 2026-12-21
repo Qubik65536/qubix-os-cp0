@@ -37,8 +37,10 @@ let demo =
     {
       name = "Page dots";
       category = Widgets;
+      kind = Component;
       file = "page_dots";
-      terms = [ "PageIndicator"; "pages"; "drawHintBar" ];
+      api = [ "ui.pages"; "PageIndicator" ];
+      terms = [ "drawHintBar" ];
       use_case = "Shows that a screen has more pages, and which one you are on.";
       keys = "Z/C changes the page. F/X adds or removes pages, from one to six.";
       result = "The highlighted dot follows the page. One page still shows one dot.";

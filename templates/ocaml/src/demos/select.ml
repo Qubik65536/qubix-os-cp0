@@ -33,7 +33,7 @@ let handle_key (key : Qubix.key) : Demo.reply =
     Stay
   end
   else
-    match Control.handle_key control key with
+    match Control.handle_key key with
     | Some reply -> reply
     | None ->
         if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
@@ -53,13 +53,15 @@ let view () =
   |> Control.view control ~hints
 
 let demo =
-  Demo.of_view
+  Demo.of_view ~states:(Control.states control)
     {
       name = "Select";
       category = Fields;
+      kind = Component;
       file = "select";
+      api = [ "ui.select"; "TabsState" ];
       terms = [ "dropdown"; "combo box"; "picker"; "list box" ];
-      use_case = "One choice from a list too long to show at once, such as a theme.";
+      use_case = "One of many choices, such as a theme.";
       keys = "Enter opens, Z/C moves, Enter saves. Esc cancels while open.";
       result = "Cancelling keeps the saved choice. Esc leaves only when closed.";
     }

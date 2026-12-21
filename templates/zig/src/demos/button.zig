@@ -50,9 +50,11 @@ pub const demo = Demo.of(Button, .{
     .info = .{
         .name = "Button",
         .category = .actions,
+        .kind = .component,
+        .api = &.{"ui.button"},
         .terms = &.{ "Toggle", "pressed", "busy", "action" },
         .use = "One action, such as Save. A toggle keeps its pressed state.",
-        .keys = "Enter acts. F/X: Normal, Toggle, Busy and Disabled.",
+        .keys = "Enter acts.",
         .result = "Busy ignores a second Enter, so only one save runs.",
     },
     .file = "button",

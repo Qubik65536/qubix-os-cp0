@@ -35,9 +35,10 @@ pub const demo = Demo.of(TimeField, .{
     .info = .{
         .name = "Time field",
         .category = .fields,
+        .kind = .recipe,
         .terms = &.{ "clock", "alarm", "hours", "minutes" },
         .use = "A time of day, such as an alarm.",
-        .keys = "C passes 23:59 to 00:00. F/X: Normal, Hours and Disabled.",
+        .keys = "C passes 23:59 to 00:00.",
         .result = "It wraps at midnight both ways and says so.",
     },
     .file = "time_field",

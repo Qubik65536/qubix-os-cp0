@@ -56,6 +56,7 @@ struct Command {
     }
 };
 
+constexpr std::string_view api[] = {"TextField", "ui.input", "ui.menu", "ui.emptyState"};
 constexpr std::string_view terms[] = {"command palette", "quick action", "run"};
 } // namespace
 
@@ -63,9 +64,11 @@ extern constexpr Demo demo = Demo::of<Command>({
     .info = {
         .name = "Command",
         .category = Category::navigation,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "Reach any action by name, without menus.",
-        .keys = "Z/C moves, Enter runs. F/X: Normal, No matches and Disabled.",
+        .keys = "Z/C moves, Enter runs.",
         .result = "With no match, a hint says how to widen the search.",
     },
     .file = "command",

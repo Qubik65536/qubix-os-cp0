@@ -1,15 +1,17 @@
 //! Sheet: details that slide over a list, leaving a strip of it visible.
 
-use crate::control::{states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Hint, Key, ListOptions, ListState, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Sheet",
     category: Category::Views,
+    kind: Kind::Component,
+    api: &["ui.sheet", "ui.list"],
     terms: &["bottom sheet", "details", "drawer", "panel"],
     use_case: "Details of one item without leaving the list, such as a track.",
-    keys: "Enter opens or closes; Esc closes. F/X: Normal, Expanded and Disabled.",
+    keys: "Enter opens or closes; Esc closes.",
     result: "A strip of the list always stays visible above it.",
 };
 
@@ -26,6 +28,8 @@ pub struct Sheet {
 }
 
 impl Demo for Sheet {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if !key.down {
             return Reply::Stay;

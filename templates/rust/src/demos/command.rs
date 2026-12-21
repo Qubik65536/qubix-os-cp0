@@ -1,15 +1,17 @@
 //! Command: find an action by typing part of its name.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, EmptyStateOptions, Field, Hint, Key, Space, TabsState, Ui, SCREEN_GAP};
 
 pub static INFO: Info = Info {
     name: "Command",
     category: Category::Navigation,
+    kind: Kind::Recipe,
+    api: &["TextField", "ui.input", "ui.menu", "ui.emptyState"],
     terms: &["command palette", "quick action", "run"],
     use_case: "Reach any action by name, without menus.",
-    keys: "Z/C moves, Enter runs. F/X: Normal, No matches and Disabled.",
+    keys: "Z/C moves, Enter runs.",
     result: "With no match, a hint says how to widen the search.",
 };
 
@@ -38,6 +40,8 @@ impl Default for Command {
 }
 
 impl Demo for Command {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

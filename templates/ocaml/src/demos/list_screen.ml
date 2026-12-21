@@ -62,10 +62,12 @@ let demo =
     {
       name = "List";
       category = Widgets;
+      kind = Component;
       file = "list_screen";
+      api = [ "ui.list"; "ListState"; "ui.input"; "TextField" ];
       terms = [ "drawListItem"; "drawTextField"; "search"; "filter" ];
       use_case = "A long list that you narrow down by typing, like Search.";
-      keys = "Type to filter. Fn+F and Fn+X move, because plain letters type. Enter opens.";
+      keys = "Type to filter; letters type, so Fn+F/X move. Enter opens.";
       result = "Names that start with the text come first. The fifth match scrolls into view.";
     }
     ~handle_key view

@@ -52,9 +52,11 @@ extern constexpr Demo demo = Demo::of<Clipboard>({
     .info = {
         .name = "Clipboard",
         .category = Category::actions,
+        .kind = Kind::simulation,
+        .api = {},
         .terms = terms,
         .use = "Copy what is selected, for pasting elsewhere.",
-        .keys = "Enter copies. F/X: Normal, No text and Disabled.",
+        .keys = "Enter copies.",
         .result = "With nothing selected, the clipboard keeps what it had.",
     },
     .file = "clipboard",

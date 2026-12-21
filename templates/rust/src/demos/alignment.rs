@@ -1,11 +1,13 @@
 //! Alignment: text from the left, centred, or from the right.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, nav, Align, Hint, Justify, Key, Nav, Role, Space, Ui, ROW_HEIGHT};
 
 pub static INFO: Info = Info {
     name: "Alignment",
     category: Category::Style,
+    kind: Kind::Helper,
+    api: &["Justify", "Align"],
     terms: &["drawRightAligned", "measure", "centre", "center"],
     use_case: "Numbers line up on the right, titles on the left, single words in the middle.",
     keys: "Z/C moves the text left, centre and right.",

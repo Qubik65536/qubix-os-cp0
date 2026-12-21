@@ -43,9 +43,11 @@ pub const demo = Demo.of(Menu, .{
     .info = .{
         .name = "Menu",
         .category = .navigation,
+        .kind = .component,
+        .api = &.{ "ui.menu", "TabsState" },
         .terms = &.{ "actions", "context menu", "app menu" },
         .use = "The actions for one item, such as a file.",
-        .keys = "Z/C moves, Enter picks. F/X: Normal, Compact and Disabled.",
+        .keys = "Z/C moves, Enter picks.",
         .result = "The action applies to the item named beside the menu.",
     },
     .file = "menu",

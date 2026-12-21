@@ -100,13 +100,16 @@ struct Motion {
     }
 };
 
-constexpr std::string_view terms[] = {"tick", "tickInterval", "animation", "physics"};
+constexpr std::string_view api[] = {"tickInterval", "tick", "ui.paint"};
+constexpr std::string_view terms[] = {"animation", "physics"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Motion>({
     .info = {
         .name = "Motion",
         .category = Category::runtime,
+        .kind = Kind::helper,
+        .api = api,
         .terms = terms,
         .use = "Animation with ticks. The app sleeps when nothing moves.",
         .keys = "F/X/Z/C push the ball. Space pauses, Enter stops it.",

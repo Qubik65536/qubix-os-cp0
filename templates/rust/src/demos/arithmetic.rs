@@ -1,11 +1,13 @@
 //! Arithmetic: a tiny calculator. Type an expression, Enter evaluates it.
 
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{key, Field, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Arithmetic",
     category: Category::Recipes,
+    kind: Kind::Recipe,
+    api: &["TextField", "ui.input"],
     terms: &["calculator", "parser", "expression", "repl"],
     use_case: "A line editor and a small parser: a starting point for a calculator.",
     keys: "Type (1 + 2) * 3 / 4 and press Enter. Then try 1 / 0.",

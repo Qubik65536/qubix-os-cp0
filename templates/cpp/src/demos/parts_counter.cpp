@@ -66,13 +66,16 @@ struct PartsCounter {
     }
 };
 
-constexpr std::string_view terms[] = {"counter", "confirm", "list", "inventory"};
+constexpr std::string_view api[] = {"ui.list", "ListState", "ui.dialog"};
+constexpr std::string_view terms[] = {"counter", "confirm", "inventory"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<PartsCounter>({
     .info = {
         .name = "Parts counter",
         .category = Category::recipes,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "A list, values that change in place, and a question before losing data.",
         .keys = "F/X picks a part, Z/C counts. Backspace asks to reset; Esc cancels.",

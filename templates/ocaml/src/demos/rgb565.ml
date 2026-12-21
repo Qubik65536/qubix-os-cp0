@@ -64,7 +64,9 @@ let demo =
     {
       name = "RGB565";
       category = Drawing;
+      kind = Helper;
       file = "rgb565";
+      api = [ "Color"; "Canvas.fill"; "ui.paint" ];
       terms = [ "encodeRgb565"; "framebuffer"; "colour depth"; "pixel format" ];
       use_case = "The framebuffer stores each pixel in 16 bits. Pick colours it can show.";
       keys = "F/X picks red, green or blue. Z/C changes it by 4.";

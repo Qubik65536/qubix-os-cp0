@@ -28,7 +28,9 @@ let demo =
     {
       name = "Wallpaper";
       category = Style;
+      kind = Helper;
       file = "wallpaper";
+      api = [ "wallpaper.draw"; "ui.paint" ];
       terms = [ "wallpaper"; "background"; "cube" ];
       use_case = "Fill space that has no content, such as the end of a short page.";
       keys = "Z/C switches between the cube and a plain background.";

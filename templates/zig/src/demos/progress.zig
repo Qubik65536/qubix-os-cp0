@@ -39,9 +39,11 @@ pub const demo = Demo.of(Progress, .{
     .info = .{
         .name = "Progress",
         .category = .feedback,
+        .kind = .component,
+        .api = &.{"ui.progress"},
         .terms = &.{ "progress bar", "percent", "copy" },
         .use = "Work of known size, such as copying a file.",
-        .keys = "C advances, Z goes back. F/X: Normal, Paused and Disabled.",
+        .keys = "C advances, Z goes back.",
         .result = "Paused keeps the known value instead of resetting it.",
     },
     .file = "progress",

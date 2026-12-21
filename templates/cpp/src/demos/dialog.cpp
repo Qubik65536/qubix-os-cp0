@@ -36,6 +36,12 @@ struct Dialog {
         return two;
     }
 
+    /// The guide picked another state.
+    void state_changed() {
+        focus = {.disabled = control.disabled()};
+        answered = false;
+    }
+
     Reply handle_key(const qubix::Key &key) {
         if (!key.down) return Reply::stay;
         if (qubix::is(key, QUBIX_KEY_ESC)) {
@@ -45,11 +51,7 @@ struct Dialog {
             control.result = "Cancelled: edits kept. Focus back on Editor.";
             return Reply::stay;
         }
-        if (auto reply = control.handle_key(key)) {
-            focus = {.disabled = control.disabled()};
-            answered = false;
-            return *reply;
-        }
+        if (auto reply = control.handle_key(key)) return *reply;
         if (answered) {
             if (qubix::is(key, QUBIX_KEY_ENTER)) {
                 answered = false;
@@ -77,6 +79,7 @@ struct Dialog {
     }
 };
 
+constexpr std::string_view api[] = {"ui.dialog", "TabsState"};
 constexpr std::string_view terms[] = {"Confirmation", "Focus trap", "modal", "question", "discard"};
 } // namespace
 
@@ -84,10 +87,12 @@ extern constexpr Demo demo = Demo::of<Dialog>({
     .info = {
         .name = "Dialog",
         .category = Category::views,
+        .kind = Kind::component,
+        .api = api,
         .terms = terms,
         .use = "A question that must be answered first, such as discarding edits.",
-        .keys = "Z/C moves inside it, Enter chooses, Esc cancels. F/X: Normal, Three keys.",
-        .result = "Focus cannot leave the dialog. Cancel keeps the edits.",
+        .keys = "Z/C moves inside it, Enter chooses, Esc cancels.",
+        .result = "Cancel keeps the edits and the focus.",
     },
     .file = "dialog",
 });

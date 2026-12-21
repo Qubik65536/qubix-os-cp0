@@ -1,15 +1,17 @@
 //! Scroll view: text longer than the screen, with a bar that shows where you are.
 
-use crate::control::{self, states, Control};
-use crate::demo::{Category, Demo, Info, Reply};
+use crate::control::{self, guide_picks_states, states, Control};
+use crate::demo::{Category, Demo, Info, Kind, Reply};
 use qubix::{Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Scroll view",
     category: Category::Navigation,
-    terms: &["scroll", "scrollbar", "long text", "pager"],
+    kind: Kind::Recipe,
+    api: &["ui.scrollBar"],
+    terms: &["scroll", "long text", "pager"],
     use_case: "Read text longer than the screen, such as help.",
-    keys: "Z/C scrolls. F/X: Normal, Page and Disabled.",
+    keys: "Z/C scrolls.",
     result: "It stops at the last full view. The bar shows the position.",
 };
 
@@ -40,6 +42,8 @@ pub struct ScrollView {
 }
 
 impl Demo for ScrollView {
+    guide_picks_states!();
+
     fn handle_key(&mut self, key: &Key) -> Reply {
         if let Some(reply) = self.control.handle_key(key) {
             return reply;

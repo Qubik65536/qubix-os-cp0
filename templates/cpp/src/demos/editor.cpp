@@ -100,9 +100,11 @@ extern constexpr Demo demo = Demo::of<Editor>({
     .info = {
         .name = "Editor",
         .category = Category::views,
+        .kind = Kind::simulation,
+        .api = {},
         .terms = terms,
-        .use = "Text over several lines, such as a note.",
-        .keys = "Z/C moves the cursor, Enter inserts an a. F/X: Normal, Read only, Disabled.",
+        .use = "Text over several lines, as a note.",
+        .keys = "Z/C moves the cursor, Enter inserts an a.",
         .result = "Read only still moves the cursor but changes nothing.",
     },
     .file = "editor",

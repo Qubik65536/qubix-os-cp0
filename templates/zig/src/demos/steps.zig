@@ -14,11 +14,13 @@ const Steps = struct {
     control: control.Control(enum { normal, @"error", disabled }) = .{},
     current: usize = 0,
 
+    /// The guide picked another state.
+    pub fn stateChanged(self: *Steps) void {
+        self.current = @min(self.current, network);
+    }
+
     pub fn handleKey(self: *Steps, event: kit.KeyEvent) Reply {
-        if (self.control.handleKey(event)) |reply| {
-            if (self.control.changed) self.current = @min(self.current, network);
-            return reply;
-        }
+        if (self.control.handleKey(event)) |reply| return reply;
         const step = control.step(event);
         if (step == 0 or self.control.refused()) return .stay;
         if (step > 0 and self.control.state() == .@"error" and self.current == network) {
@@ -42,9 +44,11 @@ pub const demo = Demo.of(Steps, .{
     .info = .{
         .name = "Steps",
         .category = .navigation,
+        .kind = .component,
+        .api = &.{"ui.steps"},
         .terms = &.{ "progress", "wizard", "setup", "stepper" },
         .use = "A sequence such as setup: done, current and still to come.",
-        .keys = "Z/C moves between steps. F/X: Normal, Error and Disabled.",
+        .keys = "Z/C moves between steps.",
         .result = "An error stops you moving past it until it is fixed.",
     },
     .file = "steps",

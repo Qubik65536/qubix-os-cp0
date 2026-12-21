@@ -82,6 +82,7 @@ struct EventLog {
     }
 };
 
+constexpr std::string_view api[] = {"tickInterval", "tick"};
 constexpr std::string_view terms[] = {"log", "history", "scroll", "timestamps"};
 } // namespace
 
@@ -89,6 +90,8 @@ extern constexpr Demo demo = Demo::of<EventLog>({
     .info = {
         .name = "Event log",
         .category = Category::recipes,
+        .kind = Kind::recipe,
+        .api = api,
         .terms = terms,
         .use = "Keep the last twenty events and scroll through them.",
         .keys = "Press 1, 2 and 3 a few times. F/X scrolls, Backspace clears.",

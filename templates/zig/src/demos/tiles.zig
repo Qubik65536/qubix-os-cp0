@@ -73,9 +73,11 @@ pub const demo = Demo.of(Tiles, .{
     .info = .{
         .name = "Tiles",
         .category = .widgets,
-        .terms = &.{ "drawTile", "grid", "home" },
+        .kind = .component,
+        .api = &.{ "ui.tile", "drawTile", "ui.pages" },
+        .terms = &.{ "grid", "home" },
         .use = "A launcher-style grid: big targets that four keys reach.",
-        .keys = "F/X/Z/C move, also across the page edge. Enter opens a placeholder, Esc returns.",
+        .keys = "F/X/Z/C move, across the page edge too. Enter opens, Esc returns.",
         .result = "A short last row ends at its last tile. The selection survives the placeholder.",
     },
     .file = "tiles",

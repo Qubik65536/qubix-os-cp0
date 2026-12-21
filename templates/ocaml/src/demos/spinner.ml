@@ -15,14 +15,14 @@ let running = ref false
 (* Kept in single precision, as the kit's angles are. *)
 let angle = ref 0.0
 
+(* The guide picked another state. *)
+let state_changed () =
+  running := false;
+  if Control.state control = Retry then control.result <- "Refresh failed. Enter retries."
+
 let handle_key key : Demo.reply =
-  match Control.handle_key control key with
-  | Some reply ->
-      if control.changed then begin
-        running := false;
-        if Control.state control = Retry then control.result <- "Refresh failed. Enter retries."
-      end;
-      reply
+  match Control.handle_key key with
+  | Some reply -> reply
   | None ->
       if Qubix.is key Qubix.Key.enter && not (Control.refused control) then begin
         running := not !running;
@@ -39,14 +39,16 @@ let view () =
   Qubix.Ui.spinner !angle ~running:!running |> Control.view control ~hints:[ ("ent", if !running then "stop" else "start") ]
 
 let demo =
-  Demo.of_view ~tick_interval ~tick
+  Demo.of_view ~tick_interval ~tick ~states:(Control.states control ~state_changed)
     {
       name = "Spinner";
       category = Feedback;
+      kind = Component;
       file = "spinner";
+      api = [ "ui.spinner" ];
       terms = [ "loading"; "busy"; "activity"; "refresh" ];
       use_case = "Work of unknown length, such as refreshing the Store.";
-      keys = "Enter starts or stops. F/X: Normal, Retry and Disabled.";
+      keys = "Enter starts or stops.";
       result = "Stopped, it asks for no ticks, so the app sleeps.";
     }
     ~handle_key view

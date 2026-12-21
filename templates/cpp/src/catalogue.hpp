@@ -6,6 +6,13 @@
 #include "demo.hpp"
 
 #include <array>
+#include <string_view>
+#include <vector>
+
+/// Demos for a query, best first: names that start with it, names that contain it, demos that
+/// use a public name of the kit that is the query, and then other matches. Names compare in
+/// any spelling, so list_state and kit.ListState both find the List demo.
+std::vector<int> search(std::string_view query);
 
 class Catalogue {
   public:
@@ -41,6 +48,7 @@ class Catalogue {
     bool grid_key(const qubix::Key &key);
     void list_key(const qubix::Key &key);
     void search_key(const qubix::Key &key);
+    void guide_key(const qubix::Key &key);
     void demo_key(const qubix::Key &key);
     bool route_key(const qubix::Key &key);
     void view(qubix::Ui &ui) const;
