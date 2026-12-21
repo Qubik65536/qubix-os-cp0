@@ -946,7 +946,8 @@ test "a program that asks for mouse reporting and bracketed paste gets plain key
     defer arena.deinit();
     // Terminal has no pointer and nothing to paste yet, so it takes the requests and sends
     // keys as before: no mouse reports and no paste brackets around typed text.
-    const terminal = try startCommand(arena.allocator(), "printf '\\033[?1000h\\033[?1006h\\033[?2004hready'; head -c 3 | od -An -tx1");
+    // macOS's od puts two spaces between bytes, so tr makes it one, as on Linux.
+    const terminal = try startCommand(arena.allocator(), "printf '\\033[?1000h\\033[?1006h\\033[?2004hready'; head -c 3 | od -An -tx1 | tr -s ' '");
     try waitFor(terminal, "ready");
     var text: [256]u8 = undefined;
     try std.testing.expect(std.mem.startsWith(u8, terminal.grid.rowText(0, &text), "ready"));
