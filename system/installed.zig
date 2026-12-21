@@ -171,8 +171,8 @@ test "an app asks to run in the background in its app.conf" {
     for (apps.built_in) |group| for (group) |app| {
         if (app.background) running += 1;
     };
-    // GPS, Messages, Terminal, the recorder and the tracker.
-    try std.testing.expectEqual(5, running);
+    // GPS, Messages, Terminal, the recorder, the tracker and Camera.
+    try std.testing.expectEqual(6, running);
 }
 
 test "installed apps come after the built-in pages, six to a page" {
