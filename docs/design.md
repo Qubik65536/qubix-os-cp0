@@ -1701,7 +1701,8 @@ transcribed yet.
 
 Timed Notes lets you replay a sentence by selecting it in the transcript.
 Press `R` or Space to start a recording. Press either key again to save.
-Holding the key counts as one press. Esc asks before discarding a take.
+Holding the key counts as one press, and each new press counts, even if the last release
+never arrived. Esc asks before discarding a take.
 The recorder saves the audio first, then automatically transcribes it on the device.
 
 | Sketch · Recording | Sketch · Timed Notes |

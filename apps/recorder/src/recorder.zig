@@ -84,6 +84,12 @@ fn isKey(event: kit.KeyEvent, character: u8, named: ?kit.NamedKey) bool {
     return if (named) |key| event.is(key) else false;
 }
 
+/// Whether a key moves a selection, a focus or the place in a recording, so that holding it
+/// may repeat.
+fn moves(event: kit.KeyEvent) bool {
+    return isKey(event, 'f', .up) or isKey(event, 'x', .down) or isKey(event, 'z', .left) or isKey(event, 'c', .right);
+}
+
 pub const Recorder = struct {
     io: std.Io,
     folder_buffer: [Dir.max_path_bytes]u8 = undefined,
@@ -125,8 +131,6 @@ pub const Recorder = struct {
     bar_peak: u16 = 0,
     bar_samples: usize = 0,
     asking: bool = false,
-    /// R or Space while it is held: its repeats are one press.
-    held: ?u8 = null,
 
     /// The selection of the list of recordings, which stays in view as it moves.
     browse: kit.ListState = .{ .rows = visible_entries, .scroll = .as_needed },
@@ -413,15 +417,14 @@ pub const Recorder = struct {
     }
 
     pub fn handleKey(self: *Recorder, event: kit.KeyEvent) kit.Action {
-        const record_key: ?u8 = if (isKey(event, ' ', .space)) ' ' else if (isKey(event, 'r', null)) 'r' else null;
-        if (!event.down) {
-            if (record_key != null and record_key == self.held) self.held = null;
-            return .none;
+        // A held key moves, but starts, saves, plays, answers and leaves only once. A press
+        // always counts, even when the release of the one before never came.
+        switch (event.phase()) {
+            .release => return .none,
+            .repeat => if (!moves(event)) return .none,
+            .press => {},
         }
-        if (record_key) |key| {
-            // A held key repeats: only its first press counts.
-            if (self.held == key) return .none;
-            self.held = key;
+        if (isKey(event, ' ', .space) or isKey(event, 'r', null)) {
             if (self.screen == .recording) self.saveTake() else self.startRecording();
             return .none;
         }
@@ -752,7 +755,8 @@ test "a held key counts once, and Esc asks before discarding" {
     var buffer: [256]u8 = undefined;
     const recorder = try startEmpty(&directory, &buffer);
     // Held down: the key repeats, and it is still one press.
-    for (0..5) |_| _ = press(recorder, .{ .character = 'r' });
+    _ = press(recorder, .{ .character = 'r' });
+    for (0..4) |_| _ = recorder.handleKey(.{ .key = .{ .character = 'r' }, .down = true, .repeat = true });
     try std.testing.expectEqual(Screen.recording, recorder.screen);
     ticks(recorder, 10, 100);
     release(recorder, .{ .character = 'r' });
@@ -783,6 +787,21 @@ test "a held key counts once, and Esc asks before discarding" {
     try std.testing.expectEqual(2, recorder.discarded);
     // Nothing is open, so the list shows; Esc leaves.
     try std.testing.expectEqual(kit.Action.quit, press(recorder, .{ .named = .esc }));
+}
+
+test "a press counts even when the release of the one before never came" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [256]u8 = undefined;
+    const recorder = try startEmpty(&directory, &buffer);
+    _ = press(recorder, .{ .character = 'r' });
+    try std.testing.expectEqual(Screen.recording, recorder.screen);
+    ticks(recorder, 10, 100);
+    // The release of R was lost, such as while another program was in front.
+    _ = press(recorder, .{ .character = 'r' });
+    try std.testing.expectEqual(null, recorder.take);
+    try std.testing.expectEqual(1, recorder.saved);
+    try std.testing.expectEqual(Screen.notes, recorder.screen);
 }
 
 test "a take still running when the app ends is saved, and a missing microphone is told" {
