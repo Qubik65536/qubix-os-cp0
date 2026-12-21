@@ -3,17 +3,15 @@ const kit = @import("kit");
 const CounterRow = @import("../components/counter_row.zig").CounterRow;
 
 pub const Counter = struct {
-    parts: CounterRow = .{ .label = "Parts", .value = 7 },
+    parts: CounterRow = .init("Parts", 7),
     /// The reset question while it is open: Keep or Reset.
     question: ?kit.TabsState = null,
-    /// The keys of the counter. An app can give it others, and the hints follow.
+    /// The counter's own keys. An app can give it others, and the hints follow.
     keys: Keys = default_keys,
 
-    pub const Keys = kit.Bindings(enum { less, more, reset, back });
+    pub const Keys = kit.Bindings(enum { reset, back });
 
     pub const default_keys: Keys = .init(.{
-        .less = .repeatable(.left, "-"),
-        .more = .repeatable(.right, "+"),
         .reset = .press(.enter, "reset"),
         .back = .press(.esc, "back"),
     });
@@ -33,7 +31,7 @@ pub const Counter = struct {
         switch (question_keys.match(event) orelse return) {
             .previous, .next => _ = choice.handleKey(event, answers.len),
             .choose => {
-                if (choice.selected == 1) self.parts.value = 0;
+                if (choice.selected == 1) self.parts.count.value = 0;
                 self.question = null;
             },
             .keep => self.question = null,
@@ -45,9 +43,11 @@ pub const Counter = struct {
             self.questionKey(choice, event);
             return .none;
         }
+        switch (self.parts.count.handleKey(event)) {
+            .changed, .used => return .none,
+            .ignored => {},
+        }
         switch (self.keys.match(event) orelse return .none) {
-            .less => self.parts.decrement(),
-            .more => self.parts.increment(),
             // Keep is selected first, so a second Enter keeps the count.
             .reset => self.question = .{},
             .back => return .back,
@@ -59,7 +59,7 @@ pub const Counter = struct {
         return .{
             .title = "parts",
             .body = self.parts.view(b, false),
-            .hints = self.keys.hints(),
+            .hints = self.parts.count.hints().concat(self.keys.hints()),
             .modal = if (self.question) |*choice| .{
                 .content = b.dialog("Reset the count?", &answers, choice),
                 .hints = question_keys.hints(),

@@ -45,7 +45,7 @@ fn expectHints(subject: anytype, expected: []const u8) !void {
 test "the standalone counter goes back on a fresh Esc, which ends it at the root" {
     var counter: Counter = .{};
     try tap(&counter, "c");
-    try expect(counter.parts.value == 8);
+    try expect(counter.parts.count.value == 8);
     try expect(try send(&counter, "key repeat esc") == .none);
     try expect(try send(&counter, "key down esc") == .back);
 }
@@ -59,22 +59,22 @@ test "a repeat cannot cross a screen or a question" {
 
     try tap(&app, "c");
     try tap(&app, "ctrl+c");
-    try expect(app.counter.parts.value == 8);
+    try expect(app.counter.parts.count.value == 8);
     try tap(&app, "enter");
     try tap(&app, "esc");
     try expect(app.route == .counter and app.counter.question == null);
     try tap(&app, "esc");
     try expect(app.route == .home and app.menu.selected == 0);
     try tap(&app, "enter");
-    try expect(app.counter.parts.value == 8);
+    try expect(app.counter.parts.count.value == 8);
 
     try expect(try send(&app, "key down enter") == .none);
     try expect(try send(&app, "key repeat enter") == .none);
     try expect(try send(&app, "key up enter") == .none);
-    try expect(app.counter.question != null and app.counter.parts.value == 8);
+    try expect(app.counter.question != null and app.counter.parts.count.value == 8);
     try tap(&app, "c");
     try tap(&app, "enter");
-    try expect(app.counter.question == null and app.counter.parts.value == 0);
+    try expect(app.counter.question == null and app.counter.parts.count.value == 0);
 }
 
 test "two counters in Tools keep their own counts" {
@@ -84,11 +84,11 @@ test "two counters in Tools keep their own counts" {
     try tap(&app, "esc");
     try tap(&app, "x");
     try tap(&app, "enter");
-    try expect(app.route == .second_counter and app.second_counter.parts.value == 7);
+    try expect(app.route == .second_counter and app.second_counter.parts.count.value == 7);
     try tap(&app, "esc");
     try tap(&app, "f");
     try tap(&app, "enter");
-    try expect(app.route == .counter and app.counter.parts.value == 8);
+    try expect(app.route == .counter and app.counter.parts.count.value == 8);
 }
 
 test "two rows and the menu keep their own selections" {
@@ -103,9 +103,9 @@ test "two rows and the menu keep their own selections" {
     try expect(app.menu.selected == 2);
     try tap(&app, "enter");
     try expect(app.route == .inventory and app.inventory.selected == 1);
-    try expect(app.inventory.rows[0].value == 13);
-    try expect(app.inventory.rows[1].value == 6);
-    try expect(app.counter.parts.value == 7);
+    try expect(app.inventory.rows[0].count.value == 13);
+    try expect(app.inventory.rows[1].count.value == 6);
+    try expect(app.counter.parts.count.value == 7);
     try expectHints(&app, "f/x select z - c + esc back");
 }
 
@@ -135,7 +135,7 @@ test "the question's hints replace the counter's, which come back when it closes
     try expectHints(&counter, "z/c move ent choose esc keep");
     try tap(&counter, "esc");
     try expectHints(&counter, "z - c + ent reset esc back");
-    try expect(counter.parts.value == 7);
+    try expect(counter.parts.count.value == 7);
 }
 
 test "Reset on Space instead of Enter: the hint names Space, and Enter does nothing" {

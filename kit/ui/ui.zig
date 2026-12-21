@@ -56,6 +56,7 @@ const Theme = themes.Theme;
 const none = elements.none;
 
 pub const bindings = @import("bindings.zig");
+pub const controls = @import("controls.zig");
 pub const screens = @import("builder.zig");
 
 pub const Align = elements.Align;
@@ -604,6 +605,7 @@ test {
     _ = @import("builder.zig");
     _ = @import("bindings.zig");
     _ = @import("tests.zig");
+    _ = .{controls};
     _ = @import("control_tests.zig");
     _ = @import("prompt.zig");
     _ = .{ charts, popovers, sheets, splits, tables };

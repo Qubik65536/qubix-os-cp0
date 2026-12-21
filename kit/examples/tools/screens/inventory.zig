@@ -1,30 +1,28 @@
-//! Two quantities on one screen. The selection decides which one Z and C change.
+//! Two quantities on one screen. The screen keeps its own focus: the selected row gets Z and C.
 const kit = @import("kit");
 const CounterRow = @import("../components/counter_row.zig").CounterRow;
 
 pub const Inventory = struct {
-    rows: [2]CounterRow = .{
-        .{ .label = "Screws", .value = 12 },
-        .{ .label = "Washers", .value = 7 },
-    },
+    rows: [2]CounterRow = .{ .init("Screws", 12), .init("Washers", 7) },
     selected: usize = 0,
 
-    const keys = kit.Bindings(enum { up, down, less, more, back }).init(.{
+    const select_keys = kit.Bindings(enum { up, down }).init(.{
         .up = .repeatable(.up, ""),
         .down = .repeatable(.down, ""),
-        .less = .repeatable(.left, "-"),
-        .more = .repeatable(.right, "+"),
-        .back = .press(.esc, "back"),
     }).group(.up, .down, "select");
 
+    const back_keys = kit.Bindings(enum { back }).init(.{ .back = .press(.esc, "back") });
+
     pub fn handleKey(self: *Inventory, event: kit.KeyEvent) kit.Action {
-        switch (keys.match(event) orelse return .none) {
+        switch (self.rows[self.selected].count.handleKey(event)) {
+            .changed, .used => return .none,
+            .ignored => {},
+        }
+        if (select_keys.match(event)) |direction| switch (direction) {
             .up => self.selected -|= 1,
             .down => self.selected = @min(self.selected + 1, self.rows.len - 1),
-            .less => self.rows[self.selected].decrement(),
-            .more => self.rows[self.selected].increment(),
-            .back => return .back,
-        }
+        };
+        if (back_keys.match(event) != null) return .back;
         return .none;
     }
 
@@ -34,7 +32,7 @@ pub const Inventory = struct {
         return .{
             .title = "inventory",
             .body = b.column(&shown).gap(.screen),
-            .hints = keys.hints(),
+            .hints = select_keys.hints().concat(self.rows[self.selected].count.hints()).concat(back_keys.hints()),
         };
     }
 };

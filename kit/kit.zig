@@ -51,6 +51,10 @@ pub const Context = app.Context;
 pub const Date = date.Date;
 /// The state of a checkbox: off, on or mixed.
 pub const Check = ui.screens.Check;
+/// A checkbox's state and keys: Enter turns it over.
+pub const CheckboxState = ui.controls.CheckboxState;
+/// One of a few options side by side, with its keys: Z/C choose.
+pub const ChoiceState = ui.controls.ChoiceState;
 /// How many rows a list fits: standard, compact or dense.
 pub const Density = ui.screens.Density;
 /// A handle to an element of the frame being built.
@@ -81,6 +85,12 @@ pub const Nav = ui.Nav;
 pub const Pair = ui.screens.Pair;
 /// What a view returns: the title, the body, the hints and any layers of a frame.
 pub const Screen = ui.screens.Screen;
+/// A value on a track between two limits, with its keys: Z/C move it by a step.
+pub const SliderState = ui.controls.SliderState;
+/// A count between two limits, shown as its number, with the keys of a slider.
+pub const StepperState = ui.controls.StepperState;
+/// A setting that is on or off, with its key: Enter turns it over.
+pub const SwitchState = ui.controls.SwitchState;
 pub const Theme = theme.Theme;
 pub const Rect = canvas.Rect;
 pub const Role = ui.Role;

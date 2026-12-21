@@ -36,6 +36,7 @@ const TextField = @import("../text_field.zig").TextField;
 const widgets = @import("../widgets.zig");
 const bindings = @import("bindings.zig");
 const components = @import("components.zig");
+const controls = @import("controls.zig");
 const elements = @import("element.zig");
 const keys = @import("keys.zig");
 const ui_module = @import("ui.zig");
@@ -294,12 +295,44 @@ pub const Builder = struct {
         return components.radio(self.frame, label, options);
     }
 
-    pub fn toggleSwitch(self: Builder, on: bool, options: Parameter(components.toggleSwitch, 2)) Element {
+    /// A switch: on or off as a bool says, or as a kit.SwitchState says, muted when it is
+    /// disabled.
+    pub fn toggleSwitch(self: Builder, on: anytype, options: Parameter(components.toggleSwitch, 2)) Element {
+        if (@TypeOf(on) == *const controls.SwitchState or @TypeOf(on) == *controls.SwitchState) {
+            var own = options;
+            own.disabled = options.disabled or on.disabled;
+            return components.toggleSwitch(self.frame, on.value, own);
+        }
         return components.toggleSwitch(self.frame, on, options);
     }
 
-    pub fn slider(self: Builder, percent: u8, options: Parameter(components.slider, 2)) Element {
-        return components.slider(self.frame, percent, options);
+    /// A track: a percentage, or where a kit.SliderState is between its limits, muted when it
+    /// is disabled.
+    pub fn slider(self: Builder, value: anytype, options: Parameter(components.slider, 2)) Element {
+        if (@TypeOf(value) == *const controls.SliderState or @TypeOf(value) == *controls.SliderState) {
+            var own = options;
+            own.disabled = options.disabled or value.disabled;
+            return components.slider(self.frame, value.percent(), own);
+        }
+        return components.slider(self.frame, value, options);
+    }
+
+    /// The number of a kit.StepperState between marks that say which way it can still go.
+    pub fn stepper(self: Builder, state: *const controls.StepperState) Element {
+        const widest = @max(mono.measure(self.format("{d}", .{state.min})), mono.measure(self.format("{d}", .{state.max})));
+        const at_min = state.disabled or state.value <= state.min;
+        const at_max = state.disabled or state.value >= state.max;
+        return self.row(.{
+            self.text("<").color(if (at_min) elements.Role.muted else .highlight),
+            self.textf("{d}", .{state.value}).width(widest).textAlign(.center).color(if (state.disabled) elements.Role.muted else .name),
+            self.text(">").color(if (at_max) elements.Role.muted else .highlight),
+        }).alignment(.center).gap(.medium);
+    }
+
+    /// The options of a kit.ChoiceState as a segmented control, the chosen one filled.
+    pub fn choice(self: Builder, state: *const controls.ChoiceState) Element {
+        const focus: keys.TabsState = .{ .selected = state.value, .disabled = state.disabled };
+        return components.tabs(self.frame, &focus, state.labels, .{ .style = .segmented });
     }
 
     pub fn progress(self: Builder, percent: u8, options: Parameter(components.progress, 2)) Element {
