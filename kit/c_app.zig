@@ -3,8 +3,35 @@
 //! its text fields here. It may also build its screens with the Ui, through the qubix_ui_
 //! and qubix_element_ functions. include/qubix.h declares both sides.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
+
+/// The revision of the C interface, as QUBIX_INTERFACE in include/qubix.h.
+pub const interface = 2;
+
+const migration = "see docs/how-it-works.md, Apps in C++, Rust and OCaml. The build changed no file of the app.";
+
+/// Stops the build of an app whose build.zig names another revision, or none, before it links.
+fn checkInterface(comptime named: ?u32) void {
+    const revision = named orelse @compileError(std.fmt.comptimePrint(
+        "This app's build.zig names no revision of the kit's C interface, so it was made before revision {d}, and " ++
+            "a binding it copied, such as src/qubix.rs, src/qubix.hpp or src/qubix.ml with src/qubix_stubs.c, may misread " ++
+            "this kit. Keep the app on the kit it was made with, by pointing build.zig.zon there, or migrate it: use the " ++
+            "kit's shared binding instead of the copy, and give b.dependency(\"kit\", ...) in build.zig .interface = {d}; " ++ migration,
+        .{ interface, interface },
+    ));
+    if (revision != interface) @compileError(std.fmt.comptimePrint(
+        "This app was written for revision {d} of the kit's C interface, and the kit that build.zig.zon names has " ++
+            "revision {d}. Point build.zig.zon at a kit with revision {d}, or move the app to revision {d}; " ++ migration,
+        .{ revision, interface, revision, interface },
+    ));
+}
+
+// The kit's own tests build this file without an app.
+comptime {
+    if (!builtin.is_test) checkInterface(kit.app_interface);
+}
 
 const Color = extern struct { r: u8, g: u8, b: u8 };
 const Rect = extern struct { x: i32, y: i32, w: i32, h: i32 };
@@ -19,6 +46,7 @@ const Theme = extern struct {
     name: Color,
     text: Color,
     wallpaper: Color,
+    disabled: Color,
     selected_fill: bool,
 };
 const Status = extern struct {
@@ -508,6 +536,12 @@ fn kept(text: [*]const u8, length: usize) []const u8 {
     return open.keepBytes(text[0..length]);
 }
 
+/// Notes that a buffer of the C interface was full, on the screen of the open frame.
+fn reachedHere(limit: kit.limits.Limit, capacity: usize) void {
+    const open = openUi() orelse return kit.limits.reach(limit, capacity, "");
+    kit.limits.reach(limit, capacity, open.title_text orelse "");
+}
+
 fn handle(element: *Element) i32 {
     return element.index;
 }
@@ -548,6 +582,7 @@ fn tabsStateOf(state: *const TabsState) kit.TabsState {
 
 /// Copies an array of strings into the frame; returns how many fit in labels.
 fn labelsOf(strings: [*]const String, count: usize, labels: *[max_labels][]const u8) []const []const u8 {
+    if (count > max_labels) reachedHere(.labels, max_labels);
     const used = @min(count, max_labels);
     for (labels[0..used], strings[0..used]) |*label, string| label.* = kept(string.text, string.length);
     return labels[0..used];
@@ -599,8 +634,132 @@ export fn qubix_ui_dialog(message: [*]const u8, length: usize, answers: [*]const
     open.dialog(kept(message, length), labelsOf(answers, count, &labels), &state);
 }
 
+export fn qubix_ui_dialog_box(message: [*]const u8, length: usize, answers: [*]const String, count: usize, focus: *const TabsState, disabled: i32) i32 {
+    const open = openUi() orelse return no_element;
+    var labels: [max_labels][]const u8 = undefined;
+    const state = tabsStateOf(focus);
+    const answer: ?usize = if (disabled < 0) null else @intCast(disabled);
+    return handle(open.builder().dialogBoxWith(kept(message, length), labelsOf(answers, count, &labels), &state, answer));
+}
+
+const Range = extern struct { value: i32, min: i32, max: i32, disabled: bool };
+
+export fn qubix_ui_slider_value(range: *const Range) i32 {
+    const open = openUi() orelse return no_element;
+    const state: kit.SliderState = .{ .value = range.value, .min = range.min, .max = range.max, .disabled = range.disabled };
+    return handle(kit.ui.forms.sliderWithValue(open.builder(), &state));
+}
+
+export fn qubix_ui_stepper(range: *const Range) i32 {
+    const open = openUi() orelse return no_element;
+    const state: kit.StepperState = .{ .value = range.value, .min = range.min, .max = range.max, .disabled = range.disabled };
+    return handle(open.builder().stepper(&state));
+}
+
+export fn qubix_ui_choice(strings: [*]const String, count: usize, chosen: u32, disabled: bool) i32 {
+    const open = openUi() orelse return no_element;
+    var labels: [max_labels][]const u8 = undefined;
+    const state: kit.ChoiceState = .{ .labels = labelsOf(strings, count, &labels), .value = chosen, .disabled = disabled };
+    return handle(open.builder().choice(&state));
+}
+
+export fn qubix_ui_input_with(field: i32, prompt: [*]const u8, length: usize, active: bool, invalid: bool, read_only: bool) i32 {
+    const open = openUi() orelse return no_element;
+    const found = fieldAt(field) orelse return no_element;
+    return handle(open.builder().inputWith(found, kept(prompt, length), .{ .active = active, .invalid = invalid, .read_only = read_only }));
+}
+
+export fn qubix_ui_form_field(label: [*]const u8, length: usize, label_width: i32, control: i32, focused: bool, invalid: bool) i32 {
+    const open = openUi() orelse return no_element;
+    const shown = elementAt(control) orelse return no_element;
+    return handle(kit.ui.forms.fieldRow(open.builder(), kept(label, length), label_width, shown, focused, invalid));
+}
+
 export fn qubix_ui_notification(message: [*]const u8, length: usize) void {
     if (openUi()) |open| open.notification(kept(message, length));
+}
+
+/// A string of qubix_screen, where a NULL text is none.
+const OptionalString = extern struct { text: ?[*]const u8, length: usize };
+const ScreenOf = extern struct {
+    title: OptionalString,
+    title_keep: u32,
+    title_suffix: OptionalString,
+    body: i32,
+    edge_to_edge: bool,
+    hints: ?[*]const Hint,
+    hint_count: usize,
+    pages: u32,
+    page: u32,
+    focus: i32,
+    modal: i32,
+    modal_hints: ?[*]const Hint,
+    modal_hint_count: usize,
+    notification: OptionalString,
+    sheet_over: i32,
+    sheet_content: i32,
+    popover_beside: i32,
+    popover_content: i32,
+    status: ?*const Status,
+};
+
+fn keptOptional(string: OptionalString) ?[]const u8 {
+    const text = string.text orelse return null;
+    return kept(text, string.length);
+}
+
+/// Hints of an app, copied into the frame.
+fn hintsOf(list: ?[*]const Hint, count: usize) kit.Hints {
+    var hints: kit.Hints = .{};
+    if (list) |given| for (given[0..count]) |each| {
+        hints = hints.with(kept(each.key, each.key_length), kept(each.action, each.action_length));
+    };
+    return hints;
+}
+
+/// A layer of two elements, or none when either is missing.
+fn layerOf(comptime Layer: type, first: i32, second: i32) ?Layer {
+    const one = elementAt(first) orelse return null;
+    const other = elementAt(second) orelse return null;
+    return .{ one, other };
+}
+
+export fn qubix_ui_screen(given: *const ScreenOf) void {
+    const open = openUi() orelse return;
+    const sheet = layerOf(struct { *Element, *Element }, given.sheet_over, given.sheet_content);
+    const popover = layerOf(struct { *Element, *Element }, given.popover_beside, given.popover_content);
+    open.submit(.{
+        .title = keptOptional(given.title),
+        .title_fit = .{ .keep = if (given.title_keep == 1) .end else .start, .suffix = keptOptional(given.title_suffix) orelse "" },
+        .body = elementAt(given.body),
+        .hints = hintsOf(given.hints, given.hint_count),
+        .pages = if (given.pages > 0) .{ .count = given.pages, .current = given.page } else null,
+        .focus = fieldAt(given.focus),
+        .modal = if (elementAt(given.modal)) |content| .{ .content = content, .hints = hintsOf(given.modal_hints, given.modal_hint_count) } else null,
+        .notification = keptOptional(given.notification),
+        .sheet = if (sheet) |layer| .{ .over = layer[0], .content = layer[1] } else null,
+        .popover = if (popover) |layer| .{ .beside = layer[0], .content = layer[1] } else null,
+        .layout = if (given.edge_to_edge) .edge_to_edge else .standard,
+        .status = if (given.status) |shown| fromStatus(shown.*) else null,
+    });
+}
+
+export fn qubix_ui_keep(text: [*]const u8, length: usize, kept_length: *usize) ?[*]const u8 {
+    const copy = kept(text, length);
+    if (openUi() == null or copy.len < length) {
+        kept_length.* = 0;
+        return null;
+    }
+    kept_length.* = copy.len;
+    return copy.ptr;
+}
+
+export fn qubix_limit_reached(limit: u32, capacity: usize) void {
+    reachedHere(switch (limit) {
+        0 => .formatted_text,
+        1 => .paint_data,
+        else => return,
+    }, capacity);
 }
 
 export fn qubix_ui_column() i32 {
@@ -876,6 +1035,7 @@ fn itemOf(from: ListItem) kit.ui.ListItem {
 
 fn listWith(state: *const ListState, list: [*]const ListItem, count: usize, options: kit.ui.ListOptions) i32 {
     const open = openUi() orelse return no_element;
+    if (count > max_items) reachedHere(.list_rows, max_items);
     const used = @min(count, max_items);
     const zig_state = listStateOf(state);
     // Only the rows in view are drawn, so only their text is copied.
@@ -1064,6 +1224,7 @@ fn itemWith(open: *kit.Ui, from: ListItemWith) kit.ui.ListItem {
 fn windowRows(state: kit.ListState, count: usize, total: usize) usize {
     const first = state.first(total);
     const in_view = if (state.rows == 0) total else @min(first + state.rows, total) - first;
+    if (@min(count, in_view) > max_items) reachedHere(.list_rows, max_items);
     return @min(count, in_view, max_items);
 }
 
@@ -1112,6 +1273,7 @@ export fn qubix_ui_tabs_with(state: *const TabsState, strings: [*]const String, 
 
 export fn qubix_ui_table(columns: [*]const TableColumn, column_count: usize, cells: [*]const String, row_count: usize, selected: i32, compact: bool, disabled: bool) i32 {
     const open = openUi() orelse return no_element;
+    if (column_count > max_columns or row_count > max_rows or row_count * column_count > max_cells) reachedHere(.table, max_cells);
     const width: usize = @min(column_count, max_columns);
     for (table_columns[0..width], columns[0..width]) |*into, column| into.* = .{
         .title = kept(column.title.text, column.title.length),
@@ -1374,6 +1536,199 @@ test "a table, a chart, a sheet and a popover through the C interface draw what 
         ui.end();
         try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
     }
+}
+
+/// Whether a struct of the header and one of this file have the same size, alignment and offsets.
+fn sameLayout(comptime C: type, comptime Z: type) bool {
+    if (@sizeOf(C) != @sizeOf(Z) or @alignOf(C) != @alignOf(Z)) return false;
+    for (std.meta.fieldNames(Z)) |name| {
+        if (!@hasField(C, name) or @offsetOf(C, name) != @offsetOf(Z, name)) return false;
+        if (@sizeOf(@FieldType(C, name)) != @sizeOf(@FieldType(Z, name))) return false;
+    }
+    return std.meta.fieldNames(C).len == std.meta.fieldNames(Z).len;
+}
+
+/// Whether two functions take and give values of the same sizes.
+fn sameSignature(comptime C: type, comptime Z: type) bool {
+    const c = @typeInfo(C).@"fn";
+    const z = @typeInfo(Z).@"fn";
+    if (c.param_types.len != z.param_types.len) return false;
+    for (c.param_types, z.param_types) |one, other| if (@sizeOf(one.?) != @sizeOf(other.?)) return false;
+    return @sizeOf(c.return_type.?) == @sizeOf(z.return_type.?);
+}
+
+test "the structs, revision and callbacks of the header are those the kit reads" {
+    const c = @import("qubix_h");
+    // At compile time, so that a build of these tests for another target checks its layout too.
+    comptime {
+        for (.{
+            .{ c.qubix_color, Color },                  .{ c.qubix_rect, Rect },                .{ c.qubix_theme, Theme },
+            .{ c.qubix_status, Status },                .{ c.qubix_context, Context },          .{ c.qubix_key, Key },
+            .{ c.qubix_hint, Hint },                    .{ c.qubix_date, Date },                .{ c.qubix_date_time, DateTime },
+            .{ c.qubix_string, String },                .{ c.qubix_list_entry, ListItem },      .{ c.qubix_list_state, ListState },
+            .{ c.qubix_tabs_state, TabsState },         .{ c.qubix_bitmap, Bitmap },            .{ c.qubix_list_options, ListOptions },
+            .{ c.qubix_list_entry_with, ListItemWith }, .{ c.qubix_table_column, TableColumn }, .{ c.qubix_chart_options, ChartOptions },
+            .{ c.qubix_screen, ScreenOf },              .{ c.qubix_range, Range },
+        }) |pair| if (!sameLayout(pair[0], pair[1])) @compileError(@typeName(pair[0]) ++ " differs from " ++ @typeName(pair[1]));
+        for (.{
+            .{ c.qubix_app_start, qubix_app_start },
+            .{ c.qubix_app_handle_key, qubix_app_handle_key },
+            .{ c.qubix_app_render, qubix_app_render },
+            .{ c.qubix_app_tick_interval, qubix_app_tick_interval },
+            .{ c.qubix_app_tick, qubix_app_tick },
+            .{ c.qubix_use_view, qubix_use_view },
+            .{ c.qubix_ui_screen, qubix_ui_screen },
+        }) |pair| if (!sameSignature(@TypeOf(pair[0]), @TypeOf(pair[1]))) @compileError("a callback differs from the header");
+        if (c.QUBIX_INTERFACE != interface) @compileError("QUBIX_INTERFACE is not the revision of c_app.zig");
+    }
+}
+
+test "a screen through the C interface draws what a kit.Screen draws, with a form and a question" {
+    const h = @import("qubix_h");
+    const field_number = qubix_field_open(32, false);
+    defer qubix_field_close(field_number);
+    qubix_field_set_text(field_number, "Ada", 3);
+    const field = fieldAt(field_number).?;
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        frame = .{ .theme = &theme, .status = .{} };
+        const answers = [_]String{ stringOf("Keep"), stringOf("Reset") };
+        const modes = [_]String{ stringOf("Type"), stringOf("Mouse") };
+        var focus = qubix_tabs_init();
+        focus.selected = 1;
+        const hints = [_]Hint{ .{ .key = "f/x", .key_length = 3, .action = "field", .action_length = 5 }, .{ .key = "esc", .key_length = 3, .action = "back", .action_length = 4 } };
+        const modal_hints = [_]Hint{.{ .key = "esc", .key_length = 3, .action = "keep", .action_length = 4 }};
+        const status: Status = .{ .battery = 40, .charging = true, .wifi = 2, .hour = 9, .minute = 5, .year = 2026, .month = 12, .day = 21, .uptime = 3, .cap = 0 };
+        const width = qubix_text_measure(1, "Brightness", 10);
+
+        by_c.clear(theme.background);
+        qubix_ui_begin(&by_c);
+        const rows = qubix_element_gap(qubix_ui_column(), h.QUBIX_SPACE_SCREEN);
+        const volume: Range = .{ .value = 70, .min = 0, .max = 100, .disabled = false };
+        const parts: Range = .{ .value = 3, .min = 0, .max = 9, .disabled = true };
+        _ = qubix_element_child(rows, qubix_ui_form_field("Volume", 6, width, qubix_ui_slider_value(&volume), true, false));
+        _ = qubix_element_child(rows, qubix_ui_form_field("Brightness", 10, width, qubix_ui_stepper(&parts), false, true));
+        _ = qubix_element_child(rows, qubix_ui_form_field("Mode", 4, width, qubix_ui_choice(&modes, modes.len, 1, false), false, false));
+        _ = qubix_element_child(rows, qubix_ui_input_with(field_number, "~$", 2, false, true, false));
+        qubix_ui_screen(&.{
+            .title = .{ .text = "notes/2026/december/shopping.txt", .length = 32 },
+            .title_keep = h.QUBIX_KEEP_END,
+            .title_suffix = .{ .text = " EN", .length = 3 },
+            .body = rows,
+            .edge_to_edge = false,
+            .hints = &hints,
+            .hint_count = hints.len,
+            .pages = 3,
+            .page = 1,
+            .focus = field_number,
+            .modal = qubix_ui_dialog_box("Reset the count?", 16, &answers, answers.len, &focus, 1),
+            .modal_hints = &modal_hints,
+            .modal_hint_count = modal_hints.len,
+            .notification = .{ .text = null, .length = 0 },
+            .sheet_over = -1,
+            .sheet_content = -1,
+            .popover_beside = -1,
+            .popover_content = -1,
+            .status = &status,
+        });
+        qubix_ui_end();
+
+        by_zig.clear(theme.background);
+        var ui: kit.Ui = .begin(&by_zig, frame);
+        const b = ui.builder();
+        const zig_volume: kit.SliderState = .init(.{ .value = 70 });
+        var zig_parts: kit.StepperState = .init(.{ .max = 9, .value = 3 });
+        zig_parts.disabled = true;
+        const zig_mode: kit.ChoiceState = .{ .labels = &.{ "Type", "Mouse" }, .value = 1 };
+        const zig_focus: kit.TabsState = .{ .selected = 1 };
+        ui.submit(.{
+            .title = "notes/2026/december/shopping.txt",
+            .title_fit = .{ .keep = .end, .suffix = " EN" },
+            .body = b.column(.{
+                kit.ui.forms.fieldRow(b, "Volume", width, kit.ui.forms.sliderWithValue(b, &zig_volume), true, false),
+                kit.ui.forms.fieldRow(b, "Brightness", width, b.stepper(&zig_parts), false, true),
+                kit.ui.forms.fieldRow(b, "Mode", width, b.choice(&zig_mode), false, false),
+                b.inputWith(field, "~$", .{ .active = false, .invalid = true }),
+            }).gap(.screen),
+            .hints = kit.Hints.of(&.{ .{ .key = "f/x", .action = "field" }, .{ .key = "esc", .action = "back" } }),
+            .pages = .{ .count = 3, .current = 1 },
+            .focus = field,
+            .modal = .{ .content = b.dialogBoxWith("Reset the count?", &.{ "Keep", "Reset" }, &zig_focus, 1), .hints = kit.Hints.of(&.{.{ .key = "esc", .action = "keep" }}) },
+            .status = fromStatus(status),
+        });
+        ui.end();
+        try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+    }
+}
+
+test "a screen without a title fills the room of the bar, edge to edge, as in Zig" {
+    const h = @import("qubix_h");
+    const theme = kit.BuiltInTheme.default.load();
+    frame = .{ .theme = &theme, .status = .{} };
+    by_c.clear(theme.background);
+    qubix_ui_begin(&by_c);
+    const box = qubix_element_background(qubix_element_grow(qubix_ui_box()), h.QUBIX_ROLE_DISABLED);
+    qubix_ui_screen(&.{
+        .title = .{ .text = null, .length = 0 },
+        .title_keep = h.QUBIX_KEEP_START,
+        .title_suffix = .{ .text = null, .length = 0 },
+        .body = box,
+        .edge_to_edge = true,
+        .hints = null,
+        .hint_count = 0,
+        .pages = 0,
+        .page = 0,
+        .focus = -1,
+        .modal = -1,
+        .modal_hints = null,
+        .modal_hint_count = 0,
+        .notification = .{ .text = "Saved", .length = 5 },
+        .sheet_over = -1,
+        .sheet_content = -1,
+        .popover_beside = -1,
+        .popover_content = -1,
+        .status = null,
+    });
+    qubix_ui_end();
+
+    by_zig.clear(theme.background);
+    var ui: kit.Ui = .begin(&by_zig, frame);
+    const b = ui.builder();
+    ui.submit(.{ .body = b.box().grow().background(.disabled), .layout = .edge_to_edge, .notification = "Saved" });
+    ui.end();
+    try std.testing.expectEqualSlices(kit.Color, &by_zig.pixels, &by_c.pixels);
+}
+
+test "text kept in the frame lasts until it ends, and there is none outside a frame" {
+    const theme = kit.BuiltInTheme.default.load();
+    frame = .{ .theme = &theme, .status = .{} };
+    var length: usize = 99;
+    try std.testing.expectEqual(null, qubix_ui_keep("lost", 4, &length));
+    try std.testing.expectEqual(0, length);
+    by_c.clear(theme.background);
+    qubix_ui_begin(&by_c);
+    var buffer = "made in the view".*;
+    const copy = qubix_ui_keep(&buffer, buffer.len, &length).?;
+    buffer[0] = 'X';
+    try std.testing.expectEqualStrings("made in the view", copy[0..length]);
+    qubix_ui_end();
+}
+
+test "a binding's limit and the C interface's are reported, and the frame goes on" {
+    const h = @import("qubix_h");
+    const theme = kit.BuiltInTheme.default.load();
+    frame = .{ .theme = &theme, .status = .{} };
+    _ = kit.limits.take();
+    by_c.clear(theme.background);
+    qubix_ui_begin(&by_c);
+    qubix_limit_reached(h.QUBIX_LIMIT_FORMATTED_TEXT, 128);
+    var many: [max_labels + 1]String = @splat(stringOf("tab"));
+    var focus = qubix_tabs_init();
+    qubix_ui_add(qubix_ui_tabs(&focus, &many, many.len, 0));
+    qubix_ui_end();
+    const reached = kit.limits.take();
+    try std.testing.expect(reached.contains(.formatted_text));
+    try std.testing.expect(reached.contains(.labels));
 }
 
 /// Whether the header gives a limit this value: "QUBIX_MAX_FIELDS = 16,".

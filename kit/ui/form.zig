@@ -57,11 +57,25 @@ fn number(b: Builder, state: anytype) Element {
     return b.textf("{d}", .{state.value}).width(widest).textAlign(.end);
 }
 
+/// A slider with its number beside it, as a form shows one. The C interface draws it too.
+pub fn sliderWithValue(b: Builder, state: *const controls.SliderState) Element {
+    return b.row(.{ b.slider(state, .{}).grow(), number(b, state) }).alignment(.center).gap(.medium);
+}
+
+/// A row of a form: the label, as wide as label_width, the widest label's text, marked where
+/// the focus is and in the highlight colour when the field is wrong, then the control.
+pub fn fieldRow(b: Builder, label_text: []const u8, label_width: i32, control: Element, focused: bool, invalid: bool) Element {
+    const label = b.row(b.text(label_text)).height(components.compact_height).alignment(.center)
+        .paddingX(.medium).width(label_width + 2 * 8);
+    if (invalid and !focused) _ = label.color(.highlight);
+    return b.row(.{ b.selectable(label, focused), control.grow() }).height(components.row_height).alignment(.center).gap(.medium);
+}
+
 /// The control of a field as the form shows it.
 fn controlElement(b: Builder, state: anytype, focused: bool, invalid: bool) Element {
     const State = @TypeOf(state.*);
     if (State == TextField) return b.inputWith(state, "", .{ .active = focused, .invalid = invalid });
-    if (State == controls.SliderState) return b.row(.{ b.slider(state, .{}).grow(), number(b, state) }).alignment(.center).gap(.medium);
+    if (State == controls.SliderState) return sliderWithValue(b, state);
     if (State == controls.StepperState) return b.stepper(state);
     if (State == controls.SwitchState) return b.toggleSwitch(state, .{});
     if (State == controls.CheckboxState) return b.checkbox("", .{ .check = if (state.value) .on else .off, .disabled = state.disabled });
@@ -215,13 +229,7 @@ pub fn Form(comptime declaration: anytype) type {
                 const id = @field(Name, name);
                 const focused = self.focus == id;
                 const invalid = self.invalid.contains(id);
-                const label = b.row(b.text(labels.get(id))).height(components.compact_height).alignment(.center)
-                    .paddingX(.medium).width(label_width + 2 * 8);
-                if (invalid and !focused) _ = label.color(.highlight);
-                _ = rows.child(b.row(.{
-                    b.selectable(label, focused),
-                    controlElement(b, self.controlConst(id), focused, invalid).grow(),
-                }).height(components.row_height).alignment(.center).gap(.medium));
+                _ = rows.child(fieldRow(b, labels.get(id), label_width, controlElement(b, self.controlConst(id), focused, invalid), focused, invalid));
             }
             return rows;
         }

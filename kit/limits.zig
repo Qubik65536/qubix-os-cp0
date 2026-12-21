@@ -20,6 +20,16 @@ pub const Limit = enum {
     fields,
     /// The keys HeldKeys follows at once.
     held_keys,
+    /// The labels a component of the C interface takes, such as tabs or answers.
+    labels,
+    /// The rows of a list that the C interface takes at once.
+    list_rows,
+    /// The columns, rows and cells of a table that the C interface takes.
+    table,
+    /// The room a language binding formats text in before the frame copies it.
+    formatted_text,
+    /// The room a language binding keeps the data of its drawings in for a frame.
+    paint_data,
 
     /// What was full, and what to do about it.
     pub fn advice(self: Limit) []const u8 {
@@ -31,6 +41,11 @@ pub const Limit = enum {
             .layers => "layers are the most a frame draws; the dialog keeps its room and others are left out",
             .fields => "text fields are the most a frame draws; the others are left out",
             .held_keys => "keys can be followed at once; the oldest is dropped, as a release must have gone missing",
+            .labels => "labels are the most a component takes; the others are left out",
+            .list_rows => "rows are the most a list takes at once; give only the rows in view, with a list window",
+            .table => "columns, rows or cells are the most a table takes; the others are left out",
+            .formatted_text => "bytes are the most a binding formats at once; the text is cut, so format less or in parts",
+            .paint_data => "bytes are the most a binding keeps for the drawings of a frame; that drawing is left empty",
         };
     }
 };

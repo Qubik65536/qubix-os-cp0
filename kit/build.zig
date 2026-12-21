@@ -7,6 +7,17 @@
 
 const std = @import("std");
 
+/// The tests of c_app.zig, with the header translated for a target.
+fn addInterfaceTests(b: *std.Build, kit: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
+    const header = b.addTranslateC(.{ .root_source_file = b.path("include/qubix.h"), .target = target, .optimize = optimize });
+    return b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("c_app.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "kit", .module = kit }, .{ .name = "qubix_h", .module = header.createModule() } },
+    }) });
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.option(std.lang.Optimize, "optimize", "Default: safe") orelse .safe;
@@ -18,6 +29,9 @@ pub fn build(b: *std.Build) void {
         @as(u8, if (is_device) 1 else 4);
     const config = b.addOptions();
     config.addOption(u8, "max_scale", max_scale);
+    // An app in C++, Rust or OCaml names the revision of the C interface it was written for, and
+    // c_app.zig stops a build whose revision isn't the kit's, before it links.
+    config.addOption(?u32, "app_interface", b.option(u32, "interface", "The revision of the C interface that the app was written for"));
 
     const kit = b.addModule("kit", .{
         .root_source_file = b.path("kit.zig"),
@@ -29,14 +43,16 @@ pub fn build(b: *std.Build) void {
     const tests = b.addTest(.{ .root_module = kit });
     const test_step = b.step("test", "Run the kit's tests");
     test_step.dependOn(&b.addRunArtifact(tests).step);
-    // The C interface, which apps in other languages link with.
-    const c_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("c_app.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "kit", .module = kit }},
-    }) });
-    test_step.dependOn(&b.addRunArtifact(c_tests).step);
+    // The C interface, which apps in other languages link with. Its tests read the header as
+    // Zig reads it, and are built for the other targets too, so that the layouts are checked
+    // there as well.
+    test_step.dependOn(&b.addRunArtifact(addInterfaceTests(b, kit, target, optimize)).step);
+    for ([_]std.Target.Query{ .{ .cpu_arch = .x86_64, .os_tag = .windows }, .{ .cpu_arch = .aarch64, .os_tag = .linux } }) |query| {
+        const other = b.resolveTargetQuery(query);
+        const other_kit = b.createModule(.{ .root_source_file = b.path("kit.zig"), .target = other, .optimize = optimize });
+        other_kit.addOptions("config", config);
+        test_step.dependOn(&addInterfaceTests(b, other_kit, other, optimize).step);
+    }
 
     // Counter on its own, and Tools, which opens two of them beside other screens.
     const examples_step = b.step("examples", "Build the Counter and Tools examples");

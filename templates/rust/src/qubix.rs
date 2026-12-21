@@ -50,6 +50,7 @@ pub struct Theme {
     pub name: Color,
     pub text: Color,
     pub wallpaper: Color,
+    pub disabled: Color,
     /// The selected tile is filled, or else framed.
     pub selected_fill: bool,
 }
@@ -2391,6 +2392,7 @@ pub mod stand_ins {
         name: GREY,
         text: GREY,
         wallpaper: GREY,
+        disabled: GREY,
         selected_fill: true,
     };
 

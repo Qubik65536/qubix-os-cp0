@@ -38,6 +38,7 @@ pub struct Theme {
     pub name: Color,
     pub text: Color,
     pub wallpaper: Color,
+    pub disabled: Color,
     /// The selected tile is filled, or else framed.
     pub selected_fill: bool,
 }

@@ -26,7 +26,7 @@ value qubix_ml_text() { return Val_unit; }
 value qubix_ml_polygon() { return Val_unit; }
 value qubix_ml_text_width(value text) { return Val_int(8 * caml_string_length(text)); }
 value qubix_ml_measure(value font, value text) { (void)font; return Val_int(8 * caml_string_length(text)); }
-value qubix_ml_theme() { value theme = caml_alloc_tuple(11); for (int i = 0; i < 11; i++) Store_field(theme, i, Val_int(0)); return theme; }
+value qubix_ml_theme() { value theme = caml_alloc_tuple(12); for (int i = 0; i < 12; i++) Store_field(theme, i, Val_int(0)); return theme; }
 value qubix_ml_theme_builtin() { CAMLparam0(); CAMLlocal1(theme); theme = qubix_ml_theme(); CAMLreturn(caml_alloc_some(theme)); }
 value qubix_ml_theme_parse() { CAMLparam0(); CAMLlocal2(theme, outcome); theme = qubix_ml_theme(); outcome = caml_alloc_small(1, 0); Field(outcome, 0) = theme; CAMLreturn(outcome); }
 value qubix_ml_theme_count() { return Val_int(2); }

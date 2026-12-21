@@ -11,7 +11,7 @@ const std = @import("std");
 const manifest = @import("build.zig.zon");
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Compile {
-    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize });
+    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 2 });
     const dune = b.addSystemCommand(&.{ "dune", "build", "--root", ".", "./src/app.exe.o" });
     dune.setCwd(b.path("."));
     // dune knows when the object is up to date, so let it decide each time.

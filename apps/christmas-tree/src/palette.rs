@@ -140,6 +140,7 @@ pub mod tests {
             name: color(roles[7]),
             text: color(roles[8]),
             wallpaper: color(roles[9]),
+            disabled: color(roles[8]),
             selected_fill,
         };
         [

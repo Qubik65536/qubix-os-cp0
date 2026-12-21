@@ -39,6 +39,10 @@ pub const wallpaper = @import("wallpaper.zig");
 pub const wav = @import("wav.zig");
 pub const widgets = @import("widgets.zig");
 
+/// The revision of the C interface that an app's build.zig names, for c_app.zig to check. Null
+/// when it names none, as the build of an app made before revision 2 does.
+pub const app_interface: ?u32 = @import("config").app_interface;
+
 pub const Action = app.Action;
 /// The bindings of a screen: for each action its key and the hint that names it.
 pub const Bindings = ui.bindings.Bindings;
@@ -168,12 +172,7 @@ test "the C header lists every key, icon and value of the Ui with its number" {
     const header = @embedFile("include/qubix.h");
     for (std.enums.values(NamedKey), 1..) |key, number| try std.testing.expect(try headerLists(header, "QUBIX_KEY_", @tagName(key), @intCast(number)));
     for (std.enums.values(Icon), 0..) |drawing, number| try std.testing.expect(try headerLists(header, "QUBIX_ICON_", @tagName(drawing), @intCast(number)));
-    for (std.meta.fieldNames(Role), 0..) |name, number| {
-        // The C interface gains the disabled role with the shared bindings; until then C
-        // apps mute with the roles they have.
-        if (std.mem.eql(u8, name, "disabled")) continue;
-        try std.testing.expect(try headerLists(header, "QUBIX_ROLE_", name, @intCast(number)));
-    }
+    for (std.meta.fieldNames(Role), 0..) |name, number| try std.testing.expect(try headerLists(header, "QUBIX_ROLE_", name, @intCast(number)));
     try expectEnumListed(header, "QUBIX_ALIGN_", ui.Align, 0);
     try expectEnumListed(header, "QUBIX_JUSTIFY_", ui.Justify, 0);
     try expectEnumListed(header, "QUBIX_CORNER_", ui.Corner, 0);
@@ -184,11 +183,9 @@ test "the C header lists every key, icon and value of the Ui with its number" {
     try expectEnumListed(header, "QUBIX_NAV_", Nav, 1);
     try expectEnumListed(header, "QUBIX_LIST_", @typeInfo(ListState.Event).@"union".tag_type.?, 1);
     try expectEnumListed(header, "QUBIX_TABS_", @typeInfo(TabsState.Event).@"union".tag_type.?, 1);
-    inline for (comptime std.meta.fieldNames(ui.Space)) |name| {
-        // The C interface gains the gap of the standard screen with the shared bindings.
-        if (comptime std.mem.eql(u8, name, "screen")) continue;
-        try std.testing.expect(try headerLists(header, "QUBIX_SPACE_", name, @field(ui.Space, name).pixels()));
-    }
+    inline for (comptime std.meta.fieldNames(ui.Space)) |name| try std.testing.expect(try headerLists(header, "QUBIX_SPACE_", name, @field(ui.Space, name).pixels()));
+    try std.testing.expect(try headerLists(header, "QUBIX_KEEP_", "start", 0));
+    try std.testing.expect(try headerLists(header, "QUBIX_KEEP_", "end", 1));
 }
 
 test "the C header names the limits of the Ui" {

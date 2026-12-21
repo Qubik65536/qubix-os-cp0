@@ -145,6 +145,7 @@ let theme shade =
     name = shade + 7;
     text = shade + 8;
     wallpaper = shade + 9;
+    disabled = shade + 10;
     selected_fill = shade = 0;
   }
 

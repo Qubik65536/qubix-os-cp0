@@ -8,6 +8,13 @@
 #ifndef QUBIX_H
 #define QUBIX_H
 
+/* The revision of this interface. It goes up whenever an app built against the older one could
+ * misread the kit: a struct passed by value or one the kit writes changes its layout, a callback
+ * its signature, or an enum its numbers. The bindings in kit/bindings check it when they are
+ * built, and kit/c_app.zig checks the revision that the app's build.zig names, so a mismatch
+ * stops the build before linking. Revision 2 gave qubix_theme the disabled role. */
+#define QUBIX_INTERFACE 2
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -40,6 +47,7 @@ typedef struct qubix_canvas qubix_canvas;
 /* Colour roles. Apps never use literal colours. */
 typedef struct {
     qubix_color main, text_on_main, highlight, background, tile, selected_tile, icon, name, text, wallpaper;
+    qubix_color disabled; /* text, icons and lines of a disabled control */
     bool selected_fill; /* the selected tile is filled, or else framed */
 } qubix_theme;
 
@@ -326,12 +334,14 @@ enum {
     QUBIX_ROLE_NAME = 7,
     QUBIX_ROLE_TEXT = 8,
     QUBIX_ROLE_WALLPAPER = 9,
+    QUBIX_ROLE_DISABLED = 10,
 };
 
 /* The spacing scale, in pixels. Gaps, padding and offsets take these, or any other number. */
 enum {
     QUBIX_SPACE_NONE = 0,
     QUBIX_SPACE_TINY = 2,
+    QUBIX_SPACE_SCREEN = 3, /* between the parts of a screen, as QUBIX_SCREEN_GAP */
     QUBIX_SPACE_SMALL = 4,
     QUBIX_SPACE_MEDIUM = 8,
     QUBIX_SPACE_LARGE = 12,
@@ -362,6 +372,38 @@ void qubix_ui_status(const qubix_status *status); /* what the title bar shows, a
 void qubix_ui_hint(const char *key, size_t key_length, const char *action, size_t action_length);
 void qubix_ui_pages(uint32_t count, uint32_t current);
 void qubix_ui_notification(const char *message, size_t length);
+
+/* What a view returns, as a kit.Screen does in Zig: the title, the body, the hints and the layers
+ * in one value. qubix_ui_screen takes it in place of qubix_ui_title, qubix_ui_add, qubix_ui_hint
+ * and the rest. A string whose text is NULL, an element of -1 and a field of -1 are none. */
+enum { QUBIX_KEEP_START = 0, QUBIX_KEEP_END = 1 };
+typedef struct {
+    qubix_string title;        /* NULL: no title, and the body gets the room of the title bar */
+    uint32_t title_keep;       /* a long title keeps its start, or its end, as a path does */
+    qubix_string title_suffix; /* stays whole when the title is cut, such as the input language */
+    qubix_element body;        /* what is between the bars: one element */
+    bool edge_to_edge;         /* the body fills the room between the bars, without margins */
+    const qubix_hint *hints;
+    size_t hint_count;
+    uint32_t pages, page;      /* the page dots: pages 0 for none */
+    int32_t focus;             /* the text field with the keys: its candidates and a word's hints */
+    qubix_element modal;       /* a question over the screen, such as a qubix_ui_dialog_box */
+    const qubix_hint *modal_hints; /* they replace the screen's while the modal is open */
+    size_t modal_hint_count;
+    qubix_string notification;
+    qubix_element sheet_over, sheet_content;
+    qubix_element popover_beside, popover_content;
+    const qubix_status *status; /* what the title bar shows for this screen only, or NULL */
+} qubix_screen;
+void qubix_ui_screen(const qubix_screen *screen);
+/* A copy of text that lasts until the frame ends, as the text of an element does, for a title or
+ * a hint made in the view. NULL, with kept 0, when the frame has no room or none is open. */
+const char *qubix_ui_keep(const char *text, size_t length, size_t *kept);
+
+/* Limits of a binding's own, such as the room it formats text in. Reaching one writes a line in
+ * the log of a development build, once, as the kit's own limits do. */
+enum { QUBIX_LIMIT_FORMATTED_TEXT = 0, QUBIX_LIMIT_PAINT_DATA = 1 };
+void qubix_limit_reached(uint32_t limit, size_t capacity);
 
 /* Elements. */
 qubix_element qubix_ui_column(void);
@@ -488,6 +530,27 @@ qubix_element qubix_ui_pair(const char *label, size_t label_length, const char *
 qubix_element qubix_ui_description_list(const qubix_string *labels, const qubix_string *values, size_t count, int32_t selected);
 /* A question over the screen with a button for each answer; focus says which is focused. */
 void qubix_ui_dialog(const char *message, size_t length, const qubix_string *answers, size_t count, const qubix_tabs_state *focus);
+/* The box of such a question, for the modal of a qubix_screen. disabled: an answer that shows but
+ * can't be given, kept in the disabled colour, or -1. */
+qubix_element qubix_ui_dialog_box(const char *message, size_t length, const qubix_string *answers, size_t count, const qubix_tabs_state *focus, int32_t disabled);
+
+/* The controls of a form, as kit.Form draws them. A number between two limits: */
+typedef struct {
+    int32_t value, min, max;
+    bool disabled;
+} qubix_range;
+/* A slider's track with its number beside it, as wide as the widest value, so nothing moves. */
+qubix_element qubix_ui_slider_value(const qubix_range *range);
+/* A stepper: the number between marks that say which way it can still go. */
+qubix_element qubix_ui_stepper(const qubix_range *range);
+/* A choice: the options side by side, the chosen one filled. */
+qubix_element qubix_ui_choice(const qubix_string *labels, size_t count, uint32_t chosen, bool disabled);
+/* A text field that shows no cursor where another has the keys (active false), is framed in the
+ * highlight when the screen found it wrong, or can be read but not changed. */
+qubix_element qubix_ui_input_with(int32_t field, const char *prompt, size_t length, bool active, bool invalid, bool read_only);
+/* A row of a form: the label as wide as label_width, the width of the widest label's text, marked
+ * where the focus is and in the highlight when the field is wrong, then the control. */
+qubix_element qubix_ui_form_field(const char *label, size_t length, int32_t label_width, qubix_element control, bool focused, bool invalid);
 /* The components of the catalogue's controls. */
 /* A header row, marked v when expanded and > when not, and the body indented under it. */
 qubix_element qubix_ui_accordion(const char *title, size_t length, bool expanded, qubix_element body, bool selected, bool disabled);

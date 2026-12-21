@@ -18,6 +18,7 @@ type theme = {
   name : color;
   text : color;
   wallpaper : color;
+  disabled : color;
   selected_fill : bool;
 }
 

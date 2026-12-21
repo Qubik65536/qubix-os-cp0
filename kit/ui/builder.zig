@@ -292,6 +292,11 @@ pub const Builder = struct {
         return components.dialogBox(self.frame, message, answers, focus);
     }
 
+    /// The same box with an answer that shows but can't be given, kept in the disabled colour.
+    pub fn dialogBoxWith(self: Builder, message: []const u8, answers: []const []const u8, focus: *const keys.TabsState, disabled_answer: ?usize) Element {
+        return components.dialogBoxWith(self.frame, message, answers, focus, disabled_answer);
+    }
+
     /// The look of a selected list row on a box of the app's own: filled or framed, as the
     /// theme says.
     pub fn selectable(self: Builder, element: Element, selected: bool) Element {

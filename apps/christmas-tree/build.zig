@@ -23,7 +23,7 @@ fn cargo(b: *std.Build, rust_target: ?[]const u8) struct { step: *std.Build.Step
 }
 
 fn addApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, rust_target: ?[]const u8) *std.Build.Step.Compile {
-    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize });
+    const kit = b.dependency("kit", .{ .target = target, .optimize = optimize, .interface = 2 });
     const rust = cargo(b, rust_target);
     const root = b.createModule(.{
         .root_source_file = kit.path("c_app.zig"),

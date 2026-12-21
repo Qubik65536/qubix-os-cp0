@@ -259,6 +259,8 @@ pub const Ui = struct {
             .layers => max_overlays,
             .fields => painting.max_fields,
             .held_keys => @import("../held_keys.zig").HeldKeys.capacity,
+            // The C interface and the bindings report these themselves, with their own sizes.
+            .labels, .list_rows, .table, .formatted_text, .paint_data => 0,
         };
     }
 

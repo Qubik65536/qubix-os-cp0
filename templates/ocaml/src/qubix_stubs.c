@@ -169,10 +169,10 @@ static value value_of_theme(const qubix_theme *roles) {
     CAMLparam0();
     CAMLlocal1(theme);
     const qubix_color colors[] = {roles->main, roles->text_on_main, roles->highlight, roles->background, roles->tile,
-                                  roles->selected_tile, roles->icon, roles->name, roles->text, roles->wallpaper};
-    theme = caml_alloc_tuple(11);
-    for (int index = 0; index < 10; index++) Store_field(theme, index, value_of_color(colors[index]));
-    Store_field(theme, 10, Val_bool(roles->selected_fill));
+                                  roles->selected_tile, roles->icon, roles->name, roles->text, roles->wallpaper, roles->disabled};
+    theme = caml_alloc_tuple(12);
+    for (int index = 0; index < 11; index++) Store_field(theme, index, value_of_color(colors[index]));
+    Store_field(theme, 11, Val_bool(roles->selected_fill));
     CAMLreturn(theme);
 }
 
