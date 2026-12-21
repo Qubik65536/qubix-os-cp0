@@ -177,7 +177,8 @@ A modified key must not trigger the plain tap or hold action.
 | [Files](#files) | N / M / R / D | New file / new folder / rename / delete |
 | [Terminal](#terminal) | F4 / F5 · F6 | Pan left / right · 40 or 80 columns |
 | [Terminal](#terminal) | Ctrl+F4 / Ctrl+F5 / Ctrl+F6 | Send F4, F5 or F6 to the program |
-| [Terminal](#terminal) | Alt+PgUp / Alt+PgDn | Scroll back, or the wheel when the program asks for the mouse |
+| [Terminal](#terminal) | Fn+L / Fn+M (PgUp / PgDn) · Esc | Scroll back / forward · return to the newest line |
+| [Terminal](#terminal) | Alt+PgUp / Alt+PgDn | The same by a whole page, or the wheel when the program asks for the mouse |
 | [Keyboard](#session-modes) | Fn+Space | Choose a mode |
 | Type | Fn+Esc / Esc | Send Esc to the computer / return to Devices |
 | [Media remote](#media-remote) | Q/W/E and A/S/D | Playback and volume |
@@ -1075,37 +1076,53 @@ Brightness. Swapping rows leaves every setting's value unchanged.
 **Built: the first version.** The `terminal` tile runs `$SHELL` (else `/bin/sh`) on a
 pseudoterminal in the home folder, with `TERM=xterm`. F6 switches between 40 columns with
 wrapping and 80 columns, and F4 and F5 pan by five columns; the program is told the new
-size. Ctrl+F4, Ctrl+F5 and Ctrl+F6 send those keys to the program instead. The other keys,
-a tap of Esc and Ctrl+letters go to the program. Terminal keeps running in the background,
-so jobs go on while another app is in front. The screen handles the escape sequences
-that shells, `less`, `top` and `vi` use, and maps their colours to theme roles, as
-below. Alt+PgUp
-and Alt+PgDn scroll back through 500 lines. Terminal quits when the shell ends. Tested
-headless on macOS and Linux, with the device build in an arm64 Linux container, and with bash
-on the device. While a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn its
-mouse wheel, as below. A program that asks for bracketed paste gets plain keys, as Terminal
-has nothing to paste yet. Tests drive both kinds of program through the pseudoterminal.
+size. Ctrl+F4, Ctrl+F5 and Ctrl+F6 send those keys to the program instead. The other keys, a
+tap of Esc and Ctrl+letters go to the program. Terminal keeps running in the background, so
+jobs go on while another app is in front. The screen handles the escape sequences that
+shells, `less`, `top` and `vi` use, and maps their colours to theme roles, as below. PgUp
+and PgDn look back through 500 lines, as below. Shift+Tab goes to the program as back tab.
+When `SHELL` names a program that can't run, `/bin/sh` runs with a prompt of its own and a
+line above it says so. Terminal quits when the shell ends. Tested headless on macOS and
+Linux, with the device build in an arm64 Linux container, and with bash on the device. While
+a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn its mouse wheel, as below. A
+program that asks for bracketed paste gets plain keys, as Terminal has nothing to paste yet.
+Tests drive both kinds of program through the pseudoterminal.
+
+| Looking back |
+| --- |
+| ![A list of files that has left the screen, titled back 7/8, with hints for Fn+L and M and for Esc](pictures/terminal-scroll.png) |
+
+**Built (Dec 21, 2026): looking back.** Once a line has left the screen, the hint bar names
+`fn+l scroll`. PgUp and PgDn, which are Fn+L and Fn+M on the device, then move the view by a
+page less one row. The title says how far back it is, as in `back 7/120`: 7 lines of the 120
+kept. New output doesn't move the view. Esc returns to the newest line and does only that; a
+key for the shell returns too, and is typed. A finished command's output scrolls the same
+way before a key closes it. On the alternate screen, where `vi` and `less` run, both keys
+are the program's, and the hint bar names only F6. A pager that stays on the main screen, as
+`git log` starts `less`, doesn't get them: there Space and B turn its pages. Lines go into
+the scrollback at 40 and 80 columns and after F6. `clear` empties it, as in xterm, and
+Ctrl+L keeps it. Tested headless, with bash and `less` on macOS; not yet on the device.
 
 **Decided (Dec 20, 2026): Alt+PgUp and Alt+PgDn are the wheel.** The device has no mouse.
 When a program asks for mouse reports (modes 1000, 1002 or 1003), such as `less` or `vi`
 with the mouse on, Alt+PgUp sends a wheel turn up and Alt+PgDn one down, at the cursor's
 cell. The report is in the SGR form when the program asks for it (mode 1006), else in
 xterm's first form. When the program stops asking, the keys look back through the
-scrollback again, as before.
+scrollback again, a whole page at a time.
 
 **Built: Chinese.** Wide characters, such as Chinese, take two cells and draw with the
-Chinese font. Ctrl+Space switches the [input method](#simplified-chinese-input) between
-`EN` and `CN`, and the title shows which, after the columns: `~/term 40 CN`. A word being
-spelled shows underlined at the cursor with six candidates; the program sees none of it
-until a candidate is chosen, and then gets the text as UTF-8. Esc drops the word first; the
-next Esc goes to the program. Fn+Ctrl+Space sends Ctrl+Space itself to the program. A word
-half spelled is dropped when Terminal leaves the front. The title has the kit's
-`title_room` of 22 cells: the kit cuts a long title and keeps the columns and the language
-whole after it. A folder keeps its end, so `~/projects/qubix/apps/terminal` shows as
-`...apps/terminal 40 EN`; a program's own title, such as `vim notes.md`, keeps its start
-and ends in `~`. The bell is a line in the highlight colour
-under the title bar. [SSH](#ssh) sessions run in Terminal, so they get the same. Tested
-headless with a shell that reads `A你好B` typed this way.
+Chinese font. Emoji take two cells as well, as programs count them, and show as `?`.
+Ctrl+Space switches the [input method](#simplified-chinese-input) between `EN` and `CN`, and
+the title shows which, after the columns: `~/term 40 CN`. A word being spelled shows
+underlined at the cursor with six candidates; the program sees none of it until a candidate
+is chosen, and then gets the text as UTF-8. Esc drops the word first; the next Esc goes to
+the program. Fn+Ctrl+Space sends Ctrl+Space itself to the program. A word half spelled is
+dropped when Terminal leaves the front. The title has the kit's `title_room` of 22 cells:
+the kit cuts a long title and keeps the columns and the language whole after it. A folder
+keeps its end, so `~/projects/qubix/apps/terminal` shows as `...apps/terminal 40 EN`; a
+program's own title, such as `vim notes.md`, keeps its start and ends in `~`. The bell is a
+line in the highlight colour under the title bar. [SSH](#ssh) sessions run in Terminal, so
+they get the same. Tested headless with a shell that reads `A你好B` typed this way.
 
 **Decided (Dec 21, 2026): a prompt of two lines, in blocks.** It replaces the short prompt
 of the same day, the folder's name and `$`, which left room for the command but dropped the
@@ -1153,11 +1170,12 @@ by the width, and keeps `user@host`.
 roles: red, yellow and magenta, and their bright forms, the highlight colour; green and cyan
 the icon colour; blue the main colour; bright black the wallpaper colour; white the name
 colour. Black stays the screen's own. Default text on them stays readable: text-on-main on
-main, the name colour on the wallpaper colour, and the background colour on the others,
-each at a contrast of at least 4.5 in both themes. Where two different background colours
-meet, the last pixel of the left cell stays the screen's own, so coloured blocks side by
-side, as in the prompt, read as separate blocks without a cell between them. This helps
-every program's coloured runs.
+main, the name colour on the wallpaper colour, and the background colour on the others, each
+at a contrast of at least 4.5 in both themes. Text in another colour with the role of its
+background, such as yellow on red, gets the same colour as default text. Where two different
+background colours meet, the last pixel of the left cell stays the screen's own, so coloured
+blocks side by side, as in the prompt, read as separate blocks without a cell between them.
+This helps every program's coloured runs.
 
 Terminal opens the current user's configured interactive shell on the
 CardputerZero. Use installed Linux commands, scripts, pipes, redirection and job
@@ -1250,6 +1268,8 @@ These details follow from the design and the sketches. A result can always be ty
   matches names and examples. Fn+F and Fn+X choose, because letters type. Enter puts the
   example into the prompt at the cursor; Tab or Esc closes the list. The empty search lists
   one tool of each kind first.
+- **Numbers.** Ten digits. In degrees `sin(180)` is 0 and `tan(90)` says `? division by zero`.
+  A number too large to hold says `? too large`.
 - **Complex numbers.** `3 + 4i`, `2j` and `4i^2` (which is -4). A result is written `3 + 4i`;
   a part ten digits smaller than the other shows as 0, so `e^(i*pi)` is `-1`. `polar(3+4i)`
   writes `5 ang 53.13010235`, and `r ang a` enters that form, with the angle in the current
@@ -1262,12 +1282,14 @@ These details follow from the design and the sketches. A result can always be ty
 - **Graphs.** `plot(f(x))` draws x from -5 to 5 and fits y to the curve, with a tenth more
   above and below. `plot(f(x), -2, 2)` sets the x range and `plot(f(x), -2, 2, 0, 4)` both.
   Z and C move the cursor a fifth of a grid square, so x stays round; past an edge the
-  view follows. F and X zoom in and out by two around the cursor. Fn with Z, C, F and X
+  view follows. A steep curve is joined, and the parts beside an asymptote, as of `tan(x)`, or
+  a jump aren't. F and X zoom in and out by two around the cursor. Fn with Z, C, F and X
   pans a quarter of the view. The line above shows the function and the cursor's `x` and
   `y`, or `no real y`. Grid lines are 1, 2 or 5 times a power of ten apart.
 - **Programming.** `0xFF`, `0b1010` and `0o17` are whole numbers; `hex(144)`, `bin(10)` and
   `oct(64)` write one in that base. `&`, `|`, `xor`, `~`, `<<` and `>>` bind as in C, so
-  `1 << 2 + 1` is 8. Bits work on whole numbers below 2^53, which are exact; a negative
+  `1 << 2 + 1` is 8. Bits work on whole numbers below 2^53, which are exact and show every
+  digit; a negative
   result keeps its sign, as `hex(-1)` is `-0x1`. A width of 1 to 53 bits writes a number
   as a program stores it, in two's complement and with every digit: `hex(-1, 32)` is
   `0xFFFFFFFF` and `bin(5, 8)` is `0b00000101`. A width takes -128 to 255 in 8 bits and
@@ -1332,7 +1354,9 @@ The details of the screens:
 **Built: the first version, on the kit's [layout](#layout-and-components).** The `editor` tile at the end of Home's second page opens
 `notes.md` in the home folder; Files opens any file. Each file on the command line gets a
 tab, and Ctrl+Tab switches between them. View and Edit work as described below. Ctrl+S
-saves atomically and keeps the original if the save fails, Ctrl+Z and Ctrl+Y undo and redo,
+saves atomically and keeps the original if the save fails. A read-only file isn't replaced:
+the save says `no permission`. Files with CRLF line ends keep them, and one with both kinds
+keeps each, with a box for the CR. Ctrl+Z and Ctrl+Y undo and redo,
 Ctrl+F finds, ignoring case unless the query has a capital, and Ctrl+G jumps to a line. Zig,
 C, C++, Rust, OCaml, Python, shell, Markdown, JSON, TOML and YAML are highlighted. Esc in
 View warns once about unsaved changes. Files over 256 KiB and binary files are refused.
