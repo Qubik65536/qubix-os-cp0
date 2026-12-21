@@ -47,6 +47,8 @@ pub const Fake = struct {
     exited: bool = false,
     /// A program run from a file, not an interpreter.
     program: bool = false,
+    /// What it prints as it ends, right when the session asks whether it has ended.
+    last_words: ?[]const u8 = null,
     exit_code: u8 = 0,
     pending: [1024]u8 = undefined,
     pending_len: usize = 0,
@@ -130,6 +132,15 @@ pub const Fake = struct {
                 self.pending_len += 1;
             }
         }
+    }
+
+    fn hasExited(self: *Fake) bool {
+        if (self.last_words) |text| {
+            self.last_words = null;
+            self.say(text);
+            self.exited = true;
+        }
+        return self.exited;
     }
 
     fn read(self: *Fake, buffer: []u8) ptys.Read {
@@ -345,7 +356,7 @@ pub const Session = struct {
         return switch (self.backend) {
             .none => true,
             .pty => |*pty| pty.hasExited(),
-            .fake => |fake| fake.exited,
+            .fake => |fake| fake.hasExited(),
         };
     }
 
@@ -392,6 +403,8 @@ pub const Session = struct {
         const sink: Sink = .{ .session = self, .lines = lines };
         var changed = false;
         var closed = false;
+        // Asked first: what the program wrote before it ended is then still read below.
+        const exited = self.hasExited();
         // A limit, so that a flood of output can't keep the app from drawing.
         for (0..64) |_| switch (self.readSome(&read_buffer)) {
             .data => |length| {
@@ -409,7 +422,7 @@ pub const Session = struct {
             },
         };
         if (changed and !closed) self.findPlainPrompt(sink);
-        if (!closed and !self.hasExited()) return changed;
+        if (!closed and !exited) return changed;
         // What is left after the last newline, such as an error without one.
         if (self.reader.partial_len > 0) self.reader.feed("\n", sink);
         self.end();
@@ -474,6 +487,16 @@ test "a session follows the fake interpreter through entries, blocks, input and 
     try std.testing.expect(session.poll(lines));
     try std.testing.expectEqual(State.ended, session.state);
     try expectLast(lines, .notice, "python3 has ended.");
+}
+
+test "what a program prints as it ends is still read" {
+    const lines = &test_transcript;
+    lines.* = .{};
+    var session: Session = .startFakeProgram(dialects.ofRun(.python), &test_fake);
+    _ = session.poll(lines);
+    test_fake.last_words = "\r\nbye\r\n";
+    while (session.state != .ended) _ = session.poll(lines);
+    try expectLast(lines, .output, "bye");
 }
 
 test "yaegi's plain prompts count where the output stops, and Ctrl+C ends its session" {
