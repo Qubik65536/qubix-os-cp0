@@ -4,7 +4,7 @@
 //!     tracker                          edit and play ~/tracker/p01.txt
 //!     tracker --export song.wav [n]    write n passes of it to a WAV file, 4 by default
 //!
-//! QUBIX_HOME, or else HOME, is the home folder. QUBIX_AUDIO_OUT chooses the player: aplay,
+//! QUBIX_HOME, or else HOME, is the home folder. QUBIX_AUDIO_OUT chooses the player: pacat, aplay,
 //! play, afplay, or off for silence. See kit/audio.zig.
 
 const std = @import("std");
