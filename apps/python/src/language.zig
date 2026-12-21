@@ -126,6 +126,17 @@ pub const Language = enum {
 /// Where Rust keeps the programs it compiles from single files, in the home folder.
 pub const rust_cache = ".cache/qubix/rust";
 
+/// Whether rustc takes the file's name for the name of its crate: letters, digits, _ and -, but
+/// not - first. It refuses the others, such as one with a space, unless it is given a name.
+fn isCrateName(stem: []const u8) bool {
+    if (stem.len == 0 or stem[0] == '-') return false;
+    for (stem) |character| switch (character) {
+        'a'...'z', 'A'...'Z', '0'...'9', '_', '-', 0x80...0xff => {},
+        else => return false,
+    };
+    return true;
+}
+
 /// The tool that runs an entry.
 pub fn runTool(language: Language, kind: Kind) Tool {
     return if (kind == .project) .cargo else language.info().file_tool;
@@ -169,6 +180,10 @@ pub fn runLine(language: Language, name: []const u8, kind: Kind, line: *shell.Li
             // The source first, so that the title shows it. The app makes the cache folder.
             line.word("rustc");
             line.word(relative);
+            if (!isCrateName(stem)) {
+                line.word("--crate-name");
+                line.word("program");
+            }
             line.word("-o");
             line.word(program);
             line.raw("&&");
@@ -212,7 +227,7 @@ test "each language runs its files with its own command, quoted for the shell" {
     try expectLine(.ocaml, "hello.ml", .file, "ocaml ocaml/hello.ml");
     try expectLine(.ocaml, "it's.ml", .file, "ocaml 'ocaml/it'\\''s.ml'");
     try expectLine(.rust, "hello.rs", .file, "rustc rust/hello.rs -o .cache/qubix/rust/hello && .cache/qubix/rust/hello");
-    try expectLine(.rust, "a b.rs", .file, "rustc 'rust/a b.rs' -o '.cache/qubix/rust/a b' && '.cache/qubix/rust/a b'");
+    try expectLine(.rust, "a b.rs", .file, "rustc 'rust/a b.rs' --crate-name program -o '.cache/qubix/rust/a b' && '.cache/qubix/rust/a b'");
     try expectLine(.rust, "counter", .project, "cd rust/counter && cargo run");
     try expectLine(.rust, "$(x)", .project, "cd 'rust/$(x)' && cargo run");
     try expectLine(.go, "hello.go", .file, "yaegi golang/hello.go");
