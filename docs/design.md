@@ -1762,16 +1762,23 @@ with its date, time zone and duration.
 
 - Display the full destination of a web link before opening it. The sketch
   shows a fictional path. Reading a tag never opens a link automatically.
-- **Opening a link (decided Dec 20, 2026).** Enter on a web link asks in a dialog with the
-  whole address: `Open https://example.org/events/open-day in the browser?`. Cancel has the
-  focus, so a stray Enter opens nothing. Open runs `xdg-open` with the address, which hands
+- **Opening a link (decided Dec 20, 2026).** Only an `http://` or `https://` address
+  opens, with the scheme in any case. Any other URI, such as `tel:` or `file:`, is shown
+  but never handed on, and Enter does nothing. So is an address with a space or a control
+  character, which no valid address has. Enter on a web link asks in a dialog with the whole
+  address: `Open https://example.org/events/open-day in the browser?`. Cancel has the focus,
+  so a stray Enter opens nothing. Open runs `xdg-open` with the address, which hands
   it to the browser; `QUBIX_OPENER` names another program, as the tests do. A notification
-  then says `Opened in the browser`, `No browser: xdg-open is missing` or `No browser could
-  open it`. An address longer than 150 bytes isn't opened, as the dialog couldn't show it
-  whole. Built and tested headless with stand-in programs; no browser has been tried on the
+  says `Opening in the browser`, then `Opened in the browser`, `No browser: xdg-open is
+  missing` or `No browser could open it`. A browser that doesn't answer in 10 seconds is
+  stopped, with `The browser didn't answer`. An address longer than 150 bytes isn't
+  opened, as the dialog couldn't show it whole: Enter says `Address too long: not opened`.
+  An address has no spaces, so it wraps where the line ends; one of 150 bytes takes five
+  lines. Built and tested headless with stand-in programs; no browser has been tried on the
   device.
 
   ![The question before a link opens, with its whole address](pictures/nfc-open.png)
+  ![The question with an address of 150 bytes over five lines](pictures/nfc-open-long.png)
 - Preview the fields of a [vCard](https://www.rfc-editor.org/rfc/rfc6350)
   before sharing a contact.
 - Check the latitude and longitude of a [map pin](https://www.rfc-editor.org/rfc/rfc5870)

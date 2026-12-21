@@ -11,6 +11,18 @@ pub const Link = struct {
     uri: []const u8,
     /// The title of a smart poster, a link with a name.
     title: []const u8 = "",
+
+    /// Whether the browser may open it: only an http:// or https:// address. Any other URI,
+    /// such as file: or tel:, or a value that starts with '-', which the opener would read as
+    /// an option, is only shown. So is one with a space or a control character, which no valid
+    /// address has: the question before opening breaks lines at spaces, and could cut it.
+    pub fn canOpen(self: Link) bool {
+        for (self.uri) |byte| if (byte <= ' ' or byte == 0x7F) return false;
+        for ([_][]const u8{ "http://", "https://" }) |scheme| {
+            if (self.uri.len > scheme.len and std.ascii.eqlIgnoreCase(self.uri[0..scheme.len], scheme)) return true;
+        }
+        return false;
+    }
 };
 
 pub const Content = union(enum) {
@@ -166,4 +178,13 @@ test "a smart poster is a link with a title, and unknown or broken records say s
         .{ .tnf = .well_known, .type = "U", .payload = try ndef.uriPayload("tel:+10000000000", &uri_payload) },
     }, &out));
     try std.testing.expectEqualStrings("Phone link", mixed.label());
+}
+
+test "only http and https addresses can be opened" {
+    for ([_][]const u8{ "http://example.org/", "https://example.org/events/open-day", "HTTPS://EXAMPLE.ORG/", "Http://example.org" }) |uri| {
+        try std.testing.expect((Link{ .uri = uri }).canOpen());
+    }
+    for ([_][]const u8{ "file:///etc/passwd", "tel:+10000000000", "-x", "--help", "mailto:team@example.org", "https:example.org", "https://", "httpx://example.org", "javascript:alert(1)", "", "https://example.org/a b", "https://example.org/\n" }) |uri| {
+        try std.testing.expect(!(Link{ .uri = uri }).canOpen());
+    }
 }

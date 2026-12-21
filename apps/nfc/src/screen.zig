@@ -43,7 +43,8 @@ const max_address = 150;
 /// Enter opens nothing.
 const open_answers = [_][]const u8{ "Cancel", "Open" };
 const open_answer = 1;
-/// How long the browser has to take the link.
+/// How long the browser has to take the link. The screen counts it in ticks, so that a test's
+/// clock decides it; the job has the same limit in real time.
 const open_timeout_ms = 10_000;
 /// How long a line about an opened link shows.
 const notice_ms = 3000;
@@ -315,6 +316,7 @@ pub const Nfc = struct {
     /// The opener while it hands the link on.
     opening: ?kit.Job = null,
     opening_output: [256]u8 = undefined,
+    opening_left_ms: u32 = 0,
     /// What happened to the last link, over the top for a few seconds.
     notice: [64]u8 = undefined,
     notice_len: usize = 0,
@@ -551,11 +553,11 @@ pub const Nfc = struct {
         self.notice_left_ms = notice_ms;
     }
 
-    /// The web link the tag holds, or nothing.
+    /// The web link the tag holds that the browser may open, or nothing.
     fn link(self: *const Nfc, buffer: *content.Buffer) ?content.Link {
         const parsed = ndef.parse(self.message()) catch return null;
         return switch (content.classify(parsed, buffer)) {
-            .link => |found| found,
+            .link => |found| if (found.canOpen()) found else null,
             else => null,
         };
     }
@@ -565,7 +567,7 @@ pub const Nfc = struct {
         if (self.opening != null) return;
         var buffer: content.Buffer = undefined;
         const found = self.link(&buffer) orelse return;
-        if (found.uri.len > self.address.len) return self.say("Too long to show whole: not opened", .{});
+        if (found.uri.len > self.address.len) return self.say("Address too long: not opened", .{});
         @memcpy(self.address[0..found.uri.len], found.uri);
         self.address_len = found.uri.len;
         self.asking_open = true;
@@ -582,6 +584,7 @@ pub const Nfc = struct {
             if (self.open_focus.selected != open_answer) return;
             self.opening = kit.Job.init(self.io, &self.opening_output);
             _ = self.opening.?.start(&.{ self.opener, self.address[0..self.address_len] }, open_timeout_ms);
+            self.opening_left_ms = open_timeout_ms;
             return self.say("Opening in the browser", .{});
         }
         var plain = event;
@@ -589,10 +592,16 @@ pub const Nfc = struct {
         _ = self.open_focus.handleKey(plain, open_answers.len);
     }
 
-    /// Says how the opener ended, once it has.
-    fn checkOpening(self: *Nfc) void {
+    /// Says how the opener ended, once it has, or stops it once its time is up.
+    fn checkOpening(self: *Nfc, elapsed_ms: u32) void {
         const job = if (self.opening) |*running| running else return;
-        if (!job.finished()) return;
+        self.opening_left_ms -|= elapsed_ms;
+        if (!job.finished()) {
+            if (self.opening_left_ms > 0) return;
+            job.cancel();
+            self.opening = null;
+            return self.say("The browser didn't answer", .{});
+        }
         // Read before the job goes: clearing it may leave nothing of it.
         const outcome = job.outcome;
         const code = job.code;
@@ -715,7 +724,7 @@ pub const Nfc = struct {
 
     pub fn tick(self: *Nfc, elapsed_ms: u32) void {
         self.notice_left_ms -|= elapsed_ms;
-        self.checkOpening();
+        self.checkOpening(elapsed_ms);
         self.poll();
         if (self.view_kind == .write and self.step == .writing) self.writeSome();
         if (self.view_kind == .tap) {
@@ -1008,6 +1017,7 @@ var test_copy: readers.Simulator = .{};
 var test_screen: Nfc = undefined;
 var test_leaving: Nfc = undefined;
 var test_canvas: kit.Canvas = .{};
+var test_plan: type2.Plan = .{};
 var test_paths: [2][1024]u8 = undefined;
 
 /// The sample folder, from the app's folder or from the repository's.
@@ -1026,7 +1036,8 @@ fn startSamples() *Nfc {
     test_simulator = .{};
     test_simulator.load(std.testing.io, samplePath("tags", &test_paths[0]));
     test_originals = test_simulator;
-    test_screen = .{ .io = std.testing.io, .reader = .{ .simulated = &test_simulator }, .library = samplePath("music", &test_paths[1]) };
+    // No browser opens in the tests, even when random keys answer Open.
+    test_screen = .{ .io = std.testing.io, .reader = .{ .simulated = &test_simulator }, .library = samplePath("music", &test_paths[1]), .opener = "qubix-no-such-program" };
     return &test_screen;
 }
 
@@ -1224,6 +1235,115 @@ test "Open hands the whole address to the opener, and says how it went" {
         try std.testing.expectEqualStrings(case[1], noticeOf(screen));
     }
     try std.testing.expect(std.mem.startsWith(u8, &screen.opening_output, "https://example.org/events/open-day\n"));
+}
+
+/// Holds a tag with one link to the reader: a blank NTAG216 with the link planned onto it. A
+/// second call replaces the first tag.
+fn tapLink(screen: *Nfc, uri: []const u8) !void {
+    var memory: [type2.max_bytes]u8 = undefined;
+    const blank = type2.blank(.ntag216, .{ 0x04, 0, 0, 0, 0, 0, 0x0C }, &memory);
+    var bytes: [512]u8 = undefined;
+    try type2.plan(blank, try type2.read(blank), try content.uriMessage(uri, &bytes), &test_plan);
+    const image = test_plan.image[0..test_plan.length];
+    const index = for (test_simulator.images[0..test_simulator.count], 0..) |*each, at| {
+        if (!std.mem.eql(u8, each.name(), "link.tag")) continue;
+        @memcpy(each.memory[0..image.len], image);
+        each.len = image.len;
+        break at;
+    } else test_simulator.add("link.tag", image) orelse return error.TooManyTags;
+    test_simulator.remove();
+    test_simulator.tap(index);
+    screen.poll();
+}
+
+/// Lays out a frame and checks that the question lies between the bars, so that no line of
+/// it is cut.
+fn expectQuestionFits(screen: *const Nfc) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    screen.view(&ui);
+    ui.end();
+    try std.testing.expect(ui.overlay_count > 0);
+    const box = ui.element(ui.overlays[0].index).rect;
+    const room = kit.widgets.content;
+    try std.testing.expect(box.x >= 0 and box.x + box.w <= room.w);
+    try std.testing.expect(box.y >= room.y and box.y + box.h <= room.y + room.h);
+}
+
+test "only an http or https link is opened, and other URIs are only shown" {
+    const screen = startSamples();
+    for ([_][]const u8{ "file:///etc/passwd", "tel:+10000000000", "-x", "https://example.org/a b" }) |uri| {
+        try tapLink(screen, uri);
+        try std.testing.expectEqual(Found.tag, screen.found);
+        _ = pressNamed(screen, .enter);
+        try std.testing.expect(!screen.asking_open);
+        try std.testing.expectEqual(null, screen.opening);
+        for (screen.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, hint.action, "open"));
+        renderBoth(screen);
+    }
+    for ([_][]const u8{ "http://example.org/", "HTTPS://example.org/guide" }) |uri| {
+        try tapLink(screen, uri);
+        _ = pressNamed(screen, .enter);
+        try std.testing.expect(screen.asking_open);
+        try std.testing.expectEqualStrings(uri, screen.address[0..screen.address_len]);
+        _ = pressNamed(screen, .esc);
+    }
+}
+
+test "an address of 150 bytes is asked about whole, and a longer one isn't opened" {
+    const screen = startSamples();
+    tapSample(screen, "11-long-link.tag");
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(screen.asking_open);
+    try std.testing.expectEqual(max_address, screen.address_len);
+    try std.testing.expect(std.mem.indexOfScalar(u8, screen.address[0..screen.address_len], ' ') == null);
+    try expectQuestionFits(screen);
+    _ = pressCharacter(screen, 'c');
+    try expectQuestionFits(screen);
+    renderBoth(screen);
+    _ = pressNamed(screen, .esc);
+
+    var longer: [max_address + 1]u8 = undefined;
+    @memcpy(longer[0..max_address], screen.address[0..max_address]);
+    longer[max_address] = 'x';
+    try tapLink(screen, &longer);
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(!screen.asking_open);
+    try std.testing.expectEqual(null, screen.opening);
+    try std.testing.expectEqualStrings("Address too long: not opened", noticeOf(screen));
+    renderBoth(screen);
+
+    // Every shorter one fits too, however its lines fall.
+    for ("https://x".len..max_address) |length| {
+        try tapLink(screen, longer[0..length]);
+        _ = pressNamed(screen, .enter);
+        try std.testing.expect(screen.asking_open);
+        try expectQuestionFits(screen);
+        _ = pressNamed(screen, .esc);
+    }
+}
+
+test "an opener that doesn't answer in 10 seconds is stopped" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    // A stand-in for xdg-open that never answers.
+    try directory.dir.writeFile(io, .{ .sub_path = "slow", .data = "#!/bin/sh\nexec sleep 30\n", .flags = .{ .permissions = .executable_file } });
+    var path: [256]u8 = undefined;
+    const screen = startSamples();
+    screen.opener = try std.fmt.bufPrint(&path, ".zig-cache/tmp/{s}/slow", .{directory.sub_path});
+    tapSample(screen, "02-link.tag");
+    _ = pressNamed(screen, .enter);
+    _ = pressCharacter(screen, 'c');
+    _ = pressNamed(screen, .enter);
+    try std.testing.expect(screen.opening != null);
+    screen.tick(open_timeout_ms - 50);
+    try std.testing.expect(screen.opening != null);
+    try std.testing.expectEqualStrings("Opening in the browser", noticeOf(screen));
+    screen.tick(50);
+    try std.testing.expectEqual(null, screen.opening);
+    try std.testing.expectEqualStrings("The browser didn't answer", noticeOf(screen));
 }
 
 test "a cancelled write changes nothing, before or while writing" {
