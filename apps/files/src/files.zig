@@ -26,10 +26,6 @@ const max_remembered = 32;
 const max_name = 256;
 /// The longest name Linux allows.
 const max_new_name = 255;
-/// The answers of the question before deleting. Delete has the focus first, so that D and
-/// Enter delete, and Esc or Keep leave the entry.
-const delete_answers = [_][]const u8{ "Keep", "Delete" };
-const delete_answer = 1;
 
 /// What a form does: create a file or a folder, rename the selected entry or delete it.
 pub const Form = enum { new_file, new_folder, rename, delete };
@@ -92,8 +88,11 @@ pub const Files = struct {
     form: ?Form = null,
     /// The name typed in the form, in English or Pinyin.
     name_field: kit.TextField = .init(max_new_name),
-    /// The focused answer of the question before deleting. Z/C move it.
-    answer: kit.TabsState = .{ .selected = delete_answer },
+    /// The question before deleting, while the delete form is open. Delete starts selected, so
+    /// that D and Enter delete, and Esc or Keep leave the entry.
+    question: kit.Confirmation = undefined,
+    /// The question's text, with the entry's name: the question shows it from here.
+    question_text: [4 * dialog_name_room + 64]u8 = undefined,
     /// The hint bar shows the keys that change files instead of those that browse.
     more_keys: bool = false,
 
@@ -241,6 +240,19 @@ pub const Files = struct {
         return self.isInsideHome(real[0..length]);
     }
 
+    fn isSelectedFolder(self: *const Files) bool {
+        return self.selectedName() != null and self.entries.entries[self.selected].kind == .folder;
+    }
+
+    /// Writes the question before deleting, with the selected entry's name, into its text.
+    fn deleteQuestion(self: *Files) []const u8 {
+        var name: [4 * dialog_name_room]u8 = undefined;
+        const is_folder = self.isSelectedFolder();
+        const shown = fitted(self.selectedName().?, if (is_folder) "/" else "", dialog_name_room, &name);
+        // The text has room for the longest name the question shows.
+        return std.fmt.bufPrint(&self.question_text, "Delete {s}{s}? It can't be undone.", .{ shown, if (is_folder) " and all it holds" else "" }) catch unreachable;
+    }
+
     fn openForm(self: *Files, form: Form) void {
         if (form == .rename or form == .delete) if (self.selectedName() == null) return;
         if (self.entries.failed) return;
@@ -249,7 +261,12 @@ pub const Files = struct {
             return;
         }
         self.form = form;
-        self.answer = .{ .selected = delete_answer };
+        if (form == .delete) self.question = .init(.{
+            .message = self.deleteQuestion(),
+            .confirm_label = "Delete",
+            .cancel_label = "Keep",
+            .default_choice = .confirm,
+        });
         // The field keeps its input language from one form to the next.
         self.name_field.setText(if (form == .rename) self.selectedName().? else "");
     }
@@ -368,23 +385,18 @@ pub const Files = struct {
         self.read(null);
     }
 
-    /// Keys of the question before deleting: Enter gives the focused answer, Esc keeps the
-    /// entry, and Z/C move the focus.
-    fn deleteKey(self: *Files, event: kit.KeyEvent) void {
-        if (event.is(.enter) or event.is(.esc)) {
-            self.form = null;
-            if (event.is(.enter) and self.answer.selected == delete_answer) self.deleteSelected();
-            return;
-        }
-        if (event.ctrl or event.alt) return;
-        _ = self.answer.handleKey(event, delete_answers.len);
-    }
-
     /// Keys in a form. The field has them first: letters type the name, in English or Pinyin,
     /// and a word being spelled keeps Enter and Esc. Then Enter confirms and Esc goes back.
     fn formKey(self: *Files, form: Form, event: kit.KeyEvent) void {
         if (form == .delete) {
-            if (event.down) self.deleteKey(event);
+            switch (self.question.handleKey(event)) {
+                .pending => {},
+                .cancelled => self.form = null,
+                .confirmed => {
+                    self.form = null;
+                    self.deleteSelected();
+                },
+            }
             return;
         }
         if (self.name_field.handleKey(event) != .ignored or !event.down) return;
@@ -493,10 +505,6 @@ pub const Files = struct {
         return .none;
     }
 
-    fn isSelectedFolder(self: *const Files) bool {
-        return self.selectedName() != null and self.entries.entries[self.selected].kind == .folder;
-    }
-
     /// The rows in view: each name, a folder's ending in a slash, and a file's size or why an
     /// entry can't be opened.
     fn rows(self: *const Files, ui: *kit.Ui) *kit.ui.Element {
@@ -526,14 +534,6 @@ pub const Files = struct {
         }
         if (self.entries.count == 0) return ui.emptyState("This folder is empty.", .{});
         return self.rows(ui);
-    }
-
-    /// The question before deleting, over the list.
-    fn deleteQuestion(self: *const Files, ui: *kit.Ui) []const u8 {
-        var name: [4 * dialog_name_room]u8 = undefined;
-        const is_folder = self.isSelectedFolder();
-        const shown = fitted(self.selectedName().?, if (is_folder) "/" else "", dialog_name_room, &name);
-        return ui.print("Delete {s}{s}? It can't be undone.", .{ shown, if (is_folder) " and all it holds" else "" });
     }
 
     /// A form in front of the list: what it does, the entry or folder, and the name field,
@@ -577,10 +577,7 @@ pub const Files = struct {
         ui.title(ui.keepBytes(paths.title(self.folder(), self.home(), &title)));
         ui.add(self.folderContent(ui));
         if (self.form == .delete) {
-            ui.dialog(self.deleteQuestion(ui), &delete_answers, &self.answer);
-            ui.hint("z/c", "move");
-            ui.hint("ent", if (self.answer.selected == delete_answer) "delete" else "keep");
-            ui.hint("esc", "keep");
+            ui.confirmation(&self.question);
             return;
         }
         if (self.message) |message| ui.notification(message);
@@ -1094,15 +1091,47 @@ test "Z moves the question's focus to Keep, and Enter then keeps the entry" {
     const files = &test_files;
     try files.goTo("", "notes.md");
     tap(files, letterKey('d'));
-    try std.testing.expectEqual(delete_answer, files.answer.selected);
+    try std.testing.expectEqual(.confirm, files.question.selected);
     tap(files, letterKey('z'));
-    try std.testing.expectEqual(0, files.answer.selected);
+    try std.testing.expectEqual(.cancel, files.question.selected);
     tap(files, namedKey(.enter));
     try std.testing.expectEqual(null, files.form);
     _ = try directory.dir.statFile(io, "home/notes.md", .{});
     // The question opens with Delete focused again.
     tap(files, letterKey('d'));
-    try std.testing.expectEqual(delete_answer, files.answer.selected);
+    try std.testing.expectEqual(.confirm, files.question.selected);
+}
+
+test "Delete starts selected: a fresh Enter deletes, Esc keeps, and a held key gives nothing" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var home_buffer: [paths.max_path]u8 = undefined;
+    test_files.init(io, try makeHome(&directory, &home_buffer), null);
+    const files = &test_files;
+    try files.goTo("", "notes.md");
+    tap(files, letterKey('d'));
+    tap(files, namedKey(.esc));
+    try std.testing.expectEqual(null, files.form);
+    _ = try directory.dir.statFile(io, "home/notes.md", .{});
+    // The D that opened the question, and an Enter held from before, answer nothing.
+    _ = files.handleKey(letterKey('d'));
+    var held = letterKey('d');
+    held.repeat = true;
+    _ = files.handleKey(held);
+    var enter = namedKey(.enter);
+    enter.repeat = true;
+    _ = files.handleKey(enter);
+    _ = files.handleKey(.{ .key = .{ .named = .enter }, .down = false });
+    // Keys that browse or quit stay with the question.
+    tap(files, namedKey(.down));
+    tap(files, letterKey('q'));
+    try std.testing.expectEqual(Form.delete, files.form.?);
+    try std.testing.expectEqualStrings("notes.md", files.selectedName().?);
+    tap(files, namedKey(.enter));
+    try std.testing.expectEqual(null, files.form);
+    try std.testing.expectError(error.FileNotFound, directory.dir.statFile(io, "home/notes.md", .{}));
 }
 
 fn expectRules(files: *const Files, home: []const u8) !void {

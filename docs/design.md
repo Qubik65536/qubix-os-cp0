@@ -1155,8 +1155,8 @@ The details of the screens:
 - Why a key did nothing, such as `Editor isn't installed`, shows as a notification over the
   top of the list until the next key. In a form, why a name can't be used shows under the
   field, and the form stays open.
-- Delete asks with a dialog over the list. Delete has the focus, so d and Enter delete; Z/C
-  move the focus to Keep, and Esc always keeps the entry.
+- Delete asks with `kit.Confirmation` over the list. Delete starts selected, so d and Enter
+  delete; Z/C move to Keep, and Esc always keeps the entry. A held d answers nothing.
 - The title of a form shows the input language, such as `files / rename EN`. The field keeps
   its language from one form to the next.
 
