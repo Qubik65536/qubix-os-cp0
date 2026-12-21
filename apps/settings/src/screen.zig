@@ -468,6 +468,8 @@ pub const Settings = struct {
         // A theme chosen here shows at once, so it comes before the rows that take their look
         // from it. The system applies it when Settings quits.
         if (self.theme) |*own| b.useTheme(own);
+        // While a row is picked, its hints have no room for the numbers.
+        if (self.picked != null) b.help(&.{.{ .key = "1-8", .action = "swap" }});
         return .{
             .title = self.title(b),
             .body = self.body(b),
@@ -499,6 +501,23 @@ fn press(screen: *Settings, keys: []const u8) kit.Action {
         action = screen.handleKey(event);
     }
     return action;
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var keys: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (keys[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        keys[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
 }
 
 test "the list sums up each group" {
@@ -565,6 +584,8 @@ test "two row numbers swap two controls and nothing else" {
     const before = screen.values;
     _ = press(&screen, "3");
     try std.testing.expectEqual(2, screen.picked.?);
+    // The hints of a picked row leave the numbers out, so the help on Fn+H has them.
+    try expectHelp(&screen, "1-8");
     _ = press(&screen, "7");
     try std.testing.expectEqual(null, screen.picked);
     _ = press(&screen, "45");
