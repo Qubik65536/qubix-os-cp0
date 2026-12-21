@@ -1,8 +1,9 @@
 (* The commands: new, install, uninstall, run, test and compare. device.ml has push and the other device commands. *)
 
 type language = {
-  (* Fills in the app's name and the path to the kit, given a file's path in the template and its text. *)
-  customise : name:string -> kit:string -> string -> string -> (string, string) result;
+  (* Fills in the app's name and the path to the kit, given the template's path to the kit, a
+     file's path in the template and its text. *)
+  customise : name:string -> template_kit:string -> kit:string -> string -> string -> (string, string) result;
   build : string list;
   (* Where the build puts the program, given the app's folder. *)
   program : string -> string;
@@ -19,10 +20,10 @@ let conf_with_name name text =
 let zig_built =
   {
     customise =
-      (fun ~name ~kit path text ->
+      (fun ~name ~template_kit ~kit path text ->
         match path with
         | "build.zig.zon" -> Zig.manifest ~name:(App.identifier name) ~kit text
-        | "Cargo.toml" | "qubix/dune" | "test/dune" -> Zig.kit_paths ~kit ~path text
+        | "Cargo.toml" | "qubix/dune" | "test/dune" -> Zig.kit_paths ~template_kit ~kit ~path text
         | "app.conf" -> Ok (conf_with_name name text)
         | _ -> Ok text);
     build = [ "zig"; "build" ];
@@ -54,7 +55,18 @@ let run_in folder command =
 
 let ( let* ) = Result.bind
 
-let create ~root ~cwd ~language:key argument =
+(* What ./qubix new copies: the Counter starter, or with --catalogue the demo catalogue, which
+   stays in templates/<language> so that the browser catalogue, compare and the CI find it where
+   they always did. The path to the kit is the template's own, from its folder. *)
+let template ~root ~catalogue key =
+  let templates = Filename.concat root "templates" in
+  if catalogue then (Filename.concat templates key, "../../kit")
+  else (Filename.concat (Filename.concat templates "starter") key, "../../../kit")
+
+(* The file a new starter app is edited in first: its screen. *)
+let screen_file = function "cpp" -> "src/counter.cpp" | "rust" -> "src/counter.rs" | "ocaml" -> "src/counter.ml" | _ -> "src/counter.zig"
+
+let create ~root ~cwd ~language:key ~catalogue argument =
   let* language = language_named key in
   let folder = App.folder ~root ~cwd argument in
   let name = Filename.basename folder in
@@ -65,14 +77,15 @@ let create ~root ~cwd ~language:key argument =
     Files.make_folder folder;
     let kit = Files.relative ~from:folder (Filename.concat root "kit") in
     let failure = ref None in
+    let source, template_kit = template ~root ~catalogue key in
     let change path text =
-      match language.customise ~name ~kit path text with
+      match language.customise ~name ~template_kit ~kit path text with
       | Ok text -> text
       | Error message ->
           failure := Some message;
           text
     in
-    Files.copy_tree ~source:(Filename.concat (Filename.concat root "templates") key) ~destination:folder ~change;
+    Files.copy_tree ~source ~destination:folder ~change;
     match !failure with
     | Some message -> Error message
     | None -> Ok folder

@@ -64,12 +64,13 @@ let rec find_from text pattern from =
   else if String.sub text from (String.length pattern) = pattern then Some from
   else find_from text pattern (from + 1)
 
-(* A template names the kit as ../../kit from its folder, as an app in apps/ has it, followed by a
-   path in the kit, a quote or the end of a dune variable. A file in a subfolder, such as
-   qubix/dune, goes up once more for each level. Fails if the file names no kit. *)
-let kit_paths ~kit ~path text =
+(* A template names the kit by its path from the template's folder, [template_kit], such as
+   ../../kit for templates/zig, followed by a path in the kit, a quote or the end of a dune
+   variable. A file in a subfolder, such as qubix/dune, goes up once more for each level. Fails if
+   the file names no kit. *)
+let kit_paths ~template_kit ~kit ~path text =
   let up = String.concat "" (List.init (List.length (String.split_on_char '/' path) - 1) (fun _ -> "../")) in
-  let pattern = up ^ "../../kit" and replacement = up ^ kit in
+  let pattern = up ^ template_kit and replacement = up ^ kit in
   let ends at = at < String.length text && List.mem text.[at] [ '/'; '"'; '}' ] in
   let rec replace from found =
     match find_from text pattern from with

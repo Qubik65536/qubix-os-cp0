@@ -3,7 +3,8 @@
 let usage =
   {|usage: ./qubix <command>
 
-  new <language> <app>   create an app with the demo catalogue (zig, cpp, rust or ocaml)
+  new <language> <app>   create a small Counter app with a test, in zig, cpp, rust or ocaml
+                         (--catalogue for the catalogue of all 72 demos instead)
   install <app>          build it and put it on Home in the emulator, on a page of its own
   uninstall <name>       take an installed app off Home
   run <app>              install it and open it from Home in the emulator
@@ -34,10 +35,17 @@ let () =
   let root = environment "QUBIX_ROOT" and cwd = environment "QUBIX_CWD" in
   let result =
     match List.tl (Array.to_list Sys.argv) with
-    | [ "new"; language; app ] ->
-        Qubix.Commands.create ~root ~cwd ~language app
-        |> Result.map (fun folder ->
-               Printf.printf "Created %s.\nTry it: ./qubix run %s\n" folder app)
+    | "new" :: arguments -> (
+        let catalogue = List.mem "--catalogue" arguments in
+        match List.filter (( <> ) "--catalogue") arguments with
+        | [ language; app ] ->
+            Qubix.Commands.create ~root ~cwd ~language ~catalogue app
+            |> Result.map (fun folder ->
+                   if catalogue then Printf.printf "Created %s with the catalogue of demos.\nTry it: ./qubix run %s\n" folder app
+                   else
+                     Printf.printf "Created %s, a Counter app.\nIts screen is %s. Try it: ./qubix run %s, then ./qubix test %s\n"
+                       folder (Qubix.Commands.screen_file language) app app)
+        | _ -> Error usage)
     | [ "install"; app ] ->
         Qubix.Commands.install ~root ~cwd app
         |> Result.map (fun (name, folder) -> Printf.printf "Installed %s in %s. Home shows it after the built-in pages.\n" name folder)

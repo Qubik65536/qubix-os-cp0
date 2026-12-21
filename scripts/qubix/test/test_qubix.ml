@@ -32,16 +32,20 @@ let manifest () =
 
 let kit_paths () =
   let cargo = "qubix = { path = \"../../kit/bindings/rust\" }\nqubix = { path = \"../../kit/bindings/rust\", features = [] }\n" in
-  (match Zig.kit_paths ~kit:"../../../my kit" ~path:"Cargo.toml" cargo with
+  (match Zig.kit_paths ~template_kit:"../../kit" ~kit:"../../../my kit" ~path:"Cargo.toml" cargo with
   | Ok text ->
       check "cargo" (Str_find.contains text "path = \"../../../my kit/bindings/rust\" }");
       check "both" (not (Str_find.contains text "\"../../kit/"))
   | Error message -> failwith message);
-  (match Zig.kit_paths ~kit:"../k" ~path:"qubix/dune" "(copy %{env:QUBIX_KIT=../../../kit}/bindings/ocaml/qubix.ml qubix.ml)" with
+  (match Zig.kit_paths ~template_kit:"../../kit" ~kit:"../k" ~path:"qubix/dune" "(copy %{env:QUBIX_KIT=../../../kit}/bindings/ocaml/qubix.ml qubix.ml)" with
   | Ok text -> check "dune" (text = "(copy %{env:QUBIX_KIT=../../k}/bindings/ocaml/qubix.ml qubix.ml)")
   | Error message -> failwith message);
-  check "only the kit" (Result.is_error (Zig.kit_paths ~kit:"../k" ~path:"Cargo.toml" "path = \"../../kitchen\""));
-  check "no kit" (Result.is_error (Zig.kit_paths ~kit:"../k" ~path:"Cargo.toml" "[package]\n"))
+  (* A starter is a level deeper, in templates/starter/<language>. *)
+  (match Zig.kit_paths ~template_kit:"../../../kit" ~kit:"../k" ~path:"test/dune" "(copy %{env:QUBIX_KIT=../../../../kit}/bindings)" with
+  | Ok text -> check "starter" (text = "(copy %{env:QUBIX_KIT=../../k}/bindings)")
+  | Error message -> failwith message);
+  check "only the kit" (Result.is_error (Zig.kit_paths ~template_kit:"../../kit" ~kit:"../k" ~path:"Cargo.toml" "path = \"../../kitchen\""));
+  check "no kit" (Result.is_error (Zig.kit_paths ~template_kit:"../../kit" ~kit:"../k" ~path:"Cargo.toml" "[package]\n"))
 
 let package () =
   check "package name" (Zig.package_name ".{\n    .name = .pixel_pet,\n" = Some "pixel_pet");
@@ -54,6 +58,45 @@ let folders () =
   Files.make_folder (Filename.concat base "a/b");
   Files.make_folder (Filename.concat base "kit");
   check "relative" (Files.relative ~from:(Filename.concat base "a/b") (Filename.concat base "kit") = "../../kit")
+
+(* The repository, found from the folder dune runs the tests in. *)
+let repository () =
+  let rec up folder =
+    if Sys.file_exists (Filename.concat folder "templates/starter") then folder
+    else if Filename.dirname folder = folder then failwith "the tests run outside the repository"
+    else up (Filename.dirname folder)
+  in
+  up (Sys.getcwd ())
+
+(* ./qubix new in both modes, in each language, into a temporary folder: the starter has its
+   screen and no demo, the catalogue has its demos, and every file that names the kit names it
+   from the new folder. *)
+let new_apps () =
+  let root = repository () in
+  let base = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-new-%d" (Unix.getpid ())) in
+  Files.make_folder base;
+  let has folder path = Sys.file_exists (Filename.concat folder path) in
+  let names folder path text = Str_find.contains (Files.read (Filename.concat folder path)) text in
+  List.iter
+    (fun (language, demos) ->
+      List.iter
+        (fun catalogue ->
+          let argument = "./" ^ language ^ if catalogue then "-catalogue" else "-counter" in
+          match Commands.create ~root ~cwd:base ~language ~catalogue argument with
+          | Error message -> failwith message
+          | Ok folder ->
+              let label = Filename.basename folder in
+              check (label ^ " screen") (catalogue <> has folder (Commands.screen_file language));
+              check (label ^ " demos") (catalogue = has folder demos);
+              let kit = Files.relative ~from:folder (Filename.concat root "kit") in
+              check (label ^ " manifest") (names folder "build.zig.zon" (Printf.sprintf ".kit = .{ .path = %S }," kit));
+              check (label ^ " name") (names folder "app.conf" ("name = " ^ label));
+              if language = "rust" then check (label ^ " crate") (names folder "Cargo.toml" (kit ^ "/bindings/rust\""));
+              if language = "ocaml" then
+                check (label ^ " dune") (names folder "qubix/dune" ("=../" ^ kit ^ "}/bindings") && names folder "test/dune" ("=../" ^ kit ^ "}/bindings")))
+        [ false; true ])
+    [ ("zig", "src/demos.zig"); ("cpp", "src/demos.cpp"); ("rust", "src/demos.rs"); ("ocaml", "src/demos.ml") ];
+  Files.remove base
 
 let device () =
   check "where" (Device.parse_where "pi /home/pi\n" = Ok ("pi", "/home/pi"));
@@ -83,5 +126,6 @@ let () =
   kit_paths ();
   package ();
   folders ();
+  new_apps ();
   device ();
   print_endline "qubix: all tests passed"
