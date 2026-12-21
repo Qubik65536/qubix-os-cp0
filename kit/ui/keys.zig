@@ -93,9 +93,29 @@ pub const ListState = struct {
         cancel,
     };
 
-    /// Keeps the selection on a list of this many rows.
+    /// Keeps the selection on a list of this many rows, and in view.
     pub fn clamp(self: *ListState, count: usize) void {
         self.selected = @min(self.selected, count -| 1);
+        self.top = self.first(count);
+    }
+
+    /// Back to the first row, at the top, as when the query of a search changes. The rows,
+    /// the keys and how the list scrolls stay.
+    pub fn reset(self: *ListState) void {
+        self.selected = 0;
+        self.top = 0;
+    }
+
+    /// Moves the selection by a number of rows, such as a page of them, stopping at the first
+    /// and the last row. Null when it was there already.
+    pub fn moveBy(self: *ListState, steps: isize, count: usize) ?Event {
+        if (count == 0) return null;
+        self.clamp(count);
+        const target: usize = @intCast(std.math.clamp(@as(isize, @intCast(self.selected)) + steps, 0, @as(isize, @intCast(count - 1))));
+        if (target == self.selected) return null;
+        self.selected = target;
+        self.top = self.first(count);
+        return .{ .select = target };
     }
 
     /// The first row in view, in a list of count rows.
@@ -348,4 +368,23 @@ test "tabs wrap, follow their axis, and refuse while disabled" {
     try std.testing.expectEqual(null, stopping.handleKey(press(.{ .named = .left }), 3));
     for (0..10) |_| _ = stopping.handleKey(press(.{ .named = .right }), 3);
     try std.testing.expectEqual(2, stopping.selected);
+}
+
+test "a page moves by the rows in view and stops at the ends; reset goes back to the top" {
+    var list: ListState = .{ .rows = 4, .scroll = .as_needed, .typing = true };
+    try std.testing.expectEqual(ListState.Event{ .select = 4 }, list.moveBy(4, 10).?);
+    try std.testing.expectEqual(1, list.first(10));
+    try std.testing.expectEqual(ListState.Event{ .select = 8 }, list.moveBy(4, 10).?);
+    try std.testing.expectEqual(ListState.Event{ .select = 9 }, list.moveBy(4, 10).?);
+    try std.testing.expectEqual(null, list.moveBy(4, 10));
+    try std.testing.expectEqual(6, list.top);
+    try std.testing.expectEqual(ListState.Event{ .select = 5 }, list.moveBy(-4, 10).?);
+    // A list that shrinks keeps the selection on it and in view.
+    list.clamp(3);
+    try std.testing.expectEqual(2, list.selected);
+    try std.testing.expectEqual(0, list.top);
+    list.reset();
+    try std.testing.expectEqual(0, list.selected);
+    try std.testing.expect(list.typing and list.rows == 4);
+    try std.testing.expectEqual(null, list.moveBy(1, 0));
 }

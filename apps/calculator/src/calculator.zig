@@ -148,8 +148,7 @@ pub const Calculator = struct {
         switch (self.query.handleKey(event)) {
             .changed => {
                 // A new search starts at its first match.
-                self.tool_list.selected = 0;
-                self.tool_list.top = 0;
+                self.tool_list.reset();
                 return;
             },
             .used => return,

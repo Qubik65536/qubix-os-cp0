@@ -444,7 +444,10 @@ colour, as the listener's trigger needs.
 
 Components only draw. The keys of a list or of tabs go to a `kit.ListState` or
 `kit.TabsState` in the app's state, whose `handleKey` moves the selection and says what
-happened, such as `.confirm` for Enter on a row.
+happened, such as `.confirm` for Enter on a row. `list.moveBy(rows, count)` moves a page and
+stops at the ends, `list.reset()` goes back to the first row when a search's query changes,
+and `list.clamp(count)` keeps the selection on a list that got shorter and in view. Store's
+lists and Calculator's tools use them.
 
 An app that draws every pixel itself, such as a game, has `render` instead of `view`:
 

@@ -870,6 +870,15 @@ keeps the question open with no `ent` hint. The C interface and the other
 languages gain the role with the shared bindings. Tested headless in both
 themes; readability on the display is still to check.
 
+**Built in Zig: shared behaviour.** What several apps did each in their
+own way is in the kit, with a test for each part. `kit.fit` cuts text to
+a number of cells, keeping its start or its end and a suffix, for titles
+and the names in Files, Editor, SSH, Store, Tailscale and the lock screen;
+those that cut bytes could split a Chinese character before. A list's
+state moves by a page, stops at the ends, starts again at the top when a
+query changes and stays in view when the list gets shorter: Store's lists
+and searches and Calculator's tools use it.
+
 **Built in Zig: limits that say so.** Each fixed buffer of the kit, from
 the elements of a frame to the keys followed at once, writes one line in
 the log of a development build when it is full: which limit, its size, what

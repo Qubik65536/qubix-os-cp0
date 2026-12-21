@@ -69,46 +69,10 @@ fn describe(problem: anyerror) []const u8 {
     };
 }
 
-/// The selected row of a list, and the first row in view.
-const Selection = struct {
-    index: usize = 0,
-    top: usize = 0,
-
-    /// Keeps the selection on the list and in view.
-    fn clamp(self: *Selection, count: usize) void {
-        if (count == 0) {
-            self.* = .{};
-            return;
-        }
-        self.index = @min(self.index, count - 1);
-        if (self.index < self.top) self.top = self.index;
-        if (self.index >= self.top + visible_rows) self.top = self.index + 1 - visible_rows;
-        self.top = @min(self.top, count -| visible_rows);
-    }
-
-    fn move(self: *Selection, count: usize, by: isize) void {
-        if (count == 0) return;
-        const target = @as(isize, @intCast(self.index)) + by;
-        self.index = @intCast(std.math.clamp(target, 0, @as(isize, @intCast(count - 1))));
-        self.clamp(count);
-    }
-
-    /// The same selection as the kit's lists keep it.
-    fn state(self: Selection) kit.ListState {
-        return .{ .selected = self.index, .top = self.top, .rows = visible_rows, .scroll = .as_needed };
-    }
-
-    /// Moves with F/X or the arrows, or only the arrows while typing, and says what else the
-    /// key did.
-    fn handleKey(self: *Selection, event: kit.KeyEvent, count: usize, typing: bool) ?kit.ListState.Event {
-        var list = self.state();
-        list.typing = typing;
-        const outcome = list.handleKey(event, count);
-        self.index = list.selected;
-        self.top = list.top;
-        return outcome;
-    }
-};
+/// A list of the store: the rows in view scroll only as far as they must.
+const list_state: kit.ListState = .{ .rows = visible_rows, .scroll = .as_needed };
+/// The results of a search, where letters type, so only the arrows move.
+const results_state: kit.ListState = .{ .rows = visible_rows, .scroll = .as_needed, .typing = true };
 
 /// The app on the details screen, and what happened to it.
 const Details = struct {
@@ -153,11 +117,11 @@ pub const Store = struct {
     lists: Lists = .{},
     screen: Screen = .list,
     tab: Tab = .browse,
-    selections: [tab_count]Selection = @splat(.{}),
+    selections: [tab_count]kit.ListState = @splat(list_state),
     query: kit.TextField = .init(max_query),
     results: [lists.max_items]Item = undefined,
     result_count: usize = 0,
-    result_selection: Selection = .{},
+    result_selection: kit.ListState = results_state,
     details: Details = .{},
     job: jobs.Job = .{},
     /// How the last job ended: done, failed or cancelled.
@@ -228,7 +192,7 @@ pub const Store = struct {
         self.init(io, .{ .folder = store_folder }, apps_folder);
         self.tab = state.tab;
         const selection = &self.selections[@backingInt(state.tab)];
-        selection.index = state.selected;
+        selection.selected = state.selected;
         selection.clamp(self.lists.of(state.tab).len);
         if (state.query) |query| {
             self.screen = .find;
@@ -304,7 +268,7 @@ pub const Store = struct {
         const items = self.lists.of(self.tab);
         const selection = &self.selections[@backingInt(self.tab)];
         if (pageStep(event)) |step| {
-            selection.move(items.len, step);
+            _ = selection.moveBy(step, items.len);
             return .none;
         }
         var chosen: kit.TabsState = .{ .selected = @backingInt(self.tab) };
@@ -312,7 +276,7 @@ pub const Store = struct {
             self.tab = @fromBackingInt(@intCast(chosen.selected));
             return .none;
         }
-        switch (selection.handleKey(event, items.len, false) orelse return .none) {
+        switch (selection.handleKey(event, items.len) orelse return .none) {
             .select => {},
             .confirm => |index| self.openDetails(items[index]),
             .cancel => return .quit,
@@ -325,7 +289,7 @@ pub const Store = struct {
     fn handleFindKey(self: *Store, event: kit.KeyEvent) void {
         switch (self.query.handleKey(event)) {
             .changed => {
-                self.result_selection = .{};
+                self.result_selection.reset();
                 return self.search();
             },
             .used => return,
@@ -333,8 +297,11 @@ pub const Store = struct {
         }
         if (!event.down or event.ctrl or event.alt) return;
         const count = self.result_count;
-        if (pageStep(event)) |step| return self.result_selection.move(count, step);
-        switch (self.result_selection.handleKey(event, count, true) orelse return) {
+        if (pageStep(event)) |step| {
+            _ = self.result_selection.moveBy(step, count);
+            return;
+        }
+        switch (self.result_selection.handleKey(event, count) orelse return) {
             .select => {},
             .confirm => |index| self.openDetails(self.results[index]),
             .cancel => self.screen = .list,
@@ -438,9 +405,8 @@ pub const Store = struct {
     }
 
     /// The rows in view, each with whether you can install the app, have it or can update it.
-    fn rows(self: *const Store, ui: *kit.Ui, items: []const Item, selection: Selection) *kit.ui.Element {
+    fn rows(self: *const Store, ui: *kit.Ui, items: []const Item, state: kit.ListState) *kit.ui.Element {
         const apps_ = self.apps();
-        const state = selection.state();
         const first = state.first(items.len);
         const shown = items[first..@min(first + visible_rows, items.len)];
         var rows_: [visible_rows]kit.ui.ListItem = undefined;
@@ -771,7 +737,7 @@ test "search from each tab returns to the same list, by name or share code" {
     typeText(store, "trail");
     try std.testing.expectEqual(2, store.result_count);
     _ = press(store, .{ .named = .down });
-    try std.testing.expectEqualStrings("Trail Log", store.apps().title(store.results[store.result_selection.index]));
+    try std.testing.expectEqualStrings("Trail Log", store.apps().title(store.results[store.result_selection.selected]));
     for (0..5) |_| _ = press(store, .{ .named = .backspace });
     typeText(store, "P08");
     try std.testing.expectEqualStrings("Pocket Timer", store.apps().title(store.results[0]));
@@ -858,10 +824,10 @@ fn checkRules(store: *const Store) !void {
     for (std.enums.values(Tab)) |tab| {
         const selection = store.selections[@backingInt(tab)];
         const count = store.lists.of(tab).len;
-        try std.testing.expect(selection.index < @max(count, 1));
-        try std.testing.expect(selection.top <= selection.index and selection.index < selection.top + visible_rows);
+        try std.testing.expect(selection.selected < @max(count, 1));
+        try std.testing.expect(selection.top <= selection.selected and selection.selected < selection.top + visible_rows);
     }
-    try std.testing.expect(store.result_selection.index < @max(store.result_count, 1));
+    try std.testing.expect(store.result_selection.selected < @max(store.result_count, 1));
     try std.testing.expectEqual(store.catalogue.count, store.lists.of(.browse).len);
     try std.testing.expectEqual(store.installed.count, store.lists.of(.installed).len);
     var updates: usize = 0;
