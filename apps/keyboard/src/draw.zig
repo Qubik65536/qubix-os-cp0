@@ -22,6 +22,18 @@ const Ui = kit.Ui;
 const shown_devices = 3;
 const shown_macros = 5;
 
+/// The media keys for the help, as the keyboard prints them: with Fn in Type, alone in Media.
+fn mediaHelp(comptime prefix: []const u8) [6]Hint {
+    return .{
+        .{ .key = prefix ++ "q", .action = "play or pause" },
+        .{ .key = prefix ++ "w", .action = "previous" },
+        .{ .key = prefix ++ "e", .action = "next" },
+        .{ .key = prefix ++ "a", .action = "mute" },
+        .{ .key = prefix ++ "s", .action = "quieter" },
+        .{ .key = prefix ++ "d", .action = "louder" },
+    };
+}
+
 /// A key of the device on the screen: filled while it is down or was the last one used.
 fn keyBox(ui: *Ui, is_active: bool) *Element {
     return ui.row().alignment(.center).justify(.center).gap(.small)
@@ -91,6 +103,7 @@ fn typeMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     for (rows) |line| _ = guide.child(spread(ui, ui.text(line[0]), ui.text(line[1]).color(if (line[2]) .highlight else .name)));
     const status = keyboard.session.status();
     ui.add(.{ sessionHeader(ui, keyboard, true, true), guide, footer(ui, ui.row().paddingX(.small).child(ui.text(if (status.len == 0) "Ready" else status).ellipsis().color(.highlight))) });
+    ui.help(&mediaHelp("fn+"));
     return &.{ .{ .key = "fn+space", .action = "modes" }, .{ .key = "fn+esc", .action = "send" }, .{ .key = "esc", .action = "back" } };
 }
 
@@ -100,6 +113,7 @@ fn modesList(list: sessions.ModesList, ui: *Ui) []const Hint {
         item.* = .{ .label = ui.print("{d}  {s}", .{ number, mode.label() }), .value = mode.summary() };
     }
     ui.add(ui.list(&.{ .selected = @backingInt(list.selected) }, &items, .{}));
+    ui.help(&.{ .{ .key = "f/x", .action = "select" }, .{ .key = "ent", .action = "open" } });
     return &.{ .{ .key = "1-5", .action = "open" }, .{ .key = "esc", .action = "back" } };
 }
 
@@ -132,6 +146,14 @@ fn mouseMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
         sessionHeader(ui, keyboard, false, true),
         ui.row().gap(.large).paddingX(.small).children(.{ pad, guide }),
         footer(ui, strip.height(kit.ui.row_height).gap(.large).paddingX(.medium)),
+    });
+    ui.help(&.{
+        .{ .key = "fxzc", .action = "move" },
+        .{ .key = "spc/ent", .action = "left button" },
+        .{ .key = "bksp", .action = "right button" },
+        .{ .key = "p", .action = "middle button" },
+        .{ .key = "d", .action = "drag or drop" },
+        .{ .key = "r/v", .action = "scroll" },
     });
     return &.{.{ .key = "fn+space", .action = "modes" }};
 }
@@ -213,6 +235,7 @@ fn mediaMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
         }
         _ = keys.child(row);
     }
+    ui.help(&mediaHelp(""));
     const status = if (last) |media| ui.print("Sent {s}", .{media.label()}) else "Ready";
     ui.add(.{ sessionHeader(ui, keyboard, false, false), keys, footer(ui, ui.row().paddingX(.small).child(ui.text(status).color(.highlight))) });
     return &.{.{ .key = "fn+space", .action = "modes" }};
@@ -261,7 +284,13 @@ fn slidesMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
     const strip = ui.row().height(kit.ui.row_height).alignment(.center).gap(.large).paddingX(.medium).background(.tile).color(.highlight)
         .children(.{ ui.text("V"), ui.text("Next view"), ui.spacer(), ui.text(state.view.next().label()) });
     ui.add(.{ sessionHeader(ui, keyboard, false, true), body, strip });
-    if (state.view == .controls) return &.{.{ .key = "fn+space", .action = "modes" }};
+    ui.help(&.{.{ .key = "v", .action = "next view" }});
+    if (state.view == .controls) {
+        ui.help(&.{ .{ .key = "z/c", .action = "previous or next" }, .{ .key = "b", .action = "blank" } });
+        return &.{.{ .key = "fn+space", .action = "modes" }};
+    }
+    ui.help(&.{ .{ .key = "t", .action = if (state.running) "pause" else "start" }, .{ .key = "r", .action = "reset" } });
+    if (state.view == .countdown) ui.help(&.{.{ .key = "f/x", .action = "minutes" }});
     return &.{ .{ .key = "z/c", .action = "move" }, .{ .key = "b", .action = "blank" }, .{ .key = "fn+space", .action = "modes" } };
 }
 
@@ -310,7 +339,9 @@ fn macrosMode(keyboard: *const Keyboard, ui: *Ui) []const Hint {
         list,
         footer(ui, ui.row().paddingX(.small).child(macroPreview(keyboard, ui).ellipsis().color(.highlight))),
     });
+    ui.help(&.{.{ .key = "fn+space", .action = "modes" }});
     if (session.typing != null) return &.{.{ .key = "esc", .action = "stop" }};
+    if (count > 0) ui.help(&.{.{ .key = "n", .action = "new" }});
     if (count == 0) return &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "n", .action = "new" } };
     return &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "f/x", .action = "pick" }, .{ .key = "ent", .action = "send" }, .{ .key = "e", .action = "edit" } };
 }
@@ -363,6 +394,13 @@ fn editorScreen(editor: *const Editor, profile: profiles.Profile, ui: *Ui) []con
             });
         },
     }
+    if (on_name or editor.kind == .text) {
+        ui.help(&.{.{ .key = "ctrl+spc", .action = "input language" }});
+    } else ui.help(&.{
+        .{ .key = "1-4", .action = "modifier keys" },
+        .{ .key = "5", .action = "special key" },
+        .{ .key = "bksp", .action = "clear the key" },
+    });
     return &.{ .{ .key = "tab", .action = "field" }, .{ .key = "^s", .action = "save" }, .{ .key = "esc", .action = "cancel" } };
 }
 

@@ -58,6 +58,9 @@ pub const Effect = union(enum) {
     edit: struct { kind: macros.Kind, nth: ?usize },
 };
 
+/// The example of the system's tour that this app reports done; see kit/example.zig.
+pub const example_name = "keyboard-mouse";
+
 /// Esc or Tab, released before they count as held.
 pub const Tap = enum { esc, tab };
 
@@ -175,6 +178,8 @@ pub const Session = struct {
     typing: ?Typing = null,
     /// Macros shows the status instead of the preview, until the next key.
     show_status: bool = false,
+    /// The result of the tour's example was seen, for the tests.
+    example_reached: bool = false,
 
     pub fn status(self: *const Session) []const u8 {
         return self.status_buffer[0..self.status_len];
@@ -319,7 +324,16 @@ pub const Session = struct {
         return .none;
     }
 
+    /// Modes switched from typing to the mouse. Only when the system's tour opened
+    /// the app for this example.
+    fn reachExample(self: *Session) void {
+        if (!std.mem.eql(u8, kit.example.name() orelse return, example_name)) return;
+        self.example_reached = true;
+        kit.example.done();
+    }
+
     fn choose(self: *Session, mode: Mode) Effect {
+        if (self.modes) |list| if (list.previous == .type and mode == .mouse) self.reachExample();
         self.modes = null;
         self.mode = mode;
         return .changed;

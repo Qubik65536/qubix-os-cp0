@@ -444,6 +444,31 @@ fn openMode(app: *Keyboard, number: []const u8) void {
     _ = hit(app, number);
 }
 
+/// As if the system opened the app for this example of its tour, or for none with "".
+fn setExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
+}
+
+/// The help on Fn+H has this key beside the hints, and no key twice.
+fn expectHelp(subject: anytype, key: []const u8) !void {
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    kit.ui.build(&ui, subject);
+    var seen: [32][]const u8 = undefined;
+    var count: usize = 0;
+    var found = false;
+    for ([_][]const kit.widgets.Hint{ ui.hint_buffer[0..ui.hint_count], ui.help_buffer[0..ui.help_count] }, 0..) |list, part| for (list) |hint| {
+        for (seen[0..count]) |other| try std.testing.expect(!std.mem.eql(u8, other, hint.key));
+        seen[count] = hint.key;
+        count += 1;
+        if (part == 1 and std.mem.eql(u8, hint.key, key)) found = true;
+    };
+    try std.testing.expect(found);
+}
+
 fn expectIdle(app: *Keyboard) !void {
     try std.testing.expectEqual(transports.Computer{}, simulatedOf(app).computer);
     try std.testing.expect(app.out.isIdle());
@@ -592,6 +617,49 @@ test "Modes opens with Fn+Space, and the computer gets no part of it" {
     try std.testing.expectEqual(sessions.Mode.media, app.session.mode);
     try std.testing.expectEqual(Screen.session, app.screen);
     try std.testing.expectEqual(sent, simulatedOf(app).sent);
+}
+
+test "the tour's example is done when Modes goes from Type to Mouse, and only then" {
+    defer setExample("") catch {};
+    const Case = struct { example: []const u8, modes: []const []const u8, done: bool };
+    for ([_]Case{
+        .{ .example = sessions.example_name, .modes = &.{"2"}, .done = true },
+        .{ .example = sessions.example_name, .modes = &.{"esc"}, .done = false },
+        .{ .example = sessions.example_name, .modes = &.{ "3", "2" }, .done = false },
+        .{ .example = "nfc-share", .modes = &.{"2"}, .done = false },
+        .{ .example = "", .modes = &.{"2"}, .done = false },
+    }) |case| {
+        try setExample(case.example);
+        const app = startApp(0);
+        connectByUsb(app);
+        _ = hit(app, "ctrl+alt+space");
+        try std.testing.expect(!app.session.example_reached);
+        _ = hit(app, "esc");
+        for (case.modes) |number| openMode(app, number);
+        try std.testing.expectEqual(case.done, app.session.example_reached);
+    }
+}
+
+test "the help on Fn+H has the keys that the hints leave out" {
+    const app = startApp(0);
+    connectByUsb(app);
+    try expectHelp(app, "fn+q");
+    _ = hit(app, "ctrl+alt+space");
+    try expectHelp(app, "f/x");
+    _ = hit(app, "2");
+    try expectHelp(app, "r/v");
+    openMode(app, "3");
+    try expectHelp(app, "q");
+    openMode(app, "4");
+    try expectHelp(app, "z/c");
+    for (0..2) |_| _ = hit(app, "v");
+    try expectHelp(app, "f/x");
+    openMode(app, "5");
+    try expectHelp(app, "fn+space");
+    _ = hit(app, "n");
+    try expectHelp(app, "ctrl+spc");
+    _ = hit(app, "tab");
+    try expectHelp(app, "1-4");
 }
 
 test "a fresh press goes out even when the release of a key held into Modes never came" {
