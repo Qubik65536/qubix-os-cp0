@@ -5,8 +5,8 @@
 use crate::demo::{Category, Entry, Reply};
 use crate::demos;
 use crate::qubix::{
-    key, Canvas, Context, EmptyStateOptions, Field, FieldOutcome, Hint, Key, ListEvent, ListOptions, ListState, Role,
-    Space, Ui, SCREEN_GAP,
+    key, Canvas, Context, EmptyStateOptions, Field, FieldOutcome, HeldKeys, Hint, Key, ListEvent, ListOptions,
+    ListState, Role, Space, Ui, SCREEN_GAP,
 };
 use crate::ui::{self, COLUMNS, PER_PAGE};
 
@@ -110,8 +110,8 @@ pub struct Catalogue {
     query: Field,
     /// Letters type, so only the arrows move.
     found: ListState,
-    /// The Space that opened search types nothing until it is released, as on Home.
-    space_held: bool,
+    /// The keys that are down, and the screen they went down on.
+    held: HeldKeys,
     search_from: Screen,
     open: usize,
     open_from: Screen,
@@ -127,7 +127,7 @@ impl Catalogue {
             lists: [ListState { rows: LIST_ROWS, ..ListState::new() }; 12],
             query: Field::new(MAX_QUERY, false).expect("a free text field"),
             found: ListState { rows: SEARCH_ROWS, typing: true, ..ListState::new() },
-            space_held: false,
+            held: HeldKeys::default(),
             search_from: Screen::Grid,
             open: 0,
             open_from: Screen::List,
@@ -168,7 +168,6 @@ impl Catalogue {
         self.search_from = self.screen;
         self.query.set_text("");
         self.found.selected = 0;
-        self.space_held = true;
         self.screen = Screen::Search;
     }
 
@@ -200,17 +199,6 @@ impl Catalogue {
     /// The field gets every key first, releases too, so that a word being spelled in Pinyin
     /// keeps them. The keys it ignores move through what it found.
     fn search_key(&mut self, key: &Key) {
-        if self.space_held {
-            if key.is(key::SPACE) {
-                if !key.down {
-                    self.space_held = false;
-                }
-                return;
-            }
-            if key.down {
-                self.space_held = false;
-            }
-        }
         match self.query.key(*key) {
             FieldOutcome::Changed => {
                 self.found.selected = 0;
@@ -239,8 +227,7 @@ impl Catalogue {
         }
     }
 
-    /// Returns true when the app should quit.
-    pub fn handle_key(&mut self, key: &Key) -> bool {
+    fn route_key(&mut self, key: &Key) -> bool {
         // A demo and the search field see releases too, for keys that are held.
         match self.screen {
             Screen::Demo => self.demo_key(key),
@@ -250,6 +237,34 @@ impl Catalogue {
             Screen::List => {}
         }
         false
+    }
+
+    /// What is in front: a screen, and over a demo whether its guide shows.
+    fn place(&self) -> (Screen, bool) {
+        (self.screen, self.screen == Screen::Demo && self.guide)
+    }
+
+    /// Returns true when the app should quit. A key held across a change of screen acts no
+    /// more: the Enter that opened a demo can't also press its button, and the Space that
+    /// opened search types nothing.
+    pub fn handle_key(&mut self, key: &Key) -> bool {
+        let Some(owned) = self.held.filter(key) else { return false };
+        let before = self.place();
+        let quit = self.route_key(&owned);
+        let after = self.place();
+        if before == after {
+            return quit;
+        }
+        let releases = self.held.hand_over();
+        // A demo under its guide ends what its held keys started, as their release would.
+        if before == (Screen::Demo, false) && after.1 {
+            for release in
+                releases.iter().filter(|release| !(release.named == key.named && release.character == key.character))
+            {
+                self.demos[self.open].demo.handle_key(release);
+            }
+        }
+        quit
     }
 
     /// Only an open demo that is animating asks for time. A closed or paused one never does.
@@ -370,11 +385,44 @@ mod tests {
         drop(catalogue);
         let mut catalogue = Catalogue::new();
         press(&mut catalogue, key::SPACE);
-        press(&mut catalogue, key::SPACE);
+        catalogue.handle_key(&Key { repeat: true, ..Key::named(key::SPACE) });
         catalogue.handle_key(&Key { down: false, ..Key::named(key::SPACE) });
         type_text(&mut catalogue, "x");
         assert_eq!(catalogue.query.text(), "x");
-        assert!(!catalogue.space_held);
+    }
+
+    #[test]
+    fn help_ends_a_hold_that_its_demo_was_timing() {
+        let mut catalogue = Catalogue::new();
+        press(&mut catalogue, key::SPACE);
+        type_text(&mut catalogue, "Hold key");
+        press(&mut catalogue, key::ENTER);
+        catalogue.handle_key(&Key { repeat: true, ..Key::named(key::ENTER) });
+        assert_eq!(catalogue.tick_interval(), None, "the Enter that opened the demo started a hold");
+        catalogue.handle_key(&Key { down: false, ..Key::named(key::ENTER) });
+        press(&mut catalogue, key::ENTER);
+        assert!(catalogue.tick_interval().is_some());
+        press(&mut catalogue, key::HELP);
+        catalogue.handle_key(&Key { down: false, ..Key::named(key::ENTER) });
+        catalogue.handle_key(&Key { down: false, ..Key::named(key::HELP) });
+        press(&mut catalogue, key::HELP);
+        assert!(!catalogue.guide);
+        assert_eq!(catalogue.tick_interval(), None, "the hold went on after help");
+    }
+
+    #[test]
+    fn held_keys_belong_to_the_screen_that_saw_them() {
+        let mut held = HeldKeys::default();
+        let enter = Key::named(key::ENTER);
+        let again = Key { repeat: true, ..enter };
+        let up = Key { down: false, ..enter };
+        assert!(held.filter(&again).is_none() && held.filter(&up).is_none());
+        assert!(held.filter(&enter).is_some() && held.filter(&again).is_some());
+        assert_eq!(held.hand_over().len(), 1);
+        assert!(held.filter(&again).is_none() && held.filter(&up).is_none());
+        held.filter(&enter);
+        held.hand_over();
+        assert!(held.filter(&enter).is_some(), "a fresh press after a lost release");
     }
 
     #[test]

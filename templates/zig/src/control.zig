@@ -52,6 +52,9 @@ pub fn Control(comptime State: type) type {
         pub fn handleKey(self: *Self, event: kit.KeyEvent) ?Reply {
             self.changed = false;
             if (!event.down) return .stay;
+            // Moving and adjusting repeat while a key is held. Every other key acts once for
+            // each press, so a held Enter checks a box once.
+            if (event.repeat and ui.direction(event) == null) return .stay;
             if (event.is(.esc)) return .leave;
             if (self.states.handleKey(event, names.len) == null) return null;
             self.result = "";

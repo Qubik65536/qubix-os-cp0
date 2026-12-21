@@ -38,6 +38,9 @@ template <class State> struct Control {
     std::optional<Reply> handle_key(const qubix::Key &key) {
         changed = false;
         if (!key.down) return Reply::stay;
+        // Moving and adjusting repeat while a key is held. Every other key acts once for each
+        // press, so a held Enter checks a box once.
+        if (key.repeat && !ui::direction(key)) return Reply::stay;
         if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
         if (!states.handle_key(key, names.size())) return std::nullopt;
         result = {};

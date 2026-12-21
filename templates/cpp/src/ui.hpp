@@ -11,6 +11,7 @@ namespace ui {
 enum class Direction { up, down, left, right };
 
 /// The device has no arrow keys. They are printed on F, X, Z and C, and Fn gives the arrows.
+/// With Ctrl or Alt a key is a shortcut, never a move: Ctrl+C leaves a slider alone.
 std::optional<Direction> direction(const qubix::Key &key);
 /// Only the arrows, for screens where plain letters type.
 std::optional<Direction> arrow(const qubix::Key &key);

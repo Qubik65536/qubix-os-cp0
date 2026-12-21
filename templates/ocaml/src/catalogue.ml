@@ -20,8 +20,8 @@ type t = {
   query : Qubix.field;
   (* Letters type, so only the arrows move. *)
   found : Qubix.List_state.t;
-  (* The Space that opened search types nothing until it is released, as on Home. *)
-  mutable space_held : bool;
+  (* The keys that are down, and the screen they went down on. *)
+  held : Qubix.Held_keys.t;
   mutable search_from : screen;
   mutable opened : int;
   mutable opened_from : screen;
@@ -36,7 +36,7 @@ let create () =
     lists = Array.init (Array.length Demo.categories) (fun _ -> Qubix.List_state.make ~rows:list_rows ());
     query = Qubix.field_open max_query false;
     found = Qubix.List_state.make ~rows:search_rows ~typing:true ();
-    space_held = false;
+    held = Qubix.Held_keys.create ();
     search_from = Grid;
     opened = 0;
     opened_from = List_view;
@@ -122,7 +122,6 @@ let start_search catalogue =
   catalogue.search_from <- catalogue.screen;
   Qubix.field_set_text catalogue.query "";
   catalogue.found.selected <- 0;
-  catalogue.space_held <- true;
   catalogue.screen <- Search
 
 let grid_key catalogue key =
@@ -147,28 +146,15 @@ let list_key catalogue key =
 (* The field gets every key first, releases too, so that a word being spelled in Pinyin keeps
    them. The keys it ignores move through what it found. *)
 let search_key catalogue (key : Qubix.key) =
-  let held =
-    catalogue.space_held
-    &&
-    if Qubix.is key Qubix.Key.space then begin
-      if not key.down then catalogue.space_held <- false;
-      true
-    end
-    else begin
-      if key.down then catalogue.space_held <- false;
-      false
-    end
-  in
-  if not held then
-    match Qubix.field_key catalogue.query key with
-    | Changed -> catalogue.found.selected <- 0
-    | Used -> ()
-    | Ignored -> (
-        let found = Array.of_list (search catalogue (Qubix.field_text catalogue.query)) in
-        match Qubix.List_state.handle_key catalogue.found key (Array.length found) with
-        | Some (Confirm index) -> open_demo catalogue found.(index) Search
-        | Some Cancel -> catalogue.screen <- catalogue.search_from
-        | Some (Select _) | None -> ())
+  match Qubix.field_key catalogue.query key with
+  | Changed -> catalogue.found.selected <- 0
+  | Used -> ()
+  | Ignored -> (
+      let found = Array.of_list (search catalogue (Qubix.field_text catalogue.query)) in
+      match Qubix.List_state.handle_key catalogue.found key (Array.length found) with
+      | Some (Confirm index) -> open_demo catalogue found.(index) Search
+      | Some Cancel -> catalogue.screen <- catalogue.search_from
+      | Some (Select _) | None -> ())
 
 let demo_key catalogue (key : Qubix.key) =
   if key.down && Qubix.is key Qubix.Key.help then catalogue.guide <- not catalogue.guide
@@ -177,7 +163,7 @@ let demo_key catalogue (key : Qubix.key) =
 
 (* Returns true when the app should quit. A demo and the search field see releases too, for keys
    that are held. *)
-let handle_key catalogue (key : Qubix.key) =
+let route_key catalogue (key : Qubix.key) =
   match catalogue.screen with
   | Demo_view ->
       demo_key catalogue key;
@@ -190,6 +176,29 @@ let handle_key catalogue (key : Qubix.key) =
   | List_view ->
       list_key catalogue key;
       false
+
+(* What is in front: a screen, and over a demo whether its guide shows. *)
+let place catalogue = (catalogue.screen, catalogue.screen = Demo_view && catalogue.guide)
+
+(* A key held across a change of screen acts no more: the Enter that opened a demo can't also
+   press its button, and the Space that opened search types nothing. *)
+let handle_key catalogue (key : Qubix.key) =
+  match Qubix.Held_keys.filter catalogue.held key with
+  | None -> false
+  | Some owned ->
+      let before = place catalogue in
+      let quit = route_key catalogue owned in
+      let after = place catalogue in
+      (if before <> after then
+         let releases = Qubix.Held_keys.hand_over catalogue.held in
+         (* A demo under its guide ends what its held keys started, as their release would. *)
+         if before = (Demo_view, false) && snd after then
+           List.iter
+             (fun (release : Qubix.key) ->
+               if not (release.named = key.named && release.character = key.character) then
+                 ignore (catalogue.demos.(catalogue.opened).handle_key release))
+             releases);
+      quit
 
 (* Only an open demo that is animating asks for time. A closed or paused one never does. *)
 let tick_interval catalogue =

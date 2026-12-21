@@ -142,8 +142,8 @@ pub const Catalogue = struct {
     query: kit.TextField = .init(max_query),
     /// Letters type, so only the arrows move.
     found: kit.ListState = .{ .rows = search_rows, .typing = true },
-    /// The Space that opened search types nothing until it is released, as on Home.
-    space_held: bool = false,
+    /// The keys that are down, and the screen they went down on.
+    held: kit.HeldKeys = .{},
     search_from: Screen = .grid,
     open: usize = 0,
     open_from: Screen = .list,
@@ -160,7 +160,6 @@ pub const Catalogue = struct {
         self.search_from = self.screen;
         self.query.setText("");
         self.found.selected = 0;
-        self.space_held = true;
         self.screen = .search;
     }
 
@@ -189,13 +188,6 @@ pub const Catalogue = struct {
     /// The field gets every key first, releases too, so that a word being spelled in Pinyin
     /// keeps them. The keys it ignores move through what it found.
     fn searchKey(self: *Catalogue, event: kit.KeyEvent) void {
-        if (self.space_held) {
-            if (event.is(.space)) {
-                if (!event.down) self.space_held = false;
-                return;
-            }
-            if (event.down) self.space_held = false;
-        }
         switch (self.query.handleKey(event)) {
             .changed => {
                 self.found.selected = 0;
@@ -223,7 +215,7 @@ pub const Catalogue = struct {
         return .none;
     }
 
-    pub fn handleKey(self: *Catalogue, event: kit.KeyEvent) kit.Action {
+    fn routeKey(self: *Catalogue, event: kit.KeyEvent) kit.Action {
         // A demo and the search field see releases too, for keys that are held.
         switch (self.screen) {
             .demo => return self.demoKey(event),
@@ -232,6 +224,29 @@ pub const Catalogue = struct {
             .list => if (event.down) self.listKey(event),
         }
         return .none;
+    }
+
+    /// What is in front: a screen, and over a demo its guide.
+    const Place = struct { screen: Screen, guide: bool };
+
+    fn place(self: *const Catalogue) Place {
+        return .{ .screen = self.screen, .guide = self.screen == .demo and self.guide };
+    }
+
+    /// A key held across a change of screen acts no more: the Enter that opened a demo can't
+    /// also press its button, and the Space that opened search types nothing.
+    pub fn handleKey(self: *Catalogue, event: kit.KeyEvent) kit.Action {
+        const key = self.held.filter(event) orelse return .none;
+        const before = self.place();
+        const action = self.routeKey(key);
+        const after = self.place();
+        if (std.meta.eql(before, after)) return action;
+        const releases = self.held.handOver();
+        // A demo under its guide ends what its held keys started, as their release would.
+        if (before.screen == .demo and !before.guide and after.guide) for (releases.all()) |release| {
+            if (!std.meta.eql(release.key, key.key)) _ = demos.all[self.open].handleKey(release);
+        };
+        return action;
     }
 
     /// Only an open demo that is animating asks for time. A closed or paused one never does.
@@ -282,6 +297,14 @@ fn typeText(catalogue: *Catalogue, text: []const u8) void {
     for (text) |character| _ = press(catalogue, .{ .character = character });
 }
 
+/// The element that shows this text, if any.
+fn findText(element: *const Element, wanted: []const u8) ?*const Element {
+    if (element.content == .text and std.mem.eql(u8, element.content.text, wanted)) return element;
+    var children = element.iterator();
+    while (children.next()) |child| if (findText(child, wanted)) |found| return found;
+    return null;
+}
+
 fn indexOf(name: []const u8) usize {
     for (demos.all, 0..) |entry, index| if (std.mem.eql(u8, entry.info.name, name)) return index;
     unreachable;
@@ -319,10 +342,14 @@ test "other names find a control" {
     }
 }
 
+fn repeatNamed(catalogue: *Catalogue, named: kit.NamedKey) kit.Action {
+    return catalogue.handleKey(.{ .key = .{ .named = named }, .down = true, .repeat = true });
+}
+
 test "the Space that opens search types nothing while it is held" {
     var catalogue: Catalogue = .{};
     _ = pressNamed(&catalogue, .space);
-    _ = pressNamed(&catalogue, .space); // a repeat
+    _ = repeatNamed(&catalogue, .space);
     try std.testing.expectEqualStrings("", catalogue.query.text());
     _ = catalogue.handleKey(.{ .key = .{ .named = .space }, .down = false });
     _ = pressNamed(&catalogue, .space);
@@ -343,6 +370,45 @@ test "Ctrl+Space spells in Pinyin, and Esc drops the word before it leaves" {
     _ = catalogue.handleKey(.{ .key = .{ .named = .esc }, .down = false });
     _ = pressNamed(&catalogue, .esc);
     try std.testing.expectEqual(Screen.grid, catalogue.screen);
+}
+
+test "the Enter that opens a demo doesn't press its button" {
+    var catalogue: Catalogue = .{};
+    _ = pressNamed(&catalogue, .space);
+    typeText(&catalogue, "Checkbox");
+    _ = pressNamed(&catalogue, .enter);
+    try std.testing.expectEqual(indexOf("Checkbox"), catalogue.open);
+    for (0..3) |_| _ = repeatNamed(&catalogue, .enter);
+    _ = catalogue.handleKey(.{ .key = .{ .named = .enter }, .down = false });
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    demos.all[catalogue.open].view(&ui);
+    ui.end();
+    // Nothing was checked: the result line is still empty.
+    try std.testing.expect(findText(ui.root(), "Labels included") == null);
+    // A fresh press is the demo's.
+    _ = pressNamed(&catalogue, .enter);
+    ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    demos.all[catalogue.open].view(&ui);
+    ui.end();
+    try std.testing.expect(findText(ui.root(), "Labels included") != null);
+}
+
+test "help ends a hold that its demo was timing" {
+    var catalogue: Catalogue = .{};
+    _ = pressNamed(&catalogue, .space);
+    typeText(&catalogue, "Hold key");
+    _ = pressNamed(&catalogue, .enter);
+    _ = catalogue.handleKey(.{ .key = .{ .named = .enter }, .down = false });
+    _ = pressNamed(&catalogue, .enter);
+    try std.testing.expect(catalogue.tickInterval() != null);
+    _ = pressNamed(&catalogue, .help);
+    // The release comes while help is open, and help closes before the hold would be done.
+    _ = catalogue.handleKey(.{ .key = .{ .named = .enter }, .down = false });
+    _ = catalogue.handleKey(.{ .key = .{ .named = .help }, .down = false });
+    _ = pressNamed(&catalogue, .help);
+    try std.testing.expect(!catalogue.guide);
+    try std.testing.expectEqual(null, catalogue.tickInterval());
 }
 
 test "an empty search opens nothing" {

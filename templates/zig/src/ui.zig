@@ -6,7 +6,9 @@ const kit = @import("kit");
 pub const Direction = enum { up, down, left, right };
 
 /// The device has no arrow keys. They are printed on F, X, Z and C, and Fn gives the arrows.
+/// With Ctrl or Alt a key is a shortcut, never a move: Ctrl+C leaves a slider alone.
 pub fn direction(event: kit.KeyEvent) ?Direction {
+    if (event.ctrl or event.alt) return null;
     return switch (event.key) {
         .named => arrow(event),
         .character => |character| switch (character) {

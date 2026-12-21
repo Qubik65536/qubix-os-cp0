@@ -169,6 +169,65 @@ external rect_contains : rect -> int -> int -> bool = "qubix_ml_rect_contains"
 let is key named = key.named = named
 let character key = if key.named = Key.character then Some key.character else None
 
+(* Who a held key belongs to, as kit.HeldKeys: the screen that saw a key go down gets its
+   repeats and its release. hand_over at a change of screen drops them, and returns their
+   releases for the screen that had them. A fresh press always goes through. *)
+module Held_keys = struct
+  (* handed_over: it went down on a screen that has gone, so its repeats and release are dropped. *)
+  type held = { press : key; mutable handed_over : bool; order : int }
+  type t = { slots : held option array; mutable presses : int }
+
+  let capacity = 8
+  let create () = { slots = Array.make capacity None; presses = 0 }
+
+  (* A letter may go down with Shift and come up without it. *)
+  let same (a : key) (b : key) =
+    a.named = b.named && (a.named <> Key.character || Char.lowercase_ascii a.character = Char.lowercase_ascii b.character)
+
+  let find held key =
+    let rec look index =
+      if index = capacity then None
+      else match held.slots.(index) with Some slot when same slot.press key -> Some index | _ -> look (index + 1)
+    in
+    look 0
+
+  (* When every key seems down, releases went missing: the oldest key that was handed over makes
+     room, or else the oldest key. *)
+  let free held =
+    let rank index = match held.slots.(index) with None -> (-1, 0) | Some slot -> ((if slot.handed_over then 0 else 1), slot.order) in
+    List.fold_left (fun best index -> if compare (rank index) (rank best) < 0 then index else best) 0 (List.init capacity Fun.id)
+
+  (* The key, or None when it is a repeat or a release that doesn't belong here. *)
+  let filter held (key : key) =
+    if key.down && not key.repeat then begin
+      let index = match find held key with Some index -> index | None -> free held in
+      held.presses <- held.presses + 1;
+      held.slots.(index) <- Some { press = key; handed_over = false; order = held.presses };
+      Some key
+    end
+    else
+      match find held key with
+      | None -> None
+      | Some index ->
+          let handed_over = match held.slots.(index) with Some slot -> slot.handed_over | None -> true in
+          if not key.down then held.slots.(index) <- None;
+          if handed_over then None else Some key
+
+  (* Hands the keys that are down to the next screen, and returns their releases. *)
+  let hand_over held =
+    Array.fold_right
+      (fun slot releases ->
+        match slot with
+        | Some slot when not slot.handed_over ->
+            slot.handed_over <- true;
+            { slot.press with down = false } :: releases
+        | _ -> releases)
+      held.slots []
+
+  (* Forgets every key: what comes up later went down somewhere else. *)
+  let forget held = Array.fill held.slots 0 capacity None
+end
+
 external fill : rect -> color -> unit = "qubix_ml_fill"
 external stroke : rect -> int -> color -> unit = "qubix_ml_stroke"
 external corners : rect -> int -> color -> unit = "qubix_ml_corners"

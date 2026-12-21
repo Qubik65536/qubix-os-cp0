@@ -94,6 +94,11 @@ impl<S: States> Control<S> {
         if !key.down {
             return Some(Reply::Stay);
         }
+        // Moving and adjusting repeat while a key is held. Every other key acts once for each
+        // press, so a held Enter checks a box once.
+        if key.repeat && ui::direction(key).is_none() {
+            return Some(Reply::Stay);
+        }
         if key.is(key::ESC) {
             return Some(Reply::Leave);
         }

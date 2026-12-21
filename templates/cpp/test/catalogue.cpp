@@ -26,6 +26,19 @@ qubix::Key character(char key) {
 
 bool press(Catalogue &catalogue, uint32_t key) { return catalogue.handle_key(named(key)); }
 
+/// The keyboard sending a held key again.
+bool repeat(Catalogue &catalogue, uint32_t key) {
+    qubix::Key held = named(key);
+    held.repeat = true;
+    return catalogue.handle_key(held);
+}
+
+void release(Catalogue &catalogue, uint32_t key) {
+    qubix::Key up = named(key);
+    up.down = false;
+    catalogue.handle_key(up);
+}
+
 /// Types text as the keyboard sends it: spaces are the Space key, the rest characters.
 void type(Catalogue &catalogue, std::string_view text) {
     for (char key : text) catalogue.handle_key(key == ' ' ? named(QUBIX_KEY_SPACE) : character(key));
@@ -149,11 +162,45 @@ struct CatalogueTest {
         const char *test = "the Space that opens search types nothing while it is held";
         Catalogue catalogue;
         press(catalogue, QUBIX_KEY_SPACE);
-        press(catalogue, QUBIX_KEY_SPACE); // a repeat
+        repeat(catalogue, QUBIX_KEY_SPACE);
         check(query(catalogue).empty(), test, "the repeat typed");
         catalogue.handle_key({QUBIX_KEY_SPACE, 0, false, false, false, false, false, false, false});
         press(catalogue, QUBIX_KEY_SPACE);
         check(query(catalogue) == " ", test, "Space didn't type after its release");
+    }
+
+    static void help_ends_a_hold_that_its_demo_was_timing() {
+        const char *test = "help ends a hold that its demo was timing";
+        Catalogue catalogue;
+        press(catalogue, QUBIX_KEY_SPACE);
+        type(catalogue, "Hold key");
+        press(catalogue, QUBIX_KEY_ENTER);
+        repeat(catalogue, QUBIX_KEY_ENTER);
+        check(catalogue.tick_interval() == -1, test, "the Enter that opened the demo started a hold");
+        release(catalogue, QUBIX_KEY_ENTER);
+        press(catalogue, QUBIX_KEY_ENTER);
+        check(catalogue.tick_interval() != -1, test, "a fresh Enter started no hold");
+        press(catalogue, QUBIX_KEY_HELP);
+        release(catalogue, QUBIX_KEY_ENTER);
+        release(catalogue, QUBIX_KEY_HELP);
+        press(catalogue, QUBIX_KEY_HELP);
+        check(!guide(catalogue), test, "Fn+H didn't close the guide");
+        check(catalogue.tick_interval() == -1, test, "the hold went on after help");
+    }
+
+    static void held_keys_belong_to_the_screen_that_saw_them() {
+        const char *test = "held keys belong to the screen that saw them";
+        qubix::HeldKeys held;
+        qubix::Key enter = named(QUBIX_KEY_ENTER), again = enter, up = enter;
+        again.repeat = true;
+        up.down = false;
+        check(!held.filter(again) && !held.filter(up), test, "a repeat or release without a press");
+        check(held.filter(enter) && held.filter(again), test, "a press and its repeat");
+        check(held.hand_over().size() == 1, test, "one key to hand over");
+        check(!held.filter(again) && !held.filter(up), test, "a key handed over");
+        held.filter(enter);
+        held.hand_over();
+        check(held.filter(enter).has_value(), test, "a fresh press after a lost release");
     }
 
     static void each_file_is_named_after_its_demo() {
@@ -204,6 +251,8 @@ int main() {
     CatalogueTest::a_list_keeps_its_selection_across_a_demo();
     CatalogueTest::esc_on_the_grid_quits();
     CatalogueTest::a_held_space_types_nothing();
+    CatalogueTest::help_ends_a_hold_that_its_demo_was_timing();
+    CatalogueTest::held_keys_belong_to_the_screen_that_saw_them();
     CatalogueTest::each_file_is_named_after_its_demo();
     CatalogueTest::every_screen_renders_in_both_themes();
     failures += run_wrapper_tests();

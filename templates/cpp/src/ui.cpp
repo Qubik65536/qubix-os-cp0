@@ -17,6 +17,7 @@ std::optional<Direction> arrow(const qubix::Key &key) {
 }
 
 std::optional<Direction> direction(const qubix::Key &key) {
+    if (key.ctrl || key.alt) return std::nullopt;
     if (!qubix::is_character(key)) return arrow(key);
     switch (key.character) {
     case 'f': return Direction::up;

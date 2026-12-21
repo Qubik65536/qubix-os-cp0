@@ -29,8 +29,8 @@ class Catalogue {
     qubix::Field query_;
     /// Letters type, so only the arrows move.
     qubix::ListState found_;
-    /// The Space that opened search types nothing until it is released, as on Home.
-    bool space_held_ = false;
+    /// The keys that are down, and the screen they went down on.
+    qubix::HeldKeys held_;
     Screen search_from_ = Screen::grid;
     int open_ = 0;
     Screen open_from_ = Screen::list;
@@ -42,5 +42,6 @@ class Catalogue {
     void list_key(const qubix::Key &key);
     void search_key(const qubix::Key &key);
     void demo_key(const qubix::Key &key);
+    bool route_key(const qubix::Key &key);
     void view(qubix::Ui &ui) const;
 };

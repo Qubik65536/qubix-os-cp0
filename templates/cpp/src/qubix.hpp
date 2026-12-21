@@ -43,6 +43,85 @@ struct Hint {
 inline bool is(const Key &key, uint32_t named) { return key.named == named; }
 inline bool is_character(const Key &key) { return key.named == QUBIX_KEY_CHARACTER; }
 
+/// Who a held key belongs to, as kit.HeldKeys: the screen that saw a key go down gets its
+/// repeats and its release. hand_over() at a change of screen drops them, and returns their
+/// releases for the screen that had them. A fresh press always goes through.
+class HeldKeys {
+  public:
+    static constexpr size_t capacity = 8;
+
+    /// The key, or nothing when it is a repeat or a release that doesn't belong here.
+    std::optional<Key> filter(const Key &key) {
+        if (key.down && !key.repeat) {
+            Slot *slot = find(key);
+            if (!slot) slot = free();
+            presses_++;
+            *slot = Held{key, false, presses_};
+            return key;
+        }
+        Slot *slot = find(key);
+        if (!slot) return std::nullopt;
+        bool handed_over = (*slot)->handed_over;
+        if (!key.down) slot->reset();
+        if (handed_over) return std::nullopt;
+        return key;
+    }
+
+    /// Hands the keys that are down to the next screen, and returns their releases.
+    std::vector<Key> hand_over() {
+        std::vector<Key> releases;
+        for (Slot &slot : held_) {
+            if (!slot || slot->handed_over) continue;
+            slot->handed_over = true;
+            Key release = slot->press;
+            release.down = false;
+            releases.push_back(release);
+        }
+        return releases;
+    }
+
+    /// Forgets every key: what comes up later went down somewhere else.
+    void forget() { held_ = {}; }
+
+  private:
+    struct Held {
+        Key press;
+        bool handed_over;
+        uint32_t order;
+    };
+    using Slot = std::optional<Held>;
+
+    std::array<Slot, capacity> held_{};
+    uint32_t presses_ = 0;
+
+    /// A letter may go down with Shift and come up without it.
+    static bool same(const Key &a, const Key &b) {
+        if (a.named != b.named) return false;
+        auto lower = [](uint8_t character) { return character >= 'A' && character <= 'Z' ? character + 32 : character; };
+        return a.named != QUBIX_KEY_CHARACTER || lower(a.character) == lower(b.character);
+    }
+
+    Slot *find(const Key &key) {
+        for (Slot &slot : held_)
+            if (slot && same(slot->press, key)) return &slot;
+        return nullptr;
+    }
+
+    /// When every key seems down, releases went missing: the oldest key that was handed over
+    /// makes room, or else the oldest key.
+    Slot *free() {
+        for (Slot &slot : held_)
+            if (!slot) return &slot;
+        Slot *oldest = &held_[0];
+        for (Slot &slot : held_) {
+            if (slot->handed_over != (*oldest)->handed_over) {
+                if (slot->handed_over) oldest = &slot;
+            } else if (slot->order < (*oldest)->order) oldest = &slot;
+        }
+        return oldest;
+    }
+};
+
 /// Chinese characters take two cells.
 inline int text_width(std::string_view text, Font font = Font::mono) {
     return qubix_text_measure(static_cast<uint32_t>(font), text.data(), text.size());

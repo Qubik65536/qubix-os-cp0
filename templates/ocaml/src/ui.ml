@@ -10,15 +10,18 @@ let arrow (key : Qubix.key) =
   else if key.named = Qubix.Key.right then Some Right
   else None
 
-(* The device has no arrow keys. They are printed on F, X, Z and C, and Fn gives the arrows. *)
-let direction key =
-  match Qubix.character key with
-  | Some 'f' -> Some Up
-  | Some 'x' -> Some Down
-  | Some 'z' -> Some Left
-  | Some 'c' -> Some Right
-  | Some _ -> None
-  | None -> arrow key
+(* The device has no arrow keys. They are printed on F, X, Z and C, and Fn gives the arrows. With
+   Ctrl or Alt a key is a shortcut, never a move: Ctrl+C leaves a slider alone. *)
+let direction (key : Qubix.key) =
+  if key.ctrl || key.alt then None
+  else
+    match Qubix.character key with
+    | Some 'f' -> Some Up
+    | Some 'x' -> Some Down
+    | Some 'z' -> Some Left
+    | Some 'c' -> Some Right
+    | Some _ -> None
+    | None -> arrow key
 
 let columns = 3
 let per_page = 6

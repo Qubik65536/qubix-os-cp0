@@ -31,10 +31,12 @@ let state control = control.states.(control.strip.selected)
 let disabled control = control.names.(control.strip.selected) = "Disabled"
 
 (* The keys every control shares: Esc leaves, and F/X moves to another state and clears the
-   result. None when the key is the control's own. *)
+   result. None when the key is the control's own. Moving and adjusting repeat while a key is
+   held; every other key acts once for each press, so a held Enter checks a box once. *)
 let handle_key control (key : Qubix.key) : Demo.reply option =
   control.changed <- false;
   if not key.down then Some Stay
+  else if key.repeat && Ui.direction key = None then Some Stay
   else if Qubix.is key Qubix.Key.esc then Some Leave
   else
     match Qubix.Tabs_state.handle_key control.strip key (Array.length control.names) with

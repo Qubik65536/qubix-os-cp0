@@ -68,7 +68,7 @@ let test_search () =
   check "an empty search opens nothing" (catalogue.screen = Catalogue.Search);
   let catalogue = Catalogue.create () in
   ignore (press catalogue Qubix.Key.space);
-  ignore (press catalogue Qubix.Key.space);
+  ignore (Catalogue.handle_key catalogue { (key Qubix.Key.space) with repeat = true });
   check "the Space that opens search types nothing while it is held" (Qubix.field_text catalogue.query = "");
   ignore (Catalogue.handle_key catalogue { (key Qubix.Key.space) with down = false });
   ignore (press catalogue Qubix.Key.space);
@@ -90,6 +90,32 @@ let test_selection () =
   ignore (press catalogue Qubix.Key.enter);
   check "the same demo opens again" (catalogue.opened = opened);
   check "Esc on the grid quits" (press (Catalogue.create ()) Qubix.Key.esc)
+
+let test_held_keys () =
+  let enter = key Qubix.Key.enter in
+  let again = { enter with repeat = true } and up = { enter with down = false } in
+  let held = Qubix.Held_keys.create () in
+  check "no repeat or release without a press" (Qubix.Held_keys.filter held again = None && Qubix.Held_keys.filter held up = None);
+  check "a press and its repeat" (Qubix.Held_keys.filter held enter <> None && Qubix.Held_keys.filter held again <> None);
+  check "one key to hand over" (List.length (Qubix.Held_keys.hand_over held) = 1);
+  check "a key handed over" (Qubix.Held_keys.filter held again = None && Qubix.Held_keys.filter held up = None);
+  ignore (Qubix.Held_keys.filter held enter);
+  ignore (Qubix.Held_keys.hand_over held);
+  check "a fresh press after a lost release" (Qubix.Held_keys.filter held enter <> None);
+  let catalogue = Catalogue.create () in
+  ignore (press catalogue Qubix.Key.space);
+  String.iter (fun c -> ignore (Catalogue.handle_key catalogue (if c = ' ' then key Qubix.Key.space else typed c))) "Hold key";
+  ignore (press catalogue Qubix.Key.enter);
+  ignore (Catalogue.handle_key catalogue again);
+  check "the Enter that opened a demo starts no hold" (Catalogue.tick_interval catalogue = None);
+  ignore (Catalogue.handle_key catalogue up);
+  ignore (press catalogue Qubix.Key.enter);
+  check "a fresh Enter starts a hold" (Catalogue.tick_interval catalogue <> None);
+  ignore (press catalogue Qubix.Key.help);
+  ignore (Catalogue.handle_key catalogue up);
+  ignore (Catalogue.handle_key catalogue { (key Qubix.Key.help) with down = false });
+  ignore (press catalogue Qubix.Key.help);
+  check "help ends a hold that its demo was timing" ((not catalogue.guide) && Catalogue.tick_interval catalogue = None)
 
 let test_demos () =
   let names = List.map (fun (demo : Demo.t) -> demo.info.name) Demos.all in
@@ -330,6 +356,7 @@ let () =
   test_pages ();
   test_search ();
   test_selection ();
+  test_held_keys ();
   test_demos ();
   test_rendering ();
   test_builders ();

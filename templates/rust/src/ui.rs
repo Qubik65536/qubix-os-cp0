@@ -22,7 +22,11 @@ pub fn arrow(key: &Key) -> Option<Direction> {
 }
 
 /// The device has no arrow keys. They are printed on F, X, Z and C, and Fn gives the arrows.
+/// With Ctrl or Alt a key is a shortcut, never a move: Ctrl+C leaves a slider alone.
 pub fn direction(key: &Key) -> Option<Direction> {
+    if key.ctrl || key.alt {
+        return None;
+    }
     match key.character() {
         Some('f') => Some(Direction::Up),
         Some('x') => Some(Direction::Down),

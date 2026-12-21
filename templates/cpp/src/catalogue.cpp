@@ -138,7 +138,6 @@ void Catalogue::start_search() {
     search_from_ = screen_;
     query_.set_text("");
     found_.selected = 0;
-    space_held_ = true;
     screen_ = Screen::search;
 }
 
@@ -165,13 +164,6 @@ void Catalogue::list_key(const qubix::Key &key) {
 void Catalogue::search_key(const qubix::Key &key) {
     // The field gets every key first, releases too, so that a word being spelled in Pinyin
     // keeps them. The keys it ignores move through what it found.
-    if (space_held_) {
-        if (qubix::is(key, QUBIX_KEY_SPACE)) {
-            if (!key.down) space_held_ = false;
-            return;
-        }
-        if (key.down) space_held_ = false;
-    }
     switch (query_.key(key)) {
     case qubix::FieldOutcome::changed: found_.selected = 0; return;
     case qubix::FieldOutcome::used: return;
@@ -197,7 +189,7 @@ void Catalogue::demo_key(const qubix::Key &key) {
     }
 }
 
-bool Catalogue::handle_key(const qubix::Key &key) {
+bool Catalogue::route_key(const qubix::Key &key) {
     // A demo and the search field see releases too, for keys that are held.
     switch (screen_) {
     case Screen::demo: demo_key(key); break;
@@ -208,6 +200,24 @@ bool Catalogue::handle_key(const qubix::Key &key) {
         break;
     }
     return false;
+}
+
+bool Catalogue::handle_key(const qubix::Key &key) {
+    // A key held across a change of screen acts no more: the Enter that opened a demo can't
+    // also press its button, and the Space that opened search types nothing.
+    auto owned = held_.filter(key);
+    if (!owned) return false;
+    Screen before = screen_;
+    bool guide_before = screen_ == Screen::demo && guide_;
+    bool quit = route_key(*owned);
+    bool guide_after = screen_ == Screen::demo && guide_;
+    if (before == screen_ && guide_before == guide_after) return quit;
+    auto releases = held_.hand_over();
+    // A demo under its guide ends what its held keys started, as their release would.
+    if (before == Screen::demo && !guide_before && guide_after)
+        for (const qubix::Key &release : releases)
+            if (release.named != key.named || release.character != key.character) all_demos()[open_]->handle_key(release);
+    return quit;
 }
 
 int32_t Catalogue::tick_interval() const {

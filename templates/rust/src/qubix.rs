@@ -135,6 +135,81 @@ impl Key {
     }
 }
 
+/// Who a held key belongs to, as kit.HeldKeys: the screen that saw a key go down gets its
+/// repeats and its release. `hand_over` at a change of screen drops them, and returns their
+/// releases for the screen that had them. A fresh press always goes through.
+#[derive(Default)]
+pub struct HeldKeys {
+    held: [Option<Held>; HeldKeys::CAPACITY],
+    presses: u32,
+}
+
+#[derive(Clone, Copy)]
+struct Held {
+    press: Key,
+    /// It went down on a screen that has gone, so its repeats and release are dropped.
+    handed_over: bool,
+    order: u32,
+}
+
+impl HeldKeys {
+    pub const CAPACITY: usize = 8;
+
+    /// A letter may go down with Shift and come up without it.
+    fn same(a: &Key, b: &Key) -> bool {
+        a.named == b.named && (a.named != key::CHARACTER || a.character.eq_ignore_ascii_case(&b.character))
+    }
+
+    fn find(&self, key: &Key) -> Option<usize> {
+        self.held.iter().position(|slot| slot.is_some_and(|held| HeldKeys::same(&held.press, key)))
+    }
+
+    /// When every key seems down, releases went missing: the oldest key that was handed over
+    /// makes room, or else the oldest key.
+    fn free(&self) -> usize {
+        if let Some(empty) = self.held.iter().position(Option::is_none) {
+            return empty;
+        }
+        (0..HeldKeys::CAPACITY)
+            .min_by_key(|&index| {
+                let held = self.held[index].expect("every slot is taken");
+                (!held.handed_over, held.order)
+            })
+            .unwrap_or(0)
+    }
+
+    /// The key, or None when it is a repeat or a release that doesn't belong here.
+    pub fn filter(&mut self, key: &Key) -> Option<Key> {
+        if key.down && !key.repeat {
+            let slot = self.find(key).unwrap_or_else(|| self.free());
+            self.presses = self.presses.wrapping_add(1);
+            self.held[slot] = Some(Held { press: *key, handed_over: false, order: self.presses });
+            return Some(*key);
+        }
+        let slot = self.find(key)?;
+        let handed_over = self.held[slot]?.handed_over;
+        if !key.down {
+            self.held[slot] = None;
+        }
+        (!handed_over).then_some(*key)
+    }
+
+    /// Hands the keys that are down to the next screen, and returns their releases.
+    pub fn hand_over(&mut self) -> Vec<Key> {
+        let mut releases = Vec::new();
+        for held in self.held.iter_mut().flatten().filter(|held| !held.handed_over) {
+            held.handed_over = true;
+            releases.push(Key { down: false, ..held.press });
+        }
+        releases
+    }
+
+    /// Forgets every key: what comes up later went down somewhere else.
+    pub fn forget(&mut self) {
+        self.held = [None; HeldKeys::CAPACITY];
+    }
+}
+
 /// Keys without a character, in the order of kit/event.zig.
 pub mod key {
     /// The names that kit/event.zig gives the keys, such as "backspace".
