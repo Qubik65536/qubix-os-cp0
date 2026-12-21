@@ -3,7 +3,7 @@
 //! Apps, individual settings and the two guides are found together. Names that start with the
 //! query come first, apps before settings. The query is a kit text field, so plain letters and digits
 //! type and Ctrl+Space switches to Pinyin. Fn+F/X (up, down) move one result and Fn+L/M
-//! (Page Up, Page Down) three.
+//! (Page Up, Page Down) three. The keys and the hints come from the same bindings.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -12,14 +12,10 @@ const apps = @import("apps.zig");
 const App = apps.App;
 const Setting = kit.settings.Setting;
 
-const list_top = 48;
+/// A result is two line boxes with room around them, so three fit under the query.
 const row_height = 35;
 const visible_rows = 3;
 const page = visible_rows;
-const name_left = 47;
-const value_right = kit.width - 14;
-/// Icons are 24 pixels square.
-const icon_size = 24;
 
 /// The walkthrough again, at any time: the launcher tour or the keyboard guide.
 pub const Guide = enum {
@@ -58,31 +54,27 @@ fn place(setting: Setting, buffer: *[32]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "Settings / {s}", .{setting.group()}) catch unreachable;
 }
 
-fn drawResult(canvas: *kit.Canvas, theme: *const kit.Theme, result: *const Result, values: *const kit.settings.Values, row: usize, is_selected: bool) void {
-    const rect: kit.Rect = .{ .x = 4, .y = list_top + @as(i32, @intCast(row)) * row_height, .w = kit.width - 8, .h = row_height };
-    const filled = is_selected and theme.selected == .fill;
-    canvas.fill(rect, if (is_selected) theme.selected_tile else theme.tile);
-    if (is_selected and !filled) canvas.stroke(rect, 1, theme.main);
+/// One result: its icon, its name, and under it what it is. A setting also shows its value.
+fn resultRow(b: kit.Builder, result: *const Result, values: *const kit.settings.Values, is_selected: bool) kit.Element {
     const icon = switch (result.*) {
-        .app => |*app| app.bitmap orelse app.icon.bitmap(),
-        .setting => kit.Icon.settings.bitmap(),
-        .guide => |guide| (if (guide == .tour) kit.Icon.home else kit.Icon.keyboard).bitmap(),
+        .app => |*app| if (app.bitmap) |bitmap| (if (b.keep(bitmap)) |kept| b.bitmap(kept) else b.box()) else b.icon(app.icon),
+        .setting => b.icon(.settings),
+        .guide => |guide| b.icon(if (guide == .tour) .home else .keyboard),
     };
-    icon.draw(canvas, rect.x + 11, rect.y + @divTrunc(rect.h - icon_size, 2), if (filled) theme.text_on_main else theme.icon);
-    const first_line = rect.y + 5;
-    const second_line = rect.y + 20;
-    kit.mono.draw(canvas, rect.x + name_left, first_line, result.name(), if (filled) theme.text_on_main else theme.name);
-    const detail_color = if (filled) theme.text_on_main else theme.text;
-    switch (result.*) {
-        .app => kit.mono.draw(canvas, rect.x + name_left, second_line, "App", detail_color),
-        .guide => kit.mono.draw(canvas, rect.x + name_left, second_line, "Guide", detail_color),
-        .setting => |setting| {
-            var place_buffer: [32]u8 = undefined;
-            kit.mono.draw(canvas, rect.x + name_left, second_line, place(setting, &place_buffer), detail_color);
-            var value_buffer: [16]u8 = undefined;
-            kit.mono.drawRightAligned(canvas, value_right, second_line, values.describeSetting(setting, &value_buffer), if (filled) theme.text_on_main else theme.highlight);
-        },
-    }
+    var place_buffer: [32]u8 = undefined;
+    var value_buffer: [16]u8 = undefined;
+    const detail = switch (result.*) {
+        .app => b.text("App"),
+        .guide => b.text("Guide"),
+        .setting => |setting| b.row(.{
+            b.text(place(setting, &place_buffer)).grow(),
+            b.text(values.describeSetting(setting, &value_buffer)).color(b.selectedRole(is_selected, .highlight)),
+        }),
+    };
+    const lines = b.column(.{ b.text(result.name()), detail.color(b.selectedRole(is_selected, .text)) }).gap(.tiny).grow();
+    const row = b.row(.{ icon.color(b.selectedRole(is_selected, .icon)), lines })
+        .height(row_height).alignment(.center).gap(.large).paddingLeft(.px(11)).paddingRight(.px(10));
+    return b.selectable(row, is_selected);
 }
 
 /// The longest query in bytes: 48 letters, or 16 Chinese characters.
@@ -91,6 +83,23 @@ pub const max_query = 48;
 pub const Search = struct {
     field: kit.TextField = .init(max_query),
     selected: usize = 0,
+
+    /// Letters type here, so the arrows alone move.
+    const keys = kit.Bindings(enum { up, down, page_up, page_down, open, back }).init(.{
+        .up = .repeatable(.{ .named = .up }, ""),
+        .down = .repeatable(.{ .named = .down }, ""),
+        .page_up = .repeatable(.pgup, ""),
+        .page_down = .repeatable(.pgdn, ""),
+        .open = .press(.enter, "open"),
+        .back = .press(.esc, "back"),
+    }).group(.page_up, .page_down, "page");
+
+    /// What a key did that concerns the system: leave search, or open a result.
+    pub const Outcome = union(enum) {
+        none,
+        back,
+        open: Result,
+    };
 
     /// A search in an input language, such as the one the last search used.
     pub fn init(language: kit.InputLanguage) Search {
@@ -139,55 +148,62 @@ pub const Search = struct {
         self.selected = @intCast(std.math.clamp(target, 0, @as(isize, @intCast(count - 1))));
     }
 
-    /// Returns the result to open, if the key opens one. The field gets every key first, its
-    /// releases too, so that a word being spelled keeps them.
-    pub fn handleKey(self: *Search, event: kit.KeyEvent, pages: apps.Pages) ?Result {
+    /// The field gets every key first, its releases too, so that a word being spelled keeps
+    /// them, and Esc ends the word before it leaves search.
+    pub fn handleKey(self: *Search, event: kit.KeyEvent, pages: apps.Pages) Outcome {
         switch (self.field.handleKey(event)) {
             .changed => {
                 self.selected = 0;
-                return null;
+                return .none;
             },
-            .used => return null,
+            .used => return .none,
             .ignored => {},
         }
-        if (!event.down) return null;
-        switch (event.key) {
-            .character => {},
-            .named => |named| switch (named) {
-                .up => self.move(pages, -1),
-                .down => self.move(pages, 1),
-                .pgup => self.move(pages, -page),
-                .pgdn => self.move(pages, page),
-                .enter => {
-                    var buffer: [max_results]Result = undefined;
-                    const found = self.matches(pages, &buffer);
-                    if (found.len > 0) return found[self.selected];
-                },
-                else => {},
+        switch (keys.match(event) orelse return .none) {
+            .up => self.move(pages, -1),
+            .down => self.move(pages, 1),
+            .page_up => self.move(pages, -page),
+            .page_down => self.move(pages, page),
+            .open => {
+                var buffer: [max_results]Result = undefined;
+                const found = self.matches(pages, &buffer);
+                if (found.len > 0) return .{ .open = found[self.selected] };
             },
+            .back => return .back,
         }
-        return null;
+        return .none;
     }
 
-    pub fn render(self: *const Search, canvas: *kit.Canvas, context: kit.Context, pages: apps.Pages, values: *const kit.settings.Values) void {
-        const theme = context.theme;
+    /// The query, and under it the results in view. The candidates of a word being spelled
+    /// cover the results.
+    pub fn view(self: *const Search, b: kit.Builder, pages: apps.Pages, values: *const kit.settings.Values) kit.Screen {
         var buffer: [max_results]Result = undefined;
         const found = self.matches(pages, &buffer);
         const first = (self.selected + 1) -| visible_rows;
-        for (found[first..@min(first + visible_rows, found.len)], 0..) |*result, row| {
-            drawResult(canvas, theme, result, values, row, first + row == self.selected);
-        }
-        if (found.len == 0) kit.mono.draw(canvas, 12, 58, "nothing has this in its name", theme.text);
-        // After the results, since the candidates of a word being spelled cover them.
-        self.field.draw(canvas, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$");
+        const in_view = found[first..@min(first + visible_rows, found.len)];
+        var rows: [visible_rows]kit.Element = undefined;
+        for (in_view, rows[0..in_view.len], first..) |*result, *row, index| row.* = resultRow(b, result, values, index == self.selected);
+        return .{
+            .title = b.format("find {s}", .{self.field.language().label()}),
+            .focus = &self.field,
+            .body = b.column(.{
+                b.input(&self.field, "~$"),
+                if (found.len == 0) b.emptyState("nothing has this in its name", .{}) else b.column(rows[0..in_view.len]),
+            }).gap(.screen),
+            .hints = keys.hints(),
+        };
+    }
+};
 
-        var title: [16]u8 = undefined;
-        kit.widgets.drawTitleBar(canvas, theme, self.field.title("find", &title), context.status);
-        kit.widgets.drawHintBar(canvas, theme, self.field.hints() orelse &.{
-            .{ .key = "fn+l/m", .action = "page" },
-            .{ .key = "ent", .action = "open" },
-            .{ .key = "esc", .action = "back" },
-        }, null);
+/// Search with what it shows, the apps of Home and the values of the settings, for the
+/// runtime to draw.
+pub const Frame = struct {
+    search: *const Search,
+    pages: apps.Pages,
+    values: *const kit.settings.Values,
+
+    pub fn view(self: *const Frame, b: kit.Builder) kit.Screen {
+        return self.search.view(b, self.pages, self.values);
     }
 };
 
@@ -198,8 +214,16 @@ fn typeText(search: *Search, text: []const u8) void {
     for (text) |character| _ = search.handleKey(.{ .key = .{ .character = character }, .down = true }, &apps.built_in);
 }
 
+/// The result that a key opens, if any.
+fn opened(outcome: Search.Outcome) ?Result {
+    return switch (outcome) {
+        .open => |result| result,
+        .none, .back => null,
+    };
+}
+
 fn press(search: *Search, named: kit.NamedKey) ?Result {
-    return search.handleKey(.{ .key = .{ .named = named }, .down = true }, &apps.built_in);
+    return opened(search.handleKey(.{ .key = .{ .named = named }, .down = true }, &apps.built_in));
 }
 
 fn names(search: *const Search, buffer: *[max_results]Result) [max_results][]const u8 {
@@ -289,7 +313,7 @@ test "a long query is cut" {
 }
 
 fn send(search: *Search, event: kit.KeyEvent) ?Result {
-    const result = search.handleKey(event, &apps.built_in);
+    const result = opened(search.handleKey(event, &apps.built_in));
     var up = event;
     up.down = false;
     _ = search.handleKey(up, &apps.built_in);
@@ -318,4 +342,107 @@ test "the title shows the input language" {
     try std.testing.expectEqualStrings("find EN", search.field.title("find", &buffer));
     search = .init(.chinese);
     try std.testing.expectEqualStrings("find CN", search.field.title("find", &buffer));
+}
+/// The screen as it was drawn before the kit built it, to check that both give the same
+/// pixels.
+const by_hand = struct {
+    const list_top = 48;
+    const name_left = 47;
+    const value_right = kit.width - 14;
+    /// Icons are 24 pixels square.
+    const icon_size = 24;
+
+    fn drawResult(canvas: *kit.Canvas, theme: *const kit.Theme, result: *const Result, values: *const kit.settings.Values, row: usize, is_selected: bool) void {
+        const rect: kit.Rect = .{ .x = 4, .y = list_top + @as(i32, @intCast(row)) * row_height, .w = kit.width - 8, .h = row_height };
+        const filled = is_selected and theme.selected == .fill;
+        canvas.fill(rect, if (is_selected) theme.selected_tile else theme.tile);
+        if (is_selected and !filled) canvas.stroke(rect, 1, theme.main);
+        const icon = switch (result.*) {
+            .app => |*app| app.bitmap orelse app.icon.bitmap(),
+            .setting => kit.Icon.settings.bitmap(),
+            .guide => |guide| (if (guide == .tour) kit.Icon.home else kit.Icon.keyboard).bitmap(),
+        };
+        icon.draw(canvas, rect.x + 11, rect.y + @divTrunc(rect.h - icon_size, 2), if (filled) theme.text_on_main else theme.icon);
+        const first_line = rect.y + 5;
+        const second_line = rect.y + 20;
+        kit.mono.draw(canvas, rect.x + name_left, first_line, result.name(), if (filled) theme.text_on_main else theme.name);
+        const detail_color = if (filled) theme.text_on_main else theme.text;
+        switch (result.*) {
+            .app => kit.mono.draw(canvas, rect.x + name_left, second_line, "App", detail_color),
+            .guide => kit.mono.draw(canvas, rect.x + name_left, second_line, "Guide", detail_color),
+            .setting => |setting| {
+                var place_buffer: [32]u8 = undefined;
+                kit.mono.draw(canvas, rect.x + name_left, second_line, place(setting, &place_buffer), detail_color);
+                var value_buffer: [16]u8 = undefined;
+                kit.mono.drawRightAligned(canvas, value_right, second_line, values.describeSetting(setting, &value_buffer), if (filled) theme.text_on_main else theme.highlight);
+            },
+        }
+    }
+
+    fn render(search: *const Search, canvas: *kit.Canvas, context: kit.Context, pages: apps.Pages, values: *const kit.settings.Values) void {
+        const theme = context.theme;
+        var buffer: [max_results]Result = undefined;
+        const found = search.matches(pages, &buffer);
+        const first = (search.selected + 1) -| visible_rows;
+        for (found[first..@min(first + visible_rows, found.len)], 0..) |*result, row| {
+            drawResult(canvas, theme, result, values, row, first + row == search.selected);
+        }
+        if (found.len == 0) kit.mono.draw(canvas, 12, 58, "nothing has this in its name", theme.text);
+        search.field.draw(canvas, theme, .{ .x = 4, .y = 22, .w = 312, .h = 23 }, "~$");
+        var title: [16]u8 = undefined;
+        kit.widgets.drawTitleBar(canvas, theme, search.field.title("find", &title), context.status);
+        kit.widgets.drawHintBar(canvas, theme, search.field.hints() orelse &.{
+            .{ .key = "fn+l/m", .action = "page" },
+            .{ .key = "ent", .action = "open" },
+            .{ .key = "esc", .action = "back" },
+        }, null);
+    }
+};
+
+// Too large for the stack.
+var built: kit.Canvas = .{};
+var drawn: kit.Canvas = .{};
+
+test "the screen built with the kit has the pixels it had when drawn by hand" {
+    const installed = [_]App{.{ .name = "pet", .program = "/apps/pet/app", .bitmap = .{ .rows = @splat(0x0f0f0f) } }};
+    const pages = apps.built_in ++ [_][]const App{&installed};
+    var prng: std.Random.DefaultPrng = .init(0x5ea7c4);
+    const random = prng.random();
+    const keys = [_]kit.KeyEvent{
+        .{ .key = .{ .character = 's' }, .down = true },              .{ .key = .{ .character = 'e' }, .down = true },
+        .{ .key = .{ .character = 'p' }, .down = true },              .{ .key = .{ .character = 'q' }, .down = true },
+        .{ .key = .{ .character = '1' }, .down = true },              .{ .key = .{ .named = .backspace }, .down = true },
+        .{ .key = .{ .named = .down }, .down = true },                .{ .key = .{ .named = .up }, .down = true },
+        .{ .key = .{ .named = .pgdn }, .down = true },                .{ .key = .{ .named = .pgup }, .down = true },
+        .{ .key = .{ .named = .space }, .down = true, .ctrl = true },
+    };
+    var most_bytes: usize = 0;
+    var most_elements: usize = 0;
+    for ([_]kit.BuiltInTheme{ .default, .orange }) |name| {
+        const theme = name.load();
+        const context: kit.Context = .{ .theme = &theme, .status = .{ .battery = 64, .clock = .{ 9, 41 } } };
+        var values: kit.settings.Values = .{ .theme = name };
+        var search: Search = .{};
+        for (0..400) |step| {
+            if (step % 50 == 0) values.screen_timeout = @fromBackingInt(@intCast(random.uintLessThan(u8, 4)));
+            const event = keys[random.uintLessThan(usize, keys.len)];
+            _ = search.handleKey(event, &pages);
+            var up = event;
+            up.down = false;
+            _ = search.handleKey(up, &pages);
+            drawn.clear(theme.background);
+            by_hand.render(&search, &drawn, context, &pages, &values);
+            const frame: Frame = .{ .search = &search, .pages = &pages, .values = &values };
+            built.clear(theme.background);
+            var ui: kit.Ui = .begin(&built, context);
+            kit.ui.build(&ui, &frame);
+            ui.end();
+            most_bytes = @max(most_bytes, ui.used);
+            most_elements = @max(most_elements, ui.count);
+            try std.testing.expectEqual(null, ui.problem);
+            try std.testing.expectEqualSlices(kit.Color, &drawn.pixels, &built.pixels);
+        }
+    }
+    // Three results and the query take a small part of the frame's storage.
+    try std.testing.expect(most_bytes <= 160 and most_elements <= 24);
 }

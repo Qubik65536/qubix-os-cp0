@@ -17,7 +17,7 @@ const Pages = @import("apps.zig").Pages;
 const Home = @import("home.zig").Home;
 const Lock = @import("lock.zig").Lock;
 const Quick = @import("quick.zig").Quick;
-const Search = @import("search.zig").Search;
+const Search = search_module.Search;
 const switcher = @import("switcher.zig");
 const tours = @import("tour.zig");
 const walkthroughs = @import("walkthrough.zig");
@@ -443,17 +443,19 @@ pub const System = struct {
                 return self.openApp(app, by);
             },
             // Esc cancels a word being spelled before it leaves search.
-            .search => |*search| if (is_back and !search.field.isComposing()) {
-                self.screen = .home;
-            } else {
-                const result = search.handleKey(event, self.home.pages);
+            .search => |*search| {
+                const outcome = search.handleKey(event, self.home.pages);
                 self.input_language = search.field.language();
-                if (result) |found| switch (found) {
-                    .app => |app| return self.openApp(app, .search),
-                    .setting => |setting| return self.openSetting(setting),
-                    // Search stays behind the guide, with its query.
-                    .guide => |guide| self.walkthrough = if (guide == .tour) .launcherTour() else .keyboardGuide(),
-                };
+                switch (outcome) {
+                    .none => {},
+                    .back => self.screen = .home,
+                    .open => |found| switch (found) {
+                        .app => |app| return self.openApp(app, .search),
+                        .setting => |setting| return self.openSetting(setting),
+                        // Search stays behind the guide, with its query.
+                        .guide => |guide| self.walkthrough = if (guide == .tour) .launcherTour() else .keyboardGuide(),
+                    },
+                }
             },
             .app => |app| if (is_back) {
                 self.screen = .home;
@@ -498,7 +500,7 @@ pub const System = struct {
         if (self.quick) |*quick| return quick.render(canvas, context, &self.values);
         switch (self.screen) {
             .home => self.home.render(canvas, context, &self.values.favourites),
-            .search => |*search| search.render(canvas, context, self.home.pages, &self.values),
+            .search => |*search| kit.ui.draw(&search_module.Frame{ .search = search, .pages = self.home.pages, .values = &self.values }, canvas, context),
             .app => |app| drawPlaceholder(canvas, context, app),
         }
     }
