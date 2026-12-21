@@ -21,15 +21,17 @@ const Moment = struct {
 };
 
 const moments = std.EnumArray(Beat, Moment).init(.{
-    .opening = .{ .target = "hi", .title = "qubix / welcome", .hint = "Say hi to Qubix", .reply = "First face lit!", .label = "01   Welcome" },
-    .halfway = .{ .target = "Q", .title = "qubix / halfway", .hint = "A capital Q", .reply = "Two faces lit!", .label = "02   Halfway" },
-    .finale = .{ .target = "Hi Qubix!", .title = "qubix / finale", .hint = "One last hello", .reply = "Cube complete!", .label = "03   Finale" },
+    .opening = .{ .target = "hi", .title = "qubix / welcome", .hint = "Say hi to Qubix", .reply = "First face lit!", .label = "01 Welcome" },
+    .halfway = .{ .target = "Q", .title = "qubix / halfway", .hint = "A capital Q", .reply = "Two faces lit!", .label = "02 Halfway" },
+    .finale = .{ .target = "Hi Qubix!", .title = "qubix / finale", .hint = "One last hello", .reply = "Cube complete!", .label = "03 Finale" },
 });
 
 /// Each face has nine stickers, one for each character of the longest greeting.
 const stickers = 9;
-/// The cube's edge on screen: small enough to sit beside the letters.
+/// The cube's edge on screen: small enough to sit beside the prompt.
 const cube_size = 15;
+/// The room for the cube, right of the prompt. What is left fits the longest greeting.
+const cube_width = 92;
 
 pub const Typing = struct {
     beat: Beat = .opening,
@@ -98,21 +100,6 @@ pub const Typing = struct {
         return if (key == .esc) .leave else .done;
     }
 
-    fn letter(ui: *kit.Ui, character: u8, state: enum { done, next, later }) *kit.ui.Element {
-        const box = ui.row().size(16, kit.ui.row_height).alignment(.center).justify(.center).background(.tile);
-        switch (state) {
-            .done => _ = box.color(.highlight),
-            .later => _ = box.color(.text),
-            .next => if (ui.theme.selected == .fill) {
-                _ = box.background(.selected_tile).color(.text_on_main);
-            } else {
-                _ = box.background(.selected_tile).border(.main).color(.name);
-            },
-        }
-        // A space shows as an open box, so the gap between the words can be lit too.
-        return box.child(if (character == ' ') ui.text("_") else ui.text(ui.keepBytes(&.{character})));
-    }
-
     const Lit = struct { face: usize, lit: usize };
 
     fn drawCube(data: Lit, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
@@ -127,10 +114,6 @@ pub const Typing = struct {
         if (goal_now != null) {
             ui.hints(&.{ .{ .key = "bksp", .action = "undo" }, .{ .key = "tab", .action = "skip" }, .{ .key = "esc", .action = self.leave } });
         } else ui.hints(&.{ .{ .key = "ent", .action = "next" }, .{ .key = "bksp", .action = "undo" }, .{ .key = "esc", .action = self.leave } });
-        const letters = ui.row().gap(.tiny);
-        for (moment_now.target, 0..) |character, index| {
-            _ = letters.child(letter(ui, character, if (index < self.typed) .done else if (index == self.typed) .next else .later));
-        }
         var buffer: [16]u8 = undefined;
         const keys = self.nextPress(&buffer);
         const help = if (self.wrong)
@@ -140,21 +123,23 @@ pub const Typing = struct {
         else if (goal_now.? == '!' or std.ascii.isUpper(goal_now.?))
             ui.text(ui.keepBytes(keys)).color(.name)
         else
-            ui.textf("Next   {s}", .{keys}).color(.name);
+            ui.textf("Next: {s}", .{keys}).color(.name);
         const target_length = moment_now.target.len;
         const face = @backingInt(self.beat);
         const lit = if (goal_now == null) stickers else self.typed * stickers / target_length;
-        ui.add(ui.row().grow().gap(.medium).children(.{
-            ui.column().grow().gap(.medium).paddingX(.small).children(.{
-                lessons.meter(ui, face + @intFromBool(goal_now == null), 3),
-                ui.text(if (goal_now == null) moment_now.reply else moment_now.hint).color(.highlight),
-                letters,
-                help,
-                ui.spacer(),
-                ui.text(moment_now.label),
+        const prompt_width = kit.width - 2 * kit.ui.screen_padding.left - cube_width - kit.ui.Space.medium.pixels();
+        const prompt: kit.ui.Prompt = .{ .text = moment_now.target, .typed = self.typed, .cursor = @intFromBool(goal_now != null) };
+        ui.add(.{
+            lessons.meter(ui, face + @intFromBool(goal_now == null), 3),
+            ui.row().grow().gap(.medium).children(.{
+                ui.column().grow().alignment(.center).justify(.center).gap(.medium).children(.{
+                    ui.text(if (goal_now == null) moment_now.reply else moment_now.hint).color(.highlight),
+                    ui.prompt(prompt, prompt_width),
+                }),
+                ui.paint(Lit{ .face = face, .lit = lit }, drawCube).width(cube_width).fillHeight(),
             }),
-            ui.paint(Lit{ .face = face, .lit = lit }, drawCube).width(110).fillHeight(),
-        }));
+            ui.column().alignment(.center).gap(.small).children(.{ help, ui.text(moment_now.label) }),
+        });
     }
 };
 

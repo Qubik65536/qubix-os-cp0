@@ -431,7 +431,11 @@ The system shows the [walkthrough](design.md#first-boot-and-keyboard-guide) itse
 Home: [walkthrough.zig](../system/walkthrough.zig) leads from the greeting
 ([greeting.zig](../system/greeting.zig)) through the [lessons](../system/lessons.zig) to
 Home's offer and the [tour](../system/tour.zig). Each screen has a `view`, which the system
-draws with `kit.ui.draw`.
+draws with `kit.ui.draw`. The greeting and the lessons show what to type with the kit's
+prompt, `ui.prompt` in [prompt.zig](../kit/ui/prompt.zig): the lesson keeps what was typed,
+and the prompt only draws it. It uses `kit.large`, the clock's size with every printable
+ASCII character. That font is apart from `kit.clock`, so only a program that shows a prompt
+carries it.
 
 A state file remembers what was seen: `setup.conf` beside the settings file, or the file
 that `QUBIX_SETUP` names. It holds `key value` lines: `greeted`, `tour-offered` and

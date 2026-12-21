@@ -120,6 +120,48 @@ function cube(d, progress) {
     spark(211, 121, 3, name)
   }
 }
+// Letters twice the size of the system font, as the large font of the kit draws them.
+function big(x, y, s, c) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(2, 2)
+  text(0, 0, s, c)
+  ctx.restore()
+}
+function corners(x, y, w, h, arm, c) {
+  for (const i of [0, 1])
+    for (const j of [0, 1]) {
+      rect(x + i * (w - arm), y + j * (h - 1), arm, 1, c)
+      rect(x + i * (w - 1), y + j * (h - arm), 1, arm, c)
+    }
+}
+// A colour between two theme colours, such as the dimmed letters still to come.
+function mix(under, over, amount) {
+  const channel = (c, i) => parseInt(c.slice(1 + 2 * i, 3 + 2 * i), 16)
+  const parts = [0, 1, 2].map((i) => Math.round(channel(under, i) + (channel(over, i) - channel(under, i)) * amount))
+  return 'rgb(' + parts.join(',') + ')'
+}
+// The prompt of the guide, centred on cx: "$ " and the line, typed letters in the name colour,
+// the next under a block cursor and the rest dimmed. A long line scrolls to keep the cursor.
+function promptField(cx, y, line, typed, cursor, maxWidth = 312) {
+  const cap = font[7] / 4,
+    span = Math.max(cursor, 1),
+    cells = Math.max(line.length, typed + span),
+    w = Math.min(maxWidth, 52 + 16 * cells),
+    x = Math.round(cx - w / 2),
+    top = y + 8,
+    left = x + 42
+  corners(x, y, w, 2 * cap + 16, 6, main)
+  big(x + 10, top, '$ ', accent)
+  const columns = Math.floor((x + w - 10 - left) / 16),
+    first = Math.max(0, typed + span - columns)
+  for (let i = first; i < Math.min(cells, first + columns); i++) {
+    const at = left + 16 * (i - first),
+      under = i >= typed && i < typed + span
+    if (under) rect(at + 1, top - 3, 15, 2 * cap + 6, accent)
+    if (i < line.length) big(at, top, line[i], under ? bg : i < typed ? name : mix(bg, txt, 0.38))
+  }
+}
 function typingScreen(d) {
   const [, target, title, hint] = moments[d.beat]
   const goal = nextLetter(d),
@@ -127,31 +169,28 @@ function typingScreen(d) {
   const leave = d.beat ? 'end' : personal(d) ? 'home' : 'setup'
   bars('qubix / ' + title, goal ? 'bksp|undo|tab|skip|esc|' + leave : 'ent|next|bksp|undo|esc|' + leave)
   meter(22, d.beat + Number(!goal), 3)
-  text(10, 36, goal ? hint : replies[d.beat], accent)
-  const prompt = target
-  for (let i = 0; i < prompt.length; i++) {
-    const x = 10 + 18 * i,
-      focus = i === d.letters.length
-    const fg = box(x, 60, 16, 26, focus)
-    const ink = i < d.letters.length ? accent : focus ? fg : txt
-    if (prompt[i] === ' ') {
-      rect(x + 3, 75, 10, 1, ink)
-      rect(x + 3, 72, 1, 3, ink)
-      rect(x + 12, 72, 1, 3, ink)
-    } else text(x + 4, 67, prompt[i], ink)
-  }
-  let help = 'Next   ' + nextPress(d)
+  // The left part of the content, beside the cube.
+  const middle = 110,
+    heading = goal ? hint : replies[d.beat]
+  text(middle - heading.length * 4, 50, heading, accent)
+  promptField(middle, 64, target, d.letters.length, goal ? 1 : 0, 212)
+  let help = 'Next: ' + nextPress(d)
   if (d.layer) help = d.layer + ' + ' + nextPress(d)
   else if (goal === '!') help = 'Sym then 1'
   else if (goal && /[A-Z]/.test(goal)) help = 'Shift + ' + goal
-  text(
-    10,
-    99,
+  centered(
+    126,
     d.error || (!goal ? (d.beat === 0 ? 'Enter for keyboard guide' : 'Enter to continue') : help),
     d.error ? accent : name,
   )
-  text(10, 130, ['01   Welcome', '02   Halfway', '03   Finale'][d.beat], txt)
+  centered(141, ['01 Welcome', '02 Halfway', '03 Finale'][d.beat], txt)
+  // Smaller and further right, so that the prompt and the lines under it have room.
+  ctx.save()
+  ctx.translate(262, 74)
+  ctx.scale(0.8, 0.8)
+  ctx.translate(-250, -82)
   cube(d, progress)
+  ctx.restore()
 }
 function typingControls(d, press, info) {
   const goal = nextPress(d)

@@ -99,6 +99,23 @@ const lessons = [
     'Ctrl+Space changes the input language. Pick the first Simplified Chinese candidate.',
   ],
 ]
+// What each key of a lesson types or does, as the prompt shows it. Modifiers show nothing: the
+// cursor shows what the key after them makes.
+const echoes = [
+  ['a', 'b', 'c'],
+  ['A'],
+  ['', '!', '', '@', '', '#'],
+  ['', 'Up ', '', 'Down ', '', '- ', '', '+'],
+  ['Back ', 'Home ', 'Tab ', 'Lock'],
+  ['', 'A', 'b'],
+  ['', '', 'A', 'B', 'C'],
+  ['', 'a'],
+  ['', 'H', 'i', ' ', '', 'Q', 'u', 'b', 'i', 'x', '', '!'],
+  ['Right ', 'Search'],
+  ['f', '', ' Down'],
+  ['CN ', 'n', 'i', 'h', 'a', 'o', '1'],
+]
+const modifiers = ['Shift', 'Sym', 'Fn']
 // The first five lessons cover the keys that OS setup needs. The rest open the launcher tour.
 const essentials = 5
 const allLessons = [0, lessons.length]
@@ -722,18 +739,44 @@ function practiceScreen(d) {
     ready ? 'ent|next|esc|back' : 'bksp|undo|0|skip|fn+h|help',
   )
   meter(22, d.lesson - start + Number(ready), end - start)
-  text(9, 33, title, accent)
-  text(9, 53, task, name)
-  const hold = d.lesson === holdLesson
-  const from = hold ? Math.max(0, d.part - 1) : Math.max(0, Math.min(d.part - 2, keys.length - 4))
-  const shown = keys.slice(from, from + (hold ? 3 : 4))
-  let x = 8
-  for (const [i, k] of shown.entries()) {
-    const hit = i + from === d.part,
-      w = 14 + 8 * k.length
-    const fg = box(x, 78, w, 28, hit)
-    text(x + 7, 86, k, i + from < d.part ? accent : fg)
-    x += w + 5
+  centered(31, title, accent)
+  // The key that types next: past the modifiers before it.
+  let next = d.part
+  while (next < keys.length && modifiers.includes(keys[next])) next++
+  let line = '',
+    typed = 0,
+    cursor = 0
+  echoes[d.lesson].forEach((echo, i) => {
+    if (i === next) {
+      typed = line.length + echo.length - echo.trimStart().length
+      cursor = echo.trim().length
+    }
+    line += echo
+  })
+  line = line.trimEnd()
+  if (ready) [typed, cursor] = [line.length, 0]
+  promptField(160, 45, line, typed, cursor)
+  // A combination: the modifiers before the key, those pressed too, or a label such as Shift+A.
+  let first = d.part
+  while (first > 0 && modifiers.includes(keys[first - 1])) first--
+  const combination = ready ? [] : keys.slice(first, next + 1).flatMap((k) => k.split('+'))
+  if (d.lesson === pinyinLesson && d.part > 0 && !d.error) {
+    ctx.fillStyle = accent
+    ctx.font = '12px system-ui'
+    const spelling = ready ? '你好' : 'nihao'.slice(0, d.part - 1) + (d.part === 6 ? '  1 你好' : '')
+    ctx.fillText(spelling, 160 - ctx.measureText(spelling).width / 2, 96)
+  } else if (combination.length > 1) {
+    const widths = combination.map((k) => 8 * k.length + 8)
+    let x = 160 - (widths.reduce((a, b) => a + b) + 16 * (combination.length - 1)) / 2
+    combination.forEach((k, i) => {
+      if (i) {
+        text(x + 4, 87, '+', txt)
+        x += 16
+      }
+      corners(x, 84, widths[i], 14, 4, accent)
+      text(x + 4, 87, k.toLowerCase(), name)
+      x += widths[i]
+    })
   }
   const feedback = [
     'abc',
@@ -749,44 +792,11 @@ function practiceScreen(d) {
     'f / Down',
     'CN / candidate 1',
   ]
-  const progress = [
-    ['a', 'ab'],
-    [],
-    ['Sym once', '!', '!  Sym', '!@', '!@  Sym'],
-    ['Fn', 'Up', 'Up   Fn', 'Up Down', 'Up Down  Fn', 'Volume -', 'Volume -  Fn'],
-    ['Back', 'Home', 'Tab'],
-    ['Shift once', 'A'],
-    ['Shift once', 'Shift locked', 'A', 'AB'],
-    ['Shift off'],
-    [
-      'Shift',
-      'H',
-      'Hi',
-      'Hi _',
-      'Hi  Shift',
-      'Hi Q',
-      'Hi Qu',
-      'Hi Qub',
-      'Hi Qubi',
-      'Hi Qubix',
-      'Hi Qubix  Sym',
-    ],
-    ['Files selected'],
-    ['f', 'f  Fn'],
-    ['CN', 'CN', 'CN', 'CN', 'CN', 'CN'],
-  ][d.lesson]
-  text(
-    9,
-    115,
-    d.error || (ready ? feedback[d.lesson] : progress[d.part - 1] || 'Next  ' + keys[d.part]),
-    d.error ? accent : name,
-  )
-  if (d.lesson === pinyinLesson && d.part > 0 && !d.error) {
-    ctx.fillStyle = accent
-    ctx.font = '12px system-ui'
-    ctx.fillText(ready ? '你好' : 'nihao'.slice(0, d.part - 1) + (d.part === 6 ? '  1 你好' : ''), 205, 125)
-  }
-  text(9, 134, ready ? 'Complete. Press Enter.' : 'Step ' + (d.part + 1) + ' of ' + keys.length, txt)
+  const told = task + (/[.!]$/.test(task) ? ' ' : '. ') + 'Next: ' + keys[next]
+  const sentence =
+    d.error || (ready ? feedback[d.lesson] : combination.length > 1 || told.length > 38 ? task : told)
+  centered(126, sentence, d.error ? accent : name)
+  centered(141, ready ? 'Complete. Press Enter.' : 'Step ' + (d.part + 1) + ' of ' + keys.length, txt)
 }
 function listScreen(d, rows) {
   const selected = rows[d.row],

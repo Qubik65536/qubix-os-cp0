@@ -30,7 +30,8 @@ pub const Step = struct {
     /// The key as printed, such as "Sym" or "1".
     label: []const u8,
     match: Match,
-    /// What the step did, for the line under the keys: a character is typed, a word is said.
+    /// What the step types or does, as the prompt shows it: a character, or a word such as
+    /// "Up ". A space after it parts it from the next.
     echo: []const u8,
 };
 
@@ -66,8 +67,8 @@ pub const lessons = [_]Lesson{
     .{ .title = "Hold Shift", .task = "Hold Shift and press A", .steps = &.{typed("Shift+A", 'A')}, .result = "A" },
     .{ .title = "Blue symbols", .task = "Type ! @ # with Sym", .steps = &.{ sym, typed("1", '!'), sym, typed("2", '@'), sym, typed("3", '#') }, .result = "!@#" },
     .{ .title = "Orange functions", .task = "Up, down, quieter, louder", .steps = &.{
-        function, named("f", .up, "Up "),        function, named("x", .down, "Down "),
-        function, named("s", .quieter, "Vol- "), function, named("d", .louder, "Vol+"),
+        function, named("f", .up, "Up "),     function, named("x", .down, "Down "),
+        function, named("s", .quieter, "- "), function, named("d", .louder, "+"),
     }, .result = "Up Down - +" },
     .{ .title = "Esc and Tab", .task = "Tap and hold each", .steps = &.{
         .{ .label = "Esc", .match = .{ .tap = .esc }, .echo = "Back " },
@@ -82,9 +83,9 @@ pub const lessons = [_]Lesson{
         shift,           typed("h", 'H'), typed("i", 'i'), space,           shift, typed("q", 'Q'),
         typed("u", 'u'), typed("b", 'b'), typed("i", 'i'), typed("x", 'x'), sym,   typed("1", '!'),
     }, .result = "Hi Qubix!" },
-    .{ .title = "Move on Home", .task = "Move right, then open Search", .steps = &.{ typed("c", 'c'), named("Space", .space, "Search") }, .result = "Files selected / Search" },
+    .{ .title = "Move on Home", .task = "Move right, then open Search", .steps = &.{ .{ .label = "c", .match = .{ .character = 'c' }, .echo = "Right " }, named("Space", .space, "Search") }, .result = "Files selected / Search" },
     .{ .title = "Type in Search", .task = "Type f, then move down", .steps = &.{ typed("f", 'f'), function, named("x", .down, " Down") }, .result = "f / Down" },
-    .{ .title = "Input language", .task = "Switch to CN. Type nihao. Pick 1.", .steps = &([_]Step{.{ .label = "Ctrl+Space", .match = .ctrl_space, .echo = "" }} ++ letters("nihao") ++ [_]Step{typed("1", '1')}), .result = "CN / candidate 1" },
+    .{ .title = "Input language", .task = "Switch to CN. Type nihao. Pick 1.", .steps = &([_]Step{.{ .label = "Ctrl+Space", .match = .ctrl_space, .echo = "CN " }} ++ letters("nihao") ++ [_]Step{typed("1", '1')}), .result = "CN / candidate 1" },
 };
 
 /// The lessons before OS setup teach what setup needs. The rest open the launcher tour.
@@ -149,11 +150,6 @@ fn matches(match: Match, event: kit.KeyEvent) bool {
     };
 }
 
-/// The width of a key as drawn: its label with room around it.
-fn capWidth(label: []const u8) i32 {
-    return kit.mono.measure(label) + 2 * kit.ui.Space.medium.pixels();
-}
-
 /// A thin bar of segments, one for each lesson or example, those done lit.
 pub const Meter = struct { done: usize, total: usize };
 
@@ -172,19 +168,26 @@ pub fn meter(ui: *kit.Ui, done: usize, total: usize) *kit.ui.Element {
     return ui.paint(Meter{ .done = done, .total = total }, drawMeter).height(3).fillWidth();
 }
 
-/// A key as the lessons show it: done in the highlight, the next one selected.
-fn cap(ui: *kit.Ui, label: []const u8, state: enum { done, next, later }) *kit.ui.Element {
-    const box = ui.row().height(kit.ui.row_height).alignment(.center).paddingX(.medium).background(.tile).child(ui.text(label));
-    switch (state) {
-        .done => _ = box.color(.highlight),
-        .later => _ = box.color(.text),
-        .next => if (ui.theme.selected == .fill) {
-            _ = box.background(.selected_tile).color(.text_on_main);
-        } else {
-            _ = box.background(.selected_tile).border(.main).color(.name);
-        },
+/// The room for the sentence under the prompt, in characters.
+const sentence_room: usize = @intCast(@divTrunc(kit.width - 2 * kit.ui.screen_padding.left, kit.mono.advance));
+
+/// A key of a combination: its label in small letters, as the hint bar writes keys, between
+/// corner marks.
+fn keyCap(ui: *kit.Ui, label: []const u8) *kit.ui.Element {
+    var lower: [16]u8 = undefined;
+    const shown = label[0..@min(label.len, lower.len)];
+    return ui.row().paddingX(.small).paddingY(.tiny).corners(.highlight)
+        .child(ui.text(ui.keepBytes(std.ascii.lowerString(&lower, shown))).color(.name));
+}
+
+/// The keys of a combination, joined by "+".
+fn combinationRow(ui: *kit.Ui, labels: []const []const u8) *kit.ui.Element {
+    const row = ui.row().alignment(.center).gap(.small);
+    for (labels, 0..) |label, index| {
+        if (index > 0) _ = row.child(ui.text("+"));
+        _ = row.child(keyCap(ui, label));
     }
-    return box;
+    return row;
 }
 
 pub const Practice = struct {
@@ -322,39 +325,66 @@ pub const Practice = struct {
         if (expected == .hold and expected.hold == key) self.advance(self.part + 1, null) else self.wrong = true;
     }
 
-    fn feedback(self: *const Practice, ui: *kit.Ui) *kit.ui.Element {
+    /// The step that the next key does: the step itself, or the key after the modifiers that
+    /// it carries. Past the end once the lesson is done.
+    fn nextKey(self: *const Practice) usize {
+        var index: usize = self.part;
+        while (index < self.steps().len and self.steps()[index].match == .modifier) index += 1;
+        return index;
+    }
+
+    /// The prompt: what the steps type or do, those done typed and the next one under the
+    /// cursor, which shows what a combination makes, such as A for Shift+A.
+    fn promptOf(self: *const Practice, buffer: *[64]u8) kit.ui.Prompt {
+        const next = self.nextKey();
+        var length: usize = 0;
+        var typed_end: usize = 0;
+        var cursor: usize = 0;
+        for (self.steps(), 0..) |step, index| {
+            const echo = step.echo[0..@min(step.echo.len, buffer.len - length)];
+            if (index == next) {
+                typed_end = length + echo.len - std.mem.trimStart(u8, echo, " ").len;
+                cursor = std.mem.trim(u8, echo, " ").len;
+            }
+            @memcpy(buffer[length..][0..echo.len], echo);
+            length += echo.len;
+        }
+        const text = std.mem.trimEnd(u8, buffer[0..length], " ");
+        return .{ .text = text, .typed = if (next == self.steps().len) text.len else typed_end, .cursor = cursor };
+    }
+
+    /// The keys of the next step when it takes more than one: the modifiers before it and its
+    /// own key, or the parts of a label such as Shift+A. None for a single key.
+    fn combination(self: *const Practice, buffer: *[4][]const u8) []const []const u8 {
+        const next = self.nextKey();
+        if (next == self.steps().len) return &.{};
+        var count: usize = 0;
+        for (self.steps()[self.part..next]) |step| {
+            if (count == buffer.len) break;
+            buffer[count] = step.label;
+            count += 1;
+        }
+        var parts = std.mem.splitScalar(u8, self.steps()[next].label, '+');
+        while (parts.next()) |part| {
+            if (count == buffer.len) break;
+            buffer[count] = part;
+            count += 1;
+        }
+        return if (count > 1) buffer[0..count] else &.{};
+    }
+
+    /// The sentence under the prompt: the task, and the next key when no combination shows it.
+    fn sentence(self: *const Practice, ui: *kit.Ui, shows_keys: bool) *kit.ui.Element {
         if (self.wrong) {
             const goal = self.steps()[@min(self.part, self.steps().len - 1)];
             return ui.textf("Try {s} next", .{goal.label}).color(.highlight);
         }
         if (self.isReady()) return ui.text(self.current().result).color(.name);
-        if (self.part == 0) return ui.textf("Next  {s}", .{self.steps()[0].label}).color(.name);
-        var line: [64]u8 = undefined;
-        var length: usize = 0;
-        for (self.steps()[0..self.part]) |step| {
-            const echo = step.echo[0..@min(step.echo.len, line.len - length)];
-            @memcpy(line[length..][0..echo.len], echo);
-            length += echo.len;
-        }
-        if (length == 0) return ui.textf("{s} once", .{self.steps()[self.part - 1].label}).color(.name);
-        return ui.text(ui.keepBytes(line[0..length])).color(.name);
-    }
-
-    fn keys(self: *const Practice, ui: *kit.Ui) *kit.ui.Element {
-        const row = ui.row().gap(.px(kit.ui.screen_gap));
-        const all_steps = self.steps();
-        const room = kit.width - 2 * kit.ui.screen_padding.left;
-        var total: i32 = 0;
-        for (all_steps) |step| total += capWidth(step.label) + kit.ui.screen_gap;
-        // All of them when they fit, or else from the step before the next one.
-        const from = if (total <= room or self.part == 0) 0 else @min(self.part - 1, all_steps.len - 1);
-        var width: i32 = 0;
-        for (all_steps[from..], from..) |step, index| {
-            width += capWidth(step.label) + kit.ui.screen_gap;
-            if (width > room) break;
-            _ = row.child(cap(ui, step.label, if (index < self.part) .done else if (index == self.part) .next else .later));
-        }
-        return row;
+        const task = self.current().task;
+        if (shows_keys) return ui.text(task).color(.name);
+        const separator = if (std.mem.endsWith(u8, task, ".") or std.mem.endsWith(u8, task, "!")) " " else ". ";
+        const line = ui.print("{s}{s}Next: {s}", .{ task, separator, self.steps()[self.nextKey()].label });
+        return ui.text(if (line.len <= sentence_room) line else task).color(.name);
     }
 
     fn viewReference(self: *const Practice, ui: *kit.Ui, list: *const kit.ListState) void {
@@ -373,16 +403,23 @@ pub const Practice = struct {
             ui.hints(&.{ .{ .key = "ent", .action = "next" }, .{ .key = "bksp", .action = "undo" }, .{ .key = "esc", .action = "back" } });
         } else ui.hints(&.{ .{ .key = "bksp", .action = "undo" }, .{ .key = "0", .action = "skip" }, .{ .key = "fn+h", .action = "help" } });
         const is_pinyin = std.mem.eql(u8, self.current().title, "Input language");
-        ui.add(.{
-            meter(ui, number + @intFromBool(self.isReady()), count),
-            ui.column().paddingX(.small).gap(.small).children(.{
-                ui.text(self.current().title).color(.highlight),
-                ui.text(self.current().task).color(.name),
-            }),
-            self.keys(ui),
-            if (is_pinyin) ui.input(&self.field, "") else ui.column().paddingX(.small).child(self.feedback(ui)),
-            ui.text(if (self.isReady()) "Complete. Press Enter." else ui.print("Step {d} of {d}", .{ self.part + 1, self.steps().len })).paddingX(.small),
+        var line: [64]u8 = undefined;
+        var labels: [4][]const u8 = undefined;
+        const keys = self.combination(&labels);
+        const lesson = ui.column().grow().alignment(.center).gap(.small).children(.{
+            ui.text(self.current().title).color(.highlight),
+            ui.prompt(self.promptOf(&line), kit.width - 2 * kit.ui.screen_padding.left),
         });
+        // Once the input language is CN, the real field shows the spelling and its candidates.
+        if (is_pinyin and self.part > 0) {
+            _ = lesson.child(ui.input(&self.field, ""));
+        } else if (keys.len > 0) _ = lesson.child(combinationRow(ui, keys));
+        _ = lesson.children(.{
+            ui.spacer(),
+            self.sentence(ui, keys.len > 0),
+            ui.text(if (self.isReady()) "Complete. Press Enter." else ui.print("Step {d} of {d}", .{ self.part + 1, self.steps().len })),
+        });
+        ui.add(.{ meter(ui, number + @intFromBool(self.isReady()), count), lesson });
     }
 };
 
@@ -513,6 +550,42 @@ test "the Pinyin lesson types into a real field" {
     _ = press(&practice, "<");
     try std.testing.expectEqualStrings("", practice.field.text());
     try std.testing.expect(practice.field.isComposing());
+}
+
+test "the prompt shows what the steps type, and the cursor what the next key makes" {
+    var line: [64]u8 = undefined;
+    var labels: [4][]const u8 = undefined;
+    var practice: Practice = .init(first_five);
+    _ = press(&practice, "a");
+    var shown = practice.promptOf(&line);
+    try std.testing.expectEqualStrings("abc", shown.text);
+    try std.testing.expect(shown.typed == 1 and shown.cursor == 1);
+    try std.testing.expectEqual(0, practice.combination(&labels).len);
+    // A word for a key without a character; Fn and the key are a combination.
+    practice.lesson = 3;
+    practice.part = 0;
+    shown = practice.promptOf(&line);
+    try std.testing.expectEqualStrings("Up Down - +", shown.text);
+    try std.testing.expect(shown.typed == 0 and shown.cursor == 2);
+    try std.testing.expectEqualStrings("Fn", practice.combination(&labels)[0]);
+    _ = practice.handleKey(.{ .key = .{ .named = .up }, .down = true });
+    shown = practice.promptOf(&line);
+    try std.testing.expect(shown.typed == 3 and shown.cursor == 4);
+    // Done: the cursor waits after the line.
+    for ([_]kit.NamedKey{ .down, .quieter, .louder }) |key| _ = practice.handleKey(.{ .key = .{ .named = key }, .down = true });
+    shown = practice.promptOf(&line);
+    try std.testing.expect(shown.typed == shown.text.len and shown.cursor == 0);
+    try std.testing.expectEqual(0, practice.combination(&labels).len);
+}
+
+test "a label such as Shift+A is a combination of its keys" {
+    var labels: [4][]const u8 = undefined;
+    var practice: Practice = .init(first_five);
+    practice.lesson = 1;
+    const keys = practice.combination(&labels);
+    try std.testing.expectEqual(2, keys.len);
+    try std.testing.expectEqualStrings("Shift", keys[0]);
+    try std.testing.expectEqualStrings("A", keys[1]);
 }
 
 test "every lesson can be done with the keys it shows" {

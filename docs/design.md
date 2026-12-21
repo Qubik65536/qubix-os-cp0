@@ -2122,6 +2122,16 @@ and changes nothing in Linux yet; it waits for the device. Tested headless with
 simulated keys and a manual clock, not on the device. See
 [how it works](how-it-works.md#the-walkthrough-on-the-device).
 
+**The lesson screen.** *Built.* The greeting and every lesson centre a prompt
+between corner marks: `$ ` and what the lesson types, in letters twice the size
+of the system font. Typed letters are bright, the next one sits in the block
+cursor, and those still to come are dim, as a shell suggests what comes next. A
+key without a letter shows what it does, such as `Up` for Fn+F. For a
+combination such as Shift+A, the cursor shows the result, `A`, and the keys
+follow under the prompt as small keys joined by `+`. The task with the next
+key and the step sit at the bottom. The greeting puts the prompt left of the
+cube. A line too long for the screen scrolls with the cursor.
+
 The system can't see inside an app, because the app reads the keys itself. So
 the system marks an example **done** itself only when it sees the result: a page
 of Home, the lock screen, a search, Screen timeout in the settings file after
@@ -2157,13 +2167,13 @@ their examples itself.
 | Settings | `settings-timeout` | (checked by the system) |
 | GPS track | `gps-record` | (checked by the system) |
 
-| Light the cube | A lesson | The guide after an example |
+| Light the cube | A lesson | A combination |
 | --- | --- | --- |
-| ![The opening greeting with one letter typed and the cube beside it](pictures/walkthrough-greeting.png) | ![The first lesson with a wrong key](pictures/walkthrough-lesson.png) | ![The guide after Turn the page, with the screen of the example](pictures/tour-guide.png) |
+| ![The opening greeting with one letter typed, its prompt beside the cube](pictures/walkthrough-greeting.png) | ![The first lesson's prompt after a wrong key](pictures/walkthrough-lesson.png) | ![The Shift lesson: A in the cursor, and the keys shift and a under it](pictures/walkthrough-shift.png) |
 
-| Done, back on Home | Tried in Camera | A list of apps |
-| --- | --- | --- |
-| ![Home with a check mark and done after the hint for Esc guide](pictures/tour-done.png) | ![The guide after Camera, marked tried](pictures/tour-tried.png) | ![Games and demos with trace seen and two apps still to try](pictures/tour-list.png) |
+| The guide after an example | Done, back on Home | Tried in Camera | A list of apps |
+| --- | --- | --- | --- |
+| ![The guide after Turn the page, with the screen of the example](pictures/tour-guide.png) | ![Home with a check mark and done after the hint for Esc guide](pictures/tour-done.png) | ![The guide after Camera, marked tried](pictures/tour-tried.png) | ![Games and demos with trace seen and two apps still to try](pictures/tour-list.png) |
 
 Details on the device, where the sketches are silent:
 
@@ -2401,7 +2411,8 @@ Jump links and failure buttons belong to the browser preview.
 #### Practise the keyboard
 
 Practise each sequence on the keyboard or use the highlighted key below the
-display. Backspace undoes a step. Enter advances after a correct sequence.
+display. The prompt on the screen shows what the sequence types, with the next
+key in the cursor and a combination's keys under it. Backspace undoes a step. Enter advances after a correct sequence.
 Press `Fn+H` to browse shortcuts and Esc to return to the same step. Select a
 lesson in the sidebar to repeat it. Press `0` to skip the remaining lessons.
 When replaying the guide, finishing or skipping returns to the previous screen.

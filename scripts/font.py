@@ -3,6 +3,7 @@
     uv run --with pillow scripts/font.py Font.otf 12.9 8 kit/assets/fonts/qubix-mono-8
     uv run --with pillow scripts/font.py Font.otf 11.3 7 kit/assets/fonts/qubix-mono-7
     uv run --with pillow scripts/font.py Font.otf 25.8 16 kit/assets/fonts/qubix-mono-16 0:
+    uv run --with pillow scripts/font.py Font.otf 25.8 16 kit/assets/fonts/qubix-mono-16-ascii
 
 The numbers are the font size and the advance width (the width of a character cell), both in
 pixels at scale 1. One file is written for each scale, such as qubix-mono-8@2x.font. The last

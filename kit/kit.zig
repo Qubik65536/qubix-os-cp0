@@ -78,6 +78,7 @@ pub const width = canvas.width;
 pub const cells = font.cells;
 pub const cellsOf = font.cellsOf;
 pub const clock = font.clock;
+pub const large = font.large;
 pub const mono = font.mono;
 pub const nav = ui.nav;
 pub const run = app.run;

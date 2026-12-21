@@ -36,6 +36,7 @@ const menus = @import("menu.zig");
 const ratings = @import("rating.zig");
 const selects = @import("select.zig");
 const sequences = @import("steps.zig");
+const prompts = @import("prompt.zig");
 const skeletons = @import("skeleton.zig");
 
 const Canvas = canvases.Canvas;
@@ -55,6 +56,7 @@ pub const Justify = elements.Justify;
 pub const ListItem = components.ListItem;
 pub const ListOptions = components.ListOptions;
 pub const ListState = keys.ListState;
+pub const Prompt = prompts.Prompt;
 pub const Nav = keys.Nav;
 pub const Role = elements.Role;
 pub const Space = elements.Space;
@@ -414,6 +416,7 @@ pub const Ui = struct {
     pub const menu = menus.menu;
     pub const pair = components.pair;
     pub const progress = components.progress;
+    pub const prompt = prompts.prompt;
     pub const radio = components.radio;
     pub const rating = ratings.rating;
     pub const scrollBar = components.scrollBar;
@@ -445,5 +448,6 @@ test {
     _ = @import("example.zig");
     _ = @import("tests.zig");
     _ = @import("control_tests.zig");
+    _ = @import("prompt.zig");
     _ = .{ charts, popovers, sheets, splits, tables };
 }

@@ -309,6 +309,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "walkthrough-greeting", .events = device ++ "key down h\n", .walkthrough = .first_launch },
     .{ .name = "walkthrough-greeting-orange", .events = device ++ "theme orange\nkey down h\nkey down i\n", .walkthrough = .first_launch, .in_documents = false },
     .{ .name = "walkthrough-lesson", .events = device ++ typed("hi") ++ "key down a\nkey down b\nkey down x\n", .walkthrough = .first_launch },
+    .{ .name = "walkthrough-shift", .events = device ++ typed("hi") ++ typed("abc"), .walkthrough = .first_launch },
     .{ .name = "walkthrough-pinyin", .events = device ++ tour_lessons ++ "key down ctrl+space\nkey down n\nkey down i\nkey down h\n", .walkthrough = .offer, .in_documents = false },
     .{ .name = "walkthrough-reference", .events = device ++ typed("hi") ++ "key down help\nkey down x\n", .walkthrough = .first_launch, .in_documents = false },
     .{ .name = "setup-zone", .events = device ++ keys("par"), .walkthrough = .fresh_image },

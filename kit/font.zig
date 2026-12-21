@@ -223,11 +223,14 @@ pub const mono: Font = loadFont("qubix-mono-8");
 pub const small: Font = loadFont("qubix-mono-7");
 /// Twice the size of the system font. It has only digits and the colon, for clocks.
 pub const clock: Font = loadFont("qubix-mono-16");
+/// The same size with every printable ASCII character, for large text such as the prompt of
+/// the keyboard guide. A font of its own, so that an app that only shows a clock doesn't carry it.
+pub const large: Font = loadFont("qubix-mono-16-ascii");
 
 test "a glyph takes the same logical space at every scale" {
     try std.testing.expectEqual(8, mono.advance);
     try std.testing.expectEqual(40, mono.measure("12345"));
-    for ([_]Font{ mono, small, clock }) |font| {
+    for ([_]Font{ mono, small, clock, large }) |font| {
         for (font.faces, 1..) |face, scale| {
             try std.testing.expectEqual(font.advance * @as(i32, @intCast(scale)), face.advance);
         }
