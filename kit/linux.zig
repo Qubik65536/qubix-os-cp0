@@ -13,12 +13,14 @@ const std = @import("std");
 const canvases = @import("canvas.zig");
 const events = @import("event.zig");
 const keyboard = @import("keyboard.zig");
+const settings = @import("settings.zig");
 const Date = @import("date.zig").Date;
 const Input = @import("input.zig").Input;
 const Zone = @import("time.zig").Zone;
 
 const Dir = std.Io.Dir;
 const Event = events.Event;
+const KeyEvent = events.KeyEvent;
 
 const default_framebuffers = [_][]const u8{ "/dev/fb_lcd", "/dev/fb0" };
 const default_keyboard = "/dev/input/by-path/platform-3f804000.i2c-event";
@@ -28,6 +30,10 @@ const state_interval_ms = 5000;
 
 /// Whether the system can tell its apps about the focus: Windows has no poll for pipes.
 pub const has_control = builtin.os.tag != .windows;
+
+/// How long a key is down before it repeats, and the time between its repeats: 30 a second.
+const repeat_delay_ms = 400;
+const repeat_interval_ms = 33;
 
 /// One `struct input_event` on 64-bit Linux: a time of 16 bytes, type, code and value.
 const record_size = 24;
@@ -192,6 +198,70 @@ fn firstReady(files: []const std.Io.File, timeout_ms: i64) !?usize {
     return null;
 }
 
+/// Makes the repeats of a held key. The keyboard driver of the device sends none, so held keys
+/// would never scroll or delete more than once. Only the last key pressed repeats.
+const Repeater = struct {
+    /// Key repeat in the settings.
+    enabled: bool = true,
+    /// The keyboard has sent a repeat of its own, so none are made.
+    keyboard_repeats: bool = false,
+    held: ?struct { code: u16, event: KeyEvent, due_ms: i64 } = null,
+
+    /// Holding Esc or Tab goes Home or locks, which the system times. Modifiers never get here.
+    fn repeats(event: KeyEvent) bool {
+        return !event.is(.esc) and !event.is(.tab);
+    }
+
+    fn setEnabled(self: *Repeater, on: bool) void {
+        self.enabled = on;
+        if (!on) self.held = null;
+    }
+
+    /// Follows a code and value of Linux, with the event the decoder made of it. Returns
+    /// whether that event goes on: a repeat of the keyboard doesn't while key repeat is off.
+    fn follow(self: *Repeater, code: u16, value: i32, event: ?KeyEvent, now_ms: i64) bool {
+        switch (value) {
+            0 => if (self.held) |held| {
+                if (held.code == code) self.held = null;
+            },
+            1 => {
+                // Another key went down, a modifier too, so the held one repeats no more.
+                self.held = null;
+                const pressed = event orelse return true;
+                if (!self.enabled or self.keyboard_repeats or !repeats(pressed)) return true;
+                var repeat = pressed;
+                repeat.repeat = true;
+                self.held = .{ .code = code, .event = repeat, .due_ms = now_ms + repeat_delay_ms };
+            },
+            else => {
+                self.keyboard_repeats = true;
+                self.held = null;
+                return self.enabled;
+            },
+        }
+        return true;
+    }
+
+    /// Milliseconds until the next repeat, or null while no key is held.
+    fn dueIn(self: *const Repeater, now_ms: i64) ?i64 {
+        const held = self.held orelse return null;
+        return @max(held.due_ms - now_ms, 0);
+    }
+
+    /// The repeat that is due, if any. It is the press as it went down, with `repeat` set.
+    fn take(self: *Repeater, now_ms: i64) ?KeyEvent {
+        const held = if (self.held) |*held| held else return null;
+        if (now_ms < held.due_ms) return null;
+        held.due_ms += repeat_interval_ms;
+        // After a long wait, such as a slow frame, the next comes in time rather than all at once.
+        if (held.due_ms <= now_ms) held.due_ms = now_ms + repeat_interval_ms;
+        return held.event;
+    }
+};
+
+/// Where the settings file is. One host per program, so it can live here.
+var settings_buffer: [512]u8 = undefined;
+
 pub const Linux = struct {
     framebuffer: Framebuffer,
     input: Input,
@@ -205,13 +275,16 @@ pub const Linux = struct {
     current: State = .{},
     /// When the state is read again, in milliseconds of the real clock.
     read_at: i64 = 0,
+    repeater: Repeater = .{},
+    /// The settings file, which says whether held keys repeat.
+    settings_path: ?[]const u8 = null,
 
     pub fn open(io: std.Io, gpa: std.mem.Allocator, environment: *const std.process.Environ.Map) !Linux {
         const simulated = environment.get("CARDPUTER_INPUT");
         const path = simulated orelse environment.get("LV_LINUX_KEYBOARD_DEVICE") orelse default_keyboard;
         const framebuffer = try Framebuffer.open(io, environment);
         errdefer framebuffer.file.close(io);
-        return .{
+        var linux: Linux = .{
             .framebuffer = framebuffer,
             .input = .{ .file = try Dir.cwd().openFile(io, path, .{}) },
             .decoder = .{ .layout = if (simulated == null) .device else .us },
@@ -219,7 +292,16 @@ pub const Linux = struct {
             .zone = .load(io, environment),
             .control = if (isControlled(environment)) .{ .file = std.Io.File.stdin() } else null,
             .child_environment = if (has_control) controlEnvironment(gpa, environment) catch null else null,
+            .settings_path = settings.path(environment, &settings_buffer),
         };
+        linux.readSettings(io);
+        return linux;
+    }
+
+    /// Reads whether held keys repeat: at the start, and when Settings may have changed it.
+    pub fn readSettings(self: *Linux, io: std.Io) void {
+        const path = self.settings_path orelse return;
+        self.repeater.setEnabled(settings.load(io, path).key_repeat);
     }
 
     pub fn close(self: *Linux, io: std.Io) void {
@@ -270,14 +352,28 @@ pub const Linux = struct {
             const line = control.unread()[0..length];
             control.skip(length + 1);
             const event = Event.parse(line) catch continue;
-            if (event == .focus and event.focus) self.dropKeys(io);
+            if (event == .focus) {
+                // A key held before is not this app's to repeat.
+                self.repeater.held = null;
+                if (event.focus) {
+                    self.dropKeys(io);
+                    self.readSettings(io);
+                }
+            }
             return event;
         }
         return null;
     }
 
-    /// The next event, or nothing if there was none until `timeout_ms` or the next look at the
-    /// state of the device.
+    /// The key event of a code and value, with the repeats it starts or stops.
+    fn keyEvent(self: *Linux, code: u16, value: i32, now_ms: i64) ?KeyEvent {
+        const event = self.decoder.decode(code, value);
+        if (!self.repeater.follow(code, value, event, now_ms)) return null;
+        return event;
+    }
+
+    /// The next event, or nothing if there was none until `timeout_ms`, the next repeat of a
+    /// held key or the next look at the state of the device.
     pub fn next(self: *Linux, io: std.Io, timeout_ms: ?i64) !?Event {
         const now_ms = std.Io.Clock.real.now(io).toMilliseconds();
         // Also when the clock was set back.
@@ -286,7 +382,11 @@ pub const Linux = struct {
         if (self.controlEvent(io)) |event| return event;
 
         if (self.input.unread().len < record_size) {
-            const wait = @min(timeout_ms orelse state_interval_ms, self.read_at - now_ms);
+            const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
+            if (self.repeater.take(awake_ms)) |repeat| return .{ .key = repeat };
+            var wait = @min(timeout_ms orelse state_interval_ms, self.read_at - now_ms);
+            // Only while a key is held: otherwise the wait is as long as before.
+            if (self.repeater.dueIn(awake_ms)) |due| wait = @min(wait, due);
             if (self.control) |*control| {
                 // The system's lines go first: "focus off" must come before the keys it hides.
                 const ready = try firstReady(&.{ control.file, self.input.file }, wait) orelse return null;
@@ -305,7 +405,7 @@ pub const Linux = struct {
         const value = std.mem.readInt(i32, record[20..24], .little);
         self.input.skip(record_size);
         if (kind != key_type) return null;
-        return .{ .key = self.decoder.decode(code, value) orelse return null };
+        return .{ .key = self.keyEvent(code, value, std.Io.Clock.awake.now(io).toMilliseconds()) orelse return null };
     }
 };
 
@@ -395,4 +495,103 @@ test "changes are reported one by one" {
     try std.testing.expectEqual(Event{ .battery = 40 }, reported.nextChange(current).?);
     try std.testing.expectEqual(Event{ .wifi = 2 }, reported.nextChange(current).?);
     try std.testing.expect(reported.nextChange(current) == null);
+}
+
+/// A host with the keyboard of the device and nothing else, for the tests of repeats.
+fn deviceKeyboard() Linux {
+    return .{ .framebuffer = undefined, .input = undefined, .decoder = .{ .layout = .device }, .zone = .utc };
+}
+
+test "a held key repeats after 400 ms, then 30 times a second, as it went down" {
+    var linux = deviceKeyboard();
+    _ = linux.keyEvent(42, 1, 0); // Shift
+    try std.testing.expect(!linux.keyEvent(30, 1, 0).?.repeat);
+    _ = linux.keyEvent(42, 0, 10);
+    try std.testing.expect(linux.repeater.take(399) == null);
+    try std.testing.expectEqual(1, linux.repeater.dueIn(399).?);
+    for ([_]i64{ 400, 433, 466 }) |due| {
+        try std.testing.expect(linux.repeater.take(due - 1) == null);
+        const repeat = linux.repeater.take(due).?;
+        try std.testing.expect(repeat.repeat and repeat.down and repeat.shift and repeat.key.character == 'A');
+    }
+    // After a long wait, one repeat comes at once and the next in time.
+    try std.testing.expect(linux.repeater.take(1000) != null);
+    try std.testing.expect(linux.repeater.take(1000) == null);
+    try std.testing.expectEqual(33, linux.repeater.dueIn(1000).?);
+}
+
+test "a release or another key stops a repeat, and Esc, Tab and the modifiers never repeat" {
+    var linux = deviceKeyboard();
+    _ = linux.keyEvent(30, 1, 0);
+    _ = linux.keyEvent(30, 0, 200);
+    try std.testing.expect(linux.repeater.dueIn(200) == null);
+    try std.testing.expect(linux.repeater.take(1000) == null);
+    // The last key pressed takes over, and the release of the first doesn't stop it.
+    _ = linux.keyEvent(30, 1, 1000);
+    _ = linux.keyEvent(14, 1, 1100); // Backspace
+    _ = linux.keyEvent(30, 0, 1200);
+    try std.testing.expect(linux.repeater.take(1499) == null);
+    try std.testing.expect(linux.repeater.take(1500).?.is(.backspace));
+    // A modifier that goes down stops it too.
+    _ = linux.keyEvent(29, 1, 1510);
+    try std.testing.expect(linux.repeater.dueIn(1510) == null);
+    _ = linux.keyEvent(29, 0, 1520);
+    // Esc, Tab, Shift, Ctrl, Alt, Sym and Fn.
+    for ([_]u16{ 1, 15, 42, 29, 56, 383, 389 }) |code| {
+        _ = linux.keyEvent(code, 1, 2000);
+        try std.testing.expect(linux.repeater.dueIn(2000) == null);
+        try std.testing.expect(linux.repeater.take(3000) == null);
+        _ = linux.keyEvent(code, 0, 3000);
+    }
+}
+
+test "with key repeat off nothing repeats, not even the keyboard's own repeats" {
+    var linux = deviceKeyboard();
+    linux.repeater.setEnabled(false);
+    _ = linux.keyEvent(30, 1, 0);
+    try std.testing.expect(linux.repeater.dueIn(0) == null);
+    try std.testing.expect(linux.repeater.take(5000) == null);
+    try std.testing.expect(linux.keyEvent(30, 2, 250) == null);
+    try std.testing.expect(!linux.keyEvent(30, 0, 5000).?.down);
+}
+
+test "a keyboard that repeats by itself gets no repeats made" {
+    var linux = deviceKeyboard();
+    _ = linux.keyEvent(30, 1, 0);
+    try std.testing.expect(linux.keyEvent(30, 2, 250).?.repeat);
+    try std.testing.expect(linux.repeater.take(400) == null);
+    _ = linux.keyEvent(31, 1, 1000);
+    try std.testing.expect(linux.repeater.dueIn(1000) == null);
+}
+
+test "key repeat follows the settings, read again when the app comes back to the front" {
+    if (!has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = "key-repeat off\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "control", .data = "focus off\nfocus on\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = "" });
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = folder_buffer[0..try directory.dir.realPathFile(io, ".", &folder_buffer)];
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/settings.conf", .{folder});
+    const control = try directory.dir.openFile(io, "control", .{});
+    defer control.close(io);
+    const keys = try directory.dir.openFile(io, "keys", .{});
+    defer keys.close(io);
+    var linux = deviceKeyboard();
+    linux.input = .{ .file = keys };
+    linux.control = .{ .file = control };
+    linux.settings_path = path;
+
+    linux.readSettings(io);
+    try std.testing.expect(!linux.repeater.enabled);
+    // Turned on in Settings while the app was out of the front.
+    try directory.dir.writeFile(io, .{ .sub_path = "settings.conf", .data = "key-repeat on\n" });
+    _ = try linux.control.?.fill(io, .none);
+    try std.testing.expectEqual(Event{ .focus = false }, linux.controlEvent(io).?);
+    try std.testing.expect(!linux.repeater.enabled);
+    try std.testing.expectEqual(Event{ .focus = true }, linux.controlEvent(io).?);
+    try std.testing.expect(linux.repeater.enabled);
 }

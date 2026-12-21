@@ -180,6 +180,8 @@ fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app:
         app.left(done.leave, done.id, child.list());
     };
     if (@hasDecl(App, "resumed")) app.resumed(environment);
+    // Settings may have changed whether held keys repeat.
+    if (host.* == .linux) host.linux.readSettings(io);
     return false;
 }
 

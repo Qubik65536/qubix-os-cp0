@@ -605,7 +605,12 @@ The device sends the Sym characters with codes of their own, so the kit reports 
 those codes even when a tapped Sym is no longer down, and for any key while Sym is held. The
 emulator sends `sym+` with the character of the layer. Linux sends a held key again with value 2:
 it arrives as a press with `repeat` set, under the name it went down with, so an app that
-sends keys on, such as Keyboard, can tell a held key from a new press. The emulator sends
+sends keys on, such as Keyboard, can tell a held key from a new press. The keyboard of the
+device sends no repeats, so the kit makes them: 400 ms after the last key went down, then
+every 33 ms until it comes up or another key goes down. Esc, Tab and the modifiers never
+repeat. A keyboard that sends value 2 itself gets no repeats made. With Key repeat off in
+Settings nothing repeats; an app reads that setting when it starts, when it comes back to
+the front and when a program it opened, such as Settings, leaves the front. The emulator sends
 `key repeat` when the key of the computer repeats, and the clicked keys of the skin never
 repeat.
 

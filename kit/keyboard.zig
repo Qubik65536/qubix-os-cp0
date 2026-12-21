@@ -136,7 +136,8 @@ pub const Decoder = struct {
     pressed: [256]?KeyEvent = @splat(null),
 
     /// Returns nothing for modifiers and unknown keys. Linux sends value 0 for a release, 1 for
-    /// a press and 2 for a repeat, which comes as a press with `repeat` set.
+    /// a press and 2 for a repeat, which comes as a press with `repeat` set. The keyboard of the
+    /// device sends no repeats: linux.zig makes them.
     pub fn decode(self: *Decoder, code: u16, value: i32) ?KeyEvent {
         const is_down = value != 0;
         switch (code) {

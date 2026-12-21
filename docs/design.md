@@ -979,7 +979,9 @@ The Sub-GHz listener receives only. NFC sharing uses the cap's separate
 **Built: the first version.** The `settings` tile opens six groups: Display (brightness,
 screen timeout, theme), Sound (volume, mute), Radio (Wi-Fi, Bluetooth, airplane mode), Keys
 (key repeat), Power (EXT and Grove power) and Quick Controls (the order of the eight
-controls). Each change is saved at once, and a new theme shows at once. Pressing two row
+controls). Each change is saved at once, and a new theme shows at once. On the device the
+kit repeats a held key after 400 ms, 30 times a second, while Key repeat is on; Esc, Tab and
+the modifiers never repeat. Pressing two row
 numbers in Quick Controls swaps them. The groups are compact list rows, each with a summary on
 the right. In a group each setting is a list row with its value; under them, a setting with
 up to five choices shows them as a segmented control, and brightness and volume as a slider
