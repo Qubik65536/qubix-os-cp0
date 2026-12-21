@@ -29,6 +29,9 @@ const fall_db = 30.0;
 /// The waveform's height: what the screen has under the readings, less a line of captions.
 const wave_height = 83;
 
+/// The example of the system's tour that this app reports done; see kit/example.zig.
+const example_name = "scope-clipping";
+
 pub const View = enum {
     tuner,
     wave,
@@ -154,6 +157,8 @@ pub const Scope = struct {
     re: [block]f32 = undefined,
     im: [block]f32 = undefined,
     levels: [block / 2]f32 = undefined,
+    /// The result of the tour's example was seen, for the tests.
+    example_reached: bool = false,
 
     pub fn init(self: *Scope, io: std.Io, input: kit.audio.Input) void {
         self.* = .{ .io = io, .input = input };
@@ -216,6 +221,19 @@ pub const Scope = struct {
         return loudest;
     }
 
+    /// Whether the views have samples to show. Frozen ones stay even when the microphone has gone.
+    fn hasSound(self: *const Scope) bool {
+        return self.frozen or self.input.source != .none or self.input.problem == null;
+    }
+
+    /// A change of view brought the waveform. Only when the system's tour opened
+    /// the app for this example.
+    fn reachExample(self: *Scope) void {
+        if (!std.mem.eql(u8, kit.example.name() orelse return, example_name)) return;
+        self.example_reached = true;
+        kit.example.done();
+    }
+
     pub fn handleKey(self: *Scope, event: kit.KeyEvent) kit.Action {
         if (!event.down) return .none;
         const character: u8 = if (event.key == .character) std.ascii.toLower(event.key.character) else 0;
@@ -224,9 +242,11 @@ pub const Scope = struct {
             if (event.is(.esc)) return .quit;
             if (event.is(.space) or character == ' ') self.frozen = !self.frozen;
         }
+        const before = self.mode;
         const views = std.enums.values(View).len;
         if (character == 'z' or event.is(.left)) self.mode = @fromBackingInt(@intCast((@backingInt(self.mode) + views - 1) % views));
         if (character == 'c' or event.is(.right)) self.mode = @fromBackingInt(@intCast((@backingInt(self.mode) + 1) % views));
+        if (self.mode != before and self.mode == .wave and self.hasSound()) self.reachExample();
         const old_gate = self.gate_db;
         if (character == 'f' or event.is(.up)) self.gate_db = @min(self.gate_db + gate_step, max_gate);
         if (character == 'x' or event.is(.down)) self.gate_db = @max(self.gate_db - gate_step, min_gate);
@@ -404,8 +424,7 @@ pub const Scope = struct {
         ui.hint("z/c", "view");
         ui.hint("f/x", "gate");
         ui.pages(std.enums.values(View).len, @backingInt(self.mode));
-        // Frozen samples stay in view even when the microphone has gone.
-        if (self.input.source == .none and self.input.problem != null and !self.frozen) {
+        if (!self.hasSound()) {
             const detail = ui.print("{s} Open Scope again to retry.", .{self.input.problem.?});
             return ui.add(ui.emptyState("No sound to show.", .{ .detail = detail }));
         }
@@ -435,6 +454,14 @@ var test_canvas: kit.Canvas = .{};
 
 fn press(scope: *Scope, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
     return scope.handleKey(.{ .key = key, .down = true });
+}
+
+/// As if the system opened the app for this example of its tour, or for none with "".
+fn setExample(name: []const u8) !void {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_EXAMPLE", name);
+    kit.example.load(null, &environment);
 }
 
 fn listening(spec: []const u8) *Scope {
@@ -487,6 +514,28 @@ test "frozen, every view shows the same samples while audio flows" {
     _ = press(scope, .{ .named = .space });
     scope.tick(50);
     try std.testing.expect(!std.mem.eql(i16, &frozen, &scope.shown));
+}
+
+test "the tour's example is done when Waveform shows after a change of view, and only then" {
+    defer setExample("") catch {};
+    for ([_][]const u8{ example_name, "camera-zoom", "" }) |example| {
+        try setExample(example);
+        const scope = listening("tone:446");
+        _ = press(scope, .{ .character = 'f' });
+        try std.testing.expect(!scope.example_reached);
+        // Z goes round to Spectrum first.
+        _ = press(scope, .{ .character = 'z' });
+        try std.testing.expect(!scope.example_reached);
+        _ = press(scope, .{ .character = 'z' });
+        try std.testing.expectEqual(View.wave, scope.mode);
+        try std.testing.expectEqual(std.mem.eql(u8, example, example_name), scope.example_reached);
+    }
+    // Without a microphone the view has no waveform.
+    try setExample(example_name);
+    test_scope.init(std.testing.io, .{ .io = std.testing.io, .rate = rate, .source = .none, .problem = "No microphone." });
+    _ = press(&test_scope, .{ .character = 'c' });
+    try std.testing.expectEqual(View.wave, test_scope.mode);
+    try std.testing.expect(!test_scope.example_reached);
 }
 
 test "a held Space freezes once" {
