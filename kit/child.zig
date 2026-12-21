@@ -560,8 +560,10 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
             pause(io, host, slot);
             return outcomeOf(slot, .switcher);
         }
-        // Up in time: the program gets the tap it was kept from.
-        if (Hold.follow(&held, event.key, now)) |key| pass(io, slot.pipe, if (key == .esc) "key down esc\nkey up esc\n" else "key down tab\nkey up tab\n");
+        // Up in time: the program gets the tap it was kept from. On Linux it read the key
+        // itself, and its kit held it back (see linux.zig).
+        const tapped = Hold.follow(&held, event.key, now) orelse continue;
+        if (slot.gets_events) pass(io, slot.pipe, if (tapped == .esc) "key down esc\nkey up esc\n" else "key down tab\nkey up tab\n");
     }
     return quit(io, slot);
 }

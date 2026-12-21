@@ -447,6 +447,54 @@ test "a key held while the app leaves the front is not its own when it comes bac
     try std.testing.expectEqualStrings("a+a+a-", heard);
 }
 
+/// A key event as Linux writes it into the keyboard's file, at a time in milliseconds.
+fn keyRecord(ms: i64, code: u16, value: i32) [24]u8 {
+    var bytes: [24]u8 = undefined;
+    std.mem.writeInt(i64, bytes[0..8], @divTrunc(ms, 1000), .little);
+    std.mem.writeInt(i64, bytes[8..16], @mod(ms, 1000) * 1000, .little);
+    std.mem.writeInt(u16, bytes[16..18], 1, .little);
+    std.mem.writeInt(u16, bytes[18..20], code, .little);
+    std.mem.writeInt(i32, bytes[20..24], value, .little);
+    return bytes;
+}
+
+test "on the device a tapped Esc or Tab reaches an app that the system opened once" {
+    if (!@import("linux.zig").has_control) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    // Taps of Esc and Tab, 30 ms each, as ./qubix key sends them.
+    const start_ms = 1_700_000_000_000;
+    const records = keyRecord(start_ms, 1, 1) ++ keyRecord(start_ms + 30, 1, 0) ++
+        keyRecord(start_ms + 1000, 15, 1) ++ keyRecord(start_ms + 1030, 15, 0);
+    try directory.dir.writeFile(io, .{ .sub_path = "keys", .data = &records });
+    const keys = try directory.dir.openFile(io, "keys", .{});
+    defer keys.close(io);
+    const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+    defer framebuffer.close(io);
+    // The system's pipe, after it saw the same taps on the keyboard. Its end ends the app.
+    const ends = try std.Io.Threaded.pipe2(.{});
+    const control: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    defer control.close(io);
+    const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    try writer.writeStreamingAll(io, "key down esc\nkey up esc\nkey down tab\nkey up tab\n");
+    writer.close(io);
+    var host: Host = .{ .linux = .{
+        .framebuffer = .{ .file = framebuffer, .stride = canvases.width * 2 },
+        .input = .{ .file = keys },
+        .decoder = .{ .layout = .device },
+        .zone = .utc,
+        .control = .{ .file = control },
+        .hold_back = .{},
+    } };
+    // The keys are read before the system's lines, as when they come first.
+    _ = try host.linux.input.fill(io, .none);
+    var environment: Environment = .init();
+    var listener: Listener = .{};
+    try loop(io, &host, &environment, &listener, true);
+    try std.testing.expectEqualStrings("e+e-t+t-", listener.heard[0..listener.count]);
+}
+
 /// An app for the test of view: a title, a line of text and a hint.
 const Viewer = struct {
     pub fn handleKey(_: *Viewer, _: events.KeyEvent) Action {

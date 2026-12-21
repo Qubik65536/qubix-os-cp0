@@ -412,6 +412,8 @@ pub const Linux = struct {
             const line = control.unread()[0..length];
             control.skip(length + 1);
             const event = Event.parse(line) catch continue;
+            // The keys come from the keyboard. One from here too would act twice.
+            if (event == .key) continue;
             if (event == .focus) {
                 // A key held before is not this app's to repeat, nor to tap.
                 self.repeater.held = null;
