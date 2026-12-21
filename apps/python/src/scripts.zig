@@ -136,28 +136,43 @@ test "the newest file comes first, and other files and hidden ones are left out"
     try std.testing.expectEqual(0, test_scripts.count);
 }
 
-test "a folder with more files than the list keeps the newest, long names too" {
+test "a folder with more files than the list keeps the newest, in any order" {
+    const io = std.testing.io;
+    const total: usize = max_entries + 20;
+    // The system gives a folder's files in an order of its own, so the newest are the last made
+    // once and the first made once.
+    for ([_]bool{ false, true }) |is_reversed| {
+        var directory = std.testing.tmpDir(.{});
+        defer directory.cleanup();
+        var name_buffer: [64]u8 = undefined;
+        for (0..total) |number| {
+            const name = try std.fmt.bufPrint(&name_buffer, "s{d}.py", .{number});
+            try directory.dir.writeFile(io, .{ .sub_path = name, .data = "" });
+            try setChanged(directory.dir, name, @intCast(1000 + if (is_reversed) total - number else number));
+        }
+        var buffer: [1024]u8 = undefined;
+        const path = buffer[0..try directory.dir.realPathFile(io, ".", &buffer)];
+        read(io, path, .python, &test_scripts);
+        try std.testing.expectEqual(max_entries, test_scripts.count);
+        const newest = try std.fmt.bufPrint(&name_buffer, "s{d}.py", .{if (is_reversed) 0 else total - 1});
+        try std.testing.expectEqualStrings(newest, test_scripts.entries[0].slice());
+        const oldest = try std.fmt.bufPrint(&name_buffer, "s{d}.py", .{if (is_reversed) total - 1 else 0});
+        try std.testing.expectEqual(null, test_scripts.find(oldest));
+    }
+}
+
+test "a long Chinese file name is listed" {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
-    var name_buffer: [64]u8 = undefined;
-    for (0..max_entries + 20) |number| {
-        const name = try std.fmt.bufPrint(&name_buffer, "s{d}.py", .{number});
-        try directory.dir.writeFile(io, .{ .sub_path = name, .data = "" });
-        try setChanged(directory.dir, name, @intCast(1000 + number));
-    }
-    // 60 Chinese characters take 180 bytes.
+    // 60 characters take 180 bytes.
     const characters: [60][3]u8 = @splat("\xe4\xbd\xa0".*);
-    const long = std.mem.asBytes(&characters) ++ ".py";
-    try directory.dir.writeFile(io, .{ .sub_path = long, .data = "" });
-    try setChanged(directory.dir, long, 9000);
+    const name = std.mem.asBytes(&characters) ++ ".py";
+    try directory.dir.writeFile(io, .{ .sub_path = name, .data = "" });
     var buffer: [1024]u8 = undefined;
     const path = buffer[0..try directory.dir.realPathFile(io, ".", &buffer)];
     read(io, path, .python, &test_scripts);
-    try std.testing.expectEqual(max_entries, test_scripts.count);
-    try std.testing.expectEqualStrings(long, test_scripts.entries[0].slice());
-    try std.testing.expectEqualStrings("s83.py", test_scripts.entries[1].slice());
-    try std.testing.expect(test_scripts.find("s21.py") != null and test_scripts.find("s20.py") == null);
+    try std.testing.expectEqualStrings(name, test_scripts.entries[0].slice());
 }
 
 test "Rust lists cargo projects beside its files, dated by their main file" {
