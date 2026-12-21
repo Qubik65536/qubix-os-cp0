@@ -216,8 +216,8 @@ the app adds. A long help scrolls with F/X or the arrows. Esc or Fn+H closes it.
 - Home, Search and Quick Controls add the keys that work everywhere: Fn+Tab, and Esc and Tab
   held. The lock screen has no help.
 - The lessons, the tour and the catalogue's guide have a help of their own on Fn+H.
-- A screen that draws its bars itself has a help once it names its keys, as Home does. Without
-  them the app gets Fn+H, as the games and the Christmas tree do.
+- A screen that draws its bars itself has a help once it names its keys, as Home and the games
+  do. Without them the app gets Fn+H, as the Christmas tree does.
 
 ## Search
 
@@ -1919,7 +1919,7 @@ holds. They are built from the kit's elements, and the kit marks the selected on
 tile of Home. The line under them says what happened and shows the page, such as `1 / 2`. An empty
 button sends nothing, so its hint bar shows `r name` in place of `ent send`; R works on every
 button. The hint bar has room for four keys, so `m edit` and `tab next` stay and `n page` is left
-out: the line shows the page, and Z/C turn it at the edge. Keys that the keyboard repeats while held do nothing outside the name fields: a held
+out: the line shows the page, Z/C turn it at the edge, and the [help](#help-on-fnh) has it. Keys that the keyboard repeats while held do nothing outside the name fields: a held
 Enter sends the protocol's own repeat codes, a held Tab switches once, and Enter held after
 saving a learned command doesn't send it.
 
@@ -2580,7 +2580,7 @@ what the photo keeps. The screen says `Starting the camera.` until the first fra
 there. Out of the front the app lets go of the camera, for other programs, and starts it
 again when it is back. A USB webcam is read through V4L2 (YUYV only); in the emulator `QUBIX_CAMERA` gives a drawn test scene or a PNG. The camera
 screen fills the display without the bars; Gallery has them, with the photo from edge to
-edge between them. It opens on the newest; Z goes to older photos and C to newer ones,
+edge between them. Fn+H lists the keys of the camera screen. Gallery opens on the newest; Z goes to older photos and C to newer ones,
 wrapping at the ends. Esc returns to the same zoom and framing. Tested headless, with
 stand-ins for the camera programs. On the device, checked on Dec 21, 2026: the picture is upright,
 a photo shows what the viewfinder framed at 1× and zoomed, one press takes one photo, and
@@ -2694,10 +2694,12 @@ through the kit once it sees the result. Leaving the app then brings the guide
 back as **done**. Without the report it comes back as **tried**. Tried examples
 count apart in the progress, and All topics marks them **Tried**.
 
-The kit, the C interface and the system handle the report today; no app sends
-it yet, so the 13 examples still come back as tried. The names are stable, so
-an app can compare them. Settings and GPS get a name too, but the system checks
-their examples itself.
+*Built; tested headless, not yet tried on a device.* All 24 examples can come
+back as done. An example stays tried when the app is left before its result
+shows, or when the result can't happen, such as a talk without a radio. Only the
+keys of the user count, not what the app shows when it opens. The names are
+stable, so an app can compare them. Settings and GPS get a name too, but the
+system checks their examples itself.
 
 | Example | Name | The app reports it done when |
 | --- | --- | --- |
@@ -2708,12 +2710,12 @@ their examples itself.
 | Messages and Radio | `messages-radio` | a talk is sent on Radio, and Tab is back in Chat |
 | NFC cards | `nfc-share` | Share opens for the note of the tag |
 | Camera | `camera-zoom` | a photo taken zoomed in opens in Gallery |
-| Keyboard and mouse | `keyboard-mouse` | Modes switches to Mouse |
-| Audio scope | `scope-clipping` | Waveform shows, the view that marks clipping |
-| Sub-GHz listener | `listener-bursts` | Bursts shows the recent bursts |
+| Keyboard and mouse | `keyboard-mouse` | Modes switches from Type to Mouse |
+| Audio scope | `scope-clipping` | a change of view brings Waveform, which marks clipping |
+| Sub-GHz listener | `listener-bursts` | a change of view brings Bursts, the recent bursts |
 | Infrared remote | `infrared-back` | after the Sound remote, the TV page with Back shows |
 | Linux terminal | `terminal-columns` | the view switched to 80 columns and back to 40 |
-| Run a script | `python-output` | a script has run to its end, with its output and exit status |
+| Run a script | `python-output` | a script has run to its end in the app, not stopped, with its exit status below its output |
 | Settings | `settings-timeout` | (checked by the system) |
 | GPS track | `gps-record` | (checked by the system) |
 

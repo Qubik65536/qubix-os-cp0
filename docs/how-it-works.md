@@ -661,7 +661,7 @@ The help draws the app first, so what shows is always the current screen's, in t
 drawn in. When it opens, the app gets the releases of the keys that are down, and when it
 closes, the keys still down stay with the help, as in any change of screen. Meanwhile the app
 gets its ticks and no keys. A screen without the Ui calls `kit.help.offer(context, &hints,
-&others)` in `render`, as Home does; if it doesn't, it gets Fn+H itself. `kit.help.open()` in
+&others)` in `render`, as Home and the games do; if it doesn't, it gets Fn+H itself. `kit.help.open()` in
 `handleKey` opens the help with another key, as the Key hints demo does with Enter.
 
 Installed apps live in `QUBIX_APPS`, or else `~/.local/share/qubix/apps`, the same place on
@@ -831,8 +831,9 @@ brings it back; opened for it while a copy without the example is open, it start
 names are `files-rename`, `editor-find`, `calculator-plot`, `store-code`, `messages-radio`,
 `nfc-share`, `camera-zoom`, `keyboard-mouse`, `scope-clipping`, `listener-bursts`,
 `infrared-back`, `terminal-columns` and `python-output`, and `settings-timeout` and
-`gps-record`, whose examples the system checks itself. No app reports yet. See
-[design](design.md#first-boot-and-keyboard-guide) for what each app should see.
+`gps-record`, whose examples the system checks itself. An app reports where the key, the tick
+or the end of a command brings the result, never while it draws, so a state it opens with
+doesn't count. See [design](design.md#first-boot-and-keyboard-guide) for what each app should see.
 
 ## Apps from a template
 
