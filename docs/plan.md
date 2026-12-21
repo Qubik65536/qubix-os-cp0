@@ -418,7 +418,10 @@ and how it is checked, and what is left to check on the device.
   - [ ] E2. Browser and native catalogues comparable
   - [ ] E3. The individual lesson corrections
 - From the owner
-  - [ ] T1. Terminal leaves too little room for the command at 40 columns
+  - [x] T1. Terminal leaves too little room for the command at 40 columns. Terminal now starts
+    the shell with a short prompt, the folder's last name and `$ `, also over a long PS1 in
+    ~/.bashrc, and shows a "user@host: path" title as the path alone. Live bash test on macOS;
+    on the device (Dec 21), `home $` then `share $` after `cd /usr/share`.
   - [ ] T2. An app's title takes too much of the title bar
 - End-to-end checks
   - [ ] Create, run, change and test a fresh Counter app
