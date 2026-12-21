@@ -28,16 +28,15 @@ struct TextEntry {
         line.set_text("");
     }
 
+    /// The field gets every key first, releases too: while a word is spelled in Pinyin, Enter
+    /// and Esc are its own. The keys it leaves act once for each press.
     Reply handle_key(const qubix::Key &key) {
-        if (!key.down) return Reply::stay;
+        if (line.key(key) != qubix::FieldOutcome::ignored || !key.down || key.repeat) return Reply::stay;
         if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
         if (qubix::is(key, QUBIX_KEY_ENTER)) {
             commit();
         } else if (key.ctrl && qubix::is_character(key) && key.character == 'u') {
             line.set_text("");
-        } else if ((qubix::is_character(key) && !key.ctrl && !key.alt) || qubix::is(key, QUBIX_KEY_SPACE) || qubix::is(key, QUBIX_KEY_BACKSPACE)) {
-            // The field takes characters, Space and Backspace, and nothing else.
-            line.key(key);
         }
         return Reply::stay;
     }
@@ -52,7 +51,7 @@ struct TextEntry {
         for (size_t index = 0; index < count; index++) lines.child(ui.text(committed[index]).color(index == 0 ? Role::name : Role::text));
         ui.add(ui.input(line, "~$"),
                ui.column().padding(Space::small).gap(Space::medium).children(
-                   ui.textf("{} of {} characters", line.text().size(), limit),
+                   ui.textf("{} of {} bytes", line.text().size(), limit),
                    lines));
     }
 };
@@ -66,8 +65,8 @@ extern constexpr Demo demo = Demo::of<TextEntry>({
         .category = Category::input,
         .terms = terms,
         .use = "Typing into a field. Plain letters type, so they cannot move.",
-        .keys = "Type fxzc: they appear as text. Backspace deletes, Ctrl+U clears, Enter commits.",
-        .result = "The field stops at 30 characters. Committed lines list below, newest first.",
+        .keys = "Type fxzc: they appear as text. Ctrl+Space types Pinyin. Ctrl+U clears, Enter commits.",
+        .result = "The field stops at 30 bytes: a Chinese character takes 3. Committed lines list below.",
     },
     .file = "text_entry",
 });

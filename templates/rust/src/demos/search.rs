@@ -2,7 +2,7 @@
 
 use crate::demo::{Category, Demo, Info, Reply};
 use crate::qubix::{
-    key, EmptyStateOptions, Field, FieldOutcome, Hint, Key, ListEvent, ListItem, ListOptions, ListState, Ui,
+    EmptyStateOptions, Field, FieldOutcome, Hint, Key, ListEvent, ListItem, ListOptions, ListState, Ui,
 };
 use crate::ui::find_ignore_case;
 
@@ -38,17 +38,16 @@ impl Default for Search {
 }
 
 impl Demo for Search {
+    /// The field gets every key first, releases too, as in the catalogue's search. A new query
+    /// starts at the first match, and the keys the field leaves move through the matches.
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
-            return Reply::Stay;
-        }
-        // The field takes characters, even with Alt, Space and Backspace. A new query starts
-        // at the first match.
-        if (key.is(key::CHARACTER) && !key.ctrl) || key.is(key::SPACE) || key.is(key::BACKSPACE) {
-            if self.query.key(Key { alt: false, ..*key }) == FieldOutcome::Changed || key.is(key::BACKSPACE) {
+        match self.query.key(*key) {
+            FieldOutcome::Changed => {
                 self.list.selected = 0;
+                return Reply::Stay;
             }
-            return Reply::Stay;
+            FieldOutcome::Used => return Reply::Stay,
+            FieldOutcome::Ignored => {}
         }
         let found = matches(self.query.text());
         if self.list.handle_key(key, found.len()) == Some(ListEvent::Cancel) {

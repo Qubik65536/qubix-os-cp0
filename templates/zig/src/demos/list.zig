@@ -27,16 +27,20 @@ const List = struct {
     list: kit.ListState = .{ .rows = 4, .typing = true },
     opened: ?[]const u8 = null,
 
+    /// The field gets every key first, releases too, as in the catalogue's search. The keys it
+    /// leaves move through what it found.
     pub fn handleKey(self: *List, event: kit.KeyEvent) Reply {
-        if (!event.down) return .stay;
         if (self.opened != null) {
-            if (event.is(.esc)) self.opened = null;
+            if (event.phase() == .press and event.is(.esc)) self.opened = null;
             return .stay;
         }
-        // As in the other templates, the field takes letters and Backspace, and nothing else.
-        if (event.key == .character or event.is(.backspace)) {
-            if (self.query.handleKey(event) != .ignored) self.list.selected = 0;
-            return .stay;
+        switch (self.query.handleKey(event)) {
+            .changed => {
+                self.list.selected = 0;
+                return .stay;
+            },
+            .used => return .stay,
+            .ignored => {},
         }
         var buffer: [names.len][]const u8 = undefined;
         const found = matches(self.query.text(), &buffer);

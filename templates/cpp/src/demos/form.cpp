@@ -52,6 +52,15 @@ struct Form {
         quantity.set_text("12");
     }
 
+    /// The text field with the focus, if the focus is on one.
+    qubix::Field *field() { return focus == Field::name ? &name : focus == Field::quantity ? &quantity : nullptr; }
+
+    /// A field that loses the focus drops a word being spelled, so it can't reach the next.
+    void move_focus(int by) {
+        if (qubix::Field *left = field()) left->leave();
+        focus = moved(focus, by);
+    }
+
     void save() {
         auto value = whole_number(quantity.text());
         if (!value) {
@@ -66,30 +75,26 @@ struct Form {
         message = "Saved.";
     }
 
+    /// The focused field gets every key first, releases too, as in the catalogue's search: it
+    /// types Space, and Ctrl+Space switches it to Pinyin. Moving the focus repeats while a key
+    /// is held; Enter and Esc act once for each press.
     Reply handle_key(const qubix::Key &key) {
+        if (qubix::Field *typing = field()) {
+            switch (typing->key(key)) {
+            case qubix::FieldOutcome::changed: message = {}; return Reply::stay;
+            case qubix::FieldOutcome::used: return Reply::stay;
+            case qubix::FieldOutcome::ignored: break;
+            }
+        }
         if (!key.down) return Reply::stay;
-        if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
-        if (qubix::is(key, QUBIX_KEY_TAB) || qubix::is(key, QUBIX_KEY_DOWN)) {
-            focus = moved(focus, 1);
-            return Reply::stay;
-        }
-        if (qubix::is(key, QUBIX_KEY_UP)) {
-            focus = moved(focus, 2);
-            return Reply::stay;
-        }
-        if (qubix::is(key, QUBIX_KEY_ENTER)) {
+        if (qubix::is(key, QUBIX_KEY_TAB) || qubix::is(key, QUBIX_KEY_DOWN)) move_focus(1);
+        else if (qubix::is(key, QUBIX_KEY_UP)) move_focus(2);
+        else if (key.repeat) return Reply::stay;
+        else if (qubix::is(key, QUBIX_KEY_ESC)) return Reply::leave;
+        else if (qubix::is(key, QUBIX_KEY_ENTER)) {
             if (focus == Field::save) save();
-            else focus = moved(focus, 1);
-            return Reply::stay;
+            else move_focus(1);
         }
-        // The fields take characters, even with Alt, and Backspace.
-        qubix::Field *typing = focus == Field::name ? &name : focus == Field::quantity ? &quantity : nullptr;
-        if (typing && ((qubix::is_character(key) && !key.ctrl) || qubix::is(key, QUBIX_KEY_BACKSPACE))) {
-            qubix::Key plain = key;
-            plain.alt = false;
-            typing->key(plain);
-        }
-        message = {};
         return Reply::stay;
     }
 
@@ -118,7 +123,7 @@ extern constexpr Demo demo = Demo::of<Form>({
         .category = Category::recipes,
         .terms = terms,
         .use = "Several fields, Tab between them, and checks before saving.",
-        .keys = "Tab to Quantity, type x, then Save with Enter. Fix it and save again.",
+        .keys = "Tab to Quantity, type x, then Save with Enter. Fix it and save again. Ctrl+Space types Pinyin.",
         .result = "An invalid quantity is refused and the stored value stays.",
     },
     .file = "form",

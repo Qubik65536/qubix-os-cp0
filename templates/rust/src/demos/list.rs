@@ -52,22 +52,22 @@ impl Default for List {
 }
 
 impl Demo for List {
+    /// The field gets every key first, releases too, as in the catalogue's search. The keys it
+    /// leaves move through what it found.
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
-            return Reply::Stay;
-        }
         if self.opened.is_some() {
-            if key.is(key::ESC) {
+            if key.down && !key.repeat && key.is(key::ESC) {
                 self.opened = None;
             }
             return Reply::Stay;
         }
-        // As in the other templates, the field takes letters and Backspace, and nothing else.
-        if key.is(key::CHARACTER) || key.is(key::BACKSPACE) {
-            if self.query.key(*key) != FieldOutcome::Ignored {
+        match self.query.key(*key) {
+            FieldOutcome::Changed => {
                 self.list.selected = 0;
+                return Reply::Stay;
             }
-            return Reply::Stay;
+            FieldOutcome::Used => return Reply::Stay,
+            FieldOutcome::Ignored => {}
         }
         let mut buffer = [""; NAMES.len()];
         let found = matches(self.query.text(), &mut buffer);

@@ -37,15 +37,13 @@ struct Search {
     /// Four rows show. Letters type, so only the arrows move.
     qubix::ListState list{.rows = 4, .typing = true};
 
+    /// The field gets every key first, releases too, as in the catalogue's search. A new query
+    /// starts at the first match, and the keys the field leaves move through the matches.
     Reply handle_key(const qubix::Key &key) {
-        if (!key.down) return Reply::stay;
-        // The field takes characters, even with Alt, Space and Backspace. A new query starts
-        // at the first match.
-        if ((qubix::is_character(key) && !key.ctrl) || qubix::is(key, QUBIX_KEY_SPACE) || qubix::is(key, QUBIX_KEY_BACKSPACE)) {
-            qubix::Key plain = key;
-            plain.alt = false;
-            if (query.key(plain) == qubix::FieldOutcome::changed || qubix::is(key, QUBIX_KEY_BACKSPACE)) list.selected = 0;
-            return Reply::stay;
+        switch (query.key(key)) {
+        case qubix::FieldOutcome::changed: list.selected = 0; return Reply::stay;
+        case qubix::FieldOutcome::used: return Reply::stay;
+        case qubix::FieldOutcome::ignored: break;
         }
         Matches buffer;
         auto found = matches(query.text(), buffer);

@@ -19,16 +19,16 @@ let matches () =
   let query = Qubix.field_text query in
   Array.of_list (List.filter (fun (name, _) -> contains name query) (Array.to_list items))
 
+(* The field gets every key first, releases too, as in the catalogue's search. A new query starts
+   at the first match, and the keys the field leaves move through the matches. *)
 let handle_key (key : Qubix.key) : Demo.reply =
-  if not key.down then Stay
-  else if (Qubix.character key <> None && not key.ctrl) || Qubix.is key Qubix.Key.space || Qubix.is key Qubix.Key.backspace then begin
-    (* The field takes characters, even with Alt, Space and Backspace. A new query starts at
-       the first match. *)
-    if Qubix.field_key query { key with alt = false } = Changed || Qubix.is key Qubix.Key.backspace then rows.selected <- 0;
-    Stay
-  end
-  else
-    match Qubix.List_state.handle_key rows key (Array.length (matches ())) with Some Cancel -> Leave | _ -> Stay
+  match Qubix.field_key query key with
+  | Changed ->
+      rows.selected <- 0;
+      Stay
+  | Used -> Stay
+  | Ignored -> (
+      match Qubix.List_state.handle_key rows key (Array.length (matches ())) with Some Cancel -> Leave | _ -> Stay)
 
 let view () =
   let open Qubix.Ui in

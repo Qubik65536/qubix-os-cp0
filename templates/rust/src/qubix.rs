@@ -658,7 +658,8 @@ impl Field {
         unsafe { qubix_field_composing(self.id) }
     }
 
-    /// Drops a word being spelled, when the field loses focus.
+    /// Drops a word being spelled and lets go of a key its input method holds, when the field
+    /// loses focus.
     pub fn leave(&mut self) {
         unsafe { qubix_field_leave(self.id) }
     }

@@ -21,25 +21,27 @@ let matches () =
   let at_start, inside = List.partition (fun name -> find name query = Some 0) (Array.to_list names) in
   Array.of_list (at_start @ List.filter (fun name -> find name query <> None) inside)
 
+(* The field gets every key first, releases too, as in the catalogue's search. The keys it leaves
+   move through what it found. *)
 let handle_key (key : Qubix.key) : Demo.reply =
-  if not key.down then Stay
-  else if !opened <> None then begin
-    if Qubix.is key Qubix.Key.esc then opened := None;
-    Stay
-  end
-  else if Qubix.character key <> None || Qubix.is key Qubix.Key.backspace then begin
-    (* As in the other templates, the field takes letters and Backspace, and nothing else. *)
-    if Qubix.field_key query key <> Ignored then rows.selected <- 0;
+  if !opened <> None then begin
+    if key.down && (not key.repeat) && Qubix.is key Qubix.Key.esc then opened := None;
     Stay
   end
   else
-    let found = matches () in
-    match Qubix.List_state.handle_key rows key (Array.length found) with
-    | Some (Confirm index) ->
-        opened := Some found.(index);
+    match Qubix.field_key query key with
+    | Changed ->
+        rows.selected <- 0;
         Stay
-    | Some Cancel -> Leave
-    | Some (Select _) | None -> Stay
+    | Used -> Stay
+    | Ignored -> (
+        let found = matches () in
+        match Qubix.List_state.handle_key rows key (Array.length found) with
+        | Some (Confirm index) ->
+            opened := Some found.(index);
+            Stay
+        | Some Cancel -> Leave
+        | Some (Select _) | None -> Stay)
 
 let view () =
   let open Qubix.Ui in

@@ -266,7 +266,8 @@ class Field {
     void set_text(std::string_view text) { qubix_field_set_text(id_, text.data(), text.size()); }
     /// Whether a word is being spelled in Pinyin.
     bool composing() const { return qubix_field_composing(id_); }
-    /// Drops a word being spelled, when the field loses focus.
+    /// Drops a word being spelled and lets go of a key its input method holds, when the field
+    /// loses focus.
     void leave() { qubix_field_leave(id_); }
     /// "EN" or "CN", for the title.
     std::string_view label() const {

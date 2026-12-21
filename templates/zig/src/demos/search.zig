@@ -30,15 +30,16 @@ const Search = struct {
     /// Four rows show. Letters type, so only the arrows move.
     list: kit.ListState = .{ .rows = 4, .typing = true },
 
+    /// The field gets every key first, releases too, as in the catalogue's search. A new query
+    /// starts at the first match, and the keys the field leaves move through the matches.
     pub fn handleKey(self: *Search, event: kit.KeyEvent) Reply {
-        if (!event.down) return .stay;
-        // The field takes characters, even with Alt, Space and Backspace. A new query starts
-        // at the first match.
-        if ((event.key == .character and !event.ctrl) or event.is(.space) or event.is(.backspace)) {
-            var plain = event;
-            plain.alt = false;
-            if (self.query.handleKey(plain) == .changed or event.is(.backspace)) self.list.selected = 0;
-            return .stay;
+        switch (self.query.handleKey(event)) {
+            .changed => {
+                self.list.selected = 0;
+                return .stay;
+            },
+            .used => return .stay,
+            .ignored => {},
         }
         var buffer: [items.len]Item = undefined;
         const found = matches(self.query.text(), &buffer);

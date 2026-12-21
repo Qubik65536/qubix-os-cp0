@@ -51,24 +51,37 @@ let line label label_width field ~focused =
          (if focused then input field ">" else text (Qubix.field_text field) |> color Name |> padding_left Medium);
        ]
 
+(* The text field with the focus, if the focus is on one. *)
+let field () = match !focus with Part -> Some name | Quantity -> Some quantity | Save -> None
+
+(* A field that loses the focus drops a word being spelled, so it can't reach the next. *)
+let move_focus towards =
+  Option.iter Qubix.field_leave (field ());
+  focus := towards !focus
+
+(* The focused field gets every key first, releases too, as in the catalogue's search: it types
+   Space, and Ctrl+Space switches it to Pinyin. Moving the focus repeats while a key is held;
+   Enter and Esc act once for each press. *)
 let handle_key (key : Qubix.key) : Demo.reply =
-  if not key.down then Stay
-  else if Qubix.is key Qubix.Key.esc then Leave
-  else begin
-    if Qubix.is key Qubix.Key.tab || Qubix.is key Qubix.Key.down then focus := next !focus
-    else if Qubix.is key Qubix.Key.up then focus := previous !focus
-    else if Qubix.is key Qubix.Key.enter then (if !focus = Save then save () else focus := next !focus)
-    else begin
-      (* The fields take characters, even with Alt, and Backspace. *)
-      let typing = match !focus with Part -> Some name | Quantity -> Some quantity | Save -> None in
-      (match typing with
-      | Some field when (Qubix.character key <> None && not key.ctrl) || Qubix.is key Qubix.Key.backspace ->
-          ignore (Qubix.field_key field { key with alt = false })
-      | _ -> ());
-      message := ""
-    end;
-    Stay
-  end
+  match Option.map (fun typing -> Qubix.field_key typing key) (field ()) with
+  | Some Changed ->
+      message := "";
+      Stay
+  | Some Used -> Stay
+  | Some Ignored | None ->
+      if not key.down then Stay
+      else if Qubix.is key Qubix.Key.tab || Qubix.is key Qubix.Key.down then (
+        move_focus next;
+        Stay)
+      else if Qubix.is key Qubix.Key.up then (
+        move_focus previous;
+        Stay)
+      else if key.repeat then Stay
+      else if Qubix.is key Qubix.Key.esc then Leave
+      else begin
+        if Qubix.is key Qubix.Key.enter then (if !focus = Save then save () else move_focus next);
+        Stay
+      end
 
 let view () =
   let open Qubix.Ui in
@@ -89,7 +102,7 @@ let demo =
       file = "form";
       terms = [ "validation"; "fields"; "tab"; "save" ];
       use_case = "Several fields, Tab between them, and checks before saving.";
-      keys = "Tab to Quantity, type x, then Save with Enter. Fix it and save again.";
+      keys = "Tab to Quantity, type x, then Save with Enter. Fix it and save again. Ctrl+Space types Pinyin.";
       result = "An invalid quantity is refused and the stored value stays.";
     }
     ~handle_key view

@@ -284,7 +284,8 @@ external field_key : field -> key -> field_outcome = "qubix_ml_field_key"
 external field_text : field -> string = "qubix_ml_field_text"
 external field_set_text : field -> string -> unit = "qubix_ml_field_set_text"
 
-(* Whether a word is being spelled in Pinyin; field_leave drops it when focus moves on. *)
+(* Whether a word is being spelled in Pinyin; field_leave drops it, and lets go of a key the input
+   method holds, when focus moves on. *)
 external field_composing : field -> bool = "qubix_ml_field_composing"
 external field_leave : field -> unit = "qubix_ml_field_leave"
 

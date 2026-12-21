@@ -1,15 +1,15 @@
 //! Text entry: a field where plain letters type, with Backspace and a line to commit.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, Field, Hint, Key, Role, Space, Ui};
+use crate::qubix::{key, Field, FieldOutcome, Hint, Key, Role, Space, Ui};
 
 pub static INFO: Info = Info {
     name: "Text entry",
     category: Category::Input,
     terms: &["drawTextField", "typing", "field", "input"],
     use_case: "Typing into a field. Plain letters type, so they cannot move.",
-    keys: "Type fxzc: they appear as text. Backspace deletes, Ctrl+U clears, Enter commits.",
-    result: "The field stops at 30 characters. Committed lines list below, newest first.",
+    keys: "Type fxzc: they appear as text. Ctrl+Space types Pinyin. Ctrl+U clears, Enter commits.",
+    result: "The field stops at 30 bytes: a Chinese character takes 3. Committed lines list below.",
 };
 
 const LIMIT: usize = 30;
@@ -39,8 +39,10 @@ impl TextEntry {
 }
 
 impl Demo for TextEntry {
+    /// The field gets every key first, releases too: while a word is spelled in Pinyin, Enter
+    /// and Esc are its own. The keys it leaves act once for each press.
     fn handle_key(&mut self, key: &Key) -> Reply {
-        if !key.down {
+        if self.line.key(*key) != FieldOutcome::Ignored || !key.down || key.repeat {
             return Reply::Stay;
         }
         if key.is(key::ESC) {
@@ -50,9 +52,6 @@ impl Demo for TextEntry {
             self.commit();
         } else if key.ctrl && key.character() == Some('u') {
             self.line.set_text("");
-        } else if (key.is(key::CHARACTER) && !key.ctrl && !key.alt) || key.is(key::SPACE) || key.is(key::BACKSPACE) {
-            // The field takes characters, Space and Backspace, and nothing else.
-            self.line.key(*key);
         }
         Reply::Stay
     }
@@ -72,7 +71,7 @@ impl Demo for TextEntry {
             ui.column()
                 .padding(Space::Small)
                 .gap(Space::Medium)
-                .children([ui.textf(format_args!("{} of {} characters", self.line.text().len(), LIMIT)), lines]),
+                .children([ui.textf(format_args!("{} of {} bytes", self.line.text().len(), LIMIT)), lines]),
         ]);
     }
 }

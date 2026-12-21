@@ -33,6 +33,21 @@ const Form = struct {
     saved: u32 = 12,
     message: []const u8 = "",
 
+    /// The text field with the focus, if the focus is on one.
+    fn field(self: *Form) ?*kit.TextField {
+        return switch (self.focus) {
+            .name => &self.name,
+            .quantity => &self.quantity,
+            .save => null,
+        };
+    }
+
+    /// A field that loses the focus drops a word being spelled, so it can't reach the next.
+    fn moveFocus(self: *Form, by: u8) void {
+        if (self.field()) |left| left.leave();
+        self.focus = moved(self.focus, by);
+    }
+
     fn save(self: *Form) void {
         const value = std.fmt.parseInt(u32, self.quantity.text(), 10) catch {
             self.message = "Quantity must be a whole number. Kept the last one.";
@@ -46,33 +61,30 @@ const Form = struct {
         self.message = "Saved.";
     }
 
+    /// The focused field gets every key first, releases too, as in the catalogue's search: it
+    /// types Space, and Ctrl+Space switches it to Pinyin. Moving the focus repeats while a key
+    /// is held; Enter and Esc act once for each press.
     pub fn handleKey(self: *Form, event: kit.KeyEvent) Reply {
+        if (self.field()) |typing| switch (typing.handleKey(event)) {
+            .changed => {
+                self.message = "";
+                return .stay;
+            },
+            .used => return .stay,
+            .ignored => {},
+        };
         if (!event.down) return .stay;
-        if (event.is(.esc)) return .leave;
         if (event.is(.tab) or event.is(.down)) {
-            self.focus = moved(self.focus, 1);
+            self.moveFocus(1);
+        } else if (event.is(.up)) {
+            self.moveFocus(2);
+        } else if (event.repeat) {
             return .stay;
+        } else if (event.is(.esc)) {
+            return .leave;
+        } else if (event.is(.enter)) {
+            if (self.focus == .save) self.save() else self.moveFocus(1);
         }
-        if (event.is(.up)) {
-            self.focus = moved(self.focus, 2);
-            return .stay;
-        }
-        if (event.is(.enter)) {
-            if (self.focus == .save) self.save() else self.focus = moved(self.focus, 1);
-            return .stay;
-        }
-        // The fields take characters, even with Alt, and Backspace.
-        const field: ?*kit.TextField = switch (self.focus) {
-            .name => &self.name,
-            .quantity => &self.quantity,
-            .save => null,
-        };
-        if (field) |typing| if ((event.key == .character and !event.ctrl) or event.is(.backspace)) {
-            var plain = event;
-            plain.alt = false;
-            _ = typing.handleKey(plain);
-        };
-        self.message = "";
         return .stay;
     }
 
@@ -101,7 +113,7 @@ pub const demo = Demo.of(Form, .{
         .category = .recipes,
         .terms = &.{ "validation", "fields", "tab", "save" },
         .use = "Several fields, Tab between them, and checks before saving.",
-        .keys = "Tab to Quantity, type x, then Save with Enter. Fix it and save again.",
+        .keys = "Tab to Quantity, type x, then Save with Enter. Fix it and save again. Ctrl+Space types Pinyin.",
         .result = "An invalid quantity is refused and the stored value stays.",
     },
     .file = "form",

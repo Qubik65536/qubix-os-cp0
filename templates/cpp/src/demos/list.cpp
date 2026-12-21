@@ -34,16 +34,17 @@ struct List {
     qubix::ListState list{.rows = 4, .typing = true};
     std::optional<std::string_view> opened;
 
+    /// The field gets every key first, releases too, as in the catalogue's search. The keys it
+    /// leaves move through what it found.
     Reply handle_key(const qubix::Key &key) {
-        if (!key.down) return Reply::stay;
         if (opened) {
-            if (qubix::is(key, QUBIX_KEY_ESC)) opened.reset();
+            if (key.down && !key.repeat && qubix::is(key, QUBIX_KEY_ESC)) opened.reset();
             return Reply::stay;
         }
-        // As in the other templates, the field takes letters and Backspace, and nothing else.
-        if (qubix::is_character(key) || qubix::is(key, QUBIX_KEY_BACKSPACE)) {
-            if (query.key(key) != qubix::FieldOutcome::ignored) list.selected = 0;
-            return Reply::stay;
+        switch (query.key(key)) {
+        case qubix::FieldOutcome::changed: list.selected = 0; return Reply::stay;
+        case qubix::FieldOutcome::used: return Reply::stay;
+        case qubix::FieldOutcome::ignored: break;
         }
         Matches buffer;
         auto found = matches(query.text(), buffer);

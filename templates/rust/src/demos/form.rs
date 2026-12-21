@@ -1,14 +1,16 @@
 //! Form: two fields and a save, with validation that keeps the last good value.
 
 use crate::demo::{Category, Demo, Info, Reply};
-use crate::qubix::{key, text_width, Align, Element, Field, Hint, Key, ListItem, Role, Space, Ui, FIELD_HEIGHT};
+use crate::qubix::{
+    key, text_width, Align, Element, Field, FieldOutcome, Hint, Key, ListItem, Role, Space, Ui, FIELD_HEIGHT,
+};
 
 pub static INFO: Info = Info {
     name: "Form",
     category: Category::Recipes,
     terms: &["validation", "fields", "tab", "save"],
     use_case: "Several fields, Tab between them, and checks before saving.",
-    keys: "Tab to Quantity, type x, then Save with Enter. Fix it and save again.",
+    keys: "Tab to Quantity, type x, then Save with Enter. Fix it and save again. Ctrl+Space types Pinyin.",
     result: "An invalid quantity is refused and the stored value stays.",
 };
 
@@ -79,6 +81,23 @@ fn whole_number(text: &str) -> Option<u32> {
 }
 
 impl Form {
+    /// The text field with the focus, if the focus is on one.
+    fn field(&mut self) -> Option<&mut Field> {
+        match self.focus {
+            Focus::Name => Some(&mut self.name),
+            Focus::Quantity => Some(&mut self.quantity),
+            Focus::Save => None,
+        }
+    }
+
+    /// A field that loses the focus drops a word being spelled, so it can't reach the next.
+    fn move_focus(&mut self, by: usize) {
+        if let Some(left) = self.field() {
+            left.leave();
+        }
+        self.focus = moved(self.focus, by);
+    }
+
     fn save(&mut self) {
         let Some(value) = whole_number(self.quantity.text()) else {
             self.message = "Quantity must be a whole number. Kept the last one.";
@@ -94,41 +113,38 @@ impl Form {
 }
 
 impl Demo for Form {
+    /// The focused field gets every key first, releases too, as in the catalogue's search: it
+    /// types Space, and Ctrl+Space switches it to Pinyin. Moving the focus repeats while a key
+    /// is held; Enter and Esc act once for each press.
     fn handle_key(&mut self, key: &Key) -> Reply {
+        if let Some(typing) = self.field() {
+            match typing.key(*key) {
+                FieldOutcome::Changed => {
+                    self.message = "";
+                    return Reply::Stay;
+                }
+                FieldOutcome::Used => return Reply::Stay,
+                FieldOutcome::Ignored => {}
+            }
+        }
         if !key.down {
             return Reply::Stay;
         }
-        if key.is(key::ESC) {
-            return Reply::Leave;
-        }
         if key.is(key::TAB) || key.is(key::DOWN) {
-            self.focus = moved(self.focus, 1);
+            self.move_focus(1);
+        } else if key.is(key::UP) {
+            self.move_focus(2);
+        } else if key.repeat {
             return Reply::Stay;
-        }
-        if key.is(key::UP) {
-            self.focus = moved(self.focus, 2);
-            return Reply::Stay;
-        }
-        if key.is(key::ENTER) {
+        } else if key.is(key::ESC) {
+            return Reply::Leave;
+        } else if key.is(key::ENTER) {
             if self.focus == Focus::Save {
                 self.save();
             } else {
-                self.focus = moved(self.focus, 1);
-            }
-            return Reply::Stay;
-        }
-        // The fields take characters, even with Alt, and Backspace.
-        let field = match self.focus {
-            Focus::Name => Some(&mut self.name),
-            Focus::Quantity => Some(&mut self.quantity),
-            Focus::Save => None,
-        };
-        if let Some(typing) = field {
-            if (key.is(key::CHARACTER) && !key.ctrl) || key.is(key::BACKSPACE) {
-                typing.key(Key { alt: false, ..*key });
+                self.move_focus(1);
             }
         }
-        self.message = "";
         Reply::Stay
     }
 

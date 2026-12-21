@@ -13,16 +13,14 @@ let commit () =
     Qubix.field_set_text line ""
   end
 
+(* The field gets every key first, releases too: while a word is spelled in Pinyin, Enter and Esc
+   are its own. The keys it leaves act once for each press. *)
 let handle_key (key : Qubix.key) : Demo.reply =
-  if not key.down then Stay
+  if Qubix.field_key line key <> Ignored || (not key.down) || key.repeat then Stay
   else if Qubix.is key Qubix.Key.esc then Leave
   else begin
     if Qubix.is key Qubix.Key.enter then commit ()
-    else if key.ctrl && Qubix.character key = Some 'u' then Qubix.field_set_text line ""
-    else if (Qubix.character key <> None && (not key.ctrl) && not key.alt) || Qubix.is key Qubix.Key.space || Qubix.is key Qubix.Key.backspace
-    then
-      (* The field takes characters, Space and Backspace, and nothing else. *)
-      ignore (Qubix.field_key line key);
+    else if key.ctrl && Qubix.character key = Some 'u' then Qubix.field_set_text line "";
     Stay
   end
 
@@ -33,7 +31,7 @@ let view () =
   add (input line "~$");
   column () |> padding Small |> gap Medium
   |> children
-       [ text (Printf.sprintf "%d of %d characters" (String.length (Qubix.field_text line)) limit); column () |> gap Small |> children lines ]
+       [ text (Printf.sprintf "%d of %d bytes" (String.length (Qubix.field_text line)) limit); column () |> gap Small |> children lines ]
   |> add
 
 let demo =
@@ -44,7 +42,7 @@ let demo =
       file = "text_entry";
       terms = [ "drawTextField"; "typing"; "field"; "input" ];
       use_case = "Typing into a field. Plain letters type, so they cannot move.";
-      keys = "Type fxzc: they appear as text. Backspace deletes, Ctrl+U clears, Enter commits.";
-      result = "The field stops at 30 characters. Committed lines list below, newest first.";
+      keys = "Type fxzc: they appear as text. Ctrl+Space types Pinyin. Ctrl+U clears, Enter commits.";
+      result = "The field stops at 30 bytes: a Chinese character takes 3. Committed lines list below.";
     }
     ~handle_key view

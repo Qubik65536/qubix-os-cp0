@@ -27,16 +27,15 @@ const TextEntry = struct {
         self.line.setText("");
     }
 
+    /// The field gets every key first, releases too: while a word is spelled in Pinyin, Enter
+    /// and Esc are its own. The keys it leaves act once for each press.
     pub fn handleKey(self: *TextEntry, event: kit.KeyEvent) Reply {
-        if (!event.down) return .stay;
+        if (self.line.handleKey(event) != .ignored or event.phase() != .press) return .stay;
         if (event.is(.esc)) return .leave;
         if (event.is(.enter)) {
             self.commit();
         } else if (event.ctrl and event.key == .character and event.key.character == 'u') {
             self.line.setText("");
-        } else if ((event.key == .character and !event.ctrl and !event.alt) or event.is(.space) or event.is(.backspace)) {
-            // The field takes characters, Space and Backspace, and nothing else.
-            _ = self.line.handleKey(event);
         }
         return .stay;
     }
@@ -54,7 +53,7 @@ const TextEntry = struct {
         ui.add(.{
             ui.input(&self.line, "~$"),
             ui.column().padding(.small).gap(.medium).children(.{
-                ui.textf("{d} of {d} characters", .{ self.line.text().len, limit }),
+                ui.textf("{d} of {d} bytes", .{ self.line.text().len, limit }),
                 lines,
             }),
         });
@@ -67,8 +66,8 @@ pub const demo = Demo.of(TextEntry, .{
         .category = .input,
         .terms = &.{ "drawTextField", "typing", "field", "input" },
         .use = "Typing into a field. Plain letters type, so they cannot move.",
-        .keys = "Type fxzc: they appear as text. Backspace deletes, Ctrl+U clears, Enter commits.",
-        .result = "The field stops at 30 characters. Committed lines list below, newest first.",
+        .keys = "Type fxzc: they appear as text. Ctrl+Space types Pinyin. Ctrl+U clears, Enter commits.",
+        .result = "The field stops at 30 bytes: a Chinese character takes 3. Committed lines list below.",
     },
     .file = "text_entry",
 });
