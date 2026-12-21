@@ -68,6 +68,17 @@ pub fn scope(writer: *std.Io.Writer, now_ms: i64, khz: u32, seconds: []const ?i1
     }
 }
 
+/// Why a reading wasn't saved, in plain words.
+pub fn reason(err: anyerror) []const u8 {
+    return switch (err) {
+        error.NoHomeFolder => "no home folder",
+        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => "~/sub-ghz is read-only",
+        error.NoSpaceLeft, error.DiskQuota => "the disk is full",
+        error.NoBurst => "the burst is gone",
+        else => "can't write ~/sub-ghz",
+    };
+}
+
 /// Writes a reading into ~/sub-ghz under a new name, from the local time. Returns the name.
 pub fn save(io: std.Io, home: []const u8, time: kit.time.DateTime, text: []const u8, name_buffer: *[40]u8) ![]const u8 {
     var home_folder = try std.Io.Dir.cwd().openDir(io, home, .{});
@@ -85,6 +96,8 @@ pub fn save(io: std.Io, home: []const u8, time: kit.time.DateTime, text: []const
             error.PathAlreadyExists => continue,
             else => return err,
         };
+        // A file that fails part way is no reading.
+        errdefer folder.deleteFile(io, name) catch {};
         defer file.close(io);
         var buffer: [1024]u8 = undefined;
         var writer = file.writer(io, &buffer);

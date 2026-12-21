@@ -235,6 +235,7 @@ pub const Listener = struct {
         self.saved_left_ms = saved_ms;
         self.save_error = null;
         self.writeReading(&writer) catch |err| {
+            std.log.info("reading not written: {t}", .{err});
             self.save_error = err;
             return;
         };
@@ -243,6 +244,7 @@ pub const Listener = struct {
             return;
         }
         self.saved_len = (readings.save(self.io, self.home, self.zone.local(@divFloor(self.now_ms, 1000)), writer.buffered(), &self.saved_name) catch |err| {
+            std.log.info("reading not saved: {t}", .{err});
             self.save_error = err;
             return;
         }).len;
@@ -354,7 +356,7 @@ pub const Listener = struct {
     }
 
     fn savedText(self: *const Listener, ui: *kit.Ui) []const u8 {
-        if (self.save_error) |err| return ui.print("not saved: {t}", .{err});
+        if (self.save_error) |err| return ui.print("not saved: {s}", .{readings.reason(err)});
         return ui.print("saved {s}", .{self.saved_name[0..self.saved_len]});
     }
 
@@ -522,6 +524,30 @@ test "an older burst stays selected across views, and Enter saves that one" {
     renderBoth(listener);
     play(listener, saved_ms);
     try std.testing.expectEqual(0, listener.saved_left_ms);
+}
+
+test "a reading that can't be saved says why in plain words" {
+    // Windows has no Unix modes, and Zig's library can't set its permissions yet.
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var home = std.testing.tmpDir(.{});
+    defer home.cleanup();
+    try home.dir.createDir(io, readings.folder_name, .default_dir);
+    try home.dir.setFilePermissions(io, readings.folder_name, @fromBackingInt(0o555), .{});
+    defer home.dir.setFilePermissions(io, readings.folder_name, .default_dir, .{}) catch {};
+    // Root writes anyway, so the test means nothing there.
+    if (home.dir.createFile(io, readings.folder_name ++ "/probe", .{})) |probe| {
+        probe.close(io);
+        return error.SkipZigTest;
+    } else |_| {}
+    var path_buffer: [1024]u8 = undefined;
+    const listener = startSample();
+    listener.home = path_buffer[0..try home.dir.realPathFile(io, ".", &path_buffer)];
+    play(listener, 1000);
+    _ = press(listener, .{ .named = .enter });
+    const theme = kit.BuiltInTheme.default.load();
+    var ui: kit.Ui = .begin(&test_canvas, .{ .theme = &theme, .status = .{} });
+    try std.testing.expectEqualStrings("not saved: ~/sub-ghz is read-only", listener.savedText(&ui));
 }
 
 test "without a radio, and in every view for the pictures, it renders" {
