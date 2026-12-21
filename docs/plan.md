@@ -389,9 +389,18 @@ Record the checks run, outstanding device checks and the next group here.
 and how it is checked, and what is left to check on the device.
 
 - Group 1, input
-  - [ ] B1. Who owns each press, repeat and release
-  - [ ] B2. One focus and text input contract (the input parts)
-  - [ ] E3. The lessons affected by input (Calculator's language toggles, Enter held into a demo)
+  - [x] B1. Who owns each press, repeat and release. A press's repeats and release go only to
+    who saw it go down (`kit.HeldKeys`, `KeyEvent.phase()`); a transition hands held keys
+    over; a fresh press always counts. Tests fail without each fix. On the device (Dec 21,
+    injected keys): holding Esc over Terminal goes Home, Fn+Tab opens the switcher once, and
+    an Enter held on a tile opens it once without reaching the shell. Still to check with
+    real keys: Sym and Fn flags in the Modifiers demo, Esc and Tab held over an app.
+    Follow-ups in Tailscale, Recorder and Keyboard are under way.
+  - [x] B2. One focus and text input contract (the input parts). Releases reach the text
+    field; two Ctrl+Space taps restore English in Calculator; fields in Text entry, Form,
+    List and Search get every key first.
+  - [x] E3. The lessons affected by input: a held Enter into a demo, Help over Hold key,
+    Ctrl+C in Slider, Checkbox toggling once, Modifiers and Key events showing every flag.
 - Group 2, screen and control contracts
   - [ ] A1. A screen's view returns `kit.Screen`
   - [ ] A2. Composition predictable from the type and method name
