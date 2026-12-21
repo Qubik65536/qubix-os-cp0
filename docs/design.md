@@ -1143,7 +1143,8 @@ A program that asks for bracketed paste (mode 2004), as bash and `vi` do, gets t
 `ESC[200~` and `ESC[201~` instead, with its line ends unchanged: it knows then that the text
 wasn't typed, and bash waits for Enter before it runs any of it. An `ESC[201~` inside the text is
 taken out, so a paste can't end early and run as typed commands. A program that reads slowly
-gets a long paste in parts, without a pause in the app, and the next keys go after it. While a
+gets a long paste in parts, without a pause in the app, and the next keys go after it. Ctrl+C
+drops what it hasn't taken yet. While a
 long one waits, another that doesn't fit is refused: `the last paste isn't done yet`. An empty
 clipboard, or one that can't be read, says so in a notification until the next key. Fn+Ctrl+V
 sends Ctrl+V itself to the program.

@@ -379,6 +379,15 @@ pub const Terminal = struct {
         if (bracketed) self.send(keys.paste_end);
     }
 
+    /// Ctrl+C stops a paste too: what the program hasn't taken yet is dropped. A program that was
+    /// promised an end of the paste still gets it.
+    fn dropPaste(self: *Terminal) void {
+        if (self.outbox.isEmpty()) return;
+        self.outbox.start = 0;
+        self.outbox.end = 0;
+        if (self.grid.bracketed_paste) self.send(keys.paste_end);
+    }
+
     /// Puts what the program copied with OSC 52 on the clipboard.
     fn keepCopy(self: *Terminal, copy: grids.Copy) void {
         const shared = self.clipboard orelse return;
@@ -488,7 +497,9 @@ pub const Terminal = struct {
             return .none;
         }
         var buffer: [keys.max_length]u8 = undefined;
-        self.send(keys.encode(event, self.grid.application_cursor, &buffer));
+        const bytes = keys.encode(event, self.grid.application_cursor, &buffer);
+        if (std.mem.eql(u8, bytes, "\x03")) self.dropPaste();
+        self.send(bytes);
         return .none;
     }
 
@@ -1621,6 +1632,27 @@ test "a paste of all of the clipboard reaches a program that reads late, and the
     try std.testing.expectEqual(long_received.len, received.len);
     try std.testing.expect(std.mem.eql(u8, &long_text, received[0..long_text.len]));
     try std.testing.expectEqual('!', received[long_text.len]);
+}
+
+test "Ctrl+C drops the rest of a long paste" {
+    if (!ptys.supported) return error.SkipZigTest;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var clipboard: TestClipboard = undefined;
+    try clipboard.init();
+    defer clipboard.deinit();
+    @memset(&long_text, 'a');
+    try clipboard.put(&long_text);
+    const terminal = try startCommand(arena.allocator(), "stty raw -echo; printf ready; sleep 30");
+    try waitFor(terminal, "ready");
+    clipboard.share(terminal);
+    _ = terminal.handleKey(ctrl_v);
+    try std.testing.expect(terminal.outbox.end - terminal.outbox.start > long_text.len / 2);
+    var interrupt = letterKey('c');
+    interrupt.ctrl = true;
+    _ = terminal.handleKey(interrupt);
+    // At most the key itself waits.
+    try std.testing.expect(terminal.outbox.end - terminal.outbox.start <= 1);
 }
 
 test "a program copies with OSC 52, and a clipboard that can't be used says so" {
