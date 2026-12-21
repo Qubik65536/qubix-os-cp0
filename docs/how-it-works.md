@@ -191,7 +191,7 @@ The runtime of the kit does the rest. It waits for an event, passes key events t
 for a new frame. It is event-driven, so an idle app doesn't use the CPU.
 
 `view` says what is on the screen, from the app's state, every frame. The runtime clears the
-canvas with the theme's background and its dots, gives the app a [`kit.Ui`](../kit/ui/ui.zig),
+canvas with the theme's plain background, gives the app a [`kit.Ui`](../kit/ui/ui.zig),
 calls `view`, then lays out and paints what it built. Nothing is kept between frames, and
 nothing is allocated: the elements of a frame live in a fixed buffer. An app that shows a
 theme of its own, as Settings does with one just chosen, calls `ui.useTheme` first, and the

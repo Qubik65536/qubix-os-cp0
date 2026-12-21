@@ -492,7 +492,6 @@ pub const System = struct {
     /// The screens of the system, without the walkthrough.
     fn renderScreens(self: *const System, canvas: *kit.Canvas, context: kit.Context) void {
         canvas.clear(context.theme.background);
-        kit.wallpaper.drawDots(canvas, context.theme);
         if (self.switcher) |*shown| return shown.render(canvas, context);
         if (self.quick) |*quick| return quick.render(canvas, context, &self.values);
         switch (self.screen) {
@@ -505,7 +504,6 @@ pub const System = struct {
     pub fn render(self: *const System, canvas: *kit.Canvas, context: kit.Context) void {
         if (self.lock) |*lock| {
             canvas.clear(context.theme.background);
-            kit.wallpaper.drawDots(canvas, context.theme);
             return lock.render(canvas, context);
         }
         const walkthrough = if (self.walkthrough) |*shown| shown else return self.renderScreens(canvas, context);

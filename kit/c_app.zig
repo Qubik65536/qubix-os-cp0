@@ -378,11 +378,6 @@ export fn qubix_icon_name(index: i32, length: *usize) [*]const u8 {
 
 export fn qubix_background(canvas: *kit.Canvas) void {
     canvas.clear(frame.theme.background);
-    kit.wallpaper.drawDots(canvas, frame.theme);
-}
-
-export fn qubix_dots(canvas: *kit.Canvas) void {
-    kit.wallpaper.drawDots(canvas, frame.theme);
 }
 
 export fn qubix_wallpaper(canvas: *kit.Canvas, area: Rect) void {
@@ -1184,7 +1179,6 @@ const App = struct {
             // As the runtime does for a Zig app's view. A view may end the frame itself, and
             // then this end does nothing.
             canvas.clear(context.theme.background);
-            kit.wallpaper.drawDots(canvas, context.theme);
             qubix_ui_begin(canvas);
             build(&exported_context);
             qubix_ui_end();

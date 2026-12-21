@@ -1,4 +1,4 @@
-//! Wallpaper: the Qubix cube, or the plain grid of dots, behind the content.
+//! Wallpaper: the Qubix cube, or a plain background, behind the content.
 
 use crate::demo::{Category, Demo, Info, Reply};
 use crate::qubix::{key, nav, Hint, Key, Role, Space, Ui, CONTENT};
@@ -6,10 +6,10 @@ use crate::qubix::{key, nav, Hint, Key, Role, Space, Ui, CONTENT};
 pub static INFO: Info = Info {
     name: "Wallpaper",
     category: Category::Style,
-    terms: &["wallpaper", "drawDots", "background", "cube"],
+    terms: &["wallpaper", "background", "cube"],
     use_case: "Fill space that has no content, such as the end of a short page.",
-    keys: "Z/C switches between the cube and the dots.",
-    result: "Both use the wallpaper role, so they change with the theme.",
+    keys: "Z/C switches between the cube and a plain background.",
+    result: "Both use roles of the theme, so they change with it.",
 };
 
 pub struct Wallpaper {
@@ -39,20 +39,19 @@ impl Demo for Wallpaper {
     fn view(&self, ui: &mut Ui) {
         ui.hints(&[Hint { key: "z/c", action: "switch" }, Hint { key: "esc", action: "back" }]);
         let cube = self.cube;
-        // Behind the content: the wallpaper over the whole space between the bars, or the dots alone.
+        // Behind the content: the wallpaper over the whole space between the bars, or the background alone.
         let behind = ui.paint(move |canvas, _, theme| {
             if cube {
                 canvas.wallpaper(CONTENT);
             } else {
                 canvas.clear(theme.background);
-                canvas.dots();
             }
         });
         ui.add(
             behind
                 .grow()
                 .padding(Space::Small)
-                .child(ui.text(if self.cube { "the wallpaper" } else { "the dots alone" }).color(Role::Highlight)),
+                .child(ui.text(if self.cube { "the wallpaper" } else { "the plain background" }).color(Role::Highlight)),
         );
     }
 }

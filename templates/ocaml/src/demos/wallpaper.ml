@@ -1,14 +1,12 @@
-(* Wallpaper: the Qubix cube, or the plain grid of dots, behind the content. *)
+(* Wallpaper: the Qubix cube, or a plain background, behind the content. *)
 
 let cube = ref true
 
-(* Behind the content: the wallpaper over the whole space between the bars, or the dots alone. *)
+(* Behind the content: the wallpaper over the whole space between the bars, or the background
+   alone. *)
 let draw_behind cube _ (theme : Qubix.theme) =
   if cube then Qubix.wallpaper Qubix.content
-  else begin
-    Qubix.clear theme.background;
-    Qubix.dots ()
-  end
+  else Qubix.clear theme.background
 
 let handle_key (key : Qubix.key) : Demo.reply =
   if not key.down then Stay
@@ -22,7 +20,7 @@ let view () =
   let open Qubix.Ui in
   hints [ ("z/c", "switch"); ("esc", "back") ];
   paint (draw_behind !cube) |> grow |> padding Small
-  |> child (text (if !cube then "the wallpaper" else "the dots alone") |> color Highlight)
+  |> child (text (if !cube then "the wallpaper" else "the plain background") |> color Highlight)
   |> add
 
 let demo =
@@ -31,9 +29,9 @@ let demo =
       name = "Wallpaper";
       category = Style;
       file = "wallpaper";
-      terms = [ "wallpaper"; "drawDots"; "background"; "cube" ];
+      terms = [ "wallpaper"; "background"; "cube" ];
       use_case = "Fill space that has no content, such as the end of a short page.";
-      keys = "Z/C switches between the cube and the dots.";
-      result = "Both use the wallpaper role, so they change with the theme.";
+      keys = "Z/C switches between the cube and a plain background.";
+      result = "Both use roles of the theme, so they change with it.";
     }
     ~handle_key view

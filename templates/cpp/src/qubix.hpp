@@ -240,7 +240,6 @@ class Canvas {
     void icon(int index, int x, int y, Color color) { qubix_icon(raw_, index, x, y, color); }
 
     void background() { qubix_background(raw_); }
-    void dots() { qubix_dots(raw_); }
     void wallpaper(Rect area) { qubix_wallpaper(raw_, area); }
     void title_bar(std::string_view title) { qubix_title_bar(raw_, title.data(), title.size()); }
     void title_bar(std::string_view title, const Status &status) {

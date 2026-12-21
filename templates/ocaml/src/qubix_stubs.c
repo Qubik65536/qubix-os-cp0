@@ -246,12 +246,6 @@ value qubix_ml_image(value rect, value rgb) {
     return Val_unit;
 }
 
-value qubix_ml_dots(value unit) {
-    (void)unit;
-    qubix_dots(canvas);
-    return Val_unit;
-}
-
 value qubix_ml_icon_count(value unit) {
     (void)unit;
     return Val_int(qubix_icon_count());

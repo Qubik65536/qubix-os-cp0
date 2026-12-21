@@ -204,8 +204,6 @@ external icon : int -> int -> int -> color -> unit = "qubix_ml_icon"
 external background : unit -> unit = "qubix_ml_background"
 external wallpaper : rect -> unit = "qubix_ml_wallpaper"
 
-(* The background's dots without the background colour. *)
-external dots : unit -> unit = "qubix_ml_dots"
 external title_bar : string -> unit = "qubix_ml_title_bar"
 external title_bar_status : string -> status -> unit = "qubix_ml_title_bar_status"
 

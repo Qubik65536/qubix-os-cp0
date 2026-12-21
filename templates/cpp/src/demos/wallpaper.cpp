@@ -1,4 +1,4 @@
-// Wallpaper: the Qubix cube, or the plain grid of dots, behind the content.
+// Wallpaper: the Qubix cube, or a plain background, behind the content.
 #include "../demo.hpp"
 
 #include <string_view>
@@ -8,11 +8,10 @@ namespace {
 using qubix::Role;
 using qubix::Space;
 
-/// Behind the content: the wallpaper over the whole space between the bars, or the dots alone.
+/// Behind the content: the wallpaper over the whole space between the bars, or the background alone.
 void draw_behind(qubix::Canvas &canvas, qubix::Rect, const qubix::Theme &theme, bool cube) {
     if (cube) return canvas.wallpaper(qubix::content);
     canvas.clear(theme.background);
-    canvas.dots();
 }
 
 struct Wallpaper {
@@ -31,11 +30,11 @@ struct Wallpaper {
             {"esc", "back"},
         });
         ui.add(ui.paint<draw_behind>(cube).grow().padding(Space::small)
-                   .child(ui.text(cube ? "the wallpaper" : "the dots alone").color(Role::highlight)));
+                   .child(ui.text(cube ? "the wallpaper" : "the plain background").color(Role::highlight)));
     }
 };
 
-constexpr std::string_view terms[] = {"wallpaper", "drawDots", "background", "cube"};
+constexpr std::string_view terms[] = {"wallpaper", "background", "cube"};
 } // namespace
 
 extern constexpr Demo demo = Demo::of<Wallpaper>({
@@ -44,8 +43,8 @@ extern constexpr Demo demo = Demo::of<Wallpaper>({
         .category = Category::style,
         .terms = terms,
         .use = "Fill space that has no content, such as the end of a short page.",
-        .keys = "Z/C switches between the cube and the dots.",
-        .result = "Both use the wallpaper role, so they change with the theme.",
+        .keys = "Z/C switches between the cube and a plain background.",
+        .result = "Both use roles of the theme, so they change with it.",
     },
     .file = "wallpaper",
 });

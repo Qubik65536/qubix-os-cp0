@@ -273,8 +273,7 @@ bool qubix_spi_transfer(int32_t spi, const uint8_t *out, uint8_t *in, size_t len
 void qubix_spi_close(int32_t spi);
 
 /* Widgets, as the launcher draws them. */
-void qubix_background(qubix_canvas *canvas); /* the background colour and its dots */
-void qubix_dots(qubix_canvas *canvas);       /* the dots alone */
+void qubix_background(qubix_canvas *canvas); /* the plain background colour */
 void qubix_wallpaper(qubix_canvas *canvas, qubix_rect area);
 void qubix_title_bar(qubix_canvas *canvas, const char *title, size_t length);
 void qubix_title_bar_status(qubix_canvas *canvas, const char *title, size_t length, const qubix_status *status);
@@ -344,7 +343,7 @@ enum { QUBIX_JUSTIFY_START = 0, QUBIX_JUSTIFY_CENTER = 1, QUBIX_JUSTIFY_END = 2,
 enum { QUBIX_CORNER_TOP_LEFT = 0, QUBIX_CORNER_TOP_RIGHT = 1, QUBIX_CORNER_BOTTOM_LEFT = 2, QUBIX_CORNER_BOTTOM_RIGHT = 3 };
 enum { QUBIX_TAB_STYLE_PLAIN = 0, QUBIX_TAB_STYLE_SEGMENTED = 1 };
 
-/* The view: once set, the kit clears each frame with the background and its dots, opens the
+/* The view: once set, the kit clears each frame with the plain background, opens the
  * Ui, calls view with the frame's context, and paints. It no longer calls
  * qubix_app_render; NULL goes back to it. A view may end the frame itself with qubix_ui_end,
  * for drawings whose data lives only until it returns. A program built for the older form,

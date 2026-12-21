@@ -50,7 +50,6 @@ value qubix_ml_frame_size() { return Val_long(320 * 170 * 2); }
 value qubix_ml_clear() { return Val_unit; }
 value qubix_ml_blend_pixel() { return Val_unit; }
 value qubix_ml_image() { return Val_unit; }
-value qubix_ml_dots() { return Val_unit; }
 value qubix_ml_icon_count() { return Val_int(26); }
 value qubix_ml_icon_name() { return caml_copy_string("icon"); }
 value qubix_ml_date_from_days() { value date = caml_alloc_tuple(3); Store_field(date, 0, Val_int(1970)); Store_field(date, 1, Val_int(1)); Store_field(date, 2, Val_int(1)); return date; }

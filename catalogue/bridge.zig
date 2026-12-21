@@ -106,11 +106,9 @@ export fn paint(scale: u32, mode: Mode, selected: u32, len: usize) [*]u8 {
     var lines = std.mem.splitScalar(u8, data[0..len], '\n');
     if (mode == .launcher) system.render(c, env.context()) else if (@backingInt(mode) >= @backingInt(Mode.categories)) {
         c.clear(t.background);
-        kit.wallpaper.drawDots(c, t);
         catalogueScreen(c, mode, selected, &lines);
     } else {
         c.clear(t.background);
-        kit.wallpaper.drawDots(c, t);
         const title = lines.next() orelse "";
         kit.widgets.drawTitleBar(c, t, title, env.status);
         var h: [6]kit.widgets.Hint = undefined;

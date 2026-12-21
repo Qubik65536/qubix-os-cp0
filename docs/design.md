@@ -29,7 +29,8 @@ Sketches illustrate planned features. Last change: Dec 19, 2026.
 **Everything within reach of the keyboard, and nothing on the screen that has no job.**
 
 The look comes from the terminal: one font, square corners, thin lines, a prompt as the title,
-and the keys you can press always at the bottom.
+and the keys you can press always at the bottom. Every screen has a plain background behind its
+content.
 
 Qubix includes its own fonts, icons and settings. It runs on Linux with the
 device drivers already installed. A Qubix SD card image is planned.

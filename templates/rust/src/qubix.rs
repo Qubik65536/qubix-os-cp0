@@ -354,7 +354,6 @@ extern "C" {
     fn qubix_spi_transfer(spi: i32, out: *const u8, into: *mut u8, length: usize) -> bool;
     fn qubix_spi_close(spi: i32);
     fn qubix_background(canvas: *mut RawCanvas);
-    fn qubix_dots(canvas: *mut RawCanvas);
     fn qubix_wallpaper(canvas: *mut RawCanvas, area: Rect);
     fn qubix_title_bar(canvas: *mut RawCanvas, title: *const u8, length: usize);
     fn qubix_title_bar_status(canvas: *mut RawCanvas, title: *const u8, length: usize, status: *const Status);
@@ -689,11 +688,6 @@ impl Canvas<'_> {
 
     pub fn background(&mut self) {
         unsafe { qubix_background(self.raw) }
-    }
-
-    /// The grid of dots of the background, without its colour.
-    pub fn dots(&mut self) {
-        unsafe { qubix_dots(self.raw) }
     }
 
     pub fn wallpaper(&mut self, area: Rect) {
@@ -2483,8 +2477,6 @@ pub mod stand_ins {
     extern "C" fn qubix_spi_close(_: i32) {}
     #[no_mangle]
     extern "C" fn qubix_background(_: *mut RawCanvas) {}
-    #[no_mangle]
-    extern "C" fn qubix_dots(_: *mut RawCanvas) {}
     #[no_mangle]
     extern "C" fn qubix_wallpaper(_: *mut RawCanvas, _: Rect) {}
     #[no_mangle]

@@ -33,17 +33,6 @@ pub fn draw(canvas: *Canvas, theme: *const Theme, area: Rect) void {
     }
 }
 
-/// The dot grid behind every screen.
-pub fn drawDots(canvas: *Canvas, theme: *const Theme) void {
-    const spacing = 7;
-    const color = canvases.blend(theme.background, theme.wallpaper, 90);
-    var y: i32 = spacing;
-    while (y < canvases.height) : (y += spacing) {
-        var x: i32 = spacing;
-        while (x < canvases.width) : (x += spacing) canvas.fill(.{ .x = x, .y = y, .w = 1, .h = 1 }, color);
-    }
-}
-
 test "there is a bitmap for every scale" {
     for (bitmaps, 1..) |bitmap, scale| {
         try std.testing.expectEqual(canvases.width * canvases.height * scale * scale / 8, bitmap.len);

@@ -19,7 +19,6 @@ const mono = @import("../font.zig").mono;
 const icons = @import("../icon.zig");
 const themes = @import("../theme.zig");
 const TextField = @import("../text_field.zig").TextField;
-const wallpaper = @import("../wallpaper.zig");
 const widgets = @import("../widgets.zig");
 const components = @import("components.zig");
 const elements = @import("element.zig");
@@ -282,11 +281,10 @@ pub const Ui = struct {
     }
 
     /// Draws the frame in a theme of the app's own, such as one just chosen in Settings, before
-    /// the system applies it: the background and its dots again, and all that follows.
+    /// the system applies it: the background again, and all that follows.
     pub fn useTheme(self: *Ui, theme: *const Theme) void {
         self.theme = theme;
         self.canvas.clear(theme.background);
-        wallpaper.drawDots(self.canvas, theme);
     }
 
     /// The title bar, with the device status on its right.
@@ -434,11 +432,10 @@ pub const Ui = struct {
     pub const toggleSwitch = components.toggleSwitch;
 };
 
-/// A whole frame of an app that has view: the theme's background and dots, then what view
+/// A whole frame of an app that has view: the theme's plain background, then what view
 /// builds. The runtime draws with it, and so can a snapshot that shows an app outside it.
 pub fn draw(subject: anytype, canvas: *Canvas, context: app.Context) void {
     canvas.clear(context.theme.background);
-    wallpaper.drawDots(canvas, context.theme);
     var ui: Ui = .begin(canvas, context);
     subject.view(&ui);
     ui.end();

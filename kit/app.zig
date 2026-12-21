@@ -6,7 +6,7 @@
 //!     pub fn view(self: *const App, ui: *kit.Ui) void
 //!
 //! view says what is on the screen with the Ui (see ui/ui.zig); the runtime clears the canvas
-//! with the theme's background and dots before it, and lays out and paints after it. An app
+//! with the theme's plain background before it, and lays out and paints after it. An app
 //! that draws every pixel itself has render instead:
 //!
 //!     pub fn render(self: *const App, canvas: *kit.Canvas, context: kit.Context) void

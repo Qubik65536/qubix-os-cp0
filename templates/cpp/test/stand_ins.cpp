@@ -136,7 +136,6 @@ bool qubix_spi_transfer(int32_t, const uint8_t *, uint8_t *, size_t) { return fa
 void qubix_spi_close(int32_t) {}
 
 void qubix_background(qubix_canvas *) {}
-void qubix_dots(qubix_canvas *) {}
 void qubix_wallpaper(qubix_canvas *, qubix_rect) {}
 void qubix_title_bar(qubix_canvas *, const char *, size_t) {}
 void qubix_title_bar_status(qubix_canvas *, const char *, size_t, const qubix_status *) {}

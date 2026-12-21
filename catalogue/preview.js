@@ -167,10 +167,10 @@ const kitExamples = [
   [
     'Wallpaper',
     'wallpaper.draw',
-    'Switch between the cube and dots.',
-    'wallpaper.drawDots',
+    'Switch between the cube and a plain background.',
+    'wallpaper.draw background',
     'wallpaper',
-    'The kit can draw the cube in a bounded region or render a regular dot grid.',
+    'The kit can draw the cube in a bounded region, or leave the background plain.',
   ],
   [
     'Motion',
