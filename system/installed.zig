@@ -1,12 +1,14 @@
 //! The apps on this device. Those that come with the system run when their program,
 //! qubix-<name>, lies beside it. Installed apps each have a folder in the apps folder with their
 //! app.conf, icon.txt and program, which ./qubix install puts there. The apps folder is
-//! QUBIX_APPS, or else ~/.local/share/qubix/apps.
+//! QUBIX_APPS, or else ~/.local/share/qubix/apps. After them come the official apps that have a
+//! desktop entry (see desktop.zig).
 
 const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const apps = @import("apps.zig");
+const desktop = @import("desktop.zig");
 
 const App = apps.App;
 
@@ -64,12 +66,14 @@ pub const Installed = struct {
     lists: [2][apps.max_apps]App = undefined,
     current: u1 = 0,
     count: usize = 0,
+    official: desktop.Entries = .{},
 
     /// Reads one app's folder. Its strings live as long as the system.
     fn read(gpa: std.mem.Allocator, io: std.Io, folder: std.Io.Dir, path: []const u8) !App {
         var buffer: [2048]u8 = undefined;
         const conf = try folder.readFile(io, "app.conf", &buffer);
         const name = try gpa.dupe(u8, kit.utf8.cut(nameIn(conf) orelse return error.NoName, apps.max_name));
+        if (std.mem.startsWith(u8, name, apps.official_prefix)) return error.ReservedName;
         const program = try std.fs.path.join(gpa, &.{ path, program_name });
         _ = try folder.statFile(io, program_name, .{});
         const icon = if (folder.readFile(io, "icon.txt", &buffer)) |text| kit.IconBitmap.parse(text) catch null else |_| null;
@@ -91,13 +95,8 @@ pub const Installed = struct {
         self.count += 1;
     }
 
-    /// Finds the installed apps, by name after those that come with the system. One that can't
-    /// be read is left out, and the log says why. Call findBundled first.
-    pub fn load(self: *Installed, gpa: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
-        self.current +%= 1;
-        self.count = self.bundled_count;
-        const list = &self.lists[self.current];
-        @memcpy(list[0..self.count], self.bundled[0..self.count]);
+    /// Adds the apps in the apps folder.
+    fn addOwn(self: *Installed, gpa: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
         const path = appsFolder(gpa, environment) orelse return;
         var folder = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return;
         defer folder.close(io);
@@ -116,7 +115,36 @@ pub const Installed = struct {
                 continue;
             });
         }
+    }
+
+    /// Adds the official apps. One for a terminal runs in Terminal, and needs it.
+    fn addOfficial(self: *Installed) void {
+        const list = &self.lists[self.current];
+        const terminal = if (indexOf(list[0..self.bundled_count], "terminal")) |index| list[index].program else null;
+        for (self.official.all()) |found| {
+            var app = found;
+            if (!app.foreign) app.program = terminal;
+            if (app.program == null or self.count == self.bundled_count + apps.max_installed) {
+                std.log.info("left out {s}: {s}", .{ app.id, if (app.program == null) "Terminal is missing" else "Home is full" });
+                continue;
+            }
+            list[self.count] = app;
+            self.count += 1;
+        }
+    }
+
+    /// Finds the installed apps, those of Qubix by name after those that come with the system, then
+    /// the official ones by name. One that can't be read is left out, and the log says why. Call
+    /// findBundled first.
+    pub fn load(self: *Installed, gpa: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
+        self.current +%= 1;
+        self.count = self.bundled_count;
+        const list = &self.lists[self.current];
+        @memcpy(list[0..self.count], self.bundled[0..self.count]);
+        self.addOwn(gpa, io, environment);
         std.mem.sort(App, list[self.bundled_count..self.count], {}, byName);
+        self.official.refresh(gpa, io, environment);
+        self.addOfficial();
     }
 
     /// Gives each app that comes with the system its program, if one lies in `folder`.
@@ -156,7 +184,10 @@ const Sample = struct {
     fn init(self: *Sample) !void {
         self.* = .{ .directory = std.testing.tmpDir(.{}), .arena = .init(std.testing.allocator) };
         self.environment = .init(self.arena.allocator());
-        try self.environment.put("QUBIX_APPS", try self.directory.dir.realPathFileAlloc(std.testing.io, ".", self.arena.allocator()));
+        const folder = try self.directory.dir.realPathFileAlloc(std.testing.io, ".", self.arena.allocator());
+        try self.environment.put("QUBIX_APPS", folder);
+        // Missing until a test makes it, also on a device that has official apps.
+        try self.environment.put("QUBIX_DESKTOP_ENTRIES", try std.fs.path.join(self.arena.allocator(), &.{ folder, "launcher", "applications" }));
     }
 
     fn deinit(self: *Sample) void {
@@ -278,4 +309,79 @@ test "a very long name is cut" {
     installed.findBundled(sample.arena.allocator(), std.testing.io, null);
     sample.load(&installed);
     try std.testing.expectEqual(apps.max_name, installed.all()[apps.bundled.len].name.len);
+}
+
+/// Installs an official app into the folder of the desktop entries.
+fn addEntry(sample: *Sample, comptime file: []const u8, text: []const u8) !void {
+    try sample.directory.dir.createDirPath(std.testing.io, "launcher/applications");
+    try sample.write("launcher/applications/" ++ file, .{}, text);
+}
+
+fn expectNames(installed: *const Installed, names: []const []const u8) !void {
+    const list = installed.all()[apps.bundled.len..];
+    try std.testing.expectEqual(names.len, list.len);
+    for (names, list) |name, app| try std.testing.expectEqualStrings(name, app.name);
+}
+
+test "official apps come by name after the installed ones, and broken entries are left out" {
+    var sample: Sample = undefined;
+    try sample.init();
+    defer sample.deinit();
+    const suffix = if (builtin.os.tag == .windows) ".exe" else "";
+    try sample.write("qubix-terminal" ++ suffix, .{}, "");
+    try sample.install("zebra", "");
+    try sample.install("official:zebra", "");
+    try addEntry(&sample, "tide.desktop", "[Desktop Entry]\nName=tide table\nExec=/opt/tide/tide --now\nCategories=Education\n");
+    // The name of a built-in app, which has another id.
+    try addEntry(&sample, "org.example.files.desktop", "[Desktop Entry]\nName=files\nExec=/opt/files\n");
+    try addEntry(&sample, "log.desktop", "[Desktop Entry]\nName=Log\nExec=/usr/bin/tail -f log\nTerminal=true\n");
+    try addEntry(&sample, "new.desktop.temple", "[Desktop Entry]\nName=template\nExec=/opt/new\n");
+    try addEntry(&sample, "empty.desktop", "");
+    try addEntry(&sample, "long.desktop", "[Desktop Entry]\nName=long\nExec=/opt/long\n" ++ @as([64 * 1024]u8, @splat('#')));
+    try addEntry(&sample, "notes.txt", "[Desktop Entry]\nName=notes\nExec=/opt/notes\n");
+    try sample.directory.dir.createDirPath(std.testing.io, "launcher/applications/folder.desktop");
+    var installed: Installed = .{};
+    installed.findBundled(sample.arena.allocator(), std.testing.io, sample.environment.get("QUBIX_APPS").?);
+    sample.load(&installed);
+    try expectNames(&installed, &.{ "zebra", "files", "Log", "tide table" });
+    const list = installed.all()[apps.bundled.len..];
+    try std.testing.expectEqualStrings("official:org.example.files", list[1].key());
+    try std.testing.expect(std.mem.endsWith(u8, list[2].launch().?.path, "qubix-terminal" ++ suffix));
+    const tide = list[3].launch().?;
+    try std.testing.expectEqualStrings("/opt/tide/tide", tide.path);
+    try std.testing.expect(std.mem.endsWith(u8, tide.folder.?, "launcher"));
+    // Without Terminal, an app for it can't run.
+    installed = .{};
+    installed.findBundled(sample.arena.allocator(), std.testing.io, null);
+    sample.load(&installed);
+    try expectNames(&installed, &.{ "zebra", "files", "tide table" });
+}
+
+test "the entries are read again only after their folder has changed" {
+    // Official apps are for Linux, and Windows may date a folder late.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var sample: Sample = undefined;
+    try sample.init();
+    defer sample.deinit();
+    var installed: Installed = .{};
+    installed.findBundled(sample.arena.allocator(), io, null);
+    sample.load(&installed);
+    try expectNames(&installed, &.{});
+    try addEntry(&sample, "tide.desktop", "[Desktop Entry]\nName=tide\nExec=/opt/tide\n");
+    // Long ago, so that the next change has another time also where a file system counts coarsely.
+    const old: std.Io.File.SetTimestamp = .{ .new = .{ .nanoseconds = 1_000_000_000 * std.time.ns_per_s } };
+    try sample.directory.dir.setTimestamps(io, "launcher/applications", .{ .modify_timestamp = old });
+    sample.load(&installed);
+    try expectNames(&installed, &.{"tide"});
+    // A file written in place doesn't change its folder. A package always puts in a new one.
+    try addEntry(&sample, "tide.desktop", "[Desktop Entry]\nName=ebb\nExec=/opt/tide\n");
+    sample.load(&installed);
+    try expectNames(&installed, &.{"tide"});
+    try addEntry(&sample, "chart.desktop", "[Desktop Entry]\nName=chart\nExec=/opt/chart\n");
+    sample.load(&installed);
+    try expectNames(&installed, &.{ "chart", "ebb" });
+    try sample.directory.dir.deleteTree(io, "launcher");
+    sample.load(&installed);
+    try expectNames(&installed, &.{});
 }

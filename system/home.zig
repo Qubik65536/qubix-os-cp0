@@ -243,32 +243,32 @@ pub const Home = struct {
     /// that had no place yet.
     pub fn show(self: *Home, list: []const App) bool {
         self.cancel();
-        const name = self.app().name;
+        const key = self.app().key();
         var buffer: [layouts.max_text]u8 = undefined;
         var writer: std.Io.Writer = .fixed(&buffer);
         self.layout.write(&writer) catch {};
         const arranged = Layout.arrange(list, writer.buffered());
         self.layout = arranged.layout;
         self.place = self.layout.nearest(self.place);
-        _ = self.select(name);
+        _ = self.select(key);
         return arranged.is_new;
     }
 
-    /// Finds an app by name, also a hidden one.
-    pub fn find(self: *const Home, name: []const u8) ?App {
-        return self.layout.apps[self.layout.find(name) orelse return null];
+    /// Finds an app by its key (see apps.zig), also a hidden one.
+    pub fn find(self: *const Home, key: []const u8) ?App {
+        return self.layout.apps[self.layout.find(key) orelse return null];
     }
 
     /// Selects the tile of an app. Returns false when it has none.
-    pub fn select(self: *Home, name: []const u8) bool {
-        self.place = self.layout.placeOf(self.layout.find(name) orelse return false) orelse return false;
+    pub fn select(self: *Home, key: []const u8) bool {
+        self.place = self.layout.placeOf(self.layout.find(key) orelse return false) orelse return false;
         self.marquee.restart();
         return true;
     }
 
     /// Puts a hidden app on Home again.
-    pub fn unhide(self: *Home, name: []const u8) void {
-        self.layout.show(self.layout.find(name) orelse return);
+    pub fn unhide(self: *Home, key: []const u8) void {
+        self.layout.show(self.layout.find(key) orelse return);
     }
 
     /// The app that a number key opens: a visible tile from 1 to 6, or a favourite from 7 to 0.
@@ -297,7 +297,7 @@ pub const Home = struct {
             const is_offered = switch (entry) {
                 .move => self.layout.canMove(),
                 // The settings keep a favourite as one word.
-                .favourite => Favourite.of(self.app().name) != null,
+                .favourite => Favourite.of(self.app().key()) != null,
                 .hide => self.layout.canHide(self.place),
                 .reset => true,
             };
@@ -330,19 +330,19 @@ pub const Home = struct {
 
     /// Puts the tiles back in the order Home starts with. The favourites stay.
     fn reset(self: *Home) Outcome {
-        const name = self.app().name;
+        const key = self.app().key();
         self.layout = Layout.arrange(self.layout.apps, "").layout;
         self.mode = .tiles;
-        _ = self.select(name);
+        _ = self.select(key);
         return .ordered;
     }
 
     /// Gives the selected app this favourite key, or takes it away when the app has it. An app
     /// has one key, and a key one app.
     fn setFavourite(self: *Home, slot: usize, favourites: *Favourites) Outcome {
-        const name = self.app().name;
-        const wanted = Favourite.of(name) orelse return .none;
-        const before = favouriteSlot(favourites, name);
+        const key = self.app().key();
+        const wanted = Favourite.of(key) orelse return .none;
+        const before = favouriteSlot(favourites, key);
         if (before) |other| favourites[other] = .{};
         if (before != slot) favourites[slot] = wanted;
         self.mode = .tiles;
@@ -431,7 +431,7 @@ pub const Home = struct {
             const shown = &self.layout.apps[index];
             const rect = tileRect(slot);
             shown.drawTile(canvas, context.theme, rect, is_selected, if (is_selected) self.marquee.offset(self.hiddenPixels()) else 0);
-            drawKeys(canvas, context.theme, rect, slot, favouriteKey(favourites, shown.name), is_selected);
+            drawKeys(canvas, context.theme, rect, slot, favouriteKey(favourites, shown.key()), is_selected);
             if (is_selected and self.mode == .moving) canvas.stroke(rect, 2, context.theme.highlight);
         }
         var buffer: [max_title]u8 = undefined;
@@ -462,7 +462,7 @@ const MenuFrame = struct {
         const icon = if (app.bitmap) |bitmap| (if (b.keep(bitmap)) |kept| b.bitmap(kept) else b.box()) else b.icon(app.icon);
         return b.row(.{ icon.color(.icon), b.column(.{
             b.text(app.name).ellipsis().color(.name),
-            b.text(if (app.kind == null) "Installed" else "Built in"),
+            b.text(if (app.isOfficial()) "Official app" else if (app.kind == null) "Installed" else "Built in"),
         }).grow() }).gap(.medium).alignment(.center).paddingX(.small);
     }
 
@@ -477,9 +477,10 @@ const MenuFrame = struct {
     /// The favourite keys, and what each opens now.
     fn keyList(self: *const MenuFrame, b: kit.Builder) kit.Element {
         var list: [favourite_keys.len]kit.Element = undefined;
-        const own = favouriteSlot(self.favourites, self.home.app().name);
+        const own = favouriteSlot(self.favourites, self.home.app().key());
         for (&list, self.favourites, 0..) |*row, *favourite, slot| {
-            const name = if (favourite.name()) |kept| b.text(kept).color(.name) else b.text("free").color(.muted);
+            // An official app shows its name, not its id. One that is gone has only that.
+            const name = if (favourite.name()) |kept| b.text(if (self.home.layout.find(kept)) |index| self.home.layout.apps[index].name else kept).color(.name) else b.text("free").color(.muted);
             row.* = b.selectable(b.row(.{ b.keyBadge(favourite_keys[slot..][0..1]), name }).height(22).alignment(.center).gap(.medium).paddingX(.small), slot == own);
         }
         return b.column(&list);
@@ -489,7 +490,7 @@ const MenuFrame = struct {
         const home = self.home;
         b.help(&everywhere);
         var buffer: [max_title]u8 = undefined;
-        const own = favouriteKey(self.favourites, home.app().name);
+        const own = favouriteKey(self.favourites, home.app().key());
         const keys: kit.Hints = switch (home.mode) {
             .favourite => if (own) |key|
                 kit.Hints.of(&.{.{ .key = "7-0", .action = "choose" }}).with(b.format("{c}", .{key}), "clear").with("esc", "back")
@@ -702,6 +703,23 @@ test "a favourite key goes to the app, and the same key again clears it" {
     _ = try chooseEntry(&home, .favourite);
     try std.testing.expect(pressWith(&home, .{ .named = .esc }, &favourites) == .none);
     try std.testing.expect(home.mode == .menu);
+}
+
+test "an official app with the name of another has its own tile and its own favourite key" {
+    const list = apps.bundled ++ [_]App{.{ .id = "official:pet", .name = "files", .program = "/opt/files", .foreign = true }};
+    var home: Home = .init(&list);
+    var favourites = default_favourites;
+    try std.testing.expect(home.select("files"));
+    try expectSelected(&home, 0, "files");
+    try std.testing.expect(home.select("official:pet"));
+    try expectSelected(&home, 5, "files");
+    _ = try chooseEntry(&home, .favourite);
+    try std.testing.expect(pressWith(&home, .{ .character = '9' }, &favourites) == .favourites);
+    try std.testing.expectEqualStrings("/opt/files", pressDigit(&home, '9', &favourites).?.program.?);
+    try std.testing.expectEqual(null, pressDigit(&home, '0', &favourites).?.program); // still the built-in one
+    // The same list again keeps the selection.
+    try std.testing.expect(!home.show(&list));
+    try std.testing.expectEqualStrings("official:pet", home.app().key());
 }
 
 test "a hidden tile goes, and Reset Home brings everything back after asking" {

@@ -105,5 +105,5 @@ pub fn main(init: std.process.Init) !void {
 }
 
 test {
-    _ = .{ @import("cube.zig"), @import("home.zig"), @import("layout.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("lock.zig"), @import("wifi.zig"), @import("zones.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
+    _ = .{ @import("cube.zig"), @import("home.zig"), @import("layout.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("desktop.zig"), @import("lock.zig"), @import("wifi.zig"), @import("zones.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
 }

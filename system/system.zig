@@ -8,12 +8,14 @@
 //! the app's tile selected. Holding Esc or Tab, or Fn+Tab, pauses it instead: it stays open
 //! behind Home, the lock screen or the switcher, and comes back from there. An app that works in
 //! the background, such as GPS while it records, keeps running there. Backspace in the switcher
-//! closes an app. See kit/child.zig.
+//! closes an app. An official app isn't made with the kit, and holding Esc ends it. See
+//! kit/child.zig.
 
 const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
 const App = @import("apps.zig").App;
+const official_prefix = @import("apps.zig").official_prefix;
 const layouts = @import("layout.zig");
 const Home = @import("home.zig").Home;
 const Lock = @import("lock.zig").Lock;
@@ -31,6 +33,8 @@ const hold_ms = kit.hold_ms;
 const tap_ms = kit.tap_ms;
 /// How often the notice of a held key moves on.
 const notice_ms = 50;
+/// How long the message about an app that failed stays, unless a key comes first.
+const message_ms = 6000;
 
 /// Shown instead of an app that isn't built yet.
 fn drawPlaceholder(canvas: *kit.Canvas, context: kit.Context, app: App) void {
@@ -42,14 +46,58 @@ fn drawPlaceholder(canvas: *kit.Canvas, context: kit.Context, app: App) void {
     kit.widgets.drawHintBar(canvas, context.theme, &.{.{ .key = "esc", .action = "back" }}, null);
 }
 
-/// The app of an open program, found by its path. One that isn't in the list is named after its
-/// file.
-fn appOf(list: []const App, path: []const u8) App {
+/// The app of an open program: an official one is found by its id, which is the program's name, and
+/// any other by its path. One that isn't in the list is named after its id or its file.
+fn appOf(list: []const App, path: []const u8, name: ?[]const u8) App {
     for (list) |app| {
-        if (app.program) |program| if (std.mem.eql(u8, program, path)) return app;
+        if (name) |id| {
+            if (std.mem.eql(u8, app.id, id)) return app;
+        } else if (!app.isOfficial()) {
+            if (app.program) |program| if (std.mem.eql(u8, program, path)) return app;
+        }
     }
-    return .{ .name = std.fs.path.basename(path) };
+    const id = name orelse return .{ .name = std.fs.path.basename(path) };
+    return .{ .id = id, .name = std.mem.cutPrefix(u8, id, official_prefix) orelse id };
 }
+
+/// What brings an open program back. The arguments and the folder count when it has ended
+/// meanwhile, and starts again.
+fn programOf(app: *const App, open: kit.OpenProgram) kit.Program {
+    return .{
+        .path = open.path,
+        .argument = open.argument,
+        .arguments = app.arguments,
+        .folder = app.folder,
+        .name = open.name,
+        .foreign = open.foreign,
+        .background = app.background,
+        .takes_volume = app.takes_volume,
+    };
+}
+
+/// A line over the bottom of the screen for a moment.
+const Message = struct {
+    buffer: [4 * kit.widgets.message_room]u8 = undefined,
+    length: usize = 0,
+    left_ms: u32 = message_ms,
+
+    /// Says why an app failed. A long name is cut, so that the reason shows.
+    fn of(name: []const u8, failure: kit.Failure) Message {
+        var reason_buffer: [32]u8 = undefined;
+        const reason = switch (failure) {
+            .start => " can't start",
+            .exit => |code| std.fmt.bufPrint(&reason_buffer, " ended: exit {d}", .{code}) catch unreachable,
+            .signal => |number| std.fmt.bufPrint(&reason_buffer, " ended: signal {d}", .{number}) catch unreachable,
+        };
+        var message: Message = .{};
+        message.length = kit.fit(name, kit.widgets.message_room, .{ .suffix = reason }, &message.buffer).len;
+        return message;
+    }
+
+    fn text(self: *const Message) []const u8 {
+        return self.buffer[0..self.length];
+    }
+};
 
 /// Where the settings file is. It is read again when an app quits, since Settings may have
 /// changed it.
@@ -109,8 +157,10 @@ pub const System = struct {
     walkthrough_saved: ?Saved = null,
     /// Reads the name of the Wi-Fi network, for the lock screen.
     network_name: ?*const fn (buffer: *[32]u8) []const u8 = null,
-    /// The app in front of the system, by name, while it runs.
+    /// The app in front of the system, by its key (see apps.zig), while it runs.
     front: ?[]const u8 = null,
+    /// Why an app failed, shown over Home.
+    message: ?Message = null,
     /// What happened to an app that left the front, for the tour to see once the settings
     /// are read again.
     pending: tours.Happened = .none,
@@ -149,17 +199,18 @@ pub const System = struct {
         self.home.goToStart();
     }
 
-    /// Runs a program in front, and tells the tour.
-    fn bringToFront(self: *System, name: []const u8, by: tours.By, page: usize, program: kit.Program) kit.Action {
-        self.front = name;
-        self.watchWith(.{ .opened = .{ .app = name, .by = by, .page = page } });
+    /// Runs a program in front, and tells the tour. The tour knows apps by their key, so an official
+    /// one with the name of a built-in app does no example.
+    fn bringToFront(self: *System, key: []const u8, by: tours.By, page: usize, program: kit.Program) kit.Action {
+        self.front = key;
+        self.watchWith(.{ .opened = .{ .app = key, .by = by, .page = page } });
         return .{ .open = program };
     }
 
     /// Shows the placeholder of an app that isn't built, as if it had opened.
     fn showPlaceholder(self: *System, app: App, by: tours.By, page: usize) kit.Action {
         self.screen = .{ .app = app };
-        self.watchWith(.{ .opened = .{ .app = app.name, .by = by, .page = page } });
+        self.watchWith(.{ .opened = .{ .app = app.key(), .by = by, .page = page } });
         return .none;
     }
 
@@ -185,12 +236,12 @@ pub const System = struct {
     fn openApp(self: *System, app: App, by: tours.By) kit.Action {
         const page = self.home.place.page;
         var program = app.launch() orelse return self.showPlaceholder(app, by, page);
-        program.example = self.exampleFor(app.name);
+        program.example = self.exampleFor(app.key());
         // Home is behind the app, with its tile selected, when the app quits.
         self.screen = .home;
         self.home.cancel();
-        _ = self.home.select(app.name);
-        return self.bringToFront(app.name, by, page, program);
+        _ = self.home.select(app.key());
+        return self.bringToFront(app.key(), by, page, program);
     }
 
     /// Opens an app by its name on Home, as its tile does, for the tour.
@@ -268,6 +319,14 @@ pub const System = struct {
         self.showLevels();
     }
 
+    /// A program couldn't start, or an official app ended with an error at once. It showed nothing
+    /// that says so, thus Home does.
+    pub fn failed(self: *System, failure: kit.Failure) void {
+        const key = self.front orelse return;
+        const app = self.home.find(key) orelse return;
+        self.message = .of(app.name, failure);
+    }
+
     /// The program that is leaving the front reported its example of the tour done. `left`
     /// follows.
     pub fn exampleDone(self: *System, id: u32) void {
@@ -280,7 +339,7 @@ pub const System = struct {
         // Without an app in front, the switcher closed one.
         var closed: ?[]const u8 = null;
         if (self.front == null and leave == .quit) for (self.open[0..self.open_count]) |entry| {
-            if (entry.id == id) closed = entry.app.name;
+            if (entry.id == id) closed = entry.app.key();
         };
         const example_done = self.example_done_by == id;
         self.example_done_by = null;
@@ -288,12 +347,13 @@ pub const System = struct {
         self.front = null;
         self.open_count = programs.len;
         for (programs, self.open[0..programs.len]) |program, *entry| {
-            const app = appOf(self.home.layout.apps, program.path);
+            const app = appOf(self.home.layout.apps, program.path, program.name);
             entry.* = .{
                 .id = program.id,
                 .app = app,
-                .program = .{ .path = program.path, .argument = program.argument, .background = app.background, .takes_volume = app.takes_volume },
-                .task = if (program.argument) |argument| std.fs.path.basename(argument) else "",
+                .program = programOf(&app, program),
+                // An official app's argument is its whole command line.
+                .task = if (app.isOfficial()) "" else if (program.argument) |argument| std.fs.path.basename(argument) else "",
                 .preview = program.preview,
                 .memory_kib = program.memory_kib,
                 .running = program.background,
@@ -354,7 +414,7 @@ pub const System = struct {
             .values = &self.values,
         };
         if (found.in_search) if (self.screen.search.pick(&self.home.layout)) |result| {
-            found.search_pick = result.name();
+            found.search_pick = result.key();
         };
         return found;
     }
@@ -436,6 +496,8 @@ pub const System = struct {
         const was_held = if (self.held) |held| held.is_done or held.time_ms >= tap_ms else false;
         const is_tap = if (self.held) |held| !event.down and event.is(held.key) and !was_held else false;
         if (self.trackHold(event)) return .none;
+        // The key still does what it does.
+        if (event.phase() == .press) self.message = null;
         if (self.lock == null) if (self.walkthrough) |*walkthrough| {
             if (walkthrough.takesKeys()) return self.walkthroughKey(walkthrough, event, was_held);
             // An example: Esc on Home opens the guide, and Fn+H its How to.
@@ -483,7 +545,7 @@ pub const System = struct {
             if (self.held) |*held| held.is_done = true;
             const id = self.locked_over orelse return .none;
             self.locked_over = null;
-            for (self.open[0..self.open_count]) |entry| if (entry.id == id) return self.bringToFront(entry.app.name, .unlock, self.home.place.page, entry.program);
+            for (self.open[0..self.open_count]) |entry| if (entry.id == id) return self.bringToFront(entry.app.key(), .unlock, self.home.place.page, entry.program);
             return .none;
         }
         if (event.down and event.is(.home)) {
@@ -504,7 +566,7 @@ pub const System = struct {
                 .end => |id| return .{ .end = id },
                 .open => |program| {
                     self.switcher = null;
-                    return self.bringToFront(appOf(self.home.layout.apps, program.path).name, .switcher, self.home.place.page, program);
+                    return self.bringToFront(appOf(self.home.layout.apps, program.path, program.name).key(), .switcher, self.home.place.page, program);
                 },
                 .close => {
                     self.switcher = null;
@@ -534,7 +596,7 @@ pub const System = struct {
             // Esc cancels a word being spelled before it leaves search.
             .search => |*search| {
                 if (is_tap and event.is(.tab)) if (search.pick(&self.home.layout)) |found| if (found == .hidden) {
-                    self.home.unhide(found.hidden.name);
+                    self.home.unhide(found.hidden.key());
                     self.saveOrder();
                 };
                 const outcome = search.handleKey(event, &self.home.layout);
@@ -552,7 +614,7 @@ pub const System = struct {
             },
             .app => |app| if (is_back) {
                 self.screen = .home;
-                self.watchWith(.{ .left = .{ .app = app.name, .leave = .quit } });
+                self.watchWith(.{ .left = .{ .app = app.key(), .leave = .quit } });
             },
         }
         return .none;
@@ -573,6 +635,7 @@ pub const System = struct {
         if (self.controls) |controls| if (controls.pollInterval()) |wanted| {
             interval = @min(interval orelse wanted, wanted);
         };
+        if (self.message) |*message| interval = @min(interval orelse message.left_ms, message.left_ms);
         return interval;
     }
 
@@ -581,6 +644,10 @@ pub const System = struct {
             controls.poll();
             self.showLevels();
         };
+        if (self.message) |*message| {
+            message.left_ms -|= elapsed_ms;
+            if (message.left_ms == 0) self.message = null;
+        }
         if (self.lock) |*lock| lock.tick(elapsed_ms);
         if (self.walkthrough) |*walkthrough| walkthrough.tick(elapsed_ms);
         if (self.showsHome()) self.home.tick(elapsed_ms);
@@ -616,6 +683,7 @@ pub const System = struct {
             return lock.render(canvas, context);
         }
         self.renderUnlocked(canvas, context);
+        if (self.message) |*message| kit.widgets.drawMessage(canvas, context.theme, message.text());
         const held = self.held orelse return;
         if (held.is_done or held.time_ms < tap_ms) return;
         kit.widgets.drawHoldNotice(canvas, context.theme, .{ .key = if (held.key == .tab) .tab else .esc, .ms = held.time_ms });
@@ -1114,6 +1182,84 @@ test "the keys of Home's menu are its own, and a held Tab or Esc works there too
     tap(&system, .enter);
     send(&system, .tab, false);
     try std.testing.expect(system.lock == null and system.home.mode == .tiles);
+}
+
+/// Two official apps, the second for Terminal, after the built-in ones. The first has the name of
+/// an app of the tour.
+const with_official = tour_apps ++ [_]App{
+    .{ .name = "terminal", .program = "/bin/qubix-terminal", .background = true },
+    .{ .id = "official:camera", .name = "camera", .program = "/opt/camera", .arguments = &.{"--night"}, .folder = "/opt", .foreign = true },
+    .{ .id = "official:log", .name = "Log", .program = "/bin/qubix-terminal", .argument = "cd '/opt' && exec 'log'", .background = true },
+};
+
+test "an official app opens with its arguments, and comes back from the lock screen and the switcher" {
+    var system: System = .{ .home = .init(&with_official) };
+    try std.testing.expect(system.home.select("official:camera"));
+    const opened = system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open;
+    try std.testing.expectEqualStrings("/opt/camera", opened.path);
+    try std.testing.expectEqualStrings("official:camera", opened.name.?);
+    const paused = [_]kit.OpenProgram{
+        .{ .id = 1, .path = "/bin/qubix-terminal", .argument = null, .preview = null, .memory_kib = null, .background = true },
+        .{ .id = 2, .path = "/opt/camera", .argument = null, .preview = null, .memory_kib = null, .name = "official:camera", .foreign = true },
+        .{ .id = 3, .path = "/bin/qubix-terminal", .argument = "cd '/opt' && exec 'log'", .preview = null, .memory_kib = null, .background = true, .name = "official:log" },
+    };
+    leavesFront(&system, .lock, 2, &paused);
+    send(&system, .tab, false);
+    tap(&system, .tab);
+    const unlocked = system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open;
+    try std.testing.expect(unlocked.foreign);
+    try std.testing.expectEqualStrings("official:camera", unlocked.name.?);
+    try std.testing.expectEqualStrings("--night", unlocked.arguments[0]);
+    try std.testing.expectEqualStrings("official:camera", system.front.?);
+
+    leavesFront(&system, .switcher, 2, &paused);
+    const shown = &system.switcher.?;
+    try std.testing.expectEqualStrings("terminal", shown.entries[0].app.name);
+    try std.testing.expectEqualStrings("Log", shown.entries[2].app.name);
+    try std.testing.expectEqualStrings("", shown.entries[2].task);
+    _ = press(&system, 'c');
+    const log = system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open;
+    try std.testing.expectEqualStrings("official:log", log.name.?);
+    try std.testing.expectEqualStrings("cd '/opt' && exec 'log'", log.argument.?);
+    try std.testing.expect(log.background and !log.foreign);
+
+    // Held Esc has ended it, and one that was removed meanwhile still has a name.
+    leavesFront(&system, .home, 2, paused[0..1]);
+    try std.testing.expectEqual(1, system.open_count);
+    try std.testing.expect(system.screen == .home);
+    try std.testing.expectEqualStrings("gone", appOf(system.home.layout.apps, "/opt/gone", "official:gone").name);
+}
+
+test "an official app with the name of an example's app doesn't do the example" {
+    var system: System = undefined;
+    _ = inExample(&system, 14);
+    system.home = .init(&with_official);
+    try std.testing.expectEqual(null, system.openByName("official:camera").open.example);
+    leavesFront(&system, .quit, 1, &.{});
+    try std.testing.expect(!system.walkthrough.?.takesKeys());
+    try std.testing.expectEqualStrings("camera-zoom", system.openByName("camera").open.example.?);
+}
+
+test "Home says for a moment why an app failed, and any key takes the message away" {
+    var system: System = .{ .home = .init(&with_official) };
+    _ = system.openByName("official:camera");
+    system.failed(.{ .exit = 1 });
+    leavesFront(&system, .quit, 1, &.{});
+    try std.testing.expectEqualStrings("camera ended: exit 1", system.message.?.text());
+    try std.testing.expect(showsNotice(&system));
+    system.tick(message_ms - 1);
+    try std.testing.expectEqual(1, system.tickInterval().?);
+    system.tick(1);
+    try std.testing.expect(system.message == null and !showsNotice(&system) and system.tickInterval() == null);
+
+    _ = system.openByName("official:camera");
+    system.failed(.start);
+    leavesFront(&system, .quit, 1, &.{});
+    try std.testing.expectEqualStrings("camera can't start", system.message.?.text());
+    const before = system.home.place;
+    tap(&system, .left);
+    try std.testing.expect(system.message == null and !std.meta.eql(before, system.home.place));
+    try std.testing.expectEqualStrings("nnnnnnnnnnnnnnnnnn~ ended: signal 11", Message.of(&@as([64]u8, @splat('n')), .{ .signal = 11 }).text());
 }
 
 test "a hidden app opens from search and by its favourite key, and tab in search shows it again" {

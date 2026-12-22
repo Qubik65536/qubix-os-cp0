@@ -179,12 +179,18 @@ const notice: Rect = .{ .x = 8, .y = hint_bar_top - 38, .w = canvases.width - 16
 const notice_left = notice.x + 8;
 const notice_right = notice.x + notice.w - 8;
 const notice_text_top = notice.y + 8;
+/// Cells of the text of a message.
+pub const message_room: usize = @intCast(@divTrunc(notice_right - notice_left, mono.advance));
 
-/// The box of a notice over the bottom of the screen, with a bar of which `part` of `whole` is
-/// filled.
-fn drawNotice(canvas: *Canvas, theme: *const Theme, part: u32, whole: u32, color: canvases.Color) void {
+/// The empty box of a notice over the bottom of the screen.
+fn drawNoticeBox(canvas: *Canvas, theme: *const Theme) void {
     canvas.fill(notice, theme.main);
     canvas.fill(.{ .x = notice.x + 1, .y = notice.y + 1, .w = notice.w - 2, .h = notice.h - 2 }, theme.tile);
+}
+
+/// The box of a notice, with a bar of which `part` of `whole` is filled.
+fn drawNotice(canvas: *Canvas, theme: *const Theme, part: u32, whole: u32, color: canvases.Color) void {
+    drawNoticeBox(canvas, theme);
     const track: Rect = .{ .x = notice_left, .y = notice.y + notice.h - 9, .w = notice_right - notice_left, .h = 3 };
     canvas.fill(track, theme.background);
     const filled = @divTrunc(track.w * @as(i32, @intCast(part)), @as(i32, @intCast(whole)));
@@ -203,6 +209,12 @@ pub fn drawHoldNotice(canvas: *Canvas, theme: *const Theme, hold: events.Hold) v
     var buffer: [8]u8 = undefined;
     const seconds = std.fmt.bufPrint(&buffer, "{d} s", .{std.math.divCeil(u32, events.hold_ms - ms, 1000) catch unreachable}) catch unreachable;
     mono.drawRightAligned(canvas, notice_right, notice_text_top, seconds, theme.highlight);
+}
+
+/// A message of one line, of at most `message_room` cells.
+pub fn drawMessage(canvas: *Canvas, theme: *const Theme, text: []const u8) void {
+    drawNoticeBox(canvas, theme);
+    mono.draw(canvas, notice_left, notice.y + @divTrunc(notice.h - mono.cap_height, 2), text, theme.text);
 }
 
 /// The volume or the brightness that an orange key has just set. Without sound the bar is

@@ -5,6 +5,8 @@
 //!     page messages, gps
 //!     hidden scope
 //!
+//! An official app is there by its id, such as official:tide-table (see apps.zig).
+//!
 //! The file orders apps, and never decides which there are. An app that it doesn't name is
 //! added at the end, so a broken file loses only the order.
 
@@ -18,8 +20,8 @@ pub const rows = 2;
 const per_page = apps.per_page;
 /// Enough for every app on full pages, and for some that the user leaves partly empty.
 pub const max_pages = 32;
-/// The longest home.conf: every name with its comma, a word for each line, and the comment.
-pub const max_text = apps.max_apps * (apps.max_name + 2) + max_pages * 8 + 512;
+/// The longest home.conf: every name or id with its comma, a word for each line, and the comment.
+pub const max_text = apps.max_apps * (@max(apps.max_name, apps.max_id) + 2) + max_pages * 8 + 512;
 
 const comment = "# The order of Home: a line for each page, and one for the hidden apps.\n";
 
@@ -49,8 +51,8 @@ const AppSet = std.StaticBitSet(apps.max_apps);
 
 /// Whether home.conf means this app. There a comma ends a name, so one in the name is a space.
 fn isNamed(app: *const App, written: []const u8) bool {
-    if (app.name.len != written.len) return false;
-    for (app.name, written) |own, other| if ((if (own == ',') ' ' else own) != other) return false;
+    if (app.key().len != written.len) return false;
+    for (app.key(), written) |own, other| if ((if (own == ',') ' ' else own) != other) return false;
     return true;
 }
 
@@ -76,9 +78,9 @@ pub const Layout = struct {
         return &self.apps[self.page(place.page)[place.slot]];
     }
 
-    /// The app with this name, hidden or not.
-    pub fn find(self: *const Layout, name: []const u8) ?usize {
-        for (self.apps, 0..) |*app, index| if (std.mem.eql(u8, app.name, name)) return index;
+    /// The app with this name, or this id for an official one, hidden or not.
+    pub fn find(self: *const Layout, key: []const u8) ?usize {
+        for (self.apps, 0..) |*app, index| if (std.mem.eql(u8, app.key(), key)) return index;
         return null;
     }
 
@@ -172,7 +174,7 @@ pub const Layout = struct {
 
     fn writeNames(self: *const Layout, writer: *std.Io.Writer, word: []const u8, app: usize, is_first: bool) !void {
         if (is_first) try writer.print("{s} ", .{word}) else try writer.writeAll(", ");
-        for (self.apps[app].name) |character| try writer.writeByte(if (character == ',') ' ' else character);
+        for (self.apps[app].key()) |character| try writer.writeByte(if (character == ',') ' ' else character);
     }
 
     /// The text of home.conf.
@@ -384,6 +386,20 @@ test "the text brings the same order back" {
     try std.testing.expect(!again.is_new);
     try std.testing.expect(again.layout.isSame(&layout));
     try std.testing.expect(std.mem.endsWith(u8, text, "page Ink  slowly\npage hello world\nhidden scope\n"));
+}
+
+test "an official app keeps its place by its id, whatever its name" {
+    const official: App = .{ .id = "official:pet", .name = "a" };
+    const list = sample(2) ++ [_]App{official};
+    const text = "page official:pet, b, a\n";
+    const arranged = Layout.arrange(&list, text);
+    try std.testing.expect(!arranged.is_new);
+    try std.testing.expectEqual(2, arranged.layout.page(0)[0]);
+    var buffer: [max_text]u8 = undefined;
+    try std.testing.expect(std.mem.endsWith(u8, try textOf(&arranged.layout, &buffer), text));
+    // A new one comes last, as any installed app.
+    try std.testing.expect(Layout.arrange(&list, "page b, a").is_new);
+    try std.testing.expectEqual(Place{ .page = 0, .slot = 2 }, Layout.arrange(&list, "page b, a").layout.placeOf(2).?);
 }
 
 test "a broken text loses the order, and never an app" {

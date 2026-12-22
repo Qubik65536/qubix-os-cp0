@@ -58,6 +58,14 @@ pub const Result = union(enum) {
             .guide => |guide| guide.label(),
         };
     }
+
+    /// What tells it from another result of the same name.
+    pub fn key(self: *const Result) []const u8 {
+        return switch (self.*) {
+            .app, .hidden => |*app| app.key(),
+            .setting, .guide => self.name(),
+        };
+    }
 };
 
 const guide_count = std.meta.fieldNames(Guide).len;
@@ -79,7 +87,7 @@ fn resultRow(b: kit.Builder, result: *const Result, values: *const kit.settings.
     var place_buffer: [32]u8 = undefined;
     var value_buffer: [16]u8 = undefined;
     const detail = switch (result.*) {
-        .app => b.text("App"),
+        .app => |*app| b.text(if (app.isOfficial()) "Official app" else "App"),
         .hidden => b.text("Hidden"),
         .guide => b.text("Guide"),
         .setting => |setting| b.row(.{
@@ -290,6 +298,22 @@ test "tour and gui find the walkthrough again, which Home replays only through S
     search = .{};
     typeText(&search, "guide");
     try std.testing.expectEqual(Guide.keyboard, press(&search, .enter).?.guide);
+}
+
+test "an official app is found by its name, not by its id" {
+    const list = apps.bundled ++ [_]App{.{ .id = "official:org.example.tide", .name = "Moon Tide" }};
+    const layout = Layout.arrange(&list, "").layout;
+    var buffer: [max_results]Result = undefined;
+    var search: Search = .{};
+    typeText(&search, "tide");
+    const found = search.matches(&layout, &buffer);
+    try std.testing.expectEqual(1, found.len);
+    try std.testing.expectEqualStrings("official:org.example.tide", found[0].key());
+    typeText(&search, "x");
+    try std.testing.expectEqual(0, search.matches(&layout, &buffer).len);
+    search = .{};
+    typeText(&search, "example");
+    try std.testing.expectEqual(0, search.matches(&layout, &buffer).len);
 }
 
 test "the word quick finds Quick Controls" {

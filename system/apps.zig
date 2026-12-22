@@ -1,4 +1,5 @@
-//! The apps that Home and Search show: those that come with the system, then the installed ones.
+//! The apps that Home and Search show: those that come with the system, then the installed ones, of
+//! Qubix and official.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -7,7 +8,13 @@ const kit = @import("kit");
 /// order.
 pub const Kind = enum { system, hardware, tools, code, games, demos };
 
+/// Starts the id of an official app. No other app may have a name that starts like this.
+pub const official_prefix = "official:";
+
 pub const App = struct {
+    /// What an official app is known by in home.conf, as a favourite and in the tour: its name may
+    /// be the same as another's. Any other app has none, and is known by its name.
+    id: []const u8 = "",
     icon: kit.Icon = .apps,
     /// An installed app brings its own icon.
     bitmap: ?kit.IconBitmap = null,
@@ -17,15 +24,38 @@ pub const App = struct {
     /// The program that the app runs. One that comes with the system is a placeholder until its
     /// program exists.
     program: ?[]const u8 = null,
+    /// What the program gets: see kit.Program. Only official apps have these.
+    argument: ?[]const u8 = null,
+    arguments: []const []const u8 = &.{},
+    folder: ?[]const u8 = null,
+    foreign: bool = false,
     /// It keeps running when it leaves the front, such as GPS while it records. Others are
     /// paused. An installed app asks for it with `background = yes` in its app.conf.
     background: bool = false,
     /// It gets the volume keys while it is in front: see kit.Program. No installed app does.
     takes_volume: bool = false,
 
+    pub fn isOfficial(self: *const App) bool {
+        return self.id.len > 0;
+    }
+
+    /// What tells the app from every other one.
+    pub fn key(self: *const App) []const u8 {
+        return if (self.isOfficial()) self.id else self.name;
+    }
+
     /// What opening the app runs.
     pub fn launch(self: *const App) ?kit.Program {
-        return .{ .path = self.program orelse return null, .background = self.background, .takes_volume = self.takes_volume };
+        return .{
+            .path = self.program orelse return null,
+            .argument = self.argument,
+            .arguments = self.arguments,
+            .folder = self.folder,
+            .name = if (self.isOfficial()) self.id else null,
+            .foreign = self.foreign,
+            .background = self.background,
+            .takes_volume = self.takes_volume,
+        };
     }
 
     /// A tile of Home. A long name is cut, or `moved` pixels further to the left.
@@ -98,6 +128,8 @@ pub const max_installed = 96;
 pub const max_apps = bundled.len + demo_count + max_installed;
 /// The longest name of an app in bytes. More of an installed app's name is left out.
 pub const max_name = 64;
+/// The longest id of an official app in bytes. One with a longer file name isn't shown.
+pub const max_id = 128;
 
 test "each kind of app fits the page it starts on" {
     for (std.enums.values(Kind)) |kind| {

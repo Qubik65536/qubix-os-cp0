@@ -52,9 +52,11 @@ const Snapshot = struct {
     /// The events that lead to this screen, in the text protocol. "wait 600" lets time pass.
     events: []const u8,
     subject: enum { system, colors, calculator, network, gps, settings, files, editor, terminal, terminal_wide, switcher } = .system,
-    /// The apps on Home: those that come with the system, also with three installed ones, or
-    /// with as many as Home shows.
-    apps: enum { bundled, installed, many } = .bundled,
+    /// The apps on Home: those that come with the system, also with three installed ones, with
+    /// official ones after those, or with as many as Home shows.
+    apps: enum { bundled, installed, official, many } = .bundled,
+    /// The app that has just ended with an error, by its key.
+    failed: ?[]const u8 = null,
     /// The walkthrough as the system starts: on a first launch, or with the tour's offer.
     /// Fresh with Linux failing: no networks, no connection, no restart.
     walkthrough: enum { none, first_launch, offer, fresh_image, fresh_image_failing } = .none,
@@ -213,6 +215,13 @@ const with_installed = built ++ [_]apps.App{
     .{ .icon = .apps, .name = "moon-phase-calendar" },
     .{ .icon = .tools, .name = "pixel-pet" },
 };
+/// Official apps with invented names, as their desktop entries give them.
+const with_official = with_installed ++ [_]apps.App{
+    .{ .id = "official:dice", .icon = .trace, .name = "Dice Cup" },
+    .{ .id = "official:radio", .icon = .tracker, .name = "Pocket Radio" },
+    .{ .id = "official:stars", .icon = .sensors, .name = "Star Chart" },
+    .{ .id = "official:tide", .icon = .recipes, .name = "Tide Table" },
+};
 /// As many installed apps as Home shows, with numbers for names.
 const many_apps = many: {
     @setEvalBranchQuota(20_000);
@@ -246,6 +255,10 @@ const snapshots = [_]Snapshot{
     .{ .name = "home-installed", .events = device ++ installed_page ++ "key down right\n", .apps = .installed },
     // A long name on its way to its end.
     .{ .name = "home-scrolled", .events = device ++ installed_page ++ "key down right\nwait 3000\n", .apps = .installed },
+    .{ .name = "home-official", .events = device ++ installed_page ++ "key down x\n", .apps = .official },
+    .{ .name = "home-official-orange", .events = device ++ "theme orange\n" ++ installed_page ++ "key down x\n", .apps = .official, .in_documents = false },
+    .{ .name = "home-official-failed", .events = device ++ installed_page ++ "key down x\nkey down c\n", .apps = .official, .failed = "official:radio" },
+    .{ .name = "search-official", .events = device ++ "key down space\nkey down t\nkey down i\nkey down d\n", .apps = .official, .in_documents = false },
     .{ .name = "home-many", .events = device ++ repeated(second_page, 6), .apps = .many },
     .{ .name = "home-menu", .events = device ++ "key down c\n" ++ tab },
     .{ .name = "home-menu-orange", .events = device ++ "theme orange\n" ++ installed_page ++ "key down right\n" ++ tab ++ "wait 2500\n", .apps = .installed, .in_documents = false },
@@ -721,6 +734,7 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     switch (snapshot.apps) {
         .bundled => system.home = .init(&built),
         .installed => system.home = .init(&with_installed),
+        .official => system.home = .init(&with_official),
         .many => system.home = .init(&many_apps),
     }
     system.walkthrough = switch (snapshot.walkthrough) {
@@ -769,6 +783,11 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
                 else => _ = system.handleKey(event.key),
             }
         }
+    }
+    if (snapshot.failed) |key| {
+        system.front = key;
+        system.failed(.{ .exit = 1 });
+        system.front = null;
     }
     canvas.setScale(scale);
     if (snapshot.picture) |picture| {
