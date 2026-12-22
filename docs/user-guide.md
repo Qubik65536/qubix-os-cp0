@@ -1,0 +1,479 @@
+# Using Qubix OS
+
+This guide is for the person holding the CardputerZero: the keys, the screens, and what each app
+does today. To put Qubix OS on a device or try it in the emulator, start with
+[The ./qubix command](qubix.md).
+
+> [!NOTE]
+> Qubix OS is young. Every app opens and works on its own, but some parts that need hardware are
+> not finished. Each app below says what doesn't work yet. The
+> [hardware tests](hardware-tests.md) list what still has to be tried with a cap, a tag or a remote.
+
+**On this page:** [keys that work everywhere](#keys-that-work-everywhere) · [first start](#the-first-start) ·
+[Home](#home) · [Search](#search) · [Quick Controls](#quick-controls) · [lock](#lock-the-screen) ·
+[switch between apps](#switch-between-apps) · [help](#help) · [typing](#typing) ·
+[copy and paste](#copy-and-paste) · [the apps](#the-apps) · [where your files are](#where-your-files-are)
+
+## Keys that work everywhere
+
+The device has no arrow keys. **F, X, Z and C** are up, down, left and right, as printed on them
+in orange.
+
+| Key | What it does |
+| --- | --- |
+| **F X Z C** | move up, down, left, right |
+| **Enter** | open or confirm |
+| **Esc**, tapped | go back; on an app's first screen, leave the app |
+| **Esc**, held for 3 seconds | go Home; the app stays open |
+| **Tab**, held for 3 seconds | lock the screen |
+| **Fn+Tab** | switch between open apps |
+| **Fn+H** | help: every key of the screen you are on |
+
+Where letters are typed, such as in Search or Editor, hold **Fn** with F, X, Z or C to move.
+
+The bar at the bottom of each screen names the most useful keys. While you hold Esc or Tab, a
+notice counts down. Let go before it ends and nothing happens.
+
+![Esc held on Home: a notice says hold to go home, 2 s, with a bar filled halfway](pictures/hold.png)
+
+## The first start
+
+A greeting asks you to type `hi`, and five short lessons teach the keys. Press **0** to skip the
+lessons. Home then offers a tour with small tasks in the apps: Enter starts it, Esc says later.
+To see them again, press Space on Home and type `tour` or `guide`.
+
+## Home
+
+![The home screen: a title bar, six tiles and a bar with key hints](pictures/home.png)
+
+Home shows your apps as tiles, six to a page. The pages are, in this order: system, radio and
+hardware, tools, code, games, and demos. The apps you installed come after them. The dots at the bottom right show
+which page you are on. Moving past the edge of a page turns it. A name too long for its tile
+scrolls, so you can read all of it.
+
+| Key | What it does |
+| --- | --- |
+| **F X Z C** | move; past the edge, turn the page |
+| **Enter** | open the tile |
+| **1** to **6** | open a tile of this page, counted from the top left |
+| **7 8 9 0** | open a favourite from any page: Messages, SSH, Terminal and Files at first |
+| **Space** | search |
+| **D** | Quick Controls |
+| **Tab**, tapped | the menu of the selected tile |
+
+The number at the top right of a tile is its key on this page. A filled number is its favourite
+key.
+
+**Arrange Home.** Tap Tab on a tile to open its menu:
+
+- **Move** puts the tile somewhere else.
+- **Favourite key** gives the app 7, 8, 9 or 0.
+- **Hide** takes the tile off Home.
+- **Reset Home** brings back the order and the tiles that Qubix came with.
+
+## Search
+
+![Search: a prompt with the letter s, and matching apps](pictures/search.png)
+
+Press **Space** on Home and type part of a name. Search finds apps and also settings, such as
+`volume` or `timeout`. **Fn+F** and **Fn+X** move through the results, **Fn+L** and **Fn+M** by
+three. Enter opens the result and Esc goes back Home.
+
+## Quick Controls
+
+![Six controls with brightness selected at 70%](pictures/quick.png)
+
+Press **D** on Home. F and X choose a control, Z lowers it or turns it off, C raises it or turns
+it on. Settings chooses which six controls are here and in which order.
+
+> [!IMPORTANT]
+> **Today Quick Controls and Settings only store these values.** Brightness, volume, mute, Wi-Fi,
+> Bluetooth, airplane mode, and EXT and Grove power don't change the hardware yet. The theme, key repeat and
+> the screen timeout of the lock screen do work. The orange volume and brightness keys do nothing
+> yet either.
+
+## Lock the screen
+
+![The lock screen: time and date, four lines about the device, and a cube beside them](pictures/lock.png)
+
+Hold **Tab** for 3 seconds, anywhere. To unlock, tap **Tab**, then press **Enter**: two keys, so
+that a pocket can't do it. You come back to where you were. The lock screen has no password: it
+stops accidental presses, not people.
+
+After the screen timeout in Settings, the lock screen goes dark. The first key wakes it. The
+backlight stays on for now.
+
+## Switch between apps
+
+![The strip of open apps with Calculator in the centre](pictures/switcher.png)
+
+Hold Esc to leave an app open and go Home. **Fn+Tab** shows the open apps: Z and C browse, Enter
+goes back into one, and **Backspace** closes it. Esc returns to where you were.
+
+Most apps pause while another is in front. Terminal, GPS, Messages, Recorder, Tracker and Camera
+keep running. Up to eight apps stay open; opening one more closes the one you haven't used for
+the longest time.
+
+## Help
+
+![The help of Home: its keys as badges, with what each does beside them](pictures/help.png)
+
+**Fn+H** lists every key of the screen in front, also those the bar at the bottom has no room for.
+F and X scroll, and Esc or Fn+H closes it.
+
+## Typing
+
+Each key has up to three legends: the key itself, **orange** with **Fn**, and **blue** with
+**Sym**.
+
+| To type | Press |
+| --- | --- |
+| a capital | Shift and the letter |
+| a blue symbol, such as `!` | Sym and the key, here 1 |
+| an orange key, such as F6 | Fn and the key, here 6 |
+
+You can use Shift, Sym and Fn in three ways: **hold** it with the other key, **tap** it for the
+next key only, or **tap it twice** to lock it until you tap it again. Ctrl has to be held.
+
+**Chinese.** Press **Ctrl+Space** in any text field to switch between English (`EN`) and
+Simplified Chinese (`CN`). The title shows which one is on.
+
+![nihao spelled in Editor, with six candidates above the line](pictures/editor-pinyin.png)
+
+1. Type the Pinyin, such as `nihao`.
+2. Press **1** to **6** to choose a word, or Space for the first. **Fn+Z** and **Fn+C** turn the
+   page.
+3. Enter keeps the letters as you typed them. Esc drops them.
+
+## Copy and paste
+
+All apps share one clipboard for text.
+
+- In **Editor**, press Ctrl+M to set a mark, move, then Ctrl+C to copy or Ctrl+X to cut. Without
+  a mark they take the whole line. Ctrl+V pastes.
+- In **Terminal**, Ctrl+V pastes what Editor copied. Programs in Terminal, also on another
+  computer over SSH, can copy to the clipboard if they use the escape sequence OSC 52.
+
+## The apps
+
+The tables name the main keys. **Fn+H** in the app shows all of them. `~` is your home folder; see
+[where your files are](#where-your-files-are).
+
+[Settings](#settings) · [Files](#files) · [Terminal](#terminal) · [Network](#network) · [SSH](#ssh) ·
+[Tailscale](#tailscale) · [Keyboard](#keyboard) · [GPS](#gps) · [Messages](#messages) ·
+[Listener](#listener) · [NFC](#nfc) · [Infrared](#infrared) · [Calculator](#calculator) ·
+[Editor](#editor) · [Recorder](#recorder) · [Scope](#scope) · [Tracker](#tracker) ·
+[Camera](#camera) · [Python, OCaml, Rust and Go](#python-ocaml-rust-and-go) · [Store](#store) ·
+[games and demos](#games-and-demos)
+
+### Settings
+
+![Display with Screen timeout at 2 min and its choices below](pictures/settings-display.png)
+
+Display, sound, radio, keys, power, and the order of Quick Controls.
+
+| Keys | |
+| --- | --- |
+| F X · Enter | choose a group · open it |
+| Z C | change the value; it is saved at once |
+| 1 to 8 | in Quick Controls: press two numbers to swap them |
+
+- **File:** `~/.config/qubix/settings.conf`.
+- **Not yet:** most values are only stored, see [Quick Controls](#quick-controls). There is no
+  setting for the time zone or the device's name.
+
+### Files
+
+![The home folder: two folders, then two files with their sizes](pictures/files.png)
+
+Browses your home folder and opens files in Editor.
+
+| Keys | |
+| --- | --- |
+| F X · Z C | choose · turn a page |
+| Enter · Esc | open · go up |
+| N M R D | new file, new folder, rename, delete |
+| . | show hidden files |
+
+- Deleting asks first. There is no bin: a deleted file is gone.
+- **Not yet:** copying or moving files; use Terminal for that. Files can't leave the home folder.
+
+### Terminal
+
+![A list of files that has left the screen, titled back 7/8](pictures/terminal-scroll.png)
+
+Your Linux shell. It keeps running while another app is in front.
+
+| Keys | |
+| --- | --- |
+| F6 | switch between 40 and 80 columns |
+| F4 F5 | look left and right at 80 columns |
+| Fn+L Fn+M | scroll back and forward; Esc returns to the newest line |
+| Ctrl+V | paste |
+
+F4 to F6 are Fn with 4 to 6. Type `exit` to close Terminal. If you use the Fish shell, a line
+`profile fish` in `~/.config/qubix/terminal.conf` starts it with a Qubix look.
+
+### Network
+
+| Connections | Wi-Fi channels |
+| --- | --- |
+| ![Network with Wi-Fi selected and Ethernet carrying the default route](pictures/network.png) | ![Networks per channel with channel 6 selected](pictures/wifi-channels.png) |
+
+Shows the addresses of Wi-Fi and Ethernet. A star marks the connection that carries your traffic.
+Enter shows how many Wi-Fi networks are on each channel; there Z and C choose a channel and B the
+band.
+
+- The CardputerZero has 2.4 GHz Wi-Fi only, so its 5 GHz chart stays empty.
+- **Not yet:** joining a network. Use `nmcli` in Terminal, or the stock Settings.
+
+### SSH
+
+![Workshop and Media pinned above the alphabetical list, Media selected](pictures/ssh.png)
+
+Lists the computers in `~/.ssh/config`. Enter opens a session in Terminal, and P pins a computer
+to the top.
+
+- **Files:** `~/.ssh/config`, which you write in Editor, and `~/.config/qubix/ssh-pins`.
+- **Not yet:** adding a computer in the app, and `Include` lines. It hasn't been tried with a
+  real server.
+
+### Tailscale
+
+![Four devices, three online, with their paths and times](pictures/tailscale.png)
+
+Lists the devices of your Tailscale network. Enter opens a device, where P measures the
+connection. S opens SSH, and T switches to another saved network.
+
+- **Needs** the `tailscale` program, which the stock image doesn't have. Without it the app
+  says so.
+- It hasn't been tried with a real network on the device.
+
+### Keyboard
+
+| Devices | Slides |
+| --- | --- |
+| ![USB cable, Bluetooth LE and a saved laptop](pictures/keyboard.png) | ![Countdown with two minutes left of a ten-minute talk](pictures/keyboard-slides.png) |
+
+Makes the CardputerZero the keyboard, mouse, media remote or slide remote of another computer.
+**Fn+Space** then 1 to 5 chooses Type, Mouse, Media, Slides or Macros. In Type, Fn+Esc sends Esc to
+the computer, and Esc alone ends the session.
+
+- **Needs** a USB data cable in the right USB-C port, and the USB switch on *Slave*. That turns
+  off Ethernet and the other USB ports until you switch it back to *Host*.
+- **File:** `~/.config/qubix/keyboard-macros.txt`.
+- **Not yet:** Bluetooth says `Not built yet`. USB hasn't been tried with a real computer, and
+  the app says `Needs root` when Qubix isn't allowed to set up the port.
+
+### GPS
+
+![GPS recording a walk: the trail on the left, motion readings on the right](pictures/gps.png)
+
+Shows your position, speed and satellites, and records a track. Enter starts and stops the
+recording, and Z and C turn the pages. It goes on recording while you use other apps.
+
+- **Files:** each track is a GPX file in `~/tracks`, which map programs read.
+- **Needs** the LoRa cap, which has the receiver.
+- **Not yet:** GPS doesn't find the cap by itself. Until it does it shows `No GPS.` on the
+  device, unless Qubix is started with `QUBIX_GPS` naming the receiver's serial port.
+
+> [!WARNING]
+> Turn the device off before you plug in or remove a cap. Never power the LoRa cap without its
+> antenna: it can break.
+
+### Messages
+
+| Chat | Radio |
+| --- | --- |
+| ![Three received texts and a draft reply](pictures/messages.png) | ![Talking with four seconds left and the airtime left](pictures/messages-radio.png) |
+
+Short texts, and later voice, between two devices over LoRa radio. Type and press Enter to send.
+Tab switches between Chat and Radio, where you hold Space to talk.
+
+- **Needs** the LoRa cap with its antenna.
+- **Not yet:** real sending. The app works with a simulated radio only. Its driver for the cap can
+  only listen, and a talk carries no sound.
+
+### Listener
+
+![Six channels with 433.92 MHz selected](pictures/listener.png)
+
+Shows how strong the signals are on six channels below 1 GHz. It only receives. Z and C change
+between Levels, Scope and Bursts, F and X choose the channel, and Enter saves a reading.
+
+- **Files:** readings in `~/sub-ghz`.
+- **Needs** the CC1101 cap. **It hasn't been tried with the cap.**
+
+### NFC
+
+| Read a tag | Share |
+| --- | --- |
+| ![A calendar event: Open workshop at 18:00 for 90 minutes](pictures/nfc.png) | ![Write a tag or share by tap](pictures/nfc-share.png) |
+
+Reads notes, web links, contacts, map pins and calendar events from tags. S shares what it read,
+to a blank tag or by a tap, and N writes a note of your own. A link opens only after you confirm
+it. A tag can also stand for an album in `~/Music`, listed in `cards.txt` there.
+
+- **Needs** the CC1101 cap, which has the NFC chip.
+- **Not yet:** real tags. The app works with simulated tags; with the cap it only checks that the
+  chip answers.
+
+### Infrared
+
+![Six buttons with Mute selected and empty, ready to learn](pictures/infrared.png)
+
+A remote control that learns from your own remotes. Choose a button, press **L**, and press the
+button on the old remote. Enter saves what it learned, and Enter on the button sends it.
+
+| Keys | |
+| --- | --- |
+| Tab · N | next remote · next page |
+| L · R | learn · rename |
+| M | add or delete remotes and pages, clear a button |
+
+- **File:** `~/.config/qubix/infrared.conf`.
+- **It hasn't been tried with a real remote.** The transmitter and receiver are built in.
+
+### Calculator
+
+| History | Graph |
+| --- | --- |
+| ![A defined function, a bitwise and, a data size conversion and an error](pictures/calculator.png) | ![The square function traced at x = 2, y = 4](pictures/calculator-graph.png) |
+
+Type a line and press Enter. Tab lists all tools with an example of each.
+
+| Type | Get |
+| --- | --- |
+| `square(x) = x^2`, then `square(12)` | your own function, then `144` |
+| `5 km to mi` | a conversion |
+| `hex(144)` | `0x90` |
+| `plot(square(x))` | a graph: Z C follow the curve, F X zoom |
+| `deg`, `rad`, `real`, `cplx` | the modes for angles and complex numbers |
+
+**Fn+F** recalls an earlier line. The history is gone when you close Calculator.
+
+### Editor
+
+![The same line in Edit with the cursor after the semicolon](pictures/editor-edit.png)
+
+Edits text and code, with colours for common languages. A file opens in **View**, where F X Z C
+move. **Enter** starts typing, and Esc goes back to View.
+
+| Keys | |
+| --- | --- |
+| Ctrl+S | save |
+| Ctrl+Z · Ctrl+Y | undo · redo |
+| Ctrl+F · Ctrl+H | find · replace |
+| Ctrl+G | go to a line |
+| Ctrl+Tab | next open file |
+
+- The tile opens `~/notes.md`. Open other files from Files.
+- Unsaved work is kept in `~/.local/state/qubix/editor`, and Editor offers it again after a crash.
+- **Limits:** text files up to 256 KiB.
+
+### Recorder
+
+| Recording | Timed Notes |
+| --- | --- |
+| ![A new recording at 0:07 with its waveform](pictures/recorder.png) | ![The packing list with Bring the spare battery selected at 0:03](pictures/timed-notes.png) |
+
+Records from the microphone, for up to 30 minutes at a time. R or Space starts, and again saves.
+B lists the recordings, Enter plays, and Z and C jump 5 seconds.
+
+- **Files:** WAV files in `~/recordings`.
+- **Timed Notes** turns speech into text on the device, if you install `whisper-cli` and put the
+  model `ggml-base.en.bin` in `~/.local/share/whisper`. Neither comes with Qubix, and no real speech has been
+  tried yet.
+
+### Scope
+
+| Tuner | Spectrum |
+| --- | --- |
+| ![446 Hz read as A4, 23 cents sharp](pictures/scope.png) | ![The spectrum of 446 Hz with its harmonics](pictures/scope-spectrum.png) |
+
+A tuner, a waveform and a spectrum of what the microphone hears. Z and C change the view, Space
+freezes it, and F and X set how loud a sound must be.
+
+### Tracker
+
+![The sample pattern playing at step 05](pictures/tracker.png)
+
+Makes a loop with three melody parts and a drum. Space plays and stops, Enter adds or removes a note, `+` and `-`
+change it. It keeps playing behind other apps.
+
+- **File:** `~/tracker/p01.txt`, saved after each edit. There is one pattern.
+
+### Camera
+
+| Camera | Gallery |
+| --- | --- |
+| ![The zoom scale at 2x beside a lighthouse scene](pictures/camera.png) | ![The third of three photos](pictures/gallery.png) |
+
+Z and C zoom, Fn with F X Z C moves the picture when zoomed, Enter or 6 takes a photo, and 4 opens
+Gallery.
+
+- **Files:** PNG files in `~/photos`. Saving one takes a few seconds.
+- **Needs** the built-in camera, which the CardputerZero Lite doesn't have. A USB webcam should
+  work too but hasn't been tried.
+
+### Python, OCaml, Rust and Go
+
+| Scripts | A run |
+| --- | --- |
+| ![convert.py, the interactive prompt and New script](pictures/python.png) | ![convert.py printed 69.8 and exited with status 0](pictures/python-output.png) |
+
+Four tiles that run programs you write on the device. Enter runs the selected file, E opens it in
+Editor, and T runs it in Terminal. **Interactive prompt** runs each line as you type it; Rust has
+none.
+
+| Tile | Your files | Program it needs | On the stock image |
+| --- | --- | --- | --- |
+| Python | `~/python` | `python3` | yes |
+| OCaml | `~/ocaml` | `ocaml` | no |
+| Rust | `~/rust` | `rustc`, or `cargo` for a project | no |
+| Go | `~/golang` | `yaegi` | no |
+
+When a program is missing, the app says how to get it.
+
+### Store
+
+![Field Notes, Wave Log, Pocket Timer with an update, and Trail Map](pictures/store.png)
+
+Installs, updates and removes apps. Z and C change between Browse, Installed and Updates, Space
+searches, and Enter opens an app. New apps appear on Home when you leave the Store.
+
+**Not yet:** there is no Qubix server, so the Store is empty unless you give it a catalogue. The
+official CardputerZero catalogue is being added.
+
+### Games and demos
+
+| Trace | Bank Shot | Key Lab |
+| --- | --- | --- |
+| ![The trace two moves from the first contact](pictures/trace.png) | ![The first beam bounced into a receiver](pictures/bank-shot.png) | ![QUBIX typed, X lit with ASCII 88](pictures/key-lab.png) |
+
+- **Trace.** Draw one line through all three contacts with F X Z C, without crossing yourself.
+  Space undoes, Enter starts over.
+- **Bank Shot.** Bounce a beam off the mirrors into both receivers. Z C turn, F X drive, Space
+  fires.
+- **Key Lab.** Press a letter or digit to see its ASCII code. Space replays the last eight keys.
+- **Christmas Tree.** A turning tree of lights in the snow. Enter changes the colours, Z C spin it
+  and Space pauses it. If Home doesn't have it, `./qubix install christmas-tree` adds it, with
+  `--device` for the device.
+
+## Where your files are
+
+Each app keeps its files in a folder of your home folder, such as `~/photos`, and its settings in
+`~/.config/qubix`.
+
+**If Qubix was started with `./qubix push`,** `~` in this guide means `~/qubix-dev/home`. This keeps
+everything that Qubix writes in one folder while it is being tested. Files shows that folder as
+`~` and Terminal starts in it, but the shell's own `~` is still your normal home folder. To copy
+photos to your computer:
+
+```sh
+adb pull /home/ada/qubix-dev/home/photos    # with your own user's name
+```
+
+---
+
+[README](../README.md#documentation) · **Using Qubix OS** · [The ./qubix command](qubix.md) · [Hardware tests](hardware-tests.md) · [Design](design.md) · [Device](device.md)
