@@ -66,6 +66,8 @@ pub fn main(init: std.process.Init) !void {
     // The apps that come with the system lie beside it.
     const folder = std.process.executableDirPathAlloc(init.io, arena) catch null;
     installed.findBundled(arena, init.io, folder);
+    // So does the Pinyin program, which installed apps start from their own folders.
+    if (folder) |beside| try init.environ_map.put("QUBIX_PINYIN", try std.fs.path.join(arena, &.{ beside, "qubix-pinyin" }));
     installed.load(arena, init.io, init.environ_map);
     var system: System = .{ .home = .init(installed.all()), .open_at_start = init.environ_map.get("QUBIX_OPEN"), .reload_apps = reloadApps, .network_name = networkName };
     if (readPrompt(init.io, init.environ_map)) |read| system.home.prompt = read;

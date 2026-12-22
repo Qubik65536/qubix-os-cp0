@@ -138,6 +138,45 @@ fn addDemoIcons(b: *std.Build, module: *std.Build.Module) void {
     module.addAnonymousImport("christmas-tree-icon", .{ .root_source_file = b.path("apps/christmas-tree/icon.txt") });
 }
 
+/// The target of the Pinyin program, which opens librime while it runs: on Linux that takes the
+/// system's own C library, glibc, and Zig's default is another. Null where there is none.
+fn pinyinTarget(b: *std.Build, target: std.Build.ResolvedTarget) ?std.Build.ResolvedTarget {
+    if (target.result.os.tag == .macos) return target;
+    if (target.result.os.tag != .linux) return null;
+    if (target.query.isNative()) return target;
+    // Debian 12 has 2.36, and the device a later one.
+    return b.resolveTargetQuery(.{ .cpu_arch = target.result.cpu.arch, .os_tag = .linux, .abi = .gnu, .glibc_version = .{ .major = 2, .minor = 36, .patch = 0 } });
+}
+
+/// The program that knows librime, beside the system, and its tests with a stand-in for librime.
+fn addPinyin(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, test_step: *std.Build.Step) void {
+    const wanted = pinyinTarget(b, target) orelse return;
+    const kit = b.dependency("kit", .{ .target = wanted, .optimize = optimize, .@"max-scale" = @as(u8, 1) }).module("kit");
+    var programs: [2]*std.Build.Step.Compile = undefined;
+    for (&programs, [_][]const u8{ "pinyin", "pinyin-stand-in" }, [_][]const u8{ "main", "stand_in" }) |*program, name, file| program.* = b.addExecutable(.{
+        .name = b.fmt("qubix-{s}", .{name}),
+        .root_module = b.createModule(.{
+            .root_source_file = b.path(b.fmt("system/pinyin/{s}.zig", .{file})),
+            .target = wanted,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{.{ .name = "kit", .module = kit }},
+        }),
+    });
+    b.installArtifact(programs[0]);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = programs[0].root_module })).step);
+    const paths = b.addOptions();
+    paths.addOptionPath("stand_in", programs[1].getEmittedBin());
+    const together = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("system/pinyin/tests.zig"),
+        .target = wanted,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "kit", .module = kit }},
+    }) });
+    together.root_module.addOptions("paths", paths);
+    test_step.dependOn(&b.addRunArtifact(together).step);
+}
+
 /// Whether Rust can build for a target here: cargo is there, and so is the target's library.
 fn hasRust(b: *std.Build, rust_target: ?[]const u8) bool {
     if (b.findProgram(.{ .names = &.{"cargo"} }) == null) return false;
@@ -304,6 +343,8 @@ pub fn build(b: *std.Build) void {
     const system_tests = b.addTest(.{ .root_module = system.root_module });
     test_step.dependOn(&b.addRunArtifact(kit_tests).step);
     test_step.dependOn(&b.addRunArtifact(system_tests).step);
+
+    addPinyin(b, target, optimize, test_step);
 
     // GPS keeps recording behind Editor, through the real system. Windows has no background.
     if (target.result.os.tag != .windows) {
