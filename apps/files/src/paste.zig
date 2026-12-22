@@ -779,6 +779,7 @@ test "a paste deletes what a crash left of a copy, but not an entry that was put
 const small_disk = "/mnt/qubix-small";
 
 test "with a real second file system: a move, and a disk that fills up" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var small = Dir.cwd().openDir(io, small_disk, .{ .iterate = true }) catch return error.SkipZigTest;
     defer small.close(io);
