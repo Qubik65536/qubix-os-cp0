@@ -196,11 +196,15 @@ first, with Keep selected.
 - apt needs root, so Qubix asks for [your password](#the-password-prompt) when `sudo` wants it.
 - The app goes from the stock launcher too. The question says so.
 - The Store doesn't have the official apps of the stock system, so Qubix first makes a package
-  again from the installed files. Without a good copy it doesn't remove the app.
+  again from the installed files. Without a good copy it doesn't remove the app. So an app with
+  a missing or changed file stays; only its settings files may differ.
+- apt keeps the settings files of a removed app, and the copy has them too.
 - An app with a copy stays at the end of All apps, in the colour for disabled things. Its menu has
   **Bring back**, which installs the copy, and **Delete the copy**, which asks first.
 - Qubix refuses when apt would remove other packages along with the app, and names them.
 - An open app is ended before it is removed.
+- The part that removes and brings back is built, without its screens
+  ([how it works](how-it-works.md#removing-an-app)). It wasn't tried on the device.
 
 ### Long names
 

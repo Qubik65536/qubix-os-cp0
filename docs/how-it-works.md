@@ -661,6 +661,74 @@ stock system, and the unchanged sample app of the official C++ template. That on
 its picture, opened, took its keys, paused under the lock, went on, and ended with a held Esc
 (Dec 22, 2026).
 
+### Removing an app
+
+**The engine is built; no screen uses it yet. Tested with stand-ins for `sudo`, apt and dpkg, and
+for real in a container with Debian 13 on arm64. It wasn't tried on the device.** What the
+user sees is in the [design](design.md#all-apps). [removal.zig](../system/removal.zig) has the jobs, and
+[repack.zig](../system/repack.zig) makes the copy of an official app.
+
+A job runs beside the screen in these steps. Until apt starts, Esc or an error leaves
+everything as it was.
+
+1. **Look.** `dpkg-query --search` finds the package that owns the app's desktop entry. There
+   is no Remove when no package or more than one owns it, when the system needs the package, or when the
+   package has the program or the service of the stock launcher. This takes about 15 ms and happens
+   when the menu opens.
+2. **Simulate.** `apt-get -s remove` says what would go. When that is more than the one package,
+   the job stops and names the others.
+3. **Copy**, only for an app that was there before Qubix. dpkg knows the package's files, fields,
+   scripts and checksums. `tar` packs the files with owners, modes and links, `gzip` compresses
+   them, and the job writes the `.deb`. The disk needs twice the size of the app, and 16 MB more.
+4. **Check the copy.** `dpkg-deb` reads it back. Its name, version and architecture must be
+   right, each file must be in it, and the checksums must match. A settings file of the package may
+   differ from its checksum: the copy keeps what you wrote. When a file of the app is missing or
+   was changed, the job stops and nothing is removed.
+5. **Remove.** `apt-get remove` runs as in the [Store](../apps/store). Settings files stay, as
+   always with apt.
+
+**Bring back** checks the copy, installs it with `apt-get install` and deletes it. An app that
+Qubix installed is a folder in `~/.local/share/qubix/apps`. It is moved out of there and then
+deleted. When that folder is a link, the job refuses.
+
+**The copies** are in `~/.local/share/qubix/removed`, and only the user can read them:
+
+```
+removed/tide-table/copy.deb      the package
+removed/tide-table/app.desktop   the desktop entry, up to 32 KB
+removed/tide-table/picture       the picture that the entry names, up to 256 KB
+removed/tide-table/info          name, version, size and SHA-256 checksum
+removed/tide-table/busy          there while apt works on the package
+removed/.work/                   logs, and copies that aren't finished
+```
+
+A finished copy moves into its place in one step. apt has a process group of its own, so it goes on
+when Qubix quits or crashes. The next start clears `.work`. For a copy that is still marked
+`busy` it looks at what dpkg says: when the package is installed the copy goes, and otherwise it stays.
+A folder that isn't a whole copy is left out of the list, and the log says why.
+
+**What runs as root.** Two programs, through `sudo -n` and with a list of arguments. No shell
+sees a name, and a package's name must follow Debian's rules before it is used.
+
+| Program | Why | What limits it |
+| --- | --- | --- |
+| `apt-get remove` and `apt-get install` | only root changes packages | the name comes from dpkg, and the copy is checked right before |
+| `tar`, only when the user can't read a file of the app | such as a rule in `/etc/sudoers.d`, with the mode 0440 | it gets the paths of those files alone, from dpkg's list, which only root can write |
+
+- Everything else runs as the user: dpkg-query, the simulation, packing the other files, and writing and checking
+  the `.deb`.
+- `tar` writes to a file that the job has opened already. So root opens no path in the user's
+  folders, writes nothing itself and needs no temporary folder.
+- Each folder on the way to such a file must belong to root, and nobody else may write in it.
+  Otherwise a program could put a link there and have root read another file. The job looks at them again after
+  the password. `tar` stores a link as a link and doesn't follow it.
+- The desktop entry gives root nothing: its path only finds the package, and its picture is read as the user.
+
+**What this doesn't stop.** The copy is in the user's folder. A program that runs as the user could
+replace it, checksum and all, before Bring back installs it as root. The checks find damage and
+mistakes, not an attack. The same is true of a package that the Store downloads. Such a
+program can also use `sudo` itself while `sudo` remembers the password.
+
 ### The programs of the built-in apps
 
 The apps that come with the system live in `apps/<name>`, such as
@@ -713,6 +781,7 @@ Settings saves it, so apps can keep their own settings there.
 | `kit.clipboard` ([clipboard.zig](../kit/clipboard.zig)) | The text that apps copy and paste, shared by all: `write(io, environment, text)` and `read(io, environment, &buffer)`. |
 | `kit.helper` ([helper.zig](../kit/helper.zig)) | A second run of the app's own program, for a change of the system that must be put back, [as root if it needs it](#a-step-that-needs-root). |
 | `kit.Password` ([password.zig](../kit/password.zig)) | The sheet that asks for the user's password when `sudo` wants it for such a step, [and what happens to it](#asking-for-the-password). |
+| `kit.apt`, `kit.debian` ([apt.zig](../kit/apt.zig), [debian.zig](../kit/debian.zig)) | Runs `apt-get` as root in a process group of its own, reads its progress, and says in plain words why it failed. `debian` compares versions and reads dpkg's list of installed packages. The Store uses both, and so does [removing an app](#removing-an-app). |
 | `kit.spi` ([spi.zig](../kit/spi.zig)) | SPI through Linux's spidev, for the caps' radios and readers. |
 | `kit.example` ([example.zig](../kit/example.zig)) | The [tour example](#the-walkthrough-on-the-device) the app was opened for: `name()` gives it, such as `camera-zoom`, or null, and `done()` reports it done. |
 
