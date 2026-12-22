@@ -3334,10 +3334,11 @@ The music goes on when you go Home, and the [app switcher](#app-switcher) shows 
 **The songs** are a list with a small cover, title, artist and length for each. They come from the Music
 folder of the user and the folders in it, sorted by artist, album and track.
 
-**Covers** are drawn in the colours of the theme with a pattern of dots, like old pixel art. The cover
-comes from the music file, or from a picture in the same folder. Over Bluetooth many devices send only the
-title and the artist. A song without a cover gets a simple picture that Music draws from its name, so
-it is always the same.
+**Covers** always keep their own colours and their whole picture (decided on Dec 22, 2026). Music only makes
+them smaller, and never recolours, dots or cuts them. One that isn't square gets empty space beside it. The
+cover comes from the music file, or from a picture in the same folder. Over Bluetooth many devices send
+only the title and the artist. A song without a cover shows a plain placeholder in the colours of the theme,
+which doesn't pretend to be a cover.
 
 **The sources** are Songs here and Bluetooth.
 
