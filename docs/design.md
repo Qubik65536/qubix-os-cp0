@@ -190,7 +190,7 @@ without them, so there everything you install goes on Home.
 ### Remove
 
 **Built on Dec 22, 2026; tested headless with stand-ins for dpkg, apt and sudo, and its copies in a
-Debian container. On the device it was tried up to the password and cancelled.** It is in both menus,
+Debian container. On the device an app from the Store was installed, opened and removed.** It is in both menus,
 on Home and in All apps. It asks first, with Keep selected.
 
 | The question | The work | The end of All apps |
@@ -202,7 +202,8 @@ on Home and in All apps. It asks first, with Keep selected.
 | Built-in | not offered: Hide takes it off Home |
 | Installed from the Store's own shelf | deletes its folder, without a password |
 | Official, there before Qubix | keeps a copy, then removes its package with apt |
-| Official, installed later | removes its package with apt; the Store has it |
+| Official, installed later, and in the Store | removes its package with apt; the Store has it |
+| Official, installed later from elsewhere | keeps a copy too, since the Store couldn't bring it back |
 | Part of the stock launcher, such as ZClaw | not offered: removing it would remove that launcher |
 
 - apt needs root, so Qubix asks for [your password](#the-password-prompt) when `sudo` wants it.

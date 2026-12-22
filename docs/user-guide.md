@@ -115,7 +115,7 @@ can be removed. Settings always stays on Home.
 | --- | --- |
 | An app from Qubix's own shelf in the Store, or one of yours | its folder is deleted |
 | An official app that you installed later | it is uninstalled, also from the stock launcher; the Store has it |
-| An official app that was there before Qubix | the same, but Qubix keeps a copy first, since the Store doesn't have it |
+| An official app that was there before Qubix, or one that the Store doesn't have | the same, but Qubix keeps a copy first |
 
 Esc stops the work until the app is being uninstalled. After that it can't stop.
 

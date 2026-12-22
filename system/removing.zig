@@ -157,7 +157,10 @@ pub const Removing = struct {
             return;
         }
         var buffer: [max_path]u8 = undefined;
-        self.look.start(self.place.io, self.place.tools, removal.entryPath(self.place.environment, app.id, &buffer) orelse return);
+        var list_buffer: [max_path]u8 = undefined;
+        // The Store keeps it there each time it is opened.
+        const store_list = kit.paths.state(self.place.environment, "store/registry.json", &list_buffer) orelse "";
+        self.look.start(self.place.io, self.place.tools, removal.entryPath(self.place.environment, app.id, &buffer) orelse return, store_list);
     }
 
     /// The menu has closed, and nothing was chosen.
@@ -179,11 +182,12 @@ pub const Removing = struct {
         self.question = .init(.{ .message = self.message.get(), .confirm_label = confirm, .cancel_label = "Keep", .default_choice = .cancel });
     }
 
-    /// Asks whether to remove the app that was considered last. One from before Qubix gets a copy.
+    /// Asks whether to remove the app that was considered last. One from before Qubix gets a copy, and so
+    /// does one that the Store doesn't have, such as one that came from a file.
     pub fn ask(self: *Removing, app: *const App, was_before: bool) void {
         if (!self.canRemove()) return;
         self.name.set(app.name);
-        self.keeps_copy = app.isOfficial() and was_before;
+        self.keeps_copy = app.isOfficial() and (was_before or !self.look.is_offered);
         const others = if (self.look.answer()) |facts| facts.other_apps else 0;
         var also: [48]u8 = undefined;
         self.message.print("Remove {s}?{s}{s}", .{
@@ -522,6 +526,12 @@ test "an official app goes after the question and the password, and its copy bri
     try chooseRemove(&system);
     try testing.expect(test_removing.stage == .asking);
     try testing.expect(std.mem.indexOf(u8, test_removing.message.get(), "All apps keeps a copy") != null);
+    // One that came after Qubix goes without a copy only if the Store's list has it.
+    test_removing.ask(&tide, false);
+    try testing.expect(test_removing.keeps_copy);
+    test_removing.look.is_offered = true;
+    test_removing.ask(&tide, false);
+    try testing.expect(!test_removing.keeps_copy);
     tap(&system, .enter);
     try testing.expect(!test_removing.isOpen() and system.screen == .all);
     try testing.expect(fake.has("root/opt/tide/tide"));

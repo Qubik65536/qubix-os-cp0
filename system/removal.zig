@@ -41,6 +41,8 @@ const max_entry = 32 * 1024;
 const max_picture = 256 * 1024;
 /// More than any system's list of packages takes.
 const max_status = 64 << 20;
+/// More than the Store's list takes: 2 MB with 441 apps.
+const max_list = 32 << 20;
 
 const work_name = ".work";
 const job_start = "job-";
@@ -383,10 +385,28 @@ fn Task(comptime Owner: type, comptime work: fn (*Owner) void) type {
 
 /// Finds out whether an official app can be removed, while its menu is open. It runs dpkg-query three
 /// times and changes nothing.
+/// Whether the Store's list, a file of JSON, offers a package. No list, or one that can't be read, offers
+/// nothing: then an app is copied rather than lost.
+fn isOffered(io: std.Io, list: []const u8, package: []const u8) bool {
+    const gpa = std.heap.page_allocator;
+    const text = std.Io.Dir.cwd().readFileAlloc(io, list, gpa, .limited(max_list)) catch return false;
+    defer gpa.free(text);
+    var rest: []const u8 = text;
+    while (std.mem.cut(u8, rest, "\"package\"")) |parts| {
+        rest = parts[1];
+        const value = std.mem.trimStart(u8, rest, " \t\r\n:");
+        if (value.len > package.len + 1 and value[0] == '"' and std.mem.startsWith(u8, value[1..], package) and value[package.len + 1] == '"') return true;
+    }
+    return false;
+}
+
 pub const Look = struct {
     io: std.Io = undefined,
     tools: Tools = .{},
     entry: Text(max_path) = .{},
+    /// The list that the Store has kept, and whether the package is in it.
+    store_list: Text(max_path) = .{},
+    is_offered: bool = false,
     task: Task(Look, work) = .{},
     facts: Facts = .{},
     result: anyerror!void = error.NoPackage,
@@ -399,17 +419,20 @@ pub const Look = struct {
         var package: Repack = .{ .io = self.io, .arena = arena.allocator(), .tools = &self.tools, .percent = &percent };
         try package.find(self.entry.get());
         self.facts = package.facts;
+        self.is_offered = isOffered(self.io, self.store_list.get(), self.facts.package.get());
     }
 
     fn work(self: *Look) void {
         self.result = self.find();
     }
 
-    /// Starts to look, for the desktop entry of an app (see entryPath). The names in tools must last.
-    pub fn start(self: *Look, io: std.Io, tools: Tools, entry: []const u8) void {
+    /// Starts to look, for the desktop entry of an app (see entryPath) and in the Store's list. The names in
+    /// tools must last.
+    pub fn start(self: *Look, io: std.Io, tools: Tools, entry: []const u8, store_list: []const u8) void {
         self.stop();
         self.* = .{ .io = io, .tools = tools };
         self.entry = pathOf(entry);
+        self.store_list = pathOf(store_list);
         self.task.start(io, self);
     }
 
@@ -598,7 +621,7 @@ pub const Job = struct {
         entry: []const u8,
         name: []const u8,
         id: []const u8,
-        /// For an app that was there before Qubix: no store has it.
+        /// For an app that the Store couldn't bring back.
         keeps_copy: bool,
     };
 
@@ -1180,6 +1203,17 @@ test "an app that a store has goes without a copy" {
     try fake.expectNoWork();
 }
 
+test "the Store's list says whether it has a package" {
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(testing.io, .{ .sub_path = "registry.json", .data = "{\"apps\":[{\"download\":{\"package\": \"tide-table\"}},{\"download\":{\"package\":\"dice\"}}]}" });
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = buffer[0..try directory.dir.realPathFile(testing.io, "registry.json", &buffer)];
+    for ([_][]const u8{ "tide-table", "dice" }) |name| try testing.expect(isOffered(testing.io, path, name));
+    for ([_][]const u8{ "tide", "table", "dice2", "" }) |name| try testing.expect(!isOffered(testing.io, path, name));
+    try testing.expect(!isOffered(testing.io, "", "dice"));
+}
+
 test "whatever is wrong with the app, nothing is removed and no copy stays" {
     if (!can_run) return error.SkipZigTest;
     const cases = [_]struct { []const u8, []const u8, []const u8 }{
@@ -1476,12 +1510,12 @@ test "the menu learns of the package, and hostile paths never reach dpkg" {
     var look: Look = .{};
     const hostile = [_][]const u8{ "", "tide-table", "-W", "--showformat=x", "/usr/share/*/tide-table.desktop", "/a[b]", "/a?", "/a\\b", "/a\nb", "/" ++ @as([1100]u8, @splat('a')) };
     for (hostile) |entry| {
-        look.start(testing.io, fake.tools, entry);
+        look.start(testing.io, fake.tools, entry, "");
         while (!look.step()) try testing.io.sleep(.fromMilliseconds(2), .awake);
         try testing.expectEqual(null, look.answer());
     }
     try testing.expect(!fake.has("queries"));
-    look.start(testing.io, fake.tools, Fake.entry);
+    look.start(testing.io, fake.tools, Fake.entry, "");
     try testing.expectEqual(null, look.answer());
     while (!look.step()) try testing.io.sleep(.fromMilliseconds(2), .awake);
     const facts = look.answer().?;
@@ -1491,11 +1525,11 @@ test "the menu learns of the package, and hostile paths never reach dpkg" {
     try testing.expectEqual(1, facts.other_apps);
     look.stop();
     // A menu that closes at once.
-    look.start(testing.io, fake.tools, Fake.entry);
+    look.start(testing.io, fake.tools, Fake.entry, "");
     look.stop();
     try testing.expectEqual(null, look.answer());
     fake.tools.is_device = false;
-    look.start(testing.io, fake.tools, Fake.entry);
+    look.start(testing.io, fake.tools, Fake.entry, "");
     while (!look.step()) try testing.io.sleep(.fromMilliseconds(2), .awake);
     try testing.expectEqual(null, look.answer());
 }

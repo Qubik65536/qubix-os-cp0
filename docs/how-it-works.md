@@ -723,7 +723,8 @@ everything as it was.
    about 15 ms in the container.
 2. **Simulate.** `apt-get -s remove` says what would go. When that is more than the one package,
    the job stops and names the others.
-3. **Copy**, only for an app that was there before Qubix. dpkg knows the package's files, fields,
+3. **Copy**, unless the app came after Qubix and the Store has it. That is looked up when the menu opens, in
+   the list that the Store keeps at `~/.local/state/qubix/store/registry.json`. dpkg knows the package's files, fields,
    scripts and checksums. `tar` packs the files with owners, modes and links, `gzip` compresses
    them, and the job writes the `.deb`. The disk needs twice the size of the app, and 16 MB more.
 4. **Check the copy.** `dpkg-deb` reads it back. Its name, version and architecture must be
