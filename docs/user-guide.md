@@ -393,11 +393,39 @@ Makes the CardputerZero the keyboard, mouse, media remote or slide remote of ano
 **Fn+Space** then 1 to 5 chooses Type, Mouse, Media, Slides or Macros. In Type, Fn+Esc sends Esc to
 the computer, and Esc alone ends the session.
 
+**Over Bluetooth**, with a computer, a phone or a tablet. Bluetooth must be on; Keyboard doesn't turn it on.
+
+| Pair | A computer asks |
+| --- | --- |
+| ![Add a Bluetooth device on the computer or the phone: Qubix](pictures/keyboard-pairing.png) | ![Let Laptop use this as its keyboard? It must show 482 913 too](pictures/keyboard-question.png) |
+
+1. Choose Bluetooth LE and press **Enter**. For three minutes others can see this device.
+2. On the computer or phone, open the Bluetooth settings, add a device and choose the name that Keyboard shows.
+3. Keyboard asks whether this computer may use it. Compare the codes if both show one, move to **Allow** with **C** and press
+   **Enter**. After a **No** the other side is forgotten.
+4. Type. The computer is now in the list, under its name.
+
+Next time choose the computer in the list and press **Enter**. It connects by itself, or when you choose this device in
+its Bluetooth settings. Only that one computer gets your keys. When you open another app, every key is
+released and the connection stays; Esc in Keyboard ends it.
+
+| Key in the list | What it does |
+| --- | --- |
+| Enter | pairs or connects |
+| S | changes the system: Linux, Windows or Mac. It only names the system key |
+| D | forgets the computer. Remove this device in the computer's own Bluetooth settings too, or it can't pair again |
+
+If it doesn't work, the top line says why, such as `Bluetooth is off`. After `Pair it again` forget the computer on both
+sides and pair anew. An iPhone uses the mouse only with AssistiveTouch turned on.
+
+**Over USB:**
+
 - **Needs** a USB data cable in the right USB-C port, and the USB switch on *Slave*. That turns
   off Ethernet and the other USB ports until you switch it back to *Host*.
 - **File:** `~/.config/qubix/keyboard-macros.txt`.
 - **Your password:** setting up the port [asks for it](#when-qubix-asks-for-your-password).
-- **Not yet:** Bluetooth says `Not built yet`. USB hasn't been tried with a real computer.
+- **Not yet:** neither USB nor Bluetooth has worked with a real computer. USB failed in a first try, and Bluetooth
+  is tested only with simulated radios.
 
 ### GPS
 

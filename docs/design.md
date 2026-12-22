@@ -2065,9 +2065,10 @@ clear its live readings and disable ping and SSH.
 | --- | --- |
 | ![USB cable, Bluetooth LE and a saved laptop](pictures/keyboard.png) | ![Countdown with two minutes left of a ten-minute talk](pictures/keyboard-slides.png) |
 
-**Built: the first version, on the kit's layout.** Devices lists the USB cable, Bluetooth LE
-pairing and the saved computers, which reconnect from the list; S sets a computer's system,
-which changes only the label of the system key. USB shows the warning about the hub and
+**Built: USB and [Bluetooth LE](#bluetooth-le), on the kit's layout.** Neither has worked on the device
+yet: USB failed in a first try, and Bluetooth LE hasn't been tried there. Devices lists the USB cable,
+Bluetooth LE pairing and the saved computers, which reconnect from the list; S sets a computer's system,
+which changes only the label of the system key, and D forgets a computer. USB shows the warning about the hub and
 Ethernet while it waits for the cable. All five modes, the Modes list, macros
 and the macro form work against a simulated computer that records every report. The tests
 run each mode over USB and over Bluetooth LE, and check that every report reaches the
@@ -2085,7 +2086,7 @@ shortly after a computer takes it. The device has room for
 one gadget, and ADB has it: the keyboard and the mouse join ADB's gadget and leave it as it was,
 so USB drops for a moment at the start and at the end, and the screen says so. When USB can't
 work, the list says why, such as `Password needed`, `No USB device port` or
-`USB port in use`. Bluetooth LE only says `Not built yet`. Macros are saved in
+`USB port in use`. Macros are saved in
 `~/.config/qubix/keyboard-macros.txt`. In Type, Shift goes to the computer with every key,
 such as Shift+Enter, Shift+Tab or Ctrl+Shift+K, and a key typed with Shift in the Shortcut
 field turns Shift on. Tested headless.
@@ -2126,12 +2127,63 @@ Only one destination receives input at a time.
   [effect on the USB hub and Ethernet](device.md#official) before asking
   the user to set the switch to Slave, and that USB, with ADB, reconnects. Unplugging the cable leaves the
   switch in place. Set it back to Host to restore the hub.
-- **Bluetooth LE** lets you pair a computer or reconnect to a saved one.
+- [**Bluetooth LE**](#bluetooth-le) lets you pair a computer or reconnect to a saved one.
   Leave the switch in Host mode to keep the hub available.
 
 End the session before changing destinations. Release held keys and mouse
 buttons on exit. On connection loss, clear the input state and return to
 the list. Never send pending input to a new destination.
+
+#### Bluetooth LE
+
+**Built on Dec 22, 2026.** Tested against BlueZ 5.82, Linux's Bluetooth service, as a normal user, with
+simulated radios on both sides. It hasn't been tried on the device or with a real computer or phone.
+
+| Pair | A computer asks |
+| --- | --- |
+| ![Add a Bluetooth device on the computer or the phone: Qubix](pictures/keyboard-pairing.png) | ![Let Laptop use this as its keyboard? It must show 482 913 too. No is selected](pictures/keyboard-question.png) |
+
+The computer sees a keyboard, a mouse and media keys in one, with the battery level. It is the standard
+service for that, HID over GATT, so the computer needs no driver.
+
+**Pairing.** Open Bluetooth LE. The device is visible for up to three minutes, under the name that it shows. On the
+computer or phone, add a Bluetooth device and choose that name. Here the question comes up, and the
+session starts after **Allow**.
+
+**Reconnecting.** Enter on a saved computer waits for it, also for three minutes. The computer connects by itself, or when
+you choose this device in its Bluetooth settings.
+
+What we chose, and why:
+
+| Choice | Reason |
+| --- | --- |
+| A new computer needs **Allow** here. **No** is selected first, and the question takes no key for the first 0.6 seconds | A key that was meant for the screen before must not let a stranger in |
+| The question shows a code when the computer can show one | Two equal codes mean that nobody is in between |
+| A refused computer is forgotten in BlueZ, and can't ask again in this wait | It leaves no trace, and it can't ask until you give in |
+| A computer that has paired before, such as for Music, is asked about too. A no keeps its pairing | It was let in to play sound, not to be typed on |
+| A saved computer that comes while you pair another is turned away without a question | It has a line of its own in the list |
+| Only the chosen computer can read the keys or get them. The service exists only during a wait or a session | Nothing can listen, and nothing is typed on the wrong computer |
+| Nothing of the service can be read or changed without encryption | The standard asks for it, and the keys may be a password |
+| Reconnecting is quiet: the device is in no list, gives no name, and nobody can pair | Only the saved computer has to find it |
+| Leaving the front ends a wait: `Stopped when you left`. A session stays, with every key released | Nobody would see who asks. A look at another app shouldn't cost the connection |
+| Keyboard goes on running behind other apps | A paused program can't release a key |
+| Ending a session sends the releases first, then disconnects a computer that came for the keyboard. One that was connected before stays | No key stays down, and music from that computer goes on |
+| **D** forgets a computer, after a question | Without it a computer whose own pairing is gone could never pair again. The question says that Music needs a new pairing too, as BlueZ keeps one for both |
+| The app never turns Bluetooth on or off, and doesn't change whether others can see the device outside of a wait | The radio is the user's |
+
+**When it can't work** the list says why:
+
+| Notice | What it means |
+| --- | --- |
+| `Bluetooth is off` | Turn it on. The app doesn't do that |
+| `Bluetooth is blocked` | Airplane mode, or a switch that blocks the radio |
+| `No Bluetooth here`, `No Bluetooth LE here` | There is no adapter, or it can't be a keyboard |
+| `No Bluetooth service` | BlueZ isn't running |
+| `Bluetooth isn't allowed` | This user may not use BlueZ. On Debian every user may |
+| `Pair it again` | This device no longer has the pairing |
+| `No computer connected` | Three minutes have passed |
+
+It needs no root and no password.
 
 #### Session modes
 

@@ -218,6 +218,49 @@ open as another way in. Run `./qubix-keyboard --check` first: it only looks.
 **If ADB doesn't come back:** unplug the cable, wait 5 seconds, plug it in again. If that doesn't
 help, restart the device: the gadget is as before after a restart.
 
+### Over Bluetooth
+
+**Needed:** a laptop and a phone. No cable, no password. The switch stays on **Host**. None of this has been tried on
+the device yet.
+
+**Prepare:** `bluetoothctl power on` in Terminal. Run `bluetoothctl show` and note Pairable, PairableTimeout and
+Discoverable. Open an editor on the laptop, so that a wrong key does no harm.
+
+**A laptop**
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| `./qubix-keyboard --check` | `bluetooth`: ready, and the name of this device | |
+| Open Keyboard, Bluetooth LE, Enter | The name to choose, and `Waiting for a computer` | |
+| On the laptop add a Bluetooth device and choose the name | It is shown as a keyboard. Here: `Let … use this as its keyboard?` and a code, the same on both | |
+| Press Enter, which is **No** | The laptop says that it failed. `bluetoothctl devices` doesn't list it | |
+| Esc, Enter, and pair again. Choose **Allow** with C and Enter | A session within a few seconds, with the laptop's name at the top | |
+| Type, also with Shift, and hold a letter for two seconds | The same text. The letter repeats and stops at once when you let go | |
+| Fn+Space, 2: move, click, drag with D, scroll | The pointer follows without long pauses | |
+| Fn+Space, 3: Q, S, D | Play or pause and the volume, on the laptop | |
+| Fn+Space, 5: send a long text, and press Esc in the middle | It stops, and no key repeats on the laptop | |
+| Hold a letter and press Fn+Tab to another app | The letter stops on the laptop. Nothing that you type there reaches it | |
+| Back to Keyboard, type | It types at once: the connection stayed | |
+| Esc | The laptop loses the keyboard. `bluetoothctl show` has the values from before | |
+| Enter on the laptop's line in the list | It connects within some seconds, by itself or after you choose it on the laptop. No question | |
+| Turn Bluetooth off on the laptop while a letter is held | `Connection lost`, and the letter stops on the laptop | |
+| Start a long macro and turn Bluetooth off on the laptop. Turn it on and reconnect | The macro doesn't go on | |
+| `bluetoothctl power off`, then Enter on the laptop's line | `Bluetooth is off`. It stays off | |
+| Power on, connect, hold a letter, and end the app from another shell with `pkill -9 qubix-keyboard` | Note whether the letter stops on the laptop, and after how long | |
+
+**A phone**
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Pair the phone in the same way, with the laptop still saved | The question, with a code or `It shows no code. Is it yours?` The phone's name may only come once it has paired | |
+| Type in a note, change the volume | Both work. An iPhone needs AssistiveTouch for the mouse | |
+| Esc, then Enter on the laptop's line, with Bluetooth on the phone on | The laptop connects. The phone gets no key, also when it connects by itself | |
+| D on the phone's line, Enter | `Forgotten`. Remove this device on the phone too. After that it pairs again | |
+| If the phone plays through Music: pair it there first, then here | The question says `It has paired before`. After a No Music still works | |
+
+**If it fails:** note the notice in the list, the system of the computer, and
+`journalctl -u bluetooth -n 50`. Take addresses out before you share it.
+
 ## 7. Installing in the Store
 
 *Checked on Dec 22, 2026: the prompt, Esc, a wrong password, and an installation with the right one. The other

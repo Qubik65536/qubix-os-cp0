@@ -832,7 +832,7 @@ Settings saves it, so apps can keep their own settings there.
 | `kit.paths` ([paths.zig](../kit/paths.zig)) | Where an app keeps its files: `config("infrared.conf")` in `~/.config/qubix`, `state("editor")` in `~/.local/state/qubix`, `music()` for the user's Music folder, and `home()`. `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move them; `QUBIX_HOME` replaces the home folder for both, so a try with sample files never touches the real one. |
 | `kit.time` ([time.zig](../kit/time.zig)) | Local time. A `Zone` comes from `TZ` or `/etc/localtime`: a list of changes, and the POSIX rule for the years after it, such as `CET-1CEST,M3.5.0,M10.5.0/3`. `zone.local(seconds)` gives a `DateTime`, for file names and dates. The clock of the status bar uses it too. |
 | `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through PipeWire's parec, or else arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples, mono or stereo, to pacat, or else aplay, or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
-| `kit.dbus` ([dbus.zig](../kit/dbus.zig)) | A client for D-Bus, over which Linux's services such as Bluetooth take calls. See [how Music uses it](#music). |
+| `kit.dbus` ([dbus.zig](../kit/dbus.zig)) | A client for D-Bus, over which Linux's services such as Bluetooth take calls. It also answers calls to objects of the app: `answerFrom` gives their properties, and `replyWithFile` passes an open file. See how [Music](#music) and [Keyboard](#keyboard-over-bluetooth-le) use it. |
 | `kit.png`, `kit.picture` ([png.zig](../kit/png.zig), [picture.zig](../kit/picture.zig)) | `png.Reader` reads a PNG file row by row, as pixels with their opacity, up to the size the app gives it room for. Camera, Music and the system use it. `picture` shrinks one to 28 by 28 pixels and draws it [in the colours of the theme](#official-apps). |
 | `kit.clipboard` ([clipboard.zig](../kit/clipboard.zig)) | The text that apps copy and paste, shared by all: `write(io, environment, text)` and `read(io, environment, &buffer)`. |
 | `kit.helper` ([helper.zig](../kit/helper.zig)) | A second run of the app's own program, for a change of the system that must be put back, [as root if it needs it](#a-step-that-needs-root). |
@@ -985,8 +985,8 @@ tested with the cases that were published with the model, to within a metre.
 The search does a few satellites on each tick, so the screen never waits. A list that is less than two hours old
 isn't fetched again. A new file takes the place of the old one only when it has elements in it. After a refusal or
 an answer that isn't elements, a file `refused` holds back the next try for two hours, also after a restart.
-With 326 real satellites the app takes 2.5 MB of memory. The search takes 0.3 s on a Mac in a container, which
-is an estimated 3 to 4 s on the device.
+With 326 real satellites the app takes 2.5 MB of memory. The search takes 0.3 s on a Mac in a container and a few
+seconds on the device.
 
 #### Aircraft
 
@@ -1004,6 +1004,45 @@ A CPR place says only where in a zone an aircraft is. Two messages of the two ki
 and later one is enough, near the last place (*local*). On the ground the zones are smaller, and the user's place
 chooses between them. A place that would need more than any aircraft's speed is dropped.
 With 500 messages a second the app takes 1.8 MB of memory and under 1 % of a Mac's processor.
+
+#### Keyboard over Bluetooth LE
+
+[bluetooth.zig](../apps/keyboard/src/bluetooth.zig) makes the device a keyboard with BlueZ, over D-Bus and as the
+user. **GATT** is how Bluetooth LE offers values that another device can read or subscribe to, in groups
+called services. A keyboard is the HID service, `0x1812`.
+
+| Step | What happens on D-Bus |
+| --- | --- |
+| Enter on Bluetooth LE | asks who owns `org.bluez`, and reads everything that BlueZ knows |
+| Only for a new computer | keeps Pairable and its time limit in `~/.local/state/qubix/keyboard/bluetooth`, registers an agent at `/qubix/keyboard_agent`, which BlueZ asks about pairing, and sets Pairable for 180 seconds |
+| The service | `RegisterApplication`: BlueZ asks for the objects under `/qubix/keyboard`, with the HID service, the battery if there is one, and the device information if BlueZ has none |
+| Being found | `RegisterAdvertisement`. For a new computer it has the name and is discoverable; for a saved one neither |
+| A computer reads or subscribes | BlueZ passes each call on with the computer's path. Only the chosen one gets an answer; one that nobody has decided about yet waits up to 24 seconds for the user |
+| A computer subscribes to a report | `AcquireNotify`: the app makes a pair of sockets and gives BlueZ one end. Each kind of report has its own |
+| The session | starts once the computer wants the keyboard, the mouse and the media keys, or 1.5 seconds after it wants the keyboard. The advertisement and the agent go, and Pairable is put back |
+| The end | releases, a wait of up to 0.3 seconds until BlueZ has read them, and then everything is taken back |
+
+**One socket for one computer.** BlueZ can also send a value to every computer that has subscribed. The
+app refuses that way, with the error after which BlueZ doesn't try it. So another computer that is
+connected can't hear the keys.
+
+**No key stays down.** Each socket starts with an empty report, so nothing stays from an earlier session. Losing the
+front, a change of the mode and the end release everything first. If the app crashes, BlueZ takes the service away, and what
+the computer then does with a key that was down is still to check with real ones.
+
+**What real BlueZ showed.** It changes Pairable by itself when an agent comes and goes, and answers `Busy` to the
+app's own change meanwhile, so the app tries again after 0.1 seconds. A connection ends the advertisement on the
+air: when a computer comes that isn't the right one, the app registers it again. When a saved
+computer encrypts just as BlueZ takes the connection, BlueZ can drop it after four seconds; the computer
+then comes again, and the wait goes on.
+
+**After a crash** BlueZ ends pairing itself after the 180 seconds. The next start finds the state file and
+puts both values back.
+
+Tested with a stand-in for BlueZ, and once by hand with the real one: Debian's kernel 6.12 and BlueZ 5.82
+in a virtual machine, with simulated radios and a scripted laptop and phone. It covered pairing with a code
+and without, a refusal, reconnecting, two computers at once, forgetting, a crash of the app, and a BlueZ that was killed in a session. That test
+isn't part of the repository. In the emulator an invented laptop asks after a second.
 
 #### A step that needs root
 

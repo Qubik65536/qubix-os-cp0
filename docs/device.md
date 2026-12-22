@@ -222,7 +222,8 @@ source or notes. Check it before relying on it.
   and Fn+Space opens Modes locally. Alt+Tab and Ctrl+Esc should reach
   the computer. Hold plain Esc and Tab to test Home and Lock.
 - Test [keyboard and mouse](design.md#keyboard-and-mouse) over USB and
-  Bluetooth LE. Check pairing, reconnection, typing and pointer movement.
+  Bluetooth LE. Check pairing, reconnection, typing and pointer movement, and that the adapter can advertise
+  while another device is connected, such as a phone that plays music.
   Check movement while holding Space or Enter. Try both [drag methods](design.md#mouse-controls)
   when unplugging the cable or dropping the wireless link. Check that no
   key or mouse button stays down and the next click works. Verify that switching back to Host

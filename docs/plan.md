@@ -107,7 +107,8 @@ worked on the device on Dec 22, 2026.
 **Not connected yet.** Settings and Quick Controls change the volume, mute and the backlight at once,
 tried on the device on Dec 21, 2026. Settings also switches the radios and the 5 V outputs, which wasn't tried there. OS setup simulates its apply. There
 is no Debian package, no command to switch the default launcher and no published release.
-Bluetooth LE in Keyboard only shows its state, and Messages sends over a simulated radio only.
+Bluetooth LE in Keyboard is built and [to try on the device](hardware-tests.md#over-bluetooth). Messages sends
+over a simulated radio only.
 
 **Not checked:** keys on real Windows, and OCaml apps on the device (they have no device
 build).
@@ -337,7 +338,7 @@ What to try in each:
 
 In this order:
 
-1. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, and external keyboards. USB
+1. **Finish the apps that have missing parts**: external keyboards, over USB and Bluetooth. USB
    webcams are not needed.
    For makers: pages that go round as an option in the kit, in all four languages.
 2. **Software-defined radio**, with the same USB receiver as [Aircraft](design.md#aircraft).
