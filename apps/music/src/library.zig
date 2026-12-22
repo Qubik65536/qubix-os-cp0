@@ -36,7 +36,7 @@ pub const Cover = enum(u8) {
     png,
     /// Another picture in the file, for ffmpeg.
     other,
-    /// An invented cover of the samples, by its number. See sample.zig.
+    /// An invented cover of the samples, by its number. See sample_art.zig.
     drawn,
 };
 

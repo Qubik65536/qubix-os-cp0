@@ -128,7 +128,7 @@ pub fn time(buffer: []u8, seconds: u64) []const u8 {
 }
 
 pub fn volume(buffer: []u8, now: *const Now) []const u8 {
-    return if (now.is_muted) "muted" else std.fmt.bufPrint(buffer, "vol {d}", .{now.volume}) catch "";
+    return if (now.is_muted) "Muted" else std.fmt.bufPrint(buffer, "Vol {d}", .{now.volume}) catch "";
 }
 
 /// Text in a room of so many cells. A longer one scrolls.

@@ -40,7 +40,9 @@ const scroll_ms = 25;
 const restart_ms = 3000;
 /// How far a reel or a record turns in a millisecond.
 const turn_per_ms = 0.0022;
-const visible_rows = 5;
+/// Four rows, so that both lines of a song have room for the letters that reach below theirs.
+const visible_rows = 4;
+const song_step = 33;
 /// After so many songs in a row that can't be played, something else is wrong.
 const max_failures = 10;
 /// A question that has just come up takes no answer yet: the key was meant for what was there.
@@ -53,6 +55,14 @@ pub const Look = enum {
     cassette,
     record,
     minimal,
+
+    fn label(self: Look) []const u8 {
+        return switch (self) {
+            .cassette => "Cassette",
+            .record => "Record",
+            .minimal => "Minimal",
+        };
+    }
 
     fn coverSize(self: Look) usize {
         return switch (self) {
@@ -332,7 +342,7 @@ pub const Music = struct {
         self.queued = null;
         var buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
         const source = self.sourceOf(number, &buffer) orelse return self.skipBroken(number);
-        if (!self.playback.play(source, self.song.entry.seconds)) self.say(problem_ms, "{s}", .{self.playback.problem orelse "Can't play."});
+        if (!self.playback.play(source, self.song.entry.seconds)) self.say(problem_ms, "{s}", .{self.playback.problem orelse "The song can't be played."});
     }
 
     /// Says that a song can't be played, and plays the one after it.
@@ -343,7 +353,7 @@ pub const Music = struct {
             self.playback.stop();
             return self.say(problem_ms, "{d} songs in a row can't be played.", .{max_failures});
         }
-        self.say(problem_ms, "Can't play {s}.", .{self.library.entry(number).title});
+        self.say(problem_ms, "Music can't play {s}.", .{self.library.entry(number).title});
         if (number + 1 < self.library.count()) self.playAfterBroken(number + 1) else self.playback.stop();
     }
 
@@ -396,7 +406,7 @@ pub const Music = struct {
         const number = self.song.number orelse return self.play(0);
         self.failures = 0;
         if (forward) {
-            if (number + 1 < self.library.count()) self.play(number + 1) else self.say(notice_ms, "the last song", .{});
+            if (number + 1 < self.library.count()) self.play(number + 1) else self.say(notice_ms, "This is the last song.", .{});
         } else self.play(if (self.playback.positionMs() > restart_ms) number else number -| 1);
     }
 
@@ -408,7 +418,7 @@ pub const Music = struct {
         if (self.settings_path) |path| kit.settings.save(self.io, path, &self.values) catch |err|
             std.log.info("can't save {s}: {t}", .{ path, err });
         // The other looks show it all the time.
-        if (self.look == .minimal) self.say(notice_ms, "volume {d}", .{self.values.volume});
+        if (self.look == .minimal) self.say(notice_ms, "Volume {d}", .{self.values.volume});
     }
 
     /// The orange keys for the music, also while another app is in front.
@@ -429,7 +439,7 @@ pub const Music = struct {
         self.screen = .songs;
         if (self.library.is_cut and !self.said_cut) {
             self.said_cut = true;
-            self.say(problem_ms, "Too many songs: only the first {d} are here.", .{self.library.count()});
+            self.say(problem_ms, "There are too many songs. Only the first {d} are here.", .{self.library.count()});
         }
     }
 
@@ -458,7 +468,7 @@ pub const Music = struct {
         if (isKey(event, 's', null)) self.openSources();
         if (isKey(event, 'v', null)) {
             self.look = self.look.after();
-            self.say(notice_ms, "{t}", .{self.look});
+            self.say(notice_ms, "{s}", .{self.look.label()});
             self.saveLook();
         }
         return .none;
@@ -596,7 +606,7 @@ pub const Music = struct {
             .broken => if (number) |at| self.skipBroken(at),
             .next_broken => if (self.queued) |queued| {
                 self.failures += 1;
-                self.say(problem_ms, "Can't play {s}.", .{self.library.entry(queued).title});
+                self.say(problem_ms, "Music can't play {s}.", .{self.library.entry(queued).title});
                 // The one after it gets ready with the next tick, until the list ends.
                 if (self.failures < max_failures) self.queueNext(queued);
             },
@@ -689,10 +699,10 @@ pub const Music = struct {
         if (!self.headphones.work(elapsed_ms)) return;
         if (self.playback.is_playing) {
             self.playback.pause();
-            self.say(problem_ms, "Headphones out: paused.", .{});
+            self.say(problem_ms, "The headphones are out, so the music is paused.", .{});
         } else if (self.was_streaming) {
             self.mute.set(true);
-            self.say(problem_ms, "Headphones out. Space goes on.", .{});
+            self.say(problem_ms, "The headphones are out. Press Space to go on.", .{});
         }
     }
 
@@ -803,7 +813,7 @@ pub const Music = struct {
             const remote = self.remoteEntry();
             // What the player tells is about another song then.
             const is_unnamed = device.isUnnamed();
-            const title = if (is_unnamed) "Another app" else if (!device.title.isEmpty()) device.title.slice() else if (!device.app.isEmpty()) device.app.slice() else "Music";
+            const title = if (is_unnamed) "Another App" else if (!device.title.isEmpty()) device.title.slice() else if (!device.app.isEmpty()) device.app.slice() else "Music";
             return .{
                 .title = title,
                 .artist = if (is_unnamed) "" else device.artist.slice(),
@@ -813,7 +823,7 @@ pub const Music = struct {
                 .turn = self.turn,
                 .volume = self.values.volume,
                 .is_muted = self.values.mute or self.mute.is_muted,
-                .device = if (device.name.isEmpty()) "another device" else device.name.slice(),
+                .device = if (device.name.isEmpty()) "Another Device" else device.name.slice(),
                 .art = if (remote) |*each| self.covers.ofPlayer(each, size) else .{},
                 .scroll = &self.scroll,
             };
@@ -822,7 +832,7 @@ pub const Music = struct {
         const next = if (self.song.number) |number| number + 1 else 0;
         return .{
             .title = entry.title,
-            .artist = if (entry.artist.len > 0) entry.artist else "Unknown artist",
+            .artist = if (entry.artist.len > 0) entry.artist else "Unknown Artist",
             .position_ms = self.playback.positionMs(),
             .seconds = entry.seconds,
             .is_playing = self.playback.is_playing,
@@ -841,10 +851,10 @@ pub const Music = struct {
         var buffer: [48]u8 = undefined;
         if (self.library.isBusy()) {
             const count = self.library.progress();
-            drawCentred(canvas, 92, "Reading the songs.", theme.name);
-            return if (count > 0) drawCentred(canvas, 108, std.fmt.bufPrint(&buffer, "{d} so far", .{count}) catch "", theme.text);
+            drawCentred(canvas, 92, "Reading the Songs", theme.name);
+            return if (count > 0) drawCentred(canvas, 108, std.fmt.bufPrint(&buffer, "{d} So Far", .{count}) catch "", theme.text);
         }
-        drawCentred(canvas, 92, if (self.library.is_missing) "There is no folder of music." else "No songs yet.", theme.name);
+        drawCentred(canvas, 92, if (self.library.is_missing) "There is no folder of music." else "There are no songs yet.", theme.name);
         drawCentred(canvas, 108, "Put music in the folder Music.", theme.text);
         drawCentred(canvas, 124, "Or press S for Bluetooth.", theme.text);
     }
@@ -853,28 +863,29 @@ pub const Music = struct {
         const entry = self.library.entry(number);
         const selected = number == self.songs.selected;
         const ink = if (selected) theme.text_on_main else theme.text;
-        look.fill(canvas, 4, y, 308, 25, if (selected) theme.main else theme.tile);
-        self.covers.ofList(&entry).draw(canvas, .{ .x = 5, .y = y, .w = covers_module.small, .h = covers_module.small }, theme);
-        const cells = 27;
-        const artist = if (entry.artist.len > 0) entry.artist else "Unknown artist";
+        look.fill(canvas, 4, y, 308, song_step - 1, if (selected) theme.main else theme.tile);
+        self.covers.ofList(&entry).draw(canvas, .{ .x = 4, .y = y, .w = covers_module.small, .h = covers_module.small }, theme);
+        const cells = 26;
+        const left = 45;
+        const artist = if (entry.artist.len > 0) entry.artist else "Unknown Artist";
         if (selected) {
-            look.text(canvas, &self.scroll, 38, y + 4, cells, entry.title, ink);
-            look.text(canvas, &self.scroll, 38, y + 15, cells, artist, ink);
-        } else for ([_][]const u8{ entry.title, artist }, [_]kit.Color{ theme.name, ink }, [_]i32{ 4, 15 }) |text, color, down| {
-            kit.drawMarqueeLine(canvas, 38, y + down, cells * kit.mono.advance, text, 0, color);
+            look.text(canvas, &self.scroll, left, y + 5, cells, entry.title, ink);
+            look.text(canvas, &self.scroll, left, y + 19, cells, artist, ink);
+        } else for ([_][]const u8{ entry.title, artist }, [_]kit.Color{ theme.name, ink }, [_]i32{ 5, 19 }) |text, color, down| {
+            kit.drawMarqueeLine(canvas, left, y + down, cells * kit.mono.advance, text, 0, color);
         }
         var buffer: [16]u8 = undefined;
-        if (entry.seconds > 0) kit.mono.drawRightAligned(canvas, 306, y + 9, look.time(&buffer, entry.seconds), ink);
-        if (self.source == .here and self.song.number == number) look.mark(canvas, 258, y + 9, self.playback.is_playing, if (selected) theme.text_on_main else theme.highlight);
+        if (entry.seconds > 0) kit.mono.drawRightAligned(canvas, 306, y + 12, look.time(&buffer, entry.seconds), ink);
+        if (self.source == .here and self.song.number == number) look.mark(canvas, 258, y + 12, self.playback.is_playing, if (selected) theme.text_on_main else theme.highlight);
     }
 
     fn drawSongs(self: *Music, canvas: *kit.Canvas, theme: *const kit.Theme) void {
         const count = self.library.count();
         if (count == 0) return self.drawEmpty(canvas, theme);
         const first = self.songs.first(count);
-        for (first..@min(first + visible_rows, count), 0..) |number, row| self.drawSong(canvas, theme, 21 + @as(i32, @intCast(row)) * 26, number);
+        for (first..@min(first + visible_rows, count), 0..) |number, row| self.drawSong(canvas, theme, 21 + @as(i32, @intCast(row)) * song_step, number);
         if (count <= visible_rows) return;
-        const room: usize = 129;
+        const room: usize = visible_rows * song_step - 1;
         const h = @max(8, room * visible_rows / count);
         look.fill(canvas, 316, @intCast(21 + (room - h) * first / (count - visible_rows)), 2, @intCast(h), theme.main);
     }
@@ -894,7 +905,7 @@ pub const Music = struct {
         }
         return switch (self.receiver.state) {
             .ready => .{ "A phone, laptop or tablet can play", "its music here over Bluetooth." },
-            .asking => .{ "Looking for Bluetooth.", "" },
+            .asking => .{ "Looking for Bluetooth", "" },
             .no_service => .{ "Bluetooth isn't there.", "Its service isn't running." },
             .no_access => .{ "You may not use Bluetooth here.", "The group bluetooth may." },
             .no_adapter => .{ "This device has no Bluetooth.", "" },
@@ -908,20 +919,20 @@ pub const Music = struct {
         var count_buffer: [32]u8 = undefined;
         var state_buffer: [96]u8 = undefined;
         const count = self.library.count();
-        const songs = std.fmt.bufPrint(&count_buffer, "{d} song{s}", .{ count, if (count == 1) "" else "s" }) catch "";
+        const songs = std.fmt.bufPrint(&count_buffer, "{d} Song{s}", .{ count, if (count == 1) "" else "s" }) catch "";
         const state: []const u8 = if (self.receiver.current()) |device|
             kit.fit(device.name.slice(), 20, .{}, &state_buffer)
         else if (self.receiver.visible_left_ms) |left| visible: {
             var time_buffer: [16]u8 = undefined;
-            break :visible std.fmt.bufPrint(&state_buffer, "visible {s}", .{look.time(&time_buffer, (left + 999) / 1000)}) catch "visible";
+            break :visible std.fmt.bufPrint(&state_buffer, "Visible {s}", .{look.time(&time_buffer, (left + 999) / 1000)}) catch "Visible";
         } else switch (self.receiver.state) {
             // Nothing plays over it. Whether the radio is on is said below.
-            .ready => "not connected",
-            .off, .blocked => "off",
+            .ready => "Not Connected",
+            .off, .blocked => "Off",
             .asking => "",
-            else => "not there",
+            else => "Not There",
         };
-        for ([_][2][]const u8{ .{ "Songs here", songs }, .{ "Bluetooth", state } }, 0..) |row, index| {
+        for ([_][2][]const u8{ .{ "Songs Here", songs }, .{ "Bluetooth", state } }, 0..) |row, index| {
             const y = 22 + @as(i32, @intCast(index)) * 26;
             const selected = index == self.sources.selected;
             look.fill(canvas, 4, y, 312, 25, if (selected) theme.main else theme.tile);
@@ -985,43 +996,43 @@ pub const Music = struct {
     }
 
     fn hints(self: *Music, ui: *kit.Ui) void {
-        if (self.receiver.question != null) return ui.hints(&.{ .{ .key = "z/c", .action = "move" }, .{ .key = "ent", .action = "choose" }, .{ .key = "esc", .action = "no" } });
+        if (self.receiver.question != null) return ui.hints(&.{ .{ .key = "Z/C", .action = "Move" }, .{ .key = "Ent", .action = "Choose" }, .{ .key = "Esc", .action = "No" } });
         const is_playing = if (self.isRemote()) self.was_streaming and !self.mute.is_muted else self.playback.is_playing;
-        const pause = if (is_playing) "pause" else "play";
+        const pause = if (is_playing) "Pause" else "Play";
         switch (self.screen) {
             .player => {
                 if (!self.isRemote() and !self.has_song) {
-                    ui.hints(&.{ .{ .key = "s", .action = "source" }, .{ .key = "esc", .action = "back" } });
-                    return ui.help(&.{.{ .key = "f/x", .action = "volume" }});
+                    ui.hints(&.{ .{ .key = "S", .action = "Source" }, .{ .key = "Esc", .action = "Back" } });
+                    return ui.help(&.{.{ .key = "F/X", .action = "Volume" }});
                 }
                 // The help has the rest.
                 ui.tightHints();
-                ui.hints(&.{ .{ .key = "spc", .action = pause }, .{ .key = "z/c", .action = "skip" }, .{ .key = "ent", .action = "songs" }, .{ .key = "s", .action = "source" } });
-                ui.help(&.{ .{ .key = "f/x", .action = "volume" }, .{ .key = "v", .action = "look" }, .{ .key = "esc", .action = "back" } });
+                ui.hints(&.{ .{ .key = "Spc", .action = pause }, .{ .key = "Z/C", .action = "Skip" }, .{ .key = "Ent", .action = "Songs" }, .{ .key = "S", .action = "Source" } });
+                ui.help(&.{ .{ .key = "F/X", .action = "Volume" }, .{ .key = "V", .action = "Look" }, .{ .key = "Esc", .action = "Back" } });
             },
             .songs => {
                 ui.tightHints();
-                if (self.library.count() > 0) ui.hints(&.{ .{ .key = "f/x", .action = "move" }, .{ .key = "ent", .action = "play" }, .{ .key = "spc", .action = pause } });
-                ui.hint("esc", "back");
+                if (self.library.count() > 0) ui.hints(&.{ .{ .key = "F/X", .action = "Move" }, .{ .key = "Ent", .action = "Play" }, .{ .key = "Spc", .action = pause } });
+                ui.hint("Esc", "Back");
             },
             .sources => {
                 const enter: []const u8 = if (self.sources.selected == 0)
-                    "choose"
+                    "Choose"
                 else if (self.receiver.current() != null or self.receiver.visible_left_ms != null)
-                    "stop"
-                else if (self.receiver.state == .ready) "receive" else "";
-                ui.hint("f/x", "move");
-                if (enter.len > 0) ui.hint("ent", enter);
-                ui.hint("esc", "back");
+                    "Stop"
+                else if (self.receiver.state == .ready) "Receive" else "";
+                ui.hint("F/X", "Move");
+                if (enter.len > 0) ui.hint("Ent", enter);
+                ui.hint("Esc", "Back");
             },
         }
     }
 
     pub fn view(self: *Music, ui: *kit.Ui) void {
         ui.title(switch (self.screen) {
-            .player => "music",
-            .songs => "music / songs",
-            .sources => "music / source",
+            .player => "Music",
+            .songs => "Music / Songs",
+            .sources => "Music / Source",
         });
         self.hints(ui);
         // Every pixel between the bars is drawn here.
@@ -1177,9 +1188,9 @@ test "the keys of the player" {
     tap("vF");
     try std.testing.expectEqual(Look.record, test_music.look);
     try std.testing.expectEqual(70, test_music.values.volume);
-    try std.testing.expectEqualStrings("record", test_music.notice.text());
+    try std.testing.expectEqualStrings("Record", test_music.notice.text());
     tap("vx");
-    try std.testing.expectEqualStrings("volume 60", test_music.notice.text());
+    try std.testing.expectEqualStrings("Volume 60", test_music.notice.text());
     tap("v");
     try std.testing.expectEqual(Look.cassette, test_music.look);
     // The end of the list.
@@ -1293,7 +1304,7 @@ test "a connected device shows without songs here, and sound without a name says
     device.is_streaming = true;
     device.began_later = true;
     passTime(3000);
-    try expectSong("Another app", true);
+    try expectSong("Another App", true);
     try std.testing.expectEqual(0, test_music.nowPlaying().seconds);
     device.status = .playing;
     device.title.set("");
@@ -1465,7 +1476,7 @@ test "songs that can't be played are skipped, but not for ever" {
     }
     // The last one is where it ends.
     try expectSong("Kitchen Tape", false);
-    try std.testing.expectEqualStrings("Can't play Kitchen Tape.", test_music.notice.text());
+    try std.testing.expectEqualStrings("Music can't play Kitchen Tape.", test_music.notice.text());
     test_music.playback.ffmpeg = "/no/such/ffmpeg";
     test_music.play(0);
     try std.testing.expectEqualStrings("Install ffmpeg to play music.", test_music.notice.text());

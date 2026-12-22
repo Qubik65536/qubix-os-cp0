@@ -39,9 +39,9 @@ pub const View = enum {
 
     fn title(self: View) []const u8 {
         return switch (self) {
-            .tuner => "scope / tuner",
-            .wave => "scope / wave",
-            .spectrum => "scope / spectrum",
+            .tuner => "Scope / Tuner",
+            .wave => "Scope / Wave",
+            .spectrum => "Scope / Spectrum",
         };
     }
 };
@@ -99,32 +99,6 @@ fn writeNote(note: pitch.Note, buffer: []u8) []const u8 {
     const cents: i32 = @intFromFloat(@round(note.cents));
     if (cents == 0) return std.fmt.bufPrint(buffer, "{s}{d} 0c", .{ note.name, note.octave }) catch unreachable;
     return std.fmt.bufPrint(buffer, "{s}{d} {s}{d}c", .{ note.name, note.octave, if (cents > 0) "+" else "-", @abs(cents) }) catch unreachable;
-}
-
-// For big text: drawn here at twice the size, then copied. Too large for the stack.
-var scratch: kit.Canvas = .{};
-
-/// Draws text twice as large as the system font, centred. The area behind it must be the
-/// background colour. The font's own larger face is used where the build has one.
-fn drawBig(canvas: *kit.Canvas, theme: *const kit.Theme, centre: i32, top: i32, text: []const u8, color: kit.Color) void {
-    scratch.setScale(2);
-    const scale: i32 = @intCast(scratch.scale);
-    const width = kit.mono.measure(text);
-    const height = kit.mono.cap_height + 6;
-    scratch.fill(.{ .x = 0, .y = 0, .w = width + 2, .h = height }, theme.background);
-    kit.mono.draw(&scratch, 1, 3, text, color);
-    // Each real pixel of the scratch becomes 2 / scale logical pixels.
-    const size = @divExact(2, scale);
-    const left = centre - width;
-    var y: i32 = 0;
-    while (y < height * scale) : (y += 1) {
-        var x: i32 = 0;
-        while (x < (width + 2) * scale) : (x += 1) {
-            const pixel = scratch.pixels[@intCast(y * kit.width * scale + x)];
-            if (std.meta.eql(pixel, theme.background)) continue;
-            canvas.fill(.{ .x = left + x * size, .y = top - 6 + y * size, .w = size, .h = size }, pixel);
-        }
-    }
 }
 
 fn drawGrid(canvas: *kit.Canvas, theme: *const kit.Theme, box: kit.Rect) void {
@@ -310,7 +284,7 @@ pub const Scope = struct {
         const note_text = if (self.analysis.frequency) |hz| ui.keepBytes(writeNote(pitch.noteOf(hz), &note)) else "--";
         // Rounded to whole decibels; full scale reads 0, not -0.
         const level = if (self.analysis.level_db) |db| ui.print("{d} dBFS", .{@as(i32, @intFromFloat(@round(db)))}) else "-- dBFS";
-        const state = if (self.frozen) "HOLD" else if (self.analysis.clipped) "CLIP" else "LIVE";
+        const state = if (self.frozen) "Hold" else if (self.analysis.clipped) "Clip" else "Live";
         return ui.row().paddingX(.small).gap(.large).children(.{
             ui.text(frequency).width(kit.mono.measure("00.00 kHz")).color(if (self.analysis.frequency != null) .highlight else .text),
             ui.text(note_text).color(.name),
@@ -327,7 +301,7 @@ pub const Scope = struct {
         var name: [8]u8 = undefined;
         const big = if (found) |note| std.fmt.bufPrint(&name, "{s}{d}", .{ note.name, note.octave }) catch unreachable else "--";
         const centre = box.x + @divTrunc(box.w, 2);
-        drawBig(canvas, theme, centre, box.y + 14, big, if (found != null) theme.name else theme.text);
+        kit.large.draw(canvas, centre - @divTrunc(kit.large.measure(big), 2), box.y + 14, big, if (found != null) theme.name else theme.text);
         const span = 280;
         const left = centre - span / 2;
         const line_y = box.y + 62;
@@ -352,9 +326,9 @@ pub const Scope = struct {
         const found = if (self.analysis.frequency) |hz| pitch.noteOf(hz) else null;
         const message = if (found) |note| message: {
             const cents: i32 = @intFromFloat(@round(note.cents));
-            if (@abs(cents) < 3) break :message "In tune";
-            break :message ui.print("{d} cents {s}", .{ @abs(cents), if (cents > 0) "sharp" else "flat" });
-        } else if (self.analysis.level_db == null) "Silence" else if (self.analysis.level_db.? < @as(f32, @floatFromInt(self.gate_db))) "Below the gate" else "No steady pitch";
+            if (@abs(cents) < 3) break :message "In Tune";
+            break :message ui.print("{d} Cents {s}", .{ @abs(cents), if (cents > 0) "Sharp" else "Flat" });
+        } else if (self.analysis.level_db == null) "Silence" else if (self.analysis.level_db.? < @as(f32, @floatFromInt(self.gate_db))) "Below the Gate" else "No Steady Pitch";
         return ui.row().justify(.center).child(ui.text(message).color(if (found != null) .highlight else .text));
     }
 
@@ -420,24 +394,24 @@ pub const Scope = struct {
 
     pub fn view(self: *const Scope, ui: *kit.Ui) void {
         ui.title(self.mode.title());
-        ui.hint("spc", if (self.frozen) "live" else "hold");
-        ui.hint("z/c", "view");
-        ui.hint("f/x", "gate");
+        ui.hint("Spc", if (self.frozen) "Live" else "Hold");
+        ui.hint("Z/C", "View");
+        ui.hint("F/X", "Gate");
         ui.pages(std.enums.values(View).len, @backingInt(self.mode));
         if (!self.hasSound()) {
             const detail = ui.print("{s} Open Scope again to retry.", .{self.input.problem.?});
-            return ui.add(ui.emptyState("No sound to show.", .{ .detail = detail }));
+            return ui.add(ui.emptyState("There is no sound to show.", .{ .detail = detail }));
         }
         ui.add(self.readings(ui));
         switch (self.mode) {
             .tuner => ui.add(.{ ui.paint(self, drawTuner).grow().fillWidth(), self.tunerMessage(ui) }),
             .wave => ui.add(.{
                 ui.paint(self, drawWave).height(wave_height).fillWidth(),
-                captions(ui, "0 ms", if (self.analysis.clipped) "CLIPPED" else "", .highlight, "10 ms"),
+                captions(ui, "0 ms", if (self.analysis.clipped) "Clipped" else "", .highlight, "10 ms"),
             }),
             .spectrum => ui.add(.{
                 ui.paint(self, drawSpectrum).grow().fillWidth(),
-                captions(ui, ui.print("gate {d} dB", .{self.gate_db}), "", .text, "peak / 1s hold"),
+                captions(ui, ui.print("Gate {d} dB", .{self.gate_db}), "", .text, "Peak / 1 s Hold"),
             }),
         }
     }
@@ -532,7 +506,7 @@ test "the tour's example is done when Waveform shows after a change of view, and
     }
     // Without a microphone the view has no waveform.
     try setExample(example_name);
-    test_scope.init(std.testing.io, .{ .io = std.testing.io, .rate = rate, .source = .none, .problem = "No microphone." });
+    test_scope.init(std.testing.io, .{ .io = std.testing.io, .rate = rate, .source = .none, .problem = "There is no microphone." });
     _ = press(&test_scope, .{ .character = 'c' });
     try std.testing.expectEqual(View.wave, test_scope.mode);
     try std.testing.expect(!test_scope.example_reached);
@@ -599,7 +573,7 @@ test "every view renders in both themes, with and without sound" {
                 scope.render(&test_canvas, context);
             }
         }
-        test_scope.init(std.testing.io, .{ .io = std.testing.io, .rate = rate, .problem = "No microphone here." });
+        test_scope.init(std.testing.io, .{ .io = std.testing.io, .rate = rate, .problem = "There is no microphone here." });
         test_scope.render(&test_canvas, context);
         try std.testing.expectEqual(null, test_scope.tickInterval());
     }

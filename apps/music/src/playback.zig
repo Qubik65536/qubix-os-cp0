@@ -142,7 +142,7 @@ pub const Playback = struct {
             "-map",      "0:a:0",    "-f", "s16le", "-ar",                 rate_text, "-ac",               "2",                  "pipe:1",
         }, .{}) catch |err| {
             std.log.info("can't start {s}: {t}", .{ self.ffmpeg, err });
-            self.problem = if (err == error.FileNotFound) "Install ffmpeg to play music." else "Can't start ffmpeg.";
+            self.problem = if (err == error.FileNotFound) "Install ffmpeg to play music." else "The program ffmpeg can't start.";
             return null;
         } };
     }
@@ -153,7 +153,7 @@ pub const Playback = struct {
         self.heard = 0;
         self.began = self.sent;
         if (self.output.kind() == .none) {
-            self.problem = "No sound: install pulseaudio-utils.";
+            self.problem = "There is no sound. Install pulseaudio-utils.";
             self.is_playing = false;
         }
     }

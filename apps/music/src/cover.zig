@@ -17,7 +17,7 @@ const sample_art = @import("sample_art.zig");
 const Entry = library.Entry;
 
 /// The size of the cover in the list.
-pub const small = 25;
+pub const small = 32;
 /// The largest size that a look shows.
 pub const large = 134;
 /// The cover of the song that plays is kept twice as large, and scaled for the look.
@@ -407,8 +407,8 @@ test "scaling averages all that a pixel covers" {
     for (0..402) |y| shrink.row(y, &line);
     var picture: [small * small * 3]u8 = undefined;
     shrink.write(&picture);
-    try std.testing.expectEqual(Size{ .w = 25, .h = 16 }, shrink.size);
-    for (0..25 * 16) |index| try std.testing.expectEqualSlices(u8, &.{ 201, 17, 99 }, picture[index * 3 ..][0..3]);
+    try std.testing.expectEqual(Size{ .w = 32, .h = 21 }, shrink.size);
+    for (0..32 * 21) |index| try std.testing.expectEqualSlices(u8, &.{ 201, 17, 99 }, picture[index * 3 ..][0..3]);
 }
 
 fn testEntry(path: []const u8, beside: []const u8) Entry {

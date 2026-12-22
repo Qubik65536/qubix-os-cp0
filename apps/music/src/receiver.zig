@@ -615,7 +615,7 @@ pub const Receiver = struct {
         var question: Question = .{ .path = .of(path), .name = .{}, .code = code, .caller = caller };
         if (question.path.length == 0) return self.reject(&caller);
         if (self.find(path)) |device| question.name = device.name;
-        if (question.name.isEmpty()) question.name.set("A device without a name");
+        if (question.name.isEmpty()) question.name.set("Unnamed Device");
         self.question = question;
     }
 

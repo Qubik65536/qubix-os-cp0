@@ -83,9 +83,9 @@ pub fn draw(now: *const look.Now, canvas: *kit.Canvas, theme: *const kit.Theme) 
     const volume = look.volume(&buffers[2], now);
     var text_buffer: [200]u8 = undefined;
     const below = if (now.device) |device|
-        std.fmt.bufPrint(&text_buffer, "from {s}", .{device}) catch device
+        std.fmt.bufPrint(&text_buffer, "From {s}", .{device}) catch device
     else if (now.next.len > 0)
-        std.fmt.bufPrint(&text_buffer, "next {s}", .{now.next}) catch now.next
+        std.fmt.bufPrint(&text_buffer, "Next: {s}", .{now.next}) catch now.next
     else
         "";
     look.text(canvas, now.scroll, 8, 141, 30, below, if (now.device != null) theme.highlight else theme.text);
