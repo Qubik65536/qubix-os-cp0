@@ -204,6 +204,12 @@ let section lines heading =
   in
   skip lines
 
+(* The lines after one that is [first], up to one that starts with [last]. *)
+let section_until lines first last =
+  let rec skip = function [] -> [] | line :: rest -> if line = first then take rest else skip rest
+  and take = function [] -> [] | line :: rest -> if String.starts_with ~prefix:last line then [] else line :: take rest in
+  skip lines
+
 (* A name without the "ui." or "b." that the reference writes before a component. *)
 let bare name =
   List.fold_left
@@ -260,6 +266,34 @@ let reference () =
   check "the Ui's components are read from ui.zig" (List.mem "ui.listWindow" components);
   check "the control states are read from kit.zig" (List.mem "SliderState" states);
   List.iter (fun name -> check ("the component reference has a row for " ^ name) (List.mem name !named)) (components @ states @ layers @ others)
+
+(* docs/qubix.md has every command that ./qubix lists, and the messages it explains are ones the
+   command prints. *)
+let guide () =
+  let root = repository () in
+  let read path = Files.read (Filename.concat root path) in
+  let doc = read "docs/qubix.md" in
+  let starts_with_letter text = text <> "" && text.[0] >= 'a' && text.[0] <= 'z' in
+  let commands =
+    List.filter_map
+      (fun line ->
+        if String.starts_with ~prefix:"  " line && String.length line > 2 && line.[2] <> ' ' then
+          List.nth_opt (String.split_on_char ' ' line) 2 |> Fun.flip Option.bind (fun name -> if starts_with_letter name then Some name else None)
+        else None)
+      (section_until (String.split_on_char '\n' (read "scripts/qubix/bin/main.ml")) "let usage =" "(* The launcher")
+  in
+  check "the help lists the commands" (List.mem "install" commands && List.mem "screenshot" commands);
+  List.iter (fun name -> check ("docs/qubix.md has ./qubix " ^ name) (Str_find.contains doc ("| `./qubix " ^ name))) commands;
+  let source = String.concat "\n" (List.map (fun file -> read ("scripts/qubix/lib/" ^ file)) [ "app.ml"; "commands.ml"; "device.ml" ]) in
+  List.iter
+    (fun message ->
+      check ("docs/qubix.md explains: " ^ message) (Str_find.contains doc message);
+      check ("the command still says: " ^ message) (Str_find.contains source message))
+    [
+      "adb isn't on this computer's PATH."; "No device on ADB."; "More than one device is on ADB: "; "Qubix isn't on the device yet.";
+      "Qubix isn't running on the device, so the keys would go to the stock launcher."; " comes with Qubix OS, so Home has it already.";
+      "OCaml apps have no build for the device yet."; "there is no app in "; " has no app.conf"; " is not a valid name"; " already exists";
+    ]
 
 let device () =
   check "where" (Device.parse_where "pi /home/pi\n" = Ok ("pi", "/home/pi"));
@@ -418,6 +452,7 @@ let () =
   new_apps ();
   samples ();
   reference ();
+  guide ();
   device ();
   emulator_apps ();
   (* The stand-ins are shell scripts. *)
