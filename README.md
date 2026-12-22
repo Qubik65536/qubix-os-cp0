@@ -113,7 +113,7 @@ documentation_images`, in `emulator/`, renders the images of the emulator in the
 | Folder | What is in it |
 | --- | --- |
 | `kit/` | the library for apps: canvas, text, widgets, themes, events (Zig) |
-| `system/` | Home, Search, the lock screen, the app switcher and the tour (Zig) |
+| `system/` | Home, Search, the lock screen, the app switcher, the tour and the program for Chinese input (Zig) |
 | `apps/` | the apps |
 | `templates/` | what `./qubix new` copies |
 | `emulator/` | the emulator (Rust) |
@@ -135,6 +135,8 @@ remove the quarantine with `xattr -dr com.apple.quarantine` on the folder.
 | the bitmap fonts in `kit/assets/fonts` | glyphs of Monaspace Krypton, by GitHub | [OFL 1.1](kit/assets/fonts/LICENSE.txt) |
 | the Chinese pixel font `kit/assets/fonts/qubix-han-12.font` | glyphs of Fusion Pixel Font 12 px, by TakWolf, which combines Ark Pixel Font, Cubic 11 and Galmuri | [OFL 1.1](kit/assets/fonts/LICENSE-fusion-pixel.txt) |
 | the Pinyin dictionary in `kit/assets/pinyin` | the dictionary of the Pinyin input method of the Android Open Source Project | [Apache-2.0](kit/assets/pinyin/LICENSE.txt) |
+| Rime, which better Chinese input uses when it is installed. It isn't part of Qubix: Debian packages it, and `qubix-pinyin` opens it while it runs | [librime](https://github.com/rime/librime), by the Rime developers | BSD-3-Clause; Debian's package states GPL-3 |
+| Luna Pinyin, the data for it, also only from Debian's package | [rime-luna-pinyin](https://github.com/rime/rime-luna-pinyin), by the Rime developers | LGPL-3 |
 | the font of the side panel in `emulator/assets/fonts` | Monaspace Krypton, by GitHub | [OFL 1.1](emulator/assets/fonts/LICENSE.txt) |
 | the key legends in `emulator/assets` | glyphs of Montserrat, by the Montserrat project | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
 | `yaegi-linux-arm64.tar.gz` in the release downloads, Go's prompt in the language apps | yaegi v2, an interpreter of Go, built unchanged; the archive holds its licences | Apache-2.0 and the licences in its `LICENSES` folder |

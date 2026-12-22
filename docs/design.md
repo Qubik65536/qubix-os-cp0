@@ -2495,13 +2495,45 @@ the title as text. The audio and the card-to-album link stay on the device.
 | ![find EN with the query s](pictures/search.png) |
 
 **Built in the kit, Home search and every app that takes text.** Ctrl+Space switches between `EN` and `CN`. Letters
-spell a word, six candidates appear beside the cursor, 1 to 6 or Space choose, Fn+Z/C turn
+spell a word or a sentence, up to six candidates appear beside the cursor, 1 to 6 or Space choose, Fn+Z/C turn
 pages, Enter keeps the letters and Esc cancels first. A word can cover the start of a
-longer spelling. Chinese text draws with a 12-pixel font. The dictionary and the font are
+longer spelling, and the rest stays open. An apostrophe ends a syllable, as in `xi'an`. Chinese
+text draws with a 12-pixel font. The dictionary and the font are
 listed in the [README](../README.md#licence). [Terminal](#terminal), and so SSH, and the
 [language apps'](#python) prompts use it too, and so do Editor, Files' forms, Calculator,
 Messages, Keyboard's macro form, Infrared's names, the Store, the catalogue's search and
 first-time setup. Tested headless.
+
+**Decided and built: the words come from Rime.** Rime (librime) is a library for Chinese input.
+It makes whole sentences and learns the user's words, all on the device. Thirty words, phrases
+and sentences were typed into each, and the right result came first:
+
+| Dictionary | Right of 30 | Resident memory |
+| --- | --- | --- |
+| the small one of the kit | 7 | part of each app |
+| **Rime with Debian's Luna Pinyin** | 25 | 14 MB at the start, 25 MB after typing |
+| Rime with the rime-ice data | 26 | 50 MB at the start, up to 100 MB after typing |
+
+Debian's data is the default: it is one result behind, takes a quarter of the memory and comes
+with `apt`. Rime-ice is an addition that the [user prepares](user-guide.md#typing). Measured in a
+Debian 13 container on an arm64 computer; still to measure on the device.
+
+- One program, `qubix-pinyin`, holds Rime for all apps. It starts when a field switches to `CN`
+  and ends after three minutes without a letter of Chinese input, so its memory is only taken
+  while someone types Chinese.
+- Without Rime, and while its program starts, hangs or fails, the small dictionary goes on. The
+  user is told once what to install.
+- Rime learns from the words that are chosen, in a folder of the user. A password field has no
+  input method, so nothing of a password is shown, sent or learned.
+
+| A sentence | Without Rime, once |
+| --- | --- |
+| ![A spelling of 55 letters in Editor. The sentence has the first two rows of the popup and five shorter candidates share the third](pictures/editor-sentence.png) | ![The notice with the apt command over Editor](pictures/pinyin-notice.png) |
+
+A page whose candidates are too wide for two rows of three gives the first a line of its own, or
+two, and puts the others one after the other below it. Such a page can hold fewer than six. A
+candidate is never cut. A spelling has up to 64 letters; where the line is too narrow for it,
+its end shows.
 
 Press **Ctrl+Space** in any Qubix text input to switch directly
 between English (`EN`) and offline Simplified Chinese Pinyin (`CN`). Show

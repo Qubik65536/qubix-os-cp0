@@ -145,6 +145,36 @@ Simplified Chinese (`CN`). The title shows which one is on.
    page.
 3. Enter keeps the letters as you typed them. Esc drops them.
 
+You can choose a word for the first letters and go on with the rest. An apostrophe separates
+syllables: `xi'an` is 西安, and `xian` is 先. Password fields type English only.
+
+**Whole sentences.** Qubix has a small dictionary for single words. For sentences, install Rime
+once, in Terminal, and then open the app again:
+
+    sudo apt install librime1t64 rime-data-luna-pinyin
+
+This takes 147 MB of the SD card. With `--no-install-recommends` after `install` it is 47 MB, with
+the same results.
+
+![A long spelling in Editor with the whole sentence as the first candidate](pictures/editor-sentence.png)
+
+Rime works on the device alone and learns the words you choose, in `~/.local/share/qubix/rime`.
+Delete that folder to make it forget them. It takes about 25 MB of memory, once for all apps,
+from when you switch to `CN` until three minutes after your last Chinese word. The next word
+starts it again. `qubix-pinyin --check` says which version it found and tries 30 examples.
+
+*Optional:* the larger dictionary [rime-ice](https://github.com/iDvel/rime-ice) knows more new
+words. It takes 140 MB of the SD card and up to 100 MB of memory. Preparing it needs 800 MB of memory, so do
+that on a computer with Debian 13, not on the device:
+
+    sudo apt install git librime-bin librime-plugin-lua rime-data-luna-pinyin
+    git clone --depth 1 https://github.com/iDvel/rime-ice rime
+    printf 'patch:\n  schema_list:\n    - schema: rime_ice\n' > rime/default.custom.yaml
+    rime_deployer --build rime /usr/share/rime-data rime/build
+
+Copy the folder `rime` to `~/.local/share/qubix/rime` on the device, and install
+`librime-plugin-lua` there too.
+
 ## Copy and paste
 
 All apps share one clipboard for text.

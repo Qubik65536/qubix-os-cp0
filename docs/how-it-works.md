@@ -742,6 +742,48 @@ daemon over soon after a computer has taken the gadget, which unbinds it for a m
 leaves that alone for three seconds before it binds the gadget itself. All of this is still to
 try on the device.
 
+**Chinese input** has two sources of words. The kit's small dictionary,
+[pinyin.zig](../kit/pinyin.zig), is in every app and answers at once. The better words come from
+librime, a library for Chinese input, in a program of its own,
+[`qubix-pinyin`](../system/pinyin/main.zig), so that its memory is taken once and only while
+someone types Chinese.
+
+```text
+app: input_method.zig ── pinyin_client.zig ══ pinyin.sock ══ server.zig ── rime.zig ── librime.so.1
+      draws, takes keys    asks, never waits    lines of text    one for all apps
+```
+
+- **The protocol** is lines of text on a Unix socket, `pinyin.sock` in `$XDG_RUNTIME_DIR/qubix`,
+  which only the user can open. The app sends `spell 7<tab>nihao`, and the answer is
+  `words 7<tab>5 你好<tab>2 你`: the number of the question, then each word with the letters it uses.
+  `learn<tab>zhang 张<tab>yu 煜` says what the user chose. See
+  [pinyin_protocol.zig](../kit/pinyin_protocol.zig).
+- **The app never waits for its screen.** A question holds the whole spelling, so any program can
+  answer it. The runtime draws the small dictionary's words, looks for the answer every 10 ms and
+  draws again. While an answer is on its way a frame waits up to 25 ms, so that the words don't
+  flash, and the next key up to 100 ms, so that a quick `1` chooses what the answer shows. After a
+  slow answer nothing waits until one is quick again. A page that the user has turned doesn't change.
+- **One program.** The client starts `qubix-pinyin` when a field switches to `CN` and nobody
+  listens. The program goes on in a process of its own and takes a lock on a file beside the
+  socket, so of two that start at once the second finds the first and ends. It ends after three
+  minutes without a question, and the next letter starts it again.
+- **When it fails**, the small dictionary goes on. After a crash the client starts it again and
+  asks for the same spelling. After the third crash, after nonsense, or after five seconds without
+  an answer it leaves the program alone for 30 seconds. The program ends itself when librime takes
+  ten seconds for one question.
+- **librime** is opened with `dlopen`, so Qubix builds without it. That needs the system's C
+  library, so `qubix-pinyin` is the one Zig program for the device that is linked to glibc. It
+  uses data that is prepared already, as in Debian's package, and never prepares any: that takes
+  many times the memory. On macOS it looks for librime from Homebrew and Squirrel, and shows no notice.
+  Windows and the browser have the small dictionary only.
+- **Passwords.** A `TextField` from `initSecret` has its input method off, so no letter of it
+  reaches the client. Terminal can't know that a program asks for a password: stay in `EN` there.
+
+The tests run the program with a [stand-in](../system/pinyin/stand_in.zig) for librime that crashes
+or is missing on demand; one more test uses librime where it is installed.
+The system tells the apps it opens where the program is, in `QUBIX_PINYIN`. With
+`QUBIX_CLOCK=manual` the client stays off, so tests see the same words everywhere.
+
 **The clipboard** is one file, `clipboard` in `$XDG_RUNTIME_DIR/qubix`, which only the user can
 read and which is gone after a restart. Without `XDG_RUNTIME_DIR` it is in `kit.paths.state`,
 and stays there. `QUBIX_HOME` moves it there too, so a test or a try never touches the real one.
@@ -876,7 +918,7 @@ remap moves the hint too.
 | [`SliderState`, `StepperState`](../kit/ui/controls.zig) | `min: i32 = 0`, `max: i32 = 100`, `step: i32 = 1`, `disabled: bool = false`; `init` starts a value outside the limits at the nearest one | `.changed`, `.used` at a limit or while disabled, `.ignored` | `.less = .repeatable(.left, "-")`, `.more = .repeatable(.right, "+")`: z -, c +, both repeat. No hint while disabled | A value of `i32`; a step saturates |
 | [`SwitchState`, `CheckboxState`](../kit/ui/controls.zig) | `value: bool = false`, `disabled: bool = false` | `.changed`, `.used` while disabled, `.ignored` | `.toggle = .press(.enter, "toggle")`: ent toggle, once for each press. No hint while disabled | None |
 | [`ChoiceState`](../kit/ui/controls.zig) | `value: usize = 0`, `wrap: bool = true`, `disabled: bool = false`; the labels must last as long as the state | `.changed`, `.used`, `.ignored` | `.group(.previous, .next, "choose")`: z/c choose. No hint while disabled or with fewer than two | None |
-| [`TextField`](../kit/text_field.zig) | `limit: usize = capacity`, `wrap: bool = false`, English input | `pub const Outcome = enum { ignored, used, changed };` | Characters and Space type, Backspace and Delete remove, Fn+Z and Fn+C move, Ctrl+Space switches to Pinyin and back. Its hints replace the screen's while a word is spelled | `pub const capacity = 256;` bytes, and `pub const max_fields = 8;` fields drawn in a frame ([paint.zig](../kit/ui/paint.zig)) |
+| [`TextField`](../kit/text_field.zig) | `limit: usize = capacity`, `wrap: bool = false`, English input | `pub const Outcome = enum { ignored, used, changed };` | Characters and Space type, Backspace and Delete remove, Fn+Z and Fn+C move, Ctrl+Space switches to Pinyin and back, unless the field is from `initSecret`, for a password. Its hints replace the screen's while a word is spelled | `pub const capacity = 256;` bytes, and `pub const max_fields = 8;` fields drawn in a frame ([paint.zig](../kit/ui/paint.zig)) |
 | [`Confirmation`](../kit/ui/confirmation.zig) | `default_choice: Choice,` with no default: each caller names it; `order: Order = .cancel_first`, `escape: Choice = .cancel`, `confirm_disabled: bool = false` | `pub const Outcome = enum { pending, cancelled, confirmed };`. The app keeps it while it is open, and it takes every key | `.group(.previous, .next, "move")`, `.choose = .press(.enter, "choose")`, `.escape = .press(.esc, "")`: z/c move, ent choose, and esc with the escape answer, such as esc keep. Only a key pressed while it is open counts | Esc's hint keeps `escape_hint: [16]u8 = undefined` bytes of the answer |
 | [`Form`](../kit/ui/form.zig) | The first field has the focus; each field starts as declared | `pub const Event = union(enum) { ignored, used, changed: Name };`. The form keeps the controls; the screen decides when to apply a change | `.group(.previous, .next, "field")`, `.tab = .press(.tab, "")`: f/x field, then the focused control's hints. Only the arrows move while a text field has the letters | Fields are declared at compile time: `"a form needs a field"` |
 | [`Navigation`, `MenuApp`](../kit/ui/navigation.zig) | `current: ?Id = null`: the home, or the menu, has the screen; `screens: Screens = .{}`, one state for each page | `handleKey` gives what is left of the open page's action, or null for the home's key. Back closes the page, from a key or a tick | MenuApp: `.relabel(.back, "quit")` on the list's keys: f/x select, ent open, esc quit. A closed page gets no time | Pages are declared at compile time |
