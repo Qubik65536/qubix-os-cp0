@@ -459,11 +459,12 @@ const MenuFrame = struct {
     /// The app that the menu is for.
     fn header(self: *const MenuFrame, b: kit.Builder) kit.Element {
         const app = self.home.app();
+        // The room below keeps the list from covering the letters that reach under their line.
         const icon = if (app.bitmap) |bitmap| (if (b.keep(bitmap)) |kept| b.bitmap(kept) else b.box()) else b.icon(app.icon);
         return b.row(.{ icon.color(.icon), b.column(.{
             b.text(app.name).ellipsis().color(.name),
             b.text(if (app.isOfficial()) "Official app" else if (app.kind == null) "Installed" else "Built in"),
-        }).grow() }).gap(.medium).alignment(.center).paddingX(.small);
+        }).grow() }).gap(.medium).alignment(.center).paddingX(.small).paddingBottom(.small);
     }
 
     fn menuList(self: *const MenuFrame, b: kit.Builder) kit.Element {
