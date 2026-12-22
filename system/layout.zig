@@ -4,8 +4,11 @@
 //!     page settings, files, terminal
 //!     page messages, gps
 //!     hidden scope
+//!     before official:camera, official:files
 //!
-//! An official app is there by its id, such as official:tide-table (see apps.zig).
+//! An official app is there by its id, such as official:tide-table (see apps.zig). The line
+//! `before` names those that were there before Qubix. They start off Home. It is there also when
+//! it names none: an app that comes later isn't taken for one of them.
 //!
 //! The file orders apps, and never decides which there are. An app that it doesn't name is
 //! added at the end, so a broken file loses only the order.
@@ -20,10 +23,12 @@ pub const rows = 2;
 const per_page = apps.per_page;
 /// Enough for every app on full pages, and for some that the user leaves partly empty.
 pub const max_pages = 32;
-/// The longest home.conf: every name or id with its comma, a word for each line, and the comment.
-pub const max_text = apps.max_apps * (@max(apps.max_name, apps.max_id) + 2) + max_pages * 8 + 512;
+/// The longest home.conf: every name or id with its comma, every official one again in the line of
+/// those from before, a word for each line, and the comment.
+pub const max_text = apps.max_apps * (@max(apps.max_name, apps.max_id) + 2) + apps.max_installed * (apps.max_id + 2) + max_pages * 8 + 512;
 
-const comment = "# The order of Home: a line for each page, and one for the hidden apps.\n";
+const comment = "# The order of Home: a line for each page, one for the hidden apps, and one for the\n" ++
+    "# official apps that were there before Qubix.\n";
 
 pub const Direction = enum { up, down, left, right };
 
@@ -56,16 +61,45 @@ fn isNamed(app: *const App, written: []const u8) bool {
     return true;
 }
 
+/// The official apps, all there are.
+fn officialOf(list: []const App) AppSet {
+    var found: AppSet = .empty;
+    for (list, 0..) |*app, index| if (app.isOfficial()) found.set(index);
+    return found;
+}
+
+/// The official apps that a text names as there before Qubix. Null when it has no line for them,
+/// as at the first start and in a home.conf of an older version.
+fn beforeIn(list: []const App, text: []const u8) ?AppSet {
+    var found: AppSet = .empty;
+    var has_line = false;
+    var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+    while (lines.next()) |line| {
+        var parts = std.mem.splitScalar(u8, line, ' ');
+        if (!std.mem.eql(u8, parts.first(), "before")) continue;
+        has_line = true;
+        var names = std.mem.tokenizeScalar(u8, parts.rest(), ',');
+        while (names.next()) |name| for (list, 0..) |*app, index| {
+            if (app.isOfficial() and isNamed(app, std.mem.trim(u8, name, " \t"))) found.set(index);
+        };
+    }
+    return if (has_line) found else null;
+}
+
 pub const Layout = struct {
     /// Every app, those that come with the system first.
     apps: []const App,
     pages: [max_pages]Page = @splat(.{}),
     count: usize = 0,
     hidden: AppSet = .empty,
+    /// The official apps that were there before Qubix. Home starts without them, but you may have
+    /// put one there since.
+    before: AppSet = .empty,
 
     pub const Arranged = struct {
         layout: Layout,
-        /// The text didn't name every app, so the order is new.
+        /// An app came on Home that the text doesn't name, or the text doesn't say which were there
+        /// before: the order is to be saved.
         is_new: bool,
     };
 
@@ -128,10 +162,30 @@ pub const Layout = struct {
         target.insert(target.count, @intCast(app));
     }
 
+    /// Gives a place to the apps that have none yet: a page of its kind when there is room, or off
+    /// Home for one from before Qubix. Returns whether an app came on Home.
+    fn addRest(self: *Layout, known: AppSet) bool {
+        var is_any_new = false;
+        for (0..self.apps.len) |index| {
+            if (known.isSet(index)) continue;
+            if (self.before.isSet(index)) {
+                self.hidden.set(index);
+            } else {
+                self.add(index);
+                is_any_new = true;
+            }
+        }
+        // Every app may be off Home where Settings is missing.
+        if (self.count == 0 and self.apps.len > 0) self.show(0);
+        return is_any_new;
+    }
+
     /// The order that a text says, without the apps that aren't there. Those it doesn't name
-    /// come after, each on a page of its kind when there is room.
+    /// come after. When it doesn't say which official apps were there before, all there are now
+    /// were, and they go off Home this once.
     pub fn arrange(list: []const App, text: []const u8) Arranged {
-        var layout: Layout = .{ .apps = list };
+        const named_before = beforeIn(list, text);
+        var layout: Layout = .{ .apps = list, .before = named_before orelse officialOf(list) };
         var known: AppSet = .empty;
         var lines = std.mem.tokenizeAny(u8, text, "\r\n");
         while (lines.next()) |line| {
@@ -146,6 +200,7 @@ pub const Layout = struct {
                 const app = for (list, 0..) |*app, index| {
                     if (!known.isSet(index) and isNamed(app, written)) break index;
                 } else continue;
+                if (named_before == null and layout.before.isSet(app)) continue;
                 if (!is_page) {
                     if (isPinned(&list[app])) continue;
                     layout.hidden.set(app);
@@ -161,20 +216,29 @@ pub const Layout = struct {
                 known.set(app);
             }
         }
-        var is_new = false;
-        for (list, 0..) |app, index| if (!known.isSet(index)) {
-            layout.add(index);
-            // An order that nobody changed needs no file, but installed apps keep theirs.
-            if (text.len > 0 or app.kind == null) is_new = true;
-        };
-        // A text may hide every app where Settings is missing.
-        if (layout.count == 0 and list.len > 0) layout.show(0);
-        return .{ .layout = layout, .is_new = is_new };
+        const is_any_new = layout.addRest(known);
+        return .{ .layout = layout, .is_new = is_any_new or named_before == null };
+    }
+
+    /// Puts the apps back in the order Home starts with. Those from before Qubix go off Home again,
+    /// and every other one comes back.
+    pub fn reset(self: *Layout) void {
+        self.* = .{ .apps = self.apps, .before = self.before };
+        _ = self.addRest(.empty);
     }
 
     fn writeNames(self: *const Layout, writer: *std.Io.Writer, word: []const u8, app: usize, is_first: bool) !void {
         if (is_first) try writer.print("{s} ", .{word}) else try writer.writeAll(", ");
         for (self.apps[app].key()) |character| try writer.writeByte(if (character == ',') ' ' else character);
+    }
+
+    /// A line for some of the apps, with only its word for none.
+    fn writeSet(self: *const Layout, writer: *std.Io.Writer, word: []const u8, set: AppSet) !void {
+        var members = set.iterator(.{});
+        var is_first = true;
+        while (members.next()) |app| : (is_first = false) try self.writeNames(writer, word, app, is_first);
+        if (is_first) try writer.writeAll(word);
+        try writer.writeByte('\n');
     }
 
     /// The text of home.conf.
@@ -184,10 +248,8 @@ pub const Layout = struct {
             for (self.page(index), 0..) |app, slot| try self.writeNames(writer, "page", app, slot == 0);
             try writer.writeByte('\n');
         }
-        var hidden = self.hidden.iterator(.{});
-        var is_first = true;
-        while (hidden.next()) |app| : (is_first = false) try self.writeNames(writer, "hidden", app, is_first);
-        if (!is_first) try writer.writeByte('\n');
+        if (self.hidden.count() > 0) try self.writeSet(writer, "hidden", self.hidden);
+        try self.writeSet(writer, "before", self.before);
     }
 
     pub fn isSame(self: *const Layout, other: *const Layout) bool {
@@ -369,9 +431,9 @@ test "Home starts with a page for each kind, then the installed apps" {
     try expectPage(&arranged.layout, 3, &.{ "editor", "python", "ocaml", "rust", "go" });
     try expectPage(&arranged.layout, 4, &.{ "trace", "bank-shot", "key-lab" });
     try expectPage(&arranged.layout, 5, &.{ "alpha", "beta" });
-    // Installed apps have an order to keep. What only comes with the system needs no file.
+    // The first start keeps which official apps were there, also when there are none.
     try std.testing.expect(arranged.is_new);
-    try std.testing.expect(!Layout.arrange(&apps.bundled, "").is_new);
+    try std.testing.expect(Layout.arrange(&apps.bundled, "").is_new);
     try std.testing.expectEqual(5, initial.count);
 }
 
@@ -385,21 +447,118 @@ test "the text brings the same order back" {
     const again = Layout.arrange(&list, text);
     try std.testing.expect(!again.is_new);
     try std.testing.expect(again.layout.isSame(&layout));
-    try std.testing.expect(std.mem.endsWith(u8, text, "page Ink  slowly\npage hello world\nhidden scope\n"));
+    try std.testing.expect(std.mem.endsWith(u8, text, "page Ink  slowly\npage hello world\nhidden scope\nbefore\n"));
 }
 
 test "an official app keeps its place by its id, whatever its name" {
     const official: App = .{ .id = "official:pet", .name = "a" };
     const list = sample(2) ++ [_]App{official};
-    const text = "page official:pet, b, a\n";
+    const text = "page official:pet, b, a\nbefore\n";
     const arranged = Layout.arrange(&list, text);
     try std.testing.expect(!arranged.is_new);
     try std.testing.expectEqual(2, arranged.layout.page(0)[0]);
     var buffer: [max_text]u8 = undefined;
     try std.testing.expect(std.mem.endsWith(u8, try textOf(&arranged.layout, &buffer), text));
     // A new one comes last, as any installed app.
-    try std.testing.expect(Layout.arrange(&list, "page b, a").is_new);
-    try std.testing.expectEqual(Place{ .page = 0, .slot = 2 }, Layout.arrange(&list, "page b, a").layout.placeOf(2).?);
+    try std.testing.expect(Layout.arrange(&list, "page b, a\nbefore").is_new);
+    try std.testing.expectEqual(Place{ .page = 0, .slot = 2 }, Layout.arrange(&list, "page b, a\nbefore").layout.placeOf(2).?);
+}
+
+/// Two apps of the system and three official ones, one with a comma in its id.
+const with_official = [_]App{
+    .{ .name = "settings", .kind = .system },
+    .{ .name = "files", .kind = .system },
+    .{ .id = "official:files", .name = "files" },
+    .{ .id = "official:ink,slow", .name = "Ink" },
+    .{ .id = "official:pet", .name = "Pet" },
+};
+
+test "the official apps of the first start go off Home once, and later ones go on it" {
+    var buffer: [max_text]u8 = undefined;
+    // Without a file, and with one of an older version, which had them on Home.
+    for ([_][]const u8{ "", "page official:pet, files, settings\npage official:files\nhidden official:ink slow\n" }) |text| {
+        const first = Layout.arrange(with_official[0..4], text);
+        try std.testing.expect(first.is_new);
+        try expectWhole(&first.layout);
+        try std.testing.expectEqual(1, first.layout.count);
+        try std.testing.expectEqual(2, first.layout.pages[0].count);
+        const saved = try textOf(&first.layout, &buffer);
+        try std.testing.expect(std.mem.endsWith(u8, saved, "\nhidden official:files, official:ink slow\nbefore official:files, official:ink slow\n"));
+        try std.testing.expect(!Layout.arrange(with_official[0..4], saved).is_new);
+        // One that comes later goes on Home, and isn't from before.
+        const later = Layout.arrange(&with_official, saved);
+        try std.testing.expect(later.is_new);
+        try std.testing.expect(later.layout.placeOf(4) != null and later.layout.placeOf(2) == null);
+        try std.testing.expect(!later.layout.before.isSet(4));
+    }
+    // Without any at the first start, the line is there and empty, so all that come are later ones.
+    const none = Layout.arrange(with_official[0..2], "");
+    try std.testing.expect(none.is_new);
+    const saved = try textOf(&none.layout, &buffer);
+    try std.testing.expect(std.mem.endsWith(u8, saved, "\nbefore\n"));
+    try std.testing.expectEqual(0, Layout.arrange(&with_official, saved).layout.hidden.count());
+}
+
+test "an app from before that you put on Home stays there, until Home is reset" {
+    var layout = Layout.arrange(with_official[0..4], "").layout;
+    layout.show(2);
+    layout.hide(layout.placeOf(1).?);
+    var buffer: [max_text]u8 = undefined;
+    const again = Layout.arrange(&with_official, try textOf(&layout, &buffer));
+    try std.testing.expect(again.layout.placeOf(2) != null);
+    layout = again.layout;
+    layout.hide(layout.placeOf(4).?);
+    layout.reset();
+    try expectWhole(&layout);
+    // Settings, files and the later one are back, and the two from before are off Home.
+    for (0..with_official.len) |index| try std.testing.expectEqual(index == 2 or index == 3, layout.placeOf(index) == null);
+    try std.testing.expect(layout.before.isSet(2) and layout.before.isSet(3) and !layout.before.isSet(4));
+    // Only apps from before, and no Settings: one keeps a tile, as Home has to show something.
+    layout = Layout.arrange(with_official[2..], "").layout;
+    try std.testing.expectEqual(1, layout.count);
+    layout.reset();
+    try expectWhole(&layout);
+}
+
+test "a broken line of the apps from before loses no app, and hides only official ones" {
+    const layout = Layout.arrange(&with_official, "before settings, files, gone, official:pet,, \t\nbefore official:files\npage official:pet, official:pet\n").layout;
+    try expectWhole(&layout);
+    try std.testing.expect(layout.placeOf(0) != null and layout.placeOf(1) != null and layout.placeOf(3) != null and layout.placeOf(4) != null);
+    try std.testing.expectEqual(null, layout.placeOf(2));
+    try std.testing.expectEqual(2, layout.before.count());
+}
+
+test "random files never lose an app, and come back the same once saved" {
+    const list = apps.bundled ++ with_official[2..].* ++ sample(4);
+    const words = [_][]const u8{ "page", "hidden", "before", "pages", "", " ", ", ", ",", "\n", "\r\n", "\x00", "\xff", "gone", "settings", "official:", "official:ink slow" };
+    var prng: std.Random.DefaultPrng = .init(0x4e57);
+    const random = prng.random();
+    var text: [2048]u8 = undefined;
+    var buffer: [max_text]u8 = undefined;
+    for (0..2000) |_| {
+        var writer: std.Io.Writer = .fixed(&text);
+        for (0..random.uintLessThan(usize, 90)) |_| {
+            const piece = if (random.boolean()) words[random.uintLessThan(usize, words.len)] else list[random.uintLessThan(usize, list.len)].key();
+            const end = switch (random.uintLessThan(u8, 6)) {
+                0 => "\n",
+                1...2 => " ",
+                else => ", ",
+            };
+            writer.print("{s}{s}", .{ piece, end }) catch break;
+        }
+        const arranged = Layout.arrange(&list, writer.buffered());
+        var layout = arranged.layout;
+        try expectWhole(&layout);
+        try std.testing.expect(layout.placeOf(0) != null); // Settings
+        // Without the line, every official app is from before and off Home.
+        if (beforeIn(&list, writer.buffered()) == null) try std.testing.expect(arranged.is_new and layout.hidden.supersetOf(officialOf(&list)));
+        const again = Layout.arrange(&list, try textOf(&layout, &buffer));
+        try std.testing.expect(!again.is_new and again.layout.isSame(&layout) and again.layout.before.eql(layout.before));
+        const before = layout.before;
+        layout.reset();
+        try expectWhole(&layout);
+        try std.testing.expect(layout.hidden.eql(before));
+    }
 }
 
 test "a broken text loses the order, and never an app" {
@@ -423,7 +582,7 @@ test "a broken text loses the order, and never an app" {
 }
 
 test "a new app comes last, or on the page of its kind, and a removed one leaves its place" {
-    const text = "page files, trace\npage b, settings\npage a";
+    const text = "page files, trace\npage b, settings\npage a\nbefore";
     const before = [_]App{ .{ .name = "settings", .kind = .system }, .{ .name = "files", .kind = .system }, .{ .name = "trace", .kind = .games }, .{ .name = "a" }, .{ .name = "b" } };
     try std.testing.expect(!Layout.arrange(&before, text).is_new);
     const after = [_]App{ .{ .name = "settings", .kind = .system }, .{ .name = "files", .kind = .system }, .{ .name = "key-lab", .kind = .games }, .{ .name = "editor", .kind = .code }, .{ .name = "0" }, .{ .name = "b" } };
@@ -504,13 +663,15 @@ test "Settings and the last tile can't be hidden, and a hidden app comes back" {
 
 test "the most apps fit the pages and the text, also when every page has one" {
     var list: [apps.max_apps]App = undefined;
-    var names: [apps.max_apps][apps.max_name]u8 = undefined;
+    var names: [apps.max_apps][apps.max_id]u8 = undefined;
+    // As many official ones as there can be, all from before.
     for (&list, &names, 0..) |*app, *name, index| {
         @memset(name, 'n');
         _ = try std.fmt.bufPrint(name, "{d:0>3}", .{index});
-        app.* = .{ .name = name };
+        app.* = .{ .name = name[0..apps.max_name], .id = if (index < apps.max_apps - apps.max_installed) "" else name };
     }
     var layout = Layout.arrange(&list, "").layout;
+    for (0..list.len) |index| layout.show(index);
     try expectWhole(&layout);
     for (0..max_pages) |_| _ = layout.carry(.{ .page = layout.count - 1, .slot = layout.pages[layout.count - 1].count - 1 }, .right);
     // Tiles go to new pages from the first page's end on, until there are no more pages.
@@ -522,9 +683,10 @@ test "the most apps fit the pages and the text, also when every page has one" {
     var buffer: [max_text]u8 = undefined;
     const text = try textOf(&layout, &buffer);
     try std.testing.expect(Layout.arrange(&list, text).layout.isSame(&layout));
+    try std.testing.expectEqual(apps.max_installed, Layout.arrange(&list, text).layout.before.count());
     // Lines for one app each leave too few pages, so the rest go where there is room.
     var writer: std.Io.Writer = .fixed(&buffer);
-    for (list) |app| writer.print("page {s}\n", .{app.name}) catch break;
+    for (list) |app| writer.print("page {s}\n", .{app.key()}) catch break;
     const crowded = Layout.arrange(&list, writer.buffered());
     try expectWhole(&crowded.layout);
 }

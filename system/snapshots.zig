@@ -34,6 +34,7 @@ const Camera = @import("camera").Camera;
 const Recorder = @import("recorder").Recorder;
 const scope_screen = @import("scope");
 const Store = @import("store").Store;
+const Layout = @import("layout.zig").Layout;
 const System = @import("system.zig").System;
 const Walkthrough = @import("walkthrough.zig").Walkthrough;
 const setups = @import("setup.zig");
@@ -818,7 +819,8 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     switch (snapshot.apps) {
         .bundled => system.home = .init(&built),
         .installed => system.home = .init(&with_installed),
-        .official => system.home = .init(&with_official),
+        // They came after Qubix, so they are on Home.
+        .official => system.home = .{ .layout = Layout.arrange(&with_official, "before\n").layout },
         .many => system.home = .init(&many_apps),
     }
     system.walkthrough = switch (snapshot.walkthrough) {

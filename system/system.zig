@@ -1184,6 +1184,11 @@ test "the keys of Home's menu are its own, and a held Tab or Esc works there too
     try std.testing.expect(system.lock == null and system.home.mode == .tiles);
 }
 
+/// Home with every app on it, as when the official ones were installed after Qubix.
+fn homeWithAll(list: []const App) Home {
+    return .{ .layout = layouts.Layout.arrange(list, "before\n").layout };
+}
+
 /// Two official apps, the second for Terminal, after the built-in ones. The first has the name of
 /// an app of the tour.
 const with_official = tour_apps ++ [_]App{
@@ -1193,7 +1198,7 @@ const with_official = tour_apps ++ [_]App{
 };
 
 test "an official app opens with its arguments, and comes back from the lock screen and the switcher" {
-    var system: System = .{ .home = .init(&with_official) };
+    var system: System = .{ .home = homeWithAll(&with_official) };
     try std.testing.expect(system.home.select("official:camera"));
     const opened = system.handleKey(.{ .key = .{ .named = .enter }, .down = true }).open;
     try std.testing.expectEqualStrings("/opt/camera", opened.path);
@@ -1233,7 +1238,7 @@ test "an official app opens with its arguments, and comes back from the lock scr
 test "an official app with the name of an example's app doesn't do the example" {
     var system: System = undefined;
     _ = inExample(&system, 14);
-    system.home = .init(&with_official);
+    system.home = homeWithAll(&with_official);
     try std.testing.expectEqual(null, system.openByName("official:camera").open.example);
     leavesFront(&system, .quit, 1, &.{});
     try std.testing.expect(!system.walkthrough.?.takesKeys());
@@ -1241,7 +1246,7 @@ test "an official app with the name of an example's app doesn't do the example" 
 }
 
 test "Home says for a moment why an app failed, and any key takes the message away" {
-    var system: System = .{ .home = .init(&with_official) };
+    var system: System = .{ .home = homeWithAll(&with_official) };
     _ = system.openByName("official:camera");
     system.failed(.{ .exit = 1 });
     leavesFront(&system, .quit, 1, &.{});
@@ -1345,17 +1350,17 @@ test "the order and the hidden apps are kept in home.conf, and a new app comes l
 
     var system: System = .{ .reload_apps = reloadSample };
     system.loadOrder(&@import("apps.zig").bundled, saved);
-    // Nothing changed yet, so there is no file.
-    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "home.conf", .{}));
+    // The first start says at once that no official app was there.
+    var text: [layouts.max_text]u8 = undefined;
+    try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "home.conf", &text), "\nbefore\n"));
     // Move settings one to the right, then hide gps.
     inMenu(&system, "");
     _ = press(&system, 'c');
     tap(&system, .enter);
     _ = system.home.select("gps");
     inMenu(&system, "xx");
-    var text: [layouts.max_text]u8 = undefined;
     try std.testing.expect(std.mem.indexOf(u8, try directory.dir.readFile(io, "home.conf", &text), "page files, settings, terminal, network, ssh, tailscale\npage keyboard, messages,") != null);
-    try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "home.conf", &text), "\nhidden gps\n"));
+    try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "home.conf", &text), "\nhidden gps\nbefore\n"));
 
     // An app quits, and the Store has installed two apps, one after the other.
     var environment: kit.Environment = .init();

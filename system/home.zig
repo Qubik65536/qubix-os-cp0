@@ -209,7 +209,8 @@ pub const Home = struct {
         favourites,
     };
 
-    /// Home with these apps in the order it starts with.
+    /// Home with these apps in the order it starts with: without the official ones, which are taken as
+    /// there before Qubix.
     pub fn init(list: []const App) Home {
         return .{ .layout = Layout.arrange(list, "").layout };
     }
@@ -331,9 +332,9 @@ pub const Home = struct {
     /// Puts the tiles back in the order Home starts with. The favourites stay.
     fn reset(self: *Home) Outcome {
         const key = self.app().key();
-        self.layout = Layout.arrange(self.layout.apps, "").layout;
+        self.layout.reset();
         self.mode = .tiles;
-        _ = self.select(key);
+        if (!self.select(key)) self.place = self.layout.nearest(self.place);
         return .ordered;
     }
 
@@ -710,7 +711,8 @@ test "a favourite key goes to the app, and the same key again clears it" {
 
 test "an official app with the name of another has its own tile and its own favourite key" {
     const list = apps.bundled ++ [_]App{.{ .id = "official:pet", .name = "files", .program = "/opt/files", .foreign = true }};
-    var home: Home = .init(&list);
+    // It came after Qubix, so it is on Home.
+    var home: Home = .{ .layout = Layout.arrange(&list, "before\n").layout };
     var favourites = default_favourites;
     try std.testing.expect(home.select("files"));
     try expectSelected(&home, 0, "files");
@@ -782,4 +784,19 @@ test "only a selected name that doesn't fit needs time, on its tile and in the t
     try std.testing.expectEqual(0, home.marquee.elapsed_ms); // another name starts at its start
     home.openMenu();
     try std.testing.expect(home.tickInterval() != null);
+}
+
+test "Reset Home takes the official apps from before off Home again, and keeps a tile selected" {
+    const list = apps.bundled ++ [_]App{ .{ .name = "pet" }, .{ .id = "official:dice", .name = "Dice Cup" } };
+    var home: Home = .init(&list);
+    try std.testing.expect(!home.select("official:dice"));
+    home.unhide("official:dice");
+    try std.testing.expect(home.select("pet"));
+    try std.testing.expect(try chooseEntry(&home, .hide) == .ordered);
+    try expectSelected(&home, 5, "Dice Cup");
+    _ = try chooseEntry(&home, .reset);
+    pressKeys(&home, "c");
+    try std.testing.expect(press(&home, .enter) == .ordered);
+    try std.testing.expect(home.layout.isSame(&Layout.arrange(&list, "").layout));
+    try expectSelected(&home, 5, "pet");
 }
