@@ -28,9 +28,8 @@ fn keepPower(keeper: *kit.helper.Keeper) void {
     kit.caps.hold(keeper, st25r3916.need);
 }
 
-/// Turns the cap on, loads the overlay of the chip's SPI device and starts the chip.
-fn openChip(io: std.Io) !st25r3916.Device {
-    power.on(io, st25r3916.need);
+/// Starts the chip, once the cap is on and the overlay of its SPI device is loaded.
+fn startChip(io: std.Io) !st25r3916.Device {
     if (power.problem() != null) return error.NoPower;
     var opened = for (0..20) |_| {
         break st25r3916.open(st25r3916.default_path, &identity) catch |err| {
@@ -43,6 +42,12 @@ fn openChip(io: std.Io) !st25r3916.Device {
     errdefer st25r3916.close(&opened);
     try opened.start();
     return opened;
+}
+
+/// Turns the cap on, loads the overlay and starts the chip. It never asks for a password.
+fn openChip(io: std.Io) !st25r3916.Device {
+    power.on(io, st25r3916.need);
+    return startChip(io);
 }
 
 /// Why the chip didn't open, and what to do.
@@ -77,12 +82,19 @@ fn check(io: std.Io) void {
     } else |err| out.line("chip", "{t}, identity 0x{X:0>2}, 0x2A is an ST25R3916", .{ err, identity });
 }
 
-/// Opens the chip for the app, with its field on.
-fn openReader(io: std.Io) !st25r3916.Device {
-    var opened = try openChip(io);
-    errdefer st25r3916.close(&opened);
-    try opened.turnFieldOn();
-    return opened;
+/// Takes the chip for the app, with its field on.
+fn useChip(chip: anyerror!st25r3916.Device) !readers.Reader {
+    device = try chip;
+    errdefer st25r3916.close(&device);
+    try device.turnFieldOn();
+    return .{ .device = &device };
+}
+
+/// Sets up the cap again after the user gave the password: the first call starts it.
+fn openCap(io: std.Io, is_first: bool) ?screen.Opened {
+    if (is_first) power.start(io, st25r3916.need, true);
+    if (power.isStarting()) return null;
+    return if (useChip(startChip(io))) |reader| .{ .reader = reader } else |err| .{ .problem = problemOf(io, err) };
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -90,16 +102,22 @@ pub fn main(init: std.process.Init) !void {
     if (try kit.caps.Check.isAsked(init)) return check(init.io);
     // After the chip's field is off.
     defer power.off();
+    defer nfc.password.close();
     defer if (nfc.reader == .device) st25r3916.close(&device);
     const environment = init.environ_map;
     nfc = .{ .io = init.io, .opener = environment.get("QUBIX_OPENER") orelse screen.default_opener };
     if (environment.get("QUBIX_NFC_SIM")) |folder| {
         simulator.load(init.io, folder);
         nfc.reader = .{ .simulated = &simulator };
-    } else if (openReader(init.io)) |opened| {
-        device = opened;
-        nfc.reader = .{ .device = &device };
-    } else |err| nfc.problem = problemOf(init.io, err);
+    } else if (useChip(openChip(init.io))) |reader| {
+        nfc.reader = reader;
+    } else |err| if (power.needsPassword() and environment.get("QUBIX_FRAMEBUFFER") == null) {
+        // Not in the emulator, which has no cap to set up.
+        nfc.open_cap = openCap;
+        nfc.askPassword(.{});
+    } else {
+        nfc.problem = problemOf(init.io, err);
+    }
     nfc.library = environment.get("QUBIX_MUSIC") orelse if (kit.paths.home(environment)) |home|
         std.fmt.bufPrint(&library_buffer, "{s}/Music", .{home}) catch ""
     else

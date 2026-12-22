@@ -300,9 +300,19 @@ fn drawArt(art: Art, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Them
     }
 }
 
+/// What opening the cap's chip gave: a reader, or why there is none.
+pub const Opened = union(enum) { reader: Reader, problem: ?[]const u8 };
+
 pub const Nfc = struct {
     io: std.Io,
     reader: Reader = .none,
+    /// Asks for the user's password when sudo wants it before it sets up the cap.
+    password: kit.Password = .{},
+    /// Opens the cap again once the password was given. The first call starts it, and the others
+    /// give null until it is open or can't be.
+    open_cap: ?*const fn (io: std.Io, is_first: bool) ?Opened = null,
+    is_opening: bool = false,
+    problem_buffer: [160]u8 = undefined,
     /// Why there is no reader, for the screen, when more is known than that.
     problem: ?[]const u8 = null,
     /// The music library's folder.
@@ -711,7 +721,37 @@ pub const Nfc = struct {
         kit.example.done();
     }
 
+    /// Asks for the password, over Read. A program as `sudo` stands in for it in the tests.
+    pub fn askPassword(self: *Nfc, options: kit.Password.Options) void {
+        self.password.open(self.io, options, "The NFC cap needs your password", .{});
+    }
+
+    /// The app leaves the front or is back.
+    pub fn focused(self: *Nfc, on: bool) void {
+        if (!on) self.password.leave();
+    }
+
+    /// Opens the cap once sudo has the password.
+    fn openCap(self: *Nfc, elapsed_ms: u32) void {
+        const open = self.open_cap orelse return;
+        const is_first = self.password.tick(elapsed_ms) == .allowed;
+        if (!is_first and !self.is_opening) return;
+        self.is_opening = true;
+        const opened = open(self.io, is_first) orelse return;
+        self.is_opening = false;
+        switch (opened) {
+            .reader => |reader| self.reader = reader,
+            .problem => |problem| self.problem = problem,
+        }
+    }
+
     pub fn handleKey(self: *Nfc, event: kit.KeyEvent) kit.Action {
+        // The prompt has every key, releases too.
+        if (self.password.isOpen()) {
+            if (self.password.handleKey(event) == .cancelled)
+                self.problem = std.fmt.bufPrint(&self.problem_buffer, "The chip needs an overlay, which root loads. {s}. Open NFC again to try.", .{self.password.reason()}) catch unreachable;
+            return .none;
+        }
         // The note has every key, releases too, so that letters and Pinyin reach it.
         if (self.view_kind == .compose) {
             self.composeKey(event);
@@ -738,7 +778,8 @@ pub const Nfc = struct {
         switch (self.view_kind) {
             .read => {
                 if (event.is(.enter)) self.askOpen();
-                if (event.is(.esc)) return .quit;
+                // Held, it closed the prompt and does nothing more.
+                if (event.is(.esc) and !event.repeat) return .quit;
                 if (isCharacter(event, 's')) {
                     self.startShare();
                     if (self.view_kind == .share and self.holdsNote()) self.reachExample();
@@ -785,7 +826,8 @@ pub const Nfc = struct {
     }
 
     pub fn tickInterval(self: *const Nfc) ?u32 {
-        if (self.opening != null) return 50;
+        if (self.opening != null or self.is_opening) return 50;
+        if (self.password.tickInterval()) |interval| return interval;
         if (self.notice_left_ms > 0 and self.reader != .simulated) return 250;
         if (self.view_kind == .write and self.step == .writing) return 40;
         if (self.view_kind == .tap) return 100;
@@ -798,6 +840,7 @@ pub const Nfc = struct {
     pub fn tick(self: *Nfc, elapsed_ms: u32) void {
         self.notice_left_ms -|= elapsed_ms;
         self.checkOpening(elapsed_ms);
+        self.openCap(elapsed_ms);
         self.poll();
         if (self.view_kind == .write and self.step == .writing) self.writeSome();
         if (self.view_kind == .tap) {
@@ -808,6 +851,12 @@ pub const Nfc = struct {
     }
 
     fn waiting(self: *const Nfc, ui: *kit.Ui) void {
+        if (self.password.isOpen()) {
+            const body = ui.column().grow().child(ui.emptyState("The cap isn't set up yet.", .{}));
+            ui.add(body);
+            return self.password.show(ui, body);
+        }
+        if (self.is_opening) return ui.add(ui.emptyState("Setting up the cap", .{}));
         switch (self.reader) {
             .none => ui.add(ui.emptyState("No NFC reader.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one. QUBIX_NFC_SIM names a folder of sample tags to try it without." })),
             .device => ui.add(.{
@@ -1046,7 +1095,8 @@ pub const Nfc = struct {
             .tap => "nfc / tap",
             .compose => ui.print("nfc / note {s}", .{self.draft.language().label()}),
         });
-        ui.hints(self.hints());
+        // The prompt gives its own.
+        if (!self.password.isOpen()) ui.hints(self.hints());
         self.help(ui);
         switch (self.view_kind) {
             .read => self.read(ui),
@@ -1085,6 +1135,12 @@ pub const Nfc = struct {
             },
         }
         return nfc;
+    }
+
+    /// Asks for the password, with some of it typed, for the pictures.
+    pub fn showPassword(self: *Nfc) void {
+        self.askPassword(.{ .user = "sample" });
+        self.password.showTyped(8);
     }
 
     /// Asks to open the link on the reader, with Open focused, for the pictures.
@@ -1874,6 +1930,70 @@ fn expectRules(screen: *const Nfc) !void {
     for (test_simulator.images[0..test_simulator.count]) |*image| {
         if (image.len > 16) try expectNoTagIds(image.memory[16..image.len]);
     }
+}
+
+/// Stands in for the cap: it needs three looks to open, or never opens.
+const FakeCap = struct {
+    var looks: usize = 0;
+    var works = true;
+
+    fn open(_: std.Io, is_first: bool) ?Opened {
+        looks = if (is_first) 0 else looks + 1;
+        if (looks < 2) return null;
+        return if (works) .{ .reader = .{ .simulated = &test_simulator } } else .{ .problem = "The overlay didn't load." };
+    }
+};
+
+test "the cap opens after the password, and without it the screen says why there is no reader" {
+    if (!kit.helper.supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    try directory.dir.writeFile(io, .{ .sub_path = "sudo", .data = "#!/bin/sh\nread line\n[ \"$line\" = sample ] || { echo 'Sorry, try again.' >&2; exit 1; }\n", .flags = .{ .permissions = .fromMode(0o755) } });
+    var buffer: [1024]u8 = undefined;
+    const sudo = buffer[0..try directory.dir.realPathFile(io, "sudo", &buffer)];
+    for ([_]bool{ true, false }) |works| {
+        const screen = startSamples();
+        screen.reader = .none;
+        screen.open_cap = FakeCap.open;
+        FakeCap.works = works;
+        screen.askPassword(.{ .sudo = sudo });
+        defer screen.password.close();
+        // Neither N nor S acts behind the prompt.
+        for ("sample") |character| _ = pressCharacter(screen, character);
+        screen.focused(false);
+        try std.testing.expectEqual(0, screen.password.count);
+        for ("nssample") |character| _ = pressCharacter(screen, character);
+        try std.testing.expectEqual(View.read, screen.view_kind);
+        renderBoth(screen);
+        _ = pressNamed(screen, .backspace);
+        for (0..7) |_| _ = pressNamed(screen, .backspace);
+        for ("sample") |character| _ = pressCharacter(screen, character);
+        _ = pressNamed(screen, .enter);
+        for (0..2000) |_| {
+            if (!screen.password.isOpen()) break;
+            try std.testing.expect(screen.tickInterval() != null);
+            screen.tick(5);
+            try io.sleep(.fromMilliseconds(5), .awake);
+        }
+        try std.testing.expect(screen.is_opening);
+        renderBoth(screen);
+        while (screen.is_opening) screen.tick(50);
+        renderBoth(screen);
+        try std.testing.expectEqual(works, screen.reader == .simulated);
+        if (!works) try std.testing.expectEqualStrings("The overlay didn't load.", screen.problem.?);
+    }
+    // Esc closes the prompt, not NFC, also while it is held.
+    const screen = startSamples();
+    screen.reader = .none;
+    screen.open_cap = FakeCap.open;
+    screen.askPassword(.{ .sudo = sudo });
+    try std.testing.expectEqual(kit.Action.none, pressNamed(screen, .esc));
+    try std.testing.expectEqual(kit.Action.none, screen.handleKey(.{ .key = .{ .named = .esc }, .down = true, .repeat = true }));
+    try std.testing.expectEqualStrings("The chip needs an overlay, which root loads. Password needed. Open NFC again to try.", screen.problem.?);
+    try std.testing.expectEqual(null, screen.tickInterval());
+    renderBoth(screen);
+    try std.testing.expectEqual(kit.Action.quit, pressNamed(screen, .esc));
 }
 
 test "random keys, taps and reads keep every rule" {
