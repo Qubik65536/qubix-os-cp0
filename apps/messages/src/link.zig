@@ -14,6 +14,8 @@ const sim = @import("sim.zig");
 pub const max_attempts = 4;
 /// Turnaround allowed for an acknowledgement, besides the time on air of both frames.
 const ack_margin_ms = 400;
+/// Without a voice packet for this long, a turn has ended.
+pub const voice_timeout_ms = 600;
 /// The longest random pause before trying again, or after finding the channel busy.
 const backoff_ms = 300;
 pub const max_outgoing = 8;
@@ -45,8 +47,8 @@ pub const Event = union(enum) {
     /// The peer has the text. Once for each text; a late acknowledgement can follow a failure.
     delivered: u16,
     failed: struct { sequence: u16, failure: Failure },
-    /// A voice frame: the peer is talking, or has stopped.
-    voice: struct { sender: u16, last: bool },
+    /// A packet of the peer's speech.
+    voice: frame.Voice,
 };
 
 pub const SendError = error{ Empty, TooLong, NotUtf8, Full, AirtimeSpent, PacketTooLong };
@@ -76,7 +78,9 @@ pub const Link = struct {
     max_packet_us: ?u64,
     prng: std.Random.DefaultPrng,
     next_sequence: u16 = 1,
-    voice_sequence: u16 = 0,
+    /// Someone is talking until then, here or over there. Texts wait: between the packets of a
+    /// turn there is little room.
+    voice_until_ms: u64 = 0,
     outgoing: [max_outgoing]?Outgoing = @splat(null),
     acks: [8]?Ack = @splat(null),
     seen: [64]?Seen = @splat(null),
@@ -145,21 +149,24 @@ pub const Link = struct {
         return sequence;
     }
 
-    /// Sends one voice frame now, or says why not. Speech that can't go now is dropped:
-    /// sending it later would only add delay.
-    pub fn sendVoice(self: *Link, session: u8, last: bool, now_ms: u64) VoiceError!void {
+    fn noteVoice(self: *Link, packet: *const frame.VoicePacket, now_ms: u64) void {
+        self.voice_until_ms = if (packet.last) 0 else now_ms + voice_timeout_ms;
+    }
+
+    /// Sends a packet of speech now, or says why not.
+    pub fn sendVoice(self: *Link, packet: *const frame.VoicePacket, now_ms: u64) VoiceError!void {
         const cost = self.voiceAirtimeUs();
         if (!self.packetFits(cost)) return error.PacketTooLong;
         if (!self.budget.allows(now_ms, cost)) return error.AirtimeSpent;
         if (self.radio.transmitting(now_ms) or self.radio.channelBusy(now_ms)) return error.Busy;
         var buffer: [frame.max_size]u8 = undefined;
-        const bytes = frame.encode(.{ .voice = .{ .sender = self.id, .session = session, .sequence = self.voice_sequence, .last = last } }, &buffer);
+        const bytes = frame.encode(.{ .voice = .{ .sender = self.id, .packet = packet.* } }, &buffer);
         self.radio.send(bytes, now_ms) catch |err| return switch (err) {
             error.Transmitting => error.Busy,
             error.RegionNotVerified => error.RegionNotVerified,
         };
         self.budget.spend(now_ms, cost);
-        self.voice_sequence +%= 1;
+        self.noteVoice(packet, now_ms);
     }
 
     /// Remembers a text. False if it was already heard.
@@ -180,7 +187,7 @@ pub const Link = struct {
         }
     }
 
-    fn handle(self: *Link, bytes: []const u8) void {
+    fn handle(self: *Link, bytes: []const u8, now_ms: u64) void {
         switch (frame.decode(bytes) catch return) {
             .text => |text| {
                 if (text.sender == self.id) return;
@@ -203,7 +210,11 @@ pub const Link = struct {
                     return self.push(.{ .delivered = ack.sequence });
                 };
             },
-            .voice => |voice| if (voice.sender != self.id) self.push(.{ .voice = .{ .sender = voice.sender, .last = voice.last } }),
+            .voice => |voice| {
+                if (voice.sender == self.id) return;
+                self.noteVoice(&voice.packet, now_ms);
+                self.push(.{ .voice = voice });
+            },
         }
     }
 
@@ -247,7 +258,7 @@ pub const Link = struct {
         const slot = due orelse return;
         const outgoing = &slot.*.?;
         if (outgoing.attempts >= max_attempts) return self.fail(slot, .no_ack);
-        if (self.radio.channelBusy(now_ms)) {
+        if (now_ms < self.voice_until_ms or self.radio.channelBusy(now_ms)) {
             outgoing.next_ms = now_ms + 50 + self.pause();
             return;
         }
@@ -270,7 +281,7 @@ pub const Link = struct {
     /// sender is waiting for it, then a text that is due.
     pub fn update(self: *Link, now_ms: u64) void {
         var buffer: [frame.max_size]u8 = undefined;
-        while (self.radio.receive(now_ms, &buffer)) |bytes| self.handle(bytes);
+        while (self.radio.receive(now_ms, &buffer)) |bytes| self.handle(bytes, now_ms);
         if (self.radio.transmitting(now_ms)) return;
         if (self.sendAck(now_ms)) return;
         self.sendDueText(now_ms);
@@ -305,6 +316,7 @@ const TestPair = struct {
 };
 
 var test_pair: TestPair = .{};
+const test_packet: frame.VoicePacket = .{ .session = 1, .sequence = 0, .speech = @splat(7) };
 
 test "a text is acknowledged and delivered once" {
     test_pair = .{};
@@ -394,7 +406,7 @@ test "a spent budget refuses a text, and a retry that no longer fits fails" {
     const link = &test_pair.links[0];
     link.budget.spend(0, link.budget.limit_us);
     try std.testing.expectError(error.AirtimeSpent, link.sendText("Bring the spare battery.", 0));
-    try std.testing.expectError(error.AirtimeSpent, link.sendVoice(1, false, 0));
+    try std.testing.expectError(error.AirtimeSpent, link.sendVoice(&test_packet, 0));
 
     test_pair = .{};
     test_pair.setUp(.{}, 6);
@@ -424,9 +436,28 @@ test "texts are checked before they are queued" {
 test "voice frames reach the peer, and wait for a clear channel" {
     test_pair = .{};
     test_pair.setUp(.{}, 8);
-    try test_pair.links[0].sendVoice(1, false, 0);
-    try std.testing.expectError(error.Busy, test_pair.links[0].sendVoice(1, false, 10));
-    try std.testing.expectError(error.Busy, test_pair.links[1].sendVoice(1, false, 10));
+    try test_pair.links[0].sendVoice(&test_packet, 0);
+    try std.testing.expectError(error.Busy, test_pair.links[0].sendVoice(&test_packet, 10));
+    try std.testing.expectError(error.Busy, test_pair.links[1].sendVoice(&test_packet, 10));
     test_pair.run(200);
-    try std.testing.expectEqual(1, TestPair.count(&test_pair.links[1], .voice));
+    try std.testing.expectEqual(frame.Voice{ .sender = 0xA11C, .packet = test_packet }, test_pair.links[1].nextEvent().?.voice);
+}
+
+test "a text waits until the turn has ended, here and over there" {
+    for ([_]bool{ true, false }) |has_last| for (0..2) |side| {
+        test_pair = .{};
+        test_pair.setUp(.{}, 9);
+        _ = try test_pair.links[side].sendText("Got it", 0);
+        // Side 0 talks for 1.6 s.
+        for (0..10) |index| {
+            try test_pair.links[0].sendVoice(&.{ .session = 1, .sequence = @intCast(index), .speech = @splat(7) }, test_pair.now);
+            // The first look comes before the peer can have heard anything.
+            if (index == 0 and side == 1) test_pair.links[1].outgoing[0].?.next_ms = 60;
+            test_pair.run(160);
+        }
+        try std.testing.expectEqual(1, test_pair.links[side].pending());
+        if (has_last) try test_pair.links[0].sendVoice(&.{ .session = 1, .sequence = 10, .last = true, .speech = null }, test_pair.now);
+        test_pair.run(if (has_last) 700 else voice_timeout_ms + 700);
+        try std.testing.expectEqual(0, test_pair.links[side].pending());
+    };
 }

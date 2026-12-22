@@ -33,6 +33,12 @@ pub const Radio = union(enum) {
         };
     }
 
+    /// Whether a frame can go out at all. The cap may not send until a regional profile is
+    /// verified; its `send` refuses too.
+    pub fn maySend(self: Radio) bool {
+        return self == .simulated;
+    }
+
     pub fn transmitting(self: Radio, now_ms: u64) bool {
         return switch (self) {
             inline else => |radio| radio.transmitting(now_ms),

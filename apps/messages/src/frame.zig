@@ -7,15 +7,19 @@
 //!     text    Q kind sender:2 sequence:2 text:0..120 crc:2
 //!     ack     Q kind sender:2 sequence:2 to:2 crc:2
 //!     voice   Q kind sender:2 session:1 sequence:2 flags:1 speech:26
+//!
+//! The flags of a voice frame: 1 is the last one of a turn, and 2 has no speech in it. Others are
+//! for later versions, which this one doesn't understand.
 
 const std = @import("std");
+const codec = @import("codec.zig");
 
 pub const magic = 'Q';
 pub const version = 1;
 /// The longest text in bytes of UTF-8. A whole text frame stays within 128 bytes.
 pub const max_text = 120;
-/// Four 40 ms frames of a 1,300 bit/s speech codec, as the design proposes.
-pub const speech_bytes = 26;
+/// 160 ms of speech.
+pub const speech_bytes = codec.packet_bytes;
 pub const max_size = 6 + max_text + 2;
 pub const ack_size = 10;
 pub const voice_size = 8 + speech_bytes;
@@ -25,8 +29,12 @@ pub const Kind = enum(u4) { text = 1, ack = 2, voice = 3 };
 pub const Text = struct { sender: u16, sequence: u16, text: []const u8 };
 /// `to` is the sender of the text being acknowledged.
 pub const Ack = struct { sender: u16, sequence: u16, to: u16 };
-/// The speech is silence until a codec is chosen: the audio part is planned.
-pub const Voice = struct { sender: u16, session: u8, sequence: u16, last: bool };
+/// A part of a turn. `session` changes with each turn, and `sequence` counts its packets from 0,
+/// also those that were never sent, so that a gap keeps its length.
+pub const VoicePacket = struct { session: u8, sequence: u16, last: bool = false, speech: ?[speech_bytes]u8 };
+pub const Voice = struct { sender: u16, packet: VoicePacket };
+const last_flag = 1;
+const no_speech_flag = 2;
 
 pub const Frame = union(Kind) {
     text: Text,
@@ -34,7 +42,7 @@ pub const Frame = union(Kind) {
     voice: Voice,
 };
 
-pub const DecodeError = error{ TooShort, NotOurs, UnknownKind, BadChecksum, TooLong, NotUtf8 };
+pub const DecodeError = error{ TooShort, NotOurs, UnknownKind, UnknownFlags, BadChecksum, TooLong, NotUtf8 };
 
 /// CRC-16/CCITT-FALSE: polynomial 0x1021, starting from 0xFFFF.
 pub fn crc16(bytes: []const u8) u16 {
@@ -79,10 +87,10 @@ pub fn encode(frame: Frame, buffer: *[max_size]u8) []const u8 {
         },
         .voice => |voice| {
             put16(buffer, 2, voice.sender);
-            buffer[4] = voice.session;
-            put16(buffer, 5, voice.sequence);
-            buffer[7] = @intFromBool(voice.last);
-            @memset(buffer[8..voice_size], 0);
+            buffer[4] = voice.packet.session;
+            put16(buffer, 5, voice.packet.sequence);
+            buffer[7] = (if (voice.packet.last) @as(u8, last_flag) else 0) | (if (voice.packet.speech == null) @as(u8, no_speech_flag) else 0);
+            buffer[8..voice_size].* = voice.packet.speech orelse @splat(0);
             return buffer[0..voice_size];
         },
     }
@@ -116,7 +124,14 @@ pub fn decode(bytes: []const u8) DecodeError!Frame {
         },
         .voice => {
             if (bytes.len != voice_size) return error.TooShort;
-            return .{ .voice = .{ .sender = get16(bytes, 2), .session = bytes[4], .sequence = get16(bytes, 5), .last = bytes[7] & 1 != 0 } };
+            const flags = bytes[7];
+            if (flags & ~@as(u8, last_flag | no_speech_flag) != 0) return error.UnknownFlags;
+            return .{ .voice = .{ .sender = get16(bytes, 2), .packet = .{
+                .session = bytes[4],
+                .sequence = get16(bytes, 5),
+                .last = flags & last_flag != 0,
+                .speech = if (flags & no_speech_flag != 0) null else bytes[8..voice_size].*,
+            } } };
         },
     }
 }
@@ -139,9 +154,17 @@ test "every kind of frame reads back as written" {
     try std.testing.expectEqual(ack_size, ack.len);
     try std.testing.expectEqual(Ack{ .sender = 2, .sequence = 7, .to = 0xA11C }, (try decode(ack)).ack);
 
-    const voice = encode(.{ .voice = .{ .sender = 3, .session = 9, .sequence = 300, .last = true } }, &buffer);
-    try std.testing.expectEqual(34, voice.len);
-    try std.testing.expectEqual(Voice{ .sender = 3, .session = 9, .sequence = 300, .last = true }, (try decode(voice)).voice);
+    for ([_]VoicePacket{
+        .{ .session = 9, .sequence = 300, .speech = @splat(0xA5) },
+        .{ .session = 255, .sequence = 37, .last = true, .speech = null },
+    }) |packet| {
+        const voice = encode(.{ .voice = .{ .sender = 3, .packet = packet } }, &buffer);
+        try std.testing.expectEqual(34, voice.len);
+        try std.testing.expectEqual(Voice{ .sender = 3, .packet = packet }, (try decode(voice)).voice);
+    }
+    // A flag of a later version may change what the speech means.
+    buffer[7] = 4;
+    try std.testing.expectError(error.UnknownFlags, decode(buffer[0..voice_size]));
 }
 
 test "a text holds 120 bytes of UTF-8, and the longest frame 128" {

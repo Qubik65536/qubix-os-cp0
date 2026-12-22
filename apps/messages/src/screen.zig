@@ -1,16 +1,19 @@
 //! The Messages screen: Chat, the conversation and a draft, and Radio, push-to-talk with a brief
 //! banner for each incoming text. Tab switches between them and keeps the draft.
 //!
-//! Voice sends silent frames for now: the state, timing and airtime are real, the audio is
-//! planned.
+//! Speech goes through voice.zig. This file decides who may talk, for how long, and what the
+//! screen says when there is no voice.
 
 const std = @import("std");
 const kit = @import("kit");
 const airtime = @import("airtime.zig");
+const codec = @import("codec.zig");
 const frame = @import("frame.zig");
 const links = @import("link.zig");
 const Peer = @import("peer.zig").Peer;
 const sim = @import("sim.zig");
+const sx1262 = @import("sx1262.zig");
+const voices = @import("voice.zig");
 
 pub const View = enum { chat, radio };
 
@@ -43,10 +46,6 @@ pub const max_messages = 64;
 pub const banner_ms = 5000;
 /// Talk time per turn, also the design's example.
 pub const talk_limit_ms = 6000;
-/// One voice frame carries 160 ms of speech.
-pub const voice_frame_ms = 160;
-/// Without a voice frame for this long, the peer has stopped talking.
-const listen_timeout_ms = 600;
 const notice_ms = 4000;
 
 /// The notices. Each must fit beside the byte count of a full draft.
@@ -54,11 +53,11 @@ const no_radio = "No radio: needs the LoRa cap";
 const not_verified = "Not sent: region unverified";
 const outbox_full = "Wait: 8 texts on their way";
 const airtime_failed = "Airtime spent: a text failed";
+const codec_stopped = "The voice codec stopped";
 
 /// The example of the system's tour that this app reports done; see kit/example.zig.
 const example_name = "messages-radio";
 
-const Talk = struct { session: u8, elapsed_ms: u32 = 0, next_frame_ms: u32 = 0 };
 const Banner = struct { message: usize, left_ms: u32 };
 const Notice = struct { bytes: [48]u8, len: usize, left_ms: u32 };
 
@@ -70,7 +69,7 @@ const text_columns = 28;
 /// Whether a voice frame takes less time on air than the speech it carries. If not, live
 /// speech can't keep up on these settings, and only text works.
 fn voiceFits(link: *const links.Link) bool {
-    return link.voiceAirtimeUs() < voice_frame_ms * 1000;
+    return link.voiceAirtimeUs() < codec.packet_ms * 1000;
 }
 
 /// Where the line that starts at `start` ends: after at most `width` cells, at the last space
@@ -114,19 +113,25 @@ fn formatTenths(buffer: []u8, value: u64, unit: []const u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}.{d} {s}", .{ value / 10, value % 10, unit }) catch "";
 }
 
-/// The bar of the talk time left, in thirtieths: lit segments tall, the rest low.
-const TalkBar = struct { lit: usize };
+/// The lowest bar, which is also what silence and the time to come look like.
+const low_bar = 3;
 
-fn drawTalkBar(bar: TalkBar, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
-    // Segments 3 pixels apart, the row of them in the middle of the rect.
-    const pitch = @divTrunc(rect.w + 3, 30);
-    const left = rect.x + @divTrunc(rect.w + 3 - 30 * pitch, 2);
-    for (0..30) |segment| {
-        const x = left + @as(i32, @intCast(segment)) * pitch;
-        const bottom = rect.y + rect.h;
-        if (segment < bar.lit) {
-            canvas.fill(.{ .x = x, .y = rect.y, .w = pitch - 3, .h = rect.h }, theme.highlight);
-        } else canvas.fill(.{ .x = x, .y = bottom - 3, .w = pitch - 3, .h = 3 }, theme.main);
+/// How loud a turn is: a bar for each 200 ms, so that a whole turn fills the row.
+fn drawLoudness(loudness: voices.Loudness, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
+    // Bars 3 pixels apart, the row of them in the middle of the rect.
+    const bars = voices.Loudness.bar_count;
+    const pitch = @divTrunc(rect.w + 3, bars);
+    const left = rect.x + @divTrunc(rect.w + 3 - bars * pitch, 2);
+    for (0..bars) |bar| {
+        const is_done = bar < loudness.count();
+        const above: f32 = @floatFromInt(rect.h - low_bar);
+        const height = low_bar + if (is_done) @as(i32, @intFromFloat(@round(loudness.height(bar) * above))) else 0;
+        canvas.fill(.{
+            .x = left + @as(i32, @intCast(bar)) * pitch,
+            .y = rect.y + rect.h - height,
+            .w = pitch - 3,
+            .h = height,
+        }, if (is_done) theme.highlight else theme.main);
     }
 }
 
@@ -138,10 +143,12 @@ fn drawTimeLeft(time: TimeLeft, canvas: *kit.Canvas, rect: kit.Rect, theme: *con
 }
 
 /// The states of the design sketches, for showExample.
-pub const Example = enum { chat, talking, incoming };
+pub const Example = enum { chat, talking, incoming, listening, no_codec };
 
 var example_air: sim.Air = .{};
 var example_radio: sim.Sim = undefined;
+// Too large for the stack.
+var example_sound: voices.Sound = undefined;
 
 pub const Messages = struct {
     link: ?links.Link = null,
@@ -149,6 +156,8 @@ pub const Messages = struct {
     problem: ?[]const u8 = null,
     /// The simulated peer, which needs the time as much as the app.
     peer: ?*Peer = null,
+    /// The microphone, the codec and the speaker. Null in tests of the rest.
+    sound: ?*voices.Sound = null,
     current: View = .chat,
     history: [max_messages]Message = undefined,
     /// Messages ever added. The last max_messages are kept.
@@ -162,10 +171,12 @@ pub const Messages = struct {
     now_ms: u64 = 0,
     banner: ?Banner = null,
     notice: ?Notice = null,
-    talk: ?Talk = null,
+    /// How long Space has been down for my turn. Null when nobody talks here.
+    talk_ms: ?u32 = null,
     session: u8 = 0,
+    is_front: bool = true,
     peer_talking_until_ms: u64 = 0,
-    /// Speech went out since the app opened.
+    /// Speech went out since the app opened, or would have with a codec and a microphone.
     has_talked: bool = false,
     /// The result of the tour's example was seen, for the tests.
     example_reached: bool = false,
@@ -243,52 +254,99 @@ pub const Messages = struct {
         self.scroll = 0;
     }
 
+    /// The microphone runs while Radio is in front and a turn could start.
+    fn updateMicrophone(self: *Messages) void {
+        const sound = self.sound orelse return;
+        const is_ready = if (self.link) |*link| self.is_front and self.current == .radio and voiceFits(link) and link.radio.maySend() else false;
+        if (is_ready) sound.openMicrophone() else sound.closeMicrophone();
+    }
+
+    fn isPeerTalking(self: *const Messages) bool {
+        return self.now_ms < self.peer_talking_until_ms;
+    }
+
     fn startTalking(self: *Messages) void {
-        if (self.talk != null) return;
+        if (self.talk_ms != null) return;
         const link = if (self.link) |*link| link else return self.say(no_radio, .{});
         if (!voiceFits(link)) {
             var buffer: [24]u8 = undefined;
             return self.say("{s} is too slow for voice", .{link.settings.describe(&buffer)});
         }
-        if (self.now_ms < self.peer_talking_until_ms) return self.say("Peer has the channel", .{});
+        if (!link.radio.maySend()) return self.say(not_verified, .{});
+        const sound = self.sound orelse return;
+        // The codec or the microphone may be there by now.
+        self.updateMicrophone();
+        if (sound.problem()) |problem| {
+            // The tour teaches the keys. What is missing here is on the screen.
+            self.has_talked = true;
+            return self.say("{s}", .{problem.title});
+        }
+        if (self.isPeerTalking()) return self.say("Peer has the channel", .{});
         if (!link.budget.allows(self.now_ms, link.voiceAirtimeUs())) return self.sayAirtimeSpent(link, link.voiceAirtimeUs());
         self.session +%= 1;
-        self.talk = .{ .session = self.session };
+        sound.startTurn(self.session) catch return self.say(codec_stopped, .{});
+        self.talk_ms = 0;
         self.notice = null;
     }
 
-    /// Ends the turn on release, at the time limit, or when Radio or the app loses focus.
+    /// Ends the turn on release, at the time limit, or when Radio or the app loses focus. The
+    /// microphone's sound is no longer used from here on. What was said before still goes out.
     fn stopTalking(self: *Messages) void {
-        const talk = self.talk orelse return;
-        self.talk = null;
-        if (self.link) |*link| link.sendVoice(talk.session, true, self.now_ms) catch {};
+        if (self.talk_ms == null) return;
+        self.talk_ms = null;
+        const talker = &(self.sound.?.talker orelse return);
+        talker.finish() catch self.sound.?.endTurn();
     }
 
-    fn talkFor(self: *Messages, elapsed_ms: u32) void {
-        const talk = &(self.talk orelse return);
+    /// Ends the turn with a reason, and sends nothing more of it.
+    fn abortTurn(self: *Messages) void {
+        self.talk_ms = null;
+        self.sound.?.endTurn();
+    }
+
+    /// Sends the packet of my turn that is ready, if the channel is clear.
+    fn sendSpeech(self: *Messages, sound: *voices.Sound, elapsed_ms: u32) void {
+        const talker = &(sound.talker orelse return);
         const link = &(self.link orelse return);
-        talk.elapsed_ms += elapsed_ms;
-        while (talk.next_frame_ms <= talk.elapsed_ms and talk.elapsed_ms < talk_limit_ms) : (talk.next_frame_ms += voice_frame_ms) {
-            // Speech that can't go now is lost: sending it late would only add delay.
-            if (link.sendVoice(talk.session, false, self.now_ms)) {
+        const ready = talker.next(elapsed_ms) catch {
+            self.abortTurn();
+            return self.say(codec_stopped, .{});
+        };
+        if (ready) |packet| {
+            if (link.sendVoice(packet, self.now_ms)) {
                 self.has_talked = true;
+                talker.sent();
             } else |err| switch (err) {
-                // Voice is offered only on settings where a frame takes less than 160 ms.
+                // Voice is offered only on settings where a packet takes less than 160 ms.
                 error.Busy, error.PacketTooLong => {},
                 error.AirtimeSpent => {
-                    self.stopTalking();
+                    self.abortTurn();
                     return self.sayAirtimeSpent(link, link.voiceAirtimeUs());
                 },
                 error.RegionNotVerified => {
-                    self.stopTalking();
+                    self.abortTurn();
                     return self.say(not_verified, .{});
                 },
             }
         }
-        if (talk.elapsed_ms >= talk_limit_ms) {
-            self.stopTalking();
-            self.say("Talk limit: {d} s per turn", .{talk_limit_ms / 1000});
+        if (talker.isDone()) sound.endTurn();
+    }
+
+    fn talkFor(self: *Messages, elapsed_ms: u32) void {
+        const sound = self.sound orelse return;
+        sound.record(elapsed_ms, self.talk_ms != null) catch {
+            self.abortTurn();
+            self.say(codec_stopped, .{});
+        };
+        if (self.talk_ms) |*talk_ms| {
+            talk_ms.* += elapsed_ms;
+            // A microphone that stops ends the turn, and the screen says why.
+            if (sound.problem() != null) self.stopTalking() else if (talk_ms.* >= talk_limit_ms) {
+                self.stopTalking();
+                self.say("Talk limit: {d} s per turn", .{talk_limit_ms / 1000});
+            }
         }
+        self.sendSpeech(sound, elapsed_ms);
     }
 
     fn apply(self: *Messages, event: links.Event) void {
@@ -315,13 +373,18 @@ pub const Messages = struct {
                     .region => self.say(not_verified, .{}),
                 }
             },
-            .voice => |voice| self.peer_talking_until_ms = if (voice.last) 0 else self.now_ms + listen_timeout_ms,
+            .voice => |voice| {
+                self.peer_talking_until_ms = if (voice.packet.last) 0 else self.now_ms + links.voice_timeout_ms;
+                // While I talk, the speaker would reach my microphone.
+                if (self.sound) |sound| if (self.talk_ms == null) sound.heard(&voice);
+            },
         }
     }
 
     fn switchView(self: *Messages, next: View) void {
         self.stopTalking();
         self.current = next;
+        self.updateMicrophone();
         self.banner = null;
         self.notice = null;
     }
@@ -374,10 +437,17 @@ pub const Messages = struct {
     /// release of Space would go to another app.
     pub fn focused(self: *Messages, on: bool) void {
         if (!on) self.stopTalking();
+        self.is_front = on;
+        self.updateMicrophone();
+    }
+
+    /// Before the app ends: stops the programs of the sound.
+    pub fn close(self: *Messages) void {
+        if (self.sound) |sound| sound.close();
     }
 
     pub fn tickInterval(self: *const Messages) ?u32 {
-        if (self.talk != null) return 20;
+        if (self.sound) |sound| if (sound.talker != null or sound.listener.isPlaying()) return 20;
         if (self.link != null) return 50;
         if (self.banner != null or self.notice != null) return 100;
         return null;
@@ -391,6 +461,7 @@ pub const Messages = struct {
             while (link.nextEvent()) |event| self.apply(event);
         }
         self.talkFor(elapsed_ms);
+        if (self.sound) |sound| sound.listener.tick(elapsed_ms);
         if (self.banner) |*banner| {
             banner.left_ms -|= elapsed_ms;
             if (banner.left_ms == 0) self.banner = null;
@@ -462,7 +533,7 @@ pub const Messages = struct {
     }
 
     fn chat(self: *const Messages, ui: *kit.Ui) void {
-        const label = if (self.notice) |notice| notice.bytes[0..notice.len] else if (self.scroll > 0) "Older texts" else "Text entry";
+        const label = if (self.notice) |notice| notice.bytes[0..notice.len] else if (self.isPeerTalking()) "Peer is talking" else if (self.scroll > 0) "Older texts" else "Text entry";
         ui.add(.{
             self.conversation(ui),
             ui.row().paddingX(.small).children(.{
@@ -474,33 +545,51 @@ pub const Messages = struct {
         });
     }
 
-    /// Who has the channel, the time left to talk and a bar of it, in a box.
+    /// Why there is no voice, if there is a radio to use it with.
+    fn voiceProblem(self: *const Messages) ?voices.Problem {
+        const sound = self.sound orelse return null;
+        const link = if (self.link) |*link| link else return null;
+        return if (voiceFits(link)) sound.problem() else null;
+    }
+
+    /// Who has the channel, the time left to talk, and how loud the turn is, in a box.
     fn statusBox(self: *const Messages, ui: *kit.Ui) *kit.ui.Element {
         const link = if (self.link) |*link| link else null;
-        // The share of the bar that is lit, in thirtieths.
-        var lit: usize = 0;
+        var loudness: voices.Loudness = .{};
+        // What went wrong with the sound of this turn.
+        var trouble: ?[]const u8 = null;
+        if (self.sound) |sound| {
+            if (sound.talker) |*talker| {
+                loudness = talker.loudness;
+                if (talker.lost > 0) trouble = ui.print("{d} lost", .{talker.lost});
+            } else if (sound.listener.isPlaying()) {
+                loudness = sound.listener.loudness;
+                trouble = if (sound.listener.output.kind() == .none) "no speaker" else if (sound.listener.lost > 0) ui.print("{d} lost", .{sound.listener.lost}) else null;
+            } else if (self.isPeerTalking() and !sound.has_codec) trouble = "needs codec2";
+        }
         var line: *kit.ui.Element = undefined;
-        if (self.talk) |talk| {
-            const left = talk_limit_ms -| talk.elapsed_ms;
+        if (self.talk_ms) |talk_ms| {
+            const left = talk_limit_ms -| talk_ms;
             line = ui.textf("Talking / {d}.{d} s left", .{ left / 1000, left / 100 % 10 }).color(.highlight);
-            lit = (left * 30 + talk_limit_ms - 1) / talk_limit_ms;
         } else if (self.notice) |notice| {
             line = ui.text(notice.bytes[0..notice.len]).color(.highlight);
         } else if (link == null) {
             line = ui.text("No radio").color(.name);
-        } else if (self.now_ms < self.peer_talking_until_ms) {
+        } else if (self.isPeerTalking() or (self.sound != null and self.sound.?.listener.isPlaying())) {
             line = ui.text("Listening / Peer").color(.highlight);
         } else if (!voiceFits(link.?)) {
             line = ui.text("Text only: too slow for voice").color(.name);
+        } else if (self.voiceProblem()) |problem| {
+            line = ui.text(problem.title).color(.name);
         } else if (link.?.radio.channelBusy(self.now_ms)) {
             line = ui.text("Channel busy").color(.name);
         } else line = ui.text("Ready").color(.name);
         return ui.column().padding(.medium).gap(.medium).background(.tile).corners(.main).children(.{
             ui.row().alignment(.center).children(.{
                 line.ellipsis().grow(),
-                if (self.talk != null) ui.text("audio planned").font(.small) else null,
+                if (trouble) |text| ui.text(text).font(.small) else null,
             }),
-            ui.paint(TalkBar{ .lit = lit }, drawTalkBar).height(12).fillWidth(),
+            ui.paint(loudness, drawLoudness).height(18).fillWidth(),
         });
     }
 
@@ -527,13 +616,18 @@ pub const Messages = struct {
         } else "--";
         const has_draft = self.draftText().len > 0;
         const rows = [_][2][]const u8{
-            .{ "Voice", ui.print("{d}.{d} ms / {d} ms", .{ voice_us / 1000, voice_us / 100 % 10, voice_frame_ms }) },
+            .{ "Voice", ui.print("{d}.{d} ms / {d} ms", .{ voice_us / 1000, voice_us / 100 % 10, codec.packet_ms }) },
             .{ "Airtime", ui.keepBytes(budget) },
             .{ "Talk limit", ui.print("{d} s per turn", .{talk_limit_ms / 1000}) },
             .{ "Messages", if (has_draft) "draft saved" else "no draft" },
         };
         const readings = ui.column().grow().gap(.tiny).paddingX(.small).justify(.between);
         for (rows, 0..) |row, index| {
+            // Without voice its airtime says little: what to do about it takes that place.
+            if (index == 0) if (self.voiceProblem()) |problem| {
+                _ = readings.child(ui.row().children(.{ ui.text(row[0]), ui.spacer(), ui.text(problem.detail).font(.small).color(.highlight) }));
+                continue;
+            };
             const value = ui.text(row[1]).color(if (index == 3 and has_draft) .highlight else .name);
             _ = readings.child(ui.row().children(.{ ui.text(row[0]), ui.spacer(), value }));
         }
@@ -553,7 +647,7 @@ pub const Messages = struct {
             },
             .radio => {
                 ui.title("messages / radio");
-                ui.hints(&.{ .{ .key = "tab", .action = "chat" }, .{ .key = "spc", .action = if (self.talk != null) "release" else "hold to talk" } });
+                ui.hints(&.{ .{ .key = "tab", .action = "chat" }, .{ .key = "spc", .action = if (self.talk_ms != null) "release" else "hold to talk" } });
                 self.radio(ui);
             },
         }
@@ -580,7 +674,20 @@ pub const Messages = struct {
             .chat => {},
             .talking => {
                 self.current = .radio;
-                self.talk = .{ .session = 1, .elapsed_ms = 2000, .next_frame_ms = 2080 };
+                self.sound = &example_sound;
+                self.talk_ms = 2000;
+                example_sound.showTurn(.talking, self.talk_ms.?);
+            },
+            .listening => {
+                self.current = .radio;
+                self.sound = &example_sound;
+                self.peer_talking_until_ms = self.now_ms + links.voice_timeout_ms;
+                example_sound.showTurn(.listening, 3400);
+            },
+            .no_codec => {
+                self.current = .radio;
+                self.sound = &example_sound;
+                example_sound.showTurn(.no_codec, 0);
             },
             .incoming => {
                 self.current = .radio;
@@ -595,6 +702,7 @@ var test_apps: [2]Messages = .{ .{}, .{} };
 var test_air: sim.Air = .{};
 var test_radios: [2]sim.Sim = undefined;
 var test_peer: Peer = undefined;
+var test_sounds: [2]voices.Sound = undefined;
 
 fn press(app: *Messages, key: @FieldType(kit.KeyEvent, "key")) kit.Action {
     return app.handleKey(.{ .key = key, .down = true });
@@ -640,14 +748,25 @@ fn expectHelp(subject: anytype, key: []const u8) !void {
     try std.testing.expect(found);
 }
 
+/// A microphone that hears a tone, a stand-in for the codec, and a speaker that is off.
+fn setUpSound(app: *Messages, sound: *voices.Sound) void {
+    sound.init(std.testing.io, .{ .kind = .imitation, .input = "tone:220" }, .{ .io = std.testing.io, .rate = codec.rate, .choice = .off });
+    app.sound = sound;
+}
+
 /// Two copies of the app that hear each other.
-fn setUpPair(faults: sim.Faults, seed: u64) void {
+fn setUpPairWith(settings: airtime.Settings, region: airtime.Region, faults: sim.Faults, seed: u64) void {
     test_air = .{};
-    test_radios = sim.pair(&test_air, .{}, faults, seed);
+    test_radios = sim.pair(&test_air, settings, faults, seed);
     test_apps = .{
-        .{ .link = .init(.{ .simulated = &test_radios[0] }, 0xA11C, .{}, .eu868, seed) },
-        .{ .link = .init(.{ .simulated = &test_radios[1] }, 0x5A44, .{}, .eu868, seed + 1) },
+        .{ .link = .init(.{ .simulated = &test_radios[0] }, 0xA11C, settings, region, seed) },
+        .{ .link = .init(.{ .simulated = &test_radios[1] }, 0x5A44, settings, region, seed + 1) },
     };
+    for (&test_apps, &test_sounds) |*app, *sound| setUpSound(app, sound);
+}
+
+fn setUpPair(faults: sim.Faults, seed: u64) void {
+    setUpPairWith(.{}, .eu868, faults, seed);
 }
 
 fn runPair(ms: u32) void {
@@ -705,7 +824,7 @@ test "Tab keeps the draft, and Esc leads out" {
 test "every notice fits beside the byte count of a full draft" {
     // The width inside the margins, which the notice and the count share.
     const width = 303 - kit.mono.measure("120/120 B");
-    for ([_][]const u8{ no_radio, not_verified, outbox_full, airtime_failed, "Airtime spent: wait 61 min", "A text holds 120 bytes", "Too long at SF12 125 kHz" }) |notice| {
+    for ([_][]const u8{ no_radio, not_verified, outbox_full, airtime_failed, codec_stopped, "Voice needs codec2", "Airtime spent: wait 61 min", "A text holds 120 bytes", "Too long at SF12 125 kHz" }) |notice| {
         try std.testing.expect(kit.mono.measure(notice) <= width);
     }
     try std.testing.expect(std.mem.indexOf(u8, outbox_full, std.fmt.comptimePrint(" {d} ", .{links.max_outgoing})) != null);
@@ -841,22 +960,24 @@ test "two texts in Radio: the newer banner expires without stopping talk, and bo
     try std.testing.expectEqual(1, app.banner.?.message);
     // Talk while the banner shows. It never takes the keys or ends the turn.
     _ = press(app, .{ .named = .space });
-    try std.testing.expect(app.talk != null);
+    try std.testing.expect(app.talk_ms != null);
     runPair(banner_ms);
     try std.testing.expect(app.banner == null);
-    try std.testing.expect(app.talk != null);
+    try std.testing.expect(app.talk_ms != null);
     try std.testing.expect(other.now_ms < other.peer_talking_until_ms);
     release(app, .{ .named = .space });
-    try std.testing.expect(app.talk == null);
-    runPair(100);
+    try std.testing.expect(app.talk_ms == null);
+    // The rest of the last packet, its time on air, and one that waited before it.
+    runPair(200);
     try std.testing.expect(other.now_ms >= other.peer_talking_until_ms);
     try std.testing.expectEqual(2, app.received_total);
     // The other side can't talk over a peer.
     _ = press(other, .{ .named = .tab });
     _ = press(app, .{ .named = .space });
-    runPair(100);
+    // It knows once the first packet is spoken and sent.
+    runPair(250);
     _ = press(other, .{ .named = .space });
-    try std.testing.expect(other.talk == null);
+    try std.testing.expect(other.talk_ms == null);
     try std.testing.expect(other.notice != null);
 }
 
@@ -866,16 +987,16 @@ test "a turn ends at the talk limit" {
     _ = press(app, .{ .named = .tab });
     _ = press(app, .{ .named = .space });
     runPair(talk_limit_ms + 100);
-    try std.testing.expect(app.talk == null);
+    try std.testing.expect(app.talk_ms == null);
     // About one frame every 160 ms, each 38.5 ms on air.
     const used = app.link.?.budget.used(app.now_ms);
     try std.testing.expect(used > 35 * 38_000 and used < 40 * 39_000);
     // Space is still held: its repeats don't start another turn, a new press does.
     _ = app.handleKey(.{ .key = .{ .named = .space }, .down = true, .repeat = true });
-    try std.testing.expect(app.talk == null);
+    try std.testing.expect(app.talk_ms == null);
     release(app, .{ .named = .space });
     _ = press(app, .{ .named = .space });
-    try std.testing.expect(app.talk != null);
+    try std.testing.expect(app.talk_ms != null);
 }
 
 test "the tour's example is done when Tab goes back to Chat after a talk, and only then" {
@@ -925,9 +1046,9 @@ test "a turn ends when the app leaves the front" {
     _ = press(app, .{ .named = .tab });
     _ = press(app, .{ .named = .space });
     runPair(500);
-    try std.testing.expect(app.talk != null);
+    try std.testing.expect(app.talk_ms != null);
     app.focused(false);
-    try std.testing.expect(app.talk == null);
+    try std.testing.expect(app.talk_ms == null);
     // No more speech goes out, and the peer has the channel free again.
     runPair(100);
     const used = app.link.?.budget.used(app.now_ms);
@@ -935,22 +1056,131 @@ test "a turn ends when the app leaves the front" {
     try std.testing.expectEqual(used, app.link.?.budget.used(app.now_ms));
     try std.testing.expect(test_apps[1].now_ms >= test_apps[1].peer_talking_until_ms);
     app.focused(true);
-    try std.testing.expect(app.talk == null);
+    try std.testing.expect(app.talk_ms == null);
+}
+
+/// The loudest sample of the turn that an app has heard.
+fn heardPeak(app: *const Messages) u16 {
+    return std.mem.max(u16, &app.sound.?.listener.loudness.peaks);
+}
+
+test "speech goes from one copy to the other, also through a bad link, and is never kept" {
+    for ([_]sim.Faults{ .{}, .{ .loss_percent = 15, .late_ms = 60, .busy_percent = 5 } }, 0..) |faults, index| {
+        setUpPair(faults, 0x5eec);
+        const app = &test_apps[0];
+        const other = &test_apps[1];
+        _ = press(app, .{ .named = .tab });
+        // Before Space nothing goes out, though the microphone hears.
+        runPair(500);
+        try std.testing.expectEqual(0, app.link.?.budget.used(app.now_ms));
+        _ = press(app, .{ .named = .space });
+        runPair(1500);
+        // The other copy still shows Chat, and sounds: it is a two-way radio.
+        try std.testing.expectEqual(View.chat, other.current);
+        try std.testing.expect(other.isPeerTalking() and other.sound.?.listener.isPlaying());
+        renderBoth(other);
+        _ = press(other, .{ .named = .tab });
+        renderBoth(other);
+        runPair(1500);
+        release(app, .{ .named = .space });
+        runPair(2000);
+        const listener = &other.sound.?.listener;
+        try std.testing.expect(!listener.isPlaying() and !other.isPeerTalking());
+        try std.testing.expect(heardPeak(other) > 11_000);
+        if (index == 0) try std.testing.expectEqual(0, listener.lost + listener.late) else try std.testing.expect(listener.lost > 0);
+        try std.testing.expectEqual(0, app.total + other.total);
+        try std.testing.expectEqual(null, app.sound.?.talker);
+    }
+}
+
+test "the peer says back what it heard" {
+    setUpPair(.{}, 0xec40);
+    const app = &test_apps[0];
+    test_peer.init(&test_air, 0x5A44, .{}, .eu868, .{}, 3);
+    test_peer.next_ms = std.math.maxInt(u64);
+    app.peer = &test_peer;
+    _ = press(app, .{ .named = .tab });
+    _ = press(app, .{ .named = .space });
+    for (0..50) |_| app.tick(20);
+    release(app, .{ .named = .space });
+    for (0..100) |_| app.tick(20);
+    try std.testing.expect(app.sound.?.listener.isPlaying());
+    try std.testing.expect(heardPeak(app) > 11_000);
+    renderBoth(app);
+}
+
+test "the microphone runs only while Radio is in front, and its sound is dropped until Space" {
+    setUpPair(.{}, 0x311c);
+    const app = &test_apps[0];
+    const sound = app.sound.?;
+    try std.testing.expectEqual(null, sound.microphone);
+    _ = press(app, .{ .named = .tab });
+    try std.testing.expect(sound.microphone != null);
+    app.focused(false);
+    try std.testing.expectEqual(null, sound.microphone);
+    app.focused(true);
+    try std.testing.expect(sound.microphone != null);
+    _ = press(app, .{ .named = .tab });
+    try std.testing.expectEqual(null, sound.microphone);
+    // The cap may not send yet, so it needs no microphone either.
+    var device: sx1262.Device = undefined;
+    app.link.?.radio = .{ .device = &device };
+    _ = press(app, .{ .named = .tab });
+    try std.testing.expectEqual(null, sound.microphone);
+    _ = press(app, .{ .named = .space });
+    try std.testing.expectEqual(null, app.talk_ms);
+    try std.testing.expectEqualStrings(not_verified, app.notice.?.bytes[0..app.notice.?.len]);
+}
+
+test "without codec2 Radio says what to install, and texts still go" {
+    setUpPair(.{}, 0xc0de);
+    const app = &test_apps[0];
+    app.sound.?.init(std.testing.io, .{ .path = "/no/such/folder" }, .{ .io = std.testing.io, .rate = codec.rate, .choice = .off });
+    _ = press(app, .{ .named = .tab });
+    try std.testing.expectEqualStrings("sudo apt install codec2", app.voiceProblem().?.detail);
+    renderBoth(app);
+    _ = press(app, .{ .named = .space });
+    try std.testing.expectEqual(null, app.talk_ms);
+    try std.testing.expectEqualStrings("Voice needs codec2", app.notice.?.bytes[0..app.notice.?.len]);
+    release(app, .{ .named = .space });
+    // The peer talks: it shows, without a sound.
+    _ = press(&test_apps[1], .{ .named = .tab });
+    _ = press(&test_apps[1], .{ .named = .space });
+    runPair(500);
+    try std.testing.expect(app.isPeerTalking() and !app.sound.?.listener.isPlaying());
+    renderBoth(app);
+    release(&test_apps[1], .{ .named = .space });
+    runPair(1000);
+    _ = press(app, .{ .named = .tab });
+    typeText(app, "Got it");
+    _ = press(app, .{ .named = .enter });
+    runPair(1000);
+    try std.testing.expectEqual(1, test_apps[1].received_total);
+}
+
+test "airtime that runs out in a turn ends it, with the reason" {
+    setUpPair(.{}, 0xa147);
+    const app = &test_apps[0];
+    const link = &app.link.?;
+    // Room for three packets.
+    link.budget.spend(0, link.budget.limit_us - 3 * link.voiceAirtimeUs() - 1000);
+    _ = press(app, .{ .named = .tab });
+    _ = press(app, .{ .named = .space });
+    runPair(1000);
+    try std.testing.expectEqual(null, app.talk_ms);
+    try std.testing.expectEqual(null, app.sound.?.talker);
+    try std.testing.expect(std.mem.startsWith(u8, app.notice.?.bytes[0..app.notice.?.len], "Airtime spent"));
+    try std.testing.expectEqual(1000, link.budget.remaining(app.now_ms));
 }
 
 test "settings too slow for live speech refuse to talk, and text still goes" {
     // SF9 at 125 kHz: a voice frame is 246.8 ms on air for 160 ms of speech.
     const slow = try airtime.Settings.parse("sf9-125");
-    test_air = .{};
-    test_radios = sim.pair(&test_air, slow, .{}, 0x51e9);
-    test_apps = .{
-        .{ .link = .init(.{ .simulated = &test_radios[0] }, 0xA11C, slow, .eu868, 1) },
-        .{ .link = .init(.{ .simulated = &test_radios[1] }, 0x5A44, slow, .eu868, 2) },
-    };
+    setUpPairWith(slow, .eu868, .{}, 0x51e9);
     const app = &test_apps[0];
     _ = press(app, .{ .named = .tab });
     _ = press(app, .{ .named = .space });
-    try std.testing.expect(app.talk == null);
+    try std.testing.expect(app.talk_ms == null);
     try std.testing.expectEqualStrings("SF9 125 kHz is too slow for voice", app.notice.?.bytes[0..app.notice.?.len]);
     try std.testing.expectEqual(0, app.link.?.budget.used(app.now_ms));
     renderBoth(app);
@@ -964,12 +1194,7 @@ test "settings too slow for live speech refuse to talk, and text still goes" {
 
 test "a text that takes longer than the region allows for a packet is refused, and stays a draft" {
     const slow = try airtime.Settings.parse("sf9-125");
-    test_air = .{};
-    test_radios = sim.pair(&test_air, slow, .{}, 0x915);
-    test_apps = .{
-        .{ .link = .init(.{ .simulated = &test_radios[0] }, 0xA11C, slow, .us915, 1) },
-        .{ .link = .init(.{ .simulated = &test_radios[1] }, 0x5A44, slow, .us915, 2) },
-    };
+    setUpPairWith(slow, .us915, .{}, 0x915);
     const app = &test_apps[0];
     // 400 ms is the limit of each packet in North America.
     typeText(app, "Got it");
@@ -990,7 +1215,7 @@ test "the default settings still talk" {
     const app = &test_apps[0];
     _ = press(app, .{ .named = .tab });
     _ = press(app, .{ .named = .space });
-    try std.testing.expect(app.talk != null);
+    try std.testing.expect(app.talk_ms != null);
     runPair(500);
     try std.testing.expect(app.link.?.budget.used(app.now_ms) > 0);
 }
@@ -1025,7 +1250,7 @@ test "a spent budget refuses a text and keeps the draft" {
     try std.testing.expectEqualStrings("Airtime spent: wait 61 min", app.notice.?.bytes[0..app.notice.?.len]);
     _ = press(app, .{ .named = .tab });
     _ = press(app, .{ .named = .space });
-    try std.testing.expect(app.talk == null);
+    try std.testing.expect(app.talk_ms == null);
     renderBoth(app);
 }
 
@@ -1041,6 +1266,7 @@ test "random keys keep every rule while the peer texts and talks" {
     test_peer.init(&test_air, 0x5A44, .{}, .eu868, .{ .loss_percent = 15, .late_ms = 400, .busy_percent = 10 }, 0xfee2);
     test_apps[0] = .{ .link = .init(.{ .simulated = &test_radios[0] }, 0xA11C, .{}, .eu868, 0xfee3), .peer = &test_peer };
     const app = &test_apps[0];
+    setUpSound(app, &test_sounds[0]);
     var prng: std.Random.DefaultPrng = .init(0x4e55);
     const random = prng.random();
     const named = [_]kit.NamedKey{ .enter, .tab, .space, .backspace, .up, .down, .esc, .left, .right, .delete };

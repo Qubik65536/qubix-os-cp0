@@ -10,16 +10,22 @@
 //!     QUBIX_LORA_REGION=eu868 or us915    the airtime rules, eu868 by default
 //!     QUBIX_LORA_SETTINGS=sf9-125    the spreading factor and bandwidth in kHz, sf7-250 by default
 //!
+//!     QUBIX_AUDIO_IN, QUBIX_AUDIO_OUT    stand-ins for the microphone and the speaker; see kit/audio.zig
+//!
+//! Voice needs the programs c2enc and c2dec of the package codec2.
+//!
 //! `qubix-messages --check` says line by line what it finds of the radio, without a screen.
 
 const std = @import("std");
 const kit = @import("kit");
 const airtime = @import("airtime.zig");
+const codec = @import("codec.zig");
 const links = @import("link.zig");
 const Messages = @import("screen.zig").Messages;
 const Peer = @import("peer.zig").Peer;
 const sim = @import("sim.zig");
 const sx1262 = @import("sx1262.zig");
+const Sound = @import("voice.zig").Sound;
 
 /// The design's simulation example by default: SF7 at 250 kHz, coding rate 4/5, preamble 8.
 var settings: airtime.Settings = .{};
@@ -27,6 +33,7 @@ var settings: airtime.Settings = .{};
 // Too large for the stack, with the conversation. The radios must stay in place, since the
 // links point to them.
 var messages: Messages = .{};
+var sound: Sound = undefined;
 var air: sim.Air = .{};
 var simulated: sim.Sim = undefined;
 var folder: sim.Folder = undefined;
@@ -77,8 +84,9 @@ fn problemOf(io: std.Io, path: []const u8, err: anyerror) ?[]const u8 {
     };
 }
 
-fn check(io: std.Io, path: [:0]const u8, region: airtime.Region) void {
+fn check(io: std.Io, path: [:0]const u8, region: airtime.Region, programs: []const u8) void {
     const out: kit.caps.Check = .init(io);
+    out.line("codec", "{s}", .{if (codec.isInstalled(io, programs)) "codec2 is there, for voice" else "missing, for voice: sudo apt install codec2"});
     out.node("node", path);
     out.node("pins", "/dev/gpiochip0");
     out.node("i2c", "/dev/i2c-1");
@@ -116,7 +124,7 @@ pub fn main(init: std.process.Init) !void {
     } else .eu868;
 
     const path = try init.arena.allocator().dupeSentinel(u8, environment.get("QUBIX_LORA_SPI") orelse (sx1262.Wiring{}).spi, 0);
-    if (try kit.caps.Check.isAsked(init)) return check(init.io, path, region);
+    if (try kit.caps.Check.isAsked(init)) return check(init.io, path, region, environment.get("PATH") orelse "");
 
     // After the radio is asleep.
     defer power.off();
@@ -129,11 +137,15 @@ pub fn main(init: std.process.Init) !void {
         device = opened;
         messages.link = .init(.{ .device = &device }, id, settings, region, seed);
     } else |err| messages.problem = problemOf(init.io, path, err);
+    sound.initFrom(init.io, environment);
+    messages.sound = &sound;
+    defer messages.close();
     try kit.run(init, &messages);
 }
 
 test {
     _ = @import("airtime.zig");
+    _ = @import("codec.zig");
     _ = @import("frame.zig");
     _ = @import("link.zig");
     _ = @import("peer.zig");
@@ -141,4 +153,5 @@ test {
     _ = @import("screen.zig");
     _ = @import("sim.zig");
     _ = @import("sx1262.zig");
+    _ = @import("voice.zig");
 }

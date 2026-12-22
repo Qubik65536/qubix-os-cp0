@@ -31,6 +31,9 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
     run.setEnvironmentVariable("QUBIX_LORA_SIM", "peer");
     run.setEnvironmentVariable("QUBIX_LORA_FAULTS", "loss=10,late=300,busy=10");
+    // Without the microphone and the speaker of this computer.
+    run.setEnvironmentVariable("QUBIX_AUDIO_IN", "tone:220");
+    run.setEnvironmentVariable("QUBIX_AUDIO_OUT", "off");
     // Type and send a text, wait for the peer's first text, open Radio and talk for a second,
     // then back to Chat and out.
     run.setStdIn(.{ .bytes = "key down h\nkey down i\nkey down enter\ntick 2000\ntick 2000\n" ++

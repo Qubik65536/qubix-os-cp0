@@ -84,6 +84,8 @@ const Picture = enum {
     messages,
     messages_radio,
     messages_incoming,
+    messages_listening,
+    messages_no_codec,
     ssh,
     python,
     ocaml,
@@ -454,6 +456,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "messages", .events = device, .picture = .messages },
     .{ .name = "messages-radio", .events = device, .picture = .messages_radio },
     .{ .name = "messages-incoming", .events = device, .picture = .messages_incoming },
+    .{ .name = "messages-listening", .events = device, .picture = .messages_listening },
+    .{ .name = "messages-no-codec", .events = device, .picture = .messages_no_codec },
     .{ .name = "ssh", .events = device, .picture = .ssh },
     .{ .name = "python", .events = device, .picture = .python },
     .{ .name = "ocaml", .events = device, .picture = .ocaml, .in_documents = false },
@@ -638,10 +642,12 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             });
             tailscale.render(&canvas, context);
         },
-        .messages, .messages_radio, .messages_incoming => {
+        .messages, .messages_radio, .messages_incoming, .messages_listening, .messages_no_codec => {
             messages.showExample(switch (picture) {
                 .messages => .chat,
                 .messages_radio => .talking,
+                .messages_listening => .listening,
+                .messages_no_codec => .no_codec,
                 else => .incoming,
             });
             messages.render(&canvas, context);
