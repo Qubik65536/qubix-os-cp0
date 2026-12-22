@@ -895,6 +895,7 @@ the first one did, and there are always 60 ms of sound left when the next ones a
 | It comes later | Nothing: its time has passed |
 | Two or more are missing and then a newer one comes late | The turn goes on from there, a little later |
 | Nothing comes for 0.6 s | The turn ends |
+| The player has fallen behind, as when the speaker wakes slowly | The rest is still played, for up to 2 s more |
 
 The tests put a stand-in in place of the codec, whose frames only keep the loudness, so every machine can check what
 arrives. One test uses the real programs where `codec2` is installed and is skipped elsewhere. On macOS,

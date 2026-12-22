@@ -25,8 +25,10 @@ const buffer_ms = codec.packet_ms;
 const lead_ms = 60;
 /// After so many missing packets in a row, one that comes late moves the others back.
 const slip_packets = 2;
-/// After the last sample is written, until the player has played it.
+/// After the player has taken the last sample, until it has played it.
 const drain_ms = 300;
+/// A player that has fallen behind gets this much longer for the rest.
+const catch_up_ms = 2000;
 
 /// How loud a turn is over time, for the bars of the screen.
 pub const Loudness = struct {
@@ -164,6 +166,8 @@ pub const Listener = struct {
     loudness: Loudness = .{},
     /// Everything is written, and the player needs this long to play it.
     left_ms: ?u32 = null,
+    /// How long the player has been behind at the end.
+    behind_ms: u32 = 0,
 
     pub fn isPlaying(self: *const Listener) bool {
         return self.turn != null;
@@ -284,11 +288,19 @@ pub const Listener = struct {
         }
     }
 
+    /// Whether the player hasn't taken everything yet. Known on Linux only.
+    fn isBehind(self: *const Listener) bool {
+        const command = if (self.output.command) |*running| running else return false;
+        return (command.unread() orelse 0) > 0;
+    }
+
     pub fn tick(self: *Listener, elapsed_ms: u32) void {
         if (self.turn == null) return;
         self.clock_ms +|= elapsed_ms;
         if (self.left_ms) |*left| {
-            left.* -|= elapsed_ms;
+            if (self.behind_ms < catch_up_ms and self.isBehind()) {
+                self.behind_ms += elapsed_ms;
+            } else left.* -|= elapsed_ms;
             if (left.* == 0) return self.stop();
         }
         while (self.left_ms == null and self.clock_ms >= self.due_ms) : (self.due_ms += codec.packet_ms) {
