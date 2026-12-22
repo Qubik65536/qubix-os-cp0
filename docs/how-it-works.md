@@ -616,7 +616,10 @@ controller with ADB. The step makes its two functions in ADB's gadget, then unbi
 them and binds it again. The way back does the same without them. It works from what is there,
 not from what was done, so it also ends a change that failed half way, and a helper that was
 killed itself is put right by the next one. Tested with a stand-in for the kernel's files that
-fails at every step in turn; not yet on the device.
+fails at every step in turn. In a first try on the device ADB didn't come back afterwards. The
+way back now leaves the gadget unplugged for half a second, waits until the computer has
+configured it again when it had before, and binds it once more if it hasn't; that is still to
+try.
 
 **The clipboard** is one file, `clipboard` in `$XDG_RUNTIME_DIR/qubix`, which only the user can
 read and which is gone after a restart. Without `XDG_RUNTIME_DIR` it is in `kit.paths.state`,
