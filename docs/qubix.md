@@ -131,8 +131,6 @@ $ ./qubix uninstall my-app
 Uninstalled my-app.
 ```
 
-![Home with a page of installed apps after the built-in pages](pictures/home-installed.png)
-
 **On the device.** Add `--device`. Qubix OS must be on the device already:
 [`./qubix push`](#open-qubix-os-on-the-device) sends it once. After that, `install --device`
 builds and sends only this app, which is much faster than a push. It doesn't stop Qubix or the
