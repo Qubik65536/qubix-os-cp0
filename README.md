@@ -15,7 +15,7 @@ Rust or OCaml.
   in two themes, with English and Pinyin typing.
 - **A first version of every app:** Settings, Files, Terminal, Network, SSH, Tailscale, Keyboard,
   GPS, Messages, the Sub-GHz listener, NFC, Infrared, Calculator, Editor, Music, Recorder,
-  Scope, Tracker, Camera, Python, OCaml, Rust, Go, Store, and three games.
+  Scope, Tracker, Camera, Satellites, Aircraft, Python, OCaml, Rust, Go, Store, and three games.
 - **An emulator** with all 46 keys of the device, for macOS, Linux and Windows. It is built and
   tested on all three, but has only been used on macOS.
 - **`./qubix`**, a command that creates apps, installs them in the emulator and on a device, and
@@ -24,7 +24,8 @@ Rust or OCaml.
 > [!IMPORTANT]
 > **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** The apps that need no extra hardware
 > were tried there. GPS, Messages, the listener, NFC, Infrared and Keyboard have only run with
-> simulated hardware. The volume and the brightness change the device; the radios can't be switched
+> simulated hardware. Satellites and Aircraft haven't been tried on the device, and Aircraft not yet
+> with a USB receiver. The volume and the brightness change the device; the radios can't be switched
 > from Settings yet. There is no installer and no published release.
 
 | | |
@@ -144,6 +145,16 @@ without the apps, as a download: see [ready-made programs](docs/building.md#read
 | the key legends in `emulator/assets` | glyphs of Montserrat, by the Montserrat project | [OFL 1.1](emulator/assets/LICENSE-labels.txt) |
 | `yaegi-linux-arm64.tar.gz` in the release downloads, Go's prompt in the language apps | yaegi v2, an interpreter of Go, built unchanged; the archive holds its licences | Apache-2.0 and the licences in its `LICENSES` folder |
 | the Christmas tree app in `apps/christmas-tree` | © 2026 Qian Qian "Qubik", the author of Qubix OS, also under MIT | [MIT](apps/christmas-tree/LICENSE) |
+
+Data and publications that Qubix OS uses:
+
+| Source | What for |
+| --- | --- |
+| [CelesTrak](https://celestrak.org) | the orbits of satellites. Satellites fetches them when you ask for it; none are in this repository, except the test cases below |
+| Vallado, Crawford, Hujsak and Kelso, *Revisiting Spacetrack Report #3* (AIAA 2006-6753) | the equations of SGP4, and its published test cases in `apps/satellites/src/vectors.txt` |
+| [AMSAT](https://www.amsat.org) and [ARISS](https://www.ariss.org) | the frequencies in `apps/satellites/src/radios.txt` |
+| Junzi Sun, [*The 1090 Megahertz Riddle*](https://mode-s.org/1090mhz/) | how aircraft messages are built, and the example messages in the tests |
+| [rtl-sdr](https://osmocom.org/projects/rtl-sdr/wiki), by Osmocom. It isn't part of Qubix: Debian packages it, and Aircraft starts its `rtl_adsb` | receiving with a USB receiver (GPL-2) |
 
 This is a personal project, not made or supported by M5Stack. CardputerZero and M5Stack are
 names of their owner.

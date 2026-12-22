@@ -1,8 +1,8 @@
 # Hardware tests
 
 These tests are for a person with a CardputerZero and its caps. They try the six apps that
-speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. The last three are for the
-password of the Store, Music, Settings and copying in Files, and need no cap. **None of them has been
+speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. Then come the password of the
+Store, Music, Settings, copying in Files, Satellites, and Aircraft with a USB receiver. These need no cap. **None of them has been
 tested with its hardware yet**: so far stand-ins for the chips have answered. The tests start
 with the quickest and safest. Each stands alone, so stop after any of them.
 
@@ -339,6 +339,51 @@ A USB stick for the last two steps. Use copies of your files, not the only ones.
 | Choose `big`, Ctrl+X, another folder, Ctrl+V | It moves at once: the disk is the same | |
 | Mount the stick on a folder in `~`, and move `big` there | A bar, then `big` is on the stick and gone here | |
 | Copy more than the stick holds | `The disk is full`, and nothing new on the stick | |
+
+## 11. Satellites
+
+**Needed:** a network, once, and for the last steps a clear evening.
+
+**Prepare:** nothing. If you did the [GPS test](#2-gps), the place is there already.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Open Satellites | `U` for data and `P` for a place, whatever is missing | |
+| Press P, choose By hand, type your place, press Enter | A mark at By hand. A place such as `95 0` is refused | |
+| Press U, then Enter | Three lists, one after another, each with its number of satellites and `0 s old` | |
+| Press Enter again at once | It says that the lists are new and when it can fetch again | |
+| Press Esc | `Searching`, then passes. Note how many seconds it takes, and RES of `qubix-satellites` in `top` | |
+| Turn the network off, quit and open the app again | The same passes, without a network | |
+| Compare a pass of the space station with a web site for your place | Times within some seconds, and the same directions | |
+| Open a pass by eye shortly before it starts, and go outside | The countdown ends, the dot moves, and the satellite is where the dot is | |
+
+**If it fails:** all passes at a wrong time: note what `date` prints. `curl isn't installed.`:
+`sudo apt install curl`.
+
+## 12. Aircraft
+
+**Needed:** a USB receiver with an RTL2832U chip, an antenna for 1090 MHz, and a window with much
+sky. A whip antenna of 6.9 cm, or the shortest that came with the receiver, is enough. The app only receives.
+
+**Prepare:** install the program with `sudo apt install rtl-sdr`. Set the switch on the side to **Host**, and plug the
+receiver into the USB-A port.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Before the installation, open Aircraft | `rtl-sdr isn't installed.` and the command | |
+| Before you plug the receiver in, open Aircraft | `No USB receiver.` | |
+| Plug it in and wait 10 seconds | It starts by itself | |
+| Quit the app and run `./qubix-aircraft --check` as your own user | `receiver works`, and after ten seconds the number of lines with a right checksum. `The receiver may not be used.` means a missing permission: note what `id` prints | |
+| Open Aircraft and press P | The place from GPS or Satellites | |
+| Look at the radar for some minutes | Arrows with trails that move smoothly. None jumps | |
+| Press C and compare one with an aircraft you see, or with a web site | The same call sign, and nearly the same altitude and direction | |
+| Choose one, press Enter | `Look` says where in the sky it is. Look there | |
+| Run `top` in Terminal while Aircraft is behind it, then over SSH while it is in front | Behind: no `rtl_adsb`. In front: note CPU and RES of `rtl_adsb` and `qubix-aircraft` | |
+| Pull out the receiver, wait, and plug it in again | It says that the receiver is gone, and goes on by itself | |
+| Note the battery before and after ten minutes | | |
+
+**If it fails:** 0 lines: the antenna or its place. Many lines but few with a right checksum: that is normal for noise.
+`The receiver is in use.`: maybe the driver for television holds it. Note what `lsmod | grep dvb` prints.
 
 ---
 

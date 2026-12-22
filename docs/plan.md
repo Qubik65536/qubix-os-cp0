@@ -337,7 +337,9 @@ In this order:
 1. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, voice in Messages, copy and move
    in Files, and external keyboards. USB webcams are not needed.
    For makers: pages that go round as an option in the kit, in all four languages.
-2. **Three new apps**: software-defined radio, aircraft tracking (ADS-B) and satellite passes.
+2. **Software-defined radio**, with the same USB receiver as [Aircraft](design.md#aircraft).
+   Aircraft and [Satellites](design.md#satellites) are built and tested headless (Dec 22, 2026); their
+   [hardware tests](hardware-tests.md#9-satellites) are still to do.
 3. **A Debian package to test**, [below](#8-on-the-device).
 4. **What an installation beside the stock launcher still needs**: switching the default launcher,
    the way back, the [hardware tests](hardware-tests.md), the open choices such as the folder that
@@ -665,8 +667,8 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
     Check that skipping the welcome still configures a fresh image, and that
     replaying it never changes Linux or the default launcher.
 24. Software-defined radio (SDR)
-25. Aircraft tracking (ADS-B)
-26. Satellite passes
+25. [Aircraft](design.md#aircraft) (ADS-B)
+26. [Satellites](design.md#satellites)
 27. Additional file manager features
 28. More for [Camera](design.md#camera). USB webcams are not needed (decided Dec 22, 2026).
 29. [Local music and Bluetooth receiver](design.md#local-music-and-bluetooth-receiver).

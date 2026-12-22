@@ -230,6 +230,11 @@ source or notes. Check it before relying on it.
 - Verify all six [Media remote](design.md#media-remote) keys without Fn
   on both connections. Check the computer's player and volume and confirm
   that the CardputerZero's volume stays unchanged.
+- Check a USB receiver with an RTL2832U on the USB-A port, with the switch on Host: whether the port
+  gives it enough power (such receivers take about 300 mA), whether the user is in the group
+  `plugdev` that Debian's udev rule for `rtl-sdr` gives it to, whether the kernel's driver
+  `dvb_usb_rtl28xxu` holds it, and how much of the processor `rtl_adsb` needs.
+- Check how long [Satellites](design.md#satellites) searches 24 hours, estimated at 3 to 4 seconds.
 - Check [NFC](design.md#nfc) on Linux with physical tags. Use a second
   reader to verify both a written tag and a temporary emulated card.
   Record which phones and apps can read each message type.

@@ -20,6 +20,7 @@ Sketches illustrate planned features. Last change: Dec 21, 2026.
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
 [Music](#local-music-and-bluetooth-receiver) ·
 [LoRa text and voice](#lora-text-and-voice) · [GPS](#gps-track-logging) ·
+[Satellites](#satellites) · [Aircraft](#aircraft) ·
 [Sub-GHz listener](#sub-ghz-listener) · [NFC](#nfc) ·
 [Simplified Chinese input](#simplified-chinese-input) · [Python](#python) · [Store](#store) · [Camera](#camera) ·
 [Trace](#trace) · [Bank Shot](#bank-shot) · [Key Lab](#key-lab) ·
@@ -114,13 +115,18 @@ the system have a page for each kind, in this order:
 | System | settings, files, terminal, network, ssh, tailscale |
 | Radio and hardware | keyboard, gps, messages, listener, nfc, infrared |
 | Media | music, camera, recorder, scope, tracker |
-| Tools | store, calculator |
+| Tools | store, calculator, satellites, aircraft |
 | Code | editor, python, ocaml, rust, go |
 | Games | trace, bank-shot, key-lab |
 | Demos | catalogue, christmas-tree |
 
 Media and Tools were one page until Music came. If you had changed the order before, it stays, and
 Music joins it on a page with room.
+
+Satellites and Aircraft came to Tools on Dec 22, 2026. Aircraft would fit Radio and hardware, but that page
+is full, and no tile should move for a new one. Tools had room for both, and they belong together: they share the
+place, the round map and the keys. Aircraft counts as an app that runs in the background only so that it can let go
+of the receiver.
 
 The page of demos shows only the demos that were built with the system.
 [Installed apps](#installed-apps) come after these pages, the newest last, and so do
@@ -371,6 +377,8 @@ In the emulator nothing goes dark but the lock screen, as there is no backlight.
 | [Search](#settings-in-search) | Fn+F / Fn+X · Fn+L / Fn+M | Move up / down one result or three results |
 | [Recorder](#voice-recorder) | R or Space | Start or save a recording |
 | [Music](#local-music-and-bluetooth-receiver) | Space, Z/C, Enter, S, V | Pause, skip, open the songs, the sources, change the look |
+| [Satellites](#satellites) | Z/C, Enter, P, U | Change the list, open the sky, the place, the data |
+| [Aircraft](#aircraft) | Z/C, Enter, R, P | Radar or list, one aircraft, the range, the place |
 | [Infrared](#infrared-remote) | Tap Tab / N | Next remote / next page |
 | [Launcher and apps](#esc-and-tab) | Hold Tab / Esc for 3 s | Lock / go Home |
 | Everywhere | Fn+H | Help for the current screen |
@@ -1318,6 +1326,8 @@ from before. The list follows the
 | [Tailscale](#tailscale) | browse devices on the active network and switch between saved networks | Tailscale client |
 | [Keyboard and mouse](#keyboard-and-mouse) | type and move the pointer on another computer | USB data cable or Bluetooth LE |
 | [GPS](#gps-track-logging) | position, satellites, speed, and a saved track | [LoRa cap](device.md#caps) |
+| [Satellites](#satellites) | the next passes, a live sky, what can be seen by eye, frequencies | a network, only to fetch orbits |
+| [Aircraft](#aircraft) | aircraft nearby on a radar and in a list | USB receiver with an RTL2832U, `rtl-sdr` |
 | [LoRa messages](#lora-text-and-voice) | short texts and push-to-talk voice between two devices | [LoRa cap](device.md#caps) |
 | [Sub-GHz listener](#sub-ghz-listener) | compare channels, follow a signal and save readings | [CC1101 cap](device.md#caps) |
 | [NFC](#nfc) | read tags, share content and play local albums with music cards | [CC1101 cap](device.md#caps) |
@@ -2675,6 +2685,87 @@ is better. Calculate trip statistics from the recorded points.
 If the fix is lost, clear the live readings and count one gap. Resume the
 trail at the next valid point. Exclude the gap from distance, average speed
 and changes in elevation. Elapsed time keeps running.
+
+### Satellites
+
+| By eye | The sky | Radio |
+| --- | --- | --- |
+| ![Four passes to see by eye, with time, directions and highest elevation](pictures/satellites.png) | ![A pass from the north-west to the south, now 25 degrees high](pictures/satellites-sky.png) | ![A radio satellite with the frequency to tune to now](pictures/satellites-radio.png) |
+
+**Built on Dec 22, 2026; tested headless, not yet on the device.** The `satellites` tile opens it. It works
+out the passes of the next 24 hours over the user's place from orbits kept on the device. The search was compared
+with an independent program, for eight real satellites on low, medium and long orbits: rise, top and set agree within 0.2 seconds
+and 0.05 degrees. Fetching was tried with a stand-in for `curl` that answers, refuses, sends a web page
+or isn't there. The app itself hasn't fetched from the real server yet.
+
+| Choice | Why |
+| --- | --- |
+| It opens on **By eye**; Z/C go on to Radio and All | Most people want to know when to look up. A list of all has more than a hundred passes a day |
+| By eye means: in sunlight, the Sun 6 degrees or more below the horizon, and a top of 30 degrees while it can be seen. Only satellites of the list of the brightest count. The space stations need no 30 degrees | A satellite that is low, small or in the shadow of the Earth would send people out for nothing. The stations are bright enough at any height |
+| Radio lists only satellites with a known frequency | Without one there is nothing to tune to |
+| A pass must climb to 10 degrees | Below that, houses and trees are in the way |
+| Each row has a small sky with the path in it | It shows at a glance where the pass goes, high or low |
+| In the sky north is at the top and **east on the right**, as on a map | Star maps have east on the left, for holding overhead. The radar of Aircraft uses the same round map, and one direction for both is easier. The letters stand at the rim |
+| The app fetches only on Enter, on the page behind U | The user decides when it uses the network. The request names the list and nothing else |
+| Three lists: brightest, amateur radio, weather | These are the satellites that one can see or hear. All active ones would be over ten thousand |
+| A list can be fetched every 2 hours, one after another, and a refusal stops for 2 hours | CelesTrak updates every 2 hours, and blocks addresses that ask more often |
+| CSV instead of two-line elements | The numbers of the old format have five digits, and those ran out in July 2026. Own files may use both |
+| Data is **old from 7 days on**, in the highlight colour, and still used | The error grows to some seconds to a minute by then. An old pass is better than none, if it says so |
+| `Clock is behind` when the time is before the data | The device's clock may be wrong without a network, and then every pass would be too |
+
+Without elements the app says to press U; without a place, P. In the emulator it shows invented satellites over a
+public place, marked `Sample data` and `Sample place`. It is paused behind other apps, as it only
+calculates, and catches up when it comes back.
+
+*Not planned:* a map of the world, and a notice before a pass.
+
+#### The place
+
+The page behind **P** is the same in Satellites and Aircraft, and a change counts for both. It has two rows:
+**GPS**, the last fix that the [GPS](#gps-track-logging) app kept, with its age, and **By hand**, which takes `51.4779 -0.0015`
+or `51.4779 N, 0.0015 W`.
+
+- The apps don't read the receiver themselves, as two readers of one serial port take each other's
+  sentences. So GPS keeps its last fix in a file of the user's alone. For satellites a place that is off by some kilometres
+  changes little, so an old fix is fine.
+- The place never leaves the device, and no log has it.
+- It is a page in the apps and not a setting of the system, as only these two need it so far.
+
+### Aircraft
+
+| Radar | List | Details |
+| --- | --- | --- |
+| ![Nine aircraft around the place in the middle, one selected](pictures/aircraft.png) | ![Call sign, altitude, speed, distance and age of five aircraft](pictures/aircraft-list.png) | ![Altitude, speed, track, distance and direction of SAMPLE02](pictures/aircraft-details.png) |
+
+| Orange, the radar | Orange, a sky of Satellites |
+| --- | --- |
+| ![The same radar in the orange theme](pictures/aircraft-orange.png) | ![The same pass in the orange theme](pictures/satellites-sky-orange.png) |
+
+**Built on Dec 22, 2026; tested headless, not yet on the device nor with a real receiver.** The `aircraft` tile
+opens it. It shows aircraft that send **ADS-B**: their address, call sign, altitude, place and speed on 1090
+MHz, for everyone to hear. The decoder is Qubix's own, tested with published example messages. An independent
+decoder reads the sample flights the same way. In a container with Debian 13 for arm64, the real `rtl_adsb` without a
+receiver leads to `No USB receiver.`, and a stand-in that sends 500 messages a second works, also when it
+is unplugged and comes back.
+
+| Choice | Why |
+| --- | --- |
+| `rtl_adsb` from Debian's package `rtl-sdr` runs the receiver | It is the smallest that Debian 13 has for arm64, under 1 MB. `readsb` is there too, but is a whole decoder with a server. Other software for the same receiver can share the package |
+| It has no network source | It shows what this antenna hears, and works anywhere |
+| Only messages with a right checksum count, and none is repaired | A repaired message can be a wrong one, and would draw an aircraft that isn't there. Each sends several times a second anyway |
+| Altitude is the one of the barometer | It is what all aircraft share. Published sources disagree about the unit of the rarer altitude by GPS, so messages with that one give a place without altitude |
+| Rings and distances in km, metres and km/h; details also in feet and knots | One unit fits a row. Aviation's units are a key press away |
+| R changes the range from 25 to 400 km, 100 at the start | Five steps cover a window and a hill. F/X stay for choosing, as in every list |
+| The selection stays with the aircraft, not with the row | The list sorts itself by distance while it is read |
+| An aircraft goes after 60 seconds without a message; its age shows from the first second | A gap behind a house is normal. A minute at 900 km/h is 15 km |
+| Without a place the list works, and the radar asks for one | Call signs and altitudes need no middle |
+| Behind another app it stops the receiver | It needs power and much of the processor, and another app may want it. It starts again with the app in front |
+
+When something is wrong the screen says what and what to do: the package isn't installed, no receiver, no permission,
+another program uses it, or it was unplugged. The app tries again every 5 seconds, so plugging it in is enough. The
+part that does this, `kit.rtl_sdr`, is made for other apps with the same receiver too.
+
+*Not planned:* sending anything, other people's data, and a history of flights.
 
 ### Sub-GHz listener
 

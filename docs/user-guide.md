@@ -171,8 +171,8 @@ Enter unlock.
 Hold Esc to leave an app open and go Home. **Fn+Tab** shows the open apps: Z and C browse, Enter
 goes back into one, and **Backspace** closes it. Esc returns to where you were.
 
-Most apps pause while another is in front. Files, Terminal, GPS, Messages, Music, Recorder, Tracker
-and Camera keep running. Up to eight apps stay open; opening one more closes the one you haven't used for
+Most apps pause while another is in front. Files, Terminal, GPS, Messages, Music, Recorder, Tracker,
+Camera and Aircraft keep running, but Aircraft stops listening. Up to eight apps stay open; opening one more closes the one you haven't used for
 the longest time.
 
 ## Help
@@ -253,7 +253,8 @@ The tables name the main keys. **Fn+H** in the app shows all of them. `~` is you
 [where your files are](#where-your-files-are).
 
 [Settings](#settings) · [Files](#files) · [Terminal](#terminal) · [Network](#network) · [SSH](#ssh) ·
-[Tailscale](#tailscale) · [Keyboard](#keyboard) · [GPS](#gps) · [Messages](#messages) ·
+[Tailscale](#tailscale) · [Keyboard](#keyboard) · [GPS](#gps) · [Satellites](#satellites) ·
+[Aircraft](#aircraft) · [Messages](#messages) ·
 [Listener](#listener) · [NFC](#nfc) · [Infrared](#infrared) · [Calculator](#calculator) ·
 [Editor](#editor) · [Music](#music) · [Recorder](#recorder) · [Scope](#scope) ·
 [Tracker](#tracker) · [Camera](#camera) · [Python, OCaml, Rust and Go](#python-ocaml-rust-and-go) · [Store](#store) ·
@@ -405,7 +406,9 @@ the computer, and Esc alone ends the session.
 Shows your position, speed and satellites, and records a track. Enter starts and stops the
 recording, and Z and C turn the pages. It goes on recording while you use other apps.
 
-- **Files:** each track is a GPX file in `~/tracks`, which map programs read.
+- **Files:** each track is a GPX file in `~/tracks`, which map programs read. GPS also keeps your
+  last position in `~/.local/state/qubix/last-fix`, for [Satellites](#satellites) and
+  [Aircraft](#aircraft). Only your user can read it.
 - **Needs** the LoRa cap, which has the receiver.
 - **Not yet:** GPS doesn't find the cap by itself. Until it does it shows `No GPS.` on the
   device, unless Qubix is started with `QUBIX_GPS` naming the receiver's serial port.
@@ -413,6 +416,85 @@ recording, and Z and C turn the pages. It goes on recording while you use other 
 > [!WARNING]
 > Turn the device off before you plug in or remove a cap. Never power the LoRa cap without its
 > antenna: it can break.
+
+### Satellites
+
+| Next passes | The sky |
+| --- | --- |
+| ![Four passes to see by eye, with time, directions and highest elevation](pictures/satellites.png) | ![A pass from the north-west to the south, now 25 degrees high](pictures/satellites-sky.png) |
+
+Says when satellites come over you in the next 24 hours, and where to look. The satellites in the
+pictures are invented.
+
+| Keys | |
+| --- | --- |
+| Z C | change the list: **By eye**, **Radio** or **All** |
+| F X · Enter | choose a pass · open its sky |
+| P | your place |
+| U | the data: how old it is, and fetch it |
+| in the sky: Z C · F X | the pass before or after · another frequency |
+
+**The first time**
+
+1. Press **P**. Choose **GPS** to use the last position that the [GPS](#gps) app had, or **By hand**
+   and type it, such as `51.4779 -0.0015`: north and east are positive. Your place stays on the device.
+2. Press **U**, then **Enter**. Satellites asks celestrak.org for three lists: the brightest satellites,
+   amateur radio and weather. This needs a network. After that the app works without one.
+3. Esc goes back. The passes are there after some seconds.
+
+**By eye** lists only what you can really see without binoculars: the satellite is in sunlight, your
+sky is dark, and it climbs to at least 30 degrees. The two space stations are bright enough to be listed
+lower too. Clouds and street lights are up to you. The eye on the right marks such a pass in all lists.
+
+**The sky** shows the pass as a line across a round map. North is at the top and east on the right; the
+middle is straight above you. The bright part of the line is where you can see the satellite. During the pass a dot
+shows where it is now, and **Now** says how high and in which direction to look.
+
+**Radio** lists satellites with a known frequency. A satellite that comes closer sounds
+higher, and one that leaves sounds lower: the **Doppler shift**. **Tune** is the frequency
+to set on your receiver now.
+
+- **How old the data is** stands at the top right of the list. Orbits change, so times drift by seconds in days and by
+  minutes in weeks. From 7 days on it says `Old data`. Fetch it again then.
+- **Fetching** is possible every 2 hours, which CelesTrak asks for. When it refuses, the app waits 2 hours
+  too. The request says nothing about you or your place.
+- **Your own satellites:** put elements in `own.txt`, as CSV or as two-line elements, and frequencies in
+  `radios.txt` with lines such as `25544 145.800 voice`. Both go into `~/.local/share/qubix/satellites`.
+- **The clock must be right.** `Clock is behind` means that it is earlier than the data.
+- **It hasn't been tried on the device.**
+
+### Aircraft
+
+| Radar | List | One aircraft |
+| --- | --- | --- |
+| ![Nine aircraft around the place in the middle, one selected](pictures/aircraft.png) | ![Call sign, altitude, speed, distance and age of five aircraft](pictures/aircraft-list.png) | ![Altitude, speed, track, distance and direction of SAMPLE02](pictures/aircraft-details.png) |
+
+Shows the aircraft around you. Most aircraft send their position by radio about twice a second, on 1090
+MHz; this is called **ADS-B**. The app only receives, and uses no network. The flights in the pictures are invented.
+
+| Keys | |
+| --- | --- |
+| Z C | radar or list |
+| F X · Enter | choose an aircraft · all about it |
+| R | the range of the radar, 25 to 400 km |
+| P | your place, the same as in Satellites |
+
+**What you need:** a USB receiver with an **RTL2832U** chip and an antenna for 1090 MHz.
+
+1. In Terminal: `sudo apt install rtl-sdr`. It takes under 1 MB.
+2. Set the switch on the side of the device to **Host**, and plug the receiver into the USB-A port.
+3. Open Aircraft. Press **P** once and set your place, so that the radar has a middle.
+
+On the radar you are in the middle, north is at the top, and each arrow points where the aircraft flies, with
+its trail behind it. A dot is one on the ground. The list works without a place too, but then shows no distance.
+An aircraft goes away a minute after its last message.
+
+- **What you hear** depends on the antenna. At a window it may be 50 km, and on a hill 300 km. Some
+  aircraft don't send a position, and stand only in the list.
+- When something is missing the screen says what to do. `./qubix-aircraft --check` in
+  `~/qubix-dev/bin` listens for ten seconds and says what it finds.
+- While another app is in front, Aircraft stops the receiver, so that other programs can use it.
+- **It hasn't been tried on the device or with a real receiver.**
 
 ### Messages
 

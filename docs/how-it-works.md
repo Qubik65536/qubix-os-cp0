@@ -813,6 +813,10 @@ that it plays back a second at a time. The apps for hardware the emulator doesn'
 | `QUBIX_HEADPHONES` | Music | a file that says `1` while headphones are plugged in, and `0` when not |
 | `QUBIX_WPCTL` | Music | the program that mutes another device, instead of `wpctl` |
 | `DBUS_SYSTEM_BUS_ADDRESS` | Music | a D-Bus to look for BlueZ on, instead of the invented device |
+| `QUBIX_ELEMENTS` | Satellites | a file of elements to use instead of the fetched ones, or `sample` for invented satellites |
+| `QUBIX_CURL` | Satellites | the program to fetch with, instead of `curl` |
+| `QUBIX_ADSB` | Aircraft | a file of messages in the format of `rtl_adsb`, or `sample` for invented aircraft |
+| `QUBIX_RTL_ADSB` | Aircraft | the program that runs the receiver, instead of `rtl_adsb` |
 | `QUBIX_CAMERA` | Camera | `scene` for a drawn test scene, a PNG file, `rpicam` or `/dev/videoN` |
 | `QUBIX_STORE`, `QUBIX_STORE_URL` | Store | a catalogue folder such as `apps/store/sample/store`, or its web address |
 | `QUBIX_STORE_OFFICIAL` | Store | another official catalogue: a file such as `apps/store/sample/official/registry.json`, or a web address |
@@ -834,6 +838,10 @@ Settings saves it, so apps can keep their own settings there.
 | `kit.helper` ([helper.zig](../kit/helper.zig)) | A second run of the app's own program, for a change of the system that must be put back, [as root if it needs it](#a-step-that-needs-root). |
 | `kit.Password` ([password.zig](../kit/password.zig)) | The sheet that asks for the user's password when `sudo` wants it for such a step, [and what happens to it](#asking-for-the-password). |
 | `kit.apt`, `kit.debian` ([apt.zig](../kit/apt.zig), [debian.zig](../kit/debian.zig)) | Runs `apt-get` as root in a process group of its own, reads its progress, and says in plain words why it failed. `debian` compares versions and reads dpkg's list of installed packages. The Store uses both, and so does [removing an app](#removing-an-app). |
+| `kit.place` ([place.zig](../kit/place.zig)) | Where the user is: the last fix that GPS kept, or a place typed by hand, with the screen that sets it. See [below](#the-users-place). |
+| `kit.geo` ([geo.zig](../kit/geo.zig)) | The maths of places on the Earth: distance, bearing, the direction and height at which something is seen, and reading a place from text. |
+| `kit.dial` ([dial.zig](../kit/dial.zig)) | A round map with rings and compass letters, with smooth lines, for a sky or a radar. |
+| `kit.rtl_sdr` ([rtl_sdr.zig](../kit/rtl_sdr.zig)) | Runs a program that uses a USB receiver with an RTL2832U, starts it again after a fault, and says in plain words what is missing. |
 | `kit.spi` ([spi.zig](../kit/spi.zig)) | SPI through Linux's spidev, for the caps' radios and readers. |
 | `kit.example` ([example.zig](../kit/example.zig)) | The [tour example](#the-walkthrough-on-the-device) the app was opened for: `name()` gives it, such as `camera-zoom`, or null, and `done()` reports it done. |
 
@@ -951,6 +959,51 @@ one, nothing pauses.
 In the emulator there is no Bluetooth: Enter in the sources lets an invented laptop ask after three seconds. With an
 empty Music folder the emulator has eight invented songs with tunes and covers made by the app. Songs of your
 own play there if `ffmpeg` is installed.
+
+#### The user's place
+
+Only one program can read a serial port, or each would get a part of the sentences. So GPS writes its fix to
+`~/.local/state/qubix/last-fix`, and other apps read that file: the first fix at once, then once a minute while the
+place changes by 100 m or more, and every 10 minutes at rest. A file or a recording that GPS plays back is
+never written. `~/.config/qubix/place.conf` has a place typed by hand, and which of the two counts.
+Only the user can read either file.
+
+#### Satellites
+
+[Satellites](../apps/satellites) works out positions with **SGP4**, the model that published elements are made for;
+[deep_space.zig](../apps/satellites/src/deep_space.zig) has its part for orbits of 225 minutes and more. It is
+tested with the cases that were published with the model, to within a metre.
+
+| File | What it does |
+| --- | --- |
+| [elements.zig](../apps/satellites/src/elements.zig) | reads elements as CSV or as two lines |
+| [passes.zig](../apps/satellites/src/passes.zig) | finds rise, top and set, whether a pass can be seen by eye, and the Doppler shift |
+| [library.zig](../apps/satellites/src/library.zig) | the satellites in memory, up to 512, each once |
+| [fetch.zig](../apps/satellites/src/fetch.zig) | asks CelesTrak through `curl`, one list after another |
+| [radios.zig](../apps/satellites/src/radios.zig) | the frequencies |
+
+The search does a few satellites on each tick, so the screen never waits. A list that is less than two hours old
+isn't fetched again. A new file takes the place of the old one only when it has elements in it. After a refusal or
+an answer that isn't elements, a file `refused` holds back the next try for two hours, also after a restart.
+With 326 real satellites the app takes 2.5 MB of memory. The search takes 0.3 s on a Mac in a container, which
+is an estimated 3 to 4 s on the device.
+
+#### Aircraft
+
+`rtl_adsb` turns the signal into lines such as `*8D4840D6202CC371C32CE0576098;`, some hundred a second
+where many fly, and [Aircraft](../apps/aircraft) does the rest:
+
+| File | What it does |
+| --- | --- |
+| [mode_s.zig](../apps/aircraft/src/mode_s.zig) | checks the CRC and reads one message: call sign, altitude, place, speed |
+| [cpr.zig](../apps/aircraft/src/cpr.zig) | turns the short places of the messages, **CPR**, into latitude and longitude |
+| [traffic.zig](../apps/aircraft/src/traffic.zig) | keeps up to 128 aircraft with their trails |
+| [samples.zig](../apps/aircraft/src/samples.zig) | flies nine invented aircraft and writes their messages, so that samples pass the whole decoder |
+
+A CPR place says only where in a zone an aircraft is. Two messages of the two kinds together give the zone (*global*),
+and later one is enough, near the last place (*local*). On the ground the zones are smaller, and the user's place
+chooses between them. A place that would need more than any aircraft's speed is dropped.
+With 500 messages a second the app takes 1.8 MB of memory and under 1 % of a Mac's processor.
 
 #### A step that needs root
 
