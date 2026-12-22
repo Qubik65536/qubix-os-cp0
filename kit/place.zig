@@ -269,7 +269,7 @@ pub const Page = struct {
             .title = title,
             .body = b.column(.{
                 rows,
-                b.inputWith(&self.field, "Latitude, longitude", .{ .invalid = self.is_wrong }),
+                b.inputWith(&self.field, "Place", .{ .invalid = self.is_wrong }),
                 b.text(if (self.is_wrong) "Two numbers: latitude up to 90, then longitude up to 180." else "Such as 51.4779 -0.0015, or 51.4779 N 0.0015 W.").wrap().color(if (self.is_wrong) .highlight else .text),
             }).gap(.medium),
             .hints = Hints.of(&.{ .{ .key = "ent", .action = "save" }, .{ .key = "esc", .action = "cancel" } }),
