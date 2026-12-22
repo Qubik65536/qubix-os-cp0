@@ -30,7 +30,7 @@ let usage =
                          a file is given)
 
 <app> is a name in apps/, or a path to a folder anywhere else. The commands for the device
-reach it over ADB. docs/qubix.md explains every command.|}
+reach it over ADB. docs/make/commands.md explains every command.|}
 
 (* The launcher passes the repository and the folder it was called from. *)
 let environment key = match Sys.getenv_opt key with Some value -> value | None -> Sys.getcwd ()

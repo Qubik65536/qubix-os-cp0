@@ -1,5 +1,5 @@
 (* Tests for the ./qubix command: names, app.conf, paths, Zig manifests and new apps; and that the
-   code samples of the guides and the component reference of docs/how-it-works.md match the files they come
+   code samples of the guides and the component reference of docs/make/components.md match the files they come
    from. *)
 
 open Qubix
@@ -248,8 +248,9 @@ let found_in file sample =
 (* The code samples of a guide in docs that name their file still match it, so the guide can't
    drift from the examples and starters it shows. *)
 let samples guide =
-  let docs = Filename.concat (repository ()) "docs" in
-  let lines = Array.of_list (String.split_on_char '\n' (Files.read (Filename.concat docs guide))) in
+  let guide = List.fold_left Filename.concat (repository ()) [ "docs"; guide ] in
+  let docs = Filename.dirname guide in
+  let lines = Array.of_list (String.split_on_char '\n' (Files.read guide)) in
   let fence at = at < Array.length lines && String.starts_with ~prefix:"```" lines.(at) in
   let rec body at taken = if at >= Array.length lines || fence at then List.rev taken else body (at + 1) (lines.(at) :: taken) in
   let checked = ref 0 in
@@ -282,7 +283,7 @@ let code_spans line =
   in
   go 0 []
 
-(* The lines of docs/how-it-works.md under a heading, up to the next heading. *)
+(* The lines of docs/make/components.md under a heading, up to the next heading. *)
 let section lines heading =
   let rec skip = function [] -> [] | line :: rest -> if line = heading then take rest [] else skip rest
   and take lines kept =
@@ -303,16 +304,16 @@ let bare name =
       if String.starts_with ~prefix name then String.sub name (String.length prefix) (String.length name - String.length prefix) else name)
     name [ "ui."; "b." ]
 
-(* The component reference of docs/how-it-works.md can't drift from the kit: each piece of code
+(* The component reference of docs/make/components.md can't drift from the kit: each piece of code
    in a row is in a file that the row links to, its names without "ui." or "b.", and every
    component of the Ui and every control state has a row. *)
 let reference () =
   let root = repository () in
-  let docs = Filename.concat root "docs" in
+  let docs = List.fold_left Filename.concat root [ "docs"; "make" ] in
   let read_lines path = String.split_on_char '\n' (Files.read (Filename.concat root path)) in
   let rows =
     List.filter (String.starts_with ~prefix:"| [")
-      (section (String.split_on_char '\n' (Files.read (Filename.concat docs "how-it-works.md"))) "### Component reference")
+      (section (String.split_on_char '\n' (Files.read (Filename.concat docs "components.md"))) "# Component reference")
   in
   check "the component reference has rows" (List.length rows > 20);
   let named = ref [] in
@@ -353,12 +354,112 @@ let reference () =
   check "the control states are read from kit.zig" (List.mem "SliderState" states);
   List.iter (fun name -> check ("the component reference has a row for " ^ name) (List.mem name !named)) (components @ states @ layers @ others)
 
-(* docs/qubix.md has every command that ./qubix lists, and the messages it explains are ones the
+(* A heading as GitHub names it in a link. Letters beyond ASCII stay as they are. *)
+let slug heading =
+  (* [text](target) is only its text. *)
+  let rec plain text =
+    match String.index_opt text '[' with
+    | None -> text
+    | Some start -> (
+        match (String.index_from_opt text start ']', String.index_from_opt text start ')') with
+        | Some stop, Some last when stop + 1 < last && text.[stop + 1] = '(' ->
+            String.sub text 0 start ^ String.sub text (start + 1) (stop - start - 1) ^ plain (String.sub text (last + 1) (String.length text - last - 1))
+        | _ -> text)
+  in
+  String.trim (plain heading) |> String.lowercase_ascii |> String.to_seq
+  |> Seq.filter_map (function ' ' -> Some '-' | ('a' .. 'z' | '0' .. '9' | '-' | '_' | '\128' .. '\255') as letter -> Some letter | _ -> None)
+  |> String.of_seq
+
+let slugs () =
+  check "a slug" (slug "What `push` changes, and why?" = "what-push-changes-and-why");
+  check "a slug of a link" (slug "The [kit](kit.md) here" = "the-kit-here")
+
+(* The lines of a document outside its blocks of code. *)
+let prose path =
+  let inside = ref false in
+  List.filter
+    (fun line ->
+      let is_fence = String.starts_with ~prefix:"```" (String.trim line) in
+      if is_fence then inside := not !inside;
+      not (is_fence || !inside))
+    (String.split_on_char '\n' (Files.read path))
+
+(* The anchors of a document. The second heading of the same name ends with -1. *)
+let anchors path =
+  List.fold_left
+    (fun found line ->
+      match String.index_opt line ' ' with
+      | Some space when space > 0 && String.for_all (( = ) '#') (String.sub line 0 space) ->
+          let name = slug (String.sub line space (String.length line - space)) in
+          let count = List.length (List.filter (fun (first, _) -> first = name) found) in
+          (name, if count = 0 then name else Printf.sprintf "%s-%d" name count) :: found
+      | _ -> found)
+    [] (prose path)
+  |> List.map snd
+
+(* The targets of all links of a line, with their anchors. *)
+let all_links line =
+  let rec go from found =
+    match String.index_from_opt line from ']' with
+    | Some at when at + 1 < String.length line && line.[at + 1] = '(' -> (
+        match String.index_from_opt line at ')' with
+        | Some stop -> go stop (String.sub line (at + 2) (stop - at - 2) :: found)
+        | None -> found)
+    | Some at -> go (at + 1) found
+    | None -> found
+  in
+  go 0 []
+
+(* Every link of the documents leads somewhere, every page can be reached from docs/README.md, and
+   every app of Home has a page for the people who use it. *)
+let documents () =
+  let root = repository () in
+  let at path = Filename.concat root path in
+  let rec pages folder =
+    List.concat_map
+      (fun name ->
+        let path = folder ^ "/" ^ name in
+        if Sys.is_directory (at path) then pages path else if Filename.check_suffix name ".md" then [ path ] else [])
+      (List.sort compare (Array.to_list (Sys.readdir (at folder))))
+  in
+  let pages = pages "docs" in
+  let linked = ref [ "docs/README.md" ] in
+  let rec tidy = function
+    | [] -> []
+    | ".." :: rest -> ".." :: tidy rest
+    | _ :: ".." :: rest -> tidy rest
+    | part :: rest -> ( match tidy rest with ".." :: after -> after | after -> part :: after)
+  in
+  List.iter
+    (fun page ->
+      List.iter
+        (fun link ->
+          if not (Str_find.contains link ":") then (
+            let target, anchor = match String.index_opt link '#' with Some i -> (String.sub link 0 i, String.sub link (i + 1) (String.length link - i - 1)) | None -> (link, "") in
+            let path = if target = "" then page else String.concat "/" (tidy (String.split_on_char '/' (Filename.dirname page ^ "/" ^ target))) in
+            let path = if String.starts_with ~prefix:"./" path then String.sub path 2 (String.length path - 2) else path in
+            check (Printf.sprintf "%s links to %s, which is there" page link) (Sys.file_exists (at path));
+            if path <> page then linked := path :: !linked;
+            if anchor <> "" && Filename.check_suffix path ".md" then check (Printf.sprintf "%s links to the heading %s" page link) (List.mem anchor (anchors (at path)))))
+        (List.concat_map all_links (prose (at page))))
+    ([ "README.md"; "AGENTS.md" ] @ pages);
+  (* A page at an old address only leads to the new one. *)
+  let has_moved page = Str_find.contains (Files.read (at page)) "This page has moved: " in
+  List.iter (fun page -> check (page ^ " is linked from another document") (List.mem page !linked || has_moved page)) pages;
+  (* These share a page. *)
+  let page = function "python" -> "code" | "trace" | "bank-shot" | "key-lab" | "christmas-tree" -> "games" | name -> name in
+  Array.iter
+    (fun app ->
+      if app <> "settings" && Sys.file_exists (at ("apps/" ^ app ^ "/app.conf")) then
+        List.iter (fun folder -> check (Printf.sprintf "docs/%s/apps has a page for %s" folder app) (Sys.file_exists (at (Printf.sprintf "docs/%s/apps/%s.md" folder (page app))))) [ "use" ])
+    (Sys.readdir (at "apps"))
+
+(* docs/make/commands.md has every command that ./qubix lists, and the messages it explains are ones the
    command prints. *)
 let guide () =
   let root = repository () in
   let read path = Files.read (Filename.concat root path) in
-  let doc = read "docs/qubix.md" in
+  let doc = read "docs/make/commands.md" in
   let starts_with_letter text = text <> "" && text.[0] >= 'a' && text.[0] <= 'z' in
   let commands =
     List.filter_map
@@ -369,11 +470,11 @@ let guide () =
       (section_until (String.split_on_char '\n' (read "scripts/qubix/bin/main.ml")) "let usage =" "(* The launcher")
   in
   check "the help lists the commands" (List.mem "install" commands && List.mem "screenshot" commands);
-  List.iter (fun name -> check ("docs/qubix.md has ./qubix " ^ name) (Str_find.contains doc ("| `./qubix " ^ name))) commands;
+  List.iter (fun name -> check ("docs/make/commands.md has ./qubix " ^ name) (Str_find.contains doc ("| `./qubix " ^ name))) commands;
   let source = String.concat "\n" (List.map (fun file -> read ("scripts/qubix/lib/" ^ file)) [ "app.ml"; "commands.ml"; "device.ml" ]) in
   List.iter
     (fun message ->
-      check ("docs/qubix.md explains: " ^ message) (Str_find.contains doc message);
+      check ("docs/make/commands.md explains: " ^ message) (Str_find.contains doc message);
       check ("the command still says: " ^ message) (Str_find.contains source message))
     [
       "adb isn't on this computer's PATH."; "No device on ADB."; "More than one device is on ADB: "; "Qubix isn't on the device yet.";
@@ -680,7 +781,9 @@ let () =
   new_apps ();
   new_apps_in_apps ();
   sample_rules ();
-  List.iter samples [ "how-it-works.md"; "make-apps.md" ];
+  List.iter samples [ "make/how-an-app-works.md"; "make/screens.md"; "make/device.md"; "make/languages.md" ];
+  slugs ();
+  documents ();
   reference ();
   guide ();
   device ();

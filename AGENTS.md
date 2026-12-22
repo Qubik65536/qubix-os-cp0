@@ -1,7 +1,7 @@
 # Rules for AI agents
 
-1. Read [docs/design.md](docs/design.md) and [docs/plan.md](docs/plan.md) first. They
-   are the memory of the project, not the chat.
+1. Read [the principles](docs/develop/principles.md) and [the plan](docs/develop/plan.md) first, and the page of the part that
+   you change: [all pages](docs/develop/README.md). They are the memory of the project, not the chat.
 2. **"continue"** means: do the step under "Now" in the plan.
 3. Build only what is decided. Use the [design round](#design-round) for open choices.
 4. When a step is done: tests pass, documents match, say what was tested and what
@@ -30,7 +30,7 @@ The agent proposes options. The user chooses or gives feedback. Take one decisio
 
 - Short, clear sentences. Use the standard technical terms, and explain one briefly where it
   first appears. Never invent a word for something that has a name. The parts of Qubix OS have
-  their names in [Names](docs/design.md#names).
+  their names in [Words we use](docs/words.md). [The documents](docs/develop/documents.md) says how a page is written.
 - Each source file starts with a line saying what it is for. Comments say why, not
   what.
 - Order code by need: helpers first, the things that use them after, `main` last.
@@ -40,7 +40,7 @@ The agent proposes options. The user chooses or gives feedback. Take one decisio
 - Show it. Images of screens come from `zig build snapshots`, those of the emulator from
   `cargo run --example documentation_images`; an image of something that
   isn't built says that it is a sketch.
-- When a step changes how things work, update [docs/how-it-works.md](docs/how-it-works.md).
+- When a step changes how something works, update its pages in `docs/use` and `docs/develop`, and in `docs/make` if apps see it.
 
 ## Code
 
@@ -51,7 +51,7 @@ The agent proposes options. The user chooses or gives feedback. Take one decisio
   in `scripts/qubix`.
 - Never use a literal colour in an app. Use a colour role of the theme.
 - Copy code, fonts or art only if the licence allows it, and list it in the README.
-- A fact about the hardware goes into [docs/device.md](docs/device.md), marked as
+- A fact about the hardware goes into [Hardware](docs/develop/hardware.md), marked as
   official, checked or to check.
 
 ## Git

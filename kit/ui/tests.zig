@@ -427,7 +427,7 @@ test "dense rows are 16 pixels, so eight fit between the bars with room for a li
     try std.testing.expectEqual(ui_module.dense_height, ui.element(list.last).rect.h);
 }
 
-/// The small screen of docs/how-it-works.md, as it is written there, so that it keeps
+/// The small screen of docs/make/how-an-app-works.md, as it is written there, so that it keeps
 /// compiling. The tests of the C++, Rust and OCaml templates build it in their languages.
 const documents = struct {
     const names = [_][]const u8{ "files", "gps", "ssh" };

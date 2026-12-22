@@ -38,7 +38,7 @@ Rust or OCaml.
 ## Try it on your computer
 
 You need [Zig](https://ziglang.org/download/) 0.17 and Rust through
-[rustup](https://rustup.rs). [Building](docs/building.md) has the commands to install them, and the
+[rustup](https://rustup.rs). [Building](docs/make/set-up.md) has the commands to install them, and the
 libraries that Linux needs. The first build takes a few minutes.
 
 ```sh
@@ -57,7 +57,7 @@ cargo run
 | open the side panel, with the skin, theme and simulated battery | right-click the device, or Cmd and . (Ctrl and . on Linux and Windows) |
 | quit | Cmd Q (Ctrl Q on Linux and Windows) |
 
-[Using Qubix OS](docs/user-guide.md) explains the rest.
+[Using Qubix OS](docs/use/README.md) explains the rest.
 
 **In a browser, without building anything:** download [First-time setup](docs/walkthrough.html) or
 the [UI kit catalogue](docs/catalogue.html) with **Download raw file** on GitHub and open it.
@@ -72,9 +72,9 @@ You also need OCaml 5 with dune for `./qubix`, and `adb`. Switch ADB on in the s
 ```
 
 Qubix OS is then a tile in the stock launcher. Either one can start with the device, and removing Qubix OS brings everything
-back. It has been tried on one device: see [Installing Qubix OS](docs/install.md).
+back. It has been tried on one device: see [Installing Qubix OS](docs/use/install.md).
 
-**To change Qubix OS itself,** try your change with a [test copy](docs/qubix.md#send-a-test-copy) first: `./qubix push`
+**To change Qubix OS itself,** try your change with a [test copy](docs/make/commands.md#send-a-test-copy) first: `./qubix push`
 sends it beside the Qubix OS that you use, and `./qubix stop` ends it.
 
 ## Make an app
@@ -86,24 +86,24 @@ sends it beside the Qubix OS that you use, and `./qubix stop` ends it.
 ```
 
 The app starts as a small counter with a test. Add `--catalogue` to `new` for 72 demos to copy
-from instead. OCaml apps run in the emulator only so far. [Making apps](docs/make-apps.md) goes from
+from instead. OCaml apps run in the emulator only so far. [Making apps](docs/make/README.md) goes from
 here to a finished app. Apps made with the official template run in Qubix OS too.
 
 ## Documentation
 
 | I want to | Read | What is in it |
 | --- | --- | --- |
-| **use it** | [Using Qubix OS](docs/user-guide.md) | the keys, the screens, and each app: what it does and what doesn't work yet |
-| **install it** | [Installing Qubix OS](docs/install.md) | the Debian package, which launcher starts, updating, removing |
-| **make an app** | [Building](docs/building.md) | what to install, builds for a computer and for the CardputerZero, troubleshooting |
-| | [Making apps](docs/make-apps.md) | from the first app to one that others can use |
-| | [The ./qubix command](docs/qubix.md) | every command with its output, and where files go |
-| **build or change Qubix OS** | [Building](docs/building.md) | the same guide: the system, the emulator and their tests |
-| | [How it works](docs/how-it-works.md) | the kit, the emulator, the app interface and tests |
-| | [Design](docs/design.md) | what each screen should do, and why |
-| | [Plan](docs/plan.md) | the current step, what is next and what is done |
-| **test hardware** | [Hardware tests](docs/hardware-tests.md) | what to try with a cap, a tag or a remote, and what should happen |
-| | [Device](docs/device.md) | chips, caps, and what is checked or still to check |
+| **use it** | [Using Qubix OS](docs/use/README.md) | the keys, the screens, and each app: what it does and what doesn't work yet |
+| **install it** | [Installing Qubix OS](docs/use/install.md) | the Debian package, which launcher starts, updating, removing |
+| **make an app** | [Building](docs/make/set-up.md) | what to install, builds for a computer and for the CardputerZero, troubleshooting |
+| | [Making apps](docs/make/README.md) | from the first app to one that others can use |
+| | [The ./qubix command](docs/make/commands.md) | every command with its output, and where files go |
+| **build or change Qubix OS** | [Building](docs/make/set-up.md) | the same guide: the system, the emulator and their tests |
+| | [How it works](docs/develop/README.md) | the kit, the emulator, the app interface and tests |
+| | [Design](docs/develop/README.md) | what each screen should do, and why |
+| | [Plan](docs/develop/plan.md) | the current step, what is next and what is done |
+| **test hardware** | [Hardware tests](docs/develop/hardware-tests.md) | what to try with a cap, a tag or a remote, and what should happen |
+| | [Device](docs/develop/hardware.md) | chips, caps, and what is checked or still to check |
 
 ## Build and test
 
@@ -113,7 +113,7 @@ zig build && cd emulator && cargo test      # the emulator, including the real s
 cd scripts/qubix && dune test               # the ./qubix command
 ```
 
-Start each line in the folder of the repository. [Building](docs/building.md) explains more.
+Start each line in the folder of the repository. [Building](docs/make/set-up.md) explains more.
 
 The snapshot tests compare every screen with a saved image. If a screen changes on purpose,
 `zig build snapshots` accepts the new images. Look at them first. `cargo run --example
@@ -132,7 +132,7 @@ documentation_images`, in `emulator/`, renders the images of the emulator in the
 
 Every change is built and tested on macOS, Linux and Windows, and the system is built for the
 device. No release has been published yet. Every automatic build keeps the emulator with Qubix OS and its
-apps, and the Debian package for the device, as downloads: see [ready-made programs](docs/building.md#ready-made-programs).
+apps, and the Debian package for the device, as downloads: see [ready-made programs](docs/develop/build.md#ready-made-programs).
 
 ## Licence
 

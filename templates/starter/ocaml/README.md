@@ -24,7 +24,7 @@ cd ../../..    # the Qubix repository
 ```
 
 `./qubix` needs OCaml 5 with dune, Zig and Rust.
-[What it needs](../../../docs/qubix.md#what-it-needs) says where to get them.
+[What it needs](../../../docs/make/commands.md#what-it-needs) says where to get them.
 
 ## Desktop build
 
@@ -45,7 +45,7 @@ cd ../../../emulator
 cargo run -- ../apps/my-app/zig-out/bin/my_app
 ```
 
-[Building](../../../docs/building.md) has the details for each system.
+[Building](../../../docs/make/set-up.md) has the details for each system.
 
 ## CardputerZero build
 
@@ -76,8 +76,8 @@ AGENTS.md                 short rules for AI agents that work on this app
 - **Save settings.** `Qubix.config_path` gives the path of a file such as `my-app.conf` in the
   folder where Qubix apps keep their settings.
 
-[Making apps](../../../docs/make-apps.md) explains these steps, and
-[How it works](../../../docs/how-it-works.md#apps-from-a-template) what the kit does.
+[Making apps](../../../docs/make/README.md) explains these steps, and
+[How it works](../../../docs/make/how-an-app-works.md#apps-from-a-template) what the kit does.
 
 ## Licence
 
