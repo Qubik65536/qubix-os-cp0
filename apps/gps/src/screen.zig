@@ -118,6 +118,8 @@ pub const Gps = struct {
     silent_ms: u32 = 0,
     /// The home folder, where tracks are saved.
     home: []const u8 = "",
+    /// Keeps the last fix for other apps. Without a path it keeps nothing.
+    fixes: kit.place.FixKeeper = .{},
     /// The time zone that names the tracks.
     zone: kit.time.Zone = .utc,
     /// The time in seconds since 1970, for the tests; else the real clock.
@@ -128,6 +130,18 @@ pub const Gps = struct {
     notice_len: usize = 0,
     notice_left_ms: u32 = 0,
 
+    /// Keeps where the device is for other apps, such as Satellites, which can't read the port
+    /// while this app does. A played file isn't where the device is.
+    fn keepFix(self: *Gps) void {
+        const reading = self.reading;
+        if (self.source != .device or !reading.has_fix) return;
+        self.fixes.offer(self.io, .{ .at = self.now(), .place = .{
+            .latitude = reading.latitude orelse return,
+            .longitude = reading.longitude orelse return,
+            .altitude_km = (reading.altitude orelse 0) / 1000,
+        } });
+    }
+
     /// One sentence. GGA ends a second, so the point goes into the track then.
     fn take(self: *Gps, line: []const u8) void {
         const kind = nmea.apply(line, &self.reading);
@@ -135,7 +149,9 @@ pub const Gps = struct {
             self.silent_ms = 0;
             self.was_heard = true;
         }
-        if (kind != .gga or !self.recording) return;
+        if (kind != .gga) return;
+        self.keepFix();
+        if (!self.recording) return;
         const reading = self.reading;
         if (!reading.has_fix or reading.latitude == null or reading.longitude == null) return self.track.lose();
         const time = reading.time orelse .{ 0, 0, 0 };
@@ -454,9 +470,16 @@ test "a device is read until nothing is left, however much waits" {
     try directory.dir.writeFile(io, .{ .sub_path = "port", .data = sample ++ "$GPRMC,1" });
     const port = try directory.dir.openFile(io, "port", .{});
     defer port.close(io);
-    test_gps = .{ .io = io, .source = .{ .device = port } };
+    var home: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    var fix_path: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const folder = home[0..try directory.dir.realPath(io, &home)];
+    test_gps = .{ .io = io, .source = .{ .device = port }, .fixed_now_s = 1766361600 };
     const gps = &test_gps;
+    gps.fixes.path = try std.fmt.bufPrint(&fix_path, "{s}/state/last-fix", .{folder});
     gps.tick(250);
+    // Other apps find the fix.
+    var fix: [96]u8 = undefined;
+    try std.testing.expectStringStartsWith(try directory.dir.readFile(io, "state/last-fix", &fix), "1766361600 ");
     var last: nmea.Reading = .{};
     var lines = std.mem.splitScalar(u8, sample, '\n');
     while (lines.next()) |line| _ = nmea.apply(line, &last);

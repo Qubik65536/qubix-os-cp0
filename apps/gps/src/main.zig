@@ -30,6 +30,7 @@ const port_missing = "Put enable_uart=1 in /boot/firmware/config.txt and restart
 
 var power: kit.caps.Power = .{};
 var problem_buffer: [200]u8 = undefined;
+var fix_path: [std.Io.Dir.max_path_bytes]u8 = undefined;
 
 /// The settings of a port that only listens. By default a serial port is set up for a person at
 /// a terminal: it echoes what arrives, so every sentence would go back to the receiver. The
@@ -153,6 +154,7 @@ pub fn main(init: std.process.Init) !void {
     if (try kit.caps.Check.isAsked(init)) return check(init.io);
     defer power.off();
     gps = .{ .io = init.io, .home = kit.paths.home(init.environ_map) orelse "", .zone = .load(init.io, init.environ_map) };
+    gps.fixes.path = kit.place.fixPath(init.environ_map, &fix_path) orelse "";
     if (init.environ_map.get("QUBIX_GPS")) |path| {
         gps.source = openSource(init.io, path) catch |err| blk: {
             std.log.info("can't read {s}: {t}", .{ path, err });

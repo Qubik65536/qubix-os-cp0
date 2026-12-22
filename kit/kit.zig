@@ -43,8 +43,12 @@ pub const clipboard = @import("clipboard.zig");
 pub const dbus = @import("dbus.zig");
 /// Debian packages: valid names and versions, which version is newer, and what dpkg has installed.
 pub const debian = @import("debian.zig");
+/// A round dial with north at the top, for the sky and for a radar.
+pub const dial = @import("dial.zig");
 /// The example of the system's tour that the app was opened for, and how it reports it done.
 pub const example = @import("example.zig");
+/// Places on the Earth: distance, bearing, and where to look for something in the sky.
+pub const geo = @import("geo.zig");
 /// A second run of the app's own program, with root if it needs it, for a change of the system
 /// that is put back when the app ends.
 pub const helper = @import("helper.zig");
@@ -52,8 +56,12 @@ pub const helper = @import("helper.zig");
 pub const paths = @import("paths.zig");
 /// A small picture, such as the one an official app brings, in the colours of the theme.
 pub const picture = @import("picture.zig");
+/// Where the user is, from GPS or by hand, and the screen that sets it.
+pub const place = @import("place.zig");
 /// PNG files: reads them row by row, and writes their parts.
 pub const png = @import("png.zig");
+/// Runs a program that receives with a USB receiver, and says why when it can't.
+pub const rtl_sdr = @import("rtl_sdr.zig");
 /// Screenshots, which the system takes with Fn+J.
 pub const screenshot = @import("screenshot.zig");
 pub const settings = @import("settings.zig");
@@ -335,5 +343,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, apt, audio, canvas, caps, child, clipboard, command, date, dbus, debian, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, png, screenshot, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
+    _ = .{ app, apt, audio, canvas, caps, child, clipboard, command, date, dbus, debian, dial, event, example, fitting, font, geo, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
 }
