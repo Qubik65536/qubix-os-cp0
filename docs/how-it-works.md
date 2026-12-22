@@ -838,10 +838,13 @@ doesn't count. See [design](design.md#first-boot-and-keyboard-guide) for what ea
 
 ## Apps from a template
 
+[The ./qubix command](qubix.md) shows how to use each command. This part explains what a new app
+is made of.
+
 `./qubix` is a small shell launcher. It runs the [command](../scripts/qubix/bin/main.ml),
-written in OCaml and built by dune on first use. The command creates, builds, runs and tests
-apps. Its work lives in [lib](../scripts/qubix/lib): app names and `app.conf`, copying a
-template, and the changes a Zig manifest needs.
+written in OCaml and built by dune on first use. Its work lives in [lib](../scripts/qubix/lib):
+app names and `app.conf`, copying a template, the changes a Zig manifest needs, and the device
+over ADB.
 
 **Built: the Counter starter.** `./qubix new <language> <app>` makes a small working app with
 a test, in Zig, C++, Rust or OCaml. It has two parts to edit: the entry point, which registers
@@ -1375,6 +1378,9 @@ open page. No Linux settings or network connections change.
 
 ## On the device
 
+[The ./qubix command](qubix.md#open-qubix-os-on-the-device) shows how to use Qubix OS on a device.
+This part explains how it gets there.
+
 `./qubix push` ([device.ml](../scripts/qubix/lib/device.ml)) builds the root for arm64 Linux at
 render scale 1 into `zig-out/device`, and reaches the device over ADB, which runs as root
 there. A small shell script, `device.sh`, does the work on the device:
@@ -1383,14 +1389,24 @@ there. A small shell script, `device.sh`, does the work on the device:
    Qubix runs as, and its systemd user service is the stock launcher. No user or service name
    is written in the repository.
 2. `push` copies the programs to `~/qubix-dev/bin` with `adb push --sync`, which skips
-   unchanged files. An app of one's own is built with its `zig build device` step and goes
-   into the apps folder under `~/qubix-dev/home`.
+   unchanged files. An app of one's own is built with its `zig build device` step and
+   installed, as below.
 3. `start` saves the service's name, stops it, and starts `qubix-system` as that user in a
    session of its own, so it keeps running when ADB disconnects. `QUBIX_HOME`,
    `QUBIX_APPS` and `QUBIX_SETUP` point into `~/qubix-dev`, and standard error goes to
    `~/qubix-dev/qubix.log`.
 4. When `qubix-system` ends, by `./qubix stop`, a crash or a signal, a trap in the script
    starts the stock launcher again.
+
+**Installing one app.** `./qubix install --device` first asks the device whether Qubix was pushed
+and whether the app is a built-in one, since a build takes longer than that. It then builds the
+app and copies its program, `app.conf` and `icon.txt` to `~/qubix-dev/incoming`. When all of them
+are there, the script gives them to the user and moves the folder to
+`~/qubix-dev/home/.local/share/qubix/apps/<name>`, so Home never finds half an app. Home reads that
+folder at its start and each time an app leaves the front
+([system.zig](../system/system.zig), `resumed`); nothing tells a Home in front about a new app.
+`uninstall --device` and `apps --device` run commands of the same script, which goes to the device
+on standard input, so they don't depend on the version that the last push left there.
 
 `./qubix screenshot` reads one frame from `/dev/fb_lcd` and writes it as a PNG. `./qubix key`
 writes Linux input events into the keyboard's event file. Every program that reads the
@@ -1406,6 +1422,10 @@ keys.
   both app interfaces. [headless.zig](../system/headless.zig) runs the system with GPS and Editor beside it: GPS
   records a walk for 15 seconds, 10 of them behind Editor, and must end on the same frame as a GPS that stayed in
   front. Then Editor is closed in the switcher and must leave its draft.
+- **Tests of `./qubix`**, `dune test` in `scripts/qubix`, make a new app in each language and check
+  that the samples and names in this document match the code. For the device commands they put
+  stand-ins for `adb` and `zig` first on the `PATH` and run the real device script on a temporary
+  folder. They never reach a real device.
 - **Window tests** click keys and panel controls in a headless window.
 - **Template comparison**: `./qubix compare` runs every demo of two or more templates with the
   same events and checks that their frames are the same: the four catalogues in
@@ -1438,4 +1458,4 @@ See [Build and test](../README.md#build-and-test) for the commands.
 
 ---
 
-[README](../README.md#documentation) · [Design](design.md) · [Plan](plan.md) · **How it works** · [Device](device.md)
+[README](../README.md#documentation) · [Using Qubix OS](user-guide.md) · [The ./qubix command](qubix.md) · [Design](design.md) · [Plan](plan.md) · **How it works** · [Device](device.md)
