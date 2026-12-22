@@ -303,21 +303,30 @@ fn userOf(environment: *const std.process.Environ.Map) std.posix.uid_t {
     return std.os.linux.getuid();
 }
 
+/// The folder of the records: in memory, gone after a restart as the values are. Without a login
+/// session there is none under /run/user. A link in its place isn't followed.
+fn openFolder(io: std.Io, places: []const []const u8, owner: ?std.posix.uid_t) !std.Io.Dir {
+    const cwd = std.Io.Dir.cwd();
+    for (places) |path| {
+        cwd.createDir(io, path, .default_dir) catch |err| if (err != error.PathAlreadyExists) continue;
+        if (owner) |uid| helpers.giveTo(path, uid) catch {};
+        return cwd.openDir(io, path, .{ .follow_symlinks = false }) catch continue;
+    }
+    return error.NoFolder;
+}
+
 /// The step of the helper: holds what the cap needs while the app runs.
 pub fn hold(keeper: *helpers.Keeper, need: []const Item) void {
     if (builtin.os.tag != .linux) return keeper.failed("Not on this system", .{});
     const io = keeper.io;
     const uid = userOf(keeper.environment);
-    var path: [64]u8 = undefined;
-    // In memory, gone after a restart as the values are.
-    const folder_path = std.fmt.bufPrint(&path, "/run/user/{d}/qubix", .{uid}) catch unreachable;
-    std.Io.Dir.cwd().createDirPath(io, folder_path) catch {};
-    if (std.os.linux.geteuid() == 0) helpers.giveTo(folder_path, uid) catch {};
-    const folder = std.Io.Dir.cwd().openDir(io, folder_path, .{ .follow_symlinks = false }) catch |err| {
-        std.log.info("cap: {s}: {t}", .{ folder_path, err });
-        return keeper.failed("No folder {s}", .{folder_path});
-    };
-    var held: Hold = .{ .board = .{ .io = io }, .folder = folder, .user = if (std.os.linux.geteuid() == 0) uid else null };
+    const owner = if (std.os.linux.geteuid() == 0) uid else null;
+    var buffers: [2][64]u8 = undefined;
+    const folder = openFolder(io, &.{
+        std.fmt.bufPrint(&buffers[0], "/run/user/{d}/qubix", .{uid}) catch unreachable,
+        std.fmt.bufPrint(&buffers[1], "/dev/shm/qubix-{d}", .{uid}) catch unreachable,
+    }, owner) catch return keeper.failed("No folder for the power's state", .{});
+    var held: Hold = .{ .board = .{ .io = io }, .folder = folder, .user = owner };
     var failed: Item = .power;
     held.takeAll(need, &failed) catch |err| {
         std.log.info("cap: {s}: {t}", .{ failed.name(), err });
@@ -524,6 +533,28 @@ test "the value found is kept when a helper was killed" {
     try next.takeAll(&need, &failed);
     next.release();
     try fake.expectUntouched();
+}
+
+test "the records go to the first folder that can be there" {
+    if (!helpers.supported) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var here: [900]u8 = undefined;
+    const path = here[0..try directory.dir.realPathFile(io, ".", &here)];
+    var buffers: [3][1000]u8 = undefined;
+    var places: [3][]const u8 = undefined;
+    // No session, a link that someone put there, and one that works.
+    for (&places, &buffers, [_][]const u8{ "no/session", "link", "shm" }) |*place, *buffer, name| place.* = try std.fmt.bufPrint(buffer, "{s}/{s}", .{ path, name });
+    try directory.dir.symLink(io, ".", "link", .{});
+    for (0..2) |_| {
+        const folder = try openFolder(io, &places, null);
+        defer folder.close(io);
+        try folder.writeFile(io, .{ .sub_path = "found", .data = "" });
+    }
+    try directory.dir.access(io, "shm/found", .{});
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "no", .{}));
+    try std.testing.expectError(error.NoFolder, openFolder(io, places[0..2], null));
 }
 
 test "a link in the user's folder isn't followed" {
