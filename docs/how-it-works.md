@@ -512,10 +512,44 @@ save never leaves half a file. On the device every app starts with the saved the
 emulator its panel chooses the theme, and a theme changed in Settings applies when Settings
 quits. Nothing else reaches the hardware yet.
 
+### The order of Home
+
+[layout.zig](../system/layout.zig) keeps which app is on which page. It saves the order in
+`home.conf` beside the settings file, with a line for each page and one for the hidden apps:
+
+```
+# The order of Home: a line for each page, and one for the hidden apps.
+page settings, files, terminal, network, ssh, tailscale
+page gps, messages, pixel-pet
+hidden scope
+```
+
+The file only orders apps. The system first lists the apps there are, then puts them where the
+file says. An app without a place is added at the end; a built-in app goes to the page of its
+kind when that still has room. Unknown names and broken lines are passed over, so a damaged file
+costs the order and never an app. The system writes the file when the order changes or an app
+is new, under a temporary name that it renames, as with the settings. Without the file, Home
+starts with the order in [apps.zig](../system/apps.zig). To go back to it, choose **Reset
+Home** in the menu of a tile, or delete the file while the system isn't running.
+
+[home.zig](../system/home.zig) draws the tiles and has the menu that Tab opens. Home gets the
+tap when Tab is let go, as a hold locks. While a tile is carried it works on the same layout
+and keeps the one before, which Esc brings back.
+
+### The programs of the built-in apps
+
 The apps that come with the system live in `apps/<name>`, such as
 [Calculator](../apps/calculator), and build on their own there. The root build also makes
 each one as `qubix-<name>` beside `qubix-system`, which runs it from its Home tile in the
-same way. A built-in tile without its program still shows a placeholder. Apps that read Linux
+same way. A built-in tile without its program still shows a placeholder.
+
+The demos come along the same way: `qubix-catalogue` is the app in `templates/zig`, and
+`qubix-christmas-tree` is built by cargo. Home shows a demo only when its program is there, so
+a build without Rust leaves the tree out and says so. For the device Rust needs its library
+once: `rustup target add aarch64-unknown-linux-gnu`. A release for Windows has no tree. Without the
+demo's program, an app of the same name that you installed shows with the installed apps.
+
+Apps that read Linux
 files, such as [Network](../apps/network), take `QUBIX_LINUX_ROOT`: a folder that stands in for
 `/`, so the emulator can show simulated files such as `apps/network/sample`. [GPS](../apps/gps)
 reads `QUBIX_GPS`: a serial port, or a file of NMEA sentences that it plays back a second at
@@ -667,8 +701,8 @@ gets its ticks and no keys. A screen without the Ui calls `kit.help.offer(contex
 
 Installed apps live in `QUBIX_APPS`, or else `~/.local/share/qubix/apps`, the same place on
 the device and on a computer. Each has its own folder with `app.conf`, `icon.txt` and the
-program, called `app`. [installed.zig](../system/installed.zig) reads them when the system
-starts.
+program, called `app`. [installed.zig](../system/installed.zig) reads up to 96 of them when the
+system starts and after an app quits.
 
 `context` contains the theme and the device status. An app never uses a literal colour. It uses a
 [colour role](design.md#themes) such as `theme.main` or `theme.highlight`, and the theme file defines the colour. A new theme is
@@ -725,6 +759,7 @@ build says which limit and where.
 | [`ui.input`](../kit/ui/components.zig) | None | A `TextField`; `ui.focus = field;` gives it the candidates and a word's hints | Fields, as `TextField` |
 | [`ui.scrollBar`](../kit/ui/components.zig) | None | The part of a long list in view, and nothing when every row shows | A thumb of `@max(1, @divTrunc(height * visible, total))` pixels |
 | [`ui.tile`](../kit/ui/components.zig) | None | An icon and a name, as on Home; `.size(102, 62)` | None |
+| [`Marquee`](../kit/marquee.zig) | `elapsed_ms: u32 = 0` | `offset(hidden)`, how far a line that is too long has moved, and `tickInterval(hidden)`, null when it fits | Rests 1 s at each end, 30 pixels a second between; `restart` it for another line |
 | [`ui.pair`, `ui.descriptionList`](../kit/ui/components.zig) | `label_width: ?i32 = null, selected: bool = false`; a list's `selected: ?usize = null` | Labels and values in two columns | Pairs, as labels through the C interface |
 | [`ui.selectable`, `ui.selectableTile`, `ui.selectedRole`](../kit/ui/components.zig) | None | The selected look on a box of the app's own, filled or framed as the theme says | None |
 | [`ui.accordion`](../kit/ui/accordion.zig) | `selected: bool = false, disabled: bool = false` | A header, and the body when open | None |

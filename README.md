@@ -51,6 +51,7 @@ cargo run
 | move | F X Z C, or the arrow keys |
 | open, and go back | Enter, and Esc |
 | search | Space, then type |
+| move or hide a tile, give it a key | tap Tab on it |
 | see all keys of a screen | click **fn** on the device, then **H** |
 | open the side panel, with the skin, theme and simulated battery | right-click the device, or Cmd and . (Ctrl and . on Linux and Windows) |
 | quit | Cmd Q (Ctrl Q on Linux and Windows) |

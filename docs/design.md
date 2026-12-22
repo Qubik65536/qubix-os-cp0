@@ -72,7 +72,7 @@ launcher. See the [device test plan](plan.md#8-on-the-device).
  prompt                              signal   time   battery
  ┌────────────┐ ┌────────────┐ ┌────────────┐
  │ selected   │ │ tile:      │ │            │     six tiles per page,
- │            │ │ icon, name │ │            │     one page per group
+ │            │ │ icon, name │ │            │     one page per kind
  └────────────┘ └────────────┘ └────────────┘
  ┌────────────┐ ┌────────────┐ ┌────────────┐
  │            │ │            │ │            │
@@ -89,46 +89,86 @@ launcher. See the [device test plan](plan.md#8-on-the-device).
   A full battery that stays on the charger drops to about 97% before it charges again. That is
   normal, and spares it.
 - At the right edge you get to the next page, at the left edge to the one before.
-- Apps you installed through the store before switching get their own group.
-- Apps you install yourself come after the built-in pages. See [installed apps](#installed-apps).
+- The dots show the page. When they don't fit beside the hints, or there are more than 12
+  pages, the bar shows a number instead, such as `7/18`.
+- Tab opens the [menu of a tile](#the-menu-of-a-tile), which moves and hides it.
 
 **Why tiles?** They are easy to read and to hit with four keys. For speed there is search.
 
 Every tile opens a first version of its app. See [the tools](#tools-in-the-first-version) for
 what each does and [which network tools are on the first page](#network-ssh-and-tailscale).
 
+### Pages
+
+**Built on Dec 21, 2026; tested headless, not yet on the device.** The apps that come with
+the system have a page for each kind, in this order:
+
+| Page | Apps |
+| --- | --- |
+| System | settings, files, terminal, network, ssh, tailscale |
+| Radio and hardware | keyboard, gps, messages, listener, nfc, infrared |
+| Tools | store, calculator, camera, recorder, scope, tracker |
+| Code | editor, python, ocaml, rust, go |
+| Games | trace, bank-shot, key-lab |
+| Demos | catalogue, christmas-tree |
+
+The page of demos shows only the demos that were built with the system.
+[Installed apps](#installed-apps) come after these pages, the newest last. This is the order
+Home starts with, and you can change all of it.
+
+| The demos | More pages than dots |
+| --- | --- |
+| ![The page of demos: catalogue and christmas-tree](pictures/home-demos.png) | ![Home with many installed apps: the bar shows the page as a number](pictures/home-many.png) |
+
+### The menu of a tile
+
+**Built on Dec 21, 2026; tested headless, not yet on the device.** Tap Tab on a tile. Holding
+Tab still [locks](#esc-and-tab).
+
+| Tab | Move | Favourite key |
+| --- | --- | --- |
+| ![The menu of files: Move, Favourite key, Hide and Reset Home](pictures/home-menu.png) | ![Files carried to the second page, with a frame around it](pictures/home-move.png) | ![The four favourite keys and what each opens](pictures/home-favourite.png) |
+
+- **Move** carries the tile with `F X Z C`, also over the edge to another page or to a new
+  last page. On a full page it changes places with the tile there; on others it goes in between.
+  Enter drops it, and Esc puts everything back.
+- **Favourite key** gives the app `7`, `8`, `9` or `0` ([number keys](#number-keys-on-home)).
+  An app has one favourite key. Press its own key again to take it away.
+- **Hide** takes the tile off Home. [Search](#search) still finds the app, with **Hidden** as
+  its second line, and Tab there puts it back on Home. Settings and the last tile can't be
+  hidden, so there is always a way back.
+- **Reset Home** brings back the first order and every hidden app. It asks first, with Keep
+  selected. Favourite keys stay as they are.
+
+Home keeps the order in `home.conf` beside the settings file, also through a restart. An app
+that the file doesn't name is added at the end, so a broken file never loses an app
+([how it works](how-it-works.md#the-order-of-home)).
+
+### Long names
+
+**Built on Dec 21, 2026; tested headless, not yet on the device.** A name too long for its
+tile is cut and ends in `~`. Select the tile, and after a second the name scrolls to its end,
+waits a second and starts over. The title of a tile's menu does the same. The system asks for
+frames only while a name scrolls on the lit screen.
+
+| Selected | Three seconds later |
+| --- | --- |
+| ![The tile moon-phase~ selected](pictures/home-installed.png) | ![The same tile, showing the end of moon-phase-calendar](pictures/home-scrolled.png) |
+
 ### Number keys on Home
 
-**Built.** Each tile shows its position, and a favourite has a filled badge. `1` to `6`
-open the visible tiles; `7`, `8`, `9` and `0` open the favourites from any page. The
-favourites are kept in the settings file, messages, ssh, terminal and files by default,
-until the planned app menu can change them. Digits still type in Search and reach apps.
-Tested headless.
-
-Press a number to open an app directly from Home.
+**Built.** Press a number to open an app directly from Home. Tested headless.
 
 - **`1` to `6`** follow the visible tiles, left to right across the top row,
   then the bottom row. Each tile shows its position in the top right.
-- **`7`, `8`, `9` and `0`** each open a favourite from any Home page.
+- **`7`, `8`, `9` and `0`** each open a favourite from any Home page, also a hidden one.
   A filled badge beside the position shows the favourite key. Either key
   opens the app when its tile is visible.
 
-| Sketch · Page one | Sketch · Page two |
-| --- | --- |
-| ![Files has position 2 and favourite key 0 on the first page.](pictures/sketch-home-keys.png) | ![Messages has position 2 and favourite key 7 on the second page.](pictures/sketch-home-pins.png) |
-
-These sketches use today's grid and example favourites. Here `2` opens Files
-on page one and Messages on page two. Pressing `7` opens Messages from either.
-Keys `1` to `6` need no setup. Count from left to right across the top row,
-then the bottom row. Look for the filled badge to find a favourite.
-
-**Sketch · assigning a favourite.** In the [tour](#explore-the-launcher)
-open **Shortcuts and favourites** (`#pins`). Slot `7` starts empty. Select Messages,
-tap Tab and press `7`. Its badge appears on the tile. Press `7` from
-either page to open Messages. For an occupied slot, repeat the number to
-replace it or press Esc to cancel. Holding Tab still locks the device.
-Restarting the exercise resets the badges. Keep a tap of Tab for the
-[app menu](plan.md#design-review) and a hold for Lock.
+For example, `2` opens Files on page one and GPS on page two, and `7` opens Messages from
+either. The favourites are messages, ssh, terminal and files until you change them in the
+[menu of a tile](#the-menu-of-a-tile). They are kept in the settings file. To try it in the
+browser, open **Shortcuts and favourites** (`#pins`) in the [tour](#explore-the-launcher).
 
 `F/X/Z/C` and Enter still work. Press Space to [search](#search). In Search,
 numbers type into the query. Apps keep their own number keys.
@@ -201,8 +241,7 @@ A modified key must not trigger the plain tap or hold action.
 Help uses Fn+H because the H key prints **help** in orange, the Fn layer.
 It never types, so it works in text fields too. In a browser, F1 stands in.
 
-One of these is planned: the menu of a Home tile on a tap of Tab. The others are built. The
-[modifiers](device.md#checked-on-a-device) are checked on the device.
+All of these are built. The [modifiers](device.md#checked-on-a-device) are checked on the device.
 
 ### Help on Fn+H
 
@@ -245,11 +284,14 @@ value. Fn+L and Fn+M move three results. The input language switch is still plan
 Tested headless.
 
 Space will search apps and individual [settings](#settings) together.
-Names that start with the query still come first. Use the same
+Names that start with the query still come first. An app that is [hidden](#the-menu-of-a-tile)
+on Home shows **Hidden** instead of App, and Tab puts it back. Use the same
 [input language switch](#simplified-chinese-input) as in other text fields.
 
 Three results fit on screen. The second line shows **App** or the setting's
 category and current value. You can check a setting without opening it.
+
+![Search with a hidden app: Hidden below its name, and tab show on home in the hints](pictures/search-hidden.png)
 
 | Sketch · Search for `s` | Sketch · Return after changing the timeout |
 | --- | --- |
@@ -378,9 +420,11 @@ commands help with checks on the device:
 
 ![Home with two installed apps on a page after the built-in ones](pictures/home-installed.png)
 
-**Built.** An installed app appears on Home after the built-in pages, six to a page, in
-order of name. Its tile shows the app's own icon. A name too long for a tile is cut and
-ends in `~`, as `christmas-~`; Search shows the whole name. Enter opens the app, and it
+**Built.** An installed app appears on Home after the pages of the built-in apps, at the end.
+Several new ones come in order of name. [Move](#the-menu-of-a-tile) puts them where you like,
+and a removed app leaves its place. Home shows up to 96. An app with the name of a built-in one
+isn't shown twice. Its tile shows the app's own icon, and a [long name](#long-names) scrolls
+while it is selected. Enter opens the app, and it
 gets the screen and the keys. Esc on its first screen quits it, and Home comes back with
 its tile selected. Holding Esc from anywhere goes Home and keeps it paused for the
 [app switcher](#app-switcher). The app starts with the theme and
@@ -416,8 +460,9 @@ tighten the cloud, S changes the snow and L turns the lights off. Each change sh
 value at the bottom for a moment, such as `Snow Heavy`. Fn+H opens a card with every key and
 its value; Esc closes it, and Esc again quits. Text over the scene uses the theme's colour
 roles. The palette and the other choices, except a pause, are kept in
-`~/.config/qubix/christmas-tree.conf`. Tested headless, and opened on the device on Dec 21, 2026. Try it with
-`./qubix run christmas-tree`.
+`~/.config/qubix/christmas-tree.conf`. Tested headless, and opened on the device on Dec 21, 2026. It comes
+with the system, on the page of [demos](#pages), when Rust is there to build it. `./qubix run
+christmas-tree` builds and opens it alone.
 
 ### App templates
 
@@ -1274,7 +1319,7 @@ Tab for completions. Enter runs the command.
 | --- | --- | --- |
 | ![A defined function, a bitwise and, a data size conversion and an error, with a plot typed at the prompt](pictures/calculator.png) | ![The search field and the first five tools with their examples](pictures/calculator-tools.png) | ![The square function traced at x = 2, y = 4](pictures/calculator-graph.png) |
 
-**Built.** The `calculator` tile at the end of Home's second page opens it. Expressions,
+**Built.** The `calculator` tile on the page of tools opens it. Expressions,
 functions, variables, your own functions, degrees and radians, the editable history, the
 searchable tools, complex numbers, graphs, programming and units all work as described
 below. The screens use the kit's layout: the prompt and the tools' search are the kit's
@@ -1399,7 +1444,7 @@ The details of the screens:
 | --- | --- | --- | --- |
 | ![main.zig in View with line 5 selected](pictures/editor.png) | ![The same line in Edit with the cursor after the semicolon](pictures/editor-edit.png) | ![Find square with the third of three matches selected](pictures/editor-find.png) | ![nihao spelled after the semicolon, with six candidates above the line](pictures/editor-pinyin.png) |
 
-**Built: the first version, on the kit's [layout](#layout-and-components).** The `editor` tile at the end of Home's second page opens
+**Built: the first version, on the kit's [layout](#layout-and-components).** The `editor` tile on the page of code opens
 `notes.md` in the home folder; Files opens any file. Each file on the command line gets a
 tab, and Ctrl+Tab switches between them. View and Edit work as described below. Ctrl+S
 saves atomically and keeps the original if the save fails. A read-only file isn't replaced:
@@ -1526,7 +1571,7 @@ The memory readings in these sketches are examples.
 
 ### Network, SSH and Tailscale
 
-Each will have its own tile on the first page of [Home](#home). [Keyboard and mouse](#keyboard-and-mouse) moves to a later page.
+Each has its own tile on the first page of [Home](#home). [Keyboard and mouse](#keyboard-and-mouse) is on the second.
 
 #### Network
 
@@ -2645,9 +2690,9 @@ Esc returns to the same framing.
 | --- | --- | --- |
 | ![The trace two moves from the first contact](pictures/trace.png) | ![The first beam bounced into a receiver, one of two](pictures/bank-shot.png) | ![QUBIX typed, X lit with ASCII 88](pictures/key-lab.png) |
 
-**Built.** Trace, Bank Shot and Key Lab each open as a standalone app, on Home's fifth
-page. Tested headless.
-The [developer catalogue](#app-templates) opens separately.
+**Built.** Trace, Bank Shot and Key Lab each open as a standalone app, on the page of
+games. Tested headless.
+The [developer catalogue](#app-templates) is on the page after it.
 
 #### Trace
 
@@ -2844,7 +2889,7 @@ screen, and the tour runs with the right clock and network.
 
 Finishing an exercise opens the guide once. It shows the result, what you
 learned and the next example. For example, pressing `C` three times on Home
-reaches page two. The recap shows the selected GPS tile and explains how
+reaches page two. The recap shows the selected Keyboard tile and explains how
 to cross the page boundary with `Z`.
 
 There is no countdown. Enter starts the next exercise, as it moves on in
@@ -2932,9 +2977,9 @@ During [keyboard practice](#practise-the-keyboard), holds are simulated.
 | --- | --- | --- |
 | Home | [Navigation](#home), [Lock](#lock-screen), [Quick Controls](#quick-access-to-settings), [Settings](#settings) | Lock during a search and unlock to resume typing. Press D, then Esc to return Home. Press Space, type `quick` and press Enter. Press 3 for Airplane, then 7 for EXT power. |
 | Typing | [Search](#search), [bilingual input](#simplified-chinese-input), [Editor](#text-editor), [Calculator](#calculator) | Press Space to get the `~$` prompt. Press Fn+M, then Fn+L. Type `ssh`. In [Files](#files), Tab shows N, M, R and D; R renames. In Editor, press Enter, Ctrl+M, Fn+X and Ctrl+C to copy a selection, then Ctrl+Tab twice and Ctrl+F. Plot a curve in Calculator. |
-| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Try 2 on each page. Tap Tab on Messages, assign 7 and try it from page one. In Editor press Fn+Tab, Z and Backspace to close Settings, then Enter to resume GPS. |
+| Apps | [Store](#store), [number shortcuts](#number-keys-on-home), [app switcher](#app-switcher), [network tools](#network-ssh-and-tailscale) | Try 2 on each page. Tap Tab on GPS, press X and Enter for Favourite key, then 7, and try it from page one. In Editor press Fn+Tab, Z and Backspace to close Settings, then Enter to resume GPS. |
 | Sharing | [Messages](#lora-text-and-voice), [NFC](#nfc), [Camera](#camera), [keyboard and mouse](#keyboard-and-mouse) | Press Tab in Messages. Hold Space and release to see the incoming text. In Camera try C, 6, 4, Esc and Z. In Keyboard, press Enter for USB, Fn+Esc to send Escape, Fn+Space for Modes and 2 for Mouse. |
-| Sensors | [GPS](#gps-track-logging), [Audio scope](#audio-scope), [Sub-GHz listener](#sub-ghz-listener), [infrared remote](#infrared-remote) | Use C to compare readings, waveform and spectrum, or recent radio activity. In GPS, hold Esc, press 6 for Editor, then Fn+Tab, Z and Enter: GPS kept recording. In Infrared, tap Tab for Sound and again for TV. Press N for page two. |
+| Sensors | [GPS](#gps-track-logging), [Audio scope](#audio-scope), [Sub-GHz listener](#sub-ghz-listener), [infrared remote](#infrared-remote) | Use C to compare readings, waveform and spectrum, or recent radio activity. In GPS, hold Esc, press Space, E and Enter for Editor, then Fn+Tab, Z and Enter: GPS kept recording. In Infrared, tap Tab for Sound and again for TV. Press N for page two. |
 | Tools | [Terminal](#terminal), [Python](#python), [Recorder](#voice-recorder) and [Tracker](#chiptune-tracker), [games and demos](#games-and-demos) | Compare terminal widths and inspect script output. Press Space to record and R to save. Read Timed Notes, try a step pattern and explore the three standalone apps. |
 
 **Try both inputs.** The rename example starts in [Files](#files). Tab
