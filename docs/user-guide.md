@@ -47,7 +47,8 @@ To see them again, press Space on Home and type `tour` or `guide`.
 ![The home screen: a title bar, six tiles and a bar with key hints](pictures/home.png)
 
 Home shows your apps as tiles, six to a page. The pages are, in this order: system, radio and
-hardware, tools, code, games, and demos. The apps you installed come after them. The dots at the bottom right show
+hardware, tools, code, games, and demos. The apps you installed come after them, then
+[official apps](#official-apps). The dots at the bottom right show
 which page you are on. Moving past the edge of a page turns it. A name too long for its tile
 scrolls, so you can read all of it.
 
@@ -477,6 +478,28 @@ is a Debian package, so installing, updating or removing one
 
 **Not yet:** there is no Qubix server, so the Store is empty unless you give it a catalogue. The
 official CardputerZero catalogue is being added.
+
+### Official apps
+
+![Dice Cup, Pocket Radio and Star Chart below three installed apps](pictures/home-official.png)
+
+Apps from the official CardputerZero catalogue show on Home too. The ones in this picture are
+invented. Enter opens one. They weren't made for Qubix, so some keys differ:
+
+| Key | What it does |
+| --- | --- |
+| **Esc**, tapped | whatever the app does with it |
+| **Esc**, held for 3 seconds | **closes the app** and goes Home; save your work first |
+| **Tab**, held for 3 seconds | locks the screen; the app waits |
+| **Fn+Tab** | the open apps; opening another one closes the official app |
+
+No notice counts down while you hold a key. The orange keys for sound and brightness work, also
+without a notice. Apps for a terminal open in Terminal, with Terminal's keys.
+
+When an app fails at once, Home says so, such as `Pocket Radio ended: exit 1`.
+
+**Not yet:** apps that need root, such as some for the caps, end with that message. None of this has
+been tried on the device yet.
 
 ### Games and demos
 

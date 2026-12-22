@@ -113,8 +113,9 @@ the system have a page for each kind, in this order:
 | Demos | catalogue, christmas-tree |
 
 The page of demos shows only the demos that were built with the system.
-[Installed apps](#installed-apps) come after these pages, the newest last. This is the order
-Home starts with, and you can change all of it.
+[Installed apps](#installed-apps) come after these pages, the newest last, and so do
+[official apps](#official-apps-on-home). This is the order Home starts with, and you can change
+all of it.
 
 | The demos | More pages than dots |
 | --- | --- |
@@ -183,7 +184,8 @@ at once and never go Home or lock. Holding Tab locks, with the app paused
 behind the lock screen. Holding Esc goes Home and keeps the app paused, so the
 [app switcher](#app-switcher) can resume it, and Backspace there closes it. An app that
 works in the background, such as GPS while it records, keeps running instead of pausing
-(see [installed apps](#installed-apps)). Up to eight apps stay open; opening a ninth
+(see [installed apps](#installed-apps)). [Official apps](#official-apps-on-home) have rules of
+their own: holding Esc ends them. Up to eight apps stay open; opening a ninth
 ends the one used longest ago. On the device the system takes the keyboard for itself
 while no app is in front. Tested headless, and on the device with real presses on
 Dec 21, 2026.
@@ -468,6 +470,46 @@ runs, and the app waits, paused, behind the lock screen.
 
 Underneath it uses `zig build`, `cargo`, `dune`, and Zig's compiler for C++. Demos and small apps
 live in `apps/`; the command also takes a path to a folder anywhere else.
+
+### Official apps on Home
+
+| Official apps after three installed ones | One that failed |
+| --- | --- |
+| ![Dice Cup, Pocket Radio and Star Chart below three installed apps](pictures/home-official.png) | ![A message over the tiles: Pocket Radio ended: exit 1](pictures/home-official-failed.png) |
+
+The apps in these pictures are invented.
+
+**Built (Dec 21, 2026); tested headless with stand-ins, not yet on the device.** Home shows every
+official app that is installed. It finds them by their **desktop entries**: small text files, one
+for each app, with its name and its command.
+
+- They come after the installed apps, in order of name. Move, Hide and the favourite keys work as
+  for any app, and Search finds them, with **Official app** as the second line.
+- An app may have the name of a built-in one. Both show, and Home keeps their places apart.
+- The tile has one of Qubix's own icons, chosen from the app's category. *Still to decide: how
+  these tiles look.* Their own icons are colour pictures.
+- Enter opens the app. It gets the screen and the keyboard until it quits. Then Home draws again,
+  with its tile selected.
+- An app for a terminal (`Terminal=true`) opens in [Terminal](#terminal). The shell you have open
+  there stays open beside it.
+- When an app ends with an error within about 2 seconds, or can't start, Home says so, such as
+  `Pocket Radio ended: exit 1`. The message goes after 6 seconds or with the next key.
+- An app that needs root starts with `sudo`, which wants a password here. So it ends at once, with
+  that message. *Asking for the password is not built.*
+
+An official app isn't made for Qubix. It can't show a notice or put its work away when Qubix asks.
+So these keys differ for now. *Still to decide: which keys Qubix keeps.*
+
+| Key | Over an official app |
+| --- | --- |
+| Esc, tapped | goes to the app |
+| Esc, held for 3 seconds | ends the app and goes Home |
+| Tab, held for 3 seconds | locks; the app is paused and goes on after unlocking |
+| Fn+Tab | opens the switcher, with the app paused; opening any other app ends it |
+| Orange keys for sound and light | act as everywhere |
+
+No notice shows for any of them. **Why does opening another app end it?** A paused official app
+would keep the keys you type elsewhere, and act on all of them when it goes on.
 
 ### Sample apps
 
@@ -2708,7 +2750,8 @@ changed.
 
 **Built (Dec 21, 2026), not tried on the device yet.** The catalogue with its categories, search
 and details, and installing, updating and removing with `apt`. Tested headless with a stand-in
-for `apt` and a local web server, and with the real `apt` in a Debian container. Opening the apps from Home is not built yet.
+for `apt` and a local web server, and with the real `apt` in a Debian container. The apps open from
+[Home](#official-apps-on-home).
 
 - The title says which catalogue is shown, `store / official` or `store / qubix`, and a
   tap of Tab switches between them. Browse, Installed and Updates show the apps of that
@@ -2733,11 +2776,11 @@ for `apt` and a local web server, and with the real `apt` in a Debian container.
 - Esc cancels a download. Once `apt` runs nothing stops it, because half an install breaks the
   system: the details say so, and it goes on while the Store is out of the front or closed.
 - On a computer the Store only shows the official catalogue.
-- Home shows every installed app that has a desktop entry in the stock launcher's
-  applications folder. Enter gives it the screen and the keyboard until it quits, then Home
-  draws again. An entry with `Terminal=true` opens in [Terminal](#terminal). *Not built yet.*
+- [Home shows](#official-apps-on-home) every installed app that has a desktop entry in the stock
+  launcher's applications folder. *Built, not tried on the device yet.* A new app is there when you
+  leave the Store.
 - Still to decide: how their tiles look (their icons are colour pictures), and which keys Qubix
-  keeps while one has the screen.
+  keeps while one has the screen. Today's keys are a first version.
 
 In both catalogues the Store opens on **Browse**. Press `Z/C` to change tabs,
 `F/X` to move through apps and Enter to open details. Four apps fit on

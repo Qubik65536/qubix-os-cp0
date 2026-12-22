@@ -570,6 +570,53 @@ Home** in the menu of a tile, or delete the file while the system isn't running.
 tap when Tab is let go, as a hold locks. While a tile is carried it works on the same layout
 and keeps the one before, which Esc brings back.
 
+### Official apps
+
+[desktop.zig](../system/desktop.zig) reads the desktop entries of the
+[official apps](design.md#official-apps-on-home). They are the `.desktop` files in
+`/usr/share/APPLaunch/applications`, in the format of the
+[Desktop Entry Specification](https://specifications.freedesktop.org/desktop-entry-spec/latest/):
+
+```
+[Desktop Entry]
+Type=Application
+Name=Tide Table
+Exec=/opt/tide/tide --now
+Categories=Education;
+Terminal=false
+```
+
+- `Exec` is split into the program and its arguments as the specification says. No shell sees it.
+  Codes for files to open, such as `%U`, are left out.
+- Entries with `NoDisplay=true` or `Hidden=true` don't show. A broken one is left out, and the log
+  says why.
+- The system reads the folder at its start. When an app leaves the front it looks at the folder's
+  modification time, and reads the entries again only when that has changed.
+- In `home.conf` such an app is `official:` and the name of its file, such as
+  `official:tide-table`. An installed app can't have a name that starts with `official:`.
+
+`QUBIX_DESKTOP_ENTRIES` names another folder. Only Linux reads the usual one. The programs start in
+the folder above the entries. An app with `Terminal=true` runs as a command in Terminal.
+
+The kit runs the others as **foreign** programs (`Program.foreign`,
+[child.zig](../kit/child.zig)). Such a program draws and reads the keyboard by itself. It gets no
+pipe, so it hears of no focus, hold or level. `frontForeign` has all that the system's keys do to it:
+
+- Holding Esc sends SIGTERM to its process group, and SIGKILL a second later if it is still there.
+- Holding Tab, and Fn+Tab, stop the group with SIGSTOP. The system takes the keyboard at that
+  moment, so no key waits in the program's queue. SIGCONT continues it, after its last picture is
+  back on the display.
+- With another app in front the system can't take the keyboard, and keys would wait. So `open` ends
+  a paused foreign program before it opens another one.
+- A program that runs as root can't be paused or ended by the system. It keeps the front until it
+  quits.
+
+An app that opens programs can have `pub fn failed(self: *App, failure: kit.Failure) void`. It runs
+when a program couldn't start, and when a foreign one ended with an error within 2 seconds. Home shows
+its message there.
+
+Built, and tested with shell scripts as stand-ins; not yet tried on the device.
+
 ### The programs of the built-in apps
 
 The apps that come with the system live in `apps/<name>`, such as
@@ -891,8 +938,8 @@ gets its ticks and no keys. A screen without the Ui calls `kit.help.offer(contex
 
 Installed apps live in `QUBIX_APPS`, or else `~/.local/share/qubix/apps`, the same place on
 the device and on a computer. Each has its own folder with `app.conf`, `icon.txt` and the
-program, called `app`. [installed.zig](../system/installed.zig) reads up to 96 of them when the
-system starts and after an app quits.
+program, called `app`. [installed.zig](../system/installed.zig) reads up to 96 of them, together with
+the [official apps](#official-apps), when the system starts and after an app quits.
 
 `context` contains the theme and the device status. An app never uses a literal colour. It uses a
 [colour role](design.md#themes) such as `theme.main` or `theme.highlight`, and the theme file defines the colour. A new theme is
@@ -1646,7 +1693,8 @@ keys.
 - **Integration tests** start the real system as a child process, send it events and check the frames, through
   both app interfaces. [headless.zig](../system/headless.zig) runs the system with GPS and Editor beside it: GPS
   records a walk for 15 seconds, 10 of them behind Editor, and must end on the same frame as a GPS that stayed in
-  front. Then Editor is closed in the switcher and must leave its draft.
+  front. Then Editor is closed in the switcher and must leave its draft. Last, a script that stands in for an
+  official app draws over the display, and holding Esc must end it and bring Home back.
 - **Tests of `./qubix`**, `dune test` in `scripts/qubix`, make a new app in each language and check
   that the samples and names in this document match the code. For the device commands they put
   stand-ins for `adb` and `zig` first on the `PATH` and run the real device script on a temporary
