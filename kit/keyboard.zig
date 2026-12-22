@@ -46,6 +46,11 @@ const sym_codes = [_]struct { u16, u8 }{
     .{ 90, ',' }, .{ 91, '.' },  .{ 92, '/' }, .{ 93, '?' },
 };
 
+/// The number row, and what Shift types with it, as on a PC keyboard. The driver has nothing for Shift with
+/// a number.
+const digits = "1234567890";
+const digit_symbols = "!@#$%^&*()";
+
 /// Codes of a US keyboard: the character, and the one with Shift.
 const us_codes = [_]struct { u16, u8, u8 }{
     .{ 2, '1', '!' },   .{ 3, '2', '@' },  .{ 4, '3', '#' },   .{ 5, '4', '$' },  .{ 6, '5', '%' },
@@ -115,7 +120,7 @@ pub fn character(layout: Layout, code: u16, shift: bool) ?u8 {
     switch (layout) {
         .device => {
             for (sym_codes) |entry| if (entry[0] == code) return entry[1];
-            if (code >= 2 and code <= 11) return "1234567890"[code - 2];
+            if (code >= 2 and code <= 11) return (if (shift) digit_symbols else digits)[code - 2];
         },
         .us => for (us_codes) |entry| {
             if (entry[0] == code) return if (shift) entry[2] else entry[1];
@@ -126,7 +131,7 @@ pub fn character(layout: Layout, code: u16, shift: bool) ?u8 {
 
 /// The code that the keyboard of the device sends for a character that isn't a letter.
 pub fn deviceCode(typed: u8) ?u16 {
-    if (std.mem.indexOfScalar(u8, "1234567890", typed)) |index| return @intCast(index + 2);
+    if (std.mem.indexOfScalar(u8, digits, typed)) |index| return @intCast(index + 2);
     for (sym_codes) |entry| if (entry[1] == typed) return entry[0];
     return null;
 }
@@ -221,6 +226,21 @@ test "letters, digits and shift" {
     try std.testing.expectEqual('0', decoder.decode(11, 1).?.key.character);
     try std.testing.expect(decoder.decode(left_shift, 1) == null);
     try std.testing.expectEqual('M', decoder.decode(50, 1).?.key.character);
+}
+
+test "Shift with a number types the symbol of a PC keyboard, and says Shift, not Sym" {
+    var decoder: Decoder = .{ .layout = .device };
+    _ = decoder.decode(left_shift, 1);
+    for ("!@#$%^&*()", 2..) |wanted, code| {
+        const event = decoder.decode(@intCast(code), 1).?;
+        try std.testing.expect(event.key.character == wanted and event.shift and !event.sym);
+    }
+    // Sym with Shift gives the same symbol.
+    try std.testing.expectEqual('!', decoder.decode(26, 1).?.key.character);
+    _ = decoder.decode(left_shift, 0);
+    // The release still names the symbol that went down.
+    try std.testing.expectEqual('!', decoder.decode(2, 0).?.key.character);
+    try std.testing.expectEqual('1', decoder.decode(2, 1).?.key.character);
 }
 
 test "a release names the key that was pressed, even without its modifier" {

@@ -192,6 +192,11 @@ pub fn keys() -> Vec<Key> {
     keys
 }
 
+/// What Shift types with a number, as on a PC keyboard: `!` for `1`.
+fn shifted_digit(base: &str) -> Option<char> {
+    "1234567890".find(base).filter(|_| base.len() == 1).and_then(|index| "!@#$%^&*()".chars().nth(index))
+}
+
 /// The key name that an action produces with these modifiers. A modifier produces none. Fn with
 /// a named key that has nothing on the Fn layer, such as Tab, keeps the Fn: `fn+tab`. Shift
 /// is sent as `shift+`, and the app types a letter with it as its capital. Sym is sent as
@@ -206,6 +211,8 @@ pub fn key_name(action: KeyAction, modifiers: StickyModifiers) -> Option<String>
         format!("fn+{base}")
     } else if modifiers.symbol && !symbol.is_empty() {
         symbol.to_string()
+    } else if let (true, Some(typed)) = (modifiers.shift, shifted_digit(base)) {
+        typed.to_string()
     } else {
         base.to_string()
     };
@@ -299,6 +306,8 @@ mod tests {
         assert_eq!(key_name(named("h"), symbol).as_deref(), Some("sym+<"));
         assert_eq!(key_name(named("1"), StickyModifiers { shift: true, ..symbol }).as_deref(), Some("shift+sym+!"));
         assert_eq!(key_name(named("h"), shift).as_deref(), Some("shift+h"));
+        assert_eq!(key_name(named("1"), shift).as_deref(), Some("shift+!"));
+        assert_eq!(key_name(named("0"), shift).as_deref(), Some("shift+)"));
         assert_eq!(key_name(named("enter"), shift).as_deref(), Some("shift+enter"));
         let all = StickyModifiers { ctrl: true, alt: true, ..shift };
         assert_eq!(
