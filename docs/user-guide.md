@@ -484,7 +484,9 @@ Qubix's own catalogue is empty unless you give it one.
 ![Dice Cup, Pocket Radio and Star Chart below three installed apps](pictures/home-official.png)
 
 Apps from the official CardputerZero catalogue show on Home too. The ones in this picture are
-invented. Enter opens one. They weren't made for Qubix, so some keys differ:
+invented. Each shows its own picture in the colours of your theme, or one of Qubix's icons when it
+has none that Qubix can read. The pictures weren't tried on the device yet. Enter opens an app. They
+weren't made for Qubix, so some keys differ:
 
 | Key | What it does |
 | --- | --- |

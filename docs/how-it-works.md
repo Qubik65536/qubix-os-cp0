@@ -592,11 +592,27 @@ Terminal=false
   says why.
 - The system reads the folder at its start. When an app leaves the front it looks at the folder's
   modification time, and reads the entries again only when that has changed.
+- `Icon` names the app's picture: a path from `/usr/share/APPLaunch`, the name of a file in its
+  `share/images`, or an absolute path.
 - In `home.conf` such an app is `official:` and the name of its file, such as
   `official:tide-table`. An installed app can't have a name that starts with `official:`.
 
 `QUBIX_DESKTOP_ENTRIES` names another folder. Only Linux reads the usual one. The programs start in
 the folder above the entries. An app with `Terminal=true` runs as a command in Terminal.
+
+**Pictures.** The picture is a PNG file, read together with the entries.
+[png.zig](../kit/png.zig) reads it row by row, and [picture.zig](../kit/picture.zig) shrinks it to
+28 by 28 pixels, each the average of the area it covers. It keeps one byte of brightness and one of
+opacity for each pixel: 1568 bytes for an app, and 147 KB for 96 of them. The system has room for
+two such sets, as Home still shows the old list while the next is read. The colours come from the
+theme while drawing (`Tones`). The brightness is spread over the whole range first, without the
+darkest and the brightest 2 percent.
+
+The files come from anyone, so the reader checks every length and checksum. It takes 8 bits a
+channel, and palettes of 1 to 8 bits, up to 512 by 512 pixels and 256 KB. It refuses interlaced and 16-bit
+pictures, and data that is broken or longer or shorter than the picture. Then the tile has the icon
+for the app's categories, and the log says why. Built, and tested with pictures made in the tests;
+not yet tried on the device.
 
 The kit runs the others as **foreign** programs (`Program.foreign`,
 [child.zig](../kit/child.zig)). Such a program draws and reads the keyboard by itself. It gets no
@@ -665,6 +681,7 @@ Settings saves it, so apps can keep their own settings there.
 | `kit.paths` ([paths.zig](../kit/paths.zig)) | Where an app keeps its files: `config("infrared.conf")` in `~/.config/qubix`, `state("editor")` in `~/.local/state/qubix`, and `home()`. `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move them; `QUBIX_HOME` replaces the home folder for both, so a try with sample files never touches the real one. |
 | `kit.time` ([time.zig](../kit/time.zig)) | Local time. A `Zone` comes from `TZ` or `/etc/localtime`: a list of changes, and the POSIX rule for the years after it, such as `CET-1CEST,M3.5.0,M10.5.0/3`. `zone.local(seconds)` gives a `DateTime`, for file names and dates. The clock of the status bar uses it too. |
 | `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through PipeWire's parec, or else arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples to pacat, or else aplay, or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
+| `kit.png`, `kit.picture` ([png.zig](../kit/png.zig), [picture.zig](../kit/picture.zig)) | `png.Reader` reads a PNG file row by row, as pixels with their opacity, up to the size the app gives it room for. Camera and the system use it. `picture` shrinks one to 28 by 28 pixels and draws it [in the colours of the theme](#official-apps). |
 | `kit.clipboard` ([clipboard.zig](../kit/clipboard.zig)) | The text that apps copy and paste, shared by all: `write(io, environment, text)` and `read(io, environment, &buffer)`. |
 | `kit.helper` ([helper.zig](../kit/helper.zig)) | A second run of the app's own program, for a change of the system that must be put back, [as root if it needs it](#a-step-that-needs-root). |
 | `kit.Password` ([password.zig](../kit/password.zig)) | The sheet that asks for the user's password when `sudo` wants it for such a step, [and what happens to it](#asking-for-the-password). |

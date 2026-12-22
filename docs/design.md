@@ -535,8 +535,8 @@ for each app, with its name and its command.
 - They come after the installed apps, in order of name. Move, Hide and the favourite keys work as
   for any app, and Search finds them, with **Official app** as the second line.
 - An app may have the name of a built-in one. Both show, and Home keeps their places apart.
-- The tile has one of Qubix's own icons, chosen from the app's category. *Still to decide: how
-  these tiles look.* Their own icons are colour pictures.
+- The tile shows the app's own picture in the colours of the theme, as
+  [described below](#the-pictures-of-official-apps).
 - Enter opens the app. It gets the screen and the keyboard until it quits. Then Home draws again,
   with its tile selected.
 - An app for a terminal (`Terminal=true`) opens in [Terminal](#terminal). The shell you have open
@@ -561,6 +561,28 @@ So these keys differ for now. *Still to decide: which keys Qubix keeps.*
 
 No notice shows for any of them. **Why does opening another app end it?** A paused official app
 would keep the keys you type elsewhere, and act on all of them when it goes on.
+
+#### The pictures of official apps
+
+| In the menu of a tile | In the orange theme |
+| --- | --- |
+| ![Pocket Radio with its picture above Move, Favourite key, Hide and Reset Home](pictures/home-official-menu.png) | ![The same tiles in orange, with Dice Cup selected](pictures/home-official-orange.png) |
+
+**Decided (Dec 22, 2026): an official app shows its own picture, in the colours of the theme.** The
+other choices were Qubix's icon for the app's category, which many apps share, and the picture in
+its own colours, which don't fit a theme.
+
+**Built (Dec 22, 2026); tested headless with invented pictures, not yet on the device.**
+
+- The picture is 28 pixels large. It shows on Home, in the menu of the tile, in Search and in the
+  switcher.
+- Only its brightness and its transparency count. Dark parts get a tone near the colour of the
+  tile, middle ones the `icon` colour and bright ones the `name` colour. On a selected tile that is
+  filled, the tones lead to `text-on-main`. No tone is the tile's own colour, so no part vanishes.
+- The brightness is first spread over all the tones, so a dark or a pale picture is as clear as any
+  other. A picture of one colour looks like one of Qubix's icons.
+- Another theme changes the pictures at once.
+- Without a picture that can be read, the tile has Qubix's icon for the app's category.
 
 ### Sample apps
 
