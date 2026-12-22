@@ -315,6 +315,16 @@ pub const Walkthrough = struct {
         }
     }
 
+    /// Esc or Tab went down or came up, which a lesson shows on its key.
+    pub fn touched(self: *Walkthrough, key: kit.NamedKey, is_down: bool) void {
+        if (self.stage == .lessons) self.stage.lessons.practice.touched(key, is_down);
+    }
+
+    /// A modifier went down or came up, which a lesson shows too.
+    pub fn modifiersChanged(self: *Walkthrough, modifiers: kit.Modifiers) void {
+        if (self.stage == .lessons) self.stage.lessons.practice.modifiersChanged(modifiers);
+    }
+
     /// Esc or Tab, down long enough to count as held, where it doesn't go Home or lock.
     pub fn held(self: *Walkthrough, key: kit.NamedKey) void {
         if (self.stage == .lessons) self.stage.lessons.practice.held(key);

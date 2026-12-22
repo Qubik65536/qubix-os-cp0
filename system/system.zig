@@ -534,10 +534,16 @@ pub const System = struct {
     /// a hold can be practised.
     fn walkthroughKey(self: *System, walkthrough: *Walkthrough, event: kit.KeyEvent, was_held: bool) kit.Action {
         if (kit.holdKey(event) != null) {
+            walkthrough.touched(event.key.named, event.down);
             if (event.down or was_held) return .none;
             return self.follow(walkthrough.tapped(event.key.named));
         }
         return self.follow(walkthrough.handleKey(event));
+    }
+
+    /// A modifier went down or came up. Only the keyboard lessons show them.
+    pub fn modifiersChanged(self: *System, modifiers: kit.Modifiers) void {
+        if (self.lock == null) if (self.walkthrough) |*walkthrough| walkthrough.modifiersChanged(modifiers);
     }
 
     pub fn handleKey(self: *System, event: kit.KeyEvent) kit.Action {

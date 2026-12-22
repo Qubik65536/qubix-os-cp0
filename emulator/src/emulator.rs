@@ -98,6 +98,10 @@ pub struct Emulator {
 
     keys: Vec<Key>,
     modifiers: StickyModifiers,
+    /// The modifiers held on the computer's keyboard.
+    host_modifiers: StickyModifiers,
+    /// The modifiers that the app was told of last.
+    sent_modifiers: StickyModifiers,
     /// Keys that are down, with the names they were sent as: by index for the mouse, by key for
     /// the keyboard of the host.
     pressed_by_mouse: HashMap<usize, String>,
@@ -144,6 +148,8 @@ impl Emulator {
             started_at: Instant::now(),
             keys: keyboard::keys(),
             modifiers: StickyModifiers::default(),
+            host_modifiers: StickyModifiers::default(),
+            sent_modifiers: StickyModifiers::default(),
             pressed_by_mouse: HashMap::new(),
             pressed_by_host: HashMap::new(),
             skin_images: [svg(include_bytes!("../assets/black.svg")), svg(include_bytes!("../assets/gray.svg"))],
@@ -199,6 +205,18 @@ impl Emulator {
         }
     }
 
+    /// Tells the app which modifiers are down: those clicked and those held on the computer.
+    fn send_modifiers(&mut self) {
+        let down = self.modifiers.with(self.host_modifiers);
+        if down == self.sent_modifiers {
+            return;
+        }
+        self.sent_modifiers = down;
+        if let Some(app) = &mut self.app {
+            app.send(&keyboard::modifiers_line(down));
+        }
+    }
+
     pub fn set_battery(&mut self, percent: u8, cx: &mut Context<Self>) {
         if percent != self.battery {
             self.battery = percent;
@@ -240,6 +258,8 @@ impl Emulator {
         ] {
             self.send(&event);
         }
+        self.sent_modifiers = StickyModifiers::default();
+        self.send_modifiers();
         cx.notify();
     }
 
@@ -348,6 +368,7 @@ impl Emulator {
                 self.modifiers = StickyModifiers::default();
             }
         }
+        self.send_modifiers();
         cx.notify();
     }
 
@@ -405,6 +426,17 @@ impl Emulator {
             self.send_key(&name, KeyState::Up);
             cx.notify();
         }
+    }
+
+    fn on_modifiers_changed(&mut self, event: &ModifiersChangedEvent, _: &mut Window, _: &mut Context<Self>) {
+        // Without Fn: that of a computer has other keys on its layer.
+        self.host_modifiers = StickyModifiers {
+            shift: event.modifiers.shift,
+            ctrl: event.modifiers.control,
+            alt: event.modifiers.alt,
+            ..StickyModifiers::default()
+        };
+        self.send_modifiers();
     }
 
     // Rendering
@@ -521,6 +553,7 @@ impl Render for Emulator {
             .gap(px(PANEL_GAP))
             .on_key_down(cx.listener(Self::on_key_down))
             .on_key_up(cx.listener(Self::on_key_up))
+            .on_modifiers_changed(cx.listener(Self::on_modifiers_changed))
             .on_mouse_up(MouseButton::Left, cx.listener(|emulator, _, _, cx| emulator.release_keys(cx)))
             .child(self.render_skin(cx))
             .when(self.panel_open, |this| this.child(self.render_panel(window, cx)))
@@ -651,6 +684,23 @@ mod tests {
             emulator.entries.iter().filter(|entry| entry.text.as_ref() == "started the app").count()
         });
         assert_eq!(starts, 2, "a key starts it again");
+    }
+
+    #[gpui_kit::test]
+    fn the_app_is_told_of_clicked_and_held_modifiers(cx: &mut TestAppContext) {
+        let (emulator, cx) = open(cx);
+        cx.simulate_modifiers_change(Modifiers::shift());
+        emulator.update(cx, |emulator, cx| {
+            assert_eq!(keyboard::modifiers_line(emulator.sent_modifiers), "modifiers shift");
+            let sym = emulator.keys.iter().position(|key| key.action == KeyAction::Modify(keyboard::Modifier::Sym));
+            emulator.press_key(sym.expect("the Sym key"), cx);
+            assert_eq!(keyboard::modifiers_line(emulator.sent_modifiers), "modifiers shift sym");
+        });
+        cx.simulate_modifiers_change(Modifiers::default());
+        emulator.update(cx, |emulator, cx| {
+            emulator.press_key(keyboard::find(&emulator.keys, "a").expect("the A key"), cx);
+            assert_eq!(keyboard::modifiers_line(emulator.sent_modifiers), "modifiers none");
+        });
     }
 
     #[gpui_kit::test]

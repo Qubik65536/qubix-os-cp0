@@ -9,6 +9,7 @@ const events = @import("event.zig");
 
 const Key = events.Key;
 const KeyEvent = events.KeyEvent;
+const Modifiers = events.Modifiers;
 
 pub const Layout = enum {
     /// The keyboard of the CardputerZero.
@@ -161,6 +162,11 @@ pub const Decoder = struct {
     /// release must still name the same key.
     pressed: [256]?KeyEvent = @splat(null),
 
+    /// The modifiers that are down.
+    pub fn modifiers(self: *const Decoder) Modifiers {
+        return .{ .ctrl = self.ctrl, .alt = self.alt, .shift = self.shift, .sym = self.sym, .function = self.function };
+    }
+
     /// Returns nothing for modifiers and unknown keys. Linux sends value 0 for a release, 1 for
     /// a press and 2 for a repeat, which comes as a press with `repeat` set. The keyboard of the
     /// device sends no repeats: linux.zig makes them.
@@ -277,6 +283,15 @@ test "shift is reported with the key, and its letter is a capital" {
     try std.testing.expect(enter.shift and enter.is(.enter));
     _ = decoder.decode(right_shift, 0);
     try std.testing.expect(!decoder.decode(31, 1).?.shift);
+}
+
+test "the modifiers that are down" {
+    var decoder: Decoder = .{ .layout = .device };
+    _ = decoder.decode(left_shift, 1);
+    _ = decoder.decode(function_code, 1);
+    try std.testing.expectEqual(Modifiers{ .shift = true, .function = true }, decoder.modifiers());
+    _ = decoder.decode(left_shift, 0);
+    try std.testing.expectEqual(Modifiers{ .function = true }, decoder.modifiers());
 }
 
 test "sym is reported with its key, held or not" {

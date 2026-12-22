@@ -11,7 +11,7 @@
 //!     date 2026-12-18       uptime 192          scale 2
 //!     tick 100              sync                focus off
 //!     hold esc 900          hold off              level volume 60
-//!     screenshot saved      screenshot failed
+//!     screenshot saved      screenshot failed      modifiers shift sym    modifiers none
 //!
 //! "tick" says that time has passed, in milliseconds. Tests use it with QUBIX_CLOCK=manual, so
 //! that animations move only when they say so. After "sync" the app writes a line to standard
@@ -29,6 +29,9 @@
 //! "level volume 60" says that an orange key has set the volume to 60%, as "level muted 60" and
 //! "level brightness 60" do for the others: the runtime shows it over the app for a moment. The
 //! keys themselves are the system's, and no app gets them. See device_controls.zig.
+//!
+//! "modifiers shift sym" says which of Ctrl, Alt, Shift, Sym and Fn are down now. It is only for a
+//! screen that shows them, such as the keyboard lessons: the keys carry their modifiers themselves.
 //!
 //! "screenshot saved" says that Fn+J has saved a picture of the screen, and the runtime shows that
 //! too. See screenshot.zig.
@@ -121,6 +124,18 @@ pub const KeyEvent = struct {
     }
 };
 
+/// The modifier keys that are down.
+pub const Modifiers = struct {
+    ctrl: bool = false,
+    alt: bool = false,
+    shift: bool = false,
+    sym: bool = false,
+    function: bool = false,
+};
+
+/// What the protocol calls each of them, in the order of the fields.
+const modifier_names = [_][]const u8{ "ctrl", "alt", "shift", "sym", "fn" };
+
 pub const Cap = enum { none, lora, cc1101 };
 
 /// Esc or Tab while it is held, longer than a tap, and for how long in milliseconds.
@@ -159,6 +174,8 @@ pub const Event = union(enum) {
     level: Level,
     /// The system has saved a screenshot, or couldn't, and the app in front shows it.
     screenshot: bool,
+    /// A modifier went down or came up.
+    modifiers: Modifiers,
 
     /// Parses one line of the protocol.
     pub fn parse(line: []const u8) !Event {
@@ -201,6 +218,7 @@ pub const Event = union(enum) {
             const percent = std.fmt.parseInt(u8, words.next() orelse "", 10) catch return error.UnknownEvent;
             return .{ .level = .{ .kind = level, .percent = @min(percent, 100) } };
         }
+        if (std.mem.eql(u8, kind, "modifiers")) return .{ .modifiers = try parseModifiers(value, &words) };
         if (std.mem.eql(u8, kind, "screenshot")) {
             if (std.mem.eql(u8, value, "saved")) return .{ .screenshot = true };
             if (std.mem.eql(u8, value, "failed")) return .{ .screenshot = false };
@@ -209,10 +227,10 @@ pub const Event = union(enum) {
     }
 
     /// Writes a change of the device state, of the focus, of a hold or of a level as a line of the
-    /// protocol. Key events and ticks aren't state, and write nothing.
+    /// protocol. Key events, modifiers and ticks aren't state, and write nothing.
     pub fn print(self: Event, buffer: []u8) []const u8 {
         return switch (self) {
-            .key, .tick, .sync => "",
+            .key, .tick, .sync, .modifiers => "",
             .battery => |percent| std.fmt.bufPrint(buffer, "battery {d}\n", .{percent}),
             .charging => |on| std.fmt.bufPrint(buffer, "charging {s}\n", .{if (on) "on" else "off"}),
             .plugged => |on| std.fmt.bufPrint(buffer, "plugged {s}\n", .{if (on) "on" else "off"}),
@@ -237,6 +255,22 @@ fn parseClock(text: []const u8) ![2]u8 {
     const minute = std.fmt.parseInt(u8, text[3..5], 10) catch return error.UnknownEvent;
     if (hour > 23 or minute > 59) return error.UnknownEvent;
     return .{ hour, minute };
+}
+
+/// Reads "shift fn", or "none".
+fn parseModifiers(first: []const u8, rest: anytype) !Modifiers {
+    var modifiers: Modifiers = .{};
+    if (std.mem.eql(u8, first, "none")) return modifiers;
+    var next: ?[]const u8 = first;
+    while (next) |name| : (next = rest.next()) {
+        inline for (comptime std.meta.fieldNames(Modifiers), modifier_names) |field, shown| {
+            if (std.mem.eql(u8, name, shown)) {
+                @field(modifiers, field) = true;
+                break;
+            }
+        } else return error.UnknownEvent;
+    }
+    return modifiers;
 }
 
 /// Takes a modifier such as "ctrl+" off the front of a key name. "+" alone is a key.
@@ -348,8 +382,14 @@ test "device state is written as it is read" {
     }
 }
 
+test "the modifiers that are down" {
+    const both = (try Event.parse("modifiers shift fn")).modifiers;
+    try std.testing.expectEqual(Modifiers{ .shift = true, .function = true }, both);
+    try std.testing.expectEqual(Modifiers{}, (try Event.parse("modifiers none")).modifiers);
+}
+
 test "unknown events are refused" {
-    for ([_][]const u8{ "", "key", "key down", "key sideways a", "key down warp", "battery full", "clock 25:00", "date tomorrow", "uptime -1", "level", "level loud 5", "level volume", "hello there" }) |line| {
+    for ([_][]const u8{ "", "key", "key down", "key sideways a", "key down warp", "battery full", "clock 25:00", "date tomorrow", "uptime -1", "level", "level loud 5", "level volume", "modifiers", "modifiers hyper", "hello there" }) |line| {
         if (Event.parse(line)) |_| return error.ShouldHaveFailed else |_| {}
     }
 }
@@ -357,7 +397,7 @@ test "unknown events are refused" {
 test "random lines are parsed or refused, never a crash" {
     var prng: std.Random.DefaultPrng = .init(0xe7e7);
     const random = prng.random();
-    const words = [_][]const u8{ "key", "down", "up", "repeat", "ctrl+", "alt+", "shift+", "sym+", "fn+", "battery", "wifi", "clock", "date", "theme", "scale", "tick", "sync", "cap", "uptime", "charging", "focus", "level", "volume", "on", "off", "enter", "99", "-1", "25:61", "2026-02-30", "orange", " ", "\t", "\r" };
+    const words = [_][]const u8{ "key", "down", "up", "repeat", "ctrl+", "alt+", "shift+", "sym+", "fn+", "battery", "wifi", "clock", "date", "theme", "scale", "tick", "sync", "cap", "uptime", "charging", "focus", "level", "volume", "modifiers", "shift", "on", "off", "enter", "99", "-1", "25:61", "2026-02-30", "orange", " ", "\t", "\r" };
     var buffer: [64]u8 = undefined;
     for (0..20000) |_| {
         var length: usize = 0;

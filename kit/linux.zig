@@ -512,7 +512,11 @@ pub const Linux = struct {
         self.input.skip(record_size);
         if (kind != key_type) return null;
         const awake_ms = std.Io.Clock.awake.now(io).toMilliseconds();
-        const event = self.keyEvent(code, value, awake_ms) orelse return null;
+        const before = self.decoder.modifiers();
+        const event = self.keyEvent(code, value, awake_ms) orelse {
+            const modifiers = self.decoder.modifiers();
+            return if (std.meta.eql(before, modifiers)) null else .{ .modifiers = modifiers };
+        };
         // The time Linux gave the key, so that a slow frame can't make a tap look held.
         return .{ .key = self.holdBack(code, event, at_ms orelse awake_ms) orelse return null };
     }

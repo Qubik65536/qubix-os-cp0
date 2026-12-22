@@ -98,6 +98,17 @@ impl StickyModifiers {
         *state = !*state;
     }
 
+    /// These and those of another keyboard.
+    pub fn with(self, other: Self) -> Self {
+        Self {
+            shift: self.shift || other.shift,
+            function: self.function || other.function,
+            symbol: self.symbol || other.symbol,
+            ctrl: self.ctrl || other.ctrl,
+            alt: self.alt || other.alt,
+        }
+    }
+
     pub fn has(&self, modifier: Modifier) -> bool {
         match modifier {
             Modifier::Shift => self.shift,
@@ -222,6 +233,19 @@ pub fn from_host_key(key: &str, typed: Option<&str>, ctrl: bool, alt: bool, shif
     };
     let name = if shift { name.to_lowercase() } else { name };
     Some(with_modifiers(name, ctrl, alt, shift, false))
+}
+
+/// The protocol's line for the modifiers that are down, such as `modifiers shift fn`.
+pub fn modifiers_line(modifiers: StickyModifiers) -> String {
+    let named = [
+        ("ctrl", modifiers.ctrl),
+        ("alt", modifiers.alt),
+        ("shift", modifiers.shift),
+        ("sym", modifiers.symbol),
+        ("fn", modifiers.function),
+    ];
+    let down: Vec<&str> = named.iter().filter(|(_, is_down)| *is_down).map(|(name, _)| *name).collect();
+    format!("modifiers {}", if down.is_empty() { "none".to_string() } else { down.join(" ") })
 }
 
 /// A key name without its modifiers: `ctrl+shift+a` is `a`. A `+` alone is a key.

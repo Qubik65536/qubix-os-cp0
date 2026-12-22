@@ -189,7 +189,7 @@ pub const Environment = struct {
                 self.theme_name = name;
             },
             .scale => |scale| self.scale = scale,
-            .tick, .sync, .focus, .hold, .level, .screenshot => {},
+            .tick, .sync, .focus, .hold, .level, .screenshot, .modifiers => {},
         }
     }
 
@@ -444,6 +444,14 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         if (has_ticks and event == .tick and app.tickInterval() != null and try tickApp(io, host, environment, &held, app, event.tick)) return;
         // On Linux an app out of the front still reads the keys of the one in front.
         if (hidden and event == .key) continue;
+        if (event == .modifiers) {
+            // Few apps show them, and the others need no frame.
+            if (@hasDecl(App, "modifiersChanged") and !hidden) {
+                app.modifiersChanged(event.modifiers);
+                needs_frame = true;
+            }
+            continue;
+        }
         // Fn+Tab belongs to the system. On Linux an app reads it from the keyboard too.
         const is_switch_key = event == .key and event.key.function and event.key.is(.tab);
         if (is_switch_key and !keeps_open) continue;

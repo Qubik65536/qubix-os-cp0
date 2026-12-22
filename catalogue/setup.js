@@ -761,7 +761,9 @@ function practiceScreen(d) {
   const combination = ready ? [] : keys.slice(first, next + 1).flatMap((k) => k.split('+'))
   const spells = d.lesson === pinyinLesson && d.part > 0 && !d.error
   // One block centred between the progress segments and the hint bar, a small gap apart.
-  const top = spells || combination.length > 1 ? 36 : 47,
+  // Enter once the lesson is done.
+  if (ready) combination.push('Enter')
+  const top = 36,
     below = top + 54
   centered(top, title, accent)
   promptField(160, top + 15, line, typed, cursor)
@@ -770,7 +772,7 @@ function practiceScreen(d) {
     ctx.font = '12px system-ui'
     const spelling = ready ? '你好' : 'nihao'.slice(0, d.part - 1) + (d.part === 6 ? '  1 你好' : '')
     ctx.fillText(spelling, 160 - ctx.measureText(spelling).width / 2, below + 11)
-  } else if (combination.length > 1) {
+  } else {
     const widths = combination.map((k) => 8 * k.length + 8)
     let x = 160 - (widths.reduce((a, b) => a + b) + 16 * (combination.length - 1)) / 2
     combination.forEach((k, i) => {
@@ -778,8 +780,11 @@ function practiceScreen(d) {
         text(x + 4, below + 4, '+', txt)
         x += 16
       }
+      // The modifiers pressed so far are filled.
+      const lit = i < d.part - first
+      if (lit) rect(x, below, widths[i], 16, main)
       corners(x, below, widths[i], 16, 4, accent)
-      text(x + 4, below + 4, k.toLowerCase(), name)
+      text(x + 4, below + 4, k.toLowerCase().replace('-', ' '), lit ? on : name)
       x += widths[i]
     })
   }
@@ -798,9 +803,8 @@ function practiceScreen(d) {
     'CN / candidate 1',
   ]
   const told = task + (/[.!]$/.test(task) ? ' ' : '. ') + 'Next: ' + keys[next]
-  const sentence =
-    d.error || (ready ? feedback[d.lesson] : combination.length > 1 || told.length > 38 ? task : told)
-  const said = spells || combination.length > 1 ? below + 22 : below + 2
+  const sentence = d.error || (ready ? feedback[d.lesson] : !spells || told.length > 38 ? task : told)
+  const said = below + 22
   centered(said, sentence, d.error ? accent : name)
   centered(said + 16, ready ? 'Complete. Press Enter.' : 'Step ' + (d.part + 1) + ' of ' + keys.length, txt)
 }

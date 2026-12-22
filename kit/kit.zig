@@ -120,6 +120,7 @@ pub const Environment = app.Environment;
 pub const Form = ui.forms.Form;
 pub const Program = app.Program;
 pub const Event = event.Event;
+pub const Modifiers = event.Modifiers;
 /// The hints of a screen, from bindings or written by hand.
 pub const Hints = ui.bindings.Hints;
 pub const Icon = icon.Icon;

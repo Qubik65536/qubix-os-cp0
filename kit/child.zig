@@ -431,7 +431,7 @@ fn passState(io: std.Io, slot: *const Slot, environment: *const Environment) voi
 /// device state. Keys, "sync" and the focus are for the program in front alone.
 fn sharedLine(event: Event, buffer: *[32]u8) []const u8 {
     return switch (event) {
-        .key, .sync, .focus, .hold, .level, .screenshot => "",
+        .key, .sync, .focus, .hold, .level, .screenshot, .modifiers => "",
         .tick => |ms| std.fmt.bufPrint(buffer, "tick {d}\n", .{ms}) catch "",
         else => event.print(buffer),
     };

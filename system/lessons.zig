@@ -173,23 +173,34 @@ pub fn meter(ui: *kit.Ui, done: usize, total: usize) *kit.ui.Element {
 /// The room for the sentence under the prompt, in characters.
 const sentence_room: usize = @intCast(@divTrunc(kit.width - 2 * kit.ui.screen_padding.left, kit.mono.advance));
 
-/// A key of a combination: its label in small letters, as the hint bar writes keys, between
-/// corner marks.
-fn keyCap(ui: *kit.Ui, label: []const u8) *kit.ui.Element {
+/// A key that a step asks for, and whether it is down.
+const Cap = struct { label: []const u8, lit: bool = false };
+
+/// Its label in small letters, as the hint bar writes keys, between corner marks. A key that is
+/// down is filled.
+fn keyCap(ui: *kit.Ui, cap: Cap) *kit.ui.Element {
     var lower: [16]u8 = undefined;
-    const shown = label[0..@min(label.len, lower.len)];
-    return ui.row().paddingX(.small).paddingY(.tiny).corners(.highlight)
-        .child(ui.text(ui.keepBytes(std.ascii.lowerString(&lower, shown))).color(.name));
+    const shown = cap.label[0..@min(cap.label.len, lower.len)];
+    const row = ui.row().paddingX(.small).paddingY(.tiny).corners(.highlight);
+    if (cap.lit) _ = row.background(.main);
+    return row.child(ui.text(ui.keepBytes(std.ascii.lowerString(&lower, shown))).color(if (cap.lit) .text_on_main else .name));
 }
 
-/// The keys of a combination, joined by "+".
-fn combinationRow(ui: *kit.Ui, labels: []const []const u8) *kit.ui.Element {
+/// The keys of a step, joined by "+".
+fn capRow(ui: *kit.Ui, caps: []const Cap) *kit.ui.Element {
     const row = ui.row().alignment(.center).gap(.small);
-    for (labels, 0..) |label, index| {
+    for (caps, 0..) |cap, index| {
         if (index > 0) _ = row.child(ui.text("+"));
-        _ = row.child(keyCap(ui, label));
+        _ = row.child(keyCap(ui, cap));
     }
     return row;
+}
+
+/// The labels of the modifiers, in the order of the fields of kit.Modifiers.
+const modifier_labels = [_][]const u8{ "Ctrl", "Alt", "Shift", "Sym", "Fn" };
+
+fn isDown(modifiers: kit.Modifiers) [modifier_labels.len]bool {
+    return .{ modifiers.ctrl, modifiers.alt, modifiers.shift, modifiers.sym, modifiers.function };
 }
 
 pub const Practice = struct {
@@ -203,6 +214,16 @@ pub const Practice = struct {
     reference: ?kit.ListState = null,
     /// The field of the Pinyin lesson. The keys of its steps go into it.
     field: kit.TextField = .init(32),
+    /// The modifiers that are down, and how often each went down since the last key: on the
+    /// device a tapped one waits for the next key.
+    modifiers: kit.Modifiers = .{},
+    taps: [modifier_labels.len]u8 = @splat(0),
+    /// Esc or Tab while it is down.
+    holding: ?kit.NamedKey = null,
+    /// The step just done, while its key is still down: its keys stay lit until it comes up.
+    done: ?Done = null,
+
+    const Done = struct { first: u8, last: u8, key: @FieldType(kit.KeyEvent, "key") };
 
     pub const Outcome = enum {
         none,
@@ -266,11 +287,36 @@ pub const Practice = struct {
         self.lesson += 1;
         self.part = 0;
         self.field = .init(32);
+        self.done = null;
         return .none;
     }
 
+    /// A modifier went down or came up.
+    pub fn modifiersChanged(self: *Practice, modifiers: kit.Modifiers) void {
+        for (&self.taps, isDown(self.modifiers), isDown(modifiers)) |*taps, was_down, is_down| {
+            if (is_down and !was_down) taps.* +|= 1;
+        }
+        self.modifiers = modifiers;
+    }
+
+    /// A key came up, so the step it did stops showing.
+    fn released(self: *Practice, key: @FieldType(kit.KeyEvent, "key")) void {
+        if (self.done) |done| if (std.meta.eql(done.key, key)) {
+            self.done = null;
+        };
+    }
+
+    /// Esc or Tab went down or came up. What it does comes through tapped and held.
+    pub fn touched(self: *Practice, key: kit.NamedKey, is_down: bool) void {
+        self.holding = if (is_down) key else null;
+        if (is_down) self.done = null else self.released(.{ .named = key });
+    }
+
     pub fn handleKey(self: *Practice, event: kit.KeyEvent) Outcome {
-        if (!event.down) return .none;
+        if (!event.down) {
+            self.released(event.key);
+            return .none;
+        }
         if (self.reference) |*list| {
             // A held key still moves through the list, but closes it only once.
             if (event.is(.esc) or event.is(.enter) or event.is(.help)) {
@@ -281,6 +327,9 @@ pub const Practice = struct {
         // A held key repeats. Only its first press is a step, or the repeats would do the next
         // steps, or count as wrong keys.
         if (event.repeat) return .none;
+        // This key used up the modifiers that were tapped.
+        self.taps = @splat(0);
+        self.done = null;
         if (event.is(.help)) {
             self.reference = .{ .rows = 7 };
             return .none;
@@ -299,7 +348,9 @@ pub const Practice = struct {
         if (event.key == .character and event.key.character == '0' and !event.ctrl) return .skipped;
         const goal = self.target(event);
         if (goal < self.steps().len and matches(self.steps()[goal].match, event)) {
+            const first = self.part;
             self.advance(goal + 1, event);
+            self.done = .{ .first = first, .last = @intCast(goal), .key = event.key };
         } else self.wrong = true;
         return .none;
     }
@@ -324,7 +375,10 @@ pub const Practice = struct {
     pub fn held(self: *Practice, key: kit.NamedKey) void {
         if (self.reference != null or self.isReady()) return;
         const expected = self.steps()[self.part].match;
-        if (expected == .hold and expected.hold == key) self.advance(self.part + 1, null) else self.wrong = true;
+        if (expected == .hold and expected.hold == key) {
+            self.done = .{ .first = self.part, .last = self.part, .key = .{ .named = key } };
+            self.advance(self.part + 1, null);
+        } else self.wrong = true;
     }
 
     /// The step that the next key does: the step itself, or the key after the modifiers that
@@ -355,27 +409,56 @@ pub const Practice = struct {
         return .{ .text = text, .typed = if (next == self.steps().len) text.len else typed_end, .cursor = cursor };
     }
 
-    /// The keys of the next step when it takes more than one: the modifiers before it and its
-    /// own key, or the parts of a label such as Shift+A. None for a single key.
-    fn combination(self: *const Practice, buffer: *[4][]const u8) []const []const u8 {
-        const next = self.nextKey();
-        if (next == self.steps().len) return &.{};
-        var count: usize = 0;
-        for (self.steps()[self.part..next]) |step| {
-            if (count == buffer.len) break;
-            buffer[count] = step.label;
-            count += 1;
+    /// Lights the caps of modifiers that are down or were tapped: one cap for each tap, as
+    /// locking Shift takes two.
+    fn light(self: *const Practice, caps: []Cap) void {
+        for (modifier_labels, isDown(self.modifiers), self.taps) |label, is_down, taps| {
+            var left = @max(taps, @intFromBool(is_down));
+            for (caps) |*cap| if (left > 0 and std.mem.eql(u8, cap.label, label)) {
+                cap.lit = true;
+                left -= 1;
+            };
         }
-        var parts = std.mem.splitScalar(u8, self.steps()[next].label, '+');
-        while (parts.next()) |part| {
-            if (count == buffer.len) break;
-            buffer[count] = part;
-            count += 1;
-        }
-        return if (count > 1) buffer[0..count] else &.{};
     }
 
-    /// The sentence under the prompt: the task, and the next key when no combination shows it.
+    /// The keys to press now: the modifiers before the next key and the key itself, or the parts
+    /// of a label such as Shift+A. Enter once the lesson is done. The keys of the step just done
+    /// stay while its key is down. Those that are down are lit.
+    fn capsOf(self: *const Practice, buffer: *[4]Cap) []const Cap {
+        const next = self.nextKey();
+        const first: usize, const last: usize = if (self.done) |done| .{ done.first, done.last } else .{ self.part, next };
+        if (last == self.steps().len) {
+            buffer[0] = .{ .label = "Enter" };
+            return buffer[0..1];
+        }
+        var count: usize = 0;
+        for (self.steps()[first..last]) |step| {
+            if (count == buffer.len) break;
+            buffer[count] = .{ .label = step.label };
+            count += 1;
+        }
+        const step = self.steps()[last];
+        var parts = std.mem.splitScalar(u8, step.label, '+');
+        while (parts.next()) |part| {
+            if (count == buffer.len) break;
+            buffer[count] = .{ .label = part };
+            count += 1;
+        }
+        const caps = buffer[0..count];
+        if (self.done != null) {
+            for (caps) |*cap| cap.lit = true;
+        } else self.light(caps);
+        switch (step.match) {
+            .tap, .hold => |key| if (self.holding == key) {
+                caps[caps.len - 1].lit = true;
+            },
+            else => {},
+        }
+        return caps;
+    }
+
+    /// The sentence under the prompt: the task, as the caps show the next key. The Pinyin lesson
+    /// has its field there, so its sentence names the key.
     fn sentence(self: *const Practice, ui: *kit.Ui, shows_keys: bool) *kit.ui.Element {
         if (self.wrong) {
             const goal = self.steps()[@min(self.part, self.steps().len - 1)];
@@ -408,19 +491,17 @@ pub const Practice = struct {
         } else ui.hints(&.{ .{ .key = "bksp", .action = "undo" }, .{ .key = "0", .action = "skip" }, .{ .key = "fn+h", .action = "help" } });
         const is_pinyin = std.mem.eql(u8, self.current().title, "Input language");
         var line: [64]u8 = undefined;
-        var labels: [4][]const u8 = undefined;
-        const keys = self.combination(&labels);
+        var caps: [4]Cap = undefined;
+        const shows_field = is_pinyin and self.part > 0;
         // One block, centred between the progress segments and the hint bar, kept clear of it.
         const lesson = ui.column().grow().alignment(.center).justify(.center).gap(.small).paddingBottom(.small).children(.{
             ui.text(self.current().title).color(.highlight),
             ui.prompt(self.promptOf(&line), kit.width - 2 * kit.ui.screen_padding.left),
         });
         // Once the input language is CN, the real field shows the spelling and its candidates.
-        if (is_pinyin and self.part > 0) {
-            _ = lesson.child(ui.input(&self.field, ""));
-        } else if (keys.len > 0) _ = lesson.child(combinationRow(ui, keys));
+        _ = lesson.child(if (shows_field) ui.input(&self.field, "") else capRow(ui, self.capsOf(&caps)));
         _ = lesson.children(.{
-            self.sentence(ui, keys.len > 0),
+            self.sentence(ui, !shows_field),
             ui.text(if (self.isReady()) "Complete. Press Enter." else ui.print("Step {d} of {d}", .{ self.part + 1, self.steps().len })),
         });
         ui.add(.{ meter(ui, number + @intFromBool(self.isReady()), count), lesson });
@@ -558,20 +639,17 @@ test "the Pinyin lesson types into a real field" {
 
 test "the prompt shows what the steps type, and the cursor what the next key makes" {
     var line: [64]u8 = undefined;
-    var labels: [4][]const u8 = undefined;
     var practice: Practice = .init(first_five);
     _ = press(&practice, "a");
     var shown = practice.promptOf(&line);
     try std.testing.expectEqualStrings("abc", shown.text);
     try std.testing.expect(shown.typed == 1 and shown.cursor == 1);
-    try std.testing.expectEqual(0, practice.combination(&labels).len);
-    // A word for a key without a character; Fn and the key are a combination.
+    // A word for a key without a character.
     practice.lesson = 3;
     practice.part = 0;
     shown = practice.promptOf(&line);
     try std.testing.expectEqualStrings("Up Down - +", shown.text);
     try std.testing.expect(shown.typed == 0 and shown.cursor == 2);
-    try std.testing.expectEqualStrings("Fn", practice.combination(&labels)[0]);
     _ = practice.handleKey(.{ .key = .{ .named = .up }, .down = true });
     shown = practice.promptOf(&line);
     try std.testing.expect(shown.typed == 3 and shown.cursor == 4);
@@ -579,17 +657,79 @@ test "the prompt shows what the steps type, and the cursor what the next key mak
     for ([_]kit.NamedKey{ .down, .quieter, .louder }) |key| _ = practice.handleKey(.{ .key = .{ .named = key }, .down = true });
     shown = practice.promptOf(&line);
     try std.testing.expect(shown.typed == shown.text.len and shown.cursor == 0);
-    try std.testing.expectEqual(0, practice.combination(&labels).len);
 }
 
-test "a label such as Shift+A is a combination of its keys" {
-    var labels: [4][]const u8 = undefined;
+/// Checks the caps that show: their labels joined by spaces, those lit in brackets.
+fn expectCaps(expected: []const u8, practice: *const Practice) !void {
+    var caps: [4]Cap = undefined;
+    var line: [64]u8 = undefined;
+    var length: usize = 0;
+    for (practice.capsOf(&caps), 0..) |cap, index| {
+        const gap = if (index > 0) " " else "";
+        const written = if (cap.lit) try std.fmt.bufPrint(line[length..], "{s}[{s}]", .{ gap, cap.label }) else try std.fmt.bufPrint(line[length..], "{s}{s}", .{ gap, cap.label });
+        length += written.len;
+    }
+    try std.testing.expectEqualStrings(expected, line[0..length]);
+}
+
+test "a key lights its cap until it comes up, then the next one shows" {
     var practice: Practice = .init(first_five);
+    try expectCaps("a", &practice);
+    _ = press(&practice, "a");
+    try expectCaps("[a]", &practice);
+    _ = practice.handleKey(.{ .key = .{ .character = 'a' }, .down = false });
+    try expectCaps("b", &practice);
+    // A wrong key lights nothing. With two keys down at once, the newer one shows.
+    _ = press(&practice, "x");
+    try expectCaps("b", &practice);
+    _ = press(&practice, "bc");
+    try expectCaps("[c]", &practice);
+    _ = practice.handleKey(.{ .key = .{ .character = 'b' }, .down = false });
+    try expectCaps("[c]", &practice);
+    _ = practice.handleKey(.{ .key = .{ .character = 'c' }, .down = false });
+    try expectCaps("Enter", &practice);
+    _ = press(&practice, "\n");
+    try expectCaps("Shift A", &practice);
+}
+
+test "a modifier lights its cap while it is down, and after a tap until the next key" {
+    var practice: Practice = .init(all);
     practice.lesson = 1;
-    const keys = practice.combination(&labels);
-    try std.testing.expectEqual(2, keys.len);
-    try std.testing.expectEqualStrings("Shift", keys[0]);
-    try std.testing.expectEqualStrings("A", keys[1]);
+    practice.modifiersChanged(.{ .shift = true });
+    try expectCaps("[Shift] A", &practice);
+    _ = practice.handleKey(with('A', .shift));
+    practice.modifiersChanged(.{});
+    try expectCaps("[Shift] [A]", &practice);
+    // Lock Shift takes two taps. One of another modifier lights none.
+    practice.done = null;
+    practice.lesson = 6;
+    practice.part = 0;
+    practice.modifiersChanged(.{ .sym = true });
+    practice.modifiersChanged(.{});
+    practice.modifiersChanged(.{ .shift = true });
+    practice.modifiersChanged(.{});
+    try expectCaps("[Shift] Shift a", &practice);
+    practice.modifiersChanged(.{ .shift = true });
+    try expectCaps("[Shift] [Shift] a", &practice);
+    practice.modifiersChanged(.{});
+    // A wrong key uses the taps up.
+    _ = press(&practice, "x");
+    try expectCaps("Shift Shift a", &practice);
+}
+
+test "esc and tab light their caps while they are down" {
+    var practice: Practice = .init(first_five);
+    practice.lesson = 4;
+    practice.touched(.esc, true);
+    try expectCaps("[Esc]", &practice);
+    practice.touched(.esc, false);
+    _ = practice.tapped(.esc);
+    try expectCaps("Hold Esc", &practice);
+    practice.touched(.esc, true);
+    practice.held(.esc);
+    try expectCaps("[Hold Esc]", &practice);
+    practice.touched(.esc, false);
+    try expectCaps("Tab", &practice);
 }
 
 test "every lesson can be done with the keys it shows" {
