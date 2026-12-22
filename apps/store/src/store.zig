@@ -1,13 +1,22 @@
 //! The Store's screen: Browse, Installed and Updates in tabs, search by name or share code, and
 //! the details of an app, where Enter installs or updates it and D removes it.
+//!
+//! It shows one catalogue at a time, and Tab changes to the other: Qubix's own, whose apps go into
+//! the apps folder, or the official one of the device, which official_screen.zig draws. Search
+//! looks in both.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const kit = @import("kit");
+const apt = @import("apt.zig");
 const catalogues = @import("catalogue.zig");
 const fixture = @import("fixture.zig");
 const installed_apps = @import("installed.zig");
 const jobs = @import("job.zig");
 const lists = @import("lists.zig");
+const official_catalogue = @import("official.zig");
+const official_screen = @import("official_screen.zig");
+const reasons = @import("reasons.zig");
 const sources = @import("source.zig");
 const Text = @import("text.zig").Text;
 
@@ -16,7 +25,11 @@ const Folders = installed_apps.Folders;
 const Installed = installed_apps.Installed;
 const Item = lists.Item;
 const Lists = lists.Lists;
+const Official = official_screen.Official;
 const View = lists.View;
+const shelves = @import("shelf.zig");
+const pageStep = official_screen.pageStep;
+pub const OfficialOptions = official_screen.Options;
 pub const Source = sources.Source;
 pub const Tab = lists.Tab;
 
@@ -44,48 +57,14 @@ const Screen = enum { list, find, details };
 /// Where the catalogue is.
 const Loading = enum { none, loading, ready, failed };
 
-/// Page up and page down move a screen of rows.
-fn pageStep(event: kit.KeyEvent) ?isize {
-    if (event.is(.pgup)) return -visible_rows;
-    if (event.is(.pgdn)) return visible_rows;
-    return null;
-}
+/// The two catalogues.
+const Origin = enum { official, qubix };
+
+/// An app that a search found. An official one is an index into its catalogue.
+const Result = union(Origin) { official: usize, qubix: Item };
 
 fn isFindKey(event: kit.KeyEvent) bool {
     return event.is(.space) or (event.key == .character and event.key.character == ' ');
-}
-
-/// A short reason for a failure, in words.
-fn describe(problem: anyerror) []const u8 {
-    return switch (problem) {
-        error.ChecksumMismatch => "The checksum doesn't match.",
-        error.WrongSize, error.TooBig => "The download has the wrong size.",
-        error.Timeout => "The store didn't answer in time.",
-        error.FileNotFound => "The package is missing.",
-        error.WrongApp, error.WrongVersion, error.NoAppConf => "The package isn't this app.",
-        error.NoProgram => "The package has no program.",
-        error.UnsafePath, error.LinkInPackage, error.TooManyFiles => "The package isn't allowed.",
-        error.BrokenPackage, error.EndOfStream => "The package is broken.",
-        error.CutShort => "The download broke off.",
-        error.NoSpaceLeft, error.DiskQuota => "The disk is full.",
-        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => "The apps folder can't be changed.",
-        error.NoAppsFolder => "There is no apps folder.",
-        error.NotInstalled => "It isn't installed.",
-        error.NotACatalogue => "It isn't a catalogue.",
-        error.TlsInitializationFailed, error.CertificateBundleLoadFailure => "Can't connect securely.",
-        error.ConnectionRefused, error.ConnectionResetByPeer, error.ConnectionTimedOut, error.NetworkUnreachable, error.NetworkDown, error.HostUnreachable, error.UnknownHostName, error.NameServerFailure, error.NoAddressReturned, error.HttpConnectionClosing, error.HttpStatus => "Can't reach the store.",
-        else => @errorName(problem),
-    };
-}
-
-/// The same for the catalogue, which has no package and changes nothing.
-fn describeLoading(problem: anyerror) []const u8 {
-    return switch (problem) {
-        error.FileNotFound, error.NotDir, error.HttpStatus => "It isn't there.",
-        error.AccessDenied, error.PermissionDenied => "Reading it isn't allowed.",
-        error.TooBig => "It is too large.",
-        else => describe(problem),
-    };
 }
 
 /// A list of the store: the rows in view scroll only as far as they must.
@@ -93,8 +72,10 @@ const list_state: kit.ListState = .{ .rows = visible_rows, .scroll = .as_needed 
 /// The results of a search, where letters type, so only the arrows move.
 const results_state: kit.ListState = .{ .rows = visible_rows, .scroll = .as_needed, .typing = true };
 
-/// The app on the details screen, and what happened to it.
+/// The app on the details screen, and what happened to it. An official app has its details in
+/// official_screen.zig.
 const Details = struct {
+    origin: Origin = .qubix,
     name: Text(catalogues.max_name) = .{},
     /// Where Esc goes back to.
     from: Screen = .list,
@@ -123,6 +104,12 @@ pub const Showing = struct {
 
 pub const Store = struct {
     io: std.Io = undefined,
+    /// The catalogue that the lists show.
+    origin: Origin = .qubix,
+    /// Null in the tests of Qubix's own catalogue.
+    official: ?Official = null,
+    /// The file that keeps which catalogue showed last, or null to forget it.
+    origin_path: ?[]const u8 = null,
     source: Source = .none,
     folders: ?Folders = null,
     loading: Loading = .none,
@@ -138,7 +125,7 @@ pub const Store = struct {
     /// The keys that are down: a held key that opened a screen does nothing more there.
     held: kit.HeldKeys = .{},
     query: kit.TextField = .init(max_query),
-    results: [lists.max_items]Item = undefined,
+    results: [lists.max_items + official_catalogue.max_entries]Result = undefined,
     result_count: usize = 0,
     result_selection: kit.ListState = results_state,
     details: Details = .{},
@@ -161,13 +148,38 @@ pub const Store = struct {
         kit.example.done();
     }
 
+    fn addResult(self: *Store, result_: Result) void {
+        self.results[self.result_count] = result_;
+        self.result_count += 1;
+    }
+
+    /// Adds the apps that match a query this well: the official ones, then Qubix's in the order
+    /// of Browse, then of Installed.
+    fn addMatches(self: *Store, query: []const u8, rank: u2) void {
+        if (self.official) |*official| for (official.shelf.entries(), 0..) |*entry, index| {
+            if (lists.rank(entry.code, entry.title, entry.package, query) == rank) self.addResult(.{ .official = index });
+        };
+        const apps_ = self.apps();
+        for ([_]Tab{ .browse, .installed }) |tab| for (self.lists.of(tab)) |item| {
+            // Installed lists the catalogue's apps again; only the others are new.
+            if (tab == .installed and item.entry != null) continue;
+            const code = if (apps_.catalogueEntry(item)) |entry| entry.code else "";
+            if (lists.rank(code, apps_.title(item), apps_.name(item), query) == rank) self.addResult(.{ .qubix = item });
+        };
+    }
+
+    /// Finds apps by name or share code in both catalogues and the apps folder. The best matches
+    /// come first.
     fn search(self: *Store) void {
-        self.result_count = lists.search(self.apps(), &self.lists, self.query.text(), &self.results);
+        const query = std.mem.trim(u8, self.query.text(), " ");
+        self.result_count = 0;
+        if (query.len > 0) for (0..lists.rank_count) |rank| self.addMatches(query, @intCast(rank));
         self.result_selection.clamp(self.result_count);
-        if (self.screen != .find or !std.ascii.eqlIgnoreCase(std.mem.trim(u8, self.query.text(), " "), example_code)) return;
-        for (self.results[0..@min(self.result_count, visible_rows)]) |item| {
-            if (std.mem.eql(u8, self.apps().title(item), example_title)) self.reachExample();
-        }
+        if (self.screen != .find or !std.ascii.eqlIgnoreCase(query, example_code)) return;
+        for (self.results[0..@min(self.result_count, visible_rows)]) |found| switch (found) {
+            .qubix => |item| if (std.mem.eql(u8, self.apps().title(item), example_title)) self.reachExample(),
+            .official => {},
+        };
     }
 
     /// Reads the apps folder again and rebuilds the lists, keeping each selection in range.
@@ -211,11 +223,35 @@ pub const Store = struct {
         }
     }
 
+    /// Adds the official catalogue, which shows first unless the other one showed last.
+    pub fn addOfficial(self: *Store, options: OfficialOptions, origin_path: ?[]const u8) void {
+        self.origin_path = origin_path;
+        var buffer: [16]u8 = undefined;
+        const kept = if (origin_path) |path| std.Io.Dir.cwd().readFile(self.io, path, &buffer) catch "" else "";
+        self.origin = std.meta.stringToEnum(Origin, std.mem.trim(u8, kept, " \r\n")) orelse .official;
+        self.official = .{};
+        self.official.?.start(self.io, options);
+    }
+
+    /// Shows the other catalogue, also at the next start.
+    fn changeOrigin(self: *Store) void {
+        if (self.official == null) return;
+        self.origin = if (self.origin == .official) .qubix else .official;
+        const path = self.origin_path orelse return;
+        shelves.keep(self.io, path, @tagName(self.origin)) catch |err| std.log.info("can't keep the choice of the catalogue: {t}", .{err});
+    }
+
     /// Stops what still runs in the background. Without this, quitting would wait until a
     /// server that doesn't answer gives up, for a minute or more.
     pub fn close(self: *Store) void {
         self.job.cancel();
         self.index_transfer.cancel();
+        if (self.official) |*official| official.close();
+    }
+
+    /// The Store has left the front or is back.
+    pub fn focused(self: *Store, on: bool) void {
+        if (on) if (self.official) |*official| official.returned();
     }
 
     fn detailsItem(self: *const Store) ?Item {
@@ -224,6 +260,12 @@ pub const Store = struct {
 
     fn openDetails(self: *Store, item: Item) void {
         self.details = .{ .name = .init(self.apps().name(item)), .from = self.screen };
+        self.screen = .details;
+    }
+
+    fn openOfficialDetails(self: *Store, index: usize) void {
+        self.details = .{ .origin = .official, .from = self.screen };
+        self.official.?.openDetails(index);
         self.screen = .details;
     }
 
@@ -249,8 +291,18 @@ pub const Store = struct {
         self.job = .showing(entry, kind, percent);
     }
 
+    /// The same with the official catalogue, from a registry in `folder`, which also stands in
+    /// for / to find dpkg's list.
+    pub fn showingOfficial(self: *Store, io: std.Io, comptime folder: []const u8, picking: bool) !void {
+        self.init(io, .none, null);
+        self.origin = .official;
+        self.official = .{ .io = io };
+        try self.official.?.shelf.load(io, .{ .file = folder ++ "/registry.json", .dpkg_status = folder ++ "/var/lib/dpkg/status" });
+        if (picking) _ = self.handleKey(.{ .key = .{ .character = 'g' }, .down = true });
+    }
+
     fn report(self: *Store, problem: anyerror) void {
-        self.details.message.set(describe(problem));
+        self.details.message.set(reasons.describe(problem));
         self.details.note = nothing_changed;
         self.details.is_problem = true;
     }
@@ -306,9 +358,21 @@ pub const Store = struct {
             self.screen = .find;
             return .none;
         }
+        if (event.is(.tab)) {
+            if (!event.repeat) self.changeOrigin();
+            return .none;
+        }
+        if (self.origin == .official) {
+            switch (self.official.?.handleListKey(event)) {
+                .none => {},
+                .open => |index| self.openOfficialDetails(index),
+                .quit => return .quit,
+            }
+            return .none;
+        }
         const items = self.lists.of(self.tab);
         const selection = &self.selections[@backingInt(self.tab)];
-        if (pageStep(event)) |step| {
+        if (pageStep(event, visible_rows)) |step| {
             _ = selection.moveBy(step, items.len);
             return .none;
         }
@@ -338,20 +402,18 @@ pub const Store = struct {
         }
         if (!event.down or event.ctrl or event.alt) return;
         const count = self.result_count;
-        if (pageStep(event)) |step| {
+        if (pageStep(event, visible_rows)) |step| {
             _ = self.result_selection.moveBy(step, count);
             return;
         }
         switch (self.result_selection.handleKey(event, count) orelse return) {
             .select => {},
-            .confirm => |index| self.openDetails(self.results[index]),
+            .confirm => |index| switch (self.results[index]) {
+                .official => |entry| self.openOfficialDetails(entry),
+                .qubix => |item| self.openDetails(item),
+            },
             .cancel => self.screen = .list,
         }
-    }
-
-    fn isRemoveKey(event: kit.KeyEvent) bool {
-        if (event.is(.delete) or event.is(.backspace)) return true;
-        return event.key == .character and std.ascii.toLower(event.key.character) == 'd';
     }
 
     fn handleDetailsKey(self: *Store, event: kit.KeyEvent) void {
@@ -366,7 +428,7 @@ pub const Store = struct {
             self.screen = self.details.from;
         } else if (event.is(.enter)) {
             self.act();
-        } else if (isRemoveKey(event)) {
+        } else if (official_screen.isRemoveKey(event)) {
             const item = self.detailsItem() orelse return;
             if (item.app == null) return;
             // The text has room for the longest title.
@@ -389,9 +451,23 @@ pub const Store = struct {
         }
     }
 
-    /// What has the keys: a screen, or the question over one.
-    fn owner(self: *const Store) struct { Screen, bool } {
-        return .{ self.screen, self.screen == .details and self.details.confirming };
+    /// Whether the details of an official app show.
+    fn isOfficialApp(self: *const Store) bool {
+        return self.screen == .details and self.details.origin == .official;
+    }
+
+    /// Whether the list of the official categories shows.
+    fn isPicking(self: *const Store) bool {
+        return self.screen == .list and self.origin == .official and self.official.?.picking;
+    }
+
+    fn isConfirming(self: *const Store) bool {
+        return if (self.isOfficialApp()) self.official.?.details.confirming else self.screen == .details and self.details.confirming;
+    }
+
+    /// What has the keys: a screen, or the question or list over one.
+    fn owner(self: *const Store) struct { Screen, bool, bool } {
+        return .{ self.screen, self.isConfirming(), self.isPicking() };
     }
 
     pub fn handleKey(self: *Store, key: kit.KeyEvent) kit.Action {
@@ -401,8 +477,8 @@ pub const Store = struct {
             _ = self.held.handOver();
         };
         // The question has every key, its repeats and releases too.
-        if (self.screen == .details and self.details.confirming) {
-            self.handleQuestionKey(event);
+        if (self.isConfirming()) {
+            if (self.isOfficialApp()) self.official.?.handleQuestionKey(event) else self.handleQuestionKey(event);
             return .none;
         }
         if (self.screen == .find) {
@@ -410,6 +486,14 @@ pub const Store = struct {
             return .none;
         }
         if (!event.down or event.ctrl or event.alt) return .none;
+        if (self.isPicking()) {
+            self.official.?.handleGroupKey(event);
+            return .none;
+        }
+        if (self.isOfficialApp()) {
+            if (self.official.?.handleDetailsKey(event)) self.screen = self.details.from;
+            return .none;
+        }
         switch (self.screen) {
             .list => return self.handleListKey(event),
             .find => self.handleFindKey(event),
@@ -420,7 +504,8 @@ pub const Store = struct {
     }
 
     pub fn tickInterval(self: *const Store) ?u32 {
-        return if (self.job.isBusy() or self.loading == .loading) tick_ms else null;
+        if (self.job.isBusy() or self.loading == .loading) return tick_ms;
+        return if (self.official) |*official| official.tickInterval() else null;
     }
 
     fn pollIndex(self: *Store, elapsed_ms: u32) void {
@@ -441,6 +526,8 @@ pub const Store = struct {
             self.job.step(elapsed_ms);
             self.settle();
         }
+        // A new catalogue has other indexes, which the results use.
+        if (self.official) |*official| if (official.tick(elapsed_ms)) self.search();
     }
 
     /// The three lists as tabs. The count of updates shows on every tab, so an update is never
@@ -453,30 +540,43 @@ pub const Store = struct {
         return ui.tabs(&.{ .selected = @backingInt(self.tab) }, &labels, .{ .counts = &counts });
     }
 
-    /// The rows in view, each with whether you can install the app, have it or can update it.
-    fn rows(self: *const Store, ui: *kit.Ui, items: []const Item, state: kit.ListState) *kit.ui.Element {
+    /// A row, which says whether you can install the app, have it or can update it.
+    fn itemRow(self: *const Store, ui: *kit.Ui, item: Item, selected: bool) kit.ui.ListItem {
         const apps_ = self.apps();
+        const status = apps_.status(item);
+        var title_buffer: [4 * title_room]u8 = undefined;
+        return .{
+            .label = ui.keepBytes(kit.fit(apps_.title(item), title_room, .{}, &title_buffer)),
+            .value = status.label(),
+            .bitmap = apps_.icon(item),
+            .icon = .apps,
+            // A filled selected row has its own text colour, which the status takes too.
+            .value_color = if (selected and ui.theme.selected == .fill) null else status.color(),
+        };
+    }
+
+    fn rows(self: *const Store, ui: *kit.Ui, items: []const Item, state: kit.ListState) *kit.ui.Element {
         const first = state.first(items.len);
         const shown = items[first..@min(first + visible_rows, items.len)];
         var rows_: [visible_rows]kit.ui.ListItem = undefined;
-        // A filled selected row has its own text colour, which the status takes too.
-        const filled = ui.theme.selected == .fill;
-        for (rows_[0..shown.len], shown, first..) |*row, item, index| {
-            const status = apps_.status(item);
-            var title_buffer: [4 * title_room]u8 = undefined;
-            row.* = .{
-                .label = ui.keepBytes(kit.fit(apps_.title(item), title_room, .{}, &title_buffer)),
-                .value = status.label(),
-                .bitmap = apps_.icon(item),
-                .icon = .apps,
-                .value_color = if (filled and index == state.selected) null else switch (status) {
-                    .update => .highlight,
-                    .install => .name,
-                    .installed => .text,
-                },
-            };
-        }
+        for (rows_[0..shown.len], shown, first..) |*row, item, index| row.* = self.itemRow(ui, item, index == state.selected);
         return ui.listWindow(&state, rows_[0..shown.len], items.len, .{ .scroll_bar = true });
+    }
+
+    /// The results in view, each with its catalogue in the colour of its status.
+    fn resultRows(self: *const Store, ui: *kit.Ui) *kit.ui.Element {
+        const state = &self.result_selection;
+        const first = state.first(self.result_count);
+        const shown = self.results[first..@min(first + visible_rows, self.result_count)];
+        var rows_: [visible_rows]kit.ui.ListItem = undefined;
+        for (rows_[0..shown.len], shown, first..) |*row, found, index| switch (found) {
+            .official => |entry| row.* = self.official.?.resultRow(ui, entry, index == state.selected),
+            .qubix => |item| {
+                row.* = self.itemRow(ui, item, index == state.selected);
+                row.value = "Qubix";
+            },
+        };
+        return ui.listWindow(state, rows_[0..shown.len], self.result_count, .{ .scroll_bar = true });
     }
 
     fn emptyMessage(self: *const Store) [2][]const u8 {
@@ -484,7 +584,7 @@ pub const Store = struct {
             .browse => switch (self.loading) {
                 .none => .{ "No store is set.", "Set QUBIX_STORE or store-url." },
                 .loading => .{ "Loading the catalogue...", "" },
-                .failed => .{ "Can't read the catalogue.", describeLoading(self.load_problem orelse error.Unknown) },
+                .failed => .{ "Can't read the catalogue.", reasons.describeLoading(self.load_problem orelse error.Unknown) },
                 .ready => .{ "The catalogue is empty.", "" },
             },
             .installed => .{ "No apps are installed.", "Browse has apps to install." },
@@ -505,7 +605,7 @@ pub const Store = struct {
         const field = ui.input(&self.query, "~$");
         if (std.mem.trim(u8, self.query.text(), " ").len == 0) return ui.add(.{ field, ui.emptyState("Type a name or a share code.", .{}) });
         if (self.result_count == 0) return ui.add(.{ field, ui.emptyState("No app or share code matches.", .{ .detail = "Esc returns to the list." }) });
-        ui.add(.{ field, self.rows(ui, self.results[0..self.result_count], self.result_selection) });
+        ui.add(.{ field, self.resultRows(ui) });
     }
 
     /// The download in progress, or how the last action ended. While a removal waits for an
@@ -576,19 +676,24 @@ pub const Store = struct {
     }
 
     fn hints(self: *const Store) []const kit.widgets.Hint {
+        if (self.screen == .list and self.origin == .official) return self.official.?.listHints();
+        if (self.isOfficialApp()) return self.official.?.detailsHints();
         return switch (self.screen) {
             // An empty list has nothing to open.
             .list => if (self.lists.of(self.tab).len == 0)
                 &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "spc", .action = "find" }, .{ .key = "esc", .action = "back" } }
             else
-                &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "ent", .action = "details" }, .{ .key = "spc", .action = "find" } },
-            .find => if (self.result_count == 0) &.{.{ .key = "esc", .action = "back" }} else &.{ .{ .key = "ent", .action = "details" }, .{ .key = "esc", .action = "back" } },
+                &.{ .{ .key = "z/c", .action = "tab" }, .{ .key = "ent", .action = "open" }, .{ .key = "spc", .action = "find" } },
+            .find => if (self.result_count == 0) &.{.{ .key = "esc", .action = "back" }} else &.{ .{ .key = "ent", .action = "open" }, .{ .key = "esc", .action = "back" } },
             .details => self.detailsHints(),
         };
     }
 
     /// The keys that the hint bar doesn't show, for the help.
     fn help(self: *const Store, ui: *kit.Ui) void {
+        if (self.screen == .list and self.official != null and !self.isPicking()) ui.help(&.{.{ .key = "tab", .action = "source" }});
+        if (self.screen == .list and self.origin == .official) return self.official.?.listHelp(ui);
+        if (self.isOfficialApp()) return self.official.?.detailsHelp(ui);
         const count = switch (self.screen) {
             .list => self.lists.of(self.tab).len,
             .find => self.result_count,
@@ -605,15 +710,18 @@ pub const Store = struct {
         self.help(ui);
         switch (self.screen) {
             .list => {
-                ui.title("store");
-                self.listScreen(ui);
+                ui.title(ui.print("store / {t}", .{self.origin}));
+                if (self.origin == .official) self.official.?.listScreen(ui) else self.listScreen(ui);
             },
             .find => {
                 // The input language shows, as in Search.
                 ui.title(ui.print("store / find {s}", .{self.query.language().label()}));
                 self.findScreen(ui);
             },
-            .details => {
+            .details => if (self.isOfficialApp()) {
+                ui.title(ui.print("store / {s}", .{self.official.?.details.package.get()}));
+                self.official.?.detailsScreen(ui);
+            } else {
                 ui.title(ui.print("store / {s}", .{self.details.name.get()}));
                 self.detailsScreen(ui);
             },
@@ -813,7 +921,7 @@ test "search from each tab returns to the same list, by name or share code" {
         try std.testing.expectEqual(Screen.find, store.screen);
         typeText(store, "n42");
         try std.testing.expectEqual(1, store.result_count);
-        try std.testing.expectEqualStrings("Field Notes", store.apps().title(store.results[0]));
+        try std.testing.expectEqualStrings("Field Notes", store.apps().title(store.results[0].qubix));
         _ = press(store, .{ .named = .enter });
         try std.testing.expectEqualStrings("field-notes", store.details.name.get());
         renderBoth(store);
@@ -829,10 +937,10 @@ test "search from each tab returns to the same list, by name or share code" {
     typeText(store, "trail");
     try std.testing.expectEqual(2, store.result_count);
     _ = press(store, .{ .named = .down });
-    try std.testing.expectEqualStrings("Trail Log", store.apps().title(store.results[store.result_selection.selected]));
+    try std.testing.expectEqualStrings("Trail Log", store.apps().title(store.results[store.result_selection.selected].qubix));
     for (0..5) |_| _ = press(store, .{ .named = .backspace });
     typeText(store, "P08");
-    try std.testing.expectEqualStrings("Pocket Timer", store.apps().title(store.results[0]));
+    try std.testing.expectEqualStrings("Pocket Timer", store.apps().title(store.results[0].qubix));
     _ = press(store, .{ .character = 'x' });
     try std.testing.expectEqual(0, store.result_count);
     renderBoth(store);
@@ -987,6 +1095,256 @@ test "the D that asks answers nothing, held or let go, and Esc keeps the app" {
     try std.testing.expect(!store.details.confirming);
     try std.testing.expectEqual(Screen.details, store.screen);
     try std.testing.expectEqual(3, onDisk(store).count);
+}
+
+var fake: apt.Fake = undefined;
+
+/// A list of dpkg's and a registry with four apps, whose package a web server
+/// of the test gives. Pocket Dice can be updated.
+fn openOfficial(script: []const u8) !*Store {
+    const io = std.testing.io;
+    try fake.init(script, "pocket-dice");
+    const entry = apt.testEntry(try sources.test_server.start(io, apt.test_answer));
+    var buffer: [4096]u8 = undefined;
+    const registry = try shelves.testRegistry(&buffer, .{ .url = entry.url, .size = entry.size, .sha256 = entry.sha256 }, &.{
+        .{ "pocket-dice", "1.2-1", "Games", 9 },
+        .{ "maze", "1.0", "Games", 8 },
+        .{ "radio", "1.0", "Media", 7 },
+        .{ "field-atlas", "1.0", "Education", 6 },
+    });
+    try fake.directory.dir.writeFile(io, .{ .sub_path = "registry.json", .data = registry });
+    try fake.directory.dir.writeFile(io, .{ .sub_path = "status", .data = "Package: pocket-dice\nStatus: install ok installed\nVersion: 1.1-9\n" });
+    test_store.init(io, .none, null);
+    const Paths = struct {
+        var registry_path: [1100]u8 = undefined;
+        var status_path: [1100]u8 = undefined;
+        var origin_path: [1100]u8 = undefined;
+    };
+    const root = fake.root[0..fake.root_length];
+    test_store.addOfficial(.{
+        .shelf = .{
+            .file = try std.fmt.bufPrint(&Paths.registry_path, "{s}/registry.json", .{root}),
+            .dpkg_status = try std.fmt.bufPrint(&Paths.status_path, "{s}/status", .{root}),
+        },
+        .work_folder = fake.workPath(),
+        .tools = fake.tools(),
+    }, try std.fmt.bufPrint(&Paths.origin_path, "{s}/kept/catalogue", .{root}));
+    try waitForOfficial(&test_store);
+    return &test_store;
+}
+
+/// Ticks until neither the catalogue nor a job needs it.
+fn waitForOfficial(store: *Store) !void {
+    for (0..4000) |_| {
+        if (store.tickInterval() == null) return;
+        store.tick(5);
+        try std.testing.io.sleep(.fromMilliseconds(2), .awake);
+    }
+    return error.TestTimedOut;
+}
+
+test "the official catalogue shows first, and Tab changes to the other for the next start too" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial("");
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    try std.testing.expectEqual(Origin.official, store.origin);
+    try expectHelp(store, "tab");
+    renderBoth(store);
+    _ = press(store, .{ .named = .tab });
+    try std.testing.expectEqual(Origin.qubix, store.origin);
+    try expectHelp(store, "tab");
+    renderBoth(store);
+    var buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("qubix", fake.read("kept/catalogue", &buffer));
+    // A new start.
+    const path = store.origin_path;
+    const options = store.official.?.options;
+    store.close();
+    store.init(std.testing.io, .none, null);
+    store.addOfficial(options, path);
+    try std.testing.expectEqual(Origin.qubix, store.origin);
+    _ = press(store, .{ .named = .tab });
+    try std.testing.expectEqualStrings("official", fake.read("kept/catalogue", &buffer));
+    store.close();
+}
+
+test "G lists the categories by their number of apps, and Enter shows one" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial("");
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    const official = &store.official.?;
+    _ = press(store, .{ .character = 'g' });
+    try std.testing.expect(official.picking);
+    renderBoth(store);
+    // The G held from before doesn't close it again; a new one does, and so does Esc.
+    _ = store.handleKey(.{ .key = .{ .character = 'g' }, .down = true, .repeat = true });
+    try std.testing.expect(official.picking);
+    _ = press(store, .{ .character = 'g' });
+    try std.testing.expect(!official.picking);
+    _ = press(store, .{ .character = 'g' });
+    try std.testing.expectEqual(kit.Action.none, press(store, .{ .named = .esc }));
+    try std.testing.expect(!official.picking);
+    // Games has two apps, so it follows All apps.
+    _ = press(store, .{ .character = 'g' });
+    _ = press(store, .{ .character = 'x' });
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expectEqual(2, official.shelf.of(.browse).len);
+    renderBoth(store);
+    // It opens on the category that shows.
+    _ = press(store, .{ .character = 'g' });
+    try std.testing.expectEqual(1, official.picker.selected);
+    _ = press(store, .{ .character = 'f' });
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expectEqual(4, official.shelf.of(.browse).len);
+    // The other tabs have no categories.
+    _ = press(store, .{ .character = 'c' });
+    _ = press(store, .{ .character = 'g' });
+    try std.testing.expect(!official.picking);
+    // Nor has Qubix's catalogue.
+    _ = press(store, .{ .named = .tab });
+    _ = press(store, .{ .character = 'g' });
+    try std.testing.expect(!official.picking);
+}
+
+test "an official app is updated, removed and installed, and the lists follow dpkg" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial(
+        \\echo "$1" >> ran
+        \\sleep 0.1
+        \\if [ "$1" = remove ]; then : > status; else printf 'Package: pocket-dice\nStatus: install ok installed\nVersion: 1.2-1\n' > status; fi
+    );
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    const official = &store.official.?;
+    try std.testing.expectEqual(1, official.shelf.of(.updates).len);
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expectEqual(Screen.details, store.screen);
+    renderBoth(store);
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expect(official.job.isBusy());
+    while (official.job.phase != .running) {
+        try std.testing.expect(official.job.isBusy());
+        renderBoth(store);
+        store.tick(5);
+        try std.testing.io.sleep(.fromMilliseconds(2), .awake);
+    }
+    // apt can't be stopped, and the hints don't offer it.
+    for (store.hints()) |hint| try std.testing.expect(!std.mem.eql(u8, "cancel", hint.action));
+    _ = press(store, .{ .named = .esc });
+    try std.testing.expectEqual(Screen.details, store.screen);
+    renderBoth(store);
+    try waitForOfficial(store);
+    try std.testing.expectEqualStrings("Updated to 1.2-1.", official.details.message.get());
+    try std.testing.expectEqual(0, official.shelf.of(.updates).len);
+    try std.testing.expectEqual(1, official.shelf.of(.installed).len);
+    renderBoth(store);
+
+    // Keep, then Remove.
+    _ = press(store, .{ .character = 'd' });
+    try std.testing.expect(official.details.confirming);
+    renderBoth(store);
+    _ = press(store, .{ .named = .esc });
+    try std.testing.expect(!official.details.confirming);
+    _ = press(store, .{ .character = 'd' });
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    try std.testing.expectEqualStrings("Removed.", official.details.message.get());
+    try std.testing.expectEqual(0, official.shelf.of(.installed).len);
+
+    // The test's web server answers once, so a cancelled download comes last.
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expect(official.job.canCancel());
+    _ = press(store, .{ .named = .esc });
+    try std.testing.expectEqualStrings("Cancelled.", official.details.message.get());
+    try std.testing.expectEqual(Screen.details, store.screen);
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("install\nremove", fake.read("ran", &buffer));
+    _ = press(store, .{ .named = .esc });
+    try std.testing.expectEqual(Screen.list, store.screen);
+}
+
+test "when sudo refuses, the details say so" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial("echo 'sudo: a password is required' >&2; exit 1");
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    _ = press(store, .{ .named = .enter });
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    const details = &store.official.?.details;
+    try std.testing.expect(details.is_problem);
+    try std.testing.expectEqualStrings("sudo refused to run apt as root.", details.message.get());
+    try std.testing.expectEqual(1, store.official.?.shelf.of(.updates).len);
+    renderBoth(store);
+}
+
+test "search looks in both catalogues and says which one an app is from" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial("");
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    const paths = try fixture.make(&directory, null, .none);
+    // Qubix's catalogue beside the official one, as main opens them.
+    const options = store.official.?.options;
+    store.close();
+    store.init(std.testing.io, .{ .folder = paths.store }, paths.apps);
+    store.addOfficial(options, null);
+    try waitForOfficial(store);
+    _ = press(store, .{ .named = .space });
+    typeText(store, "field");
+    try std.testing.expectEqual(2, store.result_count);
+    try std.testing.expectEqualStrings("field-atlas", store.official.?.shelf.entries()[store.results[0].official].package);
+    try std.testing.expectEqualStrings("Field Notes", store.apps().title(store.results[1].qubix));
+    renderBoth(store);
+    // Each opens its own details, and Esc comes back to the results.
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expect(store.isOfficialApp());
+    renderBoth(store);
+    _ = press(store, .{ .named = .esc });
+    _ = press(store, .{ .named = .down });
+    _ = press(store, .{ .named = .enter });
+    try std.testing.expect(!store.isOfficialApp());
+    try std.testing.expectEqualStrings("field-notes", store.details.name.get());
+    _ = press(store, .{ .named = .esc });
+    try std.testing.expectEqual(Screen.find, store.screen);
+}
+
+test "random keys in the official catalogue keep the rules, and Esc leads out" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial("exit 1");
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    // Nothing here is the device, so no key starts a job that takes real time.
+    store.official.?.options.tools.is_device = false;
+    const keys = [_]@FieldType(kit.KeyEvent, "key"){
+        .{ .character = 'z' }, .{ .character = 'c' }, .{ .character = 'f' }, .{ .character = 'x' },
+        .{ .character = 'g' }, .{ .character = 'd' }, .{ .character = 'a' }, .{ .named = .enter },
+        .{ .named = .enter },  .{ .named = .esc },    .{ .named = .space },  .{ .named = .tab },
+        .{ .named = .pgdn },   .{ .named = .pgup },   .{ .named = .up },     .{ .named = .down },
+    };
+    var random = std.Random.DefaultPrng.init(0x0ff1c);
+    for (0..4000) |_| {
+        _ = press(store, keys[random.random().uintLessThan(usize, keys.len)]);
+        const official = &store.official.?;
+        for (std.enums.values(Tab)) |tab| try std.testing.expect(official.shelf.selections[@backingInt(tab)].selected < @max(official.shelf.of(tab).len, 1));
+        try std.testing.expect(official.details.top <= official.details.page.count);
+        try std.testing.expect(!official.job.isBusy());
+        // The hint bar has room for four keys.
+        try std.testing.expect(store.hints().len <= 4);
+        renderBoth(store);
+    }
+    var quit = false;
+    for (0..5) |_| quit = quit or press(store, .{ .named = .esc }) == .quit;
+    try std.testing.expect(quit);
 }
 
 /// The rules that hold after every key.

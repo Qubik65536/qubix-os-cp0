@@ -1,6 +1,7 @@
 //! Builds Store on its own. The build at the root of the repository may also build it, as
 //! qubix-store beside the system. QUBIX_STORE=sample/store tries it with the sample catalogue,
-//! and QUBIX_APPS names the apps folder it installs into.
+//! QUBIX_STORE_OFFICIAL=sample/official/registry.json with a sample of the official one, and
+//! QUBIX_APPS names the apps folder it installs into.
 //!
 //!     zig build           the app, for this computer
 //!     zig build test      its tests, and a run without a screen
@@ -34,12 +35,18 @@ fn addSmokeTest(b: *std.Build, app: *std.Build.Step.Compile) *std.Build.Step.Run
     run.setEnvironmentVariable("QUBIX_APPS", ".zig-cache/smoke-test-apps");
     run.setEnvironmentVariable("QUBIX_SETTINGS", ".zig-cache/smoke-test-settings.conf");
     run.setEnvironmentVariable("QUBIX_STORE", "sample/store");
+    // The Store keeps the catalogue that showed last, so the keys leave it as they found it.
+    run.setEnvironmentVariable("QUBIX_HOME", ".zig-cache/smoke-test-home");
+    run.setEnvironmentVariable("QUBIX_STORE_OFFICIAL", "sample/official/registry.json");
+    run.setEnvironmentVariable("QUBIX_LINUX_ROOT", "sample/official");
     // Time passes only with "tick" lines, so the install finishes where the test says.
     run.setEnvironmentVariable("QUBIX_CLOCK", "manual");
-    // Field Notes: details, install, back. Installed: details, remove. Find N42, open, back, out.
-    run.setStdIn(.{ .bytes = "key down enter\nkey down enter\ntick 20\ntick 20\ntick 20\ntick 20\nkey down esc\n" ++
-        "key down c\nkey down enter\nkey down d\nkey down enter\nkey down esc\n" ++
-        "key down space\nkey down n\nkey down 4\nkey down 2\nkey down enter\nkey down esc\nkey down esc\nkey down esc\n" });
+    // Tab to Qubix's catalogue. Field Notes: details, install, back. Installed: details, remove. Find N42, open, back.
+    // Tab to the official one: its categories, then out.
+    run.setStdIn(.{ .bytes = "key down tab\nkey down enter\nkey down enter\ntick 20\ntick 20\ntick 20\ntick 20\nkey down esc\n" ++
+        "key down c\nkey down enter\nkey down d\nkey down enter\nkey down esc\nkey up c\nkey up d\n" ++
+        "key down space\nkey down n\nkey down 4\nkey down 2\nkey up n\nkey up 4\nkey up 2\nkey down enter\nkey down esc\nkey down esc\n" ++
+        "key down tab\ntick 50\nkey down g\nkey down enter\nkey down esc\nkey down esc\n" });
     run.expectExitCode(0);
     return run;
 }

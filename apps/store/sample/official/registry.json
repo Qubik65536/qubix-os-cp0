@@ -1,0 +1,299 @@
+{
+ "apps": [
+  {
+   "share_code": "DICE",
+   "title": "Pocket Dice",
+   "summary": "Rolls up to six dice, with a history of the last throws.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "1.2.0",
+   "categories": [
+    "Games"
+   ],
+   "permissions": {},
+   "published_at": "2026-12-20T09:00:00+00:00",
+   "updated_at": "2026-12-20T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "pocket-dice",
+    "url": "https://example.org/pocket-dice_1.2.0_arm64.deb",
+    "size": 421888,
+    "sha256": "4ae95192592c92c7b07a7200777d4f6faf131ab96a226d287ab69c888c188e1d"
+   }
+  },
+  {
+   "share_code": "HRBR",
+   "title": "Harbor Radio",
+   "summary": "Internet radio with twenty presets and a sleep timer.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "0.9.1",
+   "categories": [
+    "Media",
+    "Radio & Comms"
+   ],
+   "permissions": {
+    "network": true
+   },
+   "published_at": "2026-12-19T09:00:00+00:00",
+   "updated_at": "2026-12-19T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "harbor-radio",
+    "url": "https://example.org/harbor-radio_0.9.1_arm64.deb",
+    "size": 3461120,
+    "sha256": "ca63f012864f04b6481f3ff181368b293582fecc51626f3b35dcdad7bd1af2cf"
+   }
+  },
+  {
+   "share_code": "LEAF",
+   "title": "Leaf Reader",
+   "summary": "Reads long texts, page by page, and keeps your place.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "2.1",
+   "categories": [
+    "Creative & Office"
+   ],
+   "permissions": {},
+   "published_at": "2026-12-18T09:00:00+00:00",
+   "updated_at": "2026-12-18T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "leaf-reader",
+    "url": "https://example.org/leaf-reader_2.1_arm64.deb",
+    "size": 1935360,
+    "sha256": "7529ce3b913ee347b7df8ced51b654f782d2975db7751ed06bf5e42af778256e"
+   }
+  },
+  {
+   "share_code": "SGDN",
+   "title": "Signal Garden",
+   "summary": "Plots the readings of a sensor on the Grove port.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "0.4.2",
+   "categories": [
+    "Hardware & IoT"
+   ],
+   "permissions": {
+    "additional_hardware": true
+   },
+   "published_at": "2026-12-17T09:00:00+00:00",
+   "updated_at": "2026-12-17T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "signal-garden",
+    "url": "https://example.org/signal-garden_0.4.2_arm64.deb",
+    "size": 778240,
+    "sha256": "80b4b3129c025dd7f3e74e88a8fc9153b6f0f21346d3e608d066a432ee4501aa"
+   }
+  },
+  {
+   "share_code": "MAZE",
+   "title": "Paper Maze",
+   "summary": "A new maze each day. Tilt or press keys to walk.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "1.0.3",
+   "categories": [
+    "Games"
+   ],
+   "permissions": {},
+   "published_at": "2026-12-16T09:00:00+00:00",
+   "updated_at": "2026-12-16T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "paper-maze",
+    "url": "https://example.org/paper-maze_1.0.3_arm64.deb",
+    "size": 655360,
+    "sha256": "8851e4c0e60db6bab6d4dffe4a39676b63177f4782e4a6bc9c5510614c02fb3e"
+   }
+  },
+  {
+   "share_code": "BROM",
+   "title": "Disk Broom",
+   "summary": "Finds the largest folders and old downloads.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "1.5",
+   "categories": [
+    "System Tools"
+   ],
+   "permissions": {},
+   "published_at": "2026-12-15T09:00:00+00:00",
+   "updated_at": "2026-12-15T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "disk-broom",
+    "url": "https://example.org/disk-broom_1.5_arm64.deb",
+    "size": 100352,
+    "sha256": "c3f5f4eee537d7db211dd20a739553070848891c008f2e2444354b1a8da5f6c3"
+   }
+  },
+  {
+   "share_code": "TIDE",
+   "title": "Tide Table",
+   "summary": "High and low water for the next seven days.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "3.0.1",
+   "categories": [
+    "Lifestyle"
+   ],
+   "permissions": {
+    "network": true
+   },
+   "published_at": "2026-12-14T09:00:00+00:00",
+   "updated_at": "2026-12-14T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "tide-table",
+    "url": "https://example.org/tide-table_3.0.1_arm64.deb",
+    "size": 225280,
+    "sha256": "f789018bd4c53ff1b56396a1e53f7e714f31fc92d0383f76c42dbc62fb92e04e"
+   }
+  },
+  {
+   "share_code": "STAR",
+   "title": "Star Atlas",
+   "summary": "Names the stars in the direction that you point.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "1.1.0",
+   "categories": [
+    "Education"
+   ],
+   "permissions": {
+    "imu": true
+   },
+   "published_at": "2026-12-13T09:00:00+00:00",
+   "updated_at": "2026-12-13T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "star-atlas",
+    "url": "https://example.org/star-atlas_1.1.0_arm64.deb",
+    "size": 11673600,
+    "sha256": "1c1f35ad0cb5d03e3676316e849c9866f7bc8a48a58c5d524e277ad312b07f12"
+   }
+  },
+  {
+   "share_code": "MOSS",
+   "title": "Moss Editor",
+   "summary": "A small editor with colours for eight languages.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "0.8",
+   "categories": [
+    "Development",
+    "Creative & Office"
+   ],
+   "permissions": {},
+   "published_at": "2026-12-12T09:00:00+00:00",
+   "updated_at": "2026-12-12T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "moss-editor",
+    "url": "https://example.org/moss-editor_0.8_arm64.deb",
+    "size": 5335040,
+    "sha256": "97329f38d5f45fe6d77aa4c195a7e8dce48748155cc91b6d47c384effdbb66f3"
+   }
+  },
+  {
+   "share_code": "NGHT",
+   "title": "Night Train",
+   "summary": "Lay tracks before the train arrives.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "2.0.0",
+   "categories": [
+    "Games"
+   ],
+   "permissions": {},
+   "published_at": "2026-12-11T09:00:00+00:00",
+   "updated_at": "2026-12-11T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "night-train",
+    "url": "https://example.org/night-train_2.0.0_arm64.deb",
+    "size": 8499200,
+    "sha256": "5b763b0f5837ca58fe424967662db5fd7b82e3b8cc7972f1b72fe05ea57fc336"
+   }
+  },
+  {
+   "share_code": "KEYV",
+   "title": "Key Vault",
+   "summary": "Keeps passwords in one encrypted file.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "1.3.2",
+   "categories": [
+    "Security"
+   ],
+   "permissions": {},
+   "published_at": "2026-12-10T09:00:00+00:00",
+   "updated_at": "2026-12-10T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "key-vault",
+    "url": "https://example.org/key-vault_1.3.2_arm64.deb",
+    "size": 542720,
+    "sha256": "711ac9b3806b3ca8b12c3921c8c4d3a836caa41aa7e6b8489d75ca21d37463eb"
+   }
+  },
+  {
+   "share_code": "LOOP",
+   "title": "Tape Loop",
+   "summary": "Records four tracks over each other.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "0.7.5",
+   "categories": [
+    "Media"
+   ],
+   "permissions": {
+    "microphone": true
+   },
+   "published_at": "2026-12-09T09:00:00+00:00",
+   "updated_at": "2026-12-09T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "tape-loop",
+    "url": "https://example.org/tape-loop_0.7.5_arm64.deb",
+    "size": 2816000,
+    "sha256": "39bc60bedaa41b97c1fdc566d1342c3041c7393750b303a9610ab629de928226"
+   }
+  },
+  {
+   "share_code": "BATT",
+   "title": "Battery Diary",
+   "summary": "Draws how the charge fell during the day.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "1.0",
+   "categories": [
+    "System Tools"
+   ],
+   "permissions": {
+    "background_service": true
+   },
+   "published_at": "2026-12-08T09:00:00+00:00",
+   "updated_at": "2026-12-08T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "battery-diary",
+    "url": "https://example.org/battery-diary_1.0_arm64.deb",
+    "size": 65536,
+    "sha256": "fb0a63b6b06f2a8beebcb23628d57d9481e835a01f0c74a898f1f5d848a53aef"
+   }
+  },
+  {
+   "share_code": "MORS",
+   "title": "Morse Coach",
+   "summary": "Learn Morse code by ear, two letters at a time.",
+   "description": "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M.",
+   "version": "1.4",
+   "categories": [
+    "Education",
+    "Radio & Comms"
+   ],
+   "permissions": {},
+   "published_at": "2026-12-07T09:00:00+00:00",
+   "updated_at": "2026-12-07T09:00:00+00:00",
+   "download": {
+    "type": "deb",
+    "package": "morse-coach",
+    "url": "https://example.org/morse-coach_1.4_arm64.deb",
+    "size": 317440,
+    "sha256": "253a57e158b9321326e11107fcba98a6f29d3a54b4c761d99103d207e62c4ebb"
+   }
+  }
+ ]
+}

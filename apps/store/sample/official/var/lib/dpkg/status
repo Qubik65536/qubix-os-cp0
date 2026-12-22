@@ -1,0 +1,15 @@
+Package: leaf-reader
+Status: install ok installed
+Architecture: arm64
+Version: 2.0~rc1
+
+Package: disk-broom
+Status: install ok installed
+Architecture: arm64
+Version: 1.5
+
+Package: bash
+Status: install ok installed
+Architecture: arm64
+Version: 5.2.15-2
+

@@ -1,5 +1,7 @@
 """Makes the Store's sample: a catalogue with five small packages, and three apps already
-installed, one of them older than the catalogue's. Run it again after changing the apps below.
+installed, one of them older than the catalogue's. It also makes a small registry in the form of
+the official catalogue, with dpkg's list of three installed packages. Run it again after changing
+the apps below.
 
     python3 apps/store/scripts/sample.py
 
@@ -9,6 +11,7 @@ their checksums only change with their contents. The icons are the kit's own.
 """
 
 import hashlib
+import json
 import os
 import shutil
 
@@ -27,6 +30,29 @@ APPS = [
 
 # The apps installed in sample/apps, and their versions. Pocket Timer has an update.
 INSTALLED = {"wave-log": "1.2.0", "pocket-timer": "1.0.0", "trail-log": "1.0.3"}
+
+# The registry's apps, the newest first. They are invented, and their packages don't exist.
+# title, version, share code, size in KB, categories, permissions, summary
+OFFICIAL_APPS = [
+    ("Pocket Dice", "1.2.0", "DICE", 412, ["Games"], [], "Rolls up to six dice, with a history of the last throws."),
+    ("Harbor Radio", "0.9.1", "HRBR", 3380, ["Media", "Radio & Comms"], ["network"], "Internet radio with twenty presets and a sleep timer."),
+    ("Leaf Reader", "2.1", "LEAF", 1890, ["Creative & Office"], [], "Reads long texts, page by page, and keeps your place."),
+    ("Signal Garden", "0.4.2", "SGDN", 760, ["Hardware & IoT"], ["additional_hardware"], "Plots the readings of a sensor on the Grove port."),
+    ("Paper Maze", "1.0.3", "MAZE", 640, ["Games"], [], "A new maze each day. Tilt or press keys to walk."),
+    ("Disk Broom", "1.5", "BROM", 98, ["System Tools"], [], "Finds the largest folders and old downloads."),
+    ("Tide Table", "3.0.1", "TIDE", 220, ["Lifestyle"], ["network"], "High and low water for the next seven days."),
+    ("Star Atlas", "1.1.0", "STAR", 11400, ["Education"], ["imu"], "Names the stars in the direction that you point."),
+    ("Moss Editor", "0.8", "MOSS", 5210, ["Development", "Creative & Office"], [], "A small editor with colours for eight languages."),
+    ("Night Train", "2.0.0", "NGHT", 8300, ["Games"], [], "Lay tracks before the train arrives."),
+    ("Key Vault", "1.3.2", "KEYV", 530, ["Security"], [], "Keeps passwords in one encrypted file."),
+    ("Tape Loop", "0.7.5", "LOOP", 2750, ["Media"], ["microphone"], "Records four tracks over each other."),
+    ("Battery Diary", "1.0", "BATT", 64, ["System Tools"], ["background_service"], "Draws how the charge fell during the day."),
+    ("Morse Coach", "1.4", "MORS", 310, ["Education", "Radio & Comms"], [], "Learn Morse code by ear, two letters at a time."),
+]
+OFFICIAL_DESCRIPTION = "This is an invented app for the pictures and tests of the Store.\r\n\r\nThe real catalogue has a longer text here, which scrolls with F and X, or a page at a time with Fn+L and Fn+M."
+
+# The packages that dpkg lists as installed. Leaf Reader has an update.
+OFFICIAL_INSTALLED = {"leaf-reader": "2.0~rc1", "disk-broom": "1.5", "bash": "5.2.15-2"}
 
 
 def app_files(name, title, version, icon):
@@ -118,9 +144,44 @@ def write_installed():
             os.chmod(path, mode)
 
 
+def write_official():
+    folder = os.path.join(SAMPLE, "official")
+    shutil.rmtree(folder, ignore_errors=True)
+    apps = []
+    for index, (title, version, code, size, categories, needs, summary) in enumerate(OFFICIAL_APPS):
+        package = title.lower().replace(" ", "-")
+        date = f"2026-12-{20 - index:02}T09:00:00+00:00"
+        apps.append({
+            "share_code": code,
+            "title": title,
+            "summary": summary,
+            "description": OFFICIAL_DESCRIPTION,
+            "version": version,
+            "categories": categories,
+            "permissions": {need: True for need in needs},
+            "published_at": date,
+            "updated_at": date,
+            "download": {
+                "type": "deb",
+                "package": package,
+                "url": f"https://example.org/{package}_{version}_arm64.deb",
+                "size": size * 1024,
+                "sha256": hashlib.sha256(package.encode()).hexdigest(),
+            },
+        })
+    # As a root folder, for QUBIX_LINUX_ROOT.
+    os.makedirs(os.path.join(folder, "var", "lib", "dpkg"))
+    with open(os.path.join(folder, "registry.json"), "w") as out:
+        out.write(json.dumps({"apps": apps}, indent=1) + "\n")
+    with open(os.path.join(folder, "var", "lib", "dpkg", "status"), "w") as out:
+        for package, version in OFFICIAL_INSTALLED.items():
+            out.write(f"Package: {package}\nStatus: install ok installed\nArchitecture: arm64\nVersion: {version}\n\n")
+
+
 def main():
     write_store()
     write_installed()
+    write_official()
 
 
 if __name__ == "__main__":

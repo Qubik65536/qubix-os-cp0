@@ -38,6 +38,15 @@ pub const Status = enum {
             .update => "Update",
         };
     }
+
+    /// The colour that marks it in a list.
+    pub fn color(self: Status) kit.Role {
+        return switch (self) {
+            .update => .highlight,
+            .install => .name,
+            .installed => .text,
+        };
+    }
 };
 
 /// An app as the lists show it: in the catalogue, in the apps folder, or both.
@@ -131,36 +140,17 @@ pub const Lists = struct {
     }
 };
 
+/// How many ranks a match can have.
+pub const rank_count = 3;
+
 /// How well an app matches a query: 0 is its share code, 1 a name that starts with the query,
-/// 2 a name that has it. Null is no match.
-fn rank(view: View, item: Item, query: []const u8) ?u2 {
-    if (view.catalogueEntry(item)) |entry| if (std.ascii.eqlIgnoreCase(entry.code, query)) return 0;
-    const title = view.title(item);
-    const name = view.name(item);
+/// 2 a name that has it. Null is no match. `title` is its name on the screen, `name` that of its
+/// folder or package.
+pub fn rank(code: []const u8, title: []const u8, name: []const u8, query: []const u8) ?u2 {
+    if (std.ascii.eqlIgnoreCase(code, query)) return 0;
     if (std.ascii.startsWithIgnoreCase(title, query) or std.ascii.startsWithIgnoreCase(name, query)) return 1;
     if (std.ascii.findIgnoreCase(title, query) != null or std.ascii.findIgnoreCase(name, query) != null) return 2;
     return null;
-}
-
-/// Finds apps by name or share code, among the catalogue and the apps folder. The best matches
-/// come first, and otherwise the order of Browse, then Installed.
-pub fn search(view: View, lists: *const Lists, query: []const u8, results: *[max_items]Item) usize {
-    const wanted = std.mem.trim(u8, query, " ");
-    if (wanted.len == 0) return 0;
-    var count: usize = 0;
-    for (0..3) |best| {
-        for ([_][]const Item{ lists.of(.browse), lists.of(.installed) }, 0..) |items, list| {
-            for (items) |item| {
-                // Installed lists the catalogue's apps again; only the others are new.
-                if (list == 1 and item.entry != null) continue;
-                const found = rank(view, item, wanted) orelse continue;
-                if (found != best) continue;
-                results[count] = item;
-                count += 1;
-            }
-        }
-    }
-    return count;
 }
 
 const test_index =
@@ -212,19 +202,12 @@ test "the lists and the count of updates agree with the apps folder" {
     try std.testing.expectEqual(Status.installed, view.status(lists.of(.installed)[2]));
 }
 
-test "search finds a share code first, then names that start with the query" {
-    const catalogue = try Catalogue.parse(test_index);
-    const installed = testInstalled(&.{.{ "christmas-tree", "" }});
-    const view: View = .{ .catalogue = &catalogue, .installed = &installed };
-    const lists: Lists = .build(view);
-    var results: [max_items]Item = undefined;
-    try std.testing.expectEqual(1, search(view, &lists, "n42", &results));
-    try std.testing.expectEqualStrings("Field Notes", view.title(results[0]));
+test "a share code ranks first, then a name that starts with the query" {
+    try std.testing.expectEqual(0, rank("N42", "Field Notes", "field-notes", "n42"));
     // "notes-sync" starts with it, "Field Notes" only has it.
-    try std.testing.expectEqual(2, search(view, &lists, "notes", &results));
-    try std.testing.expectEqualStrings("Sync", view.title(results[0]));
-    try std.testing.expectEqual(1, search(view, &lists, "TREE", &results));
-    try std.testing.expectEqualStrings("christmas-tree", view.name(results[0]));
-    try std.testing.expectEqual(0, search(view, &lists, "zzz", &results));
-    try std.testing.expectEqual(0, search(view, &lists, "  ", &results));
+    try std.testing.expectEqual(1, rank("S01", "Sync", "notes-sync", "notes"));
+    try std.testing.expectEqual(2, rank("N42", "Field Notes", "field-notes", "notes"));
+    try std.testing.expectEqual(2, rank("", "christmas-tree", "christmas-tree", "TREE"));
+    try std.testing.expectEqual(null, rank("N42", "Field Notes", "field-notes", "zzz"));
+    try std.testing.expectEqual(null, rank("N42", "Field Notes", "field-notes", "N4"));
 }

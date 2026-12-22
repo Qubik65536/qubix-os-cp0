@@ -73,6 +73,14 @@ const Versions = struct {
     }
 };
 
+/// Writes a new file and renames it over the old one, so half a file never stays.
+pub fn keep(io: std.Io, path: []const u8, text: []const u8) !void {
+    var file = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .make_path = true, .replace = true });
+    defer file.deinit(io);
+    try file.file.writeStreamingAll(io, text);
+    try file.replace(io);
+}
+
 /// Reads a registry, dpkg's list or both, beside the app.
 const Task = struct {
     const Work = union(enum) {
@@ -95,14 +103,6 @@ const Task = struct {
     result: anyerror!void = {},
     done: std.atomic.Value(bool) = .init(false),
     future: ?std.Io.Future(void) = null,
-
-    /// Writes a new file and renames it over the old one, so half a list never stays.
-    fn keep(io: std.Io, path: []const u8, text: []const u8) !void {
-        var file = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .make_path = true, .replace = true });
-        defer file.deinit(io);
-        try file.file.writeStreamingAll(io, text);
-        try file.replace(io);
-    }
 
     fn read(self: *Task) !void {
         switch (self.work) {
@@ -461,15 +461,19 @@ const testing = std.testing;
 // Too large for the stack.
 var test_shelf: Shelf = .{};
 
-/// A registry with these apps, given as name, version, category and day of December.
-fn testRegistry(buffer: []u8, apps: []const struct { []const u8, []const u8, []const u8, u8 }) ![]const u8 {
+/// Where the package of the tests is, and its checksum.
+pub const TestPackage = struct { url: []const u8 = "https://example.org/a.deb", size: usize = 9, sha256: [32]u8 = @splat(7) };
+
+/// A registry with these apps, given as name, version, category and day of December. The name is
+/// the share code too, if it can be one.
+pub fn testRegistry(buffer: []u8, package: TestPackage, apps: []const struct { []const u8, []const u8, []const u8, u8 }) ![]const u8 {
     var out: std.Io.Writer = .fixed(buffer);
     try out.writeAll("{\"apps\":[");
     for (apps, 0..) |app, index| {
         if (index > 0) try out.writeByte(',');
         try out.print(
-            \\{{"title":"{s}","version":"{s}","categories":["{s}"],"updated_at":"2026-12-{d:0>2}T00:00:00Z","download":{{"type":"deb","package":"{s}","url":"https://example.org/a.deb","size":9,"sha256":"{s}"}}}}
-        , .{ app[0], app[1], app[2], app[3], app[0], "ab" ++ @as([62]u8, @splat('0')) });
+            \\{{"title":"{s}","share_code":"{s}","version":"{s}","categories":["{s}"],"updated_at":"2026-12-{d:0>2}T00:00:00Z","download":{{"type":"deb","package":"{s}","url":"{s}","size":{d},"sha256":"{s}"}}}}
+        , .{ app[0], app[0], app[1], app[2], app[3], app[0], package.url, package.size, &std.fmt.bytesToHex(package.sha256, .lower) });
     }
     try out.writeAll("]}");
     return out.buffered();
@@ -534,7 +538,7 @@ test "the lists follow the category and what dpkg has installed" {
     try folder.init();
     defer folder.directory.cleanup();
     try folder.directory.dir.createDirPath(testing.io, "kept");
-    try folder.write("kept/registry.json", try testRegistry(&registry_buffer, &.{ .{ "dice", "1.2", "Games", 3 }, .{ "maze", "2.0", "Games", 9 }, .{ "notes", "1:1.0", "Office", 5 } }));
+    try folder.write("kept/registry.json", try testRegistry(&registry_buffer, .{}, &.{ .{ "dice", "1.2", "Games", 3 }, .{ "maze", "2.0", "Games", 9 }, .{ "notes", "1:1.0", "Office", 5 } }));
     var status: [1024]u8 = undefined;
     try folder.write("status", try testStatus(&status, &.{ .{ "dice", "1.10" }, .{ "notes", "9.0" }, .{ "bash", "5.2" } }));
     folder.options.file = folder.options.cache;
@@ -565,7 +569,7 @@ test "the lists follow the category and what dpkg has installed" {
 test "a list is downloaded once an hour, and kept for the next start" {
     try folder.init();
     defer folder.directory.cleanup();
-    const registry = try testRegistry(&registry_buffer, &.{.{ "dice", "1.2", "Games", 3 }});
+    const registry = try testRegistry(&registry_buffer, .{}, &.{.{ "dice", "1.2", "Games", 3 }});
     {
         const address = try sources.test_server.start(testing.io, try answerWith(registry));
         defer sources.test_server.stop();
@@ -600,7 +604,7 @@ test "the mirror takes over, and a broken answer doesn't replace the kept list" 
     try folder.init();
     defer folder.directory.cleanup();
     var mirror: sources.TestServer = undefined;
-    const kept = try testRegistry(&registry_buffer, &.{.{ "dice", "1.2", "Games", 3 }});
+    const kept = try testRegistry(&registry_buffer, .{}, &.{.{ "dice", "1.2", "Games", 3 }});
     const address = try mirror.start(testing.io, try answerWith(kept));
     folder.options.addresses = &.{ "http://127.0.0.1:9/registry.json", address };
     test_shelf.start(testing.io, folder.options);
@@ -624,14 +628,14 @@ test "a new list keeps the category and the selected app" {
     try folder.init();
     defer folder.directory.cleanup();
     try folder.directory.dir.createDirPath(testing.io, "kept");
-    try folder.write("kept/registry.json", try testRegistry(&registry_buffer, &.{ .{ "dice", "1", "Games", 3 }, .{ "maze", "1", "Games", 9 }, .{ "notes", "1", "Office", 5 } }));
+    try folder.write("kept/registry.json", try testRegistry(&registry_buffer, .{}, &.{ .{ "dice", "1", "Games", 3 }, .{ "maze", "1", "Games", 9 }, .{ "notes", "1", "Office", 5 } }));
     folder.options.file = folder.options.cache;
     try test_shelf.load(testing.io, folder.options);
     defer test_shelf.close();
     var groups: [65]Group = undefined;
     test_shelf.choose(test_shelf.groups(&groups)[1].category);
     _ = test_shelf.selection().moveBy(1, 2);
-    const newer = try testRegistry(&registry_buffer, &.{ .{ "music", "1", "Media", 12 }, .{ "chess", "1", "Games", 11 }, .{ "maze", "1", "Games", 9 }, .{ "go", "1", "Games", 8 }, .{ "dice", "1", "Games", 3 } });
+    const newer = try testRegistry(&registry_buffer, .{}, &.{ .{ "music", "1", "Media", 12 }, .{ "chess", "1", "Games", 11 }, .{ "maze", "1", "Games", 9 }, .{ "go", "1", "Games", 8 }, .{ "dice", "1", "Games", 3 } });
     test_shelf.adopt(try Catalogue.parse(gpa, newer), .{ .list = &@as([5]?[]const u8, @splat(null)) }, 0);
     try testing.expectEqualStrings("Games", test_shelf.categoryName(test_shelf.category));
     try testing.expectEqual(4, test_shelf.of(.browse).len);

@@ -4,17 +4,24 @@
 //! `store-url` in the settings file, names a catalogue on a web server. No public one exists
 //! yet, so none is set by default. Apps go into QUBIX_APPS, or else ~/.local/share/qubix/apps,
 //! where Home finds them.
+//!
+//! Beside it is the official catalogue of the device, whose apps are Debian packages.
+//! QUBIX_STORE_OFFICIAL names another registry, by a web address or as a file such as
+//! sample/official/registry.json.
 
 const std = @import("std");
 const kit = @import("kit");
 const Folders = @import("installed.zig").Folders;
 const Source = @import("source.zig").Source;
-const Store = @import("store.zig").Store;
+const isWebAddress = @import("catalogue.zig").isWebAddress;
+const stores = @import("store.zig");
 
 // Too large for the stack, with the catalogue and its index.
-var store: Store = undefined;
+var store: stores.Store = undefined;
 var settings_path: [1024]u8 = undefined;
 var settings_text: [4096]u8 = undefined;
+var state_path: [1024]u8 = undefined;
+var named_address: [1][]const u8 = undefined;
 
 /// The apps folder, as Home finds it.
 fn appsFolder(gpa: std.mem.Allocator, environment: *const std.process.Environ.Map) ?[]const u8 {
@@ -28,13 +35,35 @@ fn readSettings(io: std.Io, environment: *const std.process.Environ.Map) ?[]cons
     return std.Io.Dir.cwd().readFile(io, path, &settings_text) catch null;
 }
 
+/// Where the official catalogue is and what it needs. A registry that the variable names is not
+/// kept, so the real one never mixes with it.
+fn officialOptions(gpa: std.mem.Allocator, environment: *const std.process.Environ.Map, state: ?[]const u8) !stores.OfficialOptions {
+    var options: stores.OfficialOptions = .{ .work_folder = state };
+    if (environment.get("QUBIX_LINUX_ROOT")) |root| if (root.len > 0) {
+        options.shelf.dpkg_status = try std.fs.path.join(gpa, &.{ root, "var", "lib", "dpkg", "status" });
+        // With files that stand in for the system's, the real apt stays out.
+        options.tools.is_device = false;
+    };
+    const named = environment.get("QUBIX_STORE_OFFICIAL") orelse "";
+    if (isWebAddress(named)) {
+        named_address = .{named};
+        options.shelf.addresses = &named_address;
+    } else if (named.len > 0) {
+        options.shelf.file = named;
+    } else if (state) |folder| options.shelf.cache = try std.fs.path.join(gpa, &.{ folder, "registry.json" });
+    return options;
+}
+
 pub fn main(init: std.process.Init) !void {
     const environment = init.environ_map;
     const source = Source.choose(environment, readSettings(init.io, environment));
-    const apps = appsFolder(init.arena.allocator(), environment);
+    const gpa = init.arena.allocator();
+    const apps = appsFolder(gpa, environment);
     // An install or a removal that was interrupted finishes first, so the lists are right.
     if (apps) |path| Folders.init(init.io, path).recover();
     store.init(init.io, source, apps);
+    const state = kit.paths.state(environment, "store", &state_path);
+    store.addOfficial(try officialOptions(gpa, environment, state), if (state) |folder| try std.fs.path.join(gpa, &.{ folder, "catalogue" }) else null);
     defer store.close();
     try kit.run(init, &store);
 }
@@ -47,6 +76,7 @@ test {
     _ = @import("job.zig");
     _ = @import("lists.zig");
     _ = @import("official.zig");
+    _ = @import("official_screen.zig");
     _ = @import("package.zig");
     _ = @import("shelf.zig");
     _ = @import("source.zig");

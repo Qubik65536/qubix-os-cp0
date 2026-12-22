@@ -16,6 +16,7 @@ const kit = @import("kit");
 const debian = @import("debian.zig");
 const official = @import("official.zig");
 const package = @import("package.zig");
+const reasons = @import("reasons.zig");
 const sources = @import("source.zig");
 const Text = @import("text.zig").Text;
 
@@ -126,29 +127,22 @@ pub const Reason = struct { message: []const u8, note: []const u8 = nothing_chan
 
 fn describe(problem: anyerror) Reason {
     return switch (problem) {
-        error.NotTheDevice => .{ .message = "Installing needs the device.", .note = "This computer only shows the catalogue." },
-        error.NoApt => .{ .message = "This system has no apt." },
-        error.NoRoot => .{ .message = "apt needs root, without a password.", .note = "Allow it in sudo's settings." },
+        error.NotTheDevice => .{ .message = "Installing needs the device.", .note = "Here the Store only shows the apps." },
+        error.NoApt => .{ .message = "This system has no apt or no sudo." },
+        error.NoRoot => .{ .message = "sudo refused to run apt as root.", .note = "It must allow it without a password." },
         error.AptBusy => .{ .message = "Another apt is running.", .note = "Try again when it has finished." },
         error.NoSpaceLeft, error.DiskQuota => .{ .message = "The disk is full.", .note = "Free some space, then try again." },
         error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => .{ .message = "The disk can't be written." },
         error.AptInterrupted => .{ .message = "An earlier install was interrupted.", .note = "Run: sudo dpkg --configure -a" },
         error.WrongArchitecture => .{ .message = "The package isn't for this device." },
         error.CantFetch => .{ .message = "Can't fetch the packages it needs.", .note = "Check the network, then try again." },
-        error.BrokenDependencies => .{ .message = "Packages it needs can't be installed." },
+        error.BrokenDependencies => .{ .message = "Packages it needs can't be installed.", .note = "apt can't find them, or they clash." },
         error.AptFailed => .{ .message = "apt failed.", .note = "" },
         error.TooLarge => .{ .message = "The package is over 256 MB." },
-        error.ChecksumMismatch => .{ .message = "The checksum doesn't match." },
-        error.WrongSize, error.TooBig => .{ .message = "The download has the wrong size." },
         error.WrongPackage => .{ .message = "The download is another package." },
-        error.BrokenPackage => .{ .message = "The package is broken." },
-        error.CutShort => .{ .message = "The download broke off." },
-        error.Timeout => .{ .message = "The server didn't answer in time." },
         error.NoWorkFolder => .{ .message = "There is no home folder." },
-        error.TlsInitializationFailed, error.CertificateBundleLoadFailure => .{ .message = "Can't connect securely.", .note = "Check the date and time." },
         error.HttpStatus => .{ .message = "The package isn't on the server." },
-        error.ConnectionRefused, error.ConnectionResetByPeer, error.ConnectionTimedOut, error.NetworkUnreachable, error.NetworkDown, error.HostUnreachable, error.UnknownHostName, error.NameServerFailure, error.NoAddressReturned, error.HttpConnectionClosing => .{ .message = "Can't reach the server.", .note = "Check the network, then try again." },
-        else => .{ .message = @errorName(problem) },
+        else => .{ .message = reasons.describe(problem) },
     };
 }
 
@@ -243,6 +237,8 @@ pub const Job = struct {
     inspection: ?kit.Job = null,
     inspected: [256]u8 = undefined,
     pid: std.process.Child.Id = undefined,
+    /// apt has run, so the installed packages may have changed, also when it failed.
+    has_run: bool = false,
     progress: Progress = .{ .is_fetching = true, .percent = 0 },
     /// How much of the log was read, and the start of a line that hasn't ended.
     read_to: u64 = 0,
@@ -354,6 +350,7 @@ pub const Job = struct {
             .pgid = if (builtin.os.tag == .windows) null else 0,
         }) catch |err| return if (err == error.FileNotFound) error.NoApt else err;
         self.pid = child.id orelse return error.AptFailed;
+        self.has_run = true;
         self.phase = .running;
     }
 
@@ -578,7 +575,9 @@ test "apt's errors in plain words" {
     };
     for (cases) |case| {
         try testing.expectEqual(case[1], reasonIn(case[0]));
-        const reason = describe(case[1]);
+    }
+    for ([_]anyerror{ error.NotTheDevice, error.NoApt, error.NoRoot, error.AptBusy, error.NoSpaceLeft, error.AccessDenied, error.AptInterrupted, error.WrongArchitecture, error.CantFetch, error.BrokenDependencies, error.TooLarge, error.WrongPackage, error.HttpStatus }) |problem| {
+        const reason = describe(problem);
         // A line across the screen.
         try testing.expect(reason.message.len <= 38 and reason.note.len <= 38);
     }

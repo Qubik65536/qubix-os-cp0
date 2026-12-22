@@ -537,6 +537,7 @@ a time. The apps for hardware the emulator doesn't have use samples, chosen by v
 | `QUBIX_WHISPER`, `QUBIX_WHISPER_MODEL` | Recorder | the speech-to-text program and its model |
 | `QUBIX_CAMERA` | Camera | `scene` for a drawn test scene, a PNG file, `rpicam` or `/dev/videoN` |
 | `QUBIX_STORE`, `QUBIX_STORE_URL` | Store | a catalogue folder such as `apps/store/sample/store`, or its web address |
+| `QUBIX_STORE_OFFICIAL` | Store | another official catalogue: a file such as `apps/store/sample/official/registry.json`, or a web address |
 
 The settings file keeps lines it doesn't know, such as `store-url` or `speech-model`, when
 Settings saves it, so apps can keep their own settings there.

@@ -2502,9 +2502,15 @@ run it again for `77.0`.
 
 ### Store
 
-| Browse | Updating |
+| Qubix's catalogue | Updating |
 | --- | --- |
 | ![Field Notes, Wave Log, Pocket Timer with an update, and Trail Map](pictures/store.png) | ![Pocket Timer downloading its update at 40%](pictures/store-details.png) |
+
+| The official catalogue | Its categories on G |
+| --- | --- |
+| ![Four sample apps with their sizes, under the tabs All apps, Installed and Updates](pictures/store-official.png) | ![All apps, then the categories with their number of apps](pictures/store-official-groups.png) |
+
+The apps in these pictures are invented.
 
 **Built: the first version.** A catalogue lists apps with their version, size, share code
 and SHA-256 checksum, and each package is a tar of an app folder. The Store checks the
@@ -2524,26 +2530,47 @@ server yet. Tested headless and with a local web server.
 **Decided (Dec 21, 2026): the official catalogue too.** Every app in the
 [official CardputerZero catalogue](https://cardputer.cc/#/apps) can be installed from the
 Store and opened from Home, and the Qubix catalogue adds Qubix's own apps on top. Apps from
-the Qubix catalogue follow this design; the others draw in their own style. *Not built yet.*
+the Qubix catalogue follow this design; the others draw in their own style.
+
+**Decided (Dec 21, 2026): Browse opens on all apps, the newest first, and G chooses a category.**
+
+**Decided (Dec 21, 2026): only the `apt` step runs as root, with `sudo -n`.** The Store itself
+stays the user's. When `sudo` refuses, the details say so.
+
+**Built (Dec 21, 2026), not tried on the device yet.** The catalogue with its categories, search
+and details, and installing, updating and removing with `apt`. Tested headless with a stand-in
+for `apt` and a local web server. Opening the apps from Home is not built yet.
 
 - The title says which catalogue is shown, `store / official` or `store / qubix`, and a
   tap of Tab switches between them. Browse, Installed and Updates show the apps of that
-  catalogue, and the Updates tab counts its own updates. The hints add `tab source`.
+  catalogue, and the Updates tab counts its own updates. The help on Fn+H lists `tab source`.
 - The Store opens on the catalogue used last, and on `official` the first time, while
   there is no Qubix server.
-- Space searches both catalogues, by name or share code, such as `DOOM` or `N42`.
-  Opening a result shows its catalogue in the title.
-- An official app is a Debian package. The Store checks its checksum against the catalogue
-  and installs it with `apt`, which brings the packages it depends on and needs root.
-  Updating and removing go through `apt` too.
+- The first tab has the name of the category, and shows each app's icon, name and size. The
+  icon is the one of its category. G lists the categories, All apps first and then those with
+  the most apps; Enter chooses one, and G or Esc closes the list. Installed and Updates show
+  every category.
+- Space searches both catalogues, by name or share code, such as `DOOM` or `N42`. Each
+  result says which catalogue it is from.
+- The details show the version, size and share code, and a text to scroll: the categories, the
+  summary, what the app asks for, such as the camera, and the description.
+- The list is kept on the device, so it shows at once. When it is more than an hour old, the
+  Store downloads it again in the background, from the mirror if need be. If that fails, the
+  old list stays and a notice says how old it is.
+- An official app is a Debian package of at most 256 MB. The Store checks that there is room for
+  it, its size and checksum against the catalogue, and that it is the package the catalogue names.
+  Then it installs it with `apt`, which brings the packages it depends on. Updating and removing
+  go through `apt` too. What is installed comes from dpkg's own list.
+- Esc cancels a download. Once `apt` runs nothing stops it, because half an install breaks the
+  system: the details say so, and it goes on while the Store is out of the front or closed.
+- On a computer the Store only shows the official catalogue.
 - Home shows every installed app that has a desktop entry in the stock launcher's
   applications folder. Enter gives it the screen and the keyboard until it quits, then Home
-  draws again. An entry with `Terminal=true` opens in [Terminal](#terminal).
-- Still to decide: browsing about 400 apps by category, how the Store gets root for `apt`,
-  how their tiles look (their icons are colour pictures), and which keys Qubix keeps while
-  one has the screen.
+  draws again. An entry with `Terminal=true` opens in [Terminal](#terminal). *Not built yet.*
+- Still to decide: how their tiles look (their icons are colour pictures), and which keys Qubix
+  keeps while one has the screen.
 
-The Store opens on **Browse**. Press `Z/C` to change tabs,
+In both catalogues the Store opens on **Browse**. Press `Z/C` to change tabs,
 `F/X` to move through apps and Enter to open details. Four apps fit on
 screen. Each row shows whether you can install the app, already have it
 or can update it.

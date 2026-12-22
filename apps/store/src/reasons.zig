@@ -1,0 +1,34 @@
+//! Why something failed, in words short enough for a line of the screen.
+
+/// A failure of an install, an update or a removal.
+pub fn describe(problem: anyerror) []const u8 {
+    return switch (problem) {
+        error.ChecksumMismatch => "The checksum doesn't match.",
+        error.WrongSize, error.TooBig => "The download has the wrong size.",
+        error.Timeout => "The store didn't answer in time.",
+        error.FileNotFound => "The package is missing.",
+        error.WrongApp, error.WrongVersion, error.NoAppConf => "The package isn't this app.",
+        error.NoProgram => "The package has no program.",
+        error.UnsafePath, error.LinkInPackage, error.TooManyFiles => "The package isn't allowed.",
+        error.BrokenPackage, error.EndOfStream => "The package is broken.",
+        error.CutShort => "The download broke off.",
+        error.NoSpaceLeft, error.DiskQuota => "The disk is full.",
+        error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => "The apps folder can't be changed.",
+        error.NoAppsFolder => "There is no apps folder.",
+        error.NotInstalled => "It isn't installed.",
+        error.NotACatalogue => "It isn't a catalogue.",
+        error.TlsInitializationFailed, error.CertificateBundleLoadFailure => "Can't connect securely.",
+        error.ConnectionRefused, error.ConnectionResetByPeer, error.ConnectionTimedOut, error.NetworkUnreachable, error.NetworkDown, error.HostUnreachable, error.UnknownHostName, error.NameServerFailure, error.NoAddressReturned, error.HttpConnectionClosing, error.HttpStatus => "Can't reach the store.",
+        else => @errorName(problem),
+    };
+}
+
+/// The same for a catalogue, which has no package and changes nothing.
+pub fn describeLoading(problem: anyerror) []const u8 {
+    return switch (problem) {
+        error.FileNotFound, error.NotDir, error.HttpStatus => "It isn't there.",
+        error.AccessDenied, error.PermissionDenied => "Reading it isn't allowed.",
+        error.TooBig => "It is too large.",
+        else => describe(problem),
+    };
+}

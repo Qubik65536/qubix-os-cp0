@@ -128,6 +128,8 @@ const Picture = enum {
     scope_spectrum,
     store,
     store_details,
+    store_official,
+    store_official_groups,
     python_prompt,
     python_output,
     python_output_failed,
@@ -310,6 +312,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "scope-spectrum", .events = device, .picture = .scope_spectrum },
     .{ .name = "store", .events = device, .picture = .store },
     .{ .name = "store-details", .events = device, .picture = .store_details },
+    .{ .name = "store-official", .events = device, .picture = .store_official },
+    .{ .name = "store-official-groups", .events = device, .picture = .store_official_groups },
     .{ .name = "python-prompt", .events = device, .picture = .python_prompt },
     .{ .name = "python-output", .events = device, .picture = .python_output },
     .{ .name = "python-output-failed", .events = device, .picture = .python_output_failed },
@@ -560,6 +564,10 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
         },
         .store, .store_details => {
             store.showing(io, "apps/store/sample/store", "apps/store/sample/apps", if (picture == .store) .{} else .{ .details = "pocket-timer", .progress = 40 });
+            store.render(&canvas, context);
+        },
+        .store_official, .store_official_groups => {
+            store.showingOfficial(io, "apps/store/sample/official", picture == .store_official_groups) catch @panic("the Store's sample is missing");
             store.render(&canvas, context);
         },
     }
