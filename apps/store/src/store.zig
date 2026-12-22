@@ -251,7 +251,8 @@ pub const Store = struct {
 
     /// The Store has left the front or is back.
     pub fn focused(self: *Store, on: bool) void {
-        if (on) if (self.official) |*official| official.returned();
+        const official = if (self.official) |*official| official else return;
+        if (on) official.returned() else official.password.leave();
     }
 
     fn detailsItem(self: *const Store) ?Item {
@@ -293,12 +294,19 @@ pub const Store = struct {
 
     /// The same with the official catalogue, from a registry in `folder`, which also stands in
     /// for / to find dpkg's list.
-    pub fn showingOfficial(self: *Store, io: std.Io, comptime folder: []const u8, picking: bool) !void {
+    pub fn showingOfficial(self: *Store, io: std.Io, comptime folder: []const u8, state: enum { list, groups, password, wrong_password }) !void {
         self.init(io, .none, null);
         self.origin = .official;
         self.official = .{ .io = io };
         try self.official.?.shelf.load(io, .{ .file = folder ++ "/registry.json", .dpkg_status = folder ++ "/var/lib/dpkg/status" });
-        if (picking) _ = self.handleKey(.{ .key = .{ .character = 'g' }, .down = true });
+        switch (state) {
+            .list => {},
+            .groups => _ = self.handleKey(.{ .key = .{ .character = 'g' }, .down = true }),
+            .password, .wrong_password => {
+                _ = self.handleKey(.{ .key = .{ .named = .enter }, .down = true });
+                self.official.?.showPassword(state == .wrong_password);
+            },
+        }
     }
 
     fn report(self: *Store, problem: anyerror) void {
@@ -465,9 +473,14 @@ pub const Store = struct {
         return if (self.isOfficialApp()) self.official.?.details.confirming else self.screen == .details and self.details.confirming;
     }
 
-    /// What has the keys: a screen, or the question or list over one.
-    fn owner(self: *const Store) struct { Screen, bool, bool } {
-        return .{ self.screen, self.isConfirming(), self.isPicking() };
+    /// Whether the prompt for the password is open.
+    fn isAsking(self: *const Store) bool {
+        return if (self.official) |*official| official.password.isOpen() else false;
+    }
+
+    /// What has the keys: a screen, or the question, prompt or list over one.
+    fn owner(self: *const Store) struct { Screen, bool, bool, bool } {
+        return .{ self.screen, self.isConfirming(), self.isAsking(), self.isPicking() };
     }
 
     pub fn handleKey(self: *Store, key: kit.KeyEvent) kit.Action {
@@ -476,6 +489,10 @@ pub const Store = struct {
         defer if (!std.meta.eql(before, self.owner())) {
             _ = self.held.handOver();
         };
+        if (self.isAsking()) {
+            self.official.?.handlePasswordKey(event);
+            return .none;
+        }
         // The question has every key, its repeats and releases too.
         if (self.isConfirming()) {
             if (self.isOfficialApp()) self.official.?.handleQuestionKey(event) else self.handleQuestionKey(event);
@@ -526,8 +543,11 @@ pub const Store = struct {
             self.job.step(elapsed_ms);
             self.settle();
         }
+        const was_asking = self.isAsking();
         // A new catalogue has other indexes, which the results use.
         if (self.official) |*official| if (official.tick(elapsed_ms)) self.search();
+        // A key that is down stays with what was there before.
+        if (was_asking != self.isAsking()) _ = self.held.handOver();
     }
 
     /// The three lists as tabs. The count of updates shows on every tab, so an update is never
@@ -1267,7 +1287,89 @@ test "an official app is updated, removed and installed, and the lists follow dp
     try std.testing.expectEqual(Screen.list, store.screen);
 }
 
-test "when sudo refuses, the details say so" {
+/// As sudo does for apt: it refuses until the right password was given.
+const locked_apt = "[ -e ticket ] || { echo 'sudo: a password is required' >&2; exit 1; }; echo \"$1\" >> ran; cat > input";
+
+test "sudo asks for the password, and apt runs once it is right" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial(locked_apt);
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    const official = &store.official.?;
+    const details = &official.details;
+    var buffer: [64]u8 = undefined;
+    _ = press(store, .{ .named = .enter });
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    try std.testing.expect(store.isAsking());
+    try std.testing.expectEqual(1, try fake.workFiles() - 1);
+    renderBoth(store);
+    // D and Enter are the prompt's now.
+    _ = press(store, .{ .character = 'd' });
+    try std.testing.expect(!details.confirming);
+    store.focused(false);
+    try std.testing.expect(std.mem.allEqual(u8, &official.password.typed, 0));
+    // The wrong one first.
+    typeText(store, "other");
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    try std.testing.expect(store.isAsking());
+    typeText(store, "sample");
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    try std.testing.expect(!store.isAsking());
+    try std.testing.expectEqualStrings("Updated to 1.2-1.", details.message.get());
+    try std.testing.expectEqualStrings("install", fake.read("ran", &buffer));
+    // apt got nothing to read, so no password either.
+    try std.testing.expectEqualStrings("", fake.read("input", &buffer));
+    try std.testing.expectEqual(0, try fake.workFiles());
+}
+
+test "without the password nothing changes, and the details say why" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const store = try openOfficial(locked_apt);
+    defer fake.deinit();
+    defer sources.test_server.stop();
+    defer store.close();
+    const details = &store.official.?.details;
+    // The test's web server answers once, so Remove asks the other times.
+    _ = press(store, .{ .named = .enter });
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    typeText(store, "sam");
+    _ = press(store, .{ .named = .esc });
+    try std.testing.expectEqual(Screen.details, store.screen);
+    try std.testing.expectEqualStrings("Cancelled.", details.message.get());
+    try std.testing.expect(!details.is_problem);
+    try std.testing.expectEqual(0, try fake.workFiles());
+    renderBoth(store);
+    _ = press(store, .{ .character = 'd' });
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    try std.testing.expect(store.isAsking());
+    for (0..3) |_| {
+        typeText(store, "other");
+        _ = press(store, .{ .named = .enter });
+        try waitForOfficial(store);
+    }
+    renderBoth(store);
+    _ = press(store, .{ .named = .esc });
+    try std.testing.expectEqualStrings("Too many tries.", details.message.get());
+    try std.testing.expectEqualStrings(nothing_changed, details.note.get());
+    try std.testing.expect(details.is_problem);
+    try std.testing.expectEqual(1, store.official.?.shelf.of(.updates).len);
+    // The Store quits while it asks.
+    _ = press(store, .{ .character = 'd' });
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
+    typeText(store, "sam");
+    store.close();
+    try std.testing.expect(std.mem.allEqual(u8, &store.official.?.password.typed, 0));
+    try std.testing.expectEqual(0, try fake.workFiles());
+}
+
+test "when sudo refuses after the password, the details say so" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const store = try openOfficial("echo 'sudo: a password is required' >&2; exit 1");
     defer fake.deinit();
@@ -1276,9 +1378,13 @@ test "when sudo refuses, the details say so" {
     _ = press(store, .{ .named = .enter });
     _ = press(store, .{ .named = .enter });
     try waitForOfficial(store);
+    typeText(store, "sample");
+    _ = press(store, .{ .named = .enter });
+    try waitForOfficial(store);
     const details = &store.official.?.details;
     try std.testing.expect(details.is_problem);
     try std.testing.expectEqualStrings("sudo refused to run apt as root.", details.message.get());
+    try std.testing.expectEqualStrings("sudo: a password is required", details.note.get());
     try std.testing.expectEqual(1, store.official.?.shelf.of(.updates).len);
     renderBoth(store);
 }

@@ -44,6 +44,8 @@ fn officialOptions(gpa: std.mem.Allocator, environment: *const std.process.Envir
         // With files that stand in for the system's, the real apt stays out.
         options.tools.is_device = false;
     };
+    // In the emulator nothing asks for the computer's own password.
+    options.tools.asks = environment.get("QUBIX_FRAMEBUFFER") == null;
     const named = environment.get("QUBIX_STORE_OFFICIAL") orelse "";
     if (isWebAddress(named)) {
         named_address = .{named};

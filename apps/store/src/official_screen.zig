@@ -18,6 +18,8 @@ const visible_rows = 4;
 const visible_groups = 6;
 /// Characters of a line of text across the screen.
 const line_room = 38;
+/// Characters of an app's name that the prompt for the password shows.
+const title_room = 26;
 /// Lines of an app's text in view, alone and above the progress or a message.
 const lines_alone = 6;
 const lines_above_status = 3;
@@ -151,6 +153,8 @@ pub const Official = struct {
     picker: kit.ListState = .{ .rows = visible_groups, .scroll = .as_needed },
     details: Details = .{},
     job: apt.Job = .{},
+    /// Asks for the user's password when sudo wants it for apt.
+    password: kit.Password = .{},
     /// The job has ended, and dpkg's list is read before the result shows.
     settling: bool = false,
     /// What is left of the time that the notice stays.
@@ -165,6 +169,7 @@ pub const Official = struct {
 
     /// The Store quits. A running apt goes on by itself.
     pub fn close(self: *Official) void {
+        self.password.close();
         self.job.leave();
         self.shelf.close();
     }
@@ -189,7 +194,8 @@ pub const Official = struct {
     }
 
     pub fn tickInterval(self: *const Official) ?u32 {
-        if (self.isWorking() or self.shelf.isBusy()) return tick_ms;
+        const is_waiting = self.password.isOpen() and self.password.tickInterval() == null;
+        if ((self.isWorking() and !is_waiting) or self.shelf.isBusy()) return tick_ms;
         return if (self.notice_left_ms > 0) self.notice_left_ms else null;
     }
 
@@ -217,8 +223,35 @@ pub const Official = struct {
         job.phase = .idle;
     }
 
+    /// Asks for the password once sudo wants it for apt.
+    fn askPassword(self: *Official, user: ?[]const u8) void {
+        var name: [160]u8 = undefined;
+        const title = if (self.detailsIndex()) |index| self.entryOf(index).title else self.job.name.get();
+        const act_name = switch (self.job.kind) {
+            .install => "Installing",
+            .update => "Updating",
+            .remove => "Removing",
+        };
+        self.password.open(self.io, .{ .sudo = self.options.tools.sudo, .user = user }, "{s} {s} needs your password", .{ act_name, kit.fit(title, title_room, .{}, &name) });
+    }
+
+    /// Asks for the password to install the app on screen, for a picture: with some of it typed,
+    /// or after a wrong one.
+    pub fn showPassword(self: *Official, is_wrong: bool) void {
+        self.askPassword("sample");
+        if (is_wrong) self.password.showWrong() else self.password.showTyped(8);
+    }
+
+    /// A key while the prompt is open. Esc gives up the job, and nothing has changed.
+    pub fn handlePasswordKey(self: *Official, event: kit.KeyEvent) void {
+        if (self.password.handleKey(event) != .cancelled) return;
+        if (self.password.wasLeft()) self.job.cancel() else self.job.refuse(self.password.reason());
+        self.followJob();
+    }
+
     /// Once the job has ended, after a look at what is installed now if apt has run.
     fn followJob(self: *Official) void {
+        if (self.job.phase == .locked and !self.password.isOpen()) self.askPassword(null);
         if (self.job.isBusy() or self.job.phase == .idle) return;
         if (!self.settling and self.job.has_run) {
             self.shelf.rescan();
@@ -241,6 +274,7 @@ pub const Official = struct {
             if (self.detailsIndex()) |index| self.details.page.set(&self.shelf, self.entryOf(index));
         }
         if (event == .failed and self.shelf.catalogue != null) self.notice_left_ms = notice_ms;
+        if (self.password.tick(elapsed_ms) == .allowed) self.job.unlock();
         if (self.job.isBusy()) self.job.step(elapsed_ms);
         self.followJob();
         return event == .changed;
@@ -458,6 +492,7 @@ pub const Official = struct {
             const caption = switch (self.job.phase) {
                 .downloading => ui.print("Downloading {d}%", .{percent}),
                 .checking => "Checking the package",
+                .locked => "Waiting for your password",
                 .running => ui.print("{s} {d}%. It can't stop now.", .{ if (self.job.progress.is_fetching) "Fetching" else if (self.job.kind == .remove) "Removing" else "Installing", percent }),
                 else => "Finishing",
             };
@@ -482,7 +517,7 @@ pub const Official = struct {
         const lines = ui.column().grow().clip();
         for (page.lines[first..@min(first + visible, page.count)]) |line| _ = lines.child(ui.text(line).height(kit.mono.lineHeight()));
         if (page.count > visible) _ = lines.child(ui.scrollBar(first, visible, page.count).at(.top_right, .none, .none).height(@as(i32, @intCast(visible)) * kit.mono.lineHeight()));
-        ui.add(ui.column().grow().paddingX(.small).gap(.small).children(.{
+        const body = ui.column().grow().paddingX(.small).gap(.small).children(.{
             ui.row().gap(.medium).alignment(.center).children(.{
                 ui.icon(self.icon(index)).color(.icon),
                 ui.column().grow().children(.{ ui.text(entry.title).ellipsis().color(.name), ui.text(self.versionLine(ui, index)).ellipsis() }),
@@ -493,7 +528,9 @@ pub const Official = struct {
             }),
             lines,
             self.statusPart(ui),
-        }));
+        });
+        ui.add(body);
+        if (self.password.isOpen()) self.password.show(ui, body);
         if (self.details.confirming) ui.confirmation(&self.details.question);
     }
 
@@ -505,6 +542,8 @@ pub const Official = struct {
     }
 
     pub fn detailsHints(self: *const Official) []const Hint {
+        // The prompt gives its own.
+        if (self.password.isOpen()) return &.{};
         if (self.job.canCancel()) return &.{.{ .key = "esc", .action = "cancel" }};
         // apt goes on in the background.
         if (self.isWorking()) return &.{.{ .key = "hold esc", .action = "home" }};

@@ -9,6 +9,9 @@
 //! pause it, and it writes to a file rather than a pipe, so it goes on when the Store quits. apt
 //! holds a lock on that file while it runs. A later start of the Store clears the work folder of
 //! jobs without a lock.
+//!
+//! When sudo wants the user's password, the job is `locked` until the Store has asked for it with
+//! kit.Password. apt itself never gets it: its standard input is empty.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -29,10 +32,14 @@ const nothing_changed = "Nothing changed.";
 
 /// The programs that a job runs. Tests give their own.
 pub const Tools = struct {
+    /// Checks the user's password.
+    sudo: []const u8 = "sudo",
     /// apt-get as root. This is the only place that says how the Store gets root. sudo starts
     /// a program with few variables, so those for apt are named here: its errors in English,
     /// for reasonIn, and no questions.
     apt: []const []const u8 = &.{ "sudo", "-n", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get" },
+    /// Whether the Store asks for the password when sudo wants one. The emulator doesn't.
+    asks: bool = true,
     /// Reads the fields of a package.
     inspect: []const u8 = "dpkg-deb",
     /// The packages are for the device. Another computer only shows the catalogue.
@@ -122,6 +129,10 @@ fn lastError(log: []const u8) []const u8 {
     return "";
 }
 
+fn firstLine(log: []const u8) []const u8 {
+    return log[0 .. std.mem.indexOfAny(u8, log, "\r\n") orelse log.len];
+}
+
 /// What a failure says on the screen: what is wrong, and what follows from it or to do.
 pub const Reason = struct { message: []const u8, note: []const u8 = nothing_changed };
 
@@ -129,7 +140,7 @@ fn describe(problem: anyerror) Reason {
     return switch (problem) {
         error.NotTheDevice => .{ .message = "Installing needs the device.", .note = "Here the Store only shows the apps." },
         error.NoApt => .{ .message = "This system has no apt or no sudo." },
-        error.NoRoot => .{ .message = "sudo refused to run apt as root.", .note = "It must allow it without a password." },
+        error.NoRoot => .{ .message = "sudo refused to run apt as root." },
         error.AptBusy => .{ .message = "Another apt is running.", .note = "Try again when it has finished." },
         error.NoSpaceLeft, error.DiskQuota => .{ .message = "The disk is full.", .note = "Free some space, then try again." },
         error.AccessDenied, error.PermissionDenied, error.ReadOnlyFileSystem => .{ .message = "The disk can't be written." },
@@ -216,7 +227,17 @@ pub fn sweepAt(io: std.Io, path: []const u8) void {
 
 pub const Kind = enum { install, update, remove };
 
-pub const Phase = enum { idle, downloading, checking, running, done, failed, cancelled };
+pub const Phase = enum {
+    idle,
+    downloading,
+    checking,
+    /// sudo wants the user's password before it runs apt.
+    locked,
+    running,
+    done,
+    failed,
+    cancelled,
+};
 
 pub const Job = struct {
     io: std.Io = undefined,
@@ -237,6 +258,8 @@ pub const Job = struct {
     inspection: ?kit.Job = null,
     inspected: [256]u8 = undefined,
     pid: std.process.Child.Id = undefined,
+    /// The user gave the password, so sudo refuses for another reason now.
+    given: bool = false,
     /// apt has run, so the installed packages may have changed, also when it failed.
     has_run: bool = false,
     progress: Progress = .{ .is_fetching = true, .percent = 0 },
@@ -249,14 +272,14 @@ pub const Job = struct {
 
     pub fn isBusy(self: *const Job) bool {
         return switch (self.phase) {
-            .downloading, .checking, .running => true,
+            .downloading, .checking, .locked, .running => true,
             else => false,
         };
     }
 
-    /// Esc stops a download, and nothing after it: apt halfway leaves a broken system.
+    /// Esc stops everything before apt, and nothing after it: apt halfway leaves a broken system.
     pub fn canCancel(self: *const Job) bool {
-        return self.phase == .downloading or self.phase == .checking;
+        return self.phase == .downloading or self.phase == .checking or self.phase == .locked;
     }
 
     /// The share of the step at hand, from 0 to 100.
@@ -300,14 +323,18 @@ pub const Job = struct {
         std.log.info("can't {t} {s}: {t} {s}", .{ self.kind, self.name.get(), problem, self.note.get() });
     }
 
+    fn openLog(self: *Job) !void {
+        var buffer: [64]u8 = undefined;
+        self.log = try self.folder.?.createFile(self.io, self.fileName("log", &buffer), .{ .read = true, .lock = .exclusive, .lock_nonblocking = true });
+    }
+
     fn open(self: *Job, work_folder: ?[]const u8) !void {
         if (!self.tools.is_device) return error.NotTheDevice;
         const path = work_folder orelse return error.NoWorkFolder;
         self.folder = try std.Io.Dir.cwd().createDirPathOpen(self.io, path, .{ .open_options = .{ .iterate = true } });
         sweep(self.io, self.folder.?);
         self.number = std.Io.Clock.real.now(self.io).toMilliseconds();
-        var buffer: [64]u8 = undefined;
-        self.log = try self.folder.?.createFile(self.io, self.fileName("log", &buffer), .{ .read = true, .lock = .exclusive, .lock_nonblocking = true });
+        try self.openLog();
     }
 
     fn megabytes(bytes: u64) u64 {
@@ -354,19 +381,50 @@ pub const Job = struct {
         self.phase = .running;
     }
 
-    /// Starts to remove an installed package. Its settings files stay, as with apt remove.
-    pub fn beginRemove(self: *Job, io: std.Io, tools: Tools, work_folder: ?[]const u8, name: []const u8) void {
-        if (self.isBusy()) return;
-        self.* = .{ .io = io, .tools = tools, .kind = .remove, .name = .init(name) };
-        self.progress.is_fetching = false;
-        self.open(work_folder) catch |err| return self.fail(err);
-        self.run(removeArguments(&self.tools, self.name.get())) catch |err| self.fail(err);
+    /// sudo refused before apt ran, for want of a password. The files stay for the next try.
+    fn lock(self: *Job) !void {
+        self.log.?.close(self.io);
+        self.log = null;
+        try self.openLog();
+        self.read_to = 0;
+        self.line_length = 0;
+        self.has_run = false;
+        self.phase = .locked;
     }
 
     fn debPath(self: *Job, buffer: []u8) ![]const u8 {
         // apt takes a file only by a path that starts with a slash or a dot.
         var name: [64]u8 = undefined;
         return buffer[0..try self.folder.?.realPathFile(self.io, self.fileName("deb", &name), buffer)];
+    }
+
+    fn runApt(self: *Job) !void {
+        if (self.kind == .remove) return self.run(removeArguments(&self.tools, self.name.get()));
+        var path: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        try self.run(installArguments(&self.tools, try self.debPath(&path)));
+    }
+
+    /// Starts to remove an installed package. Its settings files stay, as with apt remove.
+    pub fn beginRemove(self: *Job, io: std.Io, tools: Tools, work_folder: ?[]const u8, name: []const u8) void {
+        if (self.isBusy()) return;
+        self.* = .{ .io = io, .tools = tools, .kind = .remove, .name = .init(name) };
+        self.progress.is_fetching = false;
+        self.open(work_folder) catch |err| return self.fail(err);
+        self.runApt() catch |err| self.fail(err);
+    }
+
+    /// Runs apt again after the user gave the password.
+    pub fn unlock(self: *Job) void {
+        if (self.phase != .locked) return;
+        self.given = true;
+        self.runApt() catch |err| self.fail(err);
+    }
+
+    /// Ends a locked job, with why sudo didn't take a password.
+    pub fn refuse(self: *Job, message: []const u8) void {
+        if (self.phase != .locked) return;
+        self.message.print("{s}.", .{message});
+        self.fail(error.NoRoot);
     }
 
     fn download(self: *Job, elapsed_ms: u32) !void {
@@ -395,8 +453,7 @@ pub const Job = struct {
         }
         if (!std.mem.eql(u8, std.mem.trim(u8, inspection.output(), " \r\n"), self.name.get())) return error.WrongPackage;
         self.inspection = null;
-        var path: [std.Io.Dir.max_path_bytes]u8 = undefined;
-        try self.run(installArguments(&self.tools, try self.debPath(&path)));
+        try self.runApt();
     }
 
     /// Reads what apt has written since the last look, for its progress.
@@ -428,6 +485,11 @@ pub const Job = struct {
         var tail: [8 * 1024]u8 = undefined;
         const length = self.log.?.readPositionalAll(self.io, &tail, self.read_to -| tail.len) catch 0;
         const problem = reasonIn(tail[0..length]);
+        if (problem == error.NoRoot and isOnlySudo(tail[0..length])) {
+            if (self.tools.asks and !self.given) return self.lock();
+            // What sudo said, such as that it wants the password every time.
+            self.note.set(firstLine(tail[0..length]));
+        }
         if (problem == error.AptFailed) self.note.set(lastError(tail[0..length]));
         return problem;
     }
@@ -472,6 +534,8 @@ pub const Fake = struct {
     apt: [1100]u8 = undefined,
     inspect: [1100]u8 = undefined,
     inspect_length: usize = 0,
+    sudo: [1100]u8 = undefined,
+    sudo_length: usize = 0,
     apt_arguments: [1][]const u8 = undefined,
 
     /// `apt_script` runs in the folder of the test. The script for dpkg-deb gives the name.
@@ -484,6 +548,9 @@ pub const Fake = struct {
         const flags: std.Io.Dir.CreateFileOptions = .{ .permissions = .executable_file };
         try self.directory.dir.writeFile(io, .{ .sub_path = "apt", .flags = flags, .data = try std.fmt.bufPrint(&script, "#!/bin/sh\ncd '{s}'\n{s}\n", .{ folder, apt_script }) });
         try self.directory.dir.writeFile(io, .{ .sub_path = "inspect", .flags = flags, .data = try std.fmt.bufPrint(&script, "#!/bin/sh\ntest \"$1 $3\" = '-f Package' && test -s \"$2\" && echo '{s}'\n", .{package_name}) });
+        // It takes "sample" as the password, and leaves a file for the script of apt.
+        try self.directory.dir.writeFile(io, .{ .sub_path = "sudo", .flags = flags, .data = try std.fmt.bufPrint(&script, "#!/bin/sh\nread line; [ \"$line\" = sample ] && touch '{s}/ticket' && exit 0\necho 'Sorry, try again.' >&2; exit 1\n", .{folder}) });
+        self.sudo_length = (try std.fmt.bufPrint(&self.sudo, "{s}/sudo", .{folder})).len;
         self.apt_arguments[0] = try std.fmt.bufPrint(&self.apt, "{s}/apt", .{folder});
         self.inspect_length = (try std.fmt.bufPrint(&self.inspect, "{s}/inspect", .{folder})).len;
         self.work_length = (try std.fmt.bufPrint(&self.work, "{s}/work", .{folder})).len;
@@ -494,7 +561,7 @@ pub const Fake = struct {
     }
 
     pub fn tools(self: *const Fake) Tools {
-        return .{ .apt = &self.apt_arguments, .inspect = self.inspect[0..self.inspect_length], .is_device = true };
+        return .{ .sudo = self.sudo[0..self.sudo_length], .apt = &self.apt_arguments, .inspect = self.inspect[0..self.inspect_length], .is_device = true };
     }
 
     pub fn workPath(self: *const Fake) []const u8 {
