@@ -57,6 +57,9 @@ mod tests {
         assert_eq!(name_in("# an app\nname = christmas-tree\nlanguage = rust\n").as_deref(), Some("christmas-tree"));
         assert_eq!(name_in("language = zig\n"), None);
         assert_eq!(name_in("name =\n"), None);
+        // Other lines and comments change nothing, whatever is in them.
+        let conf = "# name = other\nsummary = name = nice\nauthor = Ada\nlicence = Apache-2.0\nname = tree\n";
+        assert_eq!(name_in(conf).as_deref(), Some("tree"));
     }
 
     #[test]

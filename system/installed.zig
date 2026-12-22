@@ -259,6 +259,24 @@ test "the name comes from app.conf" {
     try std.testing.expect(nameIn("name =\n") == null);
 }
 
+test "an app.conf may say more about the app, which changes nothing" {
+    const about = "# name = other\nsummary = background = yes, name = nice\nauthor = Ada\nlicence = Apache-2.0\n";
+    try std.testing.expectEqualStrings("tree", nameIn(about ++ "name = tree\n").?);
+    try std.testing.expect(!runsInBackground(about ++ "name = tree\n"));
+
+    // Only the first 2048 bytes are read, so a long comment at the end does no harm.
+    var sample: Sample = undefined;
+    try sample.init();
+    defer sample.deinit();
+    try sample.install("tree", about ++ "background = yes\n# " ++ @as([4096]u8, @splat('.')));
+    var installed: Installed = .{};
+    installed.findBundled(sample.arena.allocator(), std.testing.io, null);
+    sample.load(&installed);
+    const app = installed.all()[apps.bundled.len];
+    try std.testing.expectEqualStrings("tree", app.name);
+    try std.testing.expect(app.background);
+}
+
 test "an app asks to run in the background in its app.conf" {
     try std.testing.expect(runsInBackground("name = logger\nbackground = yes\n"));
     try std.testing.expect(!runsInBackground("name = logger\nbackground = no\n"));
