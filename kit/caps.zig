@@ -343,13 +343,29 @@ pub fn hold(keeper: *helpers.Keeper, need: []const Item) void {
 pub const Power = struct {
     helper: helpers.Helper = .{},
 
-    /// Sets what the cap needs and waits until its chips have started. Where there is no cap
-    /// it does nothing: opening the chip then says so.
-    pub fn on(self: *Power, io: std.Io, need: []const Item) void {
+    /// Starts to set what the cap needs. `given` says that the user has just given the
+    /// password. Where there is no cap it does nothing: opening the chip then says so.
+    pub fn start(self: *Power, io: std.Io, need: []const Item, given: bool) void {
         if (builtin.os.tag != .linux) return;
-        self.helper.start(io, step_name, .{ .root = (Board{ .io = io }).needsRoot(need) });
+        self.helper.start(io, step_name, .{ .root = (Board{ .io = io }).needsRoot(need), .given = given });
+    }
+
+    /// Whether the cap is still being set, looked at without waiting.
+    pub fn isStarting(self: *Power) bool {
+        return self.helper.poll() == .working;
+    }
+
+    /// Whether sudo asks for the user's password before it sets the cap.
+    pub fn needsPassword(self: *const Power) bool {
+        return self.helper.state == .refused;
+    }
+
+    /// Sets what the cap needs and waits until its chips have started. It never asks for a
+    /// password.
+    pub fn on(self: *Power, io: std.Io, need: []const Item) void {
+        self.start(io, need, false);
         var waited: u32 = 0;
-        while (self.helper.poll() == .working and waited < longest_wait_ms) : (waited += 10) {
+        while (self.isStarting() and waited < longest_wait_ms) : (waited += 10) {
             io.sleep(.fromMilliseconds(10), .awake) catch return;
         }
     }
@@ -357,7 +373,7 @@ pub const Power = struct {
     /// Why the cap has no power, for the screen, or null.
     pub fn problem(self: *const Power) ?[]const u8 {
         return switch (self.helper.state) {
-            .failed => self.helper.text(),
+            .failed, .refused => self.helper.text(),
             .working => "The cap's power takes too long",
             else => null,
         };

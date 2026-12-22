@@ -19,6 +19,7 @@ const keyboard = @import("keyboard.zig");
 pub const limits = @import("limits.zig");
 const linux = @import("linux.zig");
 const marquee = @import("marquee.zig");
+const password = @import("password.zig");
 const pinyin = @import("pinyin.zig");
 const text_field = @import("text_field.zig");
 const theme = @import("theme.zig");
@@ -113,6 +114,8 @@ pub const NamedKey = event.NamedKey;
 pub const Nav = ui.Nav;
 /// The pages of an app that open from one place, for an app with a home of its own.
 pub const Navigation = ui.navigation.Navigation;
+/// The prompt for the user's password, for a step that needs root. See password.zig.
+pub const Password = password.Password;
 /// A label and its value, for a description list.
 pub const Pair = ui.screens.Pair;
 /// What a view returns: the title, the body, the hints and any layers of a frame.
@@ -298,5 +301,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, audio, canvas, caps, child, clipboard, command, date, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
+    _ = .{ app, audio, canvas, caps, child, clipboard, command, date, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, pinyin, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
 }

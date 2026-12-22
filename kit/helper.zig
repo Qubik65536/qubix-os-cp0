@@ -1,6 +1,8 @@
 //! A helper: the app's own program, run a second time to change something of the system that
 //! must be put back, such as the USB gadget or the power of a cap. With `root` it runs through
-//! `sudo -n`, for exactly that step; the app itself, and so its files, stay the user's.
+//! `sudo -n`, for exactly that step; the app itself, and so its files, stay the user's. sudo -n
+//! never asks: when it wants a password the state is `refused`, and the app asks with
+//! kit.Password and starts the step again.
 //!
 //! The app starts a step by name and reads what the helper says, one line at a time:
 //!
@@ -42,6 +44,8 @@ pub const State = enum {
     working,
     /// The change is made, until `end`.
     ready,
+    /// sudo didn't start the step, as it wants a password. Nothing has changed.
+    refused,
     /// The step couldn't be done, or ended by itself. `text` says why.
     failed,
     /// The step is putting back what it changed.
@@ -53,6 +57,7 @@ pub const Helper = struct {
     command: ?Command = null,
     state: State = .idle,
     root: bool = false,
+    given: bool = false,
     line: [max_line]u8 = undefined,
     line_length: usize = 0,
     said: [max_line]u8 = undefined,
@@ -61,6 +66,9 @@ pub const Helper = struct {
     pub const Options = struct {
         /// Run the step as root.
         root: bool = false,
+        /// The user has just given the password, so a refusal now is a failure: asking again
+        /// wouldn't help.
+        given: bool = false,
         /// The program that has the step, by its path: this one, when null.
         program: ?[]const u8 = null,
         /// The program that gives root. The tests put one of their own here.
@@ -94,7 +102,7 @@ pub const Helper = struct {
             // Its way back must not hold up the screen, and it needs nobody to wait for it.
             if (command.child.stdout) |output| output.close(io);
         }
-        self.* = .{ .root = options.root };
+        self.* = .{ .root = options.root, .given = options.given };
         if (!supported) return self.fail("Not on this system");
         var own: [std.Io.Dir.max_path_bytes]u8 = undefined;
         const program = options.program orelse own[0 .. std.process.executablePath(io, &own) catch return self.fail("Can't find its own program")];
@@ -131,14 +139,17 @@ pub const Helper = struct {
         const command = if (self.command) |*running| running else return self.state;
         while (true) {
             const count = command.read(self.line[self.line_length..]) catch {
-                _ = command.wait();
+                const code = command.wait();
                 self.command = null;
                 switch (self.state) {
                     .ending => self.state = .idle,
-                    // It never ran: sudo wants a password, or this user may not use it.
-                    .working => self.fail(if (self.root) "Needs root: sudo refused" else "The helper failed"),
+                    // It said nothing, so it never ran. sudo ends with 1 when it refuses.
+                    .working => if (!self.root or isRoot() or code != 1) self.fail("The helper failed") else if (self.given) self.fail("sudo refused the step") else {
+                        self.say("Needs root, and sudo asks for a password");
+                        self.state = .refused;
+                    },
                     .ready => self.fail("The helper stopped"),
-                    .failed, .idle => {},
+                    .failed, .refused, .idle => {},
                 }
                 return self.state;
             };
@@ -378,26 +389,29 @@ test "a helper with root is started through sudo without a question, and undoes 
     try std.testing.expectEqualStrings("undone\n", try directory.dir.readFile(std.testing.io, "after", &buffer));
 }
 
-test "a refusal, a failure, a missing sudo and a helper that stops each say so" {
+test "a refusal, a crash, a failure, a missing sudo and a helper that stops each say so" {
     if (!supported) return error.SkipZigTest;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
     var path: [1024]u8 = undefined;
-    const Case = struct { script: []const u8, says: []const u8 };
+    const Case = struct { script: []const u8, says: []const u8, state: State = .failed, given: bool = false };
     for ([_]Case{
-        .{ .script = "#!/bin/sh\nexit 1\n", .says = "Needs root: sudo refused" },
+        .{ .script = "#!/bin/sh\nexit 1\n", .says = "Needs root, and sudo asks for a password", .state = .refused },
+        // After the password was given, asking again would go round for ever.
+        .{ .script = "#!/bin/sh\nexit 1\n", .says = "sudo refused the step", .given = true },
+        .{ .script = "#!/bin/sh\nexit 134\n", .says = "The helper failed" },
         .{ .script = "#!/bin/sh\necho 'failed USB port in use'\n", .says = "USB port in use" },
         .{ .script = "#!/bin/sh\necho 'note 1'\necho ready\n", .says = "The helper stopped" },
     }) |case| {
         const sudo = try writeScript(&directory, "sudo", case.script, &path);
         var helper: Helper = .{};
-        helper.start(std.testing.io, "usb", .{ .root = true, .program = "/bin/qubix-app", .sudo = sudo });
+        helper.start(std.testing.io, "usb", .{ .root = true, .given = case.given, .program = "/bin/qubix-app", .sudo = sudo });
         for (0..2000) |_| {
             _ = helper.poll();
             if (!helper.isRunning()) break;
             std.testing.io.sleep(.fromMilliseconds(5), .awake) catch {};
         }
-        try std.testing.expectEqual(State.failed, helper.state);
+        try std.testing.expectEqual(case.state, helper.state);
         try std.testing.expectEqualStrings(case.says, helper.text());
     }
     var helper: Helper = .{};
