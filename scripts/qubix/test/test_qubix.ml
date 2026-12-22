@@ -1,5 +1,5 @@
 (* Tests for the ./qubix command: names, app.conf, paths, Zig manifests and new apps; and that the
-   code samples and the component reference of docs/how-it-works.md match the files they come
+   code samples of the guides and the component reference of docs/how-it-works.md match the files they come
    from. *)
 
 open Qubix
@@ -97,9 +97,6 @@ let starter_files = function
   | "ocaml" -> [ "src/app.ml"; "src/screens/dune"; "src/model/dune"; "src/model/count.ml"; "test/test_count.ml"; "test/test_counter.ml" ]
   | _ -> [ "src/main.zig"; "src/model/count.zig" ]
 
-(* Guides that are being written. The guides of an app link to them already. *)
-let coming = [ "docs/building.md"; "docs/make-apps.md" ]
-
 (* What ./qubix new writes into the guides of an app: its name, where it is, and links that lead
    to the repository from there. The links are looked up in [repository], as [root] may be a
    stand-in for it. *)
@@ -126,7 +123,7 @@ let guides_of_new_app ~repository ~root folder =
     let path = List.hd (String.split_on_char '#' target) and prefix = up ^ "/" in
     if String.starts_with ~prefix path then
       let path = String.sub path (String.length prefix) (String.length path - String.length prefix) in
-      List.mem path coming || Sys.file_exists (Filename.concat repository path)
+      Sys.file_exists (Filename.concat repository path)
     else String.starts_with ~prefix:"https://" path || Sys.file_exists (Filename.concat folder path)
   in
   List.iter
@@ -203,8 +200,8 @@ let new_apps_in_apps () =
     [ "zig"; "cpp"; "rust"; "ocaml" ];
   Files.remove root
 
-(* A line such as <!-- from ../kit/examples/tools/app.zig --> just before a code sample in
-   docs/how-it-works.md names the file it comes from, relative to docs. *)
+(* A line such as <!-- from ../kit/examples/tools/app.zig --> just before a code sample in a guide
+   names the file it comes from, relative to docs. *)
 let marker line =
   let line = String.trim line and prefix = "<!-- from " and suffix = " -->" in
   if String.starts_with ~prefix line && String.ends_with ~suffix line then
@@ -248,11 +245,11 @@ let found_in file sample =
       List.exists Fun.id (List.mapi starts (Array.to_list file))
   | _ -> false
 
-(* The code samples of docs/how-it-works.md that name their file still match it, so the guide
-   can't drift from the examples and starters it shows. *)
-let samples () =
+(* The code samples of a guide in docs that name their file still match it, so the guide can't
+   drift from the examples and starters it shows. *)
+let samples guide =
   let docs = Filename.concat (repository ()) "docs" in
-  let lines = Array.of_list (String.split_on_char '\n' (Files.read (Filename.concat docs "how-it-works.md"))) in
+  let lines = Array.of_list (String.split_on_char '\n' (Files.read (Filename.concat docs guide))) in
   let fence at = at < Array.length lines && String.starts_with ~prefix:"```" lines.(at) in
   let rec body at taken = if at >= Array.length lines || fence at then List.rev taken else body (at + 1) (lines.(at) :: taken) in
   let checked = ref 0 in
@@ -261,13 +258,15 @@ let samples () =
       match marker line with
       | None -> ()
       | Some path ->
-          let label = Printf.sprintf "the sample at how-it-works.md:%d matches %s" (at + 2) path in
+          let label = Printf.sprintf "the sample at %s:%d matches %s" guide (at + 2) path in
           let file = Filename.concat docs path in
           check label (fence (at + 1) && Sys.file_exists file);
           check label (found_in (String.split_on_char '\n' (Files.read file)) (body (at + 2) []));
           incr checked)
     lines;
-  check "how-it-works.md has samples that name their file" (!checked > 0);
+  check (guide ^ " has samples that name their file") (!checked > 0)
+
+let sample_rules () =
   check "a sample that differs is found" (not (found_in [ "a"; "  b"; "c" ] [ "a"; "b" ]));
   check "a sample may leave lines out between paragraphs" (found_in [ "  a"; "  x"; "  b" ] [ "a"; ""; "b" ])
 
@@ -539,7 +538,8 @@ let () =
   guide_with_spaces ();
   new_apps ();
   new_apps_in_apps ();
-  samples ();
+  sample_rules ();
+  List.iter samples [ "how-it-works.md"; "make-apps.md" ];
   reference ();
   guide ();
   device ();
