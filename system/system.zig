@@ -84,6 +84,8 @@ pub const System = struct {
     values: kit.settings.Values = .{},
     /// An app to open at once, by name, such as the one `./qubix run` installed.
     open_at_start: ?[]const u8 = null,
+    /// The volume and the brightness of the device. Null in tests and in the browser.
+    controls: ?*kit.DeviceControls = null,
     /// What is in front of the home screen.
     screen: union(enum) { home, search: Search, app: App } = .home,
     /// Quick Controls cover Home, which stays as it was behind them.
@@ -197,12 +199,38 @@ pub const System = struct {
         return self.openApp(self.home.find(name) orelse return .none, .tour);
     }
 
-    /// Keeps a change from Quick Controls. A failed save leaves the change on screen.
+    /// The keys for the volume and the brightness belong to the system: see kit/app.zig.
+    pub fn deviceControls(self: *System) ?*kit.DeviceControls {
+        return self.controls;
+    }
+
+    /// An orange key has changed a level.
+    pub fn levelChanged(self: *System, _: kit.Level) void {
+        self.showLevels();
+    }
+
+    /// Shows the volume and the brightness that the device has.
+    fn showLevels(self: *System) void {
+        if (self.controls) |controls| controls.levels.put(&self.values);
+    }
+
+    /// Keeps a change of the settings. A failed save leaves the change on screen.
     fn saveValues(self: *System) void {
         // The browser catalogue runs the system without files.
         if (builtin.os.tag == .freestanding) return;
         const saved = self.saved orelse return;
+        if (self.controls) |controls| controls.saved = .of(&self.values);
         kit.settings.save(saved.io, saved.path, &self.values) catch |err| std.log.info("can't save {s}: {t}", .{ saved.path, err });
+    }
+
+    /// A key in Quick Controls. The volume, mute and the brightness act on the device at once. The
+    /// radios and the power of the caps are only stored: switching them could cut the link to the
+    /// device or power its hardware.
+    fn handleQuickKey(self: *System, quick: *Quick, event: kit.KeyEvent) void {
+        const before = self.values;
+        if (!quick.handleKey(event, &self.values)) return;
+        if (builtin.os.tag != .freestanding) if (self.controls) |controls| controls.apply(&before, &self.values);
+        self.saveValues();
     }
 
     /// Keeps the order of Home. A failed save leaves it as it is on screen.
@@ -231,8 +259,13 @@ pub const System = struct {
         if (self.reload_apps) |reload| if (self.home.show(reload())) self.saveOrder();
         const saved = self.saved orelse return;
         const values = kit.settings.load(saved.io, saved.path);
-        defer self.values = values;
         if (values.theme != self.values.theme) environment.apply(.{ .theme = values.theme });
+        self.values = values;
+        // An app may have changed the volume itself, as a command in Terminal can.
+        const controls = self.controls orelse return;
+        controls.takeSaved(&values);
+        controls.refresh();
+        self.showLevels();
     }
 
     /// The program that is leaving the front reported its example of the tour done. `left`
@@ -259,7 +292,7 @@ pub const System = struct {
             entry.* = .{
                 .id = program.id,
                 .app = app,
-                .program = .{ .path = program.path, .argument = program.argument, .background = app.background },
+                .program = .{ .path = program.path, .argument = program.argument, .background = app.background, .takes_volume = app.takes_volume },
                 .task = if (program.argument) |argument| std.fs.path.basename(argument) else "",
                 .preview = program.preview,
                 .memory_kib = program.memory_kib,
@@ -483,7 +516,7 @@ pub const System = struct {
         if (self.quick) |*quick| {
             if (is_back) {
                 self.quick = null;
-            } else if (quick.handleKey(event, &self.values)) self.saveValues();
+            } else self.handleQuickKey(quick, event);
             return .none;
         }
         switch (self.screen) {
@@ -537,10 +570,17 @@ pub const System = struct {
         if (self.showsHome()) if (self.home.tickInterval()) |wanted| {
             interval = @min(interval orelse wanted, wanted);
         };
+        if (self.controls) |controls| if (controls.pollInterval()) |wanted| {
+            interval = @min(interval orelse wanted, wanted);
+        };
         return interval;
     }
 
     pub fn tick(self: *System, elapsed_ms: u32) void {
+        if (builtin.os.tag != .freestanding) if (self.controls) |controls| if (controls.pollInterval() != null) {
+            controls.poll();
+            self.showLevels();
+        };
         if (self.lock) |*lock| lock.tick(elapsed_ms);
         if (self.walkthrough) |*walkthrough| walkthrough.tick(elapsed_ms);
         if (self.showsHome()) self.home.tick(elapsed_ms);
@@ -1132,6 +1172,15 @@ test "a long name scrolls only while Home is in front" {
     try std.testing.expectEqual(null, system.tickInterval());
 }
 
+/// Lets the time pass until the device has what was asked for.
+fn waitForLevels(system: *System) !void {
+    for (0..2000) |_| {
+        system.tick(system.tickInterval() orelse return);
+        std.testing.io.sleep(.fromMilliseconds(2), .awake) catch {};
+    }
+    return error.StillBusy;
+}
+
 var reloaded: []const App = &.{};
 
 fn reloadSample() []const App {
@@ -1176,6 +1225,47 @@ test "the order and the hidden apps are kept in home.conf, and a new app comes l
     try std.testing.expectEqualStrings("files", again.home.app().name);
     try std.testing.expectEqualStrings("zebra", again.home.layout.at(.{ .page = 5 }).name);
     try std.testing.expectEqualStrings("alpha", again.home.layout.at(.{ .page = 5, .slot = 1 }).name);
+}
+
+test "Quick Controls and the orange keys act on the device, whose own levels show" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const folder = buffer[0..try directory.dir.realPathFile(io, ".", &buffer)];
+    var paths: [2][1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&paths[0], "{s}/settings.conf", .{folder});
+    // A folder in place of the backlight and a script in place of wpctl.
+    try directory.dir.writeFile(io, .{ .sub_path = "max_brightness", .data = "100\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "brightness", .data = "42\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "wpctl", .data = "#!/bin/sh\necho \"$1 $3\" >> \"$(dirname \"$0\")/asked\"\necho 'Volume: 0.20'\n", .flags = .{ .permissions = .executable_file } });
+    var controls: kit.DeviceControls = .{ .io = io, .backlight = folder, .wpctl = try std.fmt.bufPrint(&paths[1], "{s}/wpctl", .{folder}), .settings_path = path };
+    var system: System = .{ .saved = .{ .io = io, .path = path }, .controls = &controls };
+
+    // What the device has shows, also after an app, and nothing is written.
+    var environment: kit.Environment = .init();
+    system.resumed(&environment);
+    try std.testing.expectEqual(40, system.values.brightness);
+    try waitForLevels(&system);
+    try std.testing.expectEqual(20, system.values.volume);
+    try std.testing.expectError(error.FileNotFound, directory.dir.access(io, "settings.conf", .{}));
+
+    // Brightness is the fifth row, volume the sixth, and Wi-Fi the first.
+    _ = press(&system, 'd');
+    for ("xxxxcxc") |key| _ = press(&system, key);
+    try waitForLevels(&system);
+    var text: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("50\n", try directory.dir.readFile(io, "brightness", &text));
+    try std.testing.expectEqualStrings("get-volume \nset-volume 30%\n", try directory.dir.readFile(io, "asked", &text));
+    for ("fffffz") |key| _ = press(&system, key);
+    try std.testing.expectEqual(null, system.tickInterval());
+    // An orange key shows in the open panel.
+    system.levelChanged(controls.handleKey(.{ .key = .{ .named = .louder }, .down = true }).?);
+    try std.testing.expectEqual(40, system.values.volume);
+    try waitForLevels(&system);
+    const saved = kit.settings.load(io, path);
+    try std.testing.expect(saved.volume == 40 and saved.brightness == 50 and !saved.wifi);
 }
 
 test "a theme changed in Settings applies when the app quits" {

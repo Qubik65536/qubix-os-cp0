@@ -17,6 +17,7 @@ const Simulation = @import("setup.zig").Simulation;
 // The apps live as long as the system; too large for the stack.
 var installed: Installed = .{};
 var settings_path: [512]u8 = undefined;
+var controls: kit.DeviceControls = undefined;
 var order_path: [512]u8 = undefined;
 var walkthrough_path: [512]u8 = undefined;
 var simulation: Simulation = undefined;
@@ -75,6 +76,11 @@ pub fn main(init: std.process.Init) !void {
         system.values = kit.settings.load(init.io, path);
         if (layouts.pathBeside(path, &order_path)) |order| system.loadOrder(installed.all(), .{ .io = init.io, .path = order });
     }
+    // The panel shows the volume and the brightness that the device has, whatever was stored.
+    controls = .init(init.io, init.environ_map, settings, &system.values);
+    controls.refresh();
+    controls.levels.put(&system.values);
+    system.controls = &controls;
     // The greeting on the first launch, OS setup on a fresh image, and the tour's offer until
     // it is answered.
     if (walkthrough.statePath(init.environ_map, settings, &walkthrough_path)) |path| {
@@ -92,6 +98,8 @@ pub fn main(init: std.process.Init) !void {
         });
     }
     try kit.run(init, &system);
+    // A change made just before the end still reaches the device.
+    controls.finish();
 }
 
 test {

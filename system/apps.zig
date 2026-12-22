@@ -20,10 +20,12 @@ pub const App = struct {
     /// It keeps running when it leaves the front, such as GPS while it records. Others are
     /// paused. An installed app asks for it with `background = yes` in its app.conf.
     background: bool = false,
+    /// It gets the volume keys while it is in front: see kit.Program. No installed app does.
+    takes_volume: bool = false,
 
     /// What opening the app runs.
     pub fn launch(self: *const App) ?kit.Program {
-        return .{ .path = self.program orelse return null, .background = self.background };
+        return .{ .path = self.program orelse return null, .background = self.background, .takes_volume = self.takes_volume };
     }
 
     /// A tile of Home. A long name is cut, or `moved` pixels further to the left.
@@ -49,7 +51,8 @@ pub const bundled = [_]App{
     .{ .kind = .system, .icon = .ssh, .name = "ssh" },
     .{ .kind = .system, .icon = .tailscale, .name = "tailscale" },
 
-    .{ .kind = .hardware, .icon = .keyboard, .name = "keyboard" },
+    // Its volume keys are for the connected computer.
+    .{ .kind = .hardware, .icon = .keyboard, .name = "keyboard", .takes_volume = true },
     // GPS keeps recording, and Messages keeps receiving.
     .{ .kind = .hardware, .icon = .gps, .name = "gps", .background = true },
     .{ .kind = .hardware, .icon = .messages, .name = "messages", .background = true },
@@ -105,4 +108,11 @@ test "each kind of app fits the page it starts on" {
         try std.testing.expect(count > 0 and count <= per_page);
     }
     try std.testing.expectEqual(demo_count, demos.len);
+}
+
+test "only keyboard gets the volume keys" {
+    for (bundled ++ demos) |app| {
+        const runs: App = .{ .name = app.name, .program = "/bin/app", .takes_volume = app.takes_volume };
+        try std.testing.expectEqual(std.mem.eql(u8, app.name, "keyboard"), runs.launch().?.takes_volume);
+    }
 }
