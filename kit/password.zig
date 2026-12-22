@@ -34,6 +34,7 @@ const Command = @import("command.zig").Command;
 const events = @import("event.zig");
 const mono = @import("font.zig").mono;
 const HeldKeys = @import("held_keys.zig").HeldKeys;
+const isShowKey = @import("text_field.zig").isShowKey;
 const themes = @import("theme.zig");
 const bindings = @import("ui/bindings.zig");
 const ui_module = @import("ui/ui.zig");
@@ -150,11 +151,6 @@ fn drawField(dots: Shown, canvas: *Canvas, rect: Rect, theme: *const Theme) void
         x += mono.advance;
     }
     if (dots.active) canvas.fill(.{ .x = x + 1, .y = middle - @divTrunc(mono.cap_height, 2) - 2, .w = mono.advance - 1, .h = mono.cap_height + 4 }, theme.highlight);
-}
-
-/// Whether a key shows or hides a password that is being typed: Ctrl+P. A plain key would type.
-pub fn isShowKey(event: KeyEvent) bool {
-    return event.phase() == .press and event.ctrl and !event.alt and event.key == .character and std.ascii.toLower(event.key.character) == 'p';
 }
 
 /// The hint of that key.

@@ -158,7 +158,7 @@ pub const Password = password.Password;
 /// A label and its value, for a description list.
 pub const Pair = ui.screens.Pair;
 /// Ctrl+P, which shows a password that is being typed, and its hint.
-pub const isShowKey = password.isShowKey;
+pub const isShowKey = text_field.isShowKey;
 pub const showHint = password.showHint;
 /// What a view returns: the title, the body, the hints and any layers of a frame.
 pub const Screen = ui.screens.Screen;

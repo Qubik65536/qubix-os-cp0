@@ -34,6 +34,11 @@ const Element = struct {
     cells: usize = 0,
 };
 
+/// Whether a key shows or hides a password that is being typed: Ctrl+P. A plain key would type.
+pub fn isShowKey(event: events.KeyEvent) bool {
+    return event.phase() == .press and event.ctrl and !event.alt and event.key == .character and std.ascii.toLower(event.key.character) == 'p';
+}
+
 pub const TextField = struct {
     pub const capacity = 256;
 
@@ -46,6 +51,9 @@ pub const TextField = struct {
     /// Wraps the text over the lines of the field instead of scrolling it sideways.
     wrap: bool = false,
     input: InputMethod = .{},
+    /// Its letters show as stars, until Ctrl+P shows them.
+    is_password: bool = false,
+    is_shown: bool = false,
 
     /// What a key did. An app acts on the keys the field ignored.
     pub const Outcome = enum { ignored, used, changed };
@@ -58,6 +66,13 @@ pub const TextField = struct {
     /// reaches the input method, which would show, ask for and learn them.
     pub fn initSecret(limit: usize) TextField {
         return .{ .limit = @min(limit, capacity), .input = .{ .is_off = true } };
+    }
+
+    /// A secret that shows as stars. Ctrl+P shows and hides it: put `kit.showHint` beside it.
+    pub fn initPassword(limit: usize) TextField {
+        var field: TextField = .initSecret(limit);
+        field.is_password = true;
+        return field;
     }
 
     pub fn text(self: *const TextField) []const u8 {
@@ -123,6 +138,10 @@ pub const TextField = struct {
     }
 
     pub fn handleKey(self: *TextField, event: events.KeyEvent) Outcome {
+        if (self.is_password and isShowKey(event)) {
+            self.is_shown = !self.is_shown;
+            return .used;
+        }
         switch (self.input.handleKey(event, self.limit - self.length)) {
             .used => return .used,
             .commit => |value| return if (self.put(value)) .changed else .used,
@@ -300,7 +319,8 @@ pub const TextField = struct {
                             painter.canvas.fill(.{ .x = x + 1, .y = y - 2, .w = @as(i32, @intCast(element.cells)) * mono.advance - 1, .h = mono.cap_height + 4 }, roles.highlight);
                         }
                         painter.is_under_cursor = false;
-                        mono.draw(painter.canvas, x, y, element.bytes, color);
+                        const is_hidden = painter.field.is_password and !painter.field.is_shown;
+                        mono.draw(painter.canvas, x, y, if (is_hidden) "*" else element.bytes, color);
                     },
                     .spelling => {
                         mono.draw(painter.canvas, x, y, element.bytes, roles.highlight);
@@ -656,4 +676,23 @@ test "a long line scrolls to keep the cursor, and wrapped text scrolls by lines"
     test_canvas.clear(theme.background);
     field.draw(&test_canvas, &theme, .{ .x = 4, .y = 22, .w = 312, .h = 48 }, ">");
     try std.testing.expect(countColor(&test_canvas, .{ .x = 4, .y = 22, .w = 312, .h = 48 }, theme.highlight) > 20);
+}
+
+test "a password shows as stars until Ctrl+P, and keeps its text" {
+    const theme = themes.BuiltIn.default.load();
+    const rect: Rect = .{ .x = 4, .y = 22, .w = 312, .h = 23 };
+    var field: TextField = .initPassword(64);
+    try typeText(&field, "secret");
+    // The same picture as another password of the same length.
+    var counts: [3]usize = undefined;
+    for (&counts, 0..) |*count, index| {
+        if (index == 1) field.setText("WWWWWW");
+        if (index == 2) try std.testing.expectEqual(.used, field.handleKey(.{ .key = .{ .character = 'p' }, .down = true, .ctrl = true }));
+        test_canvas.clear(theme.background);
+        field.draw(&test_canvas, &theme, rect, "");
+        count.* = countColor(&test_canvas, rect, theme.name);
+    }
+    try std.testing.expectEqual(counts[0], counts[1]);
+    try std.testing.expect(counts[2] != counts[1]);
+    try std.testing.expectEqualStrings("WWWWWW", field.text());
 }

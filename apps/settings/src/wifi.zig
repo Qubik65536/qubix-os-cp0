@@ -235,7 +235,7 @@ fn addedId(said: []const u8) ?[]const u8 {
 
 const Hidden = kit.Form(.{
     .name = kit.field("Name", kit.TextField.init(32)),
-    .password = kit.field("Password", kit.TextField.initSecret(max_password)),
+    .password = kit.field("Password", kit.TextField.initPassword(max_password)),
 });
 
 const Entry = enum {
@@ -271,7 +271,7 @@ pub const Wifi = struct {
     state: kit.ListState = .{ .rows = 6, .scroll = .as_needed },
     mode: enum { list, menu, password, hidden, question } = .list,
     menu: kit.TabsState = .{ .vertical = true, .wrap = false },
-    secret: kit.TextField = .initSecret(max_password),
+    secret: kit.TextField = .initPassword(max_password),
     hidden: Hidden = .{},
     question: kit.Confirmation = undefined,
     question_text: kit.Text(96) = .{},
@@ -304,6 +304,7 @@ pub const Wifi = struct {
         for ([_]*kit.TextField{ &self.secret, self.hidden.control(.password) }) |field| {
             std.crypto.secureZero(u8, &field.bytes);
             field.setText("");
+            field.is_shown = false;
         }
     }
 
@@ -511,7 +512,7 @@ pub const Wifi = struct {
             .login => return self.say("It needs a user name: use nmcli in Terminal.", .{}),
             .wep => return self.say("Its protection, WEP, is too old.", .{}),
             .wpa, .wpa3 => {
-                self.secret.setText("");
+                self.forgetSecrets();
                 self.mode = .password;
                 return;
             },
@@ -730,13 +731,18 @@ pub const Wifi = struct {
                     b.input(&self.secret, ""),
                     b.text("At least 8 characters.").color(if (isPassword(self.secret.text())) .disabled else .text),
                 }).gap(.medium).padding(.medium),
-                .hints = .of(if (isPassword(self.secret.text())) &.{ .{ .key = "ent", .action = "join" }, .{ .key = "esc", .action = "cancel" } } else &.{.{ .key = "esc", .action = "cancel" }}),
+                .hints = .of(if (isPassword(self.secret.text())) &.{ .{ .key = "ent", .action = "join" }, kit.showHint(self.secret.is_shown), .{ .key = "esc", .action = "cancel" } } else &.{ kit.showHint(self.secret.is_shown), .{ .key = "esc", .action = "cancel" } }),
                 .focus = &self.secret,
             },
             .hidden => .{
                 .title = "networks / hidden",
                 .body = b.column(.{ self.hidden.view(b), b.text("An open network has no password.") }).gap(.medium).padding(.medium),
-                .hints = .of(&.{ .{ .key = "tab", .action = "field" }, .{ .key = "ent", .action = "join" }, .{ .key = "esc", .action = "cancel" } }),
+                // On the password the hint for it takes the place of the one for Esc.
+                .hints = .of(&.{
+                    .{ .key = "tab", .action = "field" },
+                    .{ .key = "ent", .action = "join" },
+                    if (self.hidden.focus == .password) kit.showHint(self.hidden.controlConst(.password).is_shown) else .{ .key = "esc", .action = "cancel" },
+                }),
                 .focus = self.hidden.textFocus(),
             },
             .menu => menu: {
