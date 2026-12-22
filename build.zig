@@ -123,7 +123,8 @@ fn catalogue(b: *std.Build) void {
     }
 }
 
-/// The apps that come with the system. Each lives in a folder of its own and can be built there; here each becomes qubix-<name> beside the system, which looks for it there.
+/// The apps that come with the system. Each lives in a folder of its own and can be built there;
+/// here each becomes qubix-<name> beside the system, which looks for it there.
 const built_in_apps = [_][]const u8{ "calculator", "network", "gps", "settings", "files", "editor", "terminal", "trace", "bank-shot", "key-lab", "tailscale", "messages", "ssh", "keyboard", "nfc", "listener", "tracker", "infrared", "camera", "recorder", "scope", "store", "catalogue" };
 
 /// The folder of an app. The catalogue is the template for apps in Zig.
