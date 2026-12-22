@@ -1967,7 +1967,9 @@ screen. A remote's name has up to 12 bytes and can't be empty. Remotes are saved
 `~/.config/qubix/infrared.conf`. The device uses the Linux LIRC devices of the receiver and
 transmitter; in the emulator `QUBIX_IR_SIM` plays recorded timings and `QUBIX_IR_SENT`
 records what is sent. Tested headless, renaming in English and Pinyin too; the LIRC path is
-untested. Without a transmitter or receiver the line under the buttons says so at once.
+untested. Without a transmitter or receiver the line under the buttons says so at once. On the
+device, Enter or L then shows the command that loads the missing driver, such as
+`sudo dtoverlay gpio-ir-tx gpio_pin=12`, or that there is no permission.
 Leaving the app ends the repeat codes of a button still held. A first start has the TV and
 Sound examples. M opens the
 [edit menu](#editing-remotes), which adds and deletes remotes and pages and clears a button,
@@ -2148,7 +2150,8 @@ texts and talks, and a folder lets two copies of the app chat. `QUBIX_LORA_FAULT
 loss, late packets and a busy channel. Texts are acknowledged and retried, each appears
 once, and airtime counts against the hourly limit of the region (`QUBIX_LORA_REGION`,
 eu868 by default). Messages keeps receiving in the background while another app is in
-front. The cap's driver only listens, and voice sends silent frames until
+front. Without `QUBIX_LORA_SIM`, Messages uses the LoRa cap and gives it [power](how-it-works.md#power-for-a-cap).
+The cap's driver only listens and is untested, and voice sends silent frames until
 there is a codec. The draft is the kit's text field, so Ctrl+Space writes Pinyin, and
 Tab switches between Chat and Radio without losing it. The incoming banner is built. A turn
 ends on release, at the talk limit, on Tab and when the app leaves the front. After the talk
@@ -2226,8 +2229,9 @@ why and keep text subject to the same limits.
 
 ![GPS recording a walk: the trail on the left, motion readings on the right](pictures/gps.png)
 
-**Built: the first version.** The `gps` tile opens it. It reads NMEA sentences from
-`QUBIX_GPS`: the cap's serial port on the device, or a file to play back a second at a time,
+**Built: the first version.** The `gps` tile opens it. It powers the receiver and reads its
+NMEA sentences from `/dev/serial0` at 115200 baud, the receiver's speed. `QUBIX_GPS` names
+another serial port, or a file to play back a second at a time,
 such as the recorded walk in `apps/gps/src/walk.nmea`. The three pages, the trail, the
 statistics and the gap rules below are built and tested with that walk. GPS keeps recording
 in the background: hold Esc, use another app, and come back with the
@@ -2237,11 +2241,12 @@ notification; the next Esc quits. Not yet tried with the cap. The screen is buil
 kit's elements; the trail is the app's own drawing. A recording that stops, by Enter or Esc, is
 saved as described below; a test saves the walk and reads the file back.
 
-On a serial port, GPS only listens: it turns the port's echo off, writes nothing and keeps the
-speed the system has set. Only a sentence with a correct checksum counts, so one cut short
+On a serial port, GPS only listens: it turns the port's echo off and writes nothing. A port
+that `QUBIX_GPS` names keeps the speed the system has set. Only a sentence with a correct checksum counts, so one cut short
 changes nothing. Satellites in view are the sum of every system, such as GPS and BeiDou. After
 5 seconds without a sentence, GPS shows `NO DATA`, and what the receiver last said ends as
-with a lost fix.
+with a lost fix. A receiver that has said nothing since the start gets `The GPS says nothing.`
+and what to check.
 
 **Saving a track (decided Dec 20, 2026).** When recording stops, the track is saved as a
 [GPX 1.1](https://www.topografix.com/GPX/1/1/) file in `~/tracks`, named by the local time
@@ -2283,8 +2288,10 @@ and changes in elevation. Elapsed time keeps running.
 **Built: the first version**, with a recorded sample (`QUBIX_RADIO`) played in real time.
 Enter saves a reading to `~/sub-ghz/`, named by the local time; inside, times are in UTC.
 Bursts show their local time. When a reading can't be saved, the line says why, such as
-`not saved: ~/sub-ghz is read-only`. The CC1101 driver only tunes and reads the signal
-strength, and is untested. A radio that gives nothing for 2 seconds, such as when its cap came
+`not saved: ~/sub-ghz is read-only`. The CC1101 driver gives the cap [power](how-it-works.md#power-for-a-cap), leads the
+antenna through the filter for 433 MHz, tunes and reads the signal strength. It never sends,
+and is untested. Without a radio the screen says what is missing: the power, the
+device file or another chip than the one expected. A radio that gives nothing for 2 seconds, such as when its cap came
 off, shows `The radio doesn't answer.` in Levels and Scope. Tested headless.
 
 Small details: the screens are built from the kit's elements. Levels shows six dense rows,
@@ -2324,7 +2331,11 @@ views. Leave gaps in the chart where the receiver took no samples.
 It reads notes, links, contact cards, map pins and calendar events. Writing checks the
 tag, asks to confirm and reads it back; sharing by tap ends after one read, 30 seconds or
 Esc. Music cards map a tag to an album in the library's `cards.txt`; without a library every
-tag reads as what it holds, a test checks it. The NFC chip's driver only checks its ID.
+tag reads as what it holds, a test checks it. The driver of the cap's chip finds, reads and
+writes tags of type 2, such as NTAG213; it is tested with a stand-in for the chip and a tag,
+not with a cap. Sharing by tap needs card emulation, which isn't built for the cap: Enter says
+`Tap isn't built for this cap yet`. The chip gets [power](how-it-works.md#power-for-a-cap) and
+an overlay for its SPI device, which root loads.
 The screens are built from the kit's elements: the share methods are a list and writing
 shows a progress bar. N on Read writes a plain-text note in the kit's text field, with Pinyin
 through Ctrl+Space. N's hint shows on Read, except beside a link, whose Enter, S, Tab and Esc

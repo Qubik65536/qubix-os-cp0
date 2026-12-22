@@ -12,7 +12,7 @@ device.
 > [!IMPORTANT]
 > Qubix OS first ran on a CardputerZero on Dec 21, 2026: `./qubix push` opens it there.
 > The apps for the caps have only been tested with simulated hardware. Track
-> [hardware checks](device.md#to-check).
+> [hardware checks](device.md#to-check) and do the [hardware tests](hardware-tests.md).
 
 **Build what is decided**, as listed under [Where things stand](#where-things-stand-dec-21-2026):
 the official catalogue in the [Store](design.md#store), so that every official app installs and

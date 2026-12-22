@@ -52,6 +52,27 @@ I2C data 2, clock 3 (GPIO numbers).
 | [LoRa-1262](https://docs.m5stack.com/en/cap/Cap_LoRa-1262) | LoRa at 868 to 923 MHz, and GPS | SX1262, ATGM336H-6N |
 | [CC1101](https://docs.m5stack.com/en/cap/Cap_CC1101) | radio at 315, 433, 868 and 915 MHz, plus NFC at 13.56 MHz | CC1101, ST25R3916 |
 
+The 14 pins of the cap connector, as printed in the official pin map:
+
+| Pin | Signal | Pin | Signal |
+| --- | --- | --- | --- |
+| 1 | GPIO26 | 2 | 5 V in |
+| 3 | GPIO23 | 4 | ground |
+| 5 | GPIO22 | 6 | 5 V out |
+| 7 | GPIO11, SPI clock | 8 | GPIO2, I2C data |
+| 9 | GPIO10, SPI data out | 10 | GPIO3, I2C clock |
+| 11 | GPIO9, SPI data in | 12 | GPIO14, serial out |
+| 13 | GPIO7, SPI select 1 | 14 | GPIO15, serial in |
+
+Pins 1 and 3 are either these GPIO lines or a port of the USB hub. The 5 V of the connector
+and of the Grove port is off until software turns it on. The Grove port shares its two lines with
+the serial port or with I2C, so a Grove GPS and the LoRa cap's GPS can't be used at once.
+
+| Cap | How its chips are reached |
+| --- | --- |
+| LoRa-1262 | SX1262, up to +22 dBm. An antenna switch, which is on when P0 of an I2C expander, a PI4IOE5V6408, is high. The GPS sends on the serial port at 115200 baud, 8N1 |
+| CC1101 | Pin 1 is POWER_EN. The CC1101 is on SPI select 1, its GDO0 on pin 14; the antenna's path is chosen with RF_SW0, pin 12, and RF_SW1, the CC1101's GDO2: 0 and 1 for 315 MHz, 1 and 0 for 433 MHz, 1 and 1 for 868 and 915 MHz. The ST25R3916's select is pin 5, its interrupt pin 3 |
+
 **Turn the device off before you plug in or remove a cap. Never power the LoRa cap
 without its antenna: it can break.**
 
@@ -119,7 +140,7 @@ Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
 | Other input | the infrared receiver (`gpio_ir_recv`), HDMI and the headphone jack are input devices of their own |
 | Backlight | `/sys/class/backlight/backlight`, from 0 to 100. The group `video` may write `brightness` |
 | Battery | `/sys/class/power_supply/bq27220-0` |
-| Cap power | `/sys/class/leds/ext_5v_out` and `grove_5v_out`, with one `brightness` each: 0 on a device without a cap. The group `gpio` may write them; what they switch is to check |
+| Cap power | `/sys/class/leds/ext_5v_out` and `grove_5v_out`, with one `brightness` each: 0 on a device without a cap. The group `gpio` may write them. That they switch the 5 V below is to check |
 | User | the first user is in the groups `video`, `input`, `audio`, `spi`, `i2c`, `gpio`, `dialout` and `sudo`, so Qubix needs no root for the display, keys, sound, SPI or GPIO |
 | Stock launcher | a systemd user service of that user, holding `/dev/fb0`. Stopping the service frees the display; starting it brings the launcher back |
 | ADB and SSH | `adbd` runs as root and an SSH server runs |
@@ -145,8 +166,9 @@ source or notes. Check it before relying on it.
 | LoRa cap | SX1262 on `/dev/spidev0.1` (SPI0, chip select 1), mode 0, 1 to 2 MHz. Reset GPIO26, BUSY GPIO22, DIO1 GPIO23 on `/dev/gpiochip0`. TCXO at 3.0 V on DIO3, DIO2 as the RF switch. |
 | LoRa cap power | EXT and Grove 5 V on, an I2C expander at 0x43 on `/dev/i2c-1`, and a line named `G5_HAT_5VOUT_EN`. Another source says GPIO5 is the panel's TE line, so the two disagree. |
 | CC1101 cap | CC1101 on `/dev/spidev0.1`, mode 0, about 4 MHz, version register 0x14 or 0x04, GDO0 on GPIO15 (the official pin map lists 15 as serial in). 26 MHz crystal. |
-| CC1101 cap NFC | ST25R3916 on `/dev/spidev0.2`, with chip select on GPIO22 through an overlay loaded with `dtoverlay`. |
-| Cap 5 V | `/sys/class/leds/ext_5v_out/brightness`. |
+| CC1101 cap NFC | ST25R3916 on `/dev/spidev0.2`, SPI mode 1, with chip select on GPIO22 through the overlay `spi0-spidev2-gpio22-overlay`, loaded with `dtoverlay`. While it is loaded, GPIO22 is taken, and the LoRa cap needs that pin for BUSY. |
+| CC1101 cap power | With GPIO26, POWER_EN, low while the cap has 5 V, the display can freeze, as it shares the SPI bus. |
+| Cap 5 V | `/sys/class/leds/ext_5v_out/brightness`. Pins 1 and 3 are GPIO lines when `ext_usb_gpio_fun` is 0. |
 | Wi-Fi | A BCM43439, which is 2.4 GHz only. `nmcli` can scan as the normal user, and `iw ... scan` needs root while `scan dump` doesn't. |
 | USB device mode | `dwc2` with `dtoverlay=dwc2`, a GL852G hub behind it. In Slave mode the hub and Ethernet drop; back in Host mode they return in about 2 s. |
 | Infrared | Receiver on GPIO 13 (`dtoverlay=gpio-ir,gpio_pin=13`) and transmitter on GPIO 12 (`dtoverlay=gpio-ir-tx,gpio_pin=12`), each a LIRC device. |
@@ -167,6 +189,8 @@ source or notes. Check it before relying on it.
   and panning. Check the missing-camera case on the Lite.
 - Whether Linux can read and switch EXT and Grove power independently for
   [Quick Controls](design.md#quick-access-to-settings).
+- Do the [hardware tests](hardware-tests.md) for Infrared, GPS, Listener, NFC, Messages and
+  Keyboard. Check that the display still changes after Listener or NFC has closed.
 - Check the cap pin assignments against the Zero connector and Linux driver configuration,
   starting with the [facts found in other software](#found-in-other-cardputerzero-software).
 - Check whether `tailscale ping` and `tailscale switch` need operator rights once

@@ -1,0 +1,179 @@
+# Hardware tests
+
+These tests are for a person with a CardputerZero and its caps. They try the six apps that
+speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. **None of them has been
+tested with its hardware yet**: so far stand-ins for the chips have answered. The tests start
+with the quickest and safest. Each stands alone, so stop after any of them.
+
+Write what you saw into the Result column, such as `ok` or what was different.
+
+## Safety
+
+- **Turn the device off before you plug in or remove a cap.** Caps can't be changed while it runs.
+- **Never power the LoRa cap without its antenna.** It can break. This also counts for GPS,
+  which uses the same cap.
+- Nothing here sends by radio, except NFC, whose field reaches a few centimetres. If a later
+  version sends over LoRa, the frequency has to be legal where you are: 868 MHz in Europe, 915
+  MHz in the USA.
+- Keyboard needs the side switch on **Slave**. That turns off Ethernet, the USB-A port and the
+  left USB-C port, and ADB drops for some seconds. Do this test last, and have another way in,
+  such as SSH over Wi-Fi.
+- Don't read out or share a GPS track of your home. `--check` never prints a position.
+
+## Before you start
+
+1. On the computer, in the folder of Qubix OS, run `./qubix push`. Qubix opens on the device.
+2. Open a shell **as your own user**, in Qubix's Terminal or over SSH. A shell from `adb shell` is
+   root, so it doesn't show whether your user has the permission.
+3. Go to the programs: `cd ~/qubix-dev/bin`.
+
+Each app has a self-check, such as `./qubix-infrared --check`. It prints one line for each thing
+it finds and ends by itself. Close the app before you run its check. If a test fails, note:
+
+- everything that `--check` prints,
+- the output of `./qubix log` on the computer, which has the raw values,
+- what the screen says, or `./qubix screenshot`.
+
+What the lines mean, for every app with a cap:
+
+| Line | Good | Otherwise |
+| --- | --- | --- |
+| `node`, `port` | `is there, may be used` | `is missing`: a driver isn't loaded. `no permission`: see its group with `ls -l` |
+| `power` | `on` | what couldn't be switched |
+| `chip` | the chip's name | `NotFound` with `0x00` or `0xFF`: nothing answers, so check that the cap sits right |
+
+SPI needs the line `dtparam=spi=on` in `/boot/firmware/config.txt`. The stock image has it. If
+`/dev/spidev0.1` is missing, add the line and restart. **This changes a boot file**: first copy it with
+`sudo cp /boot/firmware/config.txt /boot/firmware/config.txt.bak`. To undo, copy it back and restart.
+
+## 1. Infrared
+
+**Needed:** a remote control with buttons, such as one of a TV, and its appliance. No cap.
+
+**Prepare:** nothing. The stock image loads both drivers. If one is missing, load it until the
+next restart with `sudo dtoverlay gpio-ir gpio_pin=13` (receiver) or
+`sudo dtoverlay gpio-ir-tx gpio_pin=12` (transmitter).
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Run `./qubix-infrared --check` and press a button of the remote within 5 seconds, close to the device | Two `node` lines, `transmitter found, not tried`, `receiver found`, then `first data` with a number of timings, such as 67 | |
+| Open Infrared on Home, select the empty button Mute, press `L`, press Mute on the remote | `nec` or `raw` on the button; Enter saves it | |
+| Point the device at the appliance and press Enter | The appliance reacts as to its remote | |
+| Learn a volume button, then hold Enter for 2 seconds | The volume keeps changing, and stops when you let go | |
+
+**If it fails:** nothing arrives: try the remote from another side and at 10 cm. The appliance
+doesn't react: look at the transmitter through a phone's camera while sending; it may show a
+faint light.
+
+## 2. GPS
+
+**Needed:** the LoRa cap **with its antenna**, and the open sky or a window. A GPS unit in the
+Grove port works too, but not together with the cap: both use the same serial port.
+
+**Prepare:** turn the device off, plug in the cap, turn it on.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Run `./qubix-gps --check` | `power on`, `console not on this port`, some `sentence` lines such as `$GNGGA`, and more than 0 sentences | |
+| Open GPS | Numbers, not `The GPS says nothing.` Satellites in view rise within a minute or two | |
+| Wait outside, up to 15 minutes the first time | A fix, with speed, altitude and course | |
+| Press Enter, walk 200 m, press Enter | The trail on the left; a notification with the name of the saved track. The file is in `~/qubix-dev/home/tracks` | |
+| Record again, hold Esc to go Home, open another app for a minute, come back | The recording went on | |
+
+**If it fails:** 0 bytes: no power, or the receiver isn't on this port. Bytes but 0 sentences:
+the speed is wrong. `console` names `cmdline.txt`: the system itself uses the port. Then turn it off in
+`sudo raspi-config`, Interface Options, Serial Port: no login shell, hardware on. **This changes
+boot files**; choose the login shell again there to undo it.
+
+## 3. Listener
+
+**Needed:** the CC1101 cap, and something that sends at 433.92 MHz, such as a weather sensor, a
+doorbell or a garage remote. The app only listens.
+
+**Prepare:** turn the device off, plug in the cap, turn it on.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Run `./qubix-listener --check` | `chip CC1101, version 0x14`, five `signal` lines around -110 to -80 dBm, `state 0x0D` | |
+| Open Listener | Six channels, each with a bar that moves a little | |
+| Select 433.92 and press the button of the sender a few times | The bar jumps while it sends | |
+| Press `C` for Scope, then again for Bursts, and send again | A high bar over "now" in Scope, a new row in Bursts | |
+| Press Enter | The line says what was saved. The file is in `~/qubix-dev/home/sub-ghz` | |
+| Quit with Esc and use Home for a minute | **The display still changes.** If it stands still, note it, and run `echo 1 > /sys/class/leds/ext_5v_out/brightness` over SSH | |
+
+**If it fails:** the signal never moves although the sender works: note which channel and the
+distance.
+
+## 4. NFC
+
+**Needed:** the CC1101 cap, a blank NTAG213, 215 or 216 tag that you may overwrite, and a phone
+that reads NFC tags.
+
+**Prepare:** turn the device off, plug in the cap, turn it on. The chip needs an overlay, which
+root loads. The app does it when `sudo` asks for no password; the stock system asks. So load it by hand, until the next restart:
+
+```
+sudo dtoverlay spi0-spidev2-gpio22-overlay
+```
+
+To undo it without a restart: `sudo dtoverlay -r spi0-spidev2-gpio22-overlay`. Do that before you use the LoRa cap.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Run `./qubix-nfc --check` | `chip ST25R3916, identity 0x2A` (0x28 to 0x2F are good), `supply` near 5000 mV | |
+| Open NFC | `Hold a tag near the cap` | |
+| Hold the blank tag flat on the cap | Its type and ID within a second. Take it away: the screen waits again | |
+| Press `N`, type `Doors open at 6`, Enter; choose the tag, confirm, hold the tag still | `Written and verified` | |
+| Read the tag with the phone | The phone shows the text | |
+| Write a web link on a tag with the phone and hold it at the cap | The whole address. Enter asks before it opens it | |
+| Hold a bank or travel card at the cap | It is seen but not read, and nothing is written | |
+| Take the tag away in the middle of writing | A message that the tag is gone, not `Written and verified` | |
+| Quit with Esc and use Home for a minute | The display still changes, as after Listener | |
+
+Sharing by tap isn't built for the cap: `Tap isn't built for this cap yet` is right.
+
+**If it fails:** the chip answers but no tag is seen: try all places of the cap, and a second tag.
+Note the supply, and the log's lines with `nfc:`.
+
+## 5. Messages
+
+**Needed:** the LoRa cap **with its antenna**. It only listens for now: sending waits for
+verified radio rules, so a second device can't receive anything from it either.
+
+**Prepare:** turn the device off, plug in the cap, turn it on. If you loaded NFC's overlay since the last restart,
+remove it as above.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| Run `./qubix-messages --check` | `antenna its switch is on` (the older cap has none), `chip SX1262` with a status of 0x20 to 0x2F, `errors 0x0000`, five `signal` lines around -120 to -90 dBm | |
+| Open Messages | The chat, not `No radio.` | |
+| Type a text and press Enter | `Not sent: region unverified`. That is right for now | |
+| Open GPS, go Home, open Messages, quit GPS from the app switcher | Messages keeps its radio: both apps share the cap's power, and the last one turns it off | |
+| Quit both, then run `cat /sys/class/leds/ext_5v_out/brightness` | `0`, as before | |
+
+**If it fails:** `PinTaken`: the overlay of NFC is still loaded. `RadioStuckBusy` or `errors` other
+than 0: note the number.
+
+## 6. Keyboard
+
+**Needed:** a computer and a USB data cable. This test cuts ADB for some seconds at its start and its end.
+
+**Wait with this test until the plan says that the way back works.** In a first try ADB didn't
+come back until the cable was plugged in again. The step also needs root without a password, which
+the stock system doesn't give: the list then says `Needs root: sudo refused`, and nothing changes.
+
+**Prepare:** set the side switch to **Slave** and connect the right USB-C port. Have SSH over Wi-Fi
+open as another way in. Run `./qubix-keyboard --check` first: it only looks.
+
+| Step | What you should see | Result |
+| --- | --- | --- |
+| `./qubix-keyboard --check` | The controller, `g1 has the controller`, no `left over` line, and what sudo says | |
+| Open Keyboard, USB cable, Enter | `Setting up USB`, and after about 5 to 10 seconds a session. A computer may first ask to allow the accessory | |
+| Type in an editor on the computer, also with Shift | The same text, no key that stays down | |
+| Fn+Space, Mouse: move and click | The pointer moves and clicks | |
+| Esc to end | The computer loses the keyboard. ADB is back within a minute: `adb devices` on the computer lists the device | |
+| Start a session again and pull the cable | `Connection lost`, back in the list | |
+| Set the switch back to Host | Ethernet and the USB ports work again | |
+
+**If ADB doesn't come back:** unplug the cable, wait 5 seconds, plug it in again. If that doesn't
+help, restart the device: the gadget is as before after a restart.

@@ -552,8 +552,8 @@ demo's program, an app of the same name that you installed shows with the instal
 Apps that read Linux
 files, such as [Network](../apps/network), take `QUBIX_LINUX_ROOT`: a folder that stands in for
 `/`, so the emulator can show simulated files such as `apps/network/sample`. [GPS](../apps/gps)
-reads `QUBIX_GPS`: a serial port, or a file of NMEA sentences that it plays back a second at
-a time. The apps for hardware the emulator doesn't have use samples, chosen by variables:
+reads the cap's receiver, or with `QUBIX_GPS` another serial port, or a file of NMEA sentences
+that it plays back a second at a time. The apps for hardware the emulator doesn't have use samples, chosen by variables:
 
 | Variable | App | What it gives |
 | --- | --- | --- |
@@ -615,6 +615,32 @@ A step can name a function that puts things right, `.recover`. The helper then r
 a process of its own and waits for it. When that crashes or is killed, the helper runs
 `recover`, which works from what it finds. If the helper itself is killed, the step still ends
 with the app, and the next one to start looks for leftovers first.
+
+#### Power for a cap
+
+A cap has no power until a program turns on the 5 V of its connector. `kit.caps`
+([caps.zig](../kit/caps.zig)) does that for GPS, Messages, Listener and NFC, from a list of
+what each cap needs: the 5 V, pins that must be high, and for NFC an overlay, a piece of the
+device tree that makes an SPI device.
+
+```zig
+var power: kit.caps.Power = .{};
+power.on(io, need); // waits until the cap's chips have started
+defer power.off(); // also after a crash: a helper does it
+if (power.problem()) |why| ...
+```
+
+A helper holds the values while the app runs and puts back what it found. Two apps can need
+the same 5 V: each holds a lock, and the last one to end puts it back. The value found is in a
+file beside the lock, so it survives a helper that was killed, and the next app that uses the
+cap puts it back at its end. The helper runs as the user, who may write these values, and as root only
+when an overlay is missing. Nothing else is switched. In the emulator and on other systems it
+does nothing.
+
+**The self-check.** Six apps take `--check`: `qubix-gps`, `qubix-messages`, `qubix-listener`,
+`qubix-nfc`, `qubix-infrared` and `qubix-keyboard`. It prints one line for each thing it finds,
+such as the device file, the power, the chip's ID and the first data, and ends. It never
+transmits. The [hardware tests](hardware-tests.md) use it.
 
 **Keyboard's gadget** ([gadget.zig](../apps/keyboard/src/gadget.zig)) shares the only USB device
 controller with ADB. The step makes its two functions in ADB's gadget, then unbinds it, links
