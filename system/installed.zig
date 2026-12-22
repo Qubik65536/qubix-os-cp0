@@ -360,6 +360,79 @@ test "official apps come by name after the installed ones, and broken entries ar
     try expectNames(&installed, &.{ "zebra", "files", "tide table" });
 }
 
+/// A picture of one row: a dark and a bright pixel.
+fn pictureFile(buffer: []u8) ![]const u8 {
+    var writer: std.Io.Writer = .fixed(buffer);
+    try kit.png.writeStart(&writer, .{ .width = 2, .height = 1, .kind = .grey });
+    try kit.png.writeStored(&writer, &.{ 0, 50, 90 });
+    try kit.png.writeChunk(&writer, "IEND", "");
+    return writer.buffered();
+}
+
+test "official apps show their pictures, and one that can't be read leaves the icon" {
+    var sample: Sample = undefined;
+    try sample.init();
+    defer sample.deinit();
+    var buffer: [128]u8 = undefined;
+    const file = try pictureFile(&buffer);
+    try sample.directory.dir.createDirPath(std.testing.io, "launcher/share/images/folder.png");
+    try sample.write("launcher/share/images/one.png", .{}, file);
+    try sample.write("launcher/share/images/cut.png", .{}, file[0 .. file.len - 20]);
+    try sample.write("launcher/share/images/empty.png", .{}, "");
+    try sample.write("launcher/share/images/large.png", .{}, &@as([kit.picture.max_file + 1]u8, @splat(0)));
+    const start = "[Desktop Entry]\nCategories=Game\nExec=/opt/app\nIcon=";
+    try addEntry(&sample, "a.desktop", start ++ "share/images/one.png\n");
+    try addEntry(&sample, "b.desktop", start ++ "one.png\n");
+    const absolute = try std.fs.path.join(sample.arena.allocator(), &.{ sample.environment.get("QUBIX_APPS").?, "launcher", "share", "images", "one.png" });
+    // A backslash of Windows is an escape in an entry.
+    const written = try std.mem.replaceOwned(u8, sample.arena.allocator(), absolute, "\\", "\\\\");
+    try addEntry(&sample, "c.desktop", try std.mem.concat(sample.arena.allocator(), u8, &.{ start, written, "\n" }));
+    for ([_][]const u8{ "cut", "empty", "large", "folder", "missing" }) |name| {
+        try sample.write("launcher/applications/{s}.desktop", .{name}, try std.fmt.allocPrint(sample.arena.allocator(), "{s}{s}.png\n", .{ start, name }));
+    }
+    try addEntry(&sample, "none.desktop", "[Desktop Entry]\nExec=/opt/app\nCategories=Game\n");
+    var installed: Installed = .{};
+    installed.findBundled(sample.arena.allocator(), std.testing.io, null);
+    sample.load(&installed);
+    try expectNames(&installed, &.{ "a", "b", "c", "cut", "empty", "folder", "large", "missing", "none" });
+    for (installed.all()[apps.bundled.len..], 0..) |app, index| {
+        try std.testing.expectEqual(index < 3, app.picture != null);
+        try std.testing.expectEqual(kit.Icon.trace, app.icon);
+        const picture = app.picture orelse continue;
+        // The row lies in the middle of its square.
+        try std.testing.expectEqual(0, picture.opacity[0]);
+        const middle = kit.picture.size * kit.picture.size / 2;
+        try std.testing.expectEqual(255, picture.opacity[middle]);
+        try std.testing.expect(picture.brightness[middle] < picture.brightness[middle + kit.picture.size - 1]);
+    }
+}
+
+test "the pictures of the list before last while the entries are read again" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest; // see the next test
+    var sample: Sample = undefined;
+    try sample.init();
+    defer sample.deinit();
+    var buffer: [128]u8 = undefined;
+    try sample.directory.dir.createDirPath(std.testing.io, "launcher/share/images");
+    try sample.write("launcher/share/images/one.png", .{}, try pictureFile(&buffer));
+    try addEntry(&sample, "b.desktop", "[Desktop Entry]\nExec=/opt/b\nIcon=one.png\n");
+    const old: std.Io.File.SetTimestamp = .{ .new = .{ .nanoseconds = 1_000_000_000 * std.time.ns_per_s } };
+    try sample.directory.dir.setTimestamps(std.testing.io, "launcher/applications", .{ .modify_timestamp = old });
+    var installed: Installed = .{};
+    installed.findBundled(sample.arena.allocator(), std.testing.io, null);
+    sample.load(&installed);
+    const before = installed.all()[apps.bundled.len].picture.?;
+    const copy = before.*;
+    try addEntry(&sample, "a.desktop", "[Desktop Entry]\nExec=/opt/a\n");
+    sample.load(&installed);
+    try expectNames(&installed, &.{ "a", "b" });
+    const list = installed.all()[apps.bundled.len..];
+    try std.testing.expectEqual(null, list[0].picture);
+    try std.testing.expect(list[1].picture.? != before);
+    try std.testing.expectEqualDeep(copy, before.*);
+    try std.testing.expectEqualDeep(copy, list[1].picture.?.*);
+}
+
 test "the entries are read again only after their folder has changed" {
     // Official apps are for Linux, and Windows may date a folder late.
     if (builtin.os.tag == .windows) return error.SkipZigTest;

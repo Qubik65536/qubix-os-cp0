@@ -80,7 +80,7 @@ fn place(setting: Setting, buffer: *[32]u8) []const u8 {
 /// One result: its icon, its name, and under it what it is. A setting also shows its value.
 fn resultRow(b: kit.Builder, result: *const Result, values: *const kit.settings.Values, is_selected: bool) kit.Element {
     const icon = switch (result.*) {
-        .app, .hidden => |*app| if (app.bitmap) |bitmap| (if (b.keep(bitmap)) |kept| b.bitmap(kept) else b.box()) else b.icon(app.icon),
+        .app, .hidden => |*app| app.iconOn(b, if (is_selected) .selected else .tile),
         .setting => b.icon(.settings),
         .guide => |guide| b.icon(if (guide == .tour) .home else .keyboard),
     };

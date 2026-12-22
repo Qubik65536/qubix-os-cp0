@@ -1,5 +1,5 @@
-//! Desktop entries: the files that name the installed official apps, with the command of each. They
-//! are read as the Desktop Entry Specification of freedesktop.org says, without a shell.
+//! Desktop entries: the files that name the installed official apps, with the command and the picture
+//! of each. They are read as the Desktop Entry Specification of freedesktop.org says, without a shell.
 //!
 //! The folder is QUBIX_DESKTOP_ENTRIES, or on Linux the one of the stock launcher. The programs
 //! start in the folder that it lies in.
@@ -10,6 +10,7 @@ const kit = @import("kit");
 const apps = @import("apps.zig");
 
 const App = apps.App;
+const Picture = kit.picture.Picture;
 
 /// Only Linux can run these apps.
 const default_folder: ?[]const u8 = if (builtin.os.tag == .linux) "/usr/share/APPLaunch/applications" else null;
@@ -164,6 +165,18 @@ fn iconOf(categories: []const u8) kit.Icon {
     return .apps;
 }
 
+/// Where the picture of an app is, if its entry names one: at a path from the folder that programs
+/// start in, or by its name alone among the pictures there.
+fn picturePath(arena: std.mem.Allocator, text: []const u8, folder: []const u8) Error!?[]const u8 {
+    const value = try unescape(arena, valueOf(text, "Icon") orelse return null);
+    if (value.len == 0) return null;
+    // Such a path is a mistake, and a zero would end it early for Linux.
+    for (value) |character| if (std.ascii.isControl(character)) return null;
+    if (std.fs.path.isAbsolute(value)) return value;
+    if (std.mem.indexOfScalar(u8, value, '/') != null) return try std.fs.path.join(arena, &.{ folder, value });
+    return try std.fs.path.join(arena, &.{ folder, "share", "images", value });
+}
+
 /// The name for the tile, on one line. Without a usable one it is the name of the file.
 fn nameOf(arena: std.mem.Allocator, text: []const u8, stem: []const u8) Error![]const u8 {
     const name = try arena.dupe(u8, try unescape(arena, valueOf(text, "Name") orelse ""));
@@ -174,12 +187,15 @@ fn nameOf(arena: std.mem.Allocator, text: []const u8, stem: []const u8) Error![]
     return kit.utf8.cut(if (shown.len == 0 or !std.unicode.utf8ValidateSlice(shown)) stem else shown, apps.max_name);
 }
 
+/// Some editors on Windows start a file with a byte order mark.
+fn withoutMark(text: []const u8) []const u8 {
+    return std.mem.cutPrefix(u8, text, "\u{FEFF}") orelse text;
+}
+
 /// The app of an entry, or null for one that isn't meant to be shown. `stem` is the name of its file
 /// without .desktop, and `folder` where its program starts. One with Terminal=true has a command
 /// line for Terminal and no program yet.
-fn parse(arena: std.mem.Allocator, file_text: []const u8, stem: []const u8, folder: []const u8) Error!?App {
-    // Some editors on Windows start a file with a byte order mark.
-    const text = std.mem.cutPrefix(u8, file_text, "\u{FEFF}") orelse file_text;
+fn parse(arena: std.mem.Allocator, text: []const u8, stem: []const u8, folder: []const u8) Error!?App {
     if (isTrue(text, "NoDisplay") or isTrue(text, "Hidden")) return null;
     if (valueOf(text, "Type")) |kind| if (!std.mem.eql(u8, kind, "Application")) return error.NotAnApp;
     // home.conf keeps the id in a list, so it has to come back from there as it was.
@@ -218,23 +234,46 @@ fn byName(_: void, one: App, other: App) bool {
 pub const Entries = struct {
     list: [apps.max_installed]App = undefined,
     count: usize = 0,
+    /// The pictures of the apps. Two sets, as Home shows the list before while the next is read.
+    pictures: [2][apps.max_installed]Picture = undefined,
+    set: u1 = 0,
     /// When the folder last changed before it was read. Null when it wasn't there.
     changed: ?std.Io.Timestamp = null,
 
+    const Found = struct { app: App, picture_path: ?[]const u8 };
+
     /// Reads one file, if it is an entry.
-    fn read(arena: std.mem.Allocator, io: std.Io, folder: std.Io.Dir, file: []const u8, start_folder: []const u8) !?App {
+    fn read(arena: std.mem.Allocator, io: std.Io, folder: std.Io.Dir, file: []const u8, start_folder: []const u8) !?Found {
         // Reading a pipe would wait for ever.
         const stat = try folder.statFile(io, file, .{});
         if (stat.kind != .file) return null;
         var buffer: [max_file]u8 = undefined;
         if (stat.size >= buffer.len) return error.FileTooBig;
         const stem = try arena.dupe(u8, file[0 .. file.len - suffix.len]);
-        return parse(arena, try folder.readFile(io, file, &buffer), stem, start_folder);
+        const text = withoutMark(try folder.readFile(io, file, &buffer));
+        const app = try parse(arena, text, stem, start_folder) orelse return null;
+        return .{ .app = app, .picture_path = try picturePath(arena, text, start_folder) };
+    }
+
+    /// Puts an app into the list, with its picture. Without a readable one its tile has the icon for
+    /// its categories.
+    fn add(self: *Entries, io: std.Io, loader: ?*kit.picture.Loader, found: Found) void {
+        const app = &self.list[self.count];
+        app.* = found.app;
+        const place = &self.pictures[self.set][self.count];
+        self.count += 1;
+        const path = found.picture_path orelse return;
+        place.* = (loader orelse return).load(io, path) catch |err| {
+            std.log.info("no picture for {s}: {s}: {t}", .{ app.id, path, err });
+            return;
+        };
+        app.picture = place;
     }
 
     /// Reads the entries when the folder has changed since the last time, as it does when a package
     /// is installed, updated or removed. One that can't be read is left out, and the log says why.
-    /// Without the folder there are no apps. The strings live as long as the arena.
+    /// Without the folder there are no apps. The strings live as long as the arena, and the pictures
+    /// until the entries have been read twice more.
     pub fn refresh(self: *Entries, arena: std.mem.Allocator, io: std.Io, environment: *const std.process.Environ.Map) void {
         const path = environment.get("QUBIX_DESKTOP_ENTRIES") orelse default_folder orelse return;
         var folder = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch {
@@ -248,12 +287,16 @@ pub const Entries = struct {
         if (changed != null and self.changed != null and changed.?.nanoseconds == self.changed.?.nanoseconds) return;
         self.changed = changed;
         self.count = 0;
+        self.set +%= 1;
+        // Only needed now, so its memory goes back.
+        const loader = std.heap.page_allocator.create(kit.picture.Loader) catch null;
+        defer if (loader) |made| std.heap.page_allocator.destroy(made);
         const start_folder = arena.dupe(u8, std.fs.path.dirname(path) orelse ".") catch return;
         var files = folder.iterate();
         while (files.next(io) catch null) |file| {
             // Also passes over templates, whose names go on after .desktop.
             if (!std.mem.endsWith(u8, file.name, suffix)) continue;
-            const app = read(arena, io, folder, file.name, start_folder) catch |err| {
+            const found = read(arena, io, folder, file.name, start_folder) catch |err| {
                 std.log.info("left out the app in {s}/{s}: {t}", .{ path, file.name, err });
                 continue;
             } orelse continue;
@@ -261,8 +304,7 @@ pub const Entries = struct {
                 std.log.info("left out the app in {s}/{s}: Home has {d} already", .{ path, file.name, self.list.len });
                 continue;
             }
-            self.list[self.count] = app;
-            self.count += 1;
+            self.add(io, loader, found);
         }
         std.mem.sort(App, self.list[0..self.count], {}, byName);
     }
@@ -320,7 +362,7 @@ test "a broken command is refused" {
 }
 
 fn parsed(arena: std.mem.Allocator, text: []const u8) Error!?App {
-    return parse(arena, text, "star-chart", "/share/launcher");
+    return parse(arena, withoutMark(text), "star-chart", "/share/launcher");
 }
 
 test "an entry becomes an app with an id of its own" {
@@ -388,6 +430,25 @@ test "the icon follows the category that says the most" {
     try testing.expectEqual(kit.Icon.calculator, iconOf("Utility;Calculator"));
     try testing.expectEqual(kit.Icon.apps, iconOf(""));
     try testing.expectEqual(kit.Icon.apps, iconOf("X-Unheard-Of;;"));
+}
+
+test "a picture is found by its path or by its name" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const separator = std.fs.path.sep_str;
+    for ([_]struct { []const u8, ?[]const u8 }{
+        .{ "Icon=share/images/star.png\n", "/share/launcher" ++ separator ++ "share/images/star.png" },
+        .{ "Icon=my\\sstar.png\n", "/share/launcher" ++ separator ++ "share" ++ separator ++ "images" ++ separator ++ "my star.png" },
+        .{ "Icon=/opt/star/star.png\n", "/opt/star/star.png" },
+        .{ "Icon=\n", null },
+        .{ "", null },
+        .{ "Icon=a\x00b.png\n", null },
+        .{ "Icon=a\\nb.png\n", null },
+    }) |case| {
+        const text = try std.mem.concat(arena.allocator(), u8, &.{ "[Desktop Entry]\n", case[0] });
+        const path = try picturePath(arena.allocator(), text, "/share/launcher");
+        if (case[1]) |expected| try testing.expectEqualStrings(expected, path.?) else try testing.expectEqual(null, path);
+    }
 }
 
 test "random bytes never break the reader" {

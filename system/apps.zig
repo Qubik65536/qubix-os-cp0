@@ -11,6 +11,19 @@ pub const Kind = enum { system, hardware, tools, code, games, demos };
 /// Starts the id of an official app. No other app may have a name that starts like this.
 pub const official_prefix = "official:";
 
+/// A picture in the place of an icon, for the Ui to draw.
+const IconPicture = struct {
+    picture: *const kit.picture.Picture,
+    surface: kit.picture.Surface,
+
+    /// The picture is larger than the place, and reaches over it equally on every side.
+    fn paint(self: IconPicture, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Theme) void {
+        const over = @divTrunc(kit.picture.size - rect.w, 2);
+        self.picture.draw(canvas, rect.x - over, rect.y - over, .on(theme, self.surface));
+    }
+};
+const icon_size = 24;
+
 pub const App = struct {
     /// What an official app is known by in home.conf, as a favourite and in the tour: its name may
     /// be the same as another's. Any other app has none, and is known by its name.
@@ -18,6 +31,8 @@ pub const App = struct {
     icon: kit.Icon = .apps,
     /// An installed app brings its own icon.
     bitmap: ?kit.IconBitmap = null,
+    /// An official app brings a picture. It lasts as long as the list of apps (see installed.zig).
+    picture: ?*const kit.picture.Picture = null,
     name: []const u8,
     /// Null for an app that was installed.
     kind: ?Kind = null,
@@ -61,12 +76,15 @@ pub const App = struct {
     /// A tile of Home. A long name is cut, or `moved` pixels further to the left.
     pub fn drawTile(self: *const App, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, is_selected: bool, moved: i32) void {
         const bitmap = self.bitmap orelse self.icon.bitmap();
-        kit.widgets.drawTileWith(canvas, theme, rect, &bitmap, self.name, is_selected, moved);
+        const shown: kit.widgets.TileIcon = if (self.picture) |picture| .{ .picture = picture } else .{ .bitmap = &bitmap };
+        kit.widgets.drawTileWith(canvas, theme, rect, shown, self.name, is_selected, moved);
     }
 
-    pub fn drawListItem(self: *const App, canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, is_selected: bool) void {
-        const bitmap = self.bitmap orelse self.icon.bitmap();
-        kit.widgets.drawListItemWith(canvas, theme, rect, &bitmap, self.name, is_selected);
+    /// The icon as an element. A picture takes the same room, so that names stay in line.
+    pub fn iconOn(self: *const App, b: kit.Builder, surface: kit.picture.Surface) kit.Element {
+        if (self.picture) |picture| return b.paint(IconPicture{ .picture = picture, .surface = surface }, IconPicture.paint).size(icon_size, icon_size);
+        const bitmap = self.bitmap orelse return b.icon(self.icon);
+        return if (b.keep(bitmap)) |kept| b.bitmap(kept) else b.box();
     }
 };
 

@@ -215,12 +215,92 @@ const with_installed = built ++ [_]apps.App{
     .{ .icon = .apps, .name = "moon-phase-calendar" },
     .{ .icon = .tools, .name = "pixel-pet" },
 };
+/// The pictures of the invented official apps. main draws them, writes each as a PNG file in memory
+/// and reads it as the system does. The colours are the pictures' own, as in any app's file.
+const drawings = struct {
+    const side = 80;
+    const Pixel = [4]u8;
+    const clear: Pixel = .{ 0, 0, 0, 0 };
+
+    fn isInCircle(x: i32, y: i32, middle_x: i32, middle_y: i32, radius: i32) bool {
+        return (x - middle_x) * (x - middle_x) + (y - middle_y) * (y - middle_y) <= radius * radius;
+    }
+
+    fn isInBox(x: i32, y: i32, left: i32, top: i32, right: i32, bottom: i32) bool {
+        return x >= left and x < right and y >= top and y < bottom;
+    }
+
+    /// A box with round corners.
+    fn isInCard(x: i32, y: i32, left: i32, top: i32, right: i32, bottom: i32, radius: i32) bool {
+        const nearest_x = std.math.clamp(x, left + radius, right - radius);
+        const nearest_y = std.math.clamp(y, top + radius, bottom - radius);
+        return isInCircle(x, y, nearest_x, nearest_y, radius);
+    }
+
+    /// A red die that shows five.
+    fn dice(x: i32, y: i32) Pixel {
+        if (!isInCard(x, y, 6, 6, 74, 74, 14)) return clear;
+        for ([_][2]i32{ .{ 23, 23 }, .{ 57, 23 }, .{ 40, 40 }, .{ 23, 57 }, .{ 57, 57 } }) |dot| {
+            if (isInCircle(x, y, dot[0], dot[1], 7)) return .{ 255, 240, 230, 255 };
+        }
+        return if (y > 66) .{ 110, 20, 30, 255 } else .{ 200, 40, 50, 255 };
+    }
+
+    /// A green radio with its aerial out.
+    fn radio(x: i32, y: i32) Pixel {
+        if (y < 28 and y >= 4 and @abs(x - (74 - y)) < 3) return .{ 190, 200, 200, 255 };
+        if (!isInCard(x, y, 4, 28, 76, 74, 8)) return clear;
+        if (isInCircle(x, y, 26, 51, 15)) return if (isInCircle(x, y, 26, 51, 6)) .{ 180, 220, 190, 255 } else .{ 20, 50, 40, 255 };
+        if (isInBox(x, y, 48, 38, 70, 48)) return .{ 240, 230, 150, 255 };
+        if (isInCircle(x, y, 53, 60, 5) or isInCircle(x, y, 66, 60, 5)) return .{ 20, 50, 40, 255 };
+        return .{ 60, 140, 100, 255 };
+    }
+
+    /// Stars on a round piece of night sky.
+    fn stars(x: i32, y: i32) Pixel {
+        if (!isInCircle(x, y, 40, 40, 36)) return clear;
+        for ([_][3]i32{ .{ 22, 34, 4 }, .{ 36, 22, 5 }, .{ 44, 42, 4 }, .{ 60, 36, 5 }, .{ 52, 60, 4 }, .{ 28, 56, 3 } }) |star| {
+            const across = @as(i32, @intCast(@abs(x - star[0])));
+            const down = @as(i32, @intCast(@abs(y - star[1])));
+            if (across * down <= 3 and across + down <= star[2] * 2) return .{ 255, 250, 210, 255 };
+        }
+        return if (isInCircle(x, y, 40, 40, 32)) .{ 30, 35, 80, 255 } else .{ 90, 100, 170, 255 };
+    }
+
+    /// The sun over two waves. The nearer wave lets the farther one through.
+    fn tide(x: i32, y: i32) Pixel {
+        const swell = @divTrunc(@as(i32, @intCast(@abs(@mod(x, 26) - 13))) * @as(i32, @intCast(@abs(@mod(x, 26) - 13))), 18);
+        if (y >= 56 - swell and y < 74) return .{ 30, 90, 170, 255 };
+        if (y >= 44 - swell and y < 56) return .{ 90, 170, 230, 180 };
+        return if (isInCircle(x, y, 40, 32, 20)) .{ 250, 200, 70, 255 } else clear;
+    }
+
+    var loader: kit.picture.Loader = .{};
+    var pictures: [4]kit.picture.Picture = undefined;
+
+    fn read() !void {
+        var rows: [side * (side * 4 + 1)]u8 = undefined;
+        var file: [rows.len + 256]u8 = undefined;
+        for ([_]*const fn (i32, i32) Pixel{ dice, radio, stars, tide }, &pictures) |drawing, *picture| {
+            for (0..side) |y| {
+                const row = rows[y * (side * 4 + 1) ..][0 .. side * 4 + 1];
+                row[0] = 0;
+                for (0..side) |x| row[1 + x * 4 ..][0..4].* = drawing(@intCast(x), @intCast(y));
+            }
+            var writer: std.Io.Writer = .fixed(&file);
+            try kit.png.writeStart(&writer, .{ .width = side, .height = side });
+            try kit.png.writeStored(&writer, &rows);
+            try kit.png.writeChunk(&writer, "IEND", "");
+            picture.* = try loader.parse(writer.buffered());
+        }
+    }
+};
 /// Official apps with invented names, as their desktop entries give them.
 const with_official = with_installed ++ [_]apps.App{
-    .{ .id = "official:dice", .icon = .trace, .name = "Dice Cup" },
-    .{ .id = "official:radio", .icon = .tracker, .name = "Pocket Radio" },
-    .{ .id = "official:stars", .icon = .sensors, .name = "Star Chart" },
-    .{ .id = "official:tide", .icon = .recipes, .name = "Tide Table" },
+    .{ .id = "official:dice", .icon = .trace, .name = "Dice Cup", .picture = &drawings.pictures[0] },
+    .{ .id = "official:radio", .icon = .tracker, .name = "Pocket Radio", .picture = &drawings.pictures[1] },
+    .{ .id = "official:stars", .icon = .sensors, .name = "Star Chart", .picture = &drawings.pictures[2] },
+    .{ .id = "official:tide", .icon = .recipes, .name = "Tide Table", .picture = &drawings.pictures[3] },
 };
 /// As many installed apps as Home shows, with numbers for names.
 const many_apps = many: {
@@ -256,8 +336,12 @@ const snapshots = [_]Snapshot{
     // A long name on its way to its end.
     .{ .name = "home-scrolled", .events = device ++ installed_page ++ "key down right\nwait 3000\n", .apps = .installed },
     .{ .name = "home-official", .events = device ++ installed_page ++ "key down x\n", .apps = .official },
-    .{ .name = "home-official-orange", .events = device ++ "theme orange\n" ++ installed_page ++ "key down x\n", .apps = .official, .in_documents = false },
+    .{ .name = "home-official-orange", .events = device ++ "theme orange\n" ++ installed_page ++ "key down x\n", .apps = .official },
     .{ .name = "home-official-failed", .events = device ++ installed_page ++ "key down x\nkey down c\n", .apps = .official, .failed = "official:radio" },
+    .{ .name = "home-official-menu", .events = device ++ installed_page ++ "key down x\nkey down c\n" ++ tab, .apps = .official },
+    .{ .name = "home-official-menu-orange", .events = device ++ "theme orange\n" ++ installed_page ++ "key down x\n" ++ tab, .apps = .official, .in_documents = false },
+    .{ .name = "home-official-move", .events = device ++ installed_page ++ "key down x\n" ++ tab ++ "key down enter\nkey down c\n", .apps = .official, .in_documents = false },
+    .{ .name = "search-official-orange", .events = device ++ "theme orange\nkey down space\nkey down d\nkey down i\nkey down c\n", .apps = .official, .in_documents = false },
     .{ .name = "search-official", .events = device ++ "key down space\nkey down t\nkey down i\nkey down d\n", .apps = .official, .in_documents = false },
     .{ .name = "home-many", .events = device ++ repeated(second_page, 6), .apps = .many },
     .{ .name = "home-menu", .events = device ++ "key down c\n" ++ tab },
@@ -817,16 +901,6 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     return frame;
 }
 
-fn writeChunk(out: *std.Io.Writer, kind: *const [4]u8, data: []const u8) !void {
-    try out.writeInt(u32, @intCast(data.len), .big);
-    try out.writeAll(kind);
-    try out.writeAll(data);
-    var sum = std.hash.Crc32.init();
-    sum.update(kind);
-    sum.update(data);
-    try out.writeInt(u32, sum.final(), .big);
-}
-
 /// Encodes a frame as PNG, with the colours that RGB565 leaves.
 fn encodePng(gpa: std.mem.Allocator, frame: []const u8, scale: usize) ![]u8 {
     const width = kit.width * scale;
@@ -859,14 +933,9 @@ fn encodePng(gpa: std.mem.Allocator, frame: []const u8, scale: usize) ![]u8 {
 
     var out: std.Io.Writer.Allocating = .init(gpa);
     errdefer out.deinit();
-    try out.writer.writeAll("\x89PNG\r\n\x1a\n");
-    var header: [13]u8 = undefined;
-    std.mem.writeInt(u32, header[0..4], @intCast(width), .big);
-    std.mem.writeInt(u32, header[4..8], @intCast(height), .big);
-    header[8..13].* = .{ 8, 2, 0, 0, 0 }; // 8 bits for each of red, green and blue
-    try writeChunk(&out.writer, "IHDR", &header);
-    try writeChunk(&out.writer, "IDAT", packed_data.written());
-    try writeChunk(&out.writer, "IEND", "");
+    try kit.png.writeStart(&out.writer, .{ .width = @intCast(width), .height = @intCast(height), .kind = .rgb });
+    try kit.png.writeChunk(&out.writer, "IDAT", packed_data.written());
+    try kit.png.writeChunk(&out.writer, "IEND", "");
     return out.toOwnedSlice();
 }
 
@@ -901,6 +970,7 @@ fn process(io: std.Io, gpa: std.mem.Allocator, snapshot: Snapshot, output: Outpu
 pub fn main(init: std.process.Init) !void {
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
     const save = arguments.len > 1 and std.mem.eql(u8, arguments[1], "save");
+    try drawings.read();
 
     var failures: usize = 0;
     for (snapshots) |snapshot| {

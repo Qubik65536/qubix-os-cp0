@@ -61,8 +61,14 @@ fn drawPreview(canvas: *kit.Canvas, theme: *const kit.Theme, entry: *const Entry
     if (is_selected) canvas.stroke(frame, 2, theme.highlight) else canvas.stroke(.{ .x = frame.x + 1, .y = frame.y + 1, .w = frame.w - 2, .h = frame.h - 2 }, 1, theme.main);
     const preview = entry.preview orelse {
         canvas.fill(.{ .x = left, .y = preview_top, .w = preview_width, .h = preview_height }, theme.tile);
-        const bitmap = entry.app.bitmap orelse entry.app.icon.bitmap();
-        bitmap.draw(canvas, left + preview_width / 2 - 12, preview_top + 30, if (is_selected) theme.icon else theme.main);
+        const middle = left + preview_width / 2;
+        if (entry.app.picture) |picture| {
+            const tones: kit.picture.Tones = if (is_selected) .on(theme, .tile) else .over(theme.tile, theme.main, theme.text);
+            picture.draw(canvas, middle - kit.picture.size / 2, preview_top + 28, tones);
+        } else {
+            const bitmap = entry.app.bitmap orelse entry.app.icon.bitmap();
+            bitmap.draw(canvas, middle - 12, preview_top + 30, if (is_selected) theme.icon else theme.main);
+        }
         const name_left = left + @divTrunc(preview_width - kit.mono.measure(entry.app.name), 2);
         kit.mono.draw(canvas, name_left, preview_top + 66, entry.app.name, if (is_selected) theme.name else theme.text);
         return;
@@ -249,6 +255,19 @@ test "memory is shown in megabytes" {
 
 var test_canvas: kit.Canvas = .{};
 var test_preview: [kit.preview_size]u8 = @splat(0x55);
+
+test "an app with a picture shows it in the strip until it has a frame" {
+    var picture: kit.picture.Picture = .{ .brightness = @splat(255), .opacity = @splat(255) };
+    var entries = [_]Entry{ sample[0], sample[1] };
+    entries[1].app = .{ .id = "official:stars", .name = "Star Chart", .picture = &picture };
+    const theme = kit.BuiltInTheme.default.load();
+    const top_left = ((preview_top + 28) * kit.width + kit.width / 2 - kit.picture.size / 2);
+    const switcher: Switcher = .init(&entries, entries[1].id);
+    test_canvas.setScale(1);
+    switcher.render(&test_canvas, .{ .theme = &theme, .status = .{} });
+    try std.testing.expectEqual(theme.name, test_canvas.pixels[top_left]);
+    try std.testing.expectEqual(theme.tile, test_canvas.pixels[top_left - 1]);
+}
 
 test "every strip renders in both themes" {
     var entries = sample;

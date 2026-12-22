@@ -8,6 +8,7 @@ const Date = @import("date.zig").Date;
 const fitting = @import("fit.zig");
 const icons = @import("icon.zig");
 const marquees = @import("marquee.zig");
+const pictures = @import("picture.zig");
 const themes = @import("theme.zig");
 
 const Canvas = canvases.Canvas;
@@ -272,19 +273,28 @@ pub fn tileOverflow(width: i32, name: []const u8) i32 {
     return marquees.Marquee.overflow(name, nameRoom(width));
 }
 
+/// What a tile shows above its name: an icon in one colour, or a picture in those of the theme.
+pub const TileIcon = union(enum) {
+    bitmap: *const icons.Bitmap,
+    picture: *const pictures.Picture,
+};
+
 /// A tile with an icon read at run time, such as that of an installed app. A name that doesn't
 /// fit is cut and ends in ~, as short file names once did, until it has moved to the left.
 pub fn drawTileWith(
     canvas: *Canvas,
     theme: *const Theme,
     rect: Rect,
-    icon: *const icons.Bitmap,
+    icon: TileIcon,
     name: []const u8,
     is_selected: bool,
     moved: i32,
 ) void {
     const icon_x = rect.x + 8;
     const icon_y = rect.y + 8;
+    // A picture is larger than an icon, and fills more of the corner.
+    const picture_x = rect.x + 7;
+    const picture_y = rect.y + 7;
     const name_x = rect.x + 9;
     const name_y = rect.y + 44;
     const name_room = nameRoom(rect.w);
@@ -292,7 +302,10 @@ pub fn drawTileWith(
     if (!is_selected) {
         canvas.fill(rect, theme.tile);
         canvas.strokeCorners(rect, 4, theme.main);
-        icon.draw(canvas, icon_x, icon_y, theme.icon);
+        switch (icon) {
+            .bitmap => |bitmap| bitmap.draw(canvas, icon_x, icon_y, theme.icon),
+            .picture => |picture| picture.draw(canvas, picture_x, picture_y, .on(theme, .tile)),
+        }
         marquees.drawLine(canvas, name_x, name_y, name_room, name, moved, theme.name);
         return;
     }
@@ -300,15 +313,24 @@ pub fn drawTileWith(
     switch (theme.selected) {
         .fill => {
             canvas.strokeCorners(rect, 4, theme.highlight);
-            icon.draw(canvas, icon_x, icon_y, theme.text_on_main);
+            switch (icon) {
+                .bitmap => |bitmap| bitmap.draw(canvas, icon_x, icon_y, theme.text_on_main),
+                .picture => |picture| picture.draw(canvas, picture_x, picture_y, .on(theme, .selected)),
+            }
             marquees.drawLine(canvas, name_x, name_y, name_room, name, moved, theme.text_on_main);
         },
         .frame => {
             const padding = 2;
             const side = icons.size + 2 * padding;
             canvas.stroke(rect, 2, theme.main);
-            canvas.fill(.{ .x = icon_x - padding, .y = icon_y - padding, .w = side, .h = side }, theme.main);
-            icon.draw(canvas, icon_x, icon_y, theme.text_on_main);
+            switch (icon) {
+                .bitmap => |bitmap| {
+                    canvas.fill(.{ .x = icon_x - padding, .y = icon_y - padding, .w = side, .h = side }, theme.main);
+                    bitmap.draw(canvas, icon_x, icon_y, theme.text_on_main);
+                },
+                // It has tones of its own, which a square behind it would hide.
+                .picture => |picture| picture.draw(canvas, picture_x, picture_y, .on(theme, .selected)),
+            }
             marquees.drawLine(canvas, name_x, name_y, name_room, name, moved, theme.name);
         },
     }
@@ -323,7 +345,7 @@ pub fn drawTile(
     name: []const u8,
     is_selected: bool,
 ) void {
-    drawTileWith(canvas, theme, rect, &icon.bitmap(), name, is_selected, 0);
+    drawTileWith(canvas, theme, rect, .{ .bitmap = &icon.bitmap() }, name, is_selected, 0);
 }
 
 /// One line of a list: an optional icon and a name. Without an icon the name moves left.
@@ -415,11 +437,11 @@ test "a long name is cut to fit its tile, and scrolled it shows its end" {
     const icon = icons.Icon.apps.bitmap();
     drawn.clear(test_theme.background);
     expected.clear(test_theme.background);
-    drawTileWith(&drawn, &test_theme, tile, &icon, "christmas-tree", true, 0);
-    drawTileWith(&expected, &test_theme, tile, &icon, "christmas-~", true, 0);
+    drawTileWith(&drawn, &test_theme, tile, .{ .bitmap = &icon }, "christmas-tree", true, 0);
+    drawTileWith(&expected, &test_theme, tile, .{ .bitmap = &icon }, "christmas-~", true, 0);
     try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
-    drawTileWith(&drawn, &test_theme, tile, &icon, "christmas-tree", true, overflow);
-    drawTileWith(&expected, &test_theme, tile, &icon, "istmas-tree", true, 0);
+    drawTileWith(&drawn, &test_theme, tile, .{ .bitmap = &icon }, "christmas-tree", true, overflow);
+    drawTileWith(&expected, &test_theme, tile, .{ .bitmap = &icon }, "istmas-tree", true, 0);
     // The letter before the first one leans a pixel into the room.
     try std.testing.expect(samePart(.{ .x = 0, .y = 0, .w = canvases.width, .h = canvases.height }));
 }
