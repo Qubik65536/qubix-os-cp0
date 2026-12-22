@@ -11,6 +11,9 @@
 const std = @import("std");
 const manifest = @import("build.zig.zon");
 
+/// What Rust calls the CardputerZero.
+const device_rust_target = "aarch64-unknown-linux-gnu";
+
 /// The folder of the kit that build.zig.zon names, in full.
 fn kitFolder(b: *std.Build, kit: *std.Build.Dependency) []const u8 {
     return kit.builder.root.root_dir.handle.realPathFileAlloc(b.graph.io, ".", b.allocator) catch @panic("the kit's folder can't be read");
@@ -71,11 +74,13 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.option(std.lang.Optimize, "optimize", "Default: safe") orelse .safe;
 
-    const app = addApp(b, target, optimize, null);
+    // The system's build asks for the device as its target.
+    const is_native = target.query.isNative();
+    const app = addApp(b, target, optimize, if (is_native) null else device_rust_target);
     b.installArtifact(app);
 
     const device_target = b.resolveTargetQuery(.{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .gnu });
-    const device = addApp(b, device_target, optimize, "aarch64-unknown-linux-gnu");
+    const device = addApp(b, device_target, optimize, device_rust_target);
     const install_device = b.addInstallArtifact(device, .{ .dest_dir = .{ .override = .{ .custom = "device" } } });
     b.step("device", "Build for the CardputerZero").dependOn(&install_device.step);
 
