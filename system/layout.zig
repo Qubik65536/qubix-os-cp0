@@ -292,6 +292,13 @@ pub const Layout = struct {
         self.add(app);
     }
 
+    /// Takes an app that came back as one from before Qubix, as it was: those start off Home.
+    pub fn takeBefore(self: *Layout, app: usize) void {
+        self.before.set(app);
+        const place = self.placeOf(app) orelse return;
+        if (self.canHide(place)) self.hide(place);
+    }
+
     /// The nearest tile, such as after one went away.
     pub fn nearest(self: *const Layout, place: Place) Place {
         const index = @min(place.page, self.count - 1);

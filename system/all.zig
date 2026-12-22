@@ -41,6 +41,9 @@ const hints = [_]kit.widgets.Hint{
     .{ .key = "a", .action = "home" },
 };
 
+/// On a removed app Enter opens the menu too.
+const removed_hints = [_]kit.widgets.Hint{.{ .key = "ent", .action = "menu" }} ++ hints[2..].*;
+
 /// The keys that only the help lists.
 const others = [_]kit.widgets.Hint{
     .{ .key = "fxzc", .action = "move" },
@@ -83,7 +86,7 @@ fn drawRow(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, app: *c
     canvas.fill(rect, if (is_selected) theme.selected_tile else theme.tile);
     // The picture of an official app is a little higher than the row.
     const before = canvas.setClip(rect);
-    app.drawIcon(canvas, theme, rect.x + icon_left, rect.y, if (is_removed) .disabled else if (is_filled) .selected else .normal);
+    app.drawIcon(canvas, theme, rect.x + icon_left, rect.y, if (is_filled) .selected else if (is_removed) .disabled else .normal);
     canvas.clip = before;
     if (is_selected and !is_filled) canvas.stroke(rect, 1, theme.main);
     const text_top = rect.y + @divTrunc(rect.h - kit.mono.cap_height, 2);
@@ -91,7 +94,7 @@ fn drawRow(canvas: *kit.Canvas, theme: *const kit.Theme, rect: kit.Rect, app: *c
     const room: i32 = if (app.isOfficial()) marked_room else name_room;
     kit.drawMarqueeLine(canvas, rect.x + name_left, text_top, room, app.name, moved, name_color);
     if (!app.isOfficial()) return;
-    kit.mono.drawRightAligned(canvas, rect.x + mark_right, text_top, mark, if (is_filled) theme.text_on_main else if (is_removed) theme.disabled else theme.text);
+    kit.mono.drawRightAligned(canvas, rect.x + mark_right, text_top, if (is_removed) "removed" else mark, if (is_filled) theme.text_on_main else if (is_removed) theme.disabled else theme.text);
 }
 
 pub const All = struct {
@@ -101,8 +104,8 @@ pub const All = struct {
     first: usize = 0,
     /// Scrolls the name of the selected app when it is too long for its row.
     marquee: kit.Marquee = .{},
-    /// Removed apps of which a copy is kept. They come at the end, in the colour for disabled
-    /// things. Removing an app isn't built, so there are none, and they have no menu yet.
+    /// Removed apps of which a copy is kept (see removing.zig). They come at the end, in the colour for
+    /// disabled things.
     removed: []const App = &.{},
 
     /// What a key did that concerns the system.
@@ -111,6 +114,8 @@ pub const All = struct {
         /// Back to Home.
         back,
         open: App,
+        /// Enter on a removed app, by its index in removed: its menu.
+        menu: usize,
     };
 
     /// The first app, for each time the screen opens.
@@ -139,6 +144,11 @@ pub const All = struct {
         var buffer: [apps.max_apps]u8 = undefined;
         const order = sorted(layout.apps, &buffer);
         return if (self.selected < order.len) order[self.selected] else null;
+    }
+
+    /// The index of the selected app among the removed ones. Null for one that is there.
+    pub fn removedIndex(self: *const All, layout: *const Layout) ?usize {
+        return if (self.selected < layout.apps.len) null else self.selected - layout.apps.len;
     }
 
     /// Moves the view as little as shows the selected app.
@@ -193,7 +203,7 @@ pub const All = struct {
         }
         if (event.phase() != .press or event.ctrl or event.alt) return .none;
         if (event.is(.esc) or (event.key == .character and event.key.character == 'a')) return .back;
-        if (event.is(.enter) and self.listed(layout) != null) return .{ .open = self.app(layout).* };
+        if (event.is(.enter)) return if (self.removedIndex(layout)) |index| .{ .menu = index } else .{ .open = self.app(layout).* };
         return .none;
     }
 
@@ -221,8 +231,9 @@ pub const All = struct {
         kit.ui.drawScrollBar(.{ .first = self.first, .visible = rows, .total = all_rows }, canvas, .{ .x = kit.width - 3, .y = top, .w = 2, .h = rows * row_step }, context.theme);
         var title: [32]u8 = undefined;
         kit.widgets.drawTitleBar(canvas, context.theme, std.fmt.bufPrint(&title, "all apps {d}/{d}", .{ self.selected + 1, total }) catch unreachable, context.status);
-        kit.help.offer(context, &hints, &(others ++ home.everywhere));
-        kit.widgets.drawHintBarWith(canvas, context.theme, &hints, null, .tight);
+        const shown_hints: []const kit.widgets.Hint = if (self.removedIndex(layout) == null) &hints else &removed_hints;
+        kit.help.offer(context, shown_hints, &(others ++ home.everywhere));
+        kit.widgets.drawHintBarWith(canvas, context.theme, shown_hints, null, .tight);
     }
 };
 

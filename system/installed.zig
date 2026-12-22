@@ -44,7 +44,7 @@ fn byName(_: void, a: App, b: App) bool {
     return std.mem.lessThan(u8, a.name, b.name);
 }
 
-fn appsFolder(gpa: std.mem.Allocator, environment: *const std.process.Environ.Map) ?[]const u8 {
+pub fn appsFolder(gpa: std.mem.Allocator, environment: *const std.process.Environ.Map) ?[]const u8 {
     if (environment.get("QUBIX_APPS")) |folder| return folder;
     const home = environment.get("HOME") orelse environment.get("USERPROFILE") orelse return null;
     return std.fs.path.join(gpa, &.{ home, ".local", "share", "qubix", "apps" }) catch null;

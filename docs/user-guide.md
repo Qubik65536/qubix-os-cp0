@@ -71,7 +71,8 @@ key.
 
 - **Move** puts the tile somewhere else.
 - **Favourite key** gives the app 7, 8, 9 or 0.
-- **Hide** takes the tile off Home.
+- **Hide** takes the tile off Home. The app stays in [all apps](#all-apps).
+- **Remove** uninstalls the app, where that is possible. See [Remove an app](#remove-an-app).
 - **Reset Home** brings back the first order and the tiles you hid. Official apps that were there
   before Qubix go off Home again.
 
@@ -92,8 +93,32 @@ official catalogue have the mark **official**. The ones in this picture are inve
 | **D** | Quick Controls |
 | **A** or **Esc** | back to Home |
 
-The menu has **Add to Home** or **Hide from Home**, and **Favourite key**. Settings always stays on
-Home. **Not yet:** you can't remove an app here. The Store removes the apps it installed.
+The menu has **Add to Home** or **Hide from Home**, **Favourite key**, and **Remove** for an app that
+can be removed. Settings always stays on Home.
+
+### Remove an app
+
+1. Tap Tab on the app, on Home or in all apps, and choose **Remove**. The apps that come with Qubix
+   don't have it: hide them instead.
+2. Choose **Remove** again in the question. **Keep** is selected at first.
+3. An official app needs your password. Type it and press Enter.
+
+| What you remove | What happens |
+| --- | --- |
+| An app from Qubix's own shelf in the Store, or one of yours | its folder is deleted |
+| An official app that you installed later | it is uninstalled, also from the stock launcher; the Store has it |
+| An official app that was there before Qubix | the same, but Qubix keeps a copy first, since the Store doesn't have it |
+
+Esc stops the work until the app is being uninstalled. After that it can't stop.
+
+**Bring an app back.** Apps with a copy stay at the end of all apps, with the mark **removed**. Press
+Enter on one and choose **Bring back**. It is in all apps again, not on Home. **Delete the copy** frees
+the space, and then the app can't come back from here.
+
+![The menu of the removed app Tide Table: Bring back and Delete the copy](pictures/removed-app.png)
+
+When Remove is missing in a menu, the app can't be removed on its own: it is part of Qubix, of the
+stock launcher, or of the system.
 
 Not yet tried on the device.
 

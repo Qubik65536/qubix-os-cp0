@@ -154,12 +154,12 @@ that the file doesn't name is added at the end, so a broken file never loses an 
 
 ### All apps
 
-**Built on Dec 22, 2026, without Remove; tested headless, not yet tried on the device.** Home has
+**Built on Dec 22, 2026, with Remove; tested headless, not yet tried on the device.** Home has
 the apps you want there. **All apps** has every app: built-in, installed and official.
 
 | All apps | Tab on an app |
 | --- | --- |
-| ![Ten apps in two columns with Dice Cup selected, and the mark official beside Camera and Dice Cup](pictures/all-apps.png) | ![The menu of Dice Cup: Add to Home and Favourite key](pictures/all-apps-menu.png) |
+| ![Ten apps in two columns with Dice Cup selected, and the mark official beside Camera and Dice Cup](pictures/all-apps.png) | ![The menu of Dice Cup: Add to Home, Favourite key and Remove](pictures/all-apps-menu.png) |
 
 The official apps in these pictures are invented.
 
@@ -173,7 +173,8 @@ The official apps in these pictures are invented.
 - Enter opens an app, and closing it goes back to Home. Space opens [Search](#search), and Esc there
   comes back to All apps. `d` opens [Quick Controls](#quick-access-to-settings), as on Home.
 - Tab opens the menu of an app: **Add to Home** or **Hide from Home**, and **Favourite key**. Settings
-  and the last tile stay on Home. *Not built yet:* **Remove**, where the app can be removed.
+  and the last tile stay on Home. **Remove** is there where the app [can be removed](#remove).
+- After Hide on Home, a line says that the app is in All apps now, and with which key to get there.
 - A held `a` opens the screen once and doesn't go back.
 
 **Which apps start on Home?** The built-in ones, and each app that you install later. The official
@@ -182,8 +183,15 @@ Home remembers which those were. An older Qubix had them on Home: they go off it
 start of this version. Reset Home takes them off Home again. An SD card image of Qubix comes
 without them, so there everything you install goes on Home.
 
-**Remove is decided, and not built yet.** It will be in both menus, on Home and in All apps. It asks
+### Remove
+
+**Built on Dec 22, 2026; tested headless with stand-ins for dpkg, apt and sudo, and its copies in a
+Debian container. Not yet tried on the device.** It is in both menus, on Home and in All apps. It asks
 first, with Keep selected.
+
+| The question | The work | The end of All apps |
+| --- | --- | --- |
+| ![Remove Dice Cup? It goes from the stock launcher too. All apps keeps a copy. Keep and Remove](pictures/remove-question.png) | ![A bar at 45% with Making a copy](pictures/remove-copying.png) | ![The last app, Tide Table, is muted and has the mark removed](pictures/all-apps-removed.png) |
 
 | App | What Remove does |
 | --- | --- |
@@ -203,8 +211,16 @@ first, with Keep selected.
   **Bring back**, which installs the copy, and **Delete the copy**, which asks first.
 - Qubix refuses when apt would remove other packages along with the app, and names them.
 - An open app is ended before it is removed.
-- The part that removes and brings back is built, without its screens
-  ([how it works](how-it-works.md#removing-an-app)). It wasn't tried on the device.
+- Qubix looks up the package when the menu opens. Remove appears as soon as dpkg has answered, and the
+  selection stays on the entry it is on.
+- Esc stops the work and leaves everything as it was, until apt runs. From then on it can't stop, and
+  the screen says so. Tab still locks. When it is done, a line on the screen before says so.
+- An app that you bring back is in All apps, not on Home, as it was at the start.
+- [How it works](how-it-works.md#removing-an-app) has the steps, the files and what runs as root.
+
+**Why a menu for removed apps?** Enter and Tab open the menu of a removed app instead of bringing it
+back at once, because installing needs the password and takes a while. It looks like the menu of any
+other app.
 
 ### Long names
 

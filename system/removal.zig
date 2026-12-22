@@ -894,7 +894,7 @@ const can_run = builtin.os.tag == .linux or builtin.os.tag == .macos;
 
 /// A system in a folder for the tests: an installed package "tide-table" with a file that only root can
 /// read, a settings file, scripts and links, and stand-ins for dpkg, apt and sudo.
-const Fake = struct {
+pub const Fake = struct {
     directory: std.testing.TmpDir = undefined,
     buffer: [16 * 1024]u8 = undefined,
     arena: std.heap.FixedBufferAllocator = undefined,
@@ -1026,7 +1026,7 @@ const Fake = struct {
     }
 
     /// Writes a stand-in that runs in the folder, and gives the command for it.
-    fn program(self: *Fake, name: []const u8, text: []const u8) ![]const u8 {
+    pub fn program(self: *Fake, name: []const u8, text: []const u8) ![]const u8 {
         const gpa = self.arena.allocator();
         const script = try std.fmt.allocPrint(gpa, "#!/bin/sh\ncd '{s}' || exit 9\n{s}\n", .{ self.path, text });
         try self.directory.dir.writeFile(io, .{ .sub_path = name, .data = script, .flags = .{ .permissions = .executable_file } });
@@ -1037,7 +1037,7 @@ const Fake = struct {
         return self.arena.allocator().dupe([]const u8, &.{try self.program(name, text)});
     }
 
-    fn init(self: *Fake) !void {
+    pub fn init(self: *Fake) !void {
         self.* = .{ .directory = std.testing.tmpDir(.{}) };
         errdefer self.directory.cleanup();
         self.arena = .init(&self.buffer);
@@ -1058,7 +1058,7 @@ const Fake = struct {
         };
     }
 
-    fn deinit(self: *Fake) void {
+    pub fn deinit(self: *Fake) void {
         self.directory.cleanup();
     }
 
@@ -1066,7 +1066,7 @@ const Fake = struct {
         return std.fs.path.join(self.arena.allocator(), &.{ self.path, "removed" }) catch unreachable;
     }
 
-    fn has(self: *Fake, path: []const u8) bool {
+    pub fn has(self: *Fake, path: []const u8) bool {
         return exists(io, self.directory.dir, path);
     }
 

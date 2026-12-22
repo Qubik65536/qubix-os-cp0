@@ -21,6 +21,7 @@ const layouts = @import("layout.zig");
 const Home = @import("home.zig").Home;
 const Lock = @import("lock.zig").Lock;
 const Quick = @import("quick.zig").Quick;
+const Removing = @import("removing.zig").Removing;
 const Search = search_module.Search;
 const switcher = @import("switcher.zig");
 const tours = @import("tour.zig");
@@ -100,6 +101,13 @@ const Message = struct {
         return message;
     }
 
+    /// A name and what happened to it, whole.
+    fn say(name: []const u8, happened: []const u8) Message {
+        var message: Message = .{};
+        message.length = kit.fit(name, kit.widgets.message_room, .{ .suffix = happened }, &message.buffer).len;
+        return message;
+    }
+
     fn text(self: *const Message) []const u8 {
         return self.buffer[0..self.length];
     }
@@ -140,6 +148,8 @@ pub const System = struct {
     open_at_start: ?[]const u8 = null,
     /// The volume and the brightness of the device. Null in tests and in the browser.
     controls: ?*kit.DeviceControls = null,
+    /// Removes apps and brings them back, over Home and All apps. Without it no menu offers that.
+    removing: ?*Removing = null,
     /// What is in front of the home screen.
     screen: union(enum) { home, all, search: Search, app: App } = .home,
     /// All apps, which stays as it was behind Search and what covers the screen.
@@ -206,6 +216,7 @@ pub const System = struct {
         self.screen = .home;
         self.quick = null;
         self.switcher = null;
+        if (self.removing) |removing| removing.dismiss();
         self.home.goToStart();
     }
 
@@ -309,6 +320,13 @@ pub const System = struct {
         if (arranged.is_new) self.saveOrder();
     }
 
+    /// Shows the apps that are there now. An app stays selected in All apps, by its key.
+    fn reloadApps(self: *System, selected: []const u8) void {
+        const reload = self.reload_apps orelse return;
+        if (self.home.show(reload())) self.saveOrder();
+        self.all.select(&self.home.layout, selected);
+    }
+
     /// Reads the settings that an app may have changed. Applies a theme that was changed in
     /// Settings, and leaves the theme alone otherwise.
     pub fn resumed(self: *System, environment: *kit.Environment) void {
@@ -317,11 +335,7 @@ pub const System = struct {
             self.front = null;
             self.watch();
         }
-        if (self.reload_apps) |reload| {
-            const listed = self.all.app(&self.home.layout).key();
-            if (self.home.show(reload())) self.saveOrder();
-            self.all.select(&self.home.layout, listed);
-        }
+        self.reloadApps(self.all.app(&self.home.layout).key());
         const saved = self.saved orelse return;
         const values = kit.settings.load(saved.io, saved.path);
         if (values.theme != self.values.theme) environment.apply(.{ .theme = values.theme });
@@ -373,6 +387,8 @@ pub const System = struct {
                 .running = program.background,
             };
         }
+        // The app that is to be removed has ended.
+        if (self.removing) |removing| if (removing.stage == .ending and self.openId(removing.key.get()) == null) removing.go();
         // The strip follows a program closed in it. Closing the last one leaves it for Home.
         if (self.switcher) |*shown| if (programs.len == 0) {
             self.switcher = null;
@@ -407,6 +423,7 @@ pub const System = struct {
 
     /// Whether nothing covers Home or the screen in front of it.
     fn isClear(self: *const System) bool {
+        if (self.removing) |removing| if (removing.isOpen()) return false;
         return self.quick == null and self.switcher == null and self.lock == null;
     }
 
@@ -544,11 +561,59 @@ pub const System = struct {
         self.screen.search.field.input.holdKey(space.key);
     }
 
+    /// Asks whether the app of the menu that has just opened can be removed.
+    fn considerRemoval(self: *System) void {
+        const removing = self.removing orelse return;
+        if (self.home.mode != .menu) return;
+        removing.consider(self.home.app());
+        self.home.setRemovable(removing.canRemove());
+    }
+
+    /// Whether the program of an app is open behind the system.
+    fn openId(self: *const System, key: []const u8) ?u32 {
+        for (self.open[0..self.open_count]) |*entry| if (std.mem.eql(u8, entry.app.key(), key)) return entry.id;
+        return null;
+    }
+
+    /// Shows what the removal of an app has changed.
+    fn followRemoval(self: *System, removing: *Removing, outcome: Removing.Outcome) kit.Action {
+        const copies = removing.removed();
+        const has_changed = copies.len != self.all.removed.len;
+        self.all.removed = copies;
+        if (has_changed) self.all.select(&self.home.layout, removing.key.get());
+        switch (outcome) {
+            .none => {},
+            // `left` goes on once it has ended.
+            .end => |key| if (self.openId(key)) |id| return .{ .end = id } else removing.go(),
+            .removed => |name| {
+                self.reloadApps(removing.key.get());
+                self.message = .say(name, " is removed");
+            },
+            .returned => |key| {
+                self.reloadApps(key);
+                self.home.takeBefore(key);
+                self.saveOrder();
+                self.message = .say(removing.name.get(), " is back");
+            },
+            .deleted => |name| self.message = .say(name, ": copy deleted"),
+        }
+        return .none;
+    }
+
     /// A key for the tiles of Home, or for the menu of an app.
     fn handleHomeKey(self: *System, event: kit.KeyEvent) kit.Action {
+        defer if (self.home.mode == .tiles) if (self.removing) |removing| removing.forget();
         switch (self.home.handleKey(event, &self.values.favourites)) {
             .none => {},
             .ordered => self.saveOrder(),
+            .hidden => {
+                self.saveOrder();
+                self.message = .say("Hidden.", " Press a for all apps.");
+            },
+            .remove => {
+                if (self.removing) |removing| removing.ask(self.home.app(), self.home.wasBefore());
+                self.home.cancel();
+            },
             .favourites => self.saveValues(),
             .open => |app| {
                 const by: tours.By = if (event.key != .character)
@@ -567,7 +632,10 @@ pub const System = struct {
     fn handleAllKey(self: *System, event: kit.KeyEvent, is_tap: bool) kit.Action {
         if (self.home.mode != .tiles) return self.handleHomeKey(event);
         if (is_tap and event.is(.tab)) {
-            if (self.all.listed(&self.home.layout)) |app| self.home.openMenuOf(app);
+            if (self.all.listed(&self.home.layout)) |app| {
+                self.home.openMenuOf(app);
+                self.considerRemoval();
+            } else if (self.removing) |removing| removing.openMenu(self.all.removedIndex(&self.home.layout).?);
         } else if (event.down and event.is(.space)) {
             self.openSearch(event);
         } else if (isLetter(event, 'd')) {
@@ -575,6 +643,7 @@ pub const System = struct {
         } else switch (self.all.handleKey(event, &self.home.layout)) {
             .none => {},
             .back => self.screen = .home,
+            .menu => |index| if (self.removing) |removing| removing.openMenu(index),
             .open => |app| return self.openApp(app, .all_apps),
         }
         return .none;
@@ -596,6 +665,7 @@ pub const System = struct {
             self.goHome();
             return .none;
         }
+        if (self.removing) |removing| if (removing.isOpen()) return self.followRemoval(removing, removing.handleKey(event));
         if (event.down and event.function and event.is(.tab)) {
             // Held, it opens the switcher once, rather than start it over.
             if (event.repeat) return .none;
@@ -630,6 +700,7 @@ pub const System = struct {
                 return self.handleHomeKey(event);
             } else if (is_tap and event.is(.tab)) {
                 self.home.openMenu();
+                self.considerRemoval();
             } else if (event.down and event.is(.space)) {
                 self.openSearch(event);
             } else if (isLetter(event, 'd')) {
@@ -685,6 +756,9 @@ pub const System = struct {
             interval = @min(interval orelse wanted, wanted);
         };
         if (self.message) |*message| interval = @min(interval orelse message.left_ms, message.left_ms);
+        if (self.removing) |removing| if (removing.tickInterval()) |wanted| {
+            interval = @min(interval orelse wanted, wanted);
+        };
         return interval;
     }
 
@@ -696,6 +770,11 @@ pub const System = struct {
         if (self.message) |*message| {
             message.left_ms -|= elapsed_ms;
             if (message.left_ms == 0) self.message = null;
+        }
+        if (self.removing) |removing| {
+            const could = removing.canRemove();
+            _ = self.followRemoval(removing, removing.tick(elapsed_ms));
+            if (!could and removing.canRemove()) self.home.setRemovable(true);
         }
         if (self.lock) |*lock| lock.tick(elapsed_ms);
         if (self.walkthrough) |*walkthrough| walkthrough.tick(elapsed_ms);
@@ -714,7 +793,10 @@ pub const System = struct {
             walkthrough.held(held.key);
             return;
         };
-        if (held.key == .tab) self.lock = self.lockScreen() else self.goHome();
+        if (held.key == .tab) {
+            self.lock = self.lockScreen();
+            if (self.removing) |removing| removing.leave();
+        } else self.goHome();
         self.watch();
     }
 
@@ -723,6 +805,7 @@ pub const System = struct {
         canvas.clear(context.theme.background);
         if (self.switcher) |*shown| return shown.render(canvas, context);
         if (self.quick) |*quick| return quick.render(canvas, context, &self.values);
+        if (self.removing) |removing| if (removing.isOpen()) return kit.ui.draw(removing, canvas, context);
         switch (self.screen) {
             .home => self.home.render(canvas, context, &self.values.favourites),
             .all => if (self.home.mode == .tiles) self.all.render(canvas, context, &self.home.layout) else self.home.render(canvas, context, &self.values.favourites),

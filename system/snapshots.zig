@@ -35,6 +35,7 @@ const Recorder = @import("recorder").Recorder;
 const scope_screen = @import("scope");
 const Store = @import("store").Store;
 const Layout = @import("layout.zig").Layout;
+const Removing = @import("removing.zig").Removing;
 const System = @import("system.zig").System;
 const Walkthrough = @import("walkthrough.zig").Walkthrough;
 const setups = @import("setup.zig");
@@ -64,6 +65,8 @@ const Snapshot = struct {
     walkthrough: enum { none, first_launch, offer, fresh_image, fresh_image_failing } = .none,
     /// An example of the tour, begun before the events.
     example: ?u8 = null,
+    /// Tide Table was removed, and Dice Cup can be. The screen that shows for it.
+    removing: enum { none, offered, listed, question, copying, password, failed, copy_menu, copy_question } = .none,
     in_documents: bool = true,
     /// The help over the screen, scrolled down this many rows.
     help: ?usize = null,
@@ -304,6 +307,10 @@ const with_official = with_installed ++ [_]apps.App{
     .{ .id = "official:stars", .icon = .sensors, .name = "Star Chart", .picture = &drawings.pictures[2] },
     .{ .id = "official:tide", .icon = .recipes, .name = "Tide Table", .picture = &drawings.pictures[3] },
 };
+/// An official app that was removed, and has a copy.
+const removed_apps = [_]apps.App{
+    .{ .id = "official:tide", .icon = .recipes, .name = "Tide Table", .picture = &drawings.pictures[3] },
+};
 /// Official apps from before Qubix, one with the name of a built-in one.
 const with_before = built ++ [_]apps.App{
     .{ .id = "official:lens", .icon = .camera, .name = "Camera" },
@@ -366,8 +373,17 @@ const snapshots = [_]Snapshot{
     .{ .name = "all-apps-orange", .events = device ++ "theme orange\n" ++ all_apps, .apps = .before, .in_documents = false },
     // Further down, with a long name before its mark on its way to its end.
     .{ .name = "all-apps-scrolled", .events = device ++ "key down a\nkey down c\n" ++ repeated("key down x\n", 9) ++ "wait 1500\n", .apps = .before, .in_documents = false },
-    .{ .name = "all-apps-menu", .events = device ++ all_apps ++ tab, .apps = .before },
+    .{ .name = "all-apps-menu", .events = device ++ all_apps ++ tab, .apps = .before, .removing = .offered },
     .{ .name = "all-apps-menu-orange", .events = device ++ "theme orange\nkey down a\n" ++ tab, .apps = .before, .in_documents = false },
+    .{ .name = "all-apps-removed", .events = device ++ "key down a\n" ++ repeated("key down x\n", 16), .apps = .before, .removing = .listed },
+    .{ .name = "remove-question", .events = device ++ all_apps, .apps = .before, .removing = .question },
+    .{ .name = "remove-copying", .events = device ++ all_apps, .apps = .before, .removing = .copying },
+    .{ .name = "remove-password", .events = device ++ all_apps, .apps = .before, .removing = .password, .in_documents = false },
+    .{ .name = "remove-failed", .events = device ++ all_apps, .apps = .before, .removing = .failed, .in_documents = false },
+    .{ .name = "remove-failed-orange", .events = device ++ "theme orange\n" ++ all_apps, .apps = .before, .removing = .failed, .in_documents = false },
+    .{ .name = "removed-app", .events = device ++ all_apps, .apps = .before, .removing = .copy_menu },
+    .{ .name = "removed-app-delete", .events = device ++ all_apps, .apps = .before, .removing = .copy_question, .in_documents = false },
+    .{ .name = "home-hidden", .events = device ++ "key down c\n" ++ menu_hide, .in_documents = false },
     .{ .name = "all-apps-favourite", .events = device ++ all_apps ++ tab ++ "key down x\nkey down enter\n", .apps = .before, .in_documents = false },
     .{ .name = "all-apps-help", .events = device ++ all_apps, .apps = .before, .help = 0, .in_documents = false },
     .{ .name = "calculator", .events = device ++ calculator_lines ++ drafted("plot(square(x))"), .subject = .calculator },
@@ -531,6 +547,7 @@ var camera: Camera = undefined;
 var recorder: Recorder = undefined;
 var scope: scope_screen.Scope = undefined;
 var store: Store = undefined;
+var removing: Removing = undefined;
 var frame_buffer: [kit.max_frame_size]u8 = undefined;
 
 /// Taps the sample tag of that name, as a phone or a card would.
@@ -865,6 +882,7 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     // A screen of the shell, without starting one.
     terminal.showExample(if (snapshot.subject == .terminal_wide) .wide else .shell);
     var environment: kit.Environment = .init();
+    if (snapshot.removing != .none) system.all.removed = &removed_apps;
     if (snapshot.subject == .switcher) openSwitcher(&system);
     // The runtime draws this notice, and a picture is made without it.
     var level: ?kit.Level = null;
@@ -893,6 +911,15 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         system.front = key;
         system.failed(.{ .exit = 1 });
         system.front = null;
+    }
+    removing = .{ .place = .{ .io = io, .environment = undefined } };
+    switch (snapshot.removing) {
+        .none, .listed => {},
+        .offered => system.home.setRemovable(true),
+        inline else => |state| {
+            system.removing = &removing;
+            removing.showSample(@field(Removing.Sample, @tagName(state)), system.all.app(&system.home.layout), &removed_apps);
+        },
     }
     canvas.setScale(scale);
     if (snapshot.picture) |picture| {

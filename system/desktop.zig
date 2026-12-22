@@ -170,6 +170,11 @@ fn iconOf(categories: []const u8) kit.Icon {
     return .apps;
 }
 
+/// The kit's icon for an entry, for an app without a picture.
+pub fn iconIn(text: []const u8) kit.Icon {
+    return iconOf(valueOf(text, "Categories") orelse "");
+}
+
 /// Where the picture of an app is, if its entry names one: at a path from the folder that programs
 /// start in, or by its name alone among the pictures there.
 fn picturePath(arena: std.mem.Allocator, text: []const u8, folder: []const u8) Error!?[]const u8 {
@@ -212,7 +217,7 @@ fn parse(arena: std.mem.Allocator, text: []const u8, stem: []const u8, folder: [
     var app: App = .{
         .id = id,
         .name = try nameOf(arena, text, stem),
-        .icon = iconOf(valueOf(text, "Categories") orelse ""),
+        .icon = iconIn(text),
     };
     if (isTrue(text, "Terminal")) {
         app.argument = try commandLine(arena, words, folder);

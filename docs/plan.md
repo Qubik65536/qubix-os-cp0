@@ -16,6 +16,8 @@ device.
 
 **Build [All apps](design.md#all-apps)** (decided on Dec 22, 2026): `a` on Home lists every app, the
 official apps of the stock system start only there, and Remove uninstalls an app and keeps a copy.
+Both are built and still have to be tried on the device: which apps offer Remove, that the copies are
+good and how long they take. The owner removes an official app there.
 The tiles of [official apps](design.md#official-apps-on-home) show the app's own picture in the
 colours of the theme (built). Still to decide there: which keys Qubix keeps.
 The Store's official catalogue, the new order of Home, the bolt for the charger, the way to a
@@ -351,7 +353,13 @@ In this order:
    the way back, the [hardware tests](hardware-tests.md), the open choices such as the folder that
    [themes](design.md#themes) come from, and then the first release.
 
-The owner set this order on Dec 22, 2026. New screens still get a [design round](../AGENTS.md#design-round) first.
+The owner set this order on Dec 22, 2026, and left the design of these screens to the agent. They keep
+the keys and patterns that Qubix has, and each choice is recorded in the [design](design.md) with its
+reason. Risky changes to the device and version tags still need the owner's yes.
+
+Also decided on Dec 22, 2026, not built yet: `Fn+J` takes a screenshot, external USB and Bluetooth
+keyboards work in Qubix, and `./qubix` checks an app before it goes on Qubix's own shelf in the Store.
+Nothing is published to the official Store.
 
 ## Later
 

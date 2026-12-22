@@ -140,14 +140,14 @@ fn favouriteKey(favourites: []const Favourite, name: []const u8) ?u8 {
     return favourite_keys[favouriteSlot(favourites, name) orelse return null];
 }
 
-/// An entry of the menu of a tile, or of an app of All apps, in the order they show. Removing an app
-/// isn't built. Its entry goes between hide and reset, and is offered in both menus.
+/// An entry of the menu of a tile, or of an app of All apps, in the order they show.
 const Entry = enum {
     add,
     hide_from,
     move,
     favourite,
     hide,
+    remove,
     reset,
 
     fn label(self: Entry) []const u8 {
@@ -157,6 +157,7 @@ const Entry = enum {
             .move => "Move",
             .favourite => "Favourite key",
             .hide => "Hide",
+            .remove => "Remove",
             .reset => "Reset Home",
         };
     }
@@ -203,6 +204,8 @@ pub const Home = struct {
     /// What the keys do, and what shows.
     mode: Mode = .tiles,
     menu: kit.TabsState = .{ .vertical = true },
+    /// Whether the app of the menu can be removed. See setRemovable.
+    removable: bool = false,
     /// Scrolls the name of the selected app when it is too long for its room.
     marquee: kit.Marquee = .{},
 
@@ -224,6 +227,10 @@ pub const Home = struct {
         open: App,
         /// Tiles moved, went or came back: the order is to be saved.
         ordered,
+        /// The same, and the tile that went is only in All apps now.
+        hidden,
+        /// Remove was chosen for the app of the menu, which stays open.
+        remove,
         /// The favourites changed: the settings are to be saved.
         favourites,
     };
@@ -247,6 +254,7 @@ pub const Home = struct {
     fn closeMenu(self: *Home) void {
         self.mode = .tiles;
         self.listed = null;
+        self.removable = false;
     }
 
     /// Puts back a tile that is being moved, and closes the menu.
@@ -341,6 +349,7 @@ pub const Home = struct {
                 // The settings keep a favourite as one word.
                 .favourite => Favourite.of(self.app().key()) != null,
                 .hide => !is_listed and self.layout.canHide(self.place),
+                .remove => self.removable,
                 .reset => !is_listed,
             };
             if (!is_offered) continue;
@@ -348,6 +357,29 @@ pub const Home = struct {
             count += 1;
         }
         return buffer[0..count];
+    }
+
+    /// Offers Remove in the open menu, or takes it away. The answer may come after the menu has opened,
+    /// so the selection stays on its entry.
+    pub fn setRemovable(self: *Home, on: bool) void {
+        if (self.mode != .menu or self.removable == on) return;
+        var buffer: [max_entries]Entry = undefined;
+        const selected = self.entries(&buffer)[self.menu.selected];
+        self.removable = on;
+        const shown = self.entries(&buffer);
+        self.menu.selected = std.mem.indexOfScalar(Entry, shown, selected) orelse @min(self.menu.selected, shown.len - 1);
+    }
+
+    /// Whether the app of the menu, or the selected one, was there before Qubix.
+    pub fn wasBefore(self: *const Home) bool {
+        return self.layout.before.isSet(self.listed orelse self.layout.page(self.place.page)[self.place.slot]);
+    }
+
+    /// Takes an app that came back as one from before Qubix, by its key.
+    pub fn takeBefore(self: *Home, key: []const u8) void {
+        const selected = self.app().key();
+        self.layout.takeBefore(self.layout.find(key) orelse return);
+        if (!self.select(selected)) self.place = self.layout.nearest(self.place);
     }
 
     fn choose(self: *Home, entry: Entry) Outcome {
@@ -365,8 +397,9 @@ pub const Home = struct {
                 // The selected tile stays so, unless it is the one that went.
                 if (!self.select(selected)) self.place = self.layout.nearest(self.place);
                 self.closeMenu();
-                return .ordered;
+                return if (entry == .hide) .hidden else .ordered;
             },
+            .remove => return .remove,
             .reset => self.mode = .{ .reset = .init(.{
                 .message = "Put the tiles back in their first order and show the hidden ones?",
                 .confirm_label = "Reset",
