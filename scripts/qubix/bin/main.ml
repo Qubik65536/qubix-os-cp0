@@ -20,7 +20,8 @@ let usage =
   push [<app>]           build Qubix OS and send it to the device as a test copy, beside the
                          one that is installed, and open it, or the app when given; when it
                          ends, the launcher from before comes back
-  package                build Qubix OS as a Debian package to install on the device
+  package                build Qubix OS as a Debian package, which stays on the device
+                         (--install to install it there too, over USB)
   stop                   quit Qubix OS on the device
   log                    show the log of Qubix OS on the device
   key <key>…             press keys in Qubix on the device, such as h i enter, ctrl+c or
@@ -91,6 +92,7 @@ let () =
     | [ "push" ] -> Qubix.Device.push ~root ~cwd None |> Result.map print_endline
     | [ "push"; app ] -> Qubix.Device.push ~root ~cwd (Some app) |> Result.map print_endline
     | [ "package" ] -> Qubix.Package.build ~root |> Result.map print_endline
+    | [ "package"; "--install" ] -> Qubix.Device.package ~root |> Result.map print_endline
     | [ "stop" ] -> Qubix.Device.stop () |> Result.map print_endline
     | [ "log" ] -> Qubix.Device.log () |> Result.map print_string
     | "key" :: keys -> Qubix.Device.key ~any:(List.mem "--any" keys) (List.filter (( <> ) "--any") keys)

@@ -302,6 +302,25 @@ let push ~root ~cwd app =
   let* _ = adb [ "shell"; "sh"; dir ^ "/device.sh"; "start"; app ] in
   Ok "A test copy of Qubix OS runs on the device, from ~/qubix-dev. ./qubix log shows its log, ./qubix screenshot takes a picture, ./qubix stop ends it, and the launcher from before comes back."
 
+(* Copies the package to the device and installs it there. apt skips a package whose version is
+   installed already, also when its content is new, unless it is told to reinstall. *)
+let install_package path =
+  let there = "/tmp/" ^ Filename.basename path in
+  let* _ = adb [ "push"; path; there ] in
+  let installed = adb [ "shell"; "DEBIAN_FRONTEND=noninteractive"; "apt-get"; "install"; "-y"; "--reinstall"; "--allow-downgrades"; there; "2>&1" ] in
+  let _ = adb [ "shell"; "rm"; "-f"; there ] in
+  let* said = installed in
+  let notes = List.filter (String.starts_with ~prefix:"Restart the device once") (String.split_on_char '\n' said) in
+  Ok
+    (String.concat "\n"
+       ("Installed Qubix OS on the device. Open it with the Qubix tile in the stock launcher. If it was open, it changes to this version when it starts next." :: List.map String.trim notes))
+
+(* Makes the package and installs it. The device is asked first, as the build takes minutes. *)
+let package ~root =
+  let* () = connected () in
+  let* path = Package.make ~root in
+  install_package path
+
 (* The keyboard's event file. Writing input events into it, as root, reaches every program that
    reads the keyboard, as if the keys were pressed. *)
 let keyboard = "/dev/input/by-path/platform-3f804000.i2c-event"

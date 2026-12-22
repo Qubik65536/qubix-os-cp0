@@ -121,7 +121,8 @@ let assemble ~version ~scripts ~files ~compress =
 let licences =
   [ "LICENSE"; "kit/assets/fonts/LICENSE.txt"; "kit/assets/fonts/LICENSE-fusion-pixel.txt"; "kit/assets/pinyin/LICENSE.txt"; "apps/christmas-tree/LICENSE" ]
 
-let build ~root =
+(* Makes the package and returns its path. *)
+let make ~root =
   let at path = Filename.concat root path in
   let read path = Files.read (at path) in
   let* version = version_of (read "build.zig.zon") in
@@ -134,4 +135,9 @@ let build ~root =
   let* package = assemble ~version ~scripts ~files:(files ~read ~licences ~programs) ~compress:(compressed [ "xz"; "-T1"; "-8"; "-c" ] ".xz") in
   let path = Filename.concat prefix (Printf.sprintf "%s_%s_%s.deb" name version architecture) in
   Files.write path package;
-  Ok (Printf.sprintf "%s, %d MB.\nOn the device: sudo apt install ./%s" path ((String.length package + 524288) / 1048576) (Filename.basename path))
+  Ok path
+
+let build ~root =
+  let* path = make ~root in
+  let size = (Unix.stat path).st_size in
+  Ok (Printf.sprintf "%s, %d MB.\nOn the device: sudo apt install ./%s\nOr over USB, all in one: ./qubix package --install" path ((size + 524288) / 1048576) (Filename.basename path))

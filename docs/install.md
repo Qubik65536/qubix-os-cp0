@@ -35,12 +35,7 @@ If your image already has a file of that name, it stays as it is.
 ## What you need
 
 - A CardputerZero with its stock system, Debian 13 for arm64.
-- The package, `qubix-os_0.1.0_arm64.deb`. **There is no release to download yet.** Build it from this repository:
-
-  ```sh
-  ./qubix package    # writes zig-out/package/qubix-os_0.1.0_arm64.deb
-  ```
-
+- A computer with this repository. **There is no release to download yet,** so you build the package yourself.
   [Building](building.md#what-you-need) says what to install for that. It also needs `xz`.
 - A way to the device, one of these:
   - **ADB:** a USB-C data cable in the right USB-C port, the side switch on **Slave**, and ADB switched on in the stock
@@ -49,22 +44,28 @@ If your image already has a file of that name, it stays as it is.
 
 ## Install
 
-**Over USB, with ADB:**
+**Over USB,** in the folder of the repository on your computer:
 
 ```sh
-adb push zig-out/package/qubix-os_0.1.0_arm64.deb /tmp/
-adb shell apt-get install -y /tmp/qubix-os_0.1.0_arm64.deb
+./qubix package --install
 ```
+
+This builds the package, copies it to the device and installs it. The first build takes some minutes.
+
+> [!NOTE]
+> `./qubix push` is something else: it sends a [test copy](qubix.md#three-places-for-qubix-os), which developers use to try
+> a change. A test copy doesn't start with the device and has no tile in the stock launcher.
 
 **Over SSH**, with your user and the address of the device:
 
 ```sh
+./qubix package    # writes zig-out/package/qubix-os_0.1.0_arm64.deb
 scp zig-out/package/qubix-os_0.1.0_arm64.deb ada@192.0.2.7:
 ssh -t ada@192.0.2.7 sudo apt install ./qubix-os_0.1.0_arm64.deb
 ```
 
 `apt` also offers programs that some apps use, such as `python3` for Python. Those that are missing are
-installed too, so the device needs the internet for it. Add `--no-install-recommends` to leave them out.
+installed too, so the device needs the internet for it. To leave them out, add `--no-install-recommends` to `apt install`.
 
 **Restart the device once** after the first installation if you use Bluetooth. Wi-Fi reads its settings only then.
 
@@ -108,7 +109,8 @@ Next boot  Qubix
 
 ## Update
 
-Install the newer package in the same way. A running Qubix OS goes on with the version before, so nothing that you have open
+Install the newer package in the same way. Your apps, settings and files stay. Over SSH, add `--reinstall` to `apt install` if
+the version number is still the same, or `apt` keeps the old one; `./qubix package --install` does that by itself. A running Qubix OS goes on with the version before, so nothing that you have open
 is lost. The new one starts with the device, or after `systemctl --user restart qubix.service`, which closes your apps.
 
 An update of the stock launcher doesn't take the screen from Qubix OS.

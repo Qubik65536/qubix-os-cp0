@@ -429,6 +429,7 @@ case "$2" in
 "^$FAKE/package/qubix-system") [ -e "$FAKE/installed-running" ] ;;
 *) exit 1 ;;
 esac|} );
+    ("apt-get", {|echo "$*" >"$FAKE/apt"; [ ! -e "$FAKE/refuse" ] || { echo "E: held"; exit 100; }; echo "Setting up"; echo "Restart the device once, so that it works."|});
     ("journalctl", {|echo "the log of the installed one"|});
   ]
 
@@ -537,6 +538,13 @@ let device_apps () =
   is "its log" "the log of the installed one" (Device.log ());
   check "its folder" (Device.apps () = Ok (at [ "user"; ".local"; "share"; "qubix"; "apps" ], [ "pet" ]));
   is "a built-in app of the package" "calculator comes with Qubix OS" (install "calculator");
+  let deb = at [ Printf.sprintf "qubix-test-%d.deb" (Unix.getpid ()) ] in
+  Files.write deb "package";
+  is "a package" "when it starts next.\nRestart the device once, so that it works." (Device.install_package deb);
+  check "also of the same version" (Str_find.contains (Files.read (at [ "apt" ])) "--reinstall");
+  check "its copy on the device is gone" (not (Sys.file_exists ("/tmp/" ^ Filename.basename deb)));
+  Files.write (at [ "refuse" ]) "";
+  is "a package that apt refuses" "E: held" (Device.install_package deb);
   Files.remove (at [ "user"; "qubix-dev" ]);
   is "without any push" "Installed pet on the device" (install "pet");
   check "no folder of a push is left" (not (Sys.file_exists (at [ "user"; "qubix-dev" ])));

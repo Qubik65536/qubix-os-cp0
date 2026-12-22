@@ -2160,6 +2160,10 @@ information and puts them into a package together with the files of [packaging](
 archive of two `tar` archives, and [archive.ml](../scripts/qubix/lib/archive.ml) writes both, so no Debian tools are needed.
 The files have no time in them: the same source gives the same package.
 
+`./qubix package --install` (`install_package` in [device.ml](../scripts/qubix/lib/device.ml)) copies the package to `/tmp` on the
+device and runs `apt-get install --reinstall` there, as root over ADB. Without `--reinstall`, `apt` says that a package of the same version is
+"already the newest" and keeps the old programs.
+
 Two launchers must never draw at once. Two files decide which one may:
 
 | File | What it says |

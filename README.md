@@ -75,7 +75,7 @@ You also need OCaml 5 with dune for `./qubix`, and `adb`. Switch ADB on in the s
 Everything goes into one folder, and the stock launcher stays as it is. See
 [Open Qubix OS on the device](docs/qubix.md#open-qubix-os-on-the-device).
 
-**To keep it,** `./qubix package` makes a Debian package. It installs Qubix OS beside the stock launcher, and either one can
+**To keep it,** `./qubix package --install` makes a Debian package and installs it over USB. It puts Qubix OS beside the stock launcher, and either one can
 start with the device. It has been tried on one device:
 [Installing Qubix OS](docs/install.md).
 

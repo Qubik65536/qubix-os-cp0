@@ -597,6 +597,7 @@ opened from Search and removed.
 | Choice | Why |
 | --- | --- |
 | `install --device` puts an app on the Qubix OS that you use at the moment: the [test copy](#names) while it runs, or else the installed one | Nobody should have to know in which folder each keeps its apps. Before, an app always went to the test copy, where the installed Qubix OS never looks |
+| `package --install` makes the package and installs it over USB, also over the same version | To keep Qubix OS took three commands, and `push`, the only short one, sent a test copy. `apt` alone skips a package of the same version |
 | `push <app>` always takes the app along to the test copy | It opens the app there next |
 | `log` shows the installed Qubix OS while that runs | The question is what happened on the screen just now |
 | Only the user may write to what these commands copy | ADB's shell lets everyone write to new files by default, and these are programs |
