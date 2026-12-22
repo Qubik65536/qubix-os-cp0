@@ -290,11 +290,11 @@ Switch ADB on in the Settings of the device, set the side switch to **Slave**, c
 ```
 
 Both build first, so you can skip the commands above.
-[The ./qubix command](qubix.md#open-qubix-os-on-the-device) says what they change on the device and
+[The ./qubix command](qubix.md#send-a-test-copy) says what they change on the device and
 how to undo it.
 
 **Without the cable.** The device also runs an SSH server. You can copy an app over the
-network instead, here for a [test copy](qubix.md#three-places-for-qubix-os) of Qubix OS. For the app `my-app`, in its folder, with the user name and
+network instead, here for a [test copy](qubix.md#which-command-do-i-need) of Qubix OS. For the app `my-app`, in its folder, with the user name and
 address of your device:
 
 ```sh

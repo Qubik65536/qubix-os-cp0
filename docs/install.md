@@ -7,8 +7,7 @@ everything back.
 > [!IMPORTANT]
 > **This is a test package.** It was installed, used and removed on one CardputerZero on Dec 22, 2026, and the
 > device started straight into Qubix OS. The [test results](hardware-tests.md#15-the-installed-package) say what is still open. To look at
-> Qubix OS without installing it, use [the emulator](../README.md#try-it-on-your-computer) or
-> [`./qubix push`](qubix.md#open-qubix-os-on-the-device).
+> Qubix OS without installing it, use [the emulator](../README.md#try-it-on-your-computer).
 
 **On this page:** [what changes](#what-changes-on-the-device) · [what you need](#what-you-need) ·
 [install](#install) · [open it](#open-it) · [which one starts](#choose-which-one-starts) ·
@@ -53,8 +52,8 @@ If your image already has a file of that name, it stays as it is.
 This builds the package, copies it to the device and installs it. The first build takes some minutes.
 
 > [!NOTE]
-> `./qubix push` is something else: it sends a [test copy](qubix.md#three-places-for-qubix-os), which developers use to try
-> a change. A test copy doesn't start with the device and has no tile in the stock launcher.
+> `./qubix push` is something else. It is for people who change Qubix OS itself: see
+> [Which command do I need?](qubix.md#which-command-do-i-need)
 
 **Over SSH**, with your user and the address of the device:
 
@@ -135,7 +134,7 @@ Recordings, photos, notes and songs are in the folders of your home folder that
 [Using Qubix OS](user-guide.md#where-your-files-are) lists. Settings are in `~/.config/qubix`, and installed apps in
 `~/.local/share/qubix/apps`.
 
-**If you develop on the device:** a [test copy](qubix.md#three-places-for-qubix-os), which `./qubix push` sends, keeps its files
+**If you develop on the device:** a [test copy](qubix.md#which-command-do-i-need), which `./qubix push` sends, keeps its files
 apart in `~/qubix-dev/home`. To take them along, copy them once as your user, before you open Qubix OS:
 
 ```sh
@@ -155,7 +154,7 @@ You can go on using a test copy beside Qubix OS. When it stops, the launcher fro
 | `qubix: nobody is logged in on this device.` | The command ran as root before your user's session began. Wait until the device has started |
 | `qubix: there is no stock launcher on this device.` | Its package, `applaunch`, isn't installed. Qubix OS is the only launcher then |
 | `E: Unable to locate package` | `apt` needs a path to the file, such as `./qubix-os_0.1.0_arm64.deb` |
-| Settings shows `None here` beside Start with | This is a [test copy](qubix.md#three-places-for-qubix-os), and the package isn't installed |
+| Settings shows `None here` beside Start with | This is a [test copy](qubix.md#which-command-do-i-need), and the package isn't installed |
 
 ---
 

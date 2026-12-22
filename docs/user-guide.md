@@ -34,8 +34,6 @@ its source, start with [The ./qubix command](qubix.md).
   computer can use the device, for ADB or as a keyboard.
 - **ADB** is a program on your computer that copies files to the device and runs commands there, over USB.
 - The **stock launcher** is the home screen that the device came with.
-- A **test copy** is a second Qubix OS on the device, which a developer sends over from a computer with `./qubix push` to try a
-  change. If you installed Qubix OS and nobody develops on your device, you have none and can skip those lines.
 
 ## Keys that work everywhere
 
@@ -291,9 +289,7 @@ All apps share one clipboard for text.
 The tables name the main keys. **Fn+H** in the app shows all of them. `~` is your home folder; see
 [where your files are](#where-your-files-are).
 
-**Self-checks.** Some apps have a check that you run in Terminal, such as `/usr/lib/qubix/qubix-gps --check`. In a
-test copy the programs are in the folder `qubix-dev/bin` of your user's home folder instead.
-
+**Self-checks.** Some apps have a check that you run in Terminal, such as `/usr/lib/qubix/qubix-gps --check`.
 [Settings](#settings) · [Files](#files) · [Terminal](#terminal) · [Network](#network) · [SSH](#ssh) ·
 [Tailscale](#tailscale) · [Keyboard](#keyboard) · [GPS](#gps) · [Satellites](#satellites) ·
 [Aircraft](#aircraft) · [Radio](#radio) · [Messages](#messages) ·
@@ -343,9 +339,7 @@ You can also press Space on Home and type a setting's name, such as `time zone`.
 | Choose which launcher starts with the device | Launcher | Z for the stock one, C for Qubix; only when [installed](install.md) |
 
 - **Your password:** Ethernet, the clock, the time zone, ADB and updates change the system, so they may
-  [ask for the password](#when-qubix-asks-for-your-password) of your account. In a test copy, networks, restarting and
-  turning off may ask too.
-- **Connected through Wi-Fi or ADB?** Turning that off ends your connection. You then need the device's
+  [ask for the password](#when-qubix-asks-for-your-password) of your account.- **Connected through Wi-Fi or ADB?** Turning that off ends your connection. You then need the device's
   own keys to turn it on.
 - **Networks with a user name**, as in offices, show `login`. Join them with `nmcli` in Terminal.
 - **Updates** can take long. Connect the charger, and don't turn the device off until they have ended;
@@ -802,8 +796,6 @@ keeps playing when you hold Esc to go Home. The songs in the pictures are invent
 adb push "My Album" /home/ada/Music/    # with your own user's name
 ```
 
-For a test copy, use `/home/ada/qubix-dev/home/Music/` instead.
-
 - **Files:** MP3, FLAC, Ogg, Opus, M4A and WAV, up to 5000 songs. The list is in order of artist, album and
   track, which come from the files. New songs show when you open Music again.
 - **Covers** come from the song's file, or from a picture in its folder: `cover.jpg`, `cover.png`,
@@ -1018,13 +1010,10 @@ programs, not only for this app. To end it sooner, run `sudo -k` in Terminal.
 | `~/.local/share/qubix` | installed apps |
 | `~/.local/state/qubix` | what apps remember, such as unsaved work of Editor |
 
-**In a test copy** `~` in this guide means `~/qubix-dev/home`. This keeps
-everything that the test copy writes in one folder, apart from your own files. Files shows that folder as
-`~` and Terminal starts in it, but the shell's own `~` is still your normal home folder. To copy
-photos to your computer:
+To copy photos to your computer:
 
 ```sh
-adb pull /home/ada/qubix-dev/home/photos    # with your own user's name
+adb pull /home/ada/photos    # with your own user's name
 ```
 
 ## A larger Chinese dictionary

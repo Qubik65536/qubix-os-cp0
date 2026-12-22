@@ -3947,6 +3947,8 @@ messages use these names and no others:
 | **your app** | in a folder on your computer, until you install it | an app that somebody makes with `./qubix new` |
 | **side switch**, on **Host** or **Slave** | on the case | chooses whether the device uses USB devices, or a computer uses the device |
 
+- The user guide doesn't mention the test copy at all: who only uses the device never meets it. [The ./qubix
+  command](qubix.md#which-command-do-i-need) starts with a table of what you want to do and the command for it.
 - "Installed Qubix OS" is only for a sentence that also speaks of the test copy.
 - A name says where the thing is or what it is for, not by which command it came there.
 - A new name goes into this table first, and is explained where a guide uses it first.

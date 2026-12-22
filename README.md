@@ -19,7 +19,7 @@ Rust or OCaml.
 - **An emulator** with all 46 keys of the device, for macOS, Linux and Windows. It is built and
   tested on all three, but has only been used on macOS.
 - **`./qubix`**, a command that creates apps, installs them in the emulator and on a device, and
-  opens Qubix OS on the device.
+  installs Qubix OS on the device.
 
 > [!IMPORTANT]
 > **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** The apps that need no extra hardware
@@ -65,19 +65,17 @@ the [UI kit catalogue](docs/catalogue.html) with **Download raw file** on GitHub
 ## Use it on a device
 
 You also need OCaml 5 with dune for `./qubix`, and `adb`. Switch ADB on in the stock Settings, set the side switch to
-**Slave** and connect the right USB-C port.
+**Slave** and connect the right USB-C port. Then, on the computer:
 
 ```sh
-./qubix push    # builds Qubix OS, sends a test copy and opens it
-./qubix stop    # ends it and brings the stock launcher back
+./qubix package --install    # installs Qubix OS on the device. The same command updates it
 ```
 
-Everything goes into one folder, and the stock launcher stays as it is. See
-[Open Qubix OS on the device](docs/qubix.md#open-qubix-os-on-the-device).
+Qubix OS is then a tile in the stock launcher. Either one can start with the device, and removing Qubix OS brings everything
+back. It has been tried on one device: see [Installing Qubix OS](docs/install.md).
 
-**To keep it,** `./qubix package --install` makes a Debian package and installs it over USB. It puts Qubix OS beside the stock launcher, and either one can
-start with the device. It has been tried on one device:
-[Installing Qubix OS](docs/install.md).
+**To change Qubix OS itself,** try your change with a [test copy](docs/qubix.md#send-a-test-copy) first: `./qubix push`
+sends it beside the Qubix OS that you use, and `./qubix stop` ends it.
 
 ## Make an app
 

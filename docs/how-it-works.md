@@ -2117,7 +2117,7 @@ open page. No Linux settings or network connections change.
 
 ## On the device
 
-[The ./qubix command](qubix.md#open-qubix-os-on-the-device) shows how to use Qubix OS on a device.
+[The ./qubix command](qubix.md#send-a-test-copy) shows how to use Qubix OS on a device.
 This part explains how it gets there.
 
 `./qubix push` ([device.ml](../scripts/qubix/lib/device.ml)) builds the root for arm64 Linux at
@@ -2141,7 +2141,7 @@ there. A small shell script, `device.sh`, does the work on the device:
 and whether the app is a built-in one, since a build takes longer than that. It then builds the
 app and copies its program, `app.conf` and `icon.txt` to `~/qubix-dev/incoming`. When all of them
 are there, the script gives them to the user and moves the folder to
-the apps of the [test copy](qubix.md#three-places-for-qubix-os) while that runs or when it is the only Qubix OS there, in
+the apps of the [test copy](qubix.md#which-command-do-i-need) while that runs or when it is the only Qubix OS there, in
 `~/qubix-dev/home/.local/share/qubix/apps/<name>`, or else to those of the installed one, in `~/.local/share/qubix/apps/<name>`. So Home never finds half an app. Home reads that
 folder at its start and each time an app leaves the front
 ([system.zig](../system/system.zig), `resumed`); nothing tells a Home in front about a new app.

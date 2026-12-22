@@ -33,7 +33,7 @@ to see a typed password, copying and moving in [Files](design.md#files), voice i
 | --- | --- |
 | The switches of Settings for Wi-Fi, Bluetooth, airplane mode, ADB and 5 V | They can cut the connection to the device |
 | Keyboard over USB, and Bluetooth LE with a computer. An iPhone works | They need a second device |
-| Music from another device | After the new package and a restart |
+| Music from another device, alone and together with Keyboard | The antenna settings are on the device since the restart of Dec 22, 2026 |
 | Songs from the Music folder, on the speaker and with headphones | They need the owner's ears and some songs |
 | A real USB or Bluetooth keyboard | It isn't at hand |
 | [Radio](design.md#radio) and [Aircraft](design.md#aircraft) | They need a USB receiver |

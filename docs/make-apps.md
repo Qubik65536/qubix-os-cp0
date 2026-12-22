@@ -64,7 +64,7 @@ USB-C port. `adb devices` then lists the device.
 ```
 
 Home shows a new app when you open any other app and leave it. If you use a
-[test copy](qubix.md#three-places-for-qubix-os), `./qubix stop` ends it and brings the stock launcher back. With
+[test copy](qubix.md#which-command-do-i-need), `./qubix stop` ends it and brings the stock launcher back. With
 [Qubix OS installed](install.md) you need none. Apps in OCaml have no build for the device yet.
 [The ./qubix command](qubix.md) shows each command with its output.
 

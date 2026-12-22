@@ -28,8 +28,8 @@ Write what you saw into the Result column, such as `ok` or what was different.
 
 ## Before you start
 
-1. Open Qubix OS on the device: [install it](install.md#install). A developer can use a
-   [test copy](qubix.md#three-places-for-qubix-os) instead, which `./qubix push` sends from the computer.
+1. Send a test copy: [install it](install.md#install). A developer can use a
+   [test copy](qubix.md#which-command-do-i-need) instead, which `./qubix push` sends from the computer.
 2. Open a shell **as your own user**, in Qubix's Terminal or over SSH. A shell from `adb shell` is
    root, so it doesn't show whether your user has the permission.
 3. Go to the programs: `cd /usr/lib/qubix`, or `cd ~/qubix-dev/bin` for a test copy.
@@ -513,6 +513,8 @@ everywhere: the signal is too strong, so take a shorter antenna and note it.
 | The same, until it has ended four times within a minute | The stock launcher comes back. `qubix launcher status` tells the reason | ok |
 | `./qubix push`, then `./qubix stop` | The launcher from before comes back | ok |
 | Home and All apps in Qubix OS | The official apps, and no tile for Qubix itself | ok |
+| `./qubix package --install` while Qubix OS runs, then one restart | Qubix OS goes on until the restart, and is back after it with Wi-Fi connected | ok, 50 s |
+| Look at the Qubix tile in the stock launcher | A cube in three colours | ok |
 | Set Qubix again, then `apt-get remove qubix-os` over ADB | The stock launcher at once, and after a restart. Its Qubix tile is gone | ok, without the restart |
 
 The results are from Dec 22, 2026, over ADB with written key events.

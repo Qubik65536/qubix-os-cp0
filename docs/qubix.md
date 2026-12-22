@@ -4,15 +4,35 @@
 CardputerZero. It is for people who build apps or try Qubix OS from this repository. To learn how
 to use the device itself, read [Using Qubix OS](user-guide.md).
 
-**On this page:** [what it needs](#what-it-needs) · [every command](#every-command) ·
-[try the emulator](#try-qubix-os-in-the-emulator) · [make an app](#make-an-app) · [three places for Qubix OS](#three-places-for-qubix-os) ·
+**On this page:** [which command do I need?](#which-command-do-i-need) · [what it needs](#what-it-needs) · [every command](#every-command) ·
+[try the emulator](#try-qubix-os-in-the-emulator) · [make an app](#make-an-app) ·
 [install an app](#install-an-app) · [test](#run-an-apps-tests) ·
 [check](#check-an-app-before-you-share-it) · [compare](#compare-apps) ·
-[open Qubix OS on the device](#open-qubix-os-on-the-device) ·
+[send a test copy](#send-a-test-copy) ·
 [make the Debian package](#make-the-debian-package) ·
 [check the device from your computer](#check-the-device-from-your-computer) ·
 [where files go](#where-files-go) · [environment variables](#environment-variables) ·
 [troubleshooting](#troubleshooting)
+
+## Which command do I need?
+
+| I want to | Command | What is on the device then |
+| --- | --- | --- |
+| **use Qubix OS**, or update it | `./qubix package --install` | Qubix OS. It stays |
+| **add an app that I wrote** | `./qubix install --device my-app` | the app, on Home of that Qubix OS |
+| **try a change to Qubix OS itself** | `./qubix push`, then `./qubix stop` | a test copy, until you stop it |
+| **try things without a device** | `./qubix run my-app` | nothing: this is the emulator on your computer |
+
+If you only write apps, you need the first two and never the test copy. The names, wherever these guides use them:
+
+| Name | Where it is | What it is |
+| --- | --- | --- |
+| **Qubix OS** | on the device | the one you use. It is installed from the package, stays there and can start with the device |
+| **test copy** | on the device, in the folder `~/qubix-dev` | a second Qubix OS that a developer sends over with `./qubix push` to try a change. It has its own apps, settings and files. When it stops, what was open before comes back |
+| **emulator** | on your computer | a window that imitates the device. It puts nothing on the device |
+
+Only one of them has the screen at a time. If Qubix OS isn't installed, the test copy is the only one on the device, and your
+apps go there.
 
 ## What it needs
 
@@ -52,7 +72,7 @@ the right USB-C port, and check that `adb devices` lists it.
 | `./qubix compare <app> <app>…` | checks that apps draw the same frames after the same keys | computer |
 | `./qubix package` | builds Qubix OS as a Debian package to install on the device | computer |
 | `./qubix package --install` | the same, and installs it on the device over USB | device |
-| `./qubix push` | builds Qubix OS, sends it to the device as a [test copy](#three-places-for-qubix-os) and opens it | device |
+| `./qubix push` | builds Qubix OS, sends it to the device as a [test copy](#which-command-do-i-need) and opens it | device |
 | `./qubix push <app>` | the same, with this app open | device |
 | `./qubix stop` | quits Qubix OS on the device; the stock launcher comes back | device |
 | `./qubix log` | shows the log of Qubix OS on the device | device |
@@ -116,19 +136,6 @@ outside `apps/` still takes the kit from this repository, so don't move either o
 
 [Making apps](make-apps.md) explains the files of the new app and how to go on from there.
 
-## Three places for Qubix OS
-
-The guides use one name for each:
-
-| Name | Where it is | What it is |
-| --- | --- | --- |
-| **Qubix OS** | on the device | the one you use. It is installed from the package, stays there and can start with the device |
-| **test copy** | on the device, in the folder `~/qubix-dev` | a second Qubix OS that a developer sends over with `./qubix push` to try a change. It has its own apps, settings and files. When it stops, what was open before comes back |
-| **emulator** | on your computer | a window that imitates the device. It puts nothing on the device |
-
-The test copy lets you try a change without touching the Qubix OS that you use. Only one of them has the screen at a time.
-Without the package, the test copy is the only Qubix OS on the device.
-
 ## Install an app
 
 **In the emulator.** `install` does what `run` does without opening the emulator.
@@ -144,7 +151,7 @@ Uninstalled my-app.
 ```
 
 **On the device.** Add `--device`. There must be a Qubix OS on the device already:
-[installed](install.md), or a [test copy](#open-qubix-os-on-the-device). `install --device`
+[installed](install.md), or a [test copy](#send-a-test-copy). `install --device`
 builds and sends only this app, which is much faster than a push. It doesn't stop Qubix or the
 app you have open there.
 
@@ -237,9 +244,9 @@ It works for the catalogues and the Counter starters. `--only Name,Name` picks d
 catalogue, and `--fuzz 100` presses random keys in 100 runs instead. When frames differ, it names
 the runs and the folder with the pictures.
 
-## Open Qubix OS on the device
+## Send a test copy
 
-This sends a [test copy](#three-places-for-qubix-os) and opens it. To keep Qubix OS on the device, [install it](install.md).
+This sends a [test copy](#which-command-do-i-need) and opens it. To keep Qubix OS on the device, [install it](install.md).
 
 ```console
 $ ./qubix push
@@ -294,7 +301,7 @@ Or over USB, all in one: ./qubix package --install
 
 `./qubix package --install` makes the package, copies it to the device over USB and installs it there. Use the same command for
 an update. This is the way to put Qubix OS on the device so that it stays; `./qubix push` only sends a
-[test copy](#three-places-for-qubix-os).
+[test copy](#which-command-do-i-need).
 
 The package installs beside the stock launcher, and either
 one can start with the device. [Installing Qubix OS](install.md) has the steps. The command needs `xz`, and builds without
@@ -357,8 +364,8 @@ Qubix, the command refuses, unless you add `--any`.
 | `setup-done.conf` | written by `push <app>`, to skip the greeting |
 | `incoming/` | an app while it is copied |
 
-So where [Using Qubix OS](user-guide.md) says `~/recordings`, a Qubix that `push` started uses
-`~/qubix-dev/home/recordings`. Commands that you type in Terminal still see the user's own home
+So where [Using Qubix OS](user-guide.md) says `~/recordings`, a test copy uses
+`~/qubix-dev/home/recordings`, and its programs, such as `qubix-gps`, are in `~/qubix-dev/bin`. Commands that you type in Terminal still see the user's own home
 folder in `$HOME`.
 
 ## Environment variables
