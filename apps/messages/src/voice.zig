@@ -401,9 +401,9 @@ pub const Sound = struct {
 
     /// Why nobody can talk here, if that is so.
     pub fn problem(self: *const Sound) ?Problem {
-        if (!self.has_codec) return .{ .title = "Voice needs codec2", .detail = "sudo apt install codec2" };
+        if (!self.has_codec) return .{ .title = "Voice needs codec2.", .detail = "sudo apt install codec2" };
         const microphone = &(self.microphone orelse return null);
-        return .{ .title = "No microphone", .detail = microphone.problem orelse return null };
+        return .{ .title = "There is no microphone.", .detail = microphone.problem orelse return null };
     }
 
     /// Starts a turn of mine. A turn before it that is still being sent ends as it is.
@@ -619,7 +619,7 @@ test "what is missing for voice is said" {
     sound.heard(&.{ .sender = 7, .packet = .{ .session = 1, .sequence = 0, .speech = @splat(0) } });
     try std.testing.expect(!sound.listener.isPlaying());
     setUpTrip(.{ .kind = .imitation, .input = "/no/such/file.wav" });
-    try std.testing.expectEqualStrings("No microphone", sound.problem().?.title);
+    try std.testing.expectEqualStrings("There is no microphone.", sound.problem().?.title);
 }
 
 test "with the real codec a turn sounds, and a gap doesn't break it" {

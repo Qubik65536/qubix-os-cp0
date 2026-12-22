@@ -1,5 +1,7 @@
 //! LoRa time on air, and the airtime budget that a region's duty cycle allows in an hour.
 //!
+//! It also has the regions, with the frequency and the settings that each allows.
+//!
 //! The formula is the one in the SX1261/2 datasheet (section 6.1.4, LoRa time-on-air).
 
 const std = @import("std");
@@ -60,41 +62,68 @@ pub const Settings = struct {
     }
 };
 
-/// Where the device is, which decides how much it may send. Neither profile is verified on a
-/// device yet: the frequencies are examples, and a device driver refuses to send until one is.
+/// Where the device is, which decides the channel, how the radio sends, and how long. The rules
+/// were read in the official texts on Dec 22, 2026. The README of Messages names the paragraphs.
+/// A country whose text couldn't be read isn't here.
 pub const Region = enum {
-    /// Europe, 868.0 to 868.6 MHz: 1 % of each hour, 36 s.
-    eu868,
-    /// North America, 902 to 928 MHz: no duty cycle, but at most 400 ms per packet.
-    us915,
+    /// USA and Canada, 902 to 928 MHz. A channel at least 500 kHz wide has no limit on time.
+    north_america,
+    /// 869.40 to 869.65 MHz: 10 % of each hour, which is 360 s.
+    europe,
+    /// 915 to 928 MHz, without a limit on time.
+    australia,
 
-    /// The share of an hour that the radio may send, in thousandths.
-    pub fn dutyPermille(self: Region) u32 {
+    pub const default: Region = .north_america;
+
+    /// The share of an hour that the radio may send, in percent.
+    pub fn dutyPercent(self: Region) u32 {
         return switch (self) {
-            .eu868 => 10,
-            .us915 => 1000,
+            .europe => 10,
+            .north_america, .australia => 100,
         };
     }
 
-    /// The longest packet allowed, in microseconds, if the region limits it.
-    pub fn maxPacketUs(self: Region) ?u64 {
-        return switch (self) {
-            .eu868 => null,
-            .us915 => 400_000,
-        };
+    pub fn hasLimit(self: Region) bool {
+        return self.dutyPercent() < 100;
     }
 
     pub fn frequencyHz(self: Region) u32 {
         return switch (self) {
-            .eu868 => 868_300_000,
-            .us915 => 915_000_000,
+            .north_america => 915_000_000,
+            .europe => 869_525_000,
+            .australia => 921_500_000,
+        };
+    }
+
+    /// How the radio sends there. All of them leave room for live speech in a private channel.
+    pub fn settings(self: Region) Settings {
+        return switch (self) {
+            .north_america, .australia => .{ .spreading_factor = 8, .bandwidth_hz = 500_000 },
+            // A quarter of a megahertz has to hold all of the signal, so 250 kHz would be too
+            // much. The maker of the radio advises a longer preamble below SF7.
+            .europe => .{ .spreading_factor = 6, .bandwidth_hz = 125_000, .preamble = 12 },
         };
     }
 
     pub fn label(self: Region) []const u8 {
         return switch (self) {
-            .eu868 => "EU868",
-            .us915 => "US915",
+            .north_america => "North America",
+            .europe => "Europe",
+            .australia => "Australia",
+        };
+    }
+
+    /// From the settings file or the environment, such as "north-america".
+    pub fn parse(text: []const u8) ?Region {
+        for (std.enums.values(Region)) |region| if (std.mem.eql(u8, text, region.key())) return region;
+        return null;
+    }
+
+    pub fn key(self: Region) []const u8 {
+        return switch (self) {
+            .north_america => "north-america",
+            .europe => "europe",
+            .australia => "australia",
         };
     }
 };
@@ -116,7 +145,12 @@ pub const Budget = struct {
     const slots = 61;
 
     pub fn init(region: Region) Budget {
-        return .{ .limit_us = hour_ms * 1000 * region.dutyPermille() / 1000 };
+        return .{ .limit_us = hour_ms * 1000 * region.dutyPercent() / 100 };
+    }
+
+    /// The user has chosen another region. What was sent in the last hour still counts.
+    pub fn change(self: *Budget, region: Region) void {
+        self.limit_us = init(region).limit_us;
     }
 
     fn isCurrent(self: *const Budget, slot: usize, now_minute: u64) bool {
@@ -200,30 +234,30 @@ test "low data rate optimisation follows the symbol time" {
     try std.testing.expect(!(Settings{ .spreading_factor = 11, .bandwidth_hz = 250_000 }).lowDataRateOptimisation());
 }
 
-test "the budget allows 36 s an hour in Europe, and frees it an hour later" {
-    var budget: Budget = .init(.eu868);
-    try std.testing.expectEqual(36_000_000, budget.limit_us);
+test "the budget allows 360 s an hour in Europe, and frees it an hour later" {
+    var budget: Budget = .init(.europe);
+    try std.testing.expectEqual(360_000_000, budget.limit_us);
     var now: u64 = 0;
     var sent: usize = 0;
-    // One second of airtime every minute until it is spent.
-    while (budget.allows(now, 1_000_000)) : (now += minute_ms) {
-        budget.spend(now, 1_000_000);
+    // Ten seconds of airtime every minute until it is spent.
+    while (budget.allows(now, 10_000_000)) : (now += minute_ms) {
+        budget.spend(now, 10_000_000);
         sent += 1;
     }
     try std.testing.expectEqual(36, sent);
     try std.testing.expectEqual(0, budget.remaining(now));
     // The first second frees when the whole of its minute is an hour old.
-    const wait = budget.waitMs(now, 1_000_000);
+    const wait = budget.waitMs(now, 10_000_000);
     try std.testing.expectEqual(hour_ms + minute_ms - now, wait);
-    try std.testing.expect(budget.allows(now + wait, 1_000_000));
-    try std.testing.expect(!budget.allows(now + wait - 1, 1_000_000));
+    try std.testing.expect(budget.allows(now + wait, 10_000_000));
+    try std.testing.expect(!budget.allows(now + wait - 1, 10_000_000));
     try std.testing.expectEqual(0, budget.used(now + 2 * hour_ms));
 }
 
 test "no hour holds more than the limit, wherever in a minute the sending starts" {
     // All of it in the last moment of a minute, and again as soon as the budget allows.
     for ([_]u64{ 0, 1, minute_ms / 2, minute_ms - 1 }) |start| {
-        var budget: Budget = .init(.eu868);
+        var budget: Budget = .init(.europe);
         budget.spend(start, budget.limit_us);
         const next = start + budget.waitMs(start, 1);
         try std.testing.expect(next - start >= hour_ms);
@@ -234,9 +268,35 @@ test "no hour holds more than the limit, wherever in a minute the sending starts
 }
 
 test "the budget never goes below zero" {
-    var budget: Budget = .init(.eu868);
-    budget.spend(0, 50_000_000);
+    var budget: Budget = .init(.europe);
+    budget.spend(0, 500_000_000);
     try std.testing.expectEqual(0, budget.remaining(0));
     try std.testing.expectEqual(hour_ms + minute_ms, budget.waitMs(0, 40_000_000));
-    try std.testing.expectEqual(hour_ms * 1000, Budget.init(.us915).limit_us);
+    try std.testing.expectEqual(hour_ms * 1000, Budget.init(.north_america).limit_us);
+}
+
+test "every region leaves room for live speech in a private channel, on the frequencies it allows" {
+    for (std.enums.values(Region)) |region| {
+        const settings = region.settings();
+        // 67 bytes carry 160 ms of speech there.
+        try std.testing.expect(settings.timeOnAirUs(67) < 80_000);
+        const low = region.frequencyHz() - settings.bandwidth_hz / 2;
+        const high = region.frequencyHz() + settings.bandwidth_hz / 2;
+        const band: [2]u32 = switch (region) {
+            .north_america => .{ 902_000_000, 928_000_000 },
+            .europe => .{ 869_400_000, 869_650_000 },
+            .australia => .{ 915_000_000, 928_000_000 },
+        };
+        try std.testing.expect(low >= band[0] and high <= band[1]);
+        if (region == .north_america) try std.testing.expect(settings.bandwidth_hz >= 500_000);
+        try std.testing.expectEqual(region, Region.parse(region.key()));
+    }
+    try std.testing.expectEqual(null, Region.parse("us915"));
+}
+
+test "what was sent still counts in another region" {
+    var budget: Budget = .init(.north_america);
+    budget.spend(0, 300_000_000);
+    budget.change(.europe);
+    try std.testing.expectEqual(60_000_000, budget.remaining(0));
 }

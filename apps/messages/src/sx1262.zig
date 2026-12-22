@@ -7,7 +7,11 @@
 //! hangs on a switch that a small chip on the I2C bus turns on. The older cap for 868 MHz has
 //! neither, so without that chip the driver goes on.
 //!
-//! It only listens. Sending waits for a verified regional profile, as the design asks.
+//! It listens all the time, except while it sends. After a packet the chip rests in standby until
+//! `receive` or `transmitting` looks at it, so the app looks often while a packet goes out.
+//!
+//! `Traffic` sends and receives with any chip that takes commands, so the tests run it with a
+//! made-up one.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -38,10 +42,10 @@ pub const Command = struct {
 pub const irq = struct {
     pub const tx_done: u16 = 1 << 0;
     pub const rx_done: u16 = 1 << 1;
+    pub const preamble_detected: u16 = 1 << 2;
+    pub const header_valid: u16 = 1 << 4;
     pub const header_error: u16 = 1 << 5;
     pub const crc_error: u16 = 1 << 6;
-    pub const cad_done: u16 = 1 << 7;
-    pub const cad_detected: u16 = 1 << 8;
     pub const timeout: u16 = 1 << 9;
     pub const all: u16 = 0x03FF;
 };
@@ -169,6 +173,30 @@ pub const commands = struct {
         return .of(&.{ 0x15, 0, 0 });
     }
 
+    /// The amplifier of the SX1262 for its highest power, 22 dBm, from table 13-21.
+    pub fn setPaConfig() Command {
+        return .of(&.{ 0x95, 0x04, 0x07, 0x00, 0x01 });
+    }
+
+    /// The power in dBm, reached within 200 us.
+    pub fn setTxParams(dbm: i8) Command {
+        return .of(&.{ 0x8E, @bitCast(dbm), 0x04 });
+    }
+
+    /// Sends the packet in the buffer. The chip gives up after `timeout_ms`.
+    pub fn setTx(timeout_ms: u32) Command {
+        const steps = be24(timeout_ms * 64); // steps of 15.625 us
+        return .of(&.{ 0x83, steps[0], steps[1], steps[2] });
+    }
+
+    pub fn readRegister(address: u16) Command {
+        return .of(&.{ 0x1D, @truncate(address >> 8), @truncate(address), 0, 0 });
+    }
+
+    pub fn writeRegister(address: u16, value: u8) Command {
+        return .of(&.{ 0x0D, @truncate(address >> 8), @truncate(address), value });
+    }
+
     pub fn setRegulatorDcDc() Command {
         return .of(&.{ 0x96, 0x01 });
     }
@@ -184,8 +212,17 @@ pub const commands = struct {
     }
 };
 
+/// What the chip sends with. An antenna adds about 2 dB, and every region allows more than both.
+const power_dbm = 22;
+/// Registers that the datasheet corrects in chapter 15.
+const modulation_register = 0x0889;
+const clamp_register = 0x08D8;
+
+/// What ends up in the interrupt flags: a packet came or went, or one is coming in.
+const watched = irq.tx_done | irq.rx_done | irq.preamble_detected | irq.header_valid | irq.crc_error | irq.header_error | irq.timeout;
+
 /// The setup before listening, in the order of datasheet section 14.
-pub fn setupSequence(settings: airtime.Settings, frequency_hz: u32) [14]Command {
+pub fn setupSequence(settings: airtime.Settings, frequency_hz: u32) [16]Command {
     return .{
         commands.setStandby(),
         commands.setDio3AsTcxo(5000),
@@ -200,7 +237,9 @@ pub fn setupSequence(settings: airtime.Settings, frequency_hz: u32) [14]Command 
         commands.setModulationParams(settings),
         commands.setPacketParams(settings, 255),
         commands.setPrivateSyncWord(),
-        commands.setDioIrqParams(irq.rx_done | irq.crc_error | irq.header_error | irq.timeout),
+        commands.setPaConfig(),
+        commands.setTxParams(power_dbm),
+        commands.setDioIrqParams(watched),
     };
 }
 
@@ -234,6 +273,115 @@ pub const antenna = struct {
 /// be from an earlier packet, so it says nothing about this one.
 fn hasGoodPacket(flags: u16) bool {
     return flags & irq.rx_done != 0 and flags & irq.crc_error == 0;
+}
+
+fn flagsOf(answer: [16]u8) u16 {
+    return (@as(u16, answer[2]) << 8) | answer[3];
+}
+
+/// A louder signal than this on the channel is someone else's, in dBm.
+const busy_dbm = -80;
+
+/// Sending and receiving over a chip that has `command(Command) ![16]u8` and
+/// `transfer(out, in) !void`.
+pub const Traffic = struct {
+    settings: airtime.Settings,
+    /// A packet goes out, and should be gone by then.
+    sending_until_ms: ?u64 = null,
+    /// When the packet that comes in was first noticed.
+    hearing_since_ms: ?u64 = null,
+
+    fn longestMs(self: *const Traffic) u64 {
+        return self.settings.timeOnAirUs(frame.max_packet) / 1000 + 50;
+    }
+
+    /// Sets the chip up and starts to listen. It may be in the middle of something.
+    pub fn start(self: *Traffic, chip: anytype, frequency_hz: u32) !void {
+        for (setupSequence(self.settings, frequency_hz)) |step| _ = try chip.command(step);
+        // Section 15.2: without this the chip lowers its power more than it has to when the
+        // antenna doesn't match well.
+        const clamp = (try chip.command(commands.readRegister(clamp_register)))[4];
+        _ = try chip.command(commands.writeRegister(clamp_register, clamp | 0x1E));
+        try self.listen(chip);
+    }
+
+    fn listen(self: *Traffic, chip: anytype) !void {
+        self.sending_until_ms = null;
+        self.hearing_since_ms = null;
+        _ = try chip.command(commands.setPacketParams(self.settings, 255));
+        _ = try chip.command(commands.clearIrqStatus(irq.all));
+        _ = try chip.command(commands.setRxContinuous());
+    }
+
+    pub fn send(self: *Traffic, chip: anytype, bytes: []const u8, now_ms: u64) !void {
+        // Listening is what the chip goes back to, whatever fails.
+        errdefer self.sending_until_ms = now_ms;
+        _ = try chip.command(commands.setStandby());
+        // Section 15.1: bit 2 is clear at 500 kHz and set at every other bandwidth.
+        const register = (try chip.command(commands.readRegister(modulation_register)))[4];
+        _ = try chip.command(commands.writeRegister(modulation_register, if (self.settings.bandwidth_hz == 500_000) register & ~@as(u8, 4) else register | 4));
+        var out: [2 + frame.max_packet]u8 = undefined;
+        var in: [2 + frame.max_packet]u8 = undefined;
+        out[0..2].* = .{ 0x0E, 0 };
+        @memcpy(out[2..][0..bytes.len], bytes);
+        try chip.transfer(out[0 .. 2 + bytes.len], in[0 .. 2 + bytes.len]);
+        _ = try chip.command(commands.setPacketParams(self.settings, @intCast(bytes.len)));
+        _ = try chip.command(commands.clearIrqStatus(irq.all));
+        const lasts_ms: u32 = @intCast(self.settings.timeOnAirUs(bytes.len) / 1000 + 20);
+        _ = try chip.command(commands.setTx(lasts_ms));
+        self.sending_until_ms = now_ms + lasts_ms + 50;
+    }
+
+    /// Whether a packet still goes out. When it is gone, the chip listens again.
+    pub fn transmitting(self: *Traffic, chip: anytype, now_ms: u64) bool {
+        const until = self.sending_until_ms orelse return false;
+        const flags = flagsOf(chip.command(commands.getIrqStatus()) catch return now_ms < until);
+        if (flags & (irq.tx_done | irq.timeout) == 0 and now_ms < until) return true;
+        self.listen(chip) catch {
+            // Tried again at the next look.
+            self.sending_until_ms = now_ms;
+        };
+        return false;
+    }
+
+    /// Whether a packet comes in, or something else is loud on the channel.
+    pub fn channelBusy(self: *Traffic, chip: anytype, now_ms: u64) bool {
+        if (self.sending_until_ms != null) return true;
+        const flags = flagsOf(chip.command(commands.getIrqStatus()) catch return false);
+        if (flags & irq.rx_done == 0 and flags & (irq.preamble_detected | irq.header_valid) != 0) {
+            const since = self.hearing_since_ms orelse now_ms;
+            self.hearing_since_ms = since;
+            if (now_ms - since < self.longestMs()) return true;
+            // No packet takes that long, so it was noise.
+            _ = chip.command(commands.clearIrqStatus(irq.all)) catch {};
+        }
+        self.hearing_since_ms = null;
+        return (signalOf(chip) catch return false) > busy_dbm;
+    }
+
+    pub fn receive(self: *Traffic, chip: anytype, now_ms: u64, buffer: *[frame.max_packet]u8) ?[]const u8 {
+        if (self.transmitting(chip, now_ms)) return null;
+        const flags = flagsOf(chip.command(commands.getIrqStatus()) catch return null);
+        if (flags & irq.rx_done == 0) return null;
+        defer _ = chip.command(commands.clearIrqStatus(irq.all)) catch {};
+        self.hearing_since_ms = null;
+        if (!hasGoodPacket(flags)) return null;
+        const info = chip.command(commands.getRxBufferStatus()) catch return null;
+        const length = info[2];
+        if (length == 0 or length > frame.max_packet) return null;
+        var out: [3 + frame.max_packet]u8 = @splat(0);
+        const header = commands.readBufferHeader(info[3]);
+        @memcpy(out[0..3], header.slice());
+        var in: [3 + frame.max_packet]u8 = undefined;
+        chip.transfer(out[0 .. 3 + length], in[0 .. 3 + length]) catch return null;
+        @memcpy(buffer[0..length], in[3..][0..length]);
+        return buffer[0..length];
+    }
+};
+
+/// The signal strength on the channel now, in dBm.
+fn signalOf(chip: anytype) !i16 {
+    return -@as(i16, (try chip.command(commands.getRssiInst()))[2]) >> 1;
 }
 
 /// Linux's struct gpio_v2_line_config: flags for every line, and up to ten exceptions.
@@ -313,6 +461,7 @@ const LinuxDevice = struct {
     spi: kit.spi.Device,
     reset: i32,
     busy: i32,
+    traffic: Traffic,
 
     const linux = std.os.linux;
     const IOCTL = linux.IOCTL;
@@ -393,7 +542,7 @@ const LinuxDevice = struct {
         const spi = kit.spi.Device.open(wiring.spi, 0, spi_speed_hz) catch return error.SpiUnavailable;
         errdefer spi.close();
 
-        const device: LinuxDevice = .{ .spi = spi, .reset = reset, .busy = busy };
+        var device: LinuxDevice = .{ .spi = spi, .reset = reset, .busy = busy, .traffic = .{ .settings = settings } };
         found.has_antenna_switch = turnAntennaOn(wiring.i2c);
         setLine(reset, false);
         sleepUs(20_000);
@@ -401,17 +550,20 @@ const LinuxDevice = struct {
         sleepUs(10_000);
         found.status = (try device.command(commands.getStatus()))[1];
         if (!isStandby(found.status)) return error.NoRadio;
-        for (setupSequence(settings, frequency_hz)) |step| _ = try device.command(step);
+        try device.traffic.start(&device, frequency_hz);
         const errors = try device.command(commands.getDeviceErrors());
         found.errors = (@as(u16, errors[2]) << 8) | errors[3];
-        _ = try device.command(commands.clearIrqStatus(irq.all));
-        _ = try device.command(commands.setRxContinuous());
         return device;
     }
 
-    /// The signal strength on the channel now, in dBm.
     pub fn signal(self: *const LinuxDevice) !i16 {
-        return -@as(i16, (try self.command(commands.getRssiInst()))[2]) >> 1;
+        return signalOf(self);
+    }
+
+    /// Changes to the frequency and the settings of another region.
+    pub fn tune(self: *LinuxDevice, settings: airtime.Settings, frequency_hz: u32) !void {
+        self.traffic = .{ .settings = settings };
+        try self.traffic.start(self, frequency_hz);
     }
 
     /// Leaves the radio asleep and the pins as inputs.
@@ -423,35 +575,21 @@ const LinuxDevice = struct {
         _ = linux.close(self.reset);
     }
 
-    pub fn transmitting(_: *const LinuxDevice, _: u64) bool {
-        return false;
+    pub fn transmitting(self: *LinuxDevice, now_ms: u64) bool {
+        return self.traffic.transmitting(self, now_ms);
     }
 
-    /// Channel activity detection would stop listening, so it comes with sending.
-    pub fn channelBusy(_: *LinuxDevice, _: u64) bool {
-        return false;
+    pub fn channelBusy(self: *LinuxDevice, now_ms: u64) bool {
+        return self.traffic.channelBusy(self, now_ms);
     }
 
-    pub fn send(_: *LinuxDevice, _: []const u8, _: u64) error{RegionNotVerified}!void {
-        return error.RegionNotVerified;
+    pub fn send(self: *LinuxDevice, bytes: []const u8, now_ms: u64) error{ Transmitting, RadioFailed }!void {
+        if (self.transmitting(now_ms)) return error.Transmitting;
+        self.traffic.send(self, bytes, now_ms) catch return error.RadioFailed;
     }
 
-    pub fn receive(self: *LinuxDevice, _: u64, buffer: *[frame.max_size]u8) ?[]const u8 {
-        const status = self.command(commands.getIrqStatus()) catch return null;
-        const flags = (@as(u16, status[2]) << 8) | status[3];
-        if (flags & irq.rx_done == 0) return null;
-        defer _ = self.command(commands.clearIrqStatus(irq.all)) catch {};
-        if (!hasGoodPacket(flags)) return null;
-        const info = self.command(commands.getRxBufferStatus()) catch return null;
-        const length = info[2];
-        if (length == 0 or length > frame.max_size) return null;
-        var out: [3 + frame.max_size]u8 = @splat(0);
-        const header = commands.readBufferHeader(info[3]);
-        @memcpy(out[0..3], header.slice());
-        var in: [3 + frame.max_size]u8 = undefined;
-        self.transfer(out[0 .. 3 + length], in[0 .. 3 + length]) catch return null;
-        @memcpy(buffer[0..length], in[3..][0..length]);
-        return buffer[0..length];
+    pub fn receive(self: *LinuxDevice, now_ms: u64, buffer: *[frame.max_packet]u8) ?[]const u8 {
+        return self.traffic.receive(self, now_ms, buffer);
     }
 };
 
@@ -465,9 +603,13 @@ const NoDevice = struct {
         return error.Unsupported;
     }
 
+    pub fn tune(_: *NoDevice, _: airtime.Settings, _: u32) !void {
+        return error.Unsupported;
+    }
+
     pub fn close(_: *NoDevice) void {}
 
-    pub fn transmitting(_: *const NoDevice, _: u64) bool {
+    pub fn transmitting(_: *NoDevice, _: u64) bool {
         return false;
     }
 
@@ -475,11 +617,11 @@ const NoDevice = struct {
         return false;
     }
 
-    pub fn send(_: *NoDevice, _: []const u8, _: u64) error{RegionNotVerified}!void {
-        return error.RegionNotVerified;
+    pub fn send(_: *NoDevice, _: []const u8, _: u64) error{ Transmitting, RadioFailed }!void {
+        return error.RadioFailed;
     }
 
-    pub fn receive(_: *NoDevice, _: u64, _: *[frame.max_size]u8) ?[]const u8 {
+    pub fn receive(_: *NoDevice, _: u64, _: *[frame.max_packet]u8) ?[]const u8 {
         return null;
     }
 };
@@ -499,7 +641,9 @@ test "the modem and packet settings are written as the datasheet lays them out" 
     try std.testing.expectEqualSlices(u8, &.{ 0x8B, 12, 0x04, 0x01, 1 }, commands.setModulationParams(.{ .spreading_factor = 12, .bandwidth_hz = 125_000 }).slice());
     try std.testing.expectEqualSlices(u8, &.{ 0x8C, 0, 8, 0, 255, 1, 0 }, commands.setPacketParams(settings, 255).slice());
     try std.testing.expectEqualSlices(u8, &.{ 0x97, 0x06, 0x00, 0x01, 0x40 }, commands.setDio3AsTcxo(5000).slice());
-    try std.testing.expectEqualSlices(u8, &.{ 0x08, 0x02, 0x62, 0x02, 0x62, 0, 0, 0, 0 }, commands.setDioIrqParams(irq.rx_done | irq.crc_error | irq.header_error | irq.timeout).slice());
+    try std.testing.expectEqualSlices(u8, &.{ 0x08, 0x02, 0x77, 0x02, 0x77, 0, 0, 0, 0 }, commands.setDioIrqParams(watched).slice());
+    try std.testing.expectEqualSlices(u8, &.{ 0x8E, 22, 0x04 }, commands.setTxParams(power_dbm).slice());
+    try std.testing.expectEqualSlices(u8, &.{ 0x83, 0x00, 0x19, 0x00 }, commands.setTx(100).slice());
 }
 
 test "the setup starts in standby and ends with the interrupts" {
@@ -560,4 +704,118 @@ test "the Linux structures have the kernel's sizes" {
     try std.testing.expectEqual(272, @sizeOf(GpioLineConfig));
     try std.testing.expectEqual(592, @sizeOf(GpioLineRequest));
     try std.testing.expectEqual(16, @sizeOf(GpioLineValues));
+}
+
+/// A made-up chip that keeps what the datasheet says a command changes.
+const FakeChip = struct {
+    mode: enum { standby, listening, sending } = .standby,
+    flags: u16 = 0,
+    buffer: [256]u8 = @splat(0),
+    payload: u8 = 0,
+    registers: [2]u8 = .{ 0x04, 0x00 },
+    signal_dbm: i16 = -110,
+    received: u8 = 0,
+    is_broken: bool = false,
+    sent: usize = 0,
+
+    fn register(self: *FakeChip, high: u8, low: u8) *u8 {
+        return &self.registers[@intFromBool((@as(u16, high) << 8 | low) == clamp_register)];
+    }
+
+    fn command(self: *FakeChip, asked: Command) ![16]u8 {
+        if (self.is_broken) return error.SpiFailed;
+        var answer: [16]u8 = @splat(0);
+        const bytes = asked.slice();
+        switch (bytes[0]) {
+            0x80 => self.mode = .standby,
+            0x82 => self.mode = .listening,
+            0x83 => {
+                self.mode = .sending;
+                self.sent += 1;
+            },
+            0x8C => self.payload = bytes[4],
+            0x02 => self.flags &= ~((@as(u16, bytes[1]) << 8) | bytes[2]),
+            0x12 => answer[2..4].* = .{ @truncate(self.flags >> 8), @truncate(self.flags) },
+            0x13 => answer[2..4].* = .{ self.received, 0 },
+            0x15 => answer[2] = @intCast(-self.signal_dbm * 2),
+            0x1D => answer[4] = self.register(bytes[1], bytes[2]).*,
+            0x0D => if (bytes.len == 4) {
+                self.register(bytes[1], bytes[2]).* = bytes[3];
+            },
+            else => {},
+        }
+        return answer;
+    }
+
+    fn transfer(self: *FakeChip, out: []const u8, in: []u8) !void {
+        if (self.is_broken) return error.SpiFailed;
+        switch (out[0]) {
+            0x0E => @memcpy(self.buffer[out[1]..][0 .. out.len - 2], out[2..]),
+            0x1E => @memcpy(in[3..], self.buffer[out[1]..][0 .. in.len - 3]),
+            else => return error.TestUnexpectedResult,
+        }
+    }
+
+    fn hear(self: *FakeChip, bytes: []const u8) void {
+        @memcpy(self.buffer[0..bytes.len], bytes);
+        self.received = @intCast(bytes.len);
+        self.flags |= irq.rx_done;
+    }
+};
+
+test "a packet goes out, and the radio listens again when it is gone" {
+    for ([_]airtime.Region{ .north_america, .europe }) |region| {
+        var chip: FakeChip = .{};
+        var traffic: Traffic = .{ .settings = region.settings() };
+        try traffic.start(&chip, region.frequencyHz());
+        try std.testing.expectEqual(.listening, chip.mode);
+        try std.testing.expectEqual(0x1E, chip.registers[1]);
+        try traffic.send(&chip, "Got it", 1000);
+        try std.testing.expectEqual(.sending, chip.mode);
+        try std.testing.expectEqual(6, chip.payload);
+        try std.testing.expectEqualStrings("Got it", chip.buffer[0..6]);
+        try std.testing.expectEqual(@as(u8, if (region == .north_america) 0 else 4), chip.registers[0]);
+        var buffer: [frame.max_packet]u8 = undefined;
+        try std.testing.expectEqual(null, traffic.receive(&chip, 1005, &buffer));
+        try std.testing.expect(traffic.transmitting(&chip, 1005) and traffic.channelBusy(&chip, 1005));
+        chip.flags |= irq.tx_done;
+        try std.testing.expect(!traffic.transmitting(&chip, 1020));
+        try std.testing.expectEqual(.listening, chip.mode);
+        try std.testing.expectEqual(255, chip.payload);
+        chip.hear("Thanks");
+        try std.testing.expectEqualStrings("Thanks", traffic.receive(&chip, 1050, &buffer).?);
+        try std.testing.expectEqual(null, traffic.receive(&chip, 1060, &buffer));
+    }
+}
+
+test "a chip that never says that it has sent doesn't stop the radio" {
+    var chip: FakeChip = .{};
+    var traffic: Traffic = .{ .settings = .{} };
+    try traffic.start(&chip, 915_000_000);
+    try traffic.send(&chip, "Got it", 0);
+    try std.testing.expect(traffic.transmitting(&chip, 50));
+    try std.testing.expect(!traffic.transmitting(&chip, 1000));
+    try std.testing.expectEqual(.listening, chip.mode);
+    // The cap fails for a moment while a packet goes out.
+    chip.is_broken = true;
+    try std.testing.expectError(error.SpiFailed, traffic.send(&chip, "Got it", 1000));
+    chip.is_broken = false;
+    chip.mode = .standby;
+    try std.testing.expect(!traffic.transmitting(&chip, 1010));
+    try std.testing.expectEqual(.listening, chip.mode);
+}
+
+test "the channel is busy while a packet comes in or something is loud" {
+    var chip: FakeChip = .{};
+    var traffic: Traffic = .{ .settings = .{} };
+    try traffic.start(&chip, 915_000_000);
+    try std.testing.expect(!traffic.channelBusy(&chip, 0));
+    chip.signal_dbm = -60;
+    try std.testing.expect(traffic.channelBusy(&chip, 0));
+    chip.signal_dbm = -110;
+    chip.flags = irq.preamble_detected;
+    try std.testing.expect(traffic.channelBusy(&chip, 10));
+    // Noise that looked like the start of a packet.
+    try std.testing.expect(!traffic.channelBusy(&chip, 10 + traffic.longestMs()));
+    try std.testing.expectEqual(0, chip.flags);
 }

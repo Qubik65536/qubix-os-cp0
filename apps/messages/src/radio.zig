@@ -2,11 +2,12 @@
 //! simulated radio stands in for the cap in the emulator and the tests.
 
 const std = @import("std");
+const airtime = @import("airtime.zig");
 const frame = @import("frame.zig");
 const sim = @import("sim.zig");
 const sx1262 = @import("sx1262.zig");
 
-pub const SendError = error{ Transmitting, RegionNotVerified };
+pub const SendError = error{ Transmitting, RadioFailed };
 
 pub const Radio = union(enum) {
     simulated: *sim.Sim,
@@ -20,7 +21,7 @@ pub const Radio = union(enum) {
     }
 
     /// The next frame heard by now, copied into `buffer`.
-    pub fn receive(self: Radio, now_ms: u64, buffer: *[frame.max_size]u8) ?[]const u8 {
+    pub fn receive(self: Radio, now_ms: u64, buffer: *[frame.max_packet]u8) ?[]const u8 {
         return switch (self) {
             inline else => |radio| radio.receive(now_ms, buffer),
         };
@@ -33,10 +34,12 @@ pub const Radio = union(enum) {
         };
     }
 
-    /// Whether a frame can go out at all. The cap may not send until a regional profile is
-    /// verified; its `send` refuses too.
-    pub fn maySend(self: Radio) bool {
-        return self == .simulated;
+    /// Changes to the frequency and the settings of a region.
+    pub fn tune(self: Radio, region: airtime.Region) !void {
+        switch (self) {
+            .simulated => |radio| radio.settings = region.settings(),
+            .device => |radio| try radio.tune(region.settings(), region.frequencyHz()),
+        }
     }
 
     pub fn transmitting(self: Radio, now_ms: u64) bool {

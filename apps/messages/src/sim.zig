@@ -38,7 +38,7 @@ pub const Faults = struct {
 };
 
 pub const Packet = struct {
-    bytes: [frame.max_size]u8 = undefined,
+    bytes: [frame.max_packet]u8 = undefined,
     len: usize = 0,
 
     fn of(bytes: []const u8) Packet {
@@ -119,7 +119,7 @@ pub const Folder = struct {
     }
 
     fn put(self: *Folder, bytes: []const u8) void {
-        var record: [1 + frame.max_size]u8 = undefined;
+        var record: [1 + frame.max_packet]u8 = undefined;
         record[0] = @intCast(bytes.len);
         @memcpy(record[1..][0..bytes.len], bytes);
         self.own.writePositionalAll(self.io, record[0 .. 1 + bytes.len], self.written) catch return;
@@ -129,10 +129,10 @@ pub const Folder = struct {
     fn takeFrom(self: *Folder, peer: *Peer) ?Packet {
         const file = self.dir.openFile(self.io, &peer.name, .{}) catch return null;
         defer file.close(self.io);
-        var record: [1 + frame.max_size]u8 = undefined;
+        var record: [1 + frame.max_packet]u8 = undefined;
         const length = file.readPositionalAll(self.io, &record, peer.offset) catch return null;
         // A record still being written waits for the next poll.
-        if (length == 0 or record[0] > frame.max_size or length < 1 + @as(usize, record[0])) return null;
+        if (length == 0 or record[0] > frame.max_packet or length < 1 + @as(usize, record[0])) return null;
         peer.offset += 1 + @as(usize, record[0]);
         return .of(record[1..][0..record[0]]);
     }
@@ -232,7 +232,7 @@ pub const Sim = struct {
     }
 
     /// The earliest frame that has been heard by now, if any.
-    pub fn receive(self: *Sim, now_ms: u64, buffer: *[frame.max_size]u8) ?[]const u8 {
+    pub fn receive(self: *Sim, now_ms: u64, buffer: *[frame.max_packet]u8) ?[]const u8 {
         self.pump(now_ms);
         var earliest: ?*?Delivery = null;
         for (&self.deliveries) |*slot| {
@@ -267,7 +267,7 @@ test "faults are read from the environment's text" {
 test "a frame is heard when its time on air ends, and the channel is busy meanwhile" {
     var air: Air = .{};
     var radios = pair(&air, .{}, .{}, 1);
-    var buffer: [frame.max_size]u8 = undefined;
+    var buffer: [frame.max_packet]u8 = undefined;
     // 13 bytes at SF7 and 250 kHz take 23.04 ms.
     try radios[0].send("Hello, radio!", 1000);
     try std.testing.expect(radios[0].transmitting(1000));
@@ -282,7 +282,7 @@ test "a frame is heard when its time on air ends, and the channel is busy meanwh
 test "loss drops about the share asked for" {
     var air: Air = .{};
     var radios = pair(&air, .{}, .{ .loss_percent = 30 }, 7);
-    var buffer: [frame.max_size]u8 = undefined;
+    var buffer: [frame.max_packet]u8 = undefined;
     var heard: usize = 0;
     var now: u64 = 0;
     for (0..1000) |_| {
@@ -296,7 +296,7 @@ test "loss drops about the share asked for" {
 test "late frames can overtake earlier ones, and every one still arrives once" {
     var air: Air = .{};
     var radios = pair(&air, .{}, .{ .late_ms = 2000 }, 3);
-    var buffer: [frame.max_size]u8 = undefined;
+    var buffer: [frame.max_packet]u8 = undefined;
     var now: u64 = 0;
     for (0..10) |index| {
         try radios[0].send(&.{@intCast(index)}, now);
@@ -334,7 +334,7 @@ test "a busy channel is busy for about the share asked for, the same at every lo
 test "a frame that arrives while sending is lost" {
     var air: Air = .{};
     var radios = pair(&air, .{}, .{}, 5);
-    var buffer: [frame.max_size]u8 = undefined;
+    var buffer: [frame.max_packet]u8 = undefined;
     try radios[0].send("one", 0);
     try radios[1].send("two", 0);
     try std.testing.expectEqual(null, radios[1].receive(1000, &buffer));
@@ -352,7 +352,7 @@ test "two copies talk through a folder" {
     var second = try Folder.open(io, path, 0x5A44);
     var a: Sim = .init(.{ .folder = &first }, .{}, .{}, 1);
     var b: Sim = .init(.{ .folder = &second }, .{}, .{}, 2);
-    var buffer: [frame.max_size]u8 = undefined;
+    var buffer: [frame.max_packet]u8 = undefined;
     // A frame is heard its time on air after the receiver finds it, so each side polls as the
     // app does with every tick.
     try a.send("over the folder", 0);

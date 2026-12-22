@@ -1,0 +1,169 @@
+//! What Messages keeps between launches: the region, the private channels and the one in use. It is
+//! a small file with the keys of the channels, so only the user can read it. The passwords aren't kept.
+//!
+//!     region north-america
+//!     channel 1f8b...64 digits... Friends
+//!     use 3405691582
+
+const builtin = @import("builtin");
+const std = @import("std");
+const kit = @import("kit");
+const airtime = @import("airtime.zig");
+const channels = @import("channel.zig");
+const links = @import("link.zig");
+
+const digits = 2 * @sizeOf(channels.Key);
+const max_file_size = 256 + links.max_channels * (16 + digits + channels.max_name);
+const header = "# Messages keeps its channels here. Who has a key can read the channel, so show it to nobody.\n";
+
+pub const Saved = struct {
+    region: ?airtime.Region = null,
+    joined: [links.max_channels]channels.Channel = undefined,
+    count: usize = 0,
+    /// The channel in use.
+    current: channels.Id = channels.open_id,
+
+    pub fn list(self: *const Saved) []const channels.Channel {
+        return self.joined[0..self.count];
+    }
+
+    pub fn find(self: *const Saved, id: channels.Id) ?usize {
+        for (self.list(), 0..) |*joined, index| if (joined.id() == id) return index;
+        return null;
+    }
+
+    pub fn nameOf(self: *const Saved, id: channels.Id) []const u8 {
+        return if (self.find(id)) |index| self.joined[index].name.get() else "Public";
+    }
+
+    /// False when there is no room. A channel that is there already stays as it is.
+    pub fn add(self: *Saved, added: channels.Channel) bool {
+        if (self.find(added.id()) != null) return true;
+        if (self.count == self.joined.len) return false;
+        self.joined[self.count] = added;
+        self.count += 1;
+        return true;
+    }
+
+    pub fn remove(self: *Saved, index: usize) void {
+        if (self.current == self.joined[index].id()) self.current = channels.open_id;
+        for (index..self.count - 1) |place| self.joined[place] = self.joined[place + 1];
+        self.count -= 1;
+        std.crypto.secureZero(u8, &self.joined[self.count].key);
+    }
+
+    fn take(self: *Saved, line: []const u8) ?void {
+        const space = std.mem.indexOfScalar(u8, line, ' ') orelse return null;
+        const value = line[space + 1 ..];
+        if (std.mem.eql(u8, line[0..space], "region")) {
+            self.region = airtime.Region.parse(value) orelse return null;
+        } else if (std.mem.eql(u8, line[0..space], "use")) {
+            self.current = std.fmt.parseInt(channels.Id, value, 10) catch return null;
+        } else if (std.mem.eql(u8, line[0..space], "channel")) {
+            if (value.len < digits + 2 or value[digits] != ' ') return null;
+            var channel: channels.Channel = .{ .name = .{}, .key = undefined };
+            _ = std.fmt.hexToBytes(&channel.key, value[0..digits]) catch return null;
+            channel.name.setForeign(value[digits + 1 ..]);
+            _ = self.add(channel);
+        }
+    }
+
+    /// Lines that say nothing are left out, so a damaged file loses no more than them.
+    pub fn parse(text: []const u8) Saved {
+        var saved: Saved = .{};
+        var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+        while (lines.next()) |line| if (line[0] != '#') saved.take(line) orelse {};
+        if (saved.find(saved.current) == null) saved.current = channels.open_id;
+        return saved;
+    }
+
+    fn write(self: *const Saved, out: *std.Io.Writer) !void {
+        try out.writeAll(header);
+        if (self.region) |region| try out.print("region {s}\n", .{region.key()});
+        for (self.list()) |*joined| try out.print("channel {x} {s}\n", .{ &joined.key, joined.name.get() });
+        if (self.current != channels.open_id) try out.print("use {d}\n", .{self.current});
+    }
+};
+
+/// The file, and null for its path where nothing is kept, as in the tests.
+pub const File = struct {
+    io: std.Io = undefined,
+    path: ?[]const u8 = null,
+
+    pub fn load(self: File) Saved {
+        var buffer: [max_file_size]u8 = undefined;
+        defer std.crypto.secureZero(u8, &buffer);
+        return .parse(std.Io.Dir.cwd().readFile(self.io, self.path orelse return .{}, &buffer) catch return .{});
+    }
+
+    /// Writes the file whole or not at all, for the user's eyes only.
+    pub fn save(self: File, saved: *const Saved) !void {
+        var buffer: [max_file_size]u8 = undefined;
+        defer std.crypto.secureZero(u8, &buffer);
+        var out: std.Io.Writer = .fixed(&buffer);
+        try saved.write(&out);
+        var file = try std.Io.Dir.cwd().createFileAtomic(self.io, self.path orelse return, .{
+            .permissions = if (builtin.os.tag == .windows) .default_file else .fromMode(0o600),
+            .make_path = true,
+            .replace = true,
+        });
+        defer file.deinit(self.io);
+        try file.file.writeStreamingAll(self.io, out.buffered());
+        try file.replace(self.io);
+    }
+};
+
+/// A channel for tests and pictures, without the slow way to its key.
+pub fn example(name: []const u8, byte: u8) channels.Channel {
+    return .{ .name = .init(name), .key = @splat(byte) };
+}
+
+test "region and channels come back from the file, which only the user can read" {
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = buffer[0..try directory.dir.realPath(io, &buffer)];
+    const path = try std.fs.path.join(std.testing.allocator, &.{ folder, "qubix", "messages.conf" });
+    defer std.testing.allocator.free(path);
+    const file: File = .{ .io = io, .path = path };
+    try std.testing.expectEqual(0, file.load().count);
+    var saved: Saved = .{ .region = .europe };
+    for (0..links.max_channels) |index| try std.testing.expect(saved.add(example("16 bytes of name", @intCast(index + 1))));
+    try std.testing.expect(!saved.add(example("One Too Many", 99)));
+    try std.testing.expect(saved.add(saved.joined[3]));
+    saved.current = saved.joined[2].id();
+    try file.save(&saved);
+    if (builtin.os.tag != .windows) {
+        const stat = try directory.dir.statFile(io, "qubix/messages.conf", .{});
+        try std.testing.expectEqual(0o600, stat.permissions.toMode() & 0o777);
+    }
+    const loaded = file.load();
+    try std.testing.expectEqual(.europe, loaded.region.?);
+    try std.testing.expectEqual(saved.current, loaded.current);
+    try std.testing.expectEqual(saved.count, loaded.count);
+    for (saved.list(), loaded.list()) |*one, *other| {
+        try std.testing.expectEqualStrings(one.name.get(), other.name.get());
+        try std.testing.expectEqual(one.key, other.key);
+    }
+}
+
+test "a damaged file loses only its damaged lines" {
+    const saved: Saved = .parse("# note\nregion mars\nchannel 12 Short\nchannel zz\nuse 7\nother thing\nuse\n");
+    try std.testing.expectEqual(null, saved.region);
+    try std.testing.expectEqual(0, saved.count);
+    // It was left, or its line is lost.
+    try std.testing.expectEqual(channels.open_id, saved.current);
+}
+
+test "leaving the channel in use goes back to the public one" {
+    var saved: Saved = .{};
+    for ([_]u8{ 1, 2, 3 }) |byte| _ = saved.add(example("Friends", byte));
+    saved.current = saved.joined[1].id();
+    saved.remove(0);
+    try std.testing.expectEqual(saved.joined[0].id(), saved.current);
+    saved.remove(0);
+    try std.testing.expectEqual(channels.open_id, saved.current);
+    try std.testing.expectEqual(1, saved.count);
+    try std.testing.expectEqualStrings("Public", saved.nameOf(saved.current));
+}
