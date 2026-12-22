@@ -2231,6 +2231,8 @@ What we chose, and why:
 | The question shows a code when the computer can show one | Two equal codes mean that nobody is in between |
 | A refused computer is forgotten in BlueZ, and can't ask again in this wait | It leaves no trace, and it can't ask until you give in |
 | A computer that has paired before, such as for Music, is asked about too. A no keeps its pairing | It was let in to play sound, not to be typed on |
+| For pairing, this device's name has `Keyboard` after it. Music keeps the name alone | A phone may list both. After pairing it may read the name from BlueZ, which has only one for both, and changing that would rename Music too |
+| Music goes on beside Keyboard, from the same phone or another. Esc in Keyboard doesn't disconnect a device that sends sound | Typing on a laptop with music from a phone is an ordinary evening. BlueZ can only end both connections of a phone at once |
 | The pairing screen says that Music and Keyboard pair separately | A phone sends music over Bluetooth Classic and takes keys over Bluetooth LE, and it may keep a pairing for each. An iPhone asked twice, and nothing said why |
 | A saved computer that comes while you pair another is turned away without a question | It has a line of its own in the list |
 | Only the chosen computer can read the keys or get them. The service exists only during a wait or a session | Nothing can listen, and nothing is typed on the wrong computer |

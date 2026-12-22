@@ -12,6 +12,9 @@
 //! again that it wants the reports. Pairing is possible while the user waits for it, for three
 //! minutes at most. What was set before is in a file until it is back, also after a crash.
 //! It never turns a radio on or off.
+//!
+//! Music from the same phone or another goes on meanwhile: this app's agent lets it through, and the
+//! end of a session doesn't disconnect a device that sends sound.
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -60,6 +63,7 @@ const agents_interface = "org.bluez.AgentManager1";
 const advert_interface = "org.bluez.LEAdvertisement1";
 const adverts_interface = "org.bluez.LEAdvertisingManager1";
 const device_interface = "org.bluez.Device1";
+const transport_interface = "org.bluez.MediaTransport1";
 const services_interface = "org.bluez.GattManager1";
 const service_interface = "org.bluez.GattService1";
 const characteristic_interface = "org.bluez.GattCharacteristic1";
@@ -71,6 +75,12 @@ const objects = "org.freedesktop.DBus.ObjectManager";
 const base_uuid = "-0000-1000-8000-00805f9b34fb";
 const hid_uuid = "00001812" ++ base_uuid;
 const information_service = "0000180a";
+/// What the bus calls the parts of sending and controlling sound: A2DP and AVRCP.
+const audio_services = [_][]const u8{ "0000110a", "0000110d", "0000110c", "0000110e", "0000110f" };
+/// Tells this device as a keyboard from the same one as a speaker, in the lists of a phone.
+const name_ending = " Keyboard";
+/// The answer to a scan has 31 bytes, two of them for the length and the kind.
+const max_shown_name = 29;
 /// The appearance "keyboard", by which computers choose their picture.
 const keyboard_appearance = 0x03c1;
 
@@ -191,15 +201,29 @@ const base_advert = [_]dbus.Property{
     .{ .name = "MinInterval", .value = .{ .number = 30 } },
     .{ .name = "MaxInterval", .value = .{ .number = 60 } },
 };
-/// For pairing: it shows in the lists of other devices, with this device's name.
-const open_advert = [_]dbus.Object{.{ .path = advert_path, .interfaces = &.{.{ .name = advert_interface, .properties = &(base_advert ++ [_]dbus.Property{
-    .{ .name = "Discoverable", .value = .{ .boolean = true } },
-    .{ .name = "Includes", .value = .{ .texts = &.{"local-name"} } },
-}) }} }};
 /// For a computer that knows this device: no list shows it.
 const quiet_advert = [_]dbus.Object{.{ .path = advert_path, .interfaces = &.{.{ .name = advert_interface, .properties = &(base_advert ++ [_]dbus.Property{
     .{ .name = "Discoverable", .value = .{ .boolean = false } },
 }) }} }};
+
+/// The name of this device as a keyboard, short enough for BlueZ to send.
+fn keyboardName(name: []const u8) Name {
+    var end: usize = 0;
+    while (end < name.len) {
+        const next = end + kit.utf8.decode(name, end).length;
+        if (next > max_shown_name - name_ending.len) break;
+        end = next;
+    }
+    var shown: Name = .{};
+    shown.print("{s}{s}", .{ std.mem.trim(u8, name[0..end], " "), name_ending });
+    return shown;
+}
+
+fn isAudio(uuid: []const u8) bool {
+    if (uuid.len != 8 + base_uuid.len or !std.ascii.eqlIgnoreCase(uuid[8..], base_uuid)) return false;
+    for (audio_services) |each| if (std.ascii.eqlIgnoreCase(uuid[0..8], each)) return true;
+    return false;
+}
 
 /// Why there is no session, short enough for the line above the list.
 const reasons = struct {
@@ -223,6 +247,8 @@ const Device = struct {
     /// As it was when the wait started: what this app must not undo.
     was_paired: bool = false,
     was_connected: bool = false,
+    /// It is connected for sound, here or there.
+    has_sound: bool = false,
 };
 
 /// Another computer wants the keyboard.
@@ -592,6 +618,12 @@ pub const BluetoothLe = struct {
         }
     }
 
+    /// The device that a transport belongs to: /org/bluez/hci0/dev_X of /org/bluez/hci0/dev_X/fd0.
+    fn ownerOf(path: []const u8) []const u8 {
+        const from = std.mem.indexOf(u8, path, "/dev_") orelse return path;
+        return path[0 .. std.mem.indexOfScalarPos(u8, path, from + 1, '/') orelse path.len];
+    }
+
     /// Takes the properties of one interface of an object: a{sv}.
     fn apply(self: *BluetoothLe, path: []const u8, interface: []const u8, values: *dbus.Reader) dbus.Error!void {
         const is_adapter = std.mem.eql(u8, interface, adapter_interface);
@@ -602,6 +634,9 @@ pub const BluetoothLe = struct {
             if (is_adapter and self.adapter.is(path)) self.adapterChanged(entry.name, entry.value);
             if (is_device) if (self.findOrAdd(path)) |device| self.deviceChanged(device, entry.name, entry.value);
         }
+        if (std.mem.eql(u8, interface, transport_interface)) if (self.findOrAdd(ownerOf(path))) |device| {
+            device.has_sound = true;
+        };
     }
 
     /// Takes all interfaces of an object: a{sa{sv}}.
@@ -643,6 +678,9 @@ pub const BluetoothLe = struct {
                 self.is_powered = false;
                 self.fail(reasons.no_adapter);
             }
+            if (std.mem.eql(u8, interface, transport_interface)) if (self.find(ownerOf(path))) |device| {
+                device.has_sound = false;
+            };
             if (!std.mem.eql(u8, interface, device_interface)) continue;
             if (self.chosen.is(path)) self.dropChosen();
             const device = self.find(path) orelse continue;
@@ -863,6 +901,14 @@ pub const BluetoothLe = struct {
                 return self.bus.reply(&caller, "", null);
             }
         }
+        // This agent stands before that of Music while it waits. A device that has paired before may go
+        // on to play there.
+        if (std.mem.eql(u8, member, "AuthorizeService")) {
+            var body = try message.body("os");
+            const path = try body.string();
+            const may_play = if (self.find(path)) |device| device.was_paired and !self.isRefused(path) else false;
+            if (may_play and isAudio(try body.string())) return self.bus.reply(&caller, "", null);
+        }
         // Another service, or a code to type here: no computer needs that for a keyboard.
         self.bus.fail(&caller, "org.bluez.Error.Rejected", "refused");
     }
@@ -883,6 +929,12 @@ pub const BluetoothLe = struct {
                 return self.agentCalled(message) catch self.bus.fail(&caller, "org.bluez.Error.Rejected", "refused");
             }
             if (self.bus.answerFrom(message, self.table[0..self.table_count])) return;
+            // For pairing it shows in the lists of other devices, with a name.
+            const shown = keyboardName(self.name.get());
+            const open_advert = [_]dbus.Object{.{ .path = advert_path, .interfaces = &.{.{ .name = advert_interface, .properties = &(base_advert ++ [_]dbus.Property{
+                .{ .name = "Discoverable", .value = .{ .boolean = true } },
+                .{ .name = "LocalName", .value = .{ .text = shown.get() } },
+            }) }} }};
             if (self.bus.answerFrom(message, if (self.purpose == .pair) &open_advert else &quiet_advert)) return;
             // The advertisement has ended by itself. The time of the wait says the same here.
             if (message.is(advert_interface, "Release")) {
@@ -915,7 +967,8 @@ pub const BluetoothLe = struct {
         self.is_hidden = false;
         if (!self.is_advertised or self.asked_advert != 0) return;
         const is_other = for (self.devices[0..self.device_count]) |*device| {
-            if (!device.is_connected) continue;
+            // One that was here before, such as for music, didn't end the advertisement.
+            if (!device.is_connected or device.was_connected) continue;
             const address = device.address orelse continue;
             if (if (self.wanted) |wanted| wanted.is(address) else !self.isKnown(device)) break false;
         } else true;
@@ -1122,8 +1175,9 @@ pub const BluetoothLe = struct {
             self.closeDoor();
             if (self.is_registered) _ = self.callWithPath(self.adapter.slice(), services_interface, "UnregisterApplication", "o", root_path);
             self.is_registered = false;
-            // One that came for the keyboard goes with it. Another may play music here.
-            if (self.find(self.chosen.slice())) |device| if (!device.was_connected and device.is_connected) {
+            // One that came for the keyboard goes with it. Another may play music here, and so may this
+            // one by now: BlueZ can only end both.
+            if (self.find(self.chosen.slice())) |device| if (!device.was_connected and !device.has_sound and device.is_connected) {
                 _ = self.call(device.path.slice(), device_interface, "Disconnect", "", null, call_ms);
             };
             self.chosen = .{};
@@ -1209,6 +1263,11 @@ pub const BluetoothLe = struct {
     /// once `isBusy` is false.
     pub fn look(self: *BluetoothLe) void {
         self.start(.look, null);
+    }
+
+    /// The name by which other devices find this one as a keyboard.
+    pub fn shownName(self: *const BluetoothLe) Name {
+        return keyboardName(self.name.get());
     }
 
     /// Waits for a new computer, for three minutes.
@@ -1387,6 +1446,7 @@ pub const FakeBluez = if (!builtin.is_test) void else struct {
     /// The service as the app described it, and the properties of its advertisement.
     objects_seen: usize = 0,
     is_discoverable: bool = false,
+    shown_name: Name = .{},
     removed: usize = 0,
     disconnected: usize = 0,
     /// The answer to the last call of the app's objects.
@@ -1477,9 +1537,10 @@ pub const FakeBluez = if (!builtin.is_test) void else struct {
         } else if (std.mem.eql(u8, message.signature, "a{sv}")) {
             var body = try message.body("a{sv}");
             var values = try body.array(8);
-            while (try dbus.nextEntry(&values)) |entry| if (std.mem.eql(u8, entry.name, "Discoverable")) {
-                self.is_discoverable = entry.value.boolean().?;
-            };
+            while (try dbus.nextEntry(&values)) |entry| {
+                if (std.mem.eql(u8, entry.name, "Discoverable")) self.is_discoverable = entry.value.boolean().?;
+                if (std.mem.eql(u8, entry.name, "LocalName")) self.shown_name = .init(entry.value.string().?);
+            }
         }
     }
 
@@ -1718,6 +1779,7 @@ test "a new computer pairs after a yes, gets every report, and leaves nothing be
     try fake.pass(0);
     try std.testing.expectEqualStrings("sample-device", app.name.get());
     try std.testing.expect(fake.is_agent and fake.is_registered and fake.is_advertised and fake.is_discoverable and fake.hasStateFile());
+    try std.testing.expectEqualStrings("sample-device Keyboard", fake.shown_name.get());
     try std.testing.expectEqual(entries.len + battery_entries.len, fake.objects_seen);
     try std.testing.expectEqual(Before{ .pairable = true, .pairable_seconds = 180 }, fake.adapter);
 
@@ -1868,6 +1930,48 @@ test "a computer that has paired for something else is asked about before it rea
     try std.testing.expectEqual(0, fake.removed);
     app.end();
     try fake.expectClean(.{ .pairable_seconds = 7 });
+}
+
+test "the name as a keyboard fits the answer to a scan, in whole characters" {
+    try std.testing.expectEqualStrings("Qubix Keyboard", keyboardName("Qubix").get());
+    try std.testing.expectEqualStrings("my-cardputer-zero-on Keyboard", keyboardName("my-cardputer-zero-on-the-desk").get());
+    try std.testing.expectEqualStrings("nineteen-letters-ab Keyboard", keyboardName("nineteen-letters-ab\u{e9}").get());
+}
+
+test "a phone goes on playing: while another one pairs, and when its own session ends" {
+    fake = .{};
+    try fake.begin();
+    defer fake.end();
+    const app = &fake.app;
+    fake.computers[1].is_there = true;
+    fake.computers[1].is_paired = true;
+    app.pair(&.{});
+    try fake.pass(0);
+    // The phone, which has paired for Music, may play. Not so one that hasn't, nor for calls.
+    for ([_]struct { []const u8, []const u8, FakeBluez.Answer }{
+        .{ phone, "0000110d" ++ base_uuid, .yes },
+        .{ phone, "0000111e" ++ base_uuid, .no },
+        .{ laptop, "0000110d" ++ base_uuid, .no },
+    }) |case| {
+        var buffer: [256]u8 = undefined;
+        var body: dbus.Writer = .{ .buffer = &buffer };
+        body.string(case[0]);
+        body.string(case[1]);
+        fake.answer = .none;
+        fake.serial = try fake.bus.call(.{ .path = agent_path, .interface = agent_interface, .member = "AuthorizeService", .signature = "os" }, &body);
+        try fake.pass(0);
+        try std.testing.expectEqual(case[2], fake.answer);
+    }
+    // The laptop takes the keyboard, and then it sends sound too.
+    try fake.connectLaptop();
+    var buffer: [512]u8 = undefined;
+    var body: dbus.Writer = .{ .buffer = &buffer };
+    FakeBluez.writeObject(&body, laptop ++ "/fd0", &.{.{ .name = transport_interface }});
+    try fake.bus.signal(.{ .path = "/", .interface = objects, .member = "InterfacesAdded", .signature = "oa{sa{sv}}" }, &body);
+    try fake.pass(0);
+    app.end();
+    for (0..4) |_| try fake.pass(drain_ms / 2);
+    try std.testing.expectEqual(0, fake.disconnected);
 }
 
 test "only the chosen computer gets the reports, and a saved one never asks" {

@@ -256,6 +256,10 @@ Discoverable. Open an editor on the laptop, so that a wrong key does no harm.
 | Pair the phone in the same way, with the laptop still saved | The question, with a code or `It shows no code. Is it yours?` The phone's name may only come once it has paired | |
 | Type in a note, change the volume | Both work. An iPhone needs AssistiveTouch for the mouse | |
 | Esc, then Enter on the laptop's line, with Bluetooth on the phone on | The laptop connects. The phone gets no key, also when it connects by itself | |
+| Look at the phone's list of devices before and after pairing | `… Keyboard` before. Note the name after it, and whether Music has a line of its own | |
+| Play music from the phone in Music, then type on the **laptop** with Keyboard for five minutes | No gaps in the sound, no lost or repeated letters | |
+| The same with the phone for both. Then Esc in Keyboard | The music goes on | |
+| While Keyboard waits for a computer, connect the phone for Music | It connects and plays | |
 | D on the phone's line, Enter | `Forgotten`. Remove this device on the phone too. After that it pairs again | |
 | If the phone plays through Music: pair it there first, then here | It pairs once more: music and the keyboard pair separately. If the phone doesn't ask again, the question here says `It has paired before`. After a No Music still works | |
 

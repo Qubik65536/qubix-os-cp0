@@ -1020,7 +1020,8 @@ called services. A keyboard is the HID service, `0x1812`.
 | Enter on Bluetooth LE | asks who owns `org.bluez`, and reads everything that BlueZ knows |
 | Only for a new computer | keeps Pairable and its time limit in `~/.local/state/qubix/keyboard/bluetooth`, registers an agent at `/qubix/keyboard_agent`, which BlueZ asks about pairing, and sets Pairable for 180 seconds |
 | The service | `RegisterApplication`: BlueZ asks for the objects under `/qubix/keyboard`, with the HID service, the battery if there is one, and the device information if BlueZ has none |
-| Being found | `RegisterAdvertisement`. For a new computer it has the name and is discoverable; for a saved one neither |
+| Being found | `RegisterAdvertisement`. For a new computer it is discoverable and has the name with `Keyboard` after it, cut to the 29 bytes that fit; for a saved one neither |
+| Music at the same time | the agent lets a device that had paired before use the services for sound. At the end a device with a `MediaTransport1` stays connected |
 | A computer reads or subscribes | BlueZ passes each call on with the computer's path. Only the chosen one gets an answer; one that nobody has decided about yet waits up to 24 seconds for the user |
 | A computer subscribes to a report | `AcquireNotify`: the app makes a pair of sockets and gives BlueZ one end. Each kind of report has its own |
 | The session | starts once the computer wants the keyboard, the mouse and the media keys, or 1.5 seconds after it wants the keyboard. The advertisement and the agent go, and Pairable is put back |

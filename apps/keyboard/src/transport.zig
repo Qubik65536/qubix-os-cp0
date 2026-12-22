@@ -361,11 +361,11 @@ pub const Transport = union(enum) {
         }
     }
 
-    /// The name by which other computers find this device.
-    pub fn ownName(self: *const Transport) []const u8 {
+    /// The name by which other computers find this device as a keyboard.
+    pub fn ownName(self: *const Transport) computers.Name {
         return switch (self.*) {
-            .simulated => "Qubix",
-            .device => |*device| if (device.bluetooth.name.length == 0) "this device" else device.bluetooth.name.get(),
+            .simulated => .init("Qubix Keyboard"),
+            .device => |*device| if (device.bluetooth.name.length == 0) .init("this device") else device.bluetooth.shownName(),
         };
     }
 

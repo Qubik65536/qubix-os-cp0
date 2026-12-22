@@ -430,7 +430,8 @@ the computer, and Esc alone ends the session. While a macro is being typed, Esc 
 | ![Add a Bluetooth device on the computer or the phone: Qubix](pictures/keyboard-pairing.png) | ![Let Laptop use this as its keyboard? It must show 482 913 too](pictures/keyboard-question.png) |
 
 1. Choose Bluetooth LE and press **Enter**. For three minutes others can see this device.
-2. On the computer or phone, open the Bluetooth settings, add a device and choose the name that Keyboard shows.
+2. On the computer or phone, open the Bluetooth settings, add a device and choose the name that Keyboard shows. It is this
+   device's name with `Keyboard` after it, such as `Qubix Keyboard`. Music uses the name alone.
 3. Keyboard asks whether this computer may use it. Compare the codes if both show one, move to **Allow** with **C** and press
    **Enter**. After a **No** the other side is forgotten.
 4. Type. The computer is now in the list, under its name.
@@ -446,7 +447,12 @@ released and the connection stays; Esc in Keyboard ends it.
 | D | forgets the computer. Remove this device in the computer's own Bluetooth settings too, or it can't pair again |
 
 **A phone that already plays music here** pairs once more for Keyboard. They are two kinds of Bluetooth, and phones may keep a
-pairing for each.
+pairing for each. After pairing, some may show the name without `Keyboard`, as Linux gives both the same one.
+
+**Music and Keyboard at the same time** are meant to work, with one phone for both or with two devices, such as a phone that plays
+and a laptop that you type on. Pair each one first. Music goes on behind Keyboard. The orange volume and play keys then go to
+the computer, so change the volume here in [Quick Controls](#quick-controls) or in Music. With one phone for both, disconnecting it in Music ends
+Keyboard's session too. This hasn't been tried with real devices yet.
 
 If it doesn't work, the top line says why, such as `Bluetooth is off`. After `Pair it again` forget the computer on both
 sides and pair anew. An iPhone uses the mouse only with AssistiveTouch turned on.

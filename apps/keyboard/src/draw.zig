@@ -427,12 +427,12 @@ pub fn view(keyboard: *const Keyboard, ui: *Ui) void {
                 ui.print("Type {d:0>3} {d:0>3} on the computer", .{ code / 1000 % 1000, code % 1000 })
             else
                 "Waiting for a computer";
-            _ = waiting(ui, &.{ "Add a Bluetooth device on the", "computer or the phone:" }, &.{ keyboard.out.transport.ownName(), "The switch stays on Host.", "Music and Keyboard pair separately." }, status);
+            _ = waiting(ui, &.{ "Add a Bluetooth device on the", "computer or the phone:" }, &.{ ui.keepBytes(keyboard.out.transport.ownName().get()), "The switch stays on Host.", "Music and Keyboard pair separately." }, status);
             break :blk &.{.{ .key = "esc", .action = "cancel" }};
         },
         .connecting => blk: {
             title = "keyboard / connect";
-            _ = waiting(ui, &.{ keyboard.computerName(), "It connects by itself. If it doesn't,", "choose this in its Bluetooth settings:" }, &.{keyboard.out.transport.ownName()}, "Connecting over Bluetooth LE");
+            _ = waiting(ui, &.{ keyboard.computerName(), "It connects by itself. If it doesn't,", "choose this in its Bluetooth settings:" }, &.{ui.keepBytes(keyboard.out.transport.ownName().get())}, "Connecting over Bluetooth LE");
             break :blk &.{.{ .key = "esc", .action = "cancel" }};
         },
         .session => blk: {
