@@ -103,7 +103,8 @@ pub const Transfer = struct {
         var request = try client.request(.GET, uri, .{ .keep_alive = false, .headers = .{ .accept_encoding = .omit } });
         defer request.deinit();
         try request.sendBodiless();
-        var redirect_buffer: [2048]u8 = undefined;
+        // A file host may send a signed address of more than a thousand bytes.
+        var redirect_buffer: [8192]u8 = undefined;
         var response = try request.receiveHead(&redirect_buffer);
         if (response.head.status != .ok) return error.HttpStatus;
         if (response.head.content_encoding != .identity) return error.Compressed;

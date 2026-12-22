@@ -40,6 +40,7 @@ pub fn main(init: std.process.Init) !void {
 }
 
 test {
+    _ = @import("apt.zig");
     _ = @import("catalogue.zig");
     _ = @import("debian.zig");
     _ = @import("installed.zig");
