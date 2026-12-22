@@ -103,6 +103,7 @@ the power. No app is asked.
 - **Low battery** was tested headless. It is still to try on the device, with a battery that runs down.
 
 - **Turning off:** The menu, the question about packages and the end of several apps at once have tests with stand-ins. Three restarts of the device ended with every file system unmounted, as
-  its log shows. Turn Off is still to try: see the [Hardware Tests](../6-hardware-tests.md#17-turn-off-and-restart).
+  its log shows. On the device, the service was stopped while Editor had unsaved text: it took 0.35 s, and the whole text was there as a draft (Dec 22, 2026).
+  Turn Off is still to try: see the [Hardware Tests](../6-hardware-tests.md#17-turn-off-and-restart).
 
 **Next:** [Password Prompt](08-password-prompt.md) · **Back:** [Changing Qubix OS](../README.md)
