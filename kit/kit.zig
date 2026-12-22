@@ -44,6 +44,8 @@ pub const example = @import("example.zig");
 pub const helper = @import("helper.zig");
 /// Where apps keep their files: the home folder, settings and state.
 pub const paths = @import("paths.zig");
+/// PNG files: reads them row by row, and writes their parts.
+pub const png = @import("png.zig");
 pub const settings = @import("settings.zig");
 /// SPI through Linux's spidev, for the radios and readers of the caps.
 pub const spi = @import("spi.zig");
@@ -312,5 +314,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, audio, canvas, caps, child, clipboard, command, date, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
+    _ = .{ app, audio, canvas, caps, child, clipboard, command, date, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, png, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets };
 }
