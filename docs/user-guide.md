@@ -661,8 +661,8 @@ there.
 - **Your password:** setting up the cap [asks for it](#when-qubix-asks-for-your-password).
 - **Tags:** the cap reads and writes NTAG213, 215 and 216. **It hasn't been tried with the cap or a real tag**, only
   with simulated ones.
-- **Not yet:** sharing by a tap with the cap, which says `Tap isn't built for this cap yet`, and the sound of an
-  album: Enter marks it as playing, but nothing is heard. Use [Music](#music) for that.
+- **Not yet:** sharing by a tap with the cap, which says `Tap isn't built for this cap yet`, and starting the
+  album of a music card. Open it in [Music](#music).
 
 ### Infrared
 

@@ -3868,7 +3868,8 @@ the sound, a real laptop and phone, the unplugged headphones, and how much of th
 ([hardware tests](hardware-tests.md#8-music)).
 
 The [Bluetooth A2DP sink role](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html)
-does the receiving. *Planned:* [NFC music cards](#nfc) can open an album for playback.
+does the receiving. *Planned:* [NFC music cards](#nfc) start their album here. Until then the card says so: Music
+may play in the background already, so the system has to hand it the album.
 
 ### CC1101 cap ideas
 

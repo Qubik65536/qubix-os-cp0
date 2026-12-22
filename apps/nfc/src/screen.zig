@@ -1,7 +1,7 @@
 //! The NFC screens. Read shows what a tapped tag holds, Tab its tag information. S shares what
 //! was read, and N writes a plain-text note to share: by writing it to a blank tag, checked by
 //! reading it back, or by presenting it as a temporary card for one read, at most 30 seconds.
-//! A music card shows its album and Enter plays it. Enter on a web link asks, with its whole
+//! A music card shows its album. Enter on a web link asks, with its whole
 //! address, before it opens it in the browser. The source tag's ID is shown, but never
 //! written or shared.
 
@@ -317,7 +317,6 @@ pub const Nfc = struct {
     problem: ?[]const u8 = null,
     /// The music library's folder.
     library: []const u8 = "",
-    player: music.Player = .{},
     view_kind: View = .read,
     /// Where Share and the tag information return to.
     back_to: View = .read,
@@ -800,9 +799,6 @@ pub const Nfc = struct {
                     self.found = .nothing;
                     self.card = null;
                 }
-                if (event.is(.enter)) if (self.card) |*card| {
-                    _ = self.player.play(card);
-                };
                 if (isCharacter(event, 's')) self.startShare();
                 if (event.is(.tab)) {
                     self.back_to = .music;
@@ -933,19 +929,17 @@ pub const Nfc = struct {
 
     fn musicCard(self: *const Nfc, ui: *kit.Ui) void {
         const card = self.card orelse return;
-        const playing = self.player.playing();
-        const is_this = if (playing) |album| std.mem.eql(u8, album, card.album()) else false;
         const about = ui.column().grow().gap(.large).paddingTop(.small).child(ui.text(ui.keepBytes(card.album())).ellipsis().color(.name));
         if (card.tracks) |tracks| {
             _ = about.children(.{
                 ui.textf("{d} track{s}", .{ tracks, if (tracks == 1) "" else "s" }),
-                ui.text(if (is_this) "Playing now" else if (tracks == 0) "No tracks to play" else "Enter to play").color(.highlight),
+                ui.text(if (tracks == 0) "No tracks to play" else "Play it in Music").color(.highlight),
             });
-        } else _ = about.children(.{ ui.text("Album missing"), ui.text("Playback unchanged").color(.highlight) });
+        } else _ = about.children(.{ ui.text("Album missing"), ui.text("Not in ~/Music").color(.highlight) });
         ui.add(.{
             field(ui, "Album card", card.number(), .highlight),
             ui.row().gap(.large).paddingX(.small).children(.{ ui.paint(Art{ .missing = card.tracks == null }, drawArt).size(75, 75), about }),
-            footer(ui, if (playing) |album| ui.print("Playing {s}", .{album}) else "Stopped", .text),
+            footer(ui, "NFC can't start an album yet.", .text),
         });
     }
 
@@ -1048,10 +1042,7 @@ pub const Nfc = struct {
             else
                 &.{ .{ .key = "n", .action = "note" }, .{ .key = "esc", .action = "back" } },
             .info => &.{.{ .key = "esc", .action = "back" }},
-            .music => if (self.card != null and self.card.?.tracks != null)
-                &.{ .{ .key = "ent", .action = "play" }, .{ .key = "s", .action = "share" }, .{ .key = "esc", .action = "back" } }
-            else
-                &.{ .{ .key = "s", .action = "share" }, .{ .key = "esc", .action = "back" } },
+            .music => &.{ .{ .key = "s", .action = "share" }, .{ .key = "tab", .action = "info" }, .{ .key = "esc", .action = "back" } },
             .share => &.{ .{ .key = "f/x", .action = "method" }, .{ .key = "ent", .action = "next" }, .{ .key = "esc", .action = "back" } },
             .write => switch (self.step) {
                 .confirm => &.{ .{ .key = "ent", .action = "write" }, .{ .key = "esc", .action = "cancel" } },
@@ -1706,20 +1697,15 @@ test "a temporary card ends after one complete read, 30 seconds, or Esc" {
     }
 }
 
-test "a music card plays its album; a second tap or a missing album changes nothing" {
+test "a music card shows its album, and says when it is missing" {
     const screen = startSamples();
     tapSample(screen, "06-music-card.tag");
     try std.testing.expectEqual(View.music, screen.view_kind);
     try std.testing.expectEqual(12, screen.card.?.tracks.?);
-    _ = pressNamed(screen, .enter);
-    try std.testing.expectEqualStrings("Night Shift", screen.player.playing().?);
-    tapSample(screen, "06-music-card.tag");
-    _ = pressNamed(screen, .enter);
+    renderBoth(screen);
     tapSample(screen, "07-missing-album.tag");
     try std.testing.expectEqual(null, screen.card.?.tracks);
-    _ = pressNamed(screen, .enter);
     renderBoth(screen);
-    try std.testing.expectEqualStrings("Night Shift", screen.player.playing().?);
     // S shares the album's title as text.
     tapSample(screen, "06-music-card.tag");
     _ = pressCharacter(screen, 's');
@@ -1732,15 +1718,13 @@ test "a music card plays its album; a second tap or a missing album changes noth
     }));
 }
 
-test "without a music library every tag is read as what it holds, and a music card plays nothing" {
+test "without a music library every tag is read as what it holds" {
     const screen = startSamples();
     screen.library = "";
     for ([_][]const u8{ "01-note.tag", "02-link.tag", "03-contact.tag", "04-pin.tag", "05-event.tag", "06-music-card.tag" }) |source| {
         tapSample(screen, source);
         try std.testing.expectEqual(View.read, screen.view_kind);
         try std.testing.expectEqual(null, screen.card);
-        _ = pressNamed(screen, .enter);
-        try std.testing.expectEqual(null, screen.player.playing());
         renderBoth(screen);
     }
 }
@@ -2013,7 +1997,7 @@ test "random keys, taps and reads keep every rule" {
         const target = test_simulator.present;
         const choice = random.uintLessThan(usize, keys.len + 6);
         if (choice < keys.len) {
-            if (press(screen, keys[choice]) == .quit) screen.* = .{ .io = screen.io, .reader = screen.reader, .library = screen.library, .player = screen.player };
+            if (press(screen, keys[choice]) == .quit) screen.* = .{ .io = screen.io, .reader = screen.reader, .library = screen.library };
         } else switch (choice - keys.len) {
             0, 1 => test_simulator.tapNext(),
             2 => test_simulator.remove(),

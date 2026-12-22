@@ -6,7 +6,7 @@
 //!
 //!     01 04:00:00:00:00:00:06 Night Shift
 //!
-//! The local player isn't built yet, so Player only remembers which album plays.
+//! Starting the album in Music isn't built yet.
 
 const std = @import("std");
 
@@ -104,25 +104,6 @@ pub fn lookUp(io: std.Io, library_path: []const u8, uid: Uid) ?Card {
     return card;
 }
 
-pub const Player = struct {
-    album_buffer: [64]u8 = undefined,
-    album_len: usize = 0,
-
-    pub fn playing(self: *const Player) ?[]const u8 {
-        return if (self.album_len > 0) self.album_buffer[0..self.album_len] else null;
-    }
-
-    /// Starts an album. A card whose album is missing, or the album that plays already,
-    /// changes nothing. Returns whether playback changed.
-    pub fn play(self: *Player, card: *const Card) bool {
-        if (card.tracks == null or card.tracks.? == 0) return false;
-        if (self.playing()) |current| if (std.mem.eql(u8, current, card.album())) return false;
-        self.album_len = card.album_len;
-        @memcpy(self.album_buffer[0..card.album_len], card.album());
-        return true;
-    }
-};
-
 test "links are found by tag ID, and other lines are skipped" {
     const text = "# cards\n01 04:00:00:00:00:00:06 Night Shift\n\nbroken line\n02 04:00:00:00:00:00:07   Day Trip  \n";
     const night = findLink(text, .{ 4, 0, 0, 0, 0, 0, 6 }).?;
@@ -155,13 +136,4 @@ test "albums are counted in a library folder, and a missing one changes nothing"
     try std.testing.expectEqual(null, lookUp(io, path, .{ 4, 0, 0, 0, 0, 0, 8 }).?.tracks);
     try std.testing.expectEqual(null, lookUp(io, path, .{ 4, 0, 0, 0, 0, 0, 9 }));
     try std.testing.expectEqual(null, lookUp(io, "", .{ 4, 0, 0, 0, 0, 0, 6 }));
-
-    var player: Player = .{};
-    try std.testing.expect(!player.play(&missing));
-    try std.testing.expectEqual(null, player.playing());
-    try std.testing.expect(player.play(&night));
-    // A second tap, then a missing album: still the same album.
-    try std.testing.expect(!player.play(&night));
-    try std.testing.expect(!player.play(&missing));
-    try std.testing.expectEqualStrings("Night Shift", player.playing().?);
 }
