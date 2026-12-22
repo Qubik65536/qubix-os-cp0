@@ -330,13 +330,19 @@ What to try in each:
 
 In this order:
 
-1. **Choose what is open**, one design round at a time: more settings (time zone, device
-   name, SSH server, key sounds and others), then the folder that [themes](design.md#themes)
-   come from.
-2. **Grow the apps** where the [design](design.md) still says planned: connect the settings to
-   the hardware, the menu of a Home tile, switching the default launcher, Bluetooth LE in
-   Keyboard, voice audio in Messages, and applying OS setup.
-3. **The Debian package and the first release**, [below](#8-on-the-device).
+1. **[All apps](design.md#all-apps) and Remove**, with the official apps of the stock system. This is
+   the step under [Now](#now).
+2. **The music app**: [local songs and the Bluetooth receiver](design.md#local-music-and-bluetooth-receiver).
+3. **Finish the apps that have missing parts**: Bluetooth LE in Keyboard, voice in Messages, the
+   radio and power switches and more settings, copy and move in Files, and a key for a screenshot.
+   USB webcams are not needed.
+4. **Three new apps**: software-defined radio, aircraft tracking (ADS-B) and satellite passes.
+5. **A Debian package to test**, [below](#8-on-the-device).
+6. **What an installation beside the stock launcher still needs**: switching the default launcher,
+   the way back, the [hardware tests](hardware-tests.md), the open choices such as the folder that
+   [themes](design.md#themes) come from, and then the first release.
+
+The owner set this order on Dec 22, 2026. New screens still get a [design round](../AGENTS.md#design-round) first.
 
 ## Later
 
@@ -639,7 +645,7 @@ Keep prior decisions unless we explicitly revisit them. A topic here can still b
 25. Aircraft tracking (ADS-B)
 26. Satellite passes
 27. Additional file manager features
-28. [Camera](design.md#camera) and USB webcam input.
+28. More for [Camera](design.md#camera). USB webcams are not needed (decided Dec 22, 2026).
 29. [Local music and Bluetooth receiver](design.md#local-music-and-bluetooth-receiver).
 30. Mouse and HDMI desktop.
 31. Key help and screenshots.
