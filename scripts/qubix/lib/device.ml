@@ -51,7 +51,8 @@ run)
   # With an app to open, the greeting and the tour's offer would come first: skip them.
   setup="$dir/home/.config/qubix/setup.conf"
   if [ -n "$app" ]; then setup="$dir/setup-done.conf"; printf 'greeted yes\ntour-offered yes\n' >"$setup"; fi
-  as_user env HOME="$home" QUBIX_HOME="$dir/home" QUBIX_APPS="$apps" QUBIX_SETUP="$setup" ${app:+QUBIX_OPEN=$app} "$dir/bin/qubix-system" </dev/null >"$dir/qubix.log" 2>&1 || status=$?
+  # ADB's shell has a temporary folder that isn't there on this device, and rustc would use it.
+  as_user env -u TMPDIR HOME="$home" QUBIX_HOME="$dir/home" QUBIX_APPS="$apps" QUBIX_SETUP="$setup" ${app:+QUBIX_OPEN=$app} "$dir/bin/qubix-system" </dev/null >"$dir/qubix.log" 2>&1 || status=$?
   echo "qubix-system ended with status $status" >>"$dir/qubix.log"
   ;;
 stop)
