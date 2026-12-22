@@ -39,6 +39,10 @@
 //! done (see example.zig). An app that wants to know has `pub fn exampleDone(self: *App, id:
 //! u32) void`, which runs before `left` each time that program leaves the front.
 //!
+//! An app that wants to say why a program didn't work has `pub fn failed(self: *App, failure:
+//! kit.Failure) void`. It runs, before `left` and `resumed`, when a program couldn't start, and
+//! when one that isn't a kit app ended with an error right after its start.
+//!
 //! The system says when the app leaves the front and comes back: "focus off" and "focus on".
 //! Out of the front the runtime draws nothing and passes no keys, but ticks go on, so an app
 //! that works in the background, such as GPS while it records, keeps working. An app that
@@ -109,6 +113,17 @@ pub const Action = union(enum) {
 pub const Program = struct {
     path: []const u8,
     argument: ?[]const u8 = null,
+    /// More arguments, at most `child.max_arguments`, for a program that isn't a kit app. Bringing
+    /// back an open program doesn't look at them: give it a `name`.
+    arguments: []const []const u8 = &.{},
+    /// The folder it starts in. Null is the folder of this app.
+    folder: ?[]const u8 = null,
+    /// Tells it apart from others with the same path, such as a command in Terminal from the
+    /// shell in Terminal. Opening one leaves those with another name open.
+    name: ?[]const u8 = null,
+    /// It isn't a kit app, such as an official app: it draws and reads the keyboard by itself, and
+    /// knows none of the kit's lines. See child.zig for the keys while it is in front.
+    foreign: bool = false,
     /// It keeps running when it leaves the front, rather than being paused, as GPS does to
     /// record. Only an app that keeps programs open lets it.
     background: bool = false,
@@ -216,6 +231,7 @@ fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app:
             error.EndOfStream => return true,
             else => failed: {
                 std.log.err("can't run {s}: {t}", .{ program.path, err });
+                if (@hasDecl(App, "failed")) app.failed(.start);
                 break :failed null;
             },
         },
@@ -223,6 +239,7 @@ fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app:
     if (keeps_open) if (outcome) |done| {
         child.reap(io);
         if (@hasDecl(App, "exampleDone") and done.example_done) app.exampleDone(done.id);
+        if (@hasDecl(App, "failed")) if (done.failure) |failure| app.failed(failure);
         app.left(done.leave, done.id, child.list());
     };
     if (@hasDecl(App, "resumed")) app.resumed(environment);
@@ -965,6 +982,7 @@ test "ending a program that isn't open does nothing" {
 const Keeper = struct {
     reported: ?u32 = null,
     leaves: usize = 0,
+    failure: ?child.Failure = null,
 
     pub fn handleKey(_: *Keeper, _: events.KeyEvent) Action {
         return .none;
@@ -979,7 +997,28 @@ const Keeper = struct {
     pub fn exampleDone(self: *Keeper, id: u32) void {
         self.reported = id;
     }
+
+    pub fn failed(self: *Keeper, failure: child.Failure) void {
+        self.failure = failure;
+    }
 };
+
+test "the app hears of a foreign program that ends with an error at once" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    const ends = try std.Io.Threaded.pipe2(.{});
+    const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+    const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    defer input.close(io);
+    defer writer.close(io);
+    var host: Host = .{ .emulator = .{ .framebuffer = undefined, .input = .{ .file = input } } };
+    var environment: Environment = .init();
+    var held: HeldKeys = .{};
+    var keeper: Keeper = .{};
+    _ = try act(io, &host, &environment, &held, &keeper, .{ .open = .{ .path = "/bin/sh", .arguments = &.{ "-c", "exit 1" }, .foreign = true } });
+    try std.testing.expectEqual(child.Failure{ .exit = 1 }, keeper.failure.?);
+    try std.testing.expectEqual(1, keeper.leaves);
+}
 
 test "a program opened for an example gets its name, and its report reaches the app" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;

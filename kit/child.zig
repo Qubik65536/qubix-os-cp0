@@ -30,6 +30,13 @@
 //! program draws again at its next event, so its last frame is put back first. Windows has no
 //! signals: there programs run one at a time, and holding Esc ends the one in front.
 //!
+//! A foreign program (`Program.foreign`), such as an official app, isn't a kit app. It reads the
+//! keyboard and draws by itself, gets no pipe, and can't show a notice or drop a key. So
+//! `frontForeign` has rules of its own: holding Esc ends it, holding Tab and Fn+Tab pause it. While
+//! it is paused behind another app, the keys typed there would wait in its queue and act when it
+//! continues. So opening any other program ends it first. Behind the lock screen and the
+//! switcher this app has grabbed the keyboard, and nothing waits.
+//!
 //! Other apps run one program at a time. Holding Esc ends it, as the sticker on the device says.
 //!
 //! A program opened for an example of the tour gets QUBIX_EXAMPLE, and its standard output
@@ -68,6 +75,12 @@ const settle_ms = 20;
 const max_text = 512;
 /// The longest name of an example that is kept.
 const max_example = 64;
+/// A foreign program that ends with an error this soon after its start has failed.
+const failed_ms = 2000;
+/// How many `Program.arguments` a program can have.
+pub const max_arguments = 32;
+/// How long Esc or Tab is held over a foreign program. Only tests change it.
+var foreign_hold_ms: i64 = events.hold_ms;
 /// Linux's request to read a keyboard alone: _IOW('E', 0x90, int).
 const grab_request = 0x40044590;
 
@@ -97,6 +110,19 @@ pub const OpenProgram = struct {
     memory_kib: ?u32,
     /// It keeps running out of the front, rather than being paused.
     background: bool = false,
+    /// See Program.name and Program.foreign.
+    name: ?[]const u8 = null,
+    foreign: bool = false,
+};
+
+/// Why a program didn't work.
+pub const Failure = union(enum) {
+    /// It couldn't start.
+    start,
+    /// It ended at once with this exit code.
+    exit: u8,
+    /// A signal ended it at once, as in a crash.
+    signal: u32,
 };
 
 /// Where the lines of a program's output go that are not for this app: its standard output.
@@ -134,14 +160,21 @@ const Watch = struct {
     done: std.atomic.Value(bool) = .init(false),
     /// The program said "example done" on its standard output.
     example_done: std.atomic.Value(bool) = .init(false),
+    /// How it ended. Valid once `done` is set.
+    term: ?std.process.Child.Term = null,
 
     fn wait(self: *Watch, io: std.Io) void {
         // Its output ends with it: a kit app never passes its own on (see command.zig).
         if (self.child.stdout) |output| readOutput(io, output, &self.example_done);
-        _ = self.child.wait(io) catch {};
+        self.term = self.child.wait(io) catch null;
         self.done.store(true, .release);
     }
 };
+
+fn isSameText(one: ?[]const u8, other: ?[]const u8) bool {
+    if (one == null or other == null) return one == null and other == null;
+    return std.mem.eql(u8, one.?, other.?);
+}
 
 const Slot = struct {
     id: u32,
@@ -157,6 +190,12 @@ const Slot = struct {
     background: bool = false,
     /// Whether the volume keys go to it.
     takes_volume: bool = false,
+    /// It isn't a kit app: see frontForeign.
+    foreign: bool = false,
+    /// Its process, also after it has ended, for what is left of its group.
+    pid: ?std.process.Child.Id = null,
+    /// When it started, in milliseconds.
+    started_ms: i64 = 0,
     /// Out of the front and stopped.
     paused: bool = false,
     /// Out of the front and running: a program that works in the background.
@@ -169,6 +208,8 @@ const Slot = struct {
     argument_length: ?usize = null,
     example: [max_example]u8 = undefined,
     example_length: usize = 0,
+    name: [max_text]u8 = undefined,
+    name_length: ?usize = null,
     has_preview: bool = false,
     memory_kib: ?u32 = null,
 
@@ -180,14 +221,28 @@ const Slot = struct {
         return if (self.argument_length) |length| self.argument[0..length] else null;
     }
 
+    fn nameText(self: *const Slot) ?[]const u8 {
+        return if (self.name_length) |length| self.name[0..length] else null;
+    }
+
+    /// Whether it runs the same file under the same name, whatever its argument. Only one of
+    /// these is open at a time.
+    fn isSameApp(self: *const Slot, program: Program) bool {
+        return std.mem.eql(u8, self.pathText(), program.path) and isSameText(self.nameText(), program.name);
+    }
+
     /// Whether opening the program brings this one back: the same program and argument, and
     /// the same example when it is opened for one.
     fn isProgram(self: *const Slot, program: Program) bool {
-        const argument = self.argumentText();
-        if (!std.mem.eql(u8, self.pathText(), program.path)) return false;
+        if (!self.isSameApp(program)) return false;
         if (program.example) |name| if (!std.mem.eql(u8, self.example[0..self.example_length], name)) return false;
-        if (argument == null or program.argument == null) return argument == null and program.argument == null;
-        return std.mem.eql(u8, argument.?, program.argument.?);
+        return isSameText(self.argumentText(), program.argument);
+    }
+
+    /// Whether signals go to its whole group also when it ends. A kit app ends the programs it
+    /// runs by itself; what a foreign one leaves running could still draw.
+    fn endsAsGroup(self: *const Slot) bool {
+        return self.foreign and self.own_group;
     }
 };
 
@@ -226,6 +281,16 @@ const signal = if (!can_pause) struct {
         std.posix.kill(if (group) -id else id, sig) catch {};
     }
 }.send;
+
+/// Whether this app may pause and end a foreign program. One that runs as root can't be, and
+/// waiting for its end would block this app for as long as it runs.
+fn canSignal(slot: *const Slot) bool {
+    if (!can_pause) return false;
+    const pid = slot.watch.child.id orelse return false;
+    if (!slot.own_group) return false;
+    std.posix.kill(-pid, .CONT) catch return false;
+    return true;
+}
 
 /// Asks Linux to give the keys to this app alone, or to everyone again.
 fn grabKeyboard(host: *Host, grab: bool) void {
@@ -298,6 +363,7 @@ fn indexOf(slot: *const Slot) usize {
 /// Waits for the end of the program and frees its place.
 fn finish(io: std.Io, slot: *Slot) void {
     if (slot.waiting) |*waiting| waiting.await(io);
+    if (slot.endsAsGroup()) signal(slot.pid, true, .kill);
     if (slot.pipe) |file| file.close(io);
     slots[indexOf(slot)] = null;
 }
@@ -333,13 +399,13 @@ pub fn share(io: std.Io, host: *const Host, event: Event) void {
 /// quit in time.
 fn end(io: std.Io, slot: *Slot) void {
     const pid = slot.watch.child.id;
-    if (slot.pipe) |file| file.close(io) else signal(pid, false, .terminate);
+    if (slot.pipe) |file| file.close(io) else signal(pid, slot.endsAsGroup(), .terminate);
     slot.pipe = null;
     if (slot.paused) signal(pid, slot.own_group, .@"continue");
     var waited: i64 = 0;
     while (!slot.watch.done.load(.acquire)) : (waited += poll_ms) {
         if (waited >= quit_ms) {
-            signal(pid, false, .kill);
+            signal(pid, slot.endsAsGroup(), .kill);
             break;
         }
         io.sleep(.fromMilliseconds(poll_ms), .awake) catch break;
@@ -428,7 +494,16 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
     // Its report comes through its output, which only a program opened for an example needs,
     // and only one that gets QUBIX_EXAMPLE can make.
     const reports = program.example != null and child_environment != null;
-    const with_argument = [_][]const u8{ program.path, program.argument orelse "" };
+    var arguments: [max_arguments + 2][]const u8 = undefined;
+    arguments[0] = program.path;
+    var count: usize = 1;
+    if (program.argument) |argument| {
+        arguments[count] = argument;
+        count += 1;
+    }
+    if (program.arguments.len > max_arguments) return error.TooManyArguments;
+    @memcpy(arguments[count..][0..program.arguments.len], program.arguments);
+    count += program.arguments.len;
     slots[index] = .{
         .id = next_id,
         .watch = .{ .child = undefined },
@@ -437,11 +512,14 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
         .own_group = own_group,
         .background = program.background and own_group,
         .takes_volume = program.takes_volume,
+        .foreign = program.foreign,
+        .started_ms = std.Io.Clock.awake.now(io).toMilliseconds(),
     };
     const slot = &slots[index].?;
     errdefer slots[index] = null;
     slot.path_length = try copyText(&slot.path, program.path);
     if (program.argument) |argument| slot.argument_length = try copyText(&slot.argument, argument);
+    if (program.name) |name| slot.name_length = try copyText(&slot.name, name);
     // Also when it can't report: opening it for the same example must find it.
     if (program.example) |name| {
         if (name.len > max_example) return error.NameTooLong;
@@ -449,13 +527,17 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
         slot.example_length = name.len;
     }
     slot.watch.child = try std.process.spawn(io, .{
-        .argv = if (program.argument != null) &with_argument else with_argument[0..1],
-        .stdin = if (gets_events or child_environment != null) .pipe else .inherit,
-        .stdout = if (reports) .pipe else .inherit,
+        .argv = arguments[0..count],
+        .cwd = if (program.folder) |folder| .{ .path = folder } else .inherit,
+        .stdin = if (program.foreign) .ignore else if (gets_events or child_environment != null) .pipe else .inherit,
+        // The emulator reads this app's output, where a foreign program has nothing to say. What it
+        // writes to its standard error still goes to the log.
+        .stdout = if (program.foreign) .ignore else if (reports) .pipe else .inherit,
         .pgid = if (own_group) 0 else null,
         .environ_map = child_environment,
     });
     if (environmentMap(host)) |map| clearOwn(map);
+    slot.pid = slot.watch.child.id;
     next_id += 1;
     // This app closes the pipe, so that the program can be asked to quit while it is waited for.
     slot.pipe = slot.watch.child.stdin;
@@ -506,17 +588,29 @@ const Hold = struct {
     }
 };
 
-/// What happened to a program in front: why it left, which one it was, and whether it reported
-/// its example done.
-pub const Outcome = struct { leave: Leave, id: u32, example_done: bool = false };
+/// What happened to a program in front: why it left, which one it was, whether it reported its
+/// example done, and why it failed if it did.
+pub const Outcome = struct { leave: Leave, id: u32, example_done: bool = false, failure: ?Failure = null };
 
 fn outcomeOf(slot: *const Slot, leave: Leave) Outcome {
     return .{ .leave = leave, .id = slot.id, .example_done = slot.watch.example_done.load(.acquire) };
 }
 
+/// Why a foreign program that has ended failed, or null when it ran for a while or ended well. A
+/// kit app shows its errors itself.
+fn failureOf(io: std.Io, slot: *const Slot) ?Failure {
+    if (!slot.foreign or std.Io.Clock.awake.now(io).toMilliseconds() - slot.started_ms > failed_ms) return null;
+    return switch (slot.watch.term orelse return null) {
+        .exited => |code| if (code == 0) null else .{ .exit = code },
+        .signal => |number| .{ .signal = @intCast(@backingInt(number)) },
+        .stopped, .unknown => null,
+    };
+}
+
 /// The program has quit: its place is freed, after what it said is kept.
 fn quit(io: std.Io, slot: *Slot) Outcome {
-    const outcome = outcomeOf(slot, .quit);
+    var outcome = outcomeOf(slot, .quit);
+    outcome.failure = failureOf(io, slot);
     finish(io, slot);
     return outcome;
 }
@@ -525,6 +619,46 @@ fn quit(io: std.Io, slot: *Slot) Outcome {
 fn isSystemsLevelKey(slot: *const Slot, event: Event) bool {
     if (event != .key or !device_controls.isLevelKey(event.key)) return false;
     return !(slot.takes_volume and device_controls.isVolumeKey(event.key));
+}
+
+/// Gives a foreign program the screen until it quits or a key takes it out of the front. It has the
+/// keyboard itself, and gets a tap and every other key from there. All that the system's keys do to
+/// one is here, as they may change:
+///
+/// - Esc, held: ends it, and goes Home. A tap is the program's own.
+/// - Tab, held: pauses it behind the lock screen.
+/// - Fn+Tab: pauses it behind the switcher. Opening another program ends it: see `open`.
+/// - The keys for the volume and the brightness act, without a notice: the program can't show one.
+fn frontForeign(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, controls: ?*DeviceControls) !Outcome {
+    var held: ?Hold = null;
+    while (!slot.watch.done.load(.acquire)) {
+        const now = std.Io.Clock.awake.now(io).toMilliseconds();
+        if (controls) |owned| owned.poll();
+        if (held) |key| if (now - key.at >= foreign_hold_ms) {
+            // One hold acts once, also when the program can't be reached.
+            held = null;
+            if (!canSignal(slot)) continue;
+            if (key.key == .tab) {
+                pause(io, host, slot, false);
+                return outcomeOf(slot, .lock);
+            }
+            const outcome = outcomeOf(slot, .home);
+            end(io, slot);
+            return outcome;
+        };
+        const event = try host.next(io, poll_ms) orelse continue;
+        environment.apply(event);
+        share(io, host, event);
+        if (event != .key) continue;
+        if (device_controls.isLevelKey(event.key)) {
+            if (controls) |owned| _ = owned.handleKey(event.key);
+        } else if (isSwitchKey(event.key)) {
+            if (event.key.phase() != .press or !canSignal(slot)) continue;
+            pause(io, host, slot, false);
+            return outcomeOf(slot, .switcher);
+        } else _ = Hold.follow(&held, event.key, now);
+    }
+    return quit(io, slot);
 }
 
 /// Gives the program the screen and the keys until it quits, or, when this app keeps programs
@@ -539,6 +673,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         slot.watch.wait(io);
         return quit(io, slot);
     }
+    if (slot.foreign) return frontForeign(io, host, environment, slot, controls);
     var held: ?Hold = null;
     // When the program was last told of the hold, for its notice.
     var told_at: ?i64 = null;
@@ -627,11 +762,15 @@ fn bringBack(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, co
 
 /// Runs a program in front of this app. When this app keeps programs open, the same program
 /// with the same argument continues instead, and one with another argument starts over, as
-/// does one opened for another example (see Slot.isProgram). `controls` belong to an app that
+/// does one opened for another example (see Slot.isProgram). A paused foreign program ends when
+/// any other one opens, before that one gets the keys. `controls` belong to an app that
 /// takes the keys for the volume and the brightness.
 pub fn open(io: std.Io, host: *Host, environment: *Environment, program: Program, keeps_open: bool, controls: ?*DeviceControls) !Outcome {
     for (&slots) |*entry| if (entry.*) |*slot| {
-        if (!std.mem.eql(u8, slot.pathText(), program.path)) continue;
+        if (slot.foreign and !slot.isSameApp(program)) end(io, slot);
+    };
+    for (&slots) |*entry| if (entry.*) |*slot| {
+        if (!slot.isSameApp(program)) continue;
         if (slot.isProgram(program)) return bringBack(io, host, environment, slot, controls);
         end(io, slot);
     };
@@ -660,6 +799,8 @@ pub fn list() []const OpenProgram {
             .preview = if (slot.has_preview) &previews[index] else null,
             .memory_kib = slot.memory_kib,
             .background = slot.hidden,
+            .name = slot.nameText(),
+            .foreign = slot.foreign,
         };
         last = slot.id;
         count += 1;
@@ -762,4 +903,249 @@ test "a program opened for an example comes back for it also when it can't repor
     defer end(io, slot);
     try std.testing.expect(slot.isProgram(program));
     try std.testing.expect(!slot.isProgram(.{ .path = "/bin/sh", .argument = script, .example = "files-rename" }));
+}
+
+/// A folder with stand-ins for foreign programs, and a host that sends this app events and has a
+/// frame on its display.
+const Bench = if (!builtin.is_test) void else struct {
+    const io = std.testing.io;
+
+    directory: std.testing.TmpDir,
+    folder_buffer: [std.fs.max_path_bytes]u8 = undefined,
+    folder: []const u8 = "",
+    framebuffer: std.Io.File,
+    input: std.Io.File,
+    writer: std.Io.File,
+    host: Host,
+    environment: Environment,
+
+    fn init(self: *Bench) !void {
+        const ends = try std.Io.Threaded.pipe2(.{});
+        self.* = .{
+            .directory = std.testing.tmpDir(.{}),
+            .framebuffer = undefined,
+            .input = .{ .handle = ends[0], .flags = .{ .nonblocking = false } },
+            .writer = .{ .handle = ends[1], .flags = .{ .nonblocking = false } },
+            .host = undefined,
+            .environment = .init(),
+        };
+        self.folder = self.folder_buffer[0..try self.directory.dir.realPathFile(io, ".", &self.folder_buffer)];
+        self.framebuffer = try self.directory.dir.createFile(io, "frame", .{ .read = true });
+        const picture: [preview_size]u8 = @splat(0x5A);
+        try self.framebuffer.writePositionalAll(io, &picture, 0);
+        self.host = .{ .emulator = .{ .framebuffer = self.framebuffer, .input = .{ .file = self.input } } };
+        foreign_hold_ms = 150;
+    }
+
+    fn deinit(self: *Bench) void {
+        endAll(io);
+        foreign_hold_ms = events.hold_ms;
+        self.framebuffer.close(io);
+        self.input.close(io);
+        self.writer.close(io);
+        self.directory.cleanup();
+    }
+
+    /// Writes a script. The arguments run it with sh in the folder, as a foreign program.
+    fn script(self: *Bench, name: []const u8, text: []const u8, arguments: *[1][]const u8) !Program {
+        try self.directory.dir.writeFile(io, .{ .sub_path = name, .data = text });
+        arguments.* = .{name};
+        return .{ .path = "/bin/sh", .arguments = arguments, .folder = self.folder, .name = name, .foreign = true };
+    }
+
+    fn send(self: *Bench, lines: []const u8) !void {
+        try self.writer.writeStreamingAll(io, lines);
+    }
+
+    fn run(self: *Bench, program: Program) !Outcome {
+        return open(io, &self.host, &self.environment, program, true, null);
+    }
+
+    fn size(self: *Bench, name: []const u8) usize {
+        var buffer: [4096]u8 = undefined;
+        return (self.directory.dir.readFile(io, name, &buffer) catch return 0).len;
+    }
+
+    /// Waits until a script has written to a file.
+    fn waitFor(self: *Bench, name: []const u8) !void {
+        for (0..1000) |_| {
+            if (self.size(name) > 0) return;
+            try io.sleep(.fromMilliseconds(10), .awake);
+        }
+        return error.Timeout;
+    }
+
+    fn expectText(self: *Bench, name: []const u8, wanted: []const u8) !void {
+        var buffer: [4096]u8 = undefined;
+        try std.testing.expectEqualStrings(wanted, try self.directory.dir.readFile(io, name, &buffer));
+    }
+
+    /// Whether a script goes on writing to a file.
+    fn grows(self: *Bench, name: []const u8) !bool {
+        const before = self.size(name);
+        try io.sleep(.fromMilliseconds(200), .awake);
+        return self.size(name) != before;
+    }
+
+    /// Starts a program and waits for the script to say that it runs.
+    fn begin(self: *Bench, program: Program, sign: []const u8) !*Slot {
+        const slot = try start(io, &self.host, &self.environment, program, true);
+        errdefer end(io, slot);
+        try self.waitFor(sign);
+        return slot;
+    }
+
+    fn inFront(self: *Bench, slot: *Slot) !Outcome {
+        return front(io, &self.host, &self.environment, slot, true, null);
+    }
+};
+
+/// A stand-in for an official app: it writes a beat until it is asked to end, and says so.
+const beating =
+    \\exec 2>/dev/null
+    \\trap 'echo ended >> ended; exit 0' TERM
+    \\while [ ! -e stop ]; do echo beat >> beats; sleep 0.02; done
+    \\
+;
+
+test "a foreign program gets its arguments and its folder, and no pipe" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    _ = try bench.script("app.sh", "{ pwd; cat; for word in \"$@\"; do echo \"[$word]\"; done; } > said\n", &arguments);
+    const outcome = try bench.run(.{ .path = "/bin/sh", .arguments = &.{ "app.sh", "two words", "" }, .folder = bench.folder, .name = "app", .foreign = true });
+    try std.testing.expectEqual(Leave.quit, outcome.leave);
+    try std.testing.expectEqual(null, outcome.failure);
+    try std.testing.expectEqual(0, list().len);
+    var buffer: [std.fs.max_path_bytes + 32]u8 = undefined;
+    try bench.expectText("said", try std.fmt.bufPrint(&buffer, "{s}\n[two words]\n[]\n", .{bench.folder}));
+}
+
+test "a foreign program that fails at once says how, and a kit app doesn't" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    try std.testing.expectEqual(Failure{ .exit = 3 }, (try bench.run(try bench.script("exit.sh", "exit 3\n", &arguments))).failure.?);
+    try std.testing.expectEqual(Failure{ .signal = 9 }, (try bench.run(try bench.script("crash.sh", "kill -9 $$\n", &arguments))).failure.?);
+    var program = try bench.script("exit.sh", "exit 3\n", &arguments);
+    program.foreign = false;
+    try std.testing.expectEqual(null, (try bench.run(program)).failure);
+    // One that ran for a while has shown what it had to say.
+    const slot = try bench.begin(try bench.script("late.sh", "echo runs > late\nexit 3\n", &arguments), "late");
+    slot.started_ms -= failed_ms + 1;
+    try std.testing.expectEqual(null, (try bench.inFront(slot)).failure);
+}
+
+test "holding Esc ends a foreign program with all it runs, and a tap leaves it alone" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    // Taps, and a hold with a modifier. The program ends by itself after them.
+    try bench.send("key down esc\nkey up esc\nkey down tab\nkey up tab\nkey down fn+esc\n");
+    var slot = try bench.begin(try bench.script("app.sh", beating, &arguments), "beats");
+    try bench.directory.dir.writeFile(Bench.io, .{ .sub_path = "stop", .data = "" });
+    try std.testing.expectEqual(Leave.quit, (try bench.inFront(slot)).leave);
+    try std.testing.expectEqual(0, bench.size("ended"));
+    try bench.directory.dir.deleteFile(Bench.io, "stop");
+
+    slot = try bench.begin(try bench.script("app.sh", beating, &arguments), "beats");
+    const id = slot.id;
+    try bench.send("key down esc\n");
+    const outcome = try bench.inFront(slot);
+    try std.testing.expectEqual(Leave.home, outcome.leave);
+    try std.testing.expectEqual(id, outcome.id);
+    try std.testing.expectEqual(null, outcome.failure);
+    try bench.expectText("ended", "ended\n");
+    try std.testing.expectEqual(0, list().len);
+
+    // One that doesn't listen is killed, together with the program it runs.
+    slot = try bench.begin(try bench.script("deaf.sh", "exec 2>/dev/null\ntrap '' TERM\nwhile :; do echo beat >> inner; sleep 0.02; done &\nwhile :; do sleep 0.02; done\n", &arguments), "inner");
+    try bench.send("key down esc\n");
+    try std.testing.expectEqual(Leave.home, (try bench.inFront(slot)).leave);
+    try std.testing.expect(!try bench.grows("inner"));
+}
+
+test "holding Tab pauses a foreign program, and opening it again goes on where it was" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    const program = try bench.script("app.sh", beating, &arguments);
+    const slot = try bench.begin(program, "beats");
+    const id = slot.id;
+    try bench.send("key down tab\n");
+    try std.testing.expectEqual(Outcome{ .leave = .lock, .id = id }, try bench.inFront(slot));
+    try std.testing.expect(!try bench.grows("beats"));
+    const kept = list()[0];
+    try std.testing.expect(kept.foreign);
+    try std.testing.expectEqualStrings("app.sh", kept.name.?);
+    try std.testing.expectEqual(0x5A, kept.preview.?[preview_size - 1]);
+    // Unlocked. It takes a moment to see that it should stop.
+    try bench.directory.dir.writeFile(Bench.io, .{ .sub_path = "stop", .data = "" });
+    try std.testing.expectEqual(Outcome{ .leave = .quit, .id = id }, try bench.run(program));
+    try std.testing.expectEqual(0, bench.size("ended"));
+}
+
+test "Fn+Tab pauses a foreign program, and it ends before another one opens" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    const slot = try bench.begin(try bench.script("app.sh", beating, &arguments), "beats");
+    try bench.send("key down fn+tab\n");
+    try std.testing.expectEqual(Leave.switcher, (try bench.inFront(slot)).leave);
+    try std.testing.expect(!try bench.grows("beats"));
+    try std.testing.expectEqual(1, list().len);
+    // Any other program, foreign or not, starts after it has ended.
+    var other = try bench.script("other.sh", "cat ended > seen\n", &arguments);
+    other.foreign = false;
+    try std.testing.expectEqual(Leave.quit, (try bench.run(other)).leave);
+    try bench.expectText("seen", "ended\n");
+    try std.testing.expectEqual(0, list().len);
+}
+
+test "a named program is open beside another with the same path" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    // As the shell in Terminal, and the command of an app there. Both read their lines to the end.
+    try bench.directory.dir.writeFile(Bench.io, .{ .sub_path = "shell.sh", .data = "while read -r line; do :; done\n" });
+    try bench.directory.dir.writeFile(Bench.io, .{ .sub_path = "app.sh", .data = "exit 0\n" });
+    var buffers: [2][std.fs.max_path_bytes]u8 = undefined;
+    const shell = try start(Bench.io, &bench.host, &bench.environment, .{ .path = "/bin/sh", .argument = try std.fmt.bufPrint(&buffers[0], "{s}/shell.sh", .{bench.folder}) }, true);
+    _ = try bench.run(.{ .path = "/bin/sh", .argument = try std.fmt.bufPrint(&buffers[1], "{s}/app.sh", .{bench.folder}), .name = "app" });
+    try std.testing.expectEqual(1, list().len);
+    try std.testing.expectEqual(shell.id, list()[0].id);
+}
+
+test "on Linux a foreign program finds its picture again after the lock screen drew over it" {
+    if (!can_pause) return error.SkipZigTest;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    var arguments: [1][]const u8 = undefined;
+    const slot = try bench.begin(try bench.script("app.sh", beating, &arguments), "beats");
+    var host: Host = .{ .linux = .{
+        .framebuffer = .{ .file = bench.framebuffer, .stride = canvases.width * 2 },
+        .input = .{ .file = bench.input },
+        .decoder = .{ .layout = .device },
+        .zone = .utc,
+    } };
+    pause(Bench.io, &host, slot, false);
+    const other: [preview_size]u8 = @splat(0x11);
+    try bench.framebuffer.writePositionalAll(Bench.io, &other, 0);
+    proceed(Bench.io, &host, &bench.environment, slot);
+    var shown: [preview_size]u8 = undefined;
+    _ = try bench.framebuffer.readPositionalAll(Bench.io, &shown, 0);
+    try std.testing.expect(std.mem.allEqual(u8, &shown, 0x5A));
+    try std.testing.expect(try bench.grows("beats"));
 }

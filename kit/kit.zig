@@ -115,6 +115,8 @@ pub const ListOptions = ui.screens.ListOptions;
 pub const MenuApp = ui.navigation.MenuApp;
 /// A layer that takes the keys while it is open, such as a question.
 pub const Modal = ui.screens.Modal;
+/// Why a program didn't work: it couldn't start, or ended with an error at once.
+pub const Failure = child.Failure;
 pub const Leave = child.Leave;
 pub const OpenProgram = child.OpenProgram;
 pub const NamedKey = event.NamedKey;
@@ -149,6 +151,8 @@ pub const tap_ms = event.tap_ms;
 /// Plain Esc or Tab, whose hold the system takes, or null for any other key.
 pub const holdKey = child.holdKey;
 pub const height = canvas.height;
+/// How many `Program.arguments` a program can have.
+pub const max_arguments = child.max_arguments;
 pub const max_frame_size = canvas.max_frame_size;
 pub const max_open = child.max_open;
 pub const max_scale = canvas.max_scale;
