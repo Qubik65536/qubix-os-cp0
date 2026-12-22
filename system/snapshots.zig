@@ -36,6 +36,7 @@ const scope_screen = @import("scope");
 const music_screen = @import("music");
 const satellites_screen = @import("satellites");
 const aircraft_screen = @import("aircraft");
+const radio_screen = @import("radio");
 const Store = @import("store").Store;
 const Layout = @import("layout.zig").Layout;
 const Removing = @import("removing.zig").Removing;
@@ -171,6 +172,11 @@ const Picture = enum {
     aircraft_list,
     aircraft_details,
     aircraft_missing,
+    radio_fm,
+    radio_narrow,
+    radio_stations,
+    radio_typing,
+    radio_missing,
     store,
     store_details,
     store_official,
@@ -566,6 +572,12 @@ const snapshots = [_]Snapshot{
     .{ .name = "aircraft-list", .events = device, .picture = .aircraft_list },
     .{ .name = "aircraft-details", .events = device, .picture = .aircraft_details },
     .{ .name = "aircraft-missing", .events = device, .picture = .aircraft_missing, .in_documents = false },
+    .{ .name = "radio", .events = device, .picture = .radio_fm },
+    .{ .name = "radio-orange", .events = device ++ "theme orange\n", .picture = .radio_fm },
+    .{ .name = "radio-narrow", .events = device, .picture = .radio_narrow },
+    .{ .name = "radio-stations", .events = device, .picture = .radio_stations },
+    .{ .name = "radio-typing", .events = device, .picture = .radio_typing, .in_documents = false },
+    .{ .name = "radio-missing", .events = device, .picture = .radio_missing, .in_documents = false },
     .{ .name = "store", .events = device, .picture = .store },
     .{ .name = "store-details", .events = device, .picture = .store_details },
     .{ .name = "store-official", .events = device, .picture = .store_official },
@@ -637,6 +649,8 @@ var scope: scope_screen.Scope = undefined;
 var music: music_screen.Music = undefined;
 var satellites: satellites_screen.Satellites = undefined;
 var aircraft: aircraft_screen.Radar = undefined;
+var radio_app: radio_screen.Radio = undefined;
+var radio_tuner: radio_screen.Tuner = undefined;
 var store: Store = undefined;
 var removing: Removing = undefined;
 var frame_buffer: [kit.max_frame_size]u8 = undefined;
@@ -872,6 +886,12 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
             var receiver: kit.rtl_sdr.Receiver = .init(io, &.{});
             aircraft_screen.showExample(&aircraft, std.meta.stringToEnum(aircraft_screen.Example, name).?, &receiver);
             aircraft.render(&canvas, context);
+        },
+        .radio_fm, .radio_narrow, .radio_stations, .radio_typing, .radio_missing => {
+            const name = @tagName(picture)["radio_".len..];
+            // The tuner isn't started: a picture needs no program.
+            radio_screen.showExample(&radio_app, io, std.meta.stringToEnum(radio_screen.Example, name).?, &radio_tuner);
+            radio_app.render(&canvas, context);
         },
         .python_prompt, .go_prompt => {
             runner.io = io;

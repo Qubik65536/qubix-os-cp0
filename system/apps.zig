@@ -148,6 +148,8 @@ pub const bundled = [_]App{
     .{ .kind = .tools, .icon = .satellites, .name = "satellites" },
     // It lets go of the USB receiver out of the front. Paused, it couldn't.
     .{ .kind = .tools, .icon = .aircraft, .name = "aircraft", .background = true },
+    // It plays on.
+    .{ .kind = .tools, .icon = .radio, .name = "radio", .background = true },
 
     .{ .kind = .code, .icon = .editor, .name = "editor" },
     .{ .kind = .code, .icon = .python, .name = "python" },

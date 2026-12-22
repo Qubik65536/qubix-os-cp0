@@ -454,7 +454,7 @@ test "Home starts with a page for each kind, then the installed apps" {
     try expectPage(&arranged.layout, 0, &.{ "settings", "files", "terminal", "network", "ssh", "tailscale" });
     try expectPage(&arranged.layout, 1, &.{ "keyboard", "gps", "messages", "listener", "nfc", "infrared" });
     try expectPage(&arranged.layout, 2, &.{ "music", "camera", "recorder", "scope", "tracker" });
-    try expectPage(&arranged.layout, 3, &.{ "store", "calculator", "satellites", "aircraft" });
+    try expectPage(&arranged.layout, 3, &.{ "store", "calculator", "satellites", "aircraft", "radio" });
     try expectPage(&arranged.layout, 4, &.{ "editor", "python", "ocaml", "rust", "go" });
     try expectPage(&arranged.layout, 5, &.{ "trace", "bank-shot", "key-lab" });
     try expectPage(&arranged.layout, 6, &.{ "alpha", "beta" });
