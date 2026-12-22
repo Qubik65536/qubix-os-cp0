@@ -17,6 +17,11 @@
 //! Between a tap and the full hold the program is told with "hold esc 900" lines, and its kit
 //! shows a notice. `end` closes an open program from the switcher.
 //!
+//! The orange keys for the volume and the brightness are the system's too, also while a program is
+//! in front (see device_controls.zig): it gets a "level volume 60" line for its notice instead of
+//! the key. One program may keep the volume keys for itself (`Program.takes_volume`): it gets
+//! QUBIX_VOLUME_KEYS=app, by which its kit knows on Linux, where it reads the keyboard itself.
+//!
 //! On Linux the program reads the keyboard itself, so this app grabs the keyboard
 //! (EVIOCGRAB) while no program is in front. Otherwise the keys of the lock screen or the
 //! switcher would wait in a program's queue and act when it continues. A program in the
@@ -37,6 +42,8 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const canvases = @import("canvas.zig");
+const device_controls = @import("device_controls.zig");
+const DeviceControls = device_controls.DeviceControls;
 const Environment = @import("app.zig").Environment;
 const events = @import("event.zig");
 const Event = events.Event;
@@ -148,6 +155,8 @@ const Slot = struct {
     own_group: bool,
     /// Whether it keeps running out of the front.
     background: bool = false,
+    /// Whether the volume keys go to it.
+    takes_volume: bool = false,
     /// Out of the front and stopped.
     paused: bool = false,
     /// Out of the front and running: a program that works in the background.
@@ -304,7 +313,7 @@ fn passState(io: std.Io, slot: *const Slot, environment: *const Environment) voi
 /// device state. Keys, "sync" and the focus are for the program in front alone.
 fn sharedLine(event: Event, buffer: *[32]u8) []const u8 {
     return switch (event) {
-        .key, .sync, .focus, .hold => "",
+        .key, .sync, .focus, .hold, .level => "",
         .tick => |ms| std.fmt.bufPrint(buffer, "tick {d}\n", .{ms}) catch "",
         else => event.print(buffer),
     };
@@ -394,12 +403,19 @@ fn environmentMap(host: *Host) ?*std.process.Environ.Map {
     };
 }
 
-/// The environment of a program: QUBIX_EXAMPLE only for one opened for an example, so that
-/// the programs it opens in turn don't get it. `start` takes the name out again.
+/// Takes out what is meant for one program alone.
+fn clearOwn(map: *std.process.Environ.Map) void {
+    for ([_][]const u8{ "QUBIX_EXAMPLE", "QUBIX_VOLUME_KEYS" }) |name| _ = map.swapRemove(name);
+}
+
+/// The environment of a program: QUBIX_EXAMPLE only for one opened for an example, and
+/// QUBIX_VOLUME_KEYS only for one that takes these keys, so that the programs it opens in turn
+/// don't get them. `start` takes them out again.
 fn environmentOf(host: *Host, program: Program) ?*const std.process.Environ.Map {
     const map = environmentMap(host) orelse return null;
-    _ = map.swapRemove("QUBIX_EXAMPLE");
+    clearOwn(map);
     if (program.example) |name| map.put("QUBIX_EXAMPLE", name) catch {};
+    if (program.takes_volume) map.put("QUBIX_VOLUME_KEYS", "app") catch {};
     return map;
 }
 
@@ -420,6 +436,7 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
         .gets_events = gets_events,
         .own_group = own_group,
         .background = program.background and own_group,
+        .takes_volume = program.takes_volume,
     };
     const slot = &slots[index].?;
     errdefer slots[index] = null;
@@ -438,7 +455,7 @@ fn start(io: std.Io, host: *Host, environment: *const Environment, program: Prog
         .pgid = if (own_group) 0 else null,
         .environ_map = child_environment,
     });
-    if (environmentMap(host)) |map| _ = map.swapRemove("QUBIX_EXAMPLE");
+    if (environmentMap(host)) |map| clearOwn(map);
     next_id += 1;
     // This app closes the pipe, so that the program can be asked to quit while it is waited for.
     slot.pipe = slot.watch.child.stdin;
@@ -504,9 +521,16 @@ fn quit(io: std.Io, slot: *Slot) Outcome {
     return outcome;
 }
 
+/// Whether an event is a key for the volume or the brightness that the system takes.
+fn isSystemsLevelKey(slot: *const Slot, event: Event) bool {
+    if (event != .key or !device_controls.isLevelKey(event.key)) return false;
+    return !(slot.takes_volume and device_controls.isVolumeKey(event.key));
+}
+
 /// Gives the program the screen and the keys until it quits, or, when this app keeps programs
-/// open, until a key pauses it. Returns error.EndOfStream when the host of this app has gone.
-fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_open: bool) !Outcome {
+/// open, until a key pauses it. An app with `controls` sets the volume and the brightness
+/// meanwhile. Returns error.EndOfStream when the host of this app has gone.
+fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_open: bool, controls: ?*DeviceControls) !Outcome {
     const pid = slot.watch.child.id;
     // The keys are the program's again, also when another one was paused last.
     grabKeyboard(host, false);
@@ -522,6 +546,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
     var quit_by: ?i64 = null;
     while (!slot.watch.done.load(.acquire)) {
         const now = std.Io.Clock.awake.now(io).toMilliseconds();
+        if (controls) |owned| owned.poll();
         if (quit_by) |deadline| if (now >= deadline) {
             signal(pid, false, .kill);
             quit_by = std.math.maxInt(i64);
@@ -553,7 +578,7 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
                     continue;
                 };
                 const kept = keeps_open and event == .key and (isSwitchKey(event.key) or holdKey(event.key) != null);
-                if (!kept) {
+                if (!kept and !isSystemsLevelKey(slot, event)) {
                     pass(io, slot.pipe, line);
                     pass(io, slot.pipe, "\n");
                 }
@@ -563,8 +588,12 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
         };
         environment.apply(event);
         share(io, host, event);
-        // On Linux a program opened by an app has no other way to hear of a hold.
-        if (event == .hold and !slot.gets_events) passEvent(io, slot.pipe, event);
+        // On Linux a program opened by an app has no other way to hear of a hold or a level.
+        if ((event == .hold or event == .level) and !slot.gets_events) passEvent(io, slot.pipe, event);
+        if (isSystemsLevelKey(slot, event)) {
+            if (controls) |owned| if (owned.handleKey(event.key)) |level| passEvent(io, slot.pipe, .{ .level = level });
+            continue;
+        }
         if (!keeps_open) {
             if (escChange(event)) |down| esc_down_at = if (!down) null else esc_down_at orelse now;
             continue;
@@ -591,24 +620,25 @@ fn front(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, keeps_
 }
 
 /// Brings a paused program back to the front.
-fn bringBack(io: std.Io, host: *Host, environment: *Environment, slot: *Slot) !Outcome {
+fn bringBack(io: std.Io, host: *Host, environment: *Environment, slot: *Slot, controls: ?*DeviceControls) !Outcome {
     proceed(io, host, environment, slot);
-    return front(io, host, environment, slot, true);
+    return front(io, host, environment, slot, true, controls);
 }
 
 /// Runs a program in front of this app. When this app keeps programs open, the same program
 /// with the same argument continues instead, and one with another argument starts over, as
-/// does one opened for another example (see Slot.isProgram).
-pub fn open(io: std.Io, host: *Host, environment: *Environment, program: Program, keeps_open: bool) !Outcome {
+/// does one opened for another example (see Slot.isProgram). `controls` belong to an app that
+/// takes the keys for the volume and the brightness.
+pub fn open(io: std.Io, host: *Host, environment: *Environment, program: Program, keeps_open: bool, controls: ?*DeviceControls) !Outcome {
     for (&slots) |*entry| if (entry.*) |*slot| {
         if (!std.mem.eql(u8, slot.pathText(), program.path)) continue;
-        if (slot.isProgram(program)) return bringBack(io, host, environment, slot);
+        if (slot.isProgram(program)) return bringBack(io, host, environment, slot, controls);
         end(io, slot);
     };
     const slot = try start(io, host, environment, program, keeps_open and can_pause);
     uses += 1;
     slot.used = uses;
-    return front(io, host, environment, slot, keeps_open and can_pause);
+    return front(io, host, environment, slot, keeps_open and can_pause, controls);
 }
 
 /// The open programs, in the order they were opened. Valid until the next open or end.
@@ -663,7 +693,7 @@ test "programs in the background get the time and the device state, never keys" 
     var buffer: [32]u8 = undefined;
     try std.testing.expectEqualStrings("tick 1000\n", sharedLine(.{ .tick = 1000 }, &buffer));
     try std.testing.expectEqualStrings("battery 40\n", sharedLine(.{ .battery = 40 }, &buffer));
-    for ([_]Event{ .{ .key = .{ .key = .{ .named = .enter }, .down = true } }, .sync, .{ .focus = true } }) |event| {
+    for ([_]Event{ .{ .key = .{ .key = .{ .named = .enter }, .down = true } }, .sync, .{ .focus = true }, .{ .level = .{ .kind = .volume, .percent = 60 } } }) |event| {
         try std.testing.expectEqualStrings("", sharedLine(event, &buffer));
     }
 }

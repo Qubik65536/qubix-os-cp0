@@ -49,6 +49,14 @@
 //! the Enter that opened the app, or a key held while a program it opened was in front, gives
 //! it nothing until it is pressed again.
 //!
+//! The orange keys for the volume and the brightness are the system's, and no app gets them. When
+//! the system has changed a level, the runtime shows a notice over the app for a moment. An app
+//! that wants to know, such as Settings, has `pub fn levelChanged(self: *App, level: kit.Level)
+//! void`. The system owns the keys through `pub fn deviceControls(self: *App)
+//! ?*kit.DeviceControls` (see device_controls.zig): it still gets them after they have acted, as
+//! its keyboard lessons practise them. A program opened with `takes_volume`, such as Keyboard,
+//! which has a computer to control, gets the volume keys, and then they change nothing here.
+//!
 //! Fn+H opens the help of the screen in front, which the kit draws over the app: see ui/help.zig.
 //! While it is open the app gets time, but no keys.
 //!
@@ -59,6 +67,8 @@ const builtin = @import("builtin");
 const std = @import("std");
 const canvases = @import("canvas.zig");
 const child = @import("child.zig");
+const device_controls = @import("device_controls.zig");
+const DeviceControls = device_controls.DeviceControls;
 const events = @import("event.zig");
 const example = @import("example.zig");
 const HeldKeys = @import("held_keys.zig").HeldKeys;
@@ -69,6 +79,9 @@ const help_module = @import("ui/help.zig");
 const Help = help_module.Layer;
 const Ui = @import("ui/ui.zig").Ui;
 const widgets = @import("widgets.zig");
+
+/// How long the notice of a new volume or brightness stays.
+const level_notice_ms = 1500;
 
 /// What a key event asks for. Screens and apps return the same actions: a parent handles
 /// what concerns it, such as back, and returns the rest to the runtime.
@@ -94,6 +107,9 @@ pub const Program = struct {
     /// It keeps running when it leaves the front, rather than being paused, as GPS does to
     /// record. Only an app that keeps programs open lets it.
     background: bool = false,
+    /// The keys for the volume and mute go to it while it is in front, rather than to the system,
+    /// as Keyboard sends them to the computer it is connected to.
+    takes_volume: bool = false,
     /// The example of the tour it is opened for, such as camera-zoom: it gets QUBIX_EXAMPLE,
     /// and its standard output is read for "example done".
     example: ?[]const u8 = null,
@@ -111,6 +127,8 @@ pub const Environment = struct {
     theme_name: themes.BuiltIn = .default,
     status: widgets.DeviceStatus = .{},
     scale: u8 = 1,
+    /// This app gets the volume keys: see Program.takes_volume.
+    takes_volume: bool = false,
 
     pub fn init() Environment {
         return .{ .theme = themes.BuiltIn.default.load() };
@@ -137,7 +155,7 @@ pub const Environment = struct {
                 self.theme_name = name;
             },
             .scale => |scale| self.scale = scale,
-            .tick, .sync, .focus, .hold => {},
+            .tick, .sync, .focus, .hold, .level => {},
         }
     }
 
@@ -164,6 +182,12 @@ var frame: [canvases.max_frame_size]u8 = undefined;
 var shown_frame: [canvases.max_frame_size]u8 = undefined;
 var shown_length: usize = 0;
 
+/// The volume and brightness of the device, in the app that owns their keys: the system.
+fn controlsOf(app: anytype) ?*DeviceControls {
+    if (!@hasDecl(std.meta.Child(@TypeOf(app)), "deviceControls")) return null;
+    return app.deviceControls();
+}
+
 /// Does what the app asked for, and tells it when a program it opened has left the front.
 /// Returns true when the app quits.
 fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app: anytype, action: Action) !bool {
@@ -180,7 +204,7 @@ fn act(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, app:
         // Back that reaches the runtime leaves the root: the app ends.
         .back, .quit => return true,
         .end => |id| if (keeps_open and child.endProgram(io, id)) .{ .leave = .quit, .id = id } else return false,
-        .open => |program| child.open(io, host, environment, program, keeps_open) catch |err| switch (err) {
+        .open => |program| child.open(io, host, environment, program, keeps_open, controlsOf(app)) catch |err| switch (err) {
             error.EndOfStream => return true,
             else => failed: {
                 std.log.err("can't run {s}: {t}", .{ program.path, err });
@@ -208,6 +232,25 @@ fn tickApp(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, 
     return false;
 }
 
+/// A notice of a new volume or brightness, which the runtime shows over the app for a moment.
+const LevelNotice = struct {
+    level: events.Level,
+    /// When it goes away, in milliseconds of the loop's clock.
+    until: i64,
+
+    /// Shows a level, and tells the app.
+    fn show(notice: *?LevelNotice, app: anytype, level: events.Level, now: i64) void {
+        notice.* = .{ .level = level, .until = now + level_notice_ms };
+        if (@hasDecl(std.meta.Child(@TypeOf(app)), "levelChanged")) app.levelChanged(level);
+    }
+};
+
+/// Whether a key is one for the volume or the brightness that isn't the app's.
+fn isSystemsKey(environment: *const Environment, key: events.KeyEvent) bool {
+    if (environment.takes_volume and device_controls.isVolumeKey(key)) return false;
+    return device_controls.isLevelKey(key);
+}
+
 /// Passes events to the app and presents its frames, until it quits or the host has gone.
 fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual_clock: bool) !void {
     const App = std.meta.Child(@TypeOf(app));
@@ -222,16 +265,27 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     var hidden = false;
     // Esc or Tab while it is held, for the notice over the app.
     var hold: ?events.Hold = null;
+    var notice: ?LevelNotice = null;
+    // The time that "tick" events have brought, where they are the clock.
+    var manual_ms: i64 = 0;
     // When the app got its last tick, while it wants any.
     var ticked_at: ?i64 = null;
     // "sync" events still to answer.
     var syncs: usize = 0;
     while (true) {
+        const now = if (manual_clock) manual_ms else std.Io.Clock.awake.now(io).toMilliseconds();
+        if (notice) |shown| if (now >= shown.until) {
+            notice = null;
+            needs_frame = true;
+        };
         // Events that arrived together need only one frame.
         if (needs_frame and !hidden and !host.hasPending()) {
             canvas.setScale(environment.scale);
             help.draw(app, &canvas, environment.context());
-            if (hold) |shown| widgets.drawHoldNotice(&canvas, &environment.theme, shown);
+            if (hold) |shown|
+                widgets.drawHoldNotice(&canvas, &environment.theme, shown)
+            else if (notice) |shown|
+                widgets.drawLevelNotice(&canvas, &environment.theme, shown.level);
             const size = canvas.frameSize();
             canvas.encodeRgb565(frame[0..size]);
             if (!std.mem.eql(u8, frame[0..size], shown_frame[0..shown_length])) {
@@ -250,7 +304,6 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         }
         var timeout_ms: ?i64 = null;
         if (has_ticks and !manual_clock) {
-            const now = std.Io.Clock.awake.now(io).toMilliseconds();
             if (app.tickInterval()) |interval| {
                 const elapsed = now - (ticked_at orelse now);
                 if (ticked_at == null) ticked_at = now;
@@ -263,6 +316,9 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                 timeout_ms = interval - elapsed;
             } else ticked_at = null;
         }
+        if (notice) |shown| if (!manual_clock) {
+            timeout_ms = @min(timeout_ms orelse std.math.maxInt(i64), shown.until - now);
+        };
         const event = host.next(io, timeout_ms) catch |err| switch (err) {
             error.EndOfStream => return,
             else => return err,
@@ -271,9 +327,11 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
         // Programs that run in the background get the time and the state from here.
         if (keeps_open) child.share(io, host, event);
         if (event == .sync) syncs += 1;
+        if (event == .tick) manual_ms += event.tick;
         if (event == .focus) {
             hidden = !event.focus;
             hold = null;
+            notice = null;
             shown_length = 0;
             // What comes up after this went down somewhere else.
             held.forget();
@@ -286,12 +344,22 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             needs_frame = true;
             continue;
         }
+        if (event == .level) {
+            LevelNotice.show(&notice, app, event.level, now);
+            needs_frame = true;
+            continue;
+        }
         if (has_ticks and event == .tick and app.tickInterval() != null and try tickApp(io, host, environment, &held, app, event.tick)) return;
         // On Linux an app out of the front still reads the keys of the one in front.
         if (hidden and event == .key) continue;
         // Fn+Tab belongs to the system. On Linux an app reads it from the keyboard too.
         const is_switch_key = event == .key and event.key.function and event.key.is(.tab);
         if (is_switch_key and !keeps_open) continue;
+        // On Linux an app reads the keys for the volume and the brightness too.
+        if (event == .key and isSystemsKey(environment, event.key)) {
+            const controls = controlsOf(app) orelse continue;
+            if (controls.handleKey(event.key)) |level| LevelNotice.show(&notice, app, level, now);
+        }
         if (event == .key) {
             const key = held.filter(event.key) orelse continue;
             if (try act(io, host, environment, &held, app, help.handleKey(app, &held, key, &canvas, environment.context()))) return;
@@ -310,6 +378,7 @@ pub fn run(init: std.process.Init, app: anytype) !void {
     defer child.endAll(io);
 
     var environment: Environment = .init();
+    environment.takes_volume = init.environ_map.get("QUBIX_VOLUME_KEYS") != null;
     // On the device nothing else sends a theme, so the one chosen in Settings applies. In the
     // emulator its panel chooses the theme.
     var settings_path: [512]u8 = undefined;
@@ -458,6 +527,29 @@ const Blank = struct {
     }
 };
 
+test "a new volume or brightness shows a notice over the app for a moment, and a held key's goes first" {
+    var plain: [child.preview_size]u8 = undefined;
+    var shown: [child.preview_size]u8 = undefined;
+    var other: [child.preview_size]u8 = undefined;
+    try lastFrame("battery 50\n", &plain);
+    try lastFrame("level volume 60\ntick 1499\n", &shown);
+    try std.testing.expect(!std.mem.eql(u8, &plain, &shown));
+    for ([_][]const u8{ "level volume 70\n", "level muted 60\n", "level brightness 60\n" }) |line| {
+        try lastFrame(line, &other);
+        try std.testing.expect(!std.mem.eql(u8, &shown, &other));
+    }
+    // A newer level starts the time over.
+    try lastFrame("level volume 50\ntick 1000\nlevel volume 60\ntick 1499\n", &other);
+    try std.testing.expectEqualSlices(u8, &shown, &other);
+    for ([_][]const u8{ "level volume 60\ntick 1500\n", "level volume 60\nfocus off\nfocus on\n" }) |lines| {
+        try lastFrame(lines, &other);
+        try std.testing.expectEqualSlices(u8, &plain, &other);
+    }
+    try lastFrame("hold esc 900\n", &shown);
+    try lastFrame("hold esc 900\nlevel volume 60\n", &other);
+    try std.testing.expectEqualSlices(u8, &shown, &other);
+}
+
 test "a held Esc or Tab shows a notice over the app, until it comes up or the app leaves the front" {
     var plain: [child.preview_size]u8 = undefined;
     var early: [child.preview_size]u8 = undefined;
@@ -525,6 +617,10 @@ const Listener = struct {
 
 /// Runs a Listener on event lines, as the emulator sends them, and returns what it heard.
 fn listen(lines: []const u8, listener: anytype) ![]const u8 {
+    return listenIn(.init(), lines, listener);
+}
+
+fn listenIn(started: Environment, lines: []const u8, listener: anytype) ![]const u8 {
     const io = std.testing.io;
     var directory = std.testing.tmpDir(.{});
     defer directory.cleanup();
@@ -534,9 +630,116 @@ fn listen(lines: []const u8, listener: anytype) ![]const u8 {
     const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
     defer framebuffer.close(io);
     var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input } } };
-    var environment: Environment = .init();
+    var environment = started;
     try loop(io, &host, &environment, listener, true);
     return listener.heard[0..listener.count];
+}
+
+const orange_keys = "key down a\nkey down mute\nkey up mute\nkey down louder\nkey repeat louder\nkey up louder\nkey down darker\nkey up darker\n";
+
+test "an app doesn't get the keys for the volume and the brightness" {
+    var listener: Listener = .{};
+    try std.testing.expectEqualStrings("a+", try listen(orange_keys, &listener));
+}
+
+test "an app that takes the volume keys gets them, but not those for the brightness" {
+    var listener: Listener = .{};
+    var environment: Environment = .init();
+    environment.takes_volume = true;
+    try std.testing.expectEqualStrings("a+m+m-l+l=l-", try listenIn(environment, orange_keys, &listener));
+}
+
+/// A system for the tests of the orange keys: it owns them, and keeps the levels in memory.
+const Owner = struct {
+    heard: [32]u8 = undefined,
+    count: usize = 0,
+    controls: DeviceControls = .{ .io = std.testing.io },
+    told: ?events.Level = null,
+    leaves: usize = 0,
+
+    pub fn handleKey(self: *Owner, event: events.KeyEvent) Action {
+        self.heard[self.count] = if (event.key == .character) event.key.character else @tagName(event.key.named)[0];
+        self.count += 1;
+        return .none;
+    }
+
+    pub fn render(_: *const Owner, _: *canvases.Canvas, _: Context) void {}
+
+    pub fn left(self: *Owner, _: child.Leave, _: u32, _: []const child.OpenProgram) void {
+        self.leaves += 1;
+    }
+
+    pub fn deviceControls(self: *Owner) ?*DeviceControls {
+        return &self.controls;
+    }
+
+    pub fn levelChanged(self: *Owner, level: events.Level) void {
+        self.told = level;
+    }
+};
+
+test "the system changes the levels with the orange keys, and still hears them" {
+    var owner: Owner = .{};
+    try std.testing.expectEqualStrings("ammllldd", try listen(orange_keys, &owner));
+    try std.testing.expectEqual(device_controls.Levels{ .volume = 70, .mute = false, .brightness = 60 }, owner.controls.levels);
+    try std.testing.expectEqual(events.Level{ .kind = .brightness, .percent = 60 }, owner.told.?);
+}
+
+test "with an app in front the system changes the levels, and the app gets them for its notice" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = folder_buffer[0..try directory.dir.realPathFile(io, ".", &folder_buffer)];
+    // A stand-in for an app: it writes down its lines until B comes up, and quits.
+    try directory.dir.writeFile(io, .{ .sub_path = "app.sh", .data =
+        \\cd "$(dirname "$0")"
+        \\echo "keys $QUBIX_VOLUME_KEYS" > "$QUBIX_VOLUME_KEYS.heard"
+        \\while read -r line; do
+        \\  case "$line" in key*|level*) echo "$line" >> "$QUBIX_VOLUME_KEYS.heard";; esac
+        \\  [ "$line" = "key up b" ] && exit 0
+        \\done
+        \\
+    });
+    var script_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const script = try std.fmt.bufPrint(&script_buffer, "{s}/app.sh", .{folder});
+    const Case = struct { takes_volume: bool, file: []const u8, heard: []const u8, levels: device_controls.Levels };
+    for ([_]Case{
+        .{
+            .takes_volume = false,
+            .file = ".heard",
+            .heard = "keys \nkey down a\nlevel muted 50\nlevel volume 60\nlevel volume 70\nlevel brightness 60\nkey up b\n",
+            .levels = .{ .volume = 70, .mute = false, .brightness = 60 },
+        },
+        .{
+            .takes_volume = true,
+            .file = "app.heard",
+            .heard = "keys app\nkey down a\nkey down mute\nkey up mute\nkey down louder\nkey repeat louder\nkey up louder\nlevel brightness 60\nkey up b\n",
+            .levels = .{ .volume = 50, .mute = false, .brightness = 60 },
+        },
+    }) |case| {
+        const ends = try std.Io.Threaded.pipe2(.{});
+        const input: std.Io.File = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+        const writer: std.Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+        defer input.close(io);
+        defer writer.close(io);
+        try writer.writeStreamingAll(io, orange_keys ++ "key up b\n");
+        const framebuffer = try directory.dir.createFile(io, "frame", .{ .read = true });
+        defer framebuffer.close(io);
+        var map: std.process.Environ.Map = .init(std.testing.allocator);
+        defer map.deinit();
+        var host: Host = .{ .emulator = .{ .framebuffer = framebuffer, .input = .{ .file = input }, .environment = &map } };
+        var environment: Environment = .init();
+        var held: HeldKeys = .{};
+        var owner: Owner = .{};
+        _ = try act(io, &host, &environment, &held, &owner, .{ .open = .{ .path = "/bin/sh", .argument = script, .takes_volume = case.takes_volume } });
+        try std.testing.expectEqual(1, owner.leaves);
+        try std.testing.expectEqual(case.levels, owner.controls.levels);
+        try std.testing.expectEqual(null, map.get("QUBIX_VOLUME_KEYS"));
+        var heard: [512]u8 = undefined;
+        try std.testing.expectEqualStrings(case.heard, try directory.dir.readFile(io, case.file, &heard));
+    }
 }
 
 /// A Listener with a screen of the Ui, for the tests of the help. O shows a screen with a help of its own.

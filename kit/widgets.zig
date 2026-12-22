@@ -174,28 +174,49 @@ pub fn drawTitleBarWith(canvas: *Canvas, theme: *const Theme, title: []const u8,
     drawSignalStrength(canvas, theme, signal_x, top + mono.cap_height, status.wifi);
 }
 
-/// What a held Esc or Tab is about to do, over the bottom of the screen, with a bar that fills
-/// until it does.
+const notice: Rect = .{ .x = 8, .y = hint_bar_top - 38, .w = canvases.width - 16, .h = 34 };
+/// The room of the text and the bar of a notice.
+const notice_left = notice.x + 8;
+const notice_right = notice.x + notice.w - 8;
+const notice_text_top = notice.y + 8;
+
+/// The box of a notice over the bottom of the screen, with a bar of which `part` of `whole` is
+/// filled.
+fn drawNotice(canvas: *Canvas, theme: *const Theme, part: u32, whole: u32, color: canvases.Color) void {
+    canvas.fill(notice, theme.main);
+    canvas.fill(.{ .x = notice.x + 1, .y = notice.y + 1, .w = notice.w - 2, .h = notice.h - 2 }, theme.tile);
+    const track: Rect = .{ .x = notice_left, .y = notice.y + notice.h - 9, .w = notice_right - notice_left, .h = 3 };
+    canvas.fill(track, theme.background);
+    const filled = @divTrunc(track.w * @as(i32, @intCast(part)), @as(i32, @intCast(whole)));
+    canvas.fill(.{ .x = track.x, .y = track.y, .w = filled, .h = track.h }, color);
+}
+
+/// What a held Esc or Tab is about to do, with a bar that fills until it does.
 pub fn drawHoldNotice(canvas: *Canvas, theme: *const Theme, hold: events.Hold) void {
-    const box: Rect = .{ .x = 8, .y = hint_bar_top - 38, .w = canvases.width - 16, .h = 34 };
-    canvas.fill(box, theme.main);
-    canvas.fill(.{ .x = box.x + 1, .y = box.y + 1, .w = box.w - 2, .h = box.h - 2 }, theme.tile);
-    const left = box.x + 8;
-    const right = box.x + box.w - 8;
-    const text_top = box.y + 8;
+    const ms = std.math.clamp(hold.ms, events.tap_ms, events.hold_ms);
+    drawNotice(canvas, theme, ms - events.tap_ms, events.hold_ms - events.tap_ms, theme.highlight);
     const key = @tagName(hold.key);
     const badge_width = mono.measure(key) + 8;
-    canvas.fill(.{ .x = left, .y = text_top - 2, .w = badge_width, .h = mono.cap_height + 5 }, theme.main);
-    mono.draw(canvas, left + 4, text_top, key, theme.text_on_main);
-    mono.draw(canvas, left + badge_width + 5, text_top, if (hold.key == .esc) "hold to go home" else "hold to lock", theme.text);
-    const ms = std.math.clamp(hold.ms, events.tap_ms, events.hold_ms);
+    canvas.fill(.{ .x = notice_left, .y = notice_text_top - 2, .w = badge_width, .h = mono.cap_height + 5 }, theme.main);
+    mono.draw(canvas, notice_left + 4, notice_text_top, key, theme.text_on_main);
+    mono.draw(canvas, notice_left + badge_width + 5, notice_text_top, if (hold.key == .esc) "hold to go home" else "hold to lock", theme.text);
     var buffer: [8]u8 = undefined;
     const seconds = std.fmt.bufPrint(&buffer, "{d} s", .{std.math.divCeil(u32, events.hold_ms - ms, 1000) catch unreachable}) catch unreachable;
-    mono.drawRightAligned(canvas, right, text_top, seconds, theme.highlight);
-    const track: Rect = .{ .x = left, .y = box.y + box.h - 9, .w = right - left, .h = 3 };
-    canvas.fill(track, theme.background);
-    const filled = @divTrunc(track.w * @as(i32, @intCast(ms - events.tap_ms)), events.hold_ms - events.tap_ms);
-    canvas.fill(.{ .x = track.x, .y = track.y, .w = filled, .h = track.h }, theme.highlight);
+    mono.drawRightAligned(canvas, notice_right, notice_text_top, seconds, theme.highlight);
+}
+
+/// The volume or the brightness that an orange key has just set. Without sound the bar is
+/// quieter: it shows the volume that comes back.
+pub fn drawLevelNotice(canvas: *Canvas, theme: *const Theme, level: events.Level) void {
+    drawNotice(canvas, theme, level.percent, 100, if (level.kind == .muted) theme.icon else theme.highlight);
+    mono.draw(canvas, notice_left, notice_text_top, switch (level.kind) {
+        .volume => "Volume",
+        .muted => "Muted",
+        .brightness => "Brightness",
+    }, theme.text);
+    var buffer: [8]u8 = undefined;
+    const percent = std.fmt.bufPrint(&buffer, "{d}%", .{level.percent}) catch unreachable;
+    mono.drawRightAligned(canvas, notice_right, notice_text_top, percent, if (level.kind == .muted) theme.text else theme.highlight);
 }
 
 /// The keys of this screen and their actions, and the page indicator.

@@ -1,0 +1,583 @@
+//! The device's own sound and light: reads the volume, mute and brightness that it really has, and
+//! changes them. Qubix OS uses it for Quick Controls and the orange keys, and Settings for its rows.
+//!
+//! The sound goes through PipeWire's wpctl, the brightness through the backlight's folder in /sys.
+//! wpctl takes a moment, so it never holds up the screen: `apply` starts it, and `poll` collects
+//! it later. When changes come faster than it finishes, only the last one is still sent.
+//!
+//! In the emulator, and wherever wpctl or the backlight is missing, the levels are only kept and
+//! saved. QUBIX_WPCTL and QUBIX_BACKLIGHT name a stand-in for each, for tests.
+
+const builtin = @import("builtin");
+const std = @import("std");
+const Job = @import("command.zig").Job;
+const events = @import("event.zig");
+const settings = @import("settings.zig");
+
+const Values = settings.Values;
+const Dir = std.Io.Dir;
+
+const default_backlight = "/sys/class/backlight/backlight";
+const sink = "@DEFAULT_AUDIO_SINK@";
+/// How long wpctl may take before it is stopped.
+const command_ms = 2000;
+/// How often to look whether wpctl has ended.
+const poll_ms = 50;
+/// PipeWire may start after Qubix OS: a volume that can't be read is asked for again after this
+/// time, this often.
+const retry_ms = 2000;
+const max_retries = 15;
+/// The keyboard repeats about 30 times a second. Every third repeat is a step, so that holding
+/// a key goes from silent to loud in a second rather than at once.
+const repeats_per_step = 3;
+
+/// The settings that this file carries out. The others are only stored: switching a radio or the
+/// power of a cap could cut the link to the device or power its hardware.
+pub const Levels = struct {
+    volume: u8,
+    mute: bool,
+    brightness: u8,
+
+    pub fn of(values: *const Values) Levels {
+        return .{ .volume = values.volume, .mute = values.mute, .brightness = values.brightness };
+    }
+
+    pub fn put(self: Levels, values: *Values) void {
+        values.volume = self.volume;
+        values.mute = self.mute;
+        values.brightness = self.brightness;
+    }
+
+    /// Takes over what a key changed.
+    pub fn follow(self: *Levels, level: events.Level) void {
+        switch (level.kind) {
+            .volume, .muted => {
+                self.volume = level.percent;
+                self.mute = level.kind == .muted;
+            },
+            .brightness => self.brightness = level.percent,
+        }
+    }
+};
+
+/// Whether a key is one of the orange ones for the sound. One app may keep these for itself: see
+/// Program.takes_volume.
+pub fn isVolumeKey(event: events.KeyEvent) bool {
+    if (event.key != .named) return false;
+    return switch (event.key.named) {
+        .mute, .quieter, .louder => true,
+        else => false,
+    };
+}
+
+/// Whether a key is one of the orange ones for the sound or the light, which are the system's.
+pub fn isLevelKey(event: events.KeyEvent) bool {
+    return isVolumeKey(event) or event.is(.darker) or event.is(.brighter);
+}
+
+/// The step nearest to a value of the device, which may lie between two.
+fn nearestStep(percent: u32, min: u8) u8 {
+    const step = settings.percent_step;
+    return @intCast(std.math.clamp((percent + step / 2) / step * step, min, 100));
+}
+
+const Sound = struct { volume: u8, mute: bool };
+
+/// What wpctl get-volume prints, such as "Volume: 0.60 [MUTED]".
+fn parseSound(text: []const u8) ?Sound {
+    var words = std.mem.tokenizeAny(u8, text, " \r\n\t");
+    if (!std.mem.eql(u8, words.next() orelse return null, "Volume:")) return null;
+    const volume = std.fmt.parseFloat(f32, words.next() orelse return null) catch return null;
+    if (!(volume >= 0 and volume <= 100)) return null;
+    const mute = if (words.next()) |word| std.mem.eql(u8, word, "[MUTED]") else false;
+    return .{ .volume = nearestStep(@trunc(volume * 100 + 0.5), 0), .mute = mute };
+}
+
+fn readNumber(io: std.Io, folder: Dir, name: []const u8) !u32 {
+    var buffer: [16]u8 = undefined;
+    return std.fmt.parseInt(u32, std.mem.trim(u8, try folder.readFile(io, name, &buffer), " \n"), 10);
+}
+
+pub const DeviceControls = struct {
+    io: std.Io,
+    /// The program that sets the volume, or null where the volume is only stored.
+    wpctl: ?[]const u8 = null,
+    /// The folder of the backlight, or null where the brightness is only stored.
+    backlight: ?[]const u8 = null,
+    /// The settings file, where a key keeps what it changed.
+    settings_path: ?[]const u8 = null,
+    levels: Levels = .of(&.{}),
+    /// What the settings file had when it was last read or written here.
+    saved: Levels = .of(&.{}),
+    /// What is still to be sent to wpctl. A newer change replaces it.
+    volume_due: ?u8 = null,
+    mute_due: ?bool = null,
+    /// A volume went out since mute was last changed.
+    volume_sent: bool = false,
+    read_due: bool = false,
+    retries: u32 = 0,
+    /// When the volume may be asked for again, in milliseconds.
+    retry_at: i64 = 0,
+    /// What wpctl is doing now.
+    task: enum { read, change } = .read,
+    job: ?Job = null,
+    output: [128]u8 = undefined,
+    /// The repeats of the key that is held.
+    repeats: u32 = 0,
+
+    /// Finds what this computer has. The levels are those of the settings until `refresh`.
+    pub fn init(io: std.Io, environment: *const std.process.Environ.Map, settings_path: ?[]const u8, values: *const Values) DeviceControls {
+        const is_emulated = for ([_][]const u8{ "QUBIX_FRAMEBUFFER", "CARDPUTER_FB", "CARDPUTER_INPUT" }) |name| {
+            if (environment.get(name) != null) break true;
+        } else false;
+        const is_device = builtin.os.tag == .linux and !is_emulated;
+        return .{
+            .io = io,
+            .wpctl = environment.get("QUBIX_WPCTL") orelse if (is_device) "wpctl" else null,
+            .backlight = environment.get("QUBIX_BACKLIGHT") orelse if (is_device) default_backlight else null,
+            .settings_path = settings_path,
+            .levels = .of(values),
+            .saved = .of(values),
+        };
+    }
+
+    fn now(self: *const DeviceControls) i64 {
+        return std.Io.Clock.awake.now(self.io).toMilliseconds();
+    }
+
+    fn readBrightness(self: *DeviceControls) !void {
+        var folder = try Dir.cwd().openDir(self.io, self.backlight orelse return, .{});
+        defer folder.close(self.io);
+        const max = try readNumber(self.io, folder, "max_brightness");
+        if (max == 0) return error.NoRange;
+        const percent = @as(u64, try readNumber(self.io, folder, "brightness")) * 100 / max;
+        self.levels.brightness = nearestStep(@intCast(@min(percent, 100)), settings.min_brightness);
+    }
+
+    fn writeBrightness(self: *DeviceControls) !void {
+        var folder = try Dir.cwd().openDir(self.io, self.backlight orelse return, .{});
+        defer folder.close(self.io);
+        const max = try readNumber(self.io, folder, "max_brightness");
+        var buffer: [16]u8 = undefined;
+        const text = std.fmt.bufPrint(&buffer, "{d}\n", .{(@as(u64, max) * self.levels.brightness + 50) / 100}) catch unreachable;
+        try folder.writeFile(self.io, .{ .sub_path = "brightness", .data = text });
+    }
+
+    fn startJob(self: *DeviceControls, task: @FieldType(DeviceControls, "task"), arguments: []const []const u8) void {
+        var argv: [4][]const u8 = undefined;
+        argv[0] = self.wpctl.?;
+        @memcpy(argv[1..][0..arguments.len], arguments);
+        self.task = task;
+        self.job = .init(self.io, &self.output);
+        _ = self.job.?.start(argv[0 .. arguments.len + 1], command_ms);
+    }
+
+    /// Starts what comes next, if wpctl is free. Turning the sound off comes before a new volume,
+    /// and turning it on after it, so that nothing is louder than wanted on the way. One volume is
+    /// enough for that: held, a key brings new ones all the time, and the sound mustn't wait.
+    fn advance(self: *DeviceControls) void {
+        if (self.job != null) return;
+        if (self.wpctl == null) {
+            self.volume_due = null;
+            self.mute_due = null;
+            self.read_due = false;
+            return;
+        }
+        const volume_goes_first = if (self.mute_due) |mute| !mute and !self.volume_sent else true;
+        if (self.volume_due != null and volume_goes_first) {
+            var buffer: [8]u8 = undefined;
+            const percent = std.fmt.bufPrint(&buffer, "{d}%", .{self.volume_due.?}) catch unreachable;
+            self.volume_due = null;
+            self.volume_sent = true;
+            return self.startJob(.change, &.{ "set-volume", sink, percent });
+        }
+        if (self.mute_due) |mute| {
+            self.mute_due = null;
+            return self.startJob(.change, &.{ "set-mute", sink, if (mute) "1" else "0" });
+        }
+        if (self.read_due and self.now() >= self.retry_at) {
+            self.read_due = false;
+            self.startJob(.read, &.{ "get-volume", sink });
+        }
+    }
+
+    /// Takes what wpctl said once it has ended.
+    fn settle(self: *DeviceControls, job: *const Job) void {
+        if (job.outcome == .missing) {
+            std.log.info("no {s} here: the volume is only stored", .{self.wpctl.?});
+            self.wpctl = null;
+            return;
+        }
+        const succeeded = job.outcome == .exited and job.code == 0;
+        if (!succeeded) std.log.info("wpctl failed: {t}, {s}", .{ job.outcome, job.reason() });
+        switch (self.task) {
+            // A change that came meanwhile is newer than what was read.
+            .read => if (parseSound(if (succeeded) job.output() else "")) |sound| {
+                if (self.volume_due != null or self.mute_due != null) return;
+                self.levels.volume = sound.volume;
+                self.levels.mute = sound.mute;
+            } else if (self.retries < max_retries) {
+                self.retries += 1;
+                self.retry_at = self.now() + retry_ms;
+                self.read_due = true;
+            },
+            // The levels show what the device has, so look when a change failed.
+            .change => if (!succeeded) {
+                self.read_due = true;
+            },
+        }
+    }
+
+    /// Reads what the device has now: the brightness at once, the sound with a later `poll`.
+    pub fn refresh(self: *DeviceControls) void {
+        self.readBrightness() catch |err| {
+            std.log.info("no backlight at {s}, {t}: the brightness is only stored", .{ self.backlight.?, err });
+            self.backlight = null;
+        };
+        self.read_due = true;
+        self.retries = 0;
+        self.retry_at = 0;
+        self.advance();
+    }
+
+    fn isBusy(self: *const DeviceControls) bool {
+        return self.job != null;
+    }
+
+    /// When `poll` wants to be called again, in milliseconds, or null when nothing is going on.
+    pub fn pollInterval(self: *const DeviceControls) ?u32 {
+        if (self.isBusy()) return poll_ms;
+        return if (self.read_due) retry_ms else null;
+    }
+
+    /// Collects wpctl if it has ended and starts what is due. Never waits.
+    pub fn poll(self: *DeviceControls) void {
+        const job = if (self.job) |*running| running else return self.advance();
+        if (!job.finished()) return;
+        self.settle(job);
+        self.job = null;
+        self.advance();
+    }
+
+    /// Waits until the last change has gone out, for a program that ends.
+    pub fn finish(self: *DeviceControls) void {
+        self.read_due = false;
+        while (self.isBusy()) {
+            self.poll();
+            if (self.isBusy()) self.io.sleep(.fromMilliseconds(5), .awake) catch return;
+        }
+    }
+
+    /// Gives the device what changed between two values, and leaves the rest as it is.
+    pub fn apply(self: *DeviceControls, before: *const Values, after: *const Values) void {
+        self.levels = .of(after);
+        if (after.brightness != before.brightness) self.writeBrightness() catch |err| {
+            std.log.info("can't change the brightness: {t}", .{err});
+            self.readBrightness() catch {};
+        };
+        if (after.volume != before.volume) self.volume_due = after.volume;
+        if (after.mute != before.mute) {
+            self.mute_due = after.mute;
+            self.volume_sent = false;
+        }
+        self.advance();
+    }
+
+    /// Takes over what another program has saved since: Settings changes the device itself, and
+    /// then writes the file. What only the device knows stays.
+    pub fn takeSaved(self: *DeviceControls, values: *const Values) void {
+        const read: Levels = .of(values);
+        inline for (comptime std.meta.fieldNames(Levels)) |field| {
+            if (@field(read, field) != @field(self.saved, field)) @field(self.levels, field) = @field(read, field);
+        }
+        self.saved = read;
+    }
+
+    /// Keeps the levels in the settings file, and leaves the rest of it as Settings may have
+    /// changed it.
+    fn save(self: *DeviceControls, values: *Values) void {
+        const path = self.settings_path orelse return;
+        self.levels.put(values);
+        self.saved = self.levels;
+        settings.save(self.io, path, values) catch |err| std.log.info("can't save {s}: {t}", .{ path, err });
+    }
+
+    /// Does what an orange key asks. Returns the level to show, or nothing for a release and for a
+    /// repeat between two steps.
+    pub fn handleKey(self: *DeviceControls, event: events.KeyEvent) ?events.Level {
+        if (!isLevelKey(event)) return null;
+        const key = event.key.named;
+        switch (event.phase()) {
+            .release => return null,
+            .press => self.repeats = 0,
+            .repeat => {
+                defer self.repeats +%= 1;
+                if (key == .mute or self.repeats % repeats_per_step != 0) return null;
+            },
+        }
+        var before: Values = .{};
+        if (self.settings_path) |path| {
+            before = settings.load(self.io, path);
+            self.takeSaved(&before);
+        }
+        self.levels.put(&before);
+        var after = before;
+        switch (key) {
+            .mute => after.mute = !after.mute,
+            .quieter, .louder => after.change(.volume, key == .louder),
+            .darker, .brighter => after.change(.brightness, key == .brighter),
+            else => unreachable,
+        }
+        if (!std.meta.eql(before, after)) {
+            self.apply(&before, &after);
+            self.save(&after);
+        }
+        return switch (key) {
+            .darker, .brighter => .{ .kind = .brightness, .percent = after.brightness },
+            else => .{ .kind = if (after.mute) .muted else .volume, .percent = after.volume },
+        };
+    }
+};
+
+/// A device in a temporary folder: a backlight, a script in place of wpctl that writes down what it
+/// is asked, and a settings file.
+const Sample = struct {
+    directory: std.testing.TmpDir,
+    folder_buffer: [std.fs.max_path_bytes]u8 = undefined,
+    folder: []const u8 = "",
+    paths: [2][std.fs.max_path_bytes]u8 = undefined,
+
+    const io = std.testing.io;
+    const script =
+        \\#!/bin/sh
+        \\cd "$(dirname "$0")"
+        \\echo "$1 $3" >> asked
+        \\[ -e broken ] && exit 1
+        \\[ "$1" = get-volume ] && cat sound
+        \\exit 0
+        \\
+    ;
+
+    fn open(self: *Sample, sound: []const u8, brightness: []const u8) !DeviceControls {
+        self.folder = self.folder_buffer[0..try self.directory.dir.realPathFile(io, ".", &self.folder_buffer)];
+        try self.directory.dir.writeFile(io, .{ .sub_path = "wpctl", .data = script, .flags = .{ .permissions = .executable_file } });
+        try self.directory.dir.writeFile(io, .{ .sub_path = "sound", .data = sound });
+        try self.directory.dir.writeFile(io, .{ .sub_path = "brightness", .data = brightness });
+        try self.directory.dir.writeFile(io, .{ .sub_path = "max_brightness", .data = "200\n" });
+        return .{
+            .io = io,
+            .wpctl = try std.fmt.bufPrint(&self.paths[0], "{s}/wpctl", .{self.folder}),
+            .backlight = self.folder,
+            .settings_path = try std.fmt.bufPrint(&self.paths[1], "{s}/settings.conf", .{self.folder}),
+        };
+    }
+
+    fn expect(self: *Sample, name: []const u8, text: []const u8) !void {
+        var buffer: [512]u8 = undefined;
+        try std.testing.expectEqualStrings(text, self.directory.dir.readFile(io, name, &buffer) catch "");
+    }
+};
+
+fn waitFor(controls: *DeviceControls) !void {
+    for (0..2000) |_| {
+        controls.poll();
+        if (controls.pollInterval() == null) return;
+        controls.io.sleep(.fromMilliseconds(2), .awake) catch {};
+    }
+    return error.StillBusy;
+}
+
+fn pressed(named: events.NamedKey) events.KeyEvent {
+    return .{ .key = .{ .named = named }, .down = true };
+}
+
+test "what wpctl prints becomes a step and mute" {
+    try std.testing.expectEqual(Sound{ .volume = 60, .mute = false }, parseSound("Volume: 0.60\n").?);
+    try std.testing.expectEqual(Sound{ .volume = 60, .mute = true }, parseSound("Volume: 0.64 [MUTED]\n").?);
+    try std.testing.expectEqual(Sound{ .volume = 100, .mute = false }, parseSound("Volume: 1.50\n").?);
+    for ([_][]const u8{ "", "Volume:", "Volume: loud", "Volume: nan", "Volume: -1", "Error 0.5" }) |text| try std.testing.expectEqual(null, parseSound(text));
+}
+
+test "the levels are those of the device, and reading them changes nothing" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.34 [MUTED]\n", "87\n");
+    controls.refresh();
+    try std.testing.expectEqual(40, controls.levels.brightness);
+    try waitFor(&controls);
+    try std.testing.expectEqual(Levels{ .volume = 30, .mute = true, .brightness = 40 }, controls.levels);
+    try sample.expect("asked", "get-volume \n");
+    try sample.expect("brightness", "87\n");
+    try sample.expect("settings.conf", "");
+    // A dark screen still shows the lowest step.
+    try sample.directory.dir.writeFile(Sample.io, .{ .sub_path = "brightness", .data = "0\n" });
+    controls.refresh();
+    try std.testing.expectEqual(settings.min_brightness, controls.levels.brightness);
+    try waitFor(&controls);
+}
+
+test "only what changed goes to the device, and raising the volume turns the sound on last" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.34\n", "87\n");
+    controls.refresh();
+    try waitFor(&controls);
+    try std.testing.expectEqual(events.Level{ .kind = .muted, .percent = 30 }, controls.handleKey(pressed(.mute)).?);
+    try waitFor(&controls);
+    // The volume stays at 34% until the user changes it.
+    try sample.expect("asked", "get-volume \nset-mute 1\n");
+    try std.testing.expectEqual(events.Level{ .kind = .volume, .percent = 40 }, controls.handleKey(pressed(.louder)).?);
+    try waitFor(&controls);
+    try sample.expect("asked", "get-volume \nset-mute 1\nset-volume 40%\nset-mute 0\n");
+    try sample.expect("brightness", "87\n");
+    try std.testing.expectEqual(events.Level{ .kind = .brightness, .percent = 50 }, controls.handleKey(pressed(.brighter)).?);
+    try sample.expect("brightness", "100\n");
+    const saved = settings.load(Sample.io, controls.settings_path.?);
+    try std.testing.expectEqual(Levels{ .volume = 40, .mute = false, .brightness = 50 }, Levels.of(&saved));
+}
+
+test "the sound goes off before a new volume" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.50\n", "100\n");
+    controls.apply(&.{ .volume = 50 }, &.{ .volume = 90, .mute = true });
+    controls.finish();
+    try sample.expect("asked", "set-mute 1\nset-volume 90%\n");
+}
+
+test "holding louder while muted turns the sound on after the first step" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.10\n", "100\n");
+    controls.levels = .{ .volume = 10, .mute = true, .brightness = 100 };
+    for (0..6) |_| _ = controls.handleKey(pressed(.louder));
+    controls.finish();
+    try sample.expect("asked", "set-volume 20%\nset-mute 0\nset-volume 70%\n");
+}
+
+test "of changes that come faster than wpctl, only the last one is still sent" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.10\n", "100\n");
+    controls.levels.volume = 10;
+    for (0..6) |_| _ = controls.handleKey(pressed(.louder));
+    controls.finish();
+    try std.testing.expect(!controls.isBusy());
+    try sample.expect("asked", "set-volume 20%\nset-volume 70%\n");
+}
+
+test "a held key steps on every third repeat, and mute only once" {
+    var controls: DeviceControls = .{ .io = std.testing.io, .levels = .{ .volume = 20, .mute = false, .brightness = 50 } };
+    var repeat = pressed(.louder);
+    repeat.repeat = true;
+    _ = controls.handleKey(pressed(.louder));
+    var steps: usize = 0;
+    for (0..9) |_| steps += @intFromBool(controls.handleKey(repeat) != null);
+    try std.testing.expectEqual(3, steps);
+    try std.testing.expectEqual(60, controls.levels.volume);
+    // At the end of the scale the level still shows.
+    controls.levels.volume = 100;
+    try std.testing.expectEqual(100, controls.handleKey(pressed(.louder)).?.percent);
+    _ = controls.handleKey(pressed(.mute));
+    repeat = pressed(.mute);
+    repeat.repeat = true;
+    for (0..9) |_| try std.testing.expectEqual(null, controls.handleKey(repeat));
+    try std.testing.expect(controls.levels.mute);
+    try std.testing.expectEqual(null, controls.handleKey(.{ .key = .{ .named = .mute }, .down = false }));
+    try std.testing.expectEqual(null, controls.handleKey(pressed(.up)));
+}
+
+test "without wpctl and a backlight the levels are kept and saved" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("", "");
+    controls.wpctl = "qubix-no-such-program";
+    controls.backlight = "/no/such/folder";
+    controls.refresh();
+    try waitFor(&controls);
+    try std.testing.expect(controls.wpctl == null and controls.backlight == null);
+    _ = controls.handleKey(pressed(.quieter));
+    _ = controls.handleKey(pressed(.darker));
+    try std.testing.expect(!controls.isBusy());
+    const saved = settings.load(Sample.io, controls.settings_path.?);
+    try std.testing.expectEqual(40, saved.volume);
+    try std.testing.expectEqual(60, saved.brightness);
+}
+
+test "when a change fails, the levels show what the device has" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.20\n", "100\n");
+    try sample.directory.dir.writeFile(Sample.io, .{ .sub_path = "broken", .data = "" });
+    _ = controls.handleKey(pressed(.louder));
+    try std.testing.expectEqual(60, controls.levels.volume);
+    // The first call fails, and the read that follows it is answered.
+    while (!controls.job.?.finished()) try Sample.io.sleep(.fromMilliseconds(2), .awake);
+    controls.settle(&controls.job.?);
+    controls.job = null;
+    try sample.directory.dir.deleteFile(Sample.io, "broken");
+    controls.advance();
+    try waitFor(&controls);
+    try std.testing.expectEqual(null, controls.pollInterval());
+    try std.testing.expectEqual(20, controls.levels.volume);
+    try sample.expect("asked", "set-volume 60%\nget-volume \n");
+}
+
+test "the volume is asked for again while PipeWire isn't there yet" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.20\n", "100\n");
+    try sample.directory.dir.writeFile(Sample.io, .{ .sub_path = "broken", .data = "" });
+    controls.refresh();
+    for (0..2000) |_| {
+        controls.poll();
+        if (!controls.isBusy()) break;
+        try Sample.io.sleep(.fromMilliseconds(2), .awake);
+    }
+    try std.testing.expectEqual(retry_ms, controls.pollInterval().?);
+    try sample.directory.dir.deleteFile(Sample.io, "broken");
+    controls.retry_at = 0;
+    try waitFor(&controls);
+    try std.testing.expectEqual(20, controls.levels.volume);
+}
+
+test "a key goes on from what Settings changed, and keeps its other settings" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var sample: Sample = .{ .directory = std.testing.tmpDir(.{}) };
+    defer sample.directory.cleanup();
+    var controls = try sample.open("Volume: 0.20\n", "100\n");
+    const path = controls.settings_path.?;
+    controls.refresh();
+    try waitFor(&controls);
+    // The file still has the volume of before: the device's own counts.
+    try std.testing.expectEqual(30, controls.handleKey(pressed(.louder)).?.percent);
+    controls.finish();
+    try settings.save(Sample.io, path, &.{ .volume = 80, .key_repeat = false });
+    try std.testing.expectEqual(90, controls.handleKey(pressed(.louder)).?.percent);
+    controls.finish();
+    const saved = settings.load(Sample.io, path);
+    try std.testing.expect(saved.volume == 90 and !saved.key_repeat);
+}
+
+test "the emulator only stores the levels, unless a stand-in is named" {
+    var environment: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    try environment.put("QUBIX_FRAMEBUFFER", "frame");
+    const values: Values = .{ .volume = 80 };
+    const stored: DeviceControls = .init(std.testing.io, &environment, null, &values);
+    try std.testing.expect(stored.wpctl == null and stored.backlight == null);
+    try std.testing.expectEqual(80, stored.levels.volume);
+    try environment.put("QUBIX_WPCTL", "/sample/wpctl");
+    try environment.put("QUBIX_BACKLIGHT", "/sample/backlight");
+    const named: DeviceControls = .init(std.testing.io, &environment, null, &values);
+    try std.testing.expectEqualStrings("/sample/wpctl", named.wpctl.?);
+    try std.testing.expectEqualStrings("/sample/backlight", named.backlight.?);
+}

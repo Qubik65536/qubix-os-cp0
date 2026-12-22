@@ -10,7 +10,7 @@
 //!     cap lora              clock 14:07         theme orange
 //!     date 2026-12-18       uptime 192          scale 2
 //!     tick 100              sync                focus off
-//!     hold esc 900          hold off
+//!     hold esc 900          hold off              level volume 60
 //!
 //! "tick" says that time has passed, in milliseconds. Tests use it with QUBIX_CLOCK=manual, so
 //! that animations move only when they say so. After "sync" the app writes a line to standard
@@ -24,6 +24,10 @@
 //!
 //! "hold esc 900" says that Esc has been down for 900 ms and soon goes Home, as Tab soon locks:
 //! the runtime draws a notice over the app. "hold off" takes it away, when the key came up.
+//!
+//! "level volume 60" says that an orange key has set the volume to 60%, as "level muted 60" and
+//! "level brightness 60" do for the others: the runtime shows it over the app for a moment. The
+//! keys themselves are the system's, and no app gets them. See device_controls.zig.
 
 const std = @import("std");
 const BuiltIn = @import("theme.zig").BuiltIn;
@@ -118,6 +122,10 @@ pub const Cap = enum { none, lora, cc1101 };
 /// Esc or Tab while it is held, longer than a tap, and for how long in milliseconds.
 pub const Hold = struct { key: enum { esc, tab }, ms: u32 };
 
+/// A volume or brightness that a key has just set. The percent of a muted volume is the one that
+/// comes back with the sound.
+pub const Level = struct { kind: enum { volume, muted, brightness }, percent: u8 };
+
 pub const Event = union(enum) {
     key: KeyEvent,
     battery: u8,
@@ -143,6 +151,8 @@ pub const Event = union(enum) {
     focus: bool,
     /// Esc or Tab is held, or null when it came up before it did anything.
     hold: ?Hold,
+    /// The system has changed the volume or the brightness, and the app in front shows it.
+    level: Level,
 
     /// Parses one line of the protocol.
     pub fn parse(line: []const u8) !Event {
@@ -180,11 +190,16 @@ pub const Event = union(enum) {
             const key = std.meta.stringToEnum(@FieldType(Hold, "key"), value) orelse return error.UnknownEvent;
             return .{ .hold = .{ .key = key, .ms = std.fmt.parseInt(u32, words.next() orelse "", 10) catch return error.UnknownEvent } };
         }
+        if (std.mem.eql(u8, kind, "level")) {
+            const level = std.meta.stringToEnum(@FieldType(Level, "kind"), value) orelse return error.UnknownEvent;
+            const percent = std.fmt.parseInt(u8, words.next() orelse "", 10) catch return error.UnknownEvent;
+            return .{ .level = .{ .kind = level, .percent = @min(percent, 100) } };
+        }
         return error.UnknownEvent;
     }
 
-    /// Writes a change of the device state, of the focus or of a hold as a line of the protocol. Key
-    /// events and ticks aren't state, and write nothing.
+    /// Writes a change of the device state, of the focus, of a hold or of a level as a line of the
+    /// protocol. Key events and ticks aren't state, and write nothing.
     pub fn print(self: Event, buffer: []u8) []const u8 {
         return switch (self) {
             .key, .tick, .sync => "",
@@ -200,6 +215,7 @@ pub const Event = union(enum) {
             .scale => |scale| std.fmt.bufPrint(buffer, "scale {d}\n", .{scale}),
             .focus => |on| std.fmt.bufPrint(buffer, "focus {s}\n", .{if (on) "on" else "off"}),
             .hold => |held| if (held) |hold| std.fmt.bufPrint(buffer, "hold {t} {d}\n", .{ hold.key, hold.ms }) else std.fmt.bufPrint(buffer, "hold off\n", .{}),
+            .level => |level| std.fmt.bufPrint(buffer, "level {t} {d}\n", .{ level.kind, level.percent }),
         } catch "";
     }
 };
@@ -315,14 +331,14 @@ test "the focus comes and goes" {
 
 test "device state is written as it is read" {
     var buffer: [32]u8 = undefined;
-    for ([_][]const u8{ "battery 82", "charging on", "plugged on", "wifi 3", "cap lora", "clock 09:05", "date 2026-12-08", "uptime 192", "theme orange", "scale 4", "focus off", "focus on", "hold esc 900", "hold tab 2950", "hold off" }) |line| {
+    for ([_][]const u8{ "battery 82", "charging on", "plugged on", "wifi 3", "cap lora", "clock 09:05", "date 2026-12-08", "uptime 192", "theme orange", "scale 4", "focus off", "focus on", "hold esc 900", "hold tab 2950", "hold off", "level volume 60", "level muted 0", "level brightness 100" }) |line| {
         const printed = (try Event.parse(line)).print(&buffer);
         try std.testing.expectEqualStrings(line, printed[0 .. printed.len - 1]);
     }
 }
 
 test "unknown events are refused" {
-    for ([_][]const u8{ "", "key", "key down", "key sideways a", "key down warp", "battery full", "clock 25:00", "date tomorrow", "uptime -1", "hello there" }) |line| {
+    for ([_][]const u8{ "", "key", "key down", "key sideways a", "key down warp", "battery full", "clock 25:00", "date tomorrow", "uptime -1", "level", "level loud 5", "level volume", "hello there" }) |line| {
         if (Event.parse(line)) |_| return error.ShouldHaveFailed else |_| {}
     }
 }
@@ -330,7 +346,7 @@ test "unknown events are refused" {
 test "random lines are parsed or refused, never a crash" {
     var prng: std.Random.DefaultPrng = .init(0xe7e7);
     const random = prng.random();
-    const words = [_][]const u8{ "key", "down", "up", "repeat", "ctrl+", "alt+", "shift+", "sym+", "fn+", "battery", "wifi", "clock", "date", "theme", "scale", "tick", "sync", "cap", "uptime", "charging", "focus", "on", "off", "enter", "99", "-1", "25:61", "2026-02-30", "orange", " ", "\t", "\r" };
+    const words = [_][]const u8{ "key", "down", "up", "repeat", "ctrl+", "alt+", "shift+", "sym+", "fn+", "battery", "wifi", "clock", "date", "theme", "scale", "tick", "sync", "cap", "uptime", "charging", "focus", "level", "volume", "on", "off", "enter", "99", "-1", "25:61", "2026-02-30", "orange", " ", "\t", "\r" };
     var buffer: [64]u8 = undefined;
     for (0..20000) |_| {
         var length: usize = 0;

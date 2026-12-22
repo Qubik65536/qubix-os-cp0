@@ -5,6 +5,7 @@ const canvas = @import("canvas.zig");
 const child = @import("child.zig");
 const command = @import("command.zig");
 const date = @import("date.zig");
+const device_controls = @import("device_controls.zig");
 const event = @import("event.zig");
 const fitting = @import("fit.zig");
 const font = @import("font.zig");
@@ -66,6 +67,10 @@ pub const Command = command.Command;
 pub const Confirmation = ui.confirmations.Confirmation;
 pub const Context = app.Context;
 pub const Date = date.Date;
+/// The volume, mute and brightness of the device: reads them, and applies changes.
+pub const DeviceControls = device_controls.DeviceControls;
+pub const Level = event.Level;
+pub const Levels = device_controls.Levels;
 /// The state of a checkbox: off, on or mixed.
 pub const Check = ui.screens.Check;
 /// A checkbox's state and keys: Enter turns it over.

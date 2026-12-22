@@ -168,7 +168,7 @@ pub const Favourite = struct {
 /// The keys of the favourites on Home, in the order of the file.
 pub const favourite_keys = "7890";
 
-/// Examples until Home has a menu to choose them.
+/// The favourites until the menu of a tile changes them.
 const default_favourites = [favourite_keys.len]Favourite{
     Favourite.of("messages").?, Favourite.of("ssh").?, Favourite.of("terminal").?, Favourite.of("files").?,
 };
@@ -266,11 +266,15 @@ pub const Values = struct {
         };
     }
 
-    /// Lowers a value or turns a switch off, or raises it or turns it on.
+    /// Lowers a value or turns a switch off, or raises it or turns it on. Raising the volume also
+    /// turns the sound on, as someone who does wants to hear something.
     pub fn change(self: *Values, control: Control, raise: bool) void {
         switch (control) {
             .brightness => self.brightness = stepPercent(self.brightness, min_brightness, raise),
-            .volume => self.volume = stepPercent(self.volume, 0, raise),
+            .volume => {
+                self.volume = stepPercent(self.volume, 0, raise);
+                if (raise) self.mute = false;
+            },
             inline else => |switch_control| @field(self, @tagName(switch_control)) = raise,
         }
     }
@@ -478,6 +482,13 @@ test "values are changed in steps and stay in range" {
     try std.testing.expectEqual(min_brightness, values.brightness);
     for (0..20) |_| values.change(.volume, true);
     try std.testing.expectEqual(100, values.volume);
+    // Lowering the volume leaves the sound off, and raising it turns it on, also at the end.
+    values.mute = true;
+    values.change(.volume, false);
+    try std.testing.expect(values.mute and values.volume == 90);
+    values.volume = 100;
+    values.change(.volume, true);
+    try std.testing.expect(!values.mute);
     values.change(.bluetooth, true);
     values.change(.wifi, false);
     var buffer: [8]u8 = undefined;
