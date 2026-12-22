@@ -1,0 +1,383 @@
+# The ./qubix Command
+
+`./qubix` makes apps, runs them in the emulator, and puts Qubix OS and your apps on a CardputerZero.
+This page has every command, with what it prints. To learn how to use the device itself, read
+[Using Qubix OS](../1-using-qubix-os/README.md).
+
+## Which Command Do I Need?
+
+| I Want To | Command | What Is on the Device Then |
+| --- | --- | --- |
+| **Make an App** | `./qubix new zig my-app` | Nothing: the app is on your computer. |
+| **Try It Without a Device** | `./qubix run my-app` | Nothing: this is the emulator on your computer. |
+| **Put My App on the Device** | `./qubix install --device my-app` | The app, on Home of the Qubix OS there. |
+| **Use Qubix OS**, or Update It | `./qubix package --install` | Qubix OS. It stays. |
+| **Try a Change to Qubix OS Itself** | `./qubix push`, Then `./qubix stop` | A test copy, until you stop it. |
+
+**A test copy** is a second Qubix OS on the device, in the folder `~/qubix-dev`. It has its own
+apps, settings and files, and leaves the installed Qubix OS alone. If you only write apps, you never
+need it. Only one of the two has the screen at a time.
+
+## What It Needs
+
+| For | You Need |
+| --- | --- |
+| Every Command | OCaml 5 with dune. |
+| Building Qubix OS, and apps in any language. | Zig 0.17 |
+| The emulator, and apps in Rust. | Rust through rustup. |
+| A Rust app on the device. | `rustup target add aarch64-unknown-linux-gnu` |
+| The commands for the device. | `adb` and a USB-C data cable. |
+| `package` | `xz` |
+
+[Set up your computer](01-set-up-your-computer.md#what-you-need) has the commands to install them.
+
+Run `./qubix` in the folder of the repository. From another folder, give its path, such as
+`../qubix`. The first run builds the command itself, which takes a few seconds. Dune 3.17, as in
+Debian 13, also prints two lines with `Entering directory` and `Leaving directory` each time.
+
+**To connect the device,** switch ADB on in its Settings, set the side switch to **Slave**, connect
+the right USB-C port, and check that `adb devices` lists it.
+
+## Every Command
+
+| Command | What It Does | Works On |
+| --- | --- | --- |
+| `./qubix new <language> <app>` | Makes a small app with tests, in `zig`, `cpp`, `rust` or `ocaml`. | Computer |
+| `./qubix new <language> <app> --catalogue` | Makes [The Demo Catalogue](09-demo-catalogue.md) of 72 demos instead. | Computer |
+| `./qubix run <app>` | Installs the app and opens it in the emulator. | Computer |
+| `./qubix test <app>` | Runs the app's tests. | Computer |
+| `./qubix check <app>` | Looks through the app [before you share it](05-share-an-app.md#check-an-app-before-you-share-it), and packs it for the Store. | Computer |
+| `./qubix install <app>` | Builds the app and puts it on Home in the emulator. | Computer |
+| `./qubix install --device <app>` | Builds the app and puts it on Home on the device. | Device |
+| `./qubix uninstall <name>` | Takes an installed app off Home in the emulator. | Computer |
+| `./qubix uninstall --device <name>` | Takes an installed app off Home on the device. | Device |
+| `./qubix apps` | Lists the apps installed for the emulator. | Computer |
+| `./qubix apps --device` | Lists the apps installed on the device. | Device |
+| `./qubix compare <app> <app>…` | Checks that apps draw the same frames after the same keys. | Computer |
+| `./qubix package` | Builds Qubix OS as a Debian package. | Computer |
+| `./qubix package --install` | The same, and installs it on the device over USB. | Device |
+| `./qubix push` | Builds Qubix OS, sends it to the device as a [test copy](#which-command-do-i-need) and opens it. | Device |
+| `./qubix push <app>` | The same, with this app open. | Device |
+| `./qubix stop` | Ends the test copy. The launcher from before comes back. | Device |
+| `./qubix log` | Shows the log of Qubix OS on the device. | Device |
+| `./qubix key <key>…` | Presses keys on the device. | Device |
+| `./qubix screenshot [<file>]` | Saves the device's screen as a PNG. | Device |
+| `./qubix`, `./qubix help` | Lists the commands. | Computer |
+
+- **`<app>`** is the name of a folder in `apps/`, such as `my-app`, or a path with a slash to a
+  folder anywhere else, such as `./my-app` or `~/code/my-app`.
+- **`<name>`** is the name in the app's `app.conf`, which is also the name on its tile.
+- A command that fails says why and ends with exit status 1.
+
+In the outputs below, `/home/ada` stands for a home folder.
+
+## Make an App
+
+```console
+$ ./qubix new zig my-app
+Created /home/ada/qubix-os/apps/my-app, a Counter app.
+Its screen is src/screens/counter.zig. Try it: ./qubix run my-app, then ./qubix test my-app
+```
+
+`new` never changes a folder that is there already. [Your First App](02-your-first-app.md) shows how to go
+on.
+
+## Run an App
+
+```sh
+./qubix run my-app
+```
+
+This builds the app, installs it for the emulator, builds Qubix OS and opens the emulator with your
+app in front. After a change to your app, run it again.
+
+## Try Qubix OS in the Emulator
+
+This opens Qubix OS without an app of yours. It needs only Zig and Rust. The first build takes a few
+minutes.
+
+```sh
+zig build
+cd emulator
+cargo run
+```
+
+![The emulator with the home screen](../pictures/emulator.png)
+
+**Type** on your keyboard, or click the keys of the device. **fn**, **sym** and the other modifiers
+wait for the next key: click **fn**, then press H, for the help. Right-click the device for the
+[side panel](../3-changing-qubix-os/3-system/18-emulator.md#the-side-panel).
+[Desktop builds](../3-changing-qubix-os/1-build-and-test.md#desktop-builds) has more ways to build and run it.
+
+**Your real files.** An app in the emulator is a normal program on your computer. Files, Editor,
+Terminal and the others work with your real home folder. To keep them out of it, give them another
+one:
+
+```sh
+mkdir -p /tmp/qubix-home
+QUBIX_HOME=/tmp/qubix-home cargo run
+```
+
+## Install an App
+
+**In the emulator,** `install` does what `run` does without opening the emulator.
+
+```console
+$ ./qubix install my-app
+Installed my-app in /home/ada/.local/share/qubix/apps/my-app. Home shows it after the built-in pages.
+$ ./qubix apps
+Installed for the emulator, in /home/ada/.local/share/qubix/apps:
+  my-app
+$ ./qubix uninstall my-app
+Uninstalled my-app.
+```
+
+**On the device,** add `--device`. Qubix OS must be there already: see
+[Install Qubix OS](../1-using-qubix-os/1-install.md). This sends only your app, and stops neither Qubix OS nor
+the app that you have open there.
+
+```console
+$ ./qubix install --device my-app
+Installed my-app on the device. Qubix is running there: open any app and leave it, and Home shows the new one after the built-in pages.
+$ ./qubix apps --device
+Installed on the device, in /home/ada/.local/share/qubix/apps:
+  my-app
+$ ./qubix uninstall --device my-app
+Uninstalled my-app from the device. A running Home drops it when you open any app and leave it.
+```
+
+- **When Home shows it.** Home reads the installed apps when Qubix OS starts and each time an app
+  leaves the screen. So open any app and press Esc.
+- **A new version.** Install it again. The new files take the place of the old ones only when all of
+  them have arrived. An app that is open keeps running as it was: close it in the
+  [app switcher](../1-using-qubix-os/3-home-screen.md#switch-between-apps) with Fn+Tab and Backspace, then open it again.
+- **With a test copy.** While one runs, the app goes there. Otherwise it goes to the installed Qubix
+  OS, or to the test copy if there is no other. `uninstall` and `apps` choose the same way, and
+  `apps --device` shows the folder.
+- **Languages.** Zig, C++ and Rust apps run on the device. OCaml apps have no build for it yet.
+- **Built-in apps** come with Qubix OS. To try a change to Calculator, use
+  `./qubix push calculator`.
+
+## Run an App's Tests
+
+```console
+$ ./qubix test my-app
+All tests passed.
+```
+
+This runs the app's tests, then starts the app without a screen and presses a few keys.
+
+## Compare Apps
+
+`compare` runs the same keys in two or more apps and compares every frame with the first app's. So
+the starters and the catalogues stay the same in all four languages.
+
+```console
+$ ./qubix compare templates/starter/zig templates/starter/rust
+4 runs, 96 frames: all the same.
+```
+
+It works for the catalogues and for the Counter starters, in both themes, at the size of the device
+and four times as large.
+
+| Option | What It Does |
+| --- | --- |
+| `--only Name,Name` | Only these demos of a catalogue. |
+| `--fuzz 100` | Random keys in 100 runs instead. |
+
+When frames differ, it names the runs and the folder with the pictures.
+
+## Put Qubix OS on the Device
+
+```sh
+./qubix package --install
+```
+
+This makes the Debian package, copies it to the device over USB and installs it there. Use the same
+command for an update. Qubix OS stays there beside the stock launcher.
+[Install Qubix OS](../1-using-qubix-os/1-install.md) has the steps on the device.
+
+Without `--install` you get only the file, and need no device:
+
+```console
+$ ./qubix package
+/home/ada/qubix-os/zig-out/package/qubix-os_0.1.0_arm64.deb, 3 MB.
+On the device: sudo apt install ./qubix-os_0.1.0_arm64.deb
+Or over USB, all in one: ./qubix package --install
+```
+
+## Send a Test Copy
+
+This is for a change to Qubix OS itself.
+
+```console
+$ ./qubix push
+A test copy of Qubix OS runs on the device, from ~/qubix-dev. ./qubix log shows its log, ./qubix screenshot takes a picture, ./qubix stop ends it, and the launcher from before comes back.
+$ ./qubix stop
+Stopped Qubix. The launcher from before comes back.
+```
+
+`push` builds Qubix OS and all its apps for the device, copies the files that changed, stops the
+launcher that runs, and starts the test copy in its place. The first build takes several minutes.
+The test copy keeps running after you unplug the cable.
+
+**With an app open.** `./qubix push calculator` opens a built-in app at once. `./qubix push my-app`
+installs your own in the test copy and opens it. The greeting and the offer of the tour are left out
+then.
+
+**The launcher from before** is the stock one, or your installed Qubix OS. It also comes back when
+the test copy crashes, and after a restart of the device.
+
+**What `push` changes on the device:**
+
+- It writes only into the folder `qubix-dev` in the user's home folder.
+- It leaves an installed Qubix OS and its files alone, and also the files of the stock launcher, the
+  default launcher, the settings of the system and its packages.
+- Apps can do more once you use them: Files deletes what you tell it to, and Terminal runs any
+  command.
+
+**To take your files along,** such as recordings from the test copy, copy them into your own home folder first. A file that is
+there already stays as it is:
+
+```sh
+adb shell "su - ada -c 'cp -an ~/qubix-dev/home/. ~/'"    # with the name of your user
+```
+
+**To remove the test copy,** stop it and delete its folder. **This also deletes the recordings,
+photos and settings that you made in the test copy.**
+
+```sh
+./qubix stop
+adb shell rm -r /home/ada/qubix-dev    # with the home folder of your user
+```
+
+## Check the Device from Your Computer
+
+**The log.** `./qubix log` prints what Qubix OS and its apps reported: the last 200 lines of the
+installed Qubix OS while it runs, or else the last start of the test copy.
+
+**A screenshot.** Without a file name the picture goes into the temporary folder of your computer,
+so that one with private details doesn't land in the repository by accident.
+
+```console
+$ ./qubix screenshot home.png
+/home/ada/qubix-os/home.png
+```
+
+**Keys.** `key` presses keys one after another, as if you pressed them on the device. It prints
+nothing when all went well.
+
+```sh
+./qubix key space c a l enter    # search for "cal" and open the first result
+./qubix key ctrl+c               # keys together
+./qubix key esc:3200             # hold Esc for 3.2 seconds, which goes Home
+./qubix key fn+h                 # the help of the screen
+```
+
+- Letters, digits and symbols go by themselves. Quote those that your shell reads, such as `'&'`.
+- The other names are `esc`, `tab`, `enter`, `space`, `backspace`, `up`, `down`, `left`, `right`,
+  `home`, `end`, `pgup`, `pgdn`, `delete`, `help`, `f1` to `f10`, `ctrl`, `shift`, `alt`, `sym` and
+  `fn`.
+- The keys go to the program on the screen. When Qubix OS doesn't run, the command refuses, unless
+  you add `--any`.
+
+## Where Files Go
+
+**On your computer:**
+
+| Folder | What Is in It |
+| --- | --- |
+| `apps/<app>` | The app that you made. Git doesn't ignore it: commit it or keep it elsewhere. |
+| `apps/<app>/zig-out` | Its programs: `bin` for your computer, `device` for the CardputerZero. |
+| `zig-out/bin`, `zig-out/device/bin` | Qubix OS and its apps, for your computer and for the device. |
+| `~/.local/share/qubix/apps/<name>` | An app installed for the emulator: `app`, `app.conf` and `icon.txt`. |
+| The Temporary Folder | Screenshots without a name, and the pictures of a failed `compare`. |
+
+**On the device,** an installed app is in `~/.local/share/qubix/apps/<name>`, as on your computer.
+
+**A test copy** has everything in `~/qubix-dev`:
+
+| Path | What It Is |
+| --- | --- |
+| `bin/` | Qubix OS and its built-in apps. |
+| `home/` | The home folder of its apps: documents, recordings, photos and settings. So `~/recordings` is `~/qubix-dev/home/recordings` there. |
+| `home/.local/share/qubix/apps/<name>` | An installed app. |
+| `qubix.log` | The Log |
+| `device.sh` | The script that starts and stops it. |
+| `stock-unit` | The name of the launcher from before, to start it again. |
+| `setup-done.conf` | Written by `push <app>`, to skip the greeting. |
+| `incoming/` | An app while it is copied. |
+
+Commands that you type in Terminal still see the user's own home folder in `$HOME`.
+
+## Environment Variables
+
+| Variable | What It Changes |
+| --- | --- |
+| `QUBIX_APPS` | The folder of installed apps, for `install`, `uninstall`, `apps`, `run` and the emulator. |
+| `ANDROID_SERIAL` | Which device `adb` uses when there are several. |
+| `QUBIX_HOME` | Another home folder for the apps in the emulator. |
+| `QUBIX_SETUP` | The file that remembers the greeting and the tour. The emulator shows them only when it is set. |
+
+`run` and `push` set `QUBIX_OPEN` themselves, to the app that opens first. `push` also sets
+`QUBIX_HOME`, `QUBIX_APPS` and `QUBIX_SETUP` on the device.
+
+### Sample Hardware
+
+The emulator has no radio, GPS or NFC reader. These variables give the apps samples to work with.
+Paths count from `emulator/`, with `cargo run` and with `./qubix run`.
+
+| App | Try |
+| --- | --- |
+| GPS | `QUBIX_GPS=../apps/gps/src/walk.nmea` |
+| Messages | `QUBIX_LORA_SIM=peer`, And for Voice `QUBIX_AUDIO_IN=` with a WAV File of Speech. It Needs [Codec2](../3-changing-qubix-os/4-apps/07-messages.md#how-voice-works) |
+| Listener | `QUBIX_RADIO=../apps/listener/src/sample.rec` |
+| NFC | `QUBIX_NFC_SIM=../apps/nfc/sample/tags` and `QUBIX_MUSIC=../apps/nfc/sample/music` |
+| Infrared | `QUBIX_IR_SIM=../apps/infrared/src/remote.ir` |
+| Recorder, Scope | `QUBIX_AUDIO_IN=tone:440`, A WAV File, Or `silence` |
+| Camera | `QUBIX_CAMERA=scene`, Or the Path of a PNG Picture |
+| Music | `QUBIX_MUSIC=` And a Folder of Songs. An Empty Folder Gives Invented Songs |
+| Satellites, Aircraft | Nothing: They Show Invented Satellites and Aircraft Until There Is Real Data |
+| Radio | Nothing: It Plays an Invented Band, with Tones Instead of Music |
+| Network | `QUBIX_LINUX_ROOT=../apps/network/sample` |
+| Tailscale | `QUBIX_TAILSCALE_SAMPLE=../apps/tailscale/sample` |
+| Store | `QUBIX_STORE=../apps/store/sample/store` |
+
+For example:
+
+```sh
+cd emulator
+QUBIX_GPS=../apps/gps/src/walk.nmea QUBIX_LORA_SIM=peer cargo run
+```
+
+## Troubleshooting
+
+| It Says | Do This |
+| --- | --- |
+| `dune: not found` | Install [OCaml and dune](01-set-up-your-computer.md#what-you-need). If opam has them, run `eval $(opam env)` in this shell. |
+| `adb isn't on this computer's PATH.` | Install Android's SDK Platform-Tools, or add their folder to `PATH`. |
+| `No device on ADB.` | Set the side switch to **Slave**, connect the right USB-C port with a data cable, switch ADB on in the Settings of the device, and check `adb devices`. |
+| `The device is on ADB, but adb calls it offline.` | Unplug the device, plug it in again and check `adb devices`. The same goes for `unauthorized`. |
+| `More than one device is on ADB: …` | Unplug the other one, such as a phone, or name the CardputerZero: `ANDROID_SERIAL=<serial> ./qubix push`. |
+| `ANDROID_SERIAL names …, which isn't on ADB.` | Correct the variable, or remove it with `unset ANDROID_SERIAL`. |
+| `Qubix isn't on the device yet.` | [Install Qubix OS](#put-qubix-os-on-the-device), or send a test copy with `./qubix push`. |
+| `Qubix isn't running on the device, so the keys would go to the stock launcher.` | Open Qubix OS on the device, or send a test copy with `./qubix push`. |
+| `Qubix isn't running.` After `stop` | No test copy runs. `stop` doesn't end an installed Qubix OS. |
+| `… comes with Qubix OS, so Home has it already.` | Use `./qubix push <app>` to try a change to a built-in app. |
+| `OCaml apps have no build for the device yet.` | Use the app in the emulator, or write it in another language. |
+| `there is no app in …` | Check the name. A folder outside `apps/` needs a slash, such as `./my-app`. |
+| `… has no app.conf` | The folder isn't an app. Make one with `./qubix new`. |
+| `… is not a valid name` | Use up to 32 lowercase letters, digits and hyphens. Start with a letter, and don't end with a hyphen. With `app.conf:` in front, correct the name in that file. |
+| `… already exists` | Choose another name for the new app. |
+| `unknown language: …` | Write `zig`, `cpp`, `rust` or `ocaml`. |
+| `zig build device failed` For a Rust App | Read the error above it. If a target is missing, run `rustup target add aarch64-unknown-linux-gnu`. |
+
+**Home doesn't show an installed app.** Open any app and leave it with Esc. If the tile still isn't
+there, look for `left out the app in` in `./qubix log`.
+
+**The device shows the stock launcher after a push.** The test copy has ended. `./qubix log` says
+why in its last lines, and ends with `qubix-system ended with status` and a number.
+
+The source of the command is in [scripts/qubix](../../scripts/qubix). Back to [Making Apps](README.md)
+
+**Next:** [How an App Works](07-how-an-app-works.md) · **Back:** [Making Apps](README.md)

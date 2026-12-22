@@ -7,7 +7,7 @@ pub const THEMES: [&str; 2] = ["default", "orange"];
 const SOURCES: [&str; 2] =
     [include_str!("../../kit/assets/themes/default.theme"), include_str!("../../kit/assets/themes/orange.theme")];
 
-/// The colour roles that the panel uses. docs/develop/principles.md describes them.
+/// The colour roles that the panel uses. docs/3-changing-qubix-os/2-design-principles.md describes them.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub main: Rgba,

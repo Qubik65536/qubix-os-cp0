@@ -20,7 +20,7 @@
 //! afplay chooses one, and none or off chooses silence on purpose, for tests. Without a player,
 //! sound is silent and `problem` says why.
 //!
-//! What was tried on a CardputerZero is in docs/develop/hardware.md.
+//! What was tried on a CardputerZero is in docs/3-changing-qubix-os/5-hardware.md.
 
 const builtin = @import("builtin");
 const std = @import("std");

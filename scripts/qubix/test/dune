@@ -1,4 +1,4 @@
-; dune test runs these. They read the templates, the kit and docs/make/components.md, outside this project,
+; dune test runs these. They read the templates, the kit and docs/2-making-apps/10-component-reference.md, outside this project,
 ; so they run every time rather than when this folder changes.
 (test
  (name test_qubix)

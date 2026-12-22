@@ -30,6 +30,6 @@ zig build test    # or, in the Qubix repository: ./qubix test apps/my-app
 
 ## Guides
 
-- [Making apps](../../../docs/make/README.md): the steps from this folder to a finished app.
-- [How an app works](../../../docs/make/how-an-app-works.md): the kit, its components and the app interface.
+- [Making apps](../../../docs/2-making-apps/README.md): the steps from this folder to a finished app.
+- [How an app works](../../../docs/2-making-apps/07-how-an-app-works.md): the kit, its components and the app interface.
 - [Demos](../../../templates/rust/src/demos): one small file for each component of the kit.

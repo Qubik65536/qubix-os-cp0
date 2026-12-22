@@ -10,7 +10,7 @@ const kit = @import("kit");
 /// The revision of the C interface, as QUBIX_INTERFACE in include/qubix.h.
 pub const interface = 4;
 
-const migration = "see docs/make/languages.md. The build changed no file of the app.";
+const migration = "see docs/2-making-apps/12-cpp-rust-and-ocaml.md. The build changed no file of the app.";
 
 /// Stops the build of an app whose build.zig names another revision, or none, before it links.
 fn checkInterface(comptime named: ?u32) void {

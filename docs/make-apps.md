@@ -1,3 +1,3 @@
 # Making apps
 
-This page has moved: [Make apps](make/README.md). [All documents](README.md)
+This page has moved: [Making Apps](2-making-apps/README.md). [All documents](README.md)

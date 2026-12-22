@@ -1,3 +1,3 @@
 # How Qubix OS works
 
-This page has moved: [How Qubix OS works](develop/README.md), [How an app works](make/how-an-app-works.md), [Component reference](make/components.md). [All documents](README.md)
+This page has moved: [How Qubix OS works](3-changing-qubix-os/README.md), [How an App Works](2-making-apps/07-how-an-app-works.md), [Component Reference](2-making-apps/10-component-reference.md). [All documents](README.md)

@@ -1,0 +1,98 @@
+# Radio
+
+| FM Broadcast | Narrow FM | Stations |
+| --- | --- | --- |
+| ![98.500 MHz over a picture of the signals around it](../../pictures/radio.png) | ![145.500 MHz with the dashed line of the squelch](../../pictures/radio-narrow.png) | ![Three saved stations, then the bands](../../pictures/radio-stations.png) |
+
+Radio plays radio stations, and shows the signals beside them. It needs a USB receiver, and it only receives. The stations in
+the pictures are invented.
+
+## Keys
+
+| Key | What It Does |
+| --- | --- |
+| **Z C** | Tune down · up. Hold to go on. |
+| **B N** | Look for the station before · after. |
+| **0** To **9** | Type a frequency, then **Enter**. |
+| **Space** | Stop · Play |
+| **Enter** | Your Stations |
+| **F X** | [Squelch](../../glossary.md#radio-and-sound) up · down: silence while the signal is weaker than this. 0 is off. |
+| **M** | The kind of signal: FM, NFM or AM. |
+| **S** | The size of a step. |
+| **W** | Show more or less of the band. |
+| **Esc** | Leave Radio |
+
+| Key in Your Stations | What It Does |
+| --- | --- |
+| **F X** · **Enter** | Choose · tune to it. |
+| **N** · **R** · **D** | Save the station you hear · rename · delete. |
+| **Esc** | Go Back |
+
+## How To
+
+### Set Up the Receiver
+
+You need a USB receiver with a chip called **RTL2832U**, and an antenna. [Aircraft](13-aircraft.md) uses the same receiver.
+
+1. Connect the device to the internet. Type this in [Terminal](21-terminal.md), and your password when it asks. It takes less
+   than 1 MB.
+
+   ```sh
+   sudo apt install rtl-sdr
+   ```
+
+2. Set the side switch to **Host**.
+3. Plug the receiver into the USB-A port, and the antenna into the receiver.
+
+### Find a Station
+
+1. Open Radio. The first time it starts at 98.5 MHz, and later at the station you had last.
+2. Press **N**. It stops at the next strong station. Any key stops it earlier.
+
+If you know the frequency, type it, such as `98.5`, and press **Enter**.
+
+### Save a Station
+
+1. Tune to it and press **Enter**. Your stations open.
+2. Press **N**, type a name and press **Enter**.
+
+### Listen to Something Other Than Broadcast
+
+1. Press **Enter** and choose one of the bands below your stations, such as **Airband**.
+2. Raise the squelch with **F** until the noise stops. You then hear only signals.
+
+**FM** is for broadcast, **NFM** (narrow FM) for handheld radios, and **AM** for aircraft. In these bands Radio sets it by
+itself.
+
+## If It Doesn't Work
+
+| What You See | What to Do |
+| --- | --- |
+| `rtl-sdr isn't installed.` | Install it, as in step 1 above. |
+| `No USB receiver.` | Plug it into the USB-A port, and set the side switch to **Host**. It starts by itself. |
+| `The receiver may not be used.` | Type `sudo usermod -aG plugdev $USER` in Terminal, and restart the device. |
+| `The receiver is in use.` | Close the other program, or unplug the receiver and plug it in again. |
+| `Aircraft has the receiver.` | Only one app can use it: the one that you opened last. Close Aircraft. |
+| `The receiver is gone.` | See whether it is still plugged in. It starts again by itself. |
+| `The receiver doesn't start.` | Type `rtl_test` in Terminal. It says more. |
+| `No strong station here.` | Use a better antenna, or go to a window. |
+| `It has to be from 24 to 1766 MHz.` | The receiver can't tune to this frequency. |
+| `Line` And a Number `of radio.conf has a mistake.` | Correct that line in [Editor](02-editor.md). Radio changes nothing in the file until then. |
+
+`/usr/lib/qubix/qubix-radio --check` in Terminal listens for five seconds and says what it finds.
+
+## Good to Know
+
+- **It plays on** while you use other apps: hold Esc to go Home. After you leave Aircraft it goes on by itself.
+- **The rules differ by country:** what you may listen to, and what you may tell others about it. Look them up.
+- **Limits:** 64 stations, and 24 to 1766 MHz.
+- **File:** `~/.config/qubix/radio.conf` has one station in each line, such as `station 98.500 fm Example`. Close Radio
+  before you edit it. If all stations stand a little beside their frequency, change the number after `correction`. It counts in
+  millionths (ppm).
+
+## Not Yet
+
+- Stereo, station names that a station sends, single sideband, a gain set by hand, and recording.
+- It hasn't been tried with a real receiver.
+
+**Next:** [Messages](15-messages.md) · **Back:** [The Apps](README.md)

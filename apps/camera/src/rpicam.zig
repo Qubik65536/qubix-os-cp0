@@ -3,7 +3,7 @@
 //! rpicam-still takes one frame of the whole sensor, binned to 1640 by 1232, then the
 //! viewfinder starts again. Only one program can hold the camera at a time.
 //!
-//! On the device the viewfinder runs, and a photo is taken and saved. docs/develop/hardware.md lists what
+//! On the device the viewfinder runs, and a photo is taken and saved. docs/3-changing-qubix-os/5-hardware.md lists what
 //! is left to check, such as the colour range.
 
 const std = @import("std");

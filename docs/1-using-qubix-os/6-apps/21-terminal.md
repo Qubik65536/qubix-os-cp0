@@ -1,0 +1,73 @@
+# Terminal
+
+![A list of files that has left the screen, titled back 7/8](../../pictures/terminal-scroll.png)
+
+Terminal is the command line of the device: you type a command, and Linux carries it out. Some pages of this guide ask you to
+type something here.
+
+## Keys
+
+| Key | What It Does |
+| --- | --- |
+| **Enter** | Run what you typed. |
+| **Fn+F** | Bring back an earlier command. |
+| **Ctrl+C** | Stop the command that runs. |
+| **Fn+L** · **Fn+M** | Scroll back · forward. |
+| **Fn+Alt+L** · **Fn+Alt+M** | Scroll by a whole screen. In a program that uses a mouse, turn its wheel. |
+| **Fn+6** (F6) | Switch between 40 and 80 columns. |
+| **Fn+4** · **Fn+5** (F4, F5) | Look left · right at 80 columns. |
+| **Ctrl+V** | [paste](../4-typing.md#copy-and-paste) |
+| **Ctrl+Space** | Switch between English and [Chinese](../4-typing.md#chinese). |
+| **Esc**, Tapped | Back to the newest line, if you scrolled. Otherwise it goes to the program. |
+| **Esc**, Held | Go Home. Terminal stays open. |
+
+These send a key to the program that Terminal would keep for itself:
+
+| Key | What the Program Gets |
+| --- | --- |
+| **Fn+Ctrl+V** · **Fn+Ctrl+Space** | Ctrl+V · Ctrl+Space |
+| **Ctrl+F4** to **Ctrl+F6**. | F4 to F6 |
+
+## How To
+
+### Run a Command
+
+1. Type it, such as `ls`, which lists the files of the folder.
+2. Press **Enter**.
+3. If it starts with `sudo`, it changes the system and asks for your password. Nothing shows while you type it. Press
+   **Enter**.
+
+### Read Wide Output
+
+Lines are cut into pieces at 40 columns. Press **Fn+6** for 80. You then see one half, and **Fn+4** and **Fn+5** move it.
+
+### Close Terminal
+
+Type `exit` and press **Enter**. If you hold Esc instead, your command goes on while you use another app.
+
+### Use the Fish Shell
+
+A shell is the program that reads your commands. **Fish** suggests how a command could go on. Qubix OS has a look for it.
+
+1. Type `sudo apt install fish`.
+2. In [Editor](02-editor.md) write the line `profile fish` into `~/.config/qubix/terminal.conf`.
+3. Close Terminal and open it again. **Fn+C** takes a suggestion, and **Tab** lists what fits.
+
+The program `starship` makes a richer prompt. If it is installed, Terminal uses it, with Fish and without.
+
+## If It Doesn't Work
+
+| What You See | What to Do |
+| --- | --- |
+| `command not found` | The word is misspelled, or its program isn't installed. |
+| Esc doesn't leave Terminal. | Hold it for three seconds, or type `exit`. |
+| A program is cut off at the right. | Press Fn+6 for 80 columns. |
+| `fish isn't installed: using bash.` | Install it, as in step 1 above. |
+
+Another app may open Terminal for one command, such as SSH. When the command has ended, any key closes it.
+
+## Good to Know
+
+**Size:** 8 lines of 40 or 80 characters.
+
+**Next:** [Python, OCaml, Rust and Go](22-programming-languages.md) · **Back:** [The Apps](README.md)

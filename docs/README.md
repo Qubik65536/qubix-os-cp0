@@ -1,19 +1,19 @@
 # Documents
 
-| I want to | Read |
+| I Want To | Read |
 | --- | --- |
-| **use Qubix OS** on my CardputerZero | [Use Qubix OS](use/README.md) |
-| **install it**, update it or remove it | [Installing Qubix OS](use/install.md) |
-| **know what an app does** and its keys | [The apps](use/apps/README.md) |
-| **solve a problem** | [When something goes wrong](use/problems.md) |
-| **make an app** | [Make apps](make/README.md) |
-| **know which command to type** | [The ./qubix command](make/commands.md) |
-| **change Qubix OS itself** | [How Qubix OS works](develop/README.md) |
-| **test something with real hardware** | [Hardware tests](develop/hardware-tests.md) |
-| **know what a word means** | [Words we use](words.md) |
+| **Use Qubix OS** on My CardputerZero | [Using Qubix OS](1-using-qubix-os/README.md) |
+| **Install It**, Update It or Remove It | [Install Qubix OS](1-using-qubix-os/1-install.md) |
+| **Know What an App Does** and Its Keys | [The Apps](1-using-qubix-os/6-apps/README.md) |
+| **Solve a Problem** | [Troubleshooting](1-using-qubix-os/7-troubleshooting.md) |
+| **Make an App** | [Making Apps](2-making-apps/README.md) |
+| **Know Which Command to Type** | [The ./qubix Command](2-making-apps/06-qubix-command.md) |
+| **Change Qubix OS Itself** | [How Qubix OS works](3-changing-qubix-os/README.md) |
+| **Test Something with Real Hardware** | [Hardware Tests](3-changing-qubix-os/6-hardware-tests.md) |
+| **Know What a Word Means** | [Glossary](glossary.md) |
 
 There are three folders, one for each kind of reader:
 
-- [use](use/README.md) is for people with the device. You need no code.
-- [make](make/README.md) is for people who write apps.
-- [develop](develop/README.md) is for people who change Qubix OS.
+- [Use](1-using-qubix-os/README.md) is for people with the device. You need no code.
+- [Make](2-making-apps/README.md) is for people who write apps.
+- [Develop](3-changing-qubix-os/README.md) is for people who change Qubix OS.

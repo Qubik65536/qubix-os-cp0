@@ -1,5 +1,5 @@
 (* Tests for the ./qubix command: names, app.conf, paths, Zig manifests and new apps; and that the
-   code samples of the guides and the component reference of docs/make/components.md match the files they come
+   code samples of the guides and the component reference of docs/2-making-apps/10-component-reference.md match the files they come
    from. *)
 
 open Qubix
@@ -283,7 +283,7 @@ let code_spans line =
   in
   go 0 []
 
-(* The lines of docs/make/components.md under a heading, up to the next heading. *)
+(* The lines of docs/2-making-apps/10-component-reference.md under a heading, up to the next heading. *)
 let section lines heading =
   let rec skip = function [] -> [] | line :: rest -> if line = heading then take rest [] else skip rest
   and take lines kept =
@@ -304,16 +304,16 @@ let bare name =
       if String.starts_with ~prefix name then String.sub name (String.length prefix) (String.length name - String.length prefix) else name)
     name [ "ui."; "b." ]
 
-(* The component reference of docs/make/components.md can't drift from the kit: each piece of code
+(* The component reference of docs/2-making-apps/10-component-reference.md can't drift from the kit: each piece of code
    in a row is in a file that the row links to, its names without "ui." or "b.", and every
    component of the Ui and every control state has a row. *)
 let reference () =
   let root = repository () in
-  let docs = List.fold_left Filename.concat root [ "docs"; "make" ] in
+  let docs = List.fold_left Filename.concat root [ "docs"; "2-making-apps" ] in
   let read_lines path = String.split_on_char '\n' (Files.read (Filename.concat root path)) in
   let rows =
     List.filter (String.starts_with ~prefix:"| [")
-      (section (String.split_on_char '\n' (Files.read (Filename.concat docs "components.md"))) "# Component reference")
+      (section (String.split_on_char '\n' (Files.read (Filename.concat docs "10-component-reference.md"))) "# Component Reference")
   in
   check "the component reference has rows" (List.length rows > 20);
   let named = ref [] in
@@ -446,20 +446,23 @@ let documents () =
   (* A page at an old address only leads to the new one. *)
   let has_moved page = Str_find.contains (Files.read (at page)) "This page has moved: " in
   List.iter (fun page -> check (page ^ " is linked from another document") (List.mem page !linked || has_moved page)) pages;
-  (* These share a page. *)
-  let page folder = function "ssh" | "tailscale" when folder = "develop" -> "network" | "python" -> "code" | "trace" | "bank-shot" | "key-lab" | "christmas-tree" -> "games" | name -> name in
+  (* A page is named by its place and its app, such as 04-music.md. Some apps share one. *)
+  let has_page folder name = Array.exists (fun file -> Filename.check_suffix file ("-" ^ name ^ ".md")) (Sys.readdir (at folder)) in
+  let page is_design = function "ssh" | "tailscale" | "network" when is_design -> "network-ssh-and-tailscale" | "python" -> "programming-languages" | "trace" | "bank-shot" | "key-lab" | "christmas-tree" -> "games" | name -> name in
   Array.iter
     (fun app ->
       if app <> "settings" && Sys.file_exists (at ("apps/" ^ app ^ "/app.conf")) then
-        List.iter (fun folder -> check (Printf.sprintf "docs/%s/apps has a page for %s" folder app) (Sys.file_exists (at (Printf.sprintf "docs/%s/apps/%s.md" folder (page folder app))))) [ "use"; "develop" ])
+        List.iter
+          (fun (folder, is_design) -> check (Printf.sprintf "%s has a page for %s" folder app) (has_page folder (page is_design app)))
+          [ ("docs/1-using-qubix-os/6-apps", false); ("docs/3-changing-qubix-os/4-apps", true) ])
     (Sys.readdir (at "apps"))
 
-(* docs/make/commands.md has every command that ./qubix lists, and the messages it explains are ones the
+(* docs/2-making-apps/06-qubix-command.md has every command that ./qubix lists, and the messages it explains are ones the
    command prints. *)
 let guide () =
   let root = repository () in
   let read path = Files.read (Filename.concat root path) in
-  let doc = read "docs/make/commands.md" in
+  let doc = read "docs/2-making-apps/06-qubix-command.md" in
   let starts_with_letter text = text <> "" && text.[0] >= 'a' && text.[0] <= 'z' in
   let commands =
     List.filter_map
@@ -470,11 +473,11 @@ let guide () =
       (section_until (String.split_on_char '\n' (read "scripts/qubix/bin/main.ml")) "let usage =" "(* The launcher")
   in
   check "the help lists the commands" (List.mem "install" commands && List.mem "screenshot" commands);
-  List.iter (fun name -> check ("docs/make/commands.md has ./qubix " ^ name) (Str_find.contains doc ("| `./qubix " ^ name))) commands;
+  List.iter (fun name -> check ("docs/2-making-apps/06-qubix-command.md has ./qubix " ^ name) (Str_find.contains doc ("| `./qubix " ^ name))) commands;
   let source = String.concat "\n" (List.map (fun file -> read ("scripts/qubix/lib/" ^ file)) [ "app.ml"; "commands.ml"; "device.ml" ]) in
   List.iter
     (fun message ->
-      check ("docs/make/commands.md explains: " ^ message) (Str_find.contains doc message);
+      check ("docs/2-making-apps/06-qubix-command.md explains: " ^ message) (Str_find.contains doc message);
       check ("the command still says: " ^ message) (Str_find.contains source message))
     [
       "adb isn't on this computer's PATH."; "No device on ADB."; "More than one device is on ADB: "; "Qubix isn't on the device yet.";
@@ -781,7 +784,9 @@ let () =
   new_apps ();
   new_apps_in_apps ();
   sample_rules ();
-  List.iter samples [ "make/first-app.md"; "make/how-an-app-works.md"; "make/screens.md"; "make/device.md"; "make/languages.md" ];
+  List.iter
+    (fun page -> samples ("2-making-apps/" ^ page))
+    [ "02-your-first-app.md"; "03-screens.md"; "04-files-hardware-and-tests.md"; "07-how-an-app-works.md"; "12-cpp-rust-and-ocaml.md" ];
   slugs ();
   documents ();
   reference ();

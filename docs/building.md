@@ -1,3 +1,3 @@
 # Building
 
-This page has moved: [Set up your computer](make/set-up.md), [Build and test](develop/build.md). [All documents](README.md)
+This page has moved: [Set Up Your Computer](2-making-apps/01-set-up-your-computer.md), [Build and Test](3-changing-qubix-os/1-build-and-test.md). [All documents](README.md)
