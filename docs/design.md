@@ -1017,8 +1017,8 @@ build. Calculator keeps its prompt in place with none to five lines of
 history, and Search fits three results of 34 pixels under its query.
 Tested headless.
 
-**Built in Zig: dense content.** A scroll bar's thumb keeps at least a
-pixel and reaches both ends of its track, so 4 rows of 1,000 still show
+**Built in Zig: dense content.** A scroll bar's thumb keeps at least 6
+pixels and reaches both ends of its track, so 4 rows of 1,000 still show
 where they are. A chart narrows the gap between bars until each keeps a
 pixel; with more samples than columns, each column shows the lowest and
 highest of its samples, a column of missing samples stays empty, and the

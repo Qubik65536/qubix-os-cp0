@@ -947,7 +947,7 @@ build says which limit and where.
 | [`ui.keyBadge`](../kit/ui/components.zig) | None | A key as the hint bar shows it | None |
 | [`ui.emptyState`](../kit/ui/components.zig) | `detail: []const u8 = ""` | What an empty list says | None |
 | [`ui.input`](../kit/ui/components.zig) | None | A `TextField`; `ui.focus = field;` gives it the candidates and a word's hints | Fields, as `TextField` |
-| [`ui.scrollBar`](../kit/ui/components.zig) | None | The part of a long list in view, and nothing when every row shows | A thumb of `@max(1, @divTrunc(height * visible, total))` pixels |
+| [`ui.scrollBar`](../kit/ui/components.zig) | None | The part of a long list in view, and nothing when every row shows | A thumb of `@min(height, @max(6, @divTrunc(height * visible, total)))` pixels |
 | [`ui.tile`](../kit/ui/components.zig) | None | An icon and a name, as on Home; `.size(102, 62)` | None |
 | [`Marquee`](../kit/marquee.zig) | `elapsed_ms: u32 = 0` | `offset(hidden)`, how far a line that is too long has moved, and `tickInterval(hidden)`, null when it fits | Rests 1 s at each end, 30 pixels a second between; `restart` it for another line |
 | [`ui.pair`, `ui.descriptionList`](../kit/ui/components.zig) | `label_width: ?i32 = null, selected: bool = false`; a list's `selected: ?usize = null` | Labels and values in two columns | Pairs, as labels through the C interface |
