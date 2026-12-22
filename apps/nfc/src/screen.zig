@@ -303,6 +303,8 @@ fn drawArt(art: Art, canvas: *kit.Canvas, rect: kit.Rect, theme: *const kit.Them
 pub const Nfc = struct {
     io: std.Io,
     reader: Reader = .none,
+    /// Why there is no reader, for the screen, when more is known than that.
+    problem: ?[]const u8 = null,
     /// The music library's folder.
     library: []const u8 = "",
     player: music.Player = .{},
@@ -538,7 +540,7 @@ pub const Nfc = struct {
                 self.note = .no_reader;
                 return;
             },
-            .device => {
+            .device => if (self.method == .tap) {
                 self.note = .not_built;
                 return;
             },
@@ -788,8 +790,8 @@ pub const Nfc = struct {
         if (self.view_kind == .write and self.step == .writing) return 40;
         if (self.view_kind == .tap) return 100;
         return switch (self.reader) {
-            .simulated => 250,
-            .none, .device => null,
+            .simulated, .device => 250,
+            .none => null,
         };
     }
 
@@ -807,8 +809,11 @@ pub const Nfc = struct {
 
     fn waiting(self: *const Nfc, ui: *kit.Ui) void {
         switch (self.reader) {
-            .none => ui.add(ui.emptyState("No NFC reader.", .{ .detail = "Plug in the CC1101 cap, which has one. QUBIX_NFC_SIM names a folder of sample tags to try it without." })),
-            .device => ui.add(ui.emptyState("The NFC chip answers.", .{ .detail = "Reading tags with it isn't built yet." })),
+            .none => ui.add(ui.emptyState("No NFC reader.", .{ .detail = self.problem orelse "Plug in the CC1101 cap, which has one. QUBIX_NFC_SIM names a folder of sample tags to try it without." })),
+            .device => ui.add(.{
+                ui.emptyState("Hold a tag near the cap", .{ .detail = "Reading leaves it unchanged." }),
+                footer(ui, "Ready to read a tag", .highlight),
+            }),
             .simulated => ui.add(.{
                 ui.emptyState("Hold a tag near the cap", .{ .detail = "Reading leaves it unchanged. Simulated reader: t taps the next sample tag." }),
                 footer(ui, "Ready to read a tag", .highlight),
@@ -909,7 +914,7 @@ pub const Nfc = struct {
         const note = switch (self.note) {
             .choose => "Choose how to share",
             .no_reader => "No NFC reader: needs the CC1101 cap",
-            .not_built => "Sharing with this cap isn't built yet",
+            .not_built => "Tap isn't built for this cap yet",
             .written => "Written and verified",
             .write_cancelled => "Cancelled. The tag is unchanged.",
             .card_read => "Read once. The card has ended.",
@@ -1297,6 +1302,8 @@ test "without a reader that can share, a note says so instead of waiting for a t
         screen.draft.setText("Doors open at 6");
         _ = pressNamed(screen, .enter);
         for ([_]Method{ .write, .tap }) |method| {
+            // Writing works with the cap's chip; being a card for a phone doesn't yet.
+            if (case[0] == .device and method == .write) continue;
             screen.note = .choose;
             screen.method = method;
             _ = pressNamed(screen, .enter);

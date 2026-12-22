@@ -55,7 +55,7 @@ pub const Image = struct {
     }
 };
 
-pub const Change = enum { arrived, left };
+pub const Change = st25r3916.Change;
 pub const CardEvent = enum { read_complete, read_partial };
 
 /// The reader of the emulator and the tests.
@@ -184,7 +184,8 @@ pub const Reader = union(enum) {
     /// A tag that arrived or left since the last call.
     pub fn update(self: Reader, io: std.Io) ?Change {
         switch (self) {
-            .none, .device => return null,
+            .none => return null,
+            .device => |device| return device.update(),
             .simulated => |simulator| {
                 simulator.watchField(io);
                 if (simulator.generation == simulator.reported) return null;
@@ -197,7 +198,8 @@ pub const Reader = union(enum) {
     pub fn isPresent(self: Reader) bool {
         return switch (self) {
             .simulated => |simulator| simulator.present != null,
-            else => false,
+            .device => |device| device.tag != null,
+            .none => false,
         };
     }
 
@@ -205,7 +207,7 @@ pub const Reader = union(enum) {
     pub fn read(self: Reader, out: []u8) ![]u8 {
         switch (self) {
             .none => return error.NoReader,
-            .device => return error.NotBuilt,
+            .device => |device| return device.read(out),
             .simulated => |simulator| {
                 const image = &simulator.images[simulator.present orelse return error.TagLost];
                 if (image.len == 0) return error.Unreadable;
@@ -219,7 +221,7 @@ pub const Reader = union(enum) {
     pub fn writePage(self: Reader, page: usize, bytes: [type2.page_size]u8) !void {
         switch (self) {
             .none => return error.NoReader,
-            .device => return error.NotBuilt,
+            .device => |device| return device.writePage(page, bytes),
             .simulated => |simulator| {
                 const image = &simulator.images[simulator.present orelse return error.TagLost];
                 if ((page + 1) * type2.page_size > image.len) return error.OutOfRange;

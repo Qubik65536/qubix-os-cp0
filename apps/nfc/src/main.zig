@@ -4,6 +4,8 @@
 //! QUBIX_NFC_SIM names a folder of tag images for a simulated reader, such as sample/tags.
 //! QUBIX_MUSIC names the music library, ~/Music by default: Music in QUBIX_HOME, else in HOME.
 //! QUBIX_OPENER names the program that opens web links, xdg-open by default.
+//! `qubix-nfc --check` says line by line what it finds of the chip, without a screen. It
+//! leaves the field off.
 
 const std = @import("std");
 const kit = @import("kit");
@@ -17,17 +19,87 @@ var nfc: Nfc = undefined;
 var simulator: readers.Simulator = .{};
 var device: st25r3916.Device = undefined;
 var library_buffer: [1024]u8 = undefined;
+var power: kit.caps.Power = .{};
+var problem_buffer: [200]u8 = undefined;
+/// What answered in place of the chip's identity.
+var identity: u8 = 0;
+
+fn keepPower(keeper: *kit.helper.Keeper) void {
+    kit.caps.hold(keeper, st25r3916.need);
+}
+
+/// Turns the cap on, loads the overlay of the chip's SPI device and starts the chip.
+fn openChip(io: std.Io) !st25r3916.Device {
+    power.on(io, st25r3916.need);
+    if (power.problem() != null) return error.NoPower;
+    var opened = for (0..20) |_| {
+        break st25r3916.open(st25r3916.default_path, &identity) catch |err| {
+            // A device that has just appeared is root's until udev has given it to its group.
+            if (err != error.CantOpen) return err;
+            io.sleep(.fromMilliseconds(50), .awake) catch {};
+            continue;
+        };
+    } else return error.CantOpen;
+    errdefer st25r3916.close(&opened);
+    try opened.start();
+    return opened;
+}
+
+/// Why the chip didn't open, and what to do.
+fn problemOf(io: std.Io, err: anyerror) ?[]const u8 {
+    std.log.info("no NFC chip: {t}, identity 0x{X:0>2}", .{ err, identity });
+    return switch (err) {
+        error.Unsupported => null,
+        error.NoPower => if (std.mem.startsWith(u8, power.problem().?, "Needs root"))
+            "The chip needs an overlay, which root loads. In a terminal: sudo dtoverlay " ++ st25r3916.overlay
+        else
+            std.fmt.bufPrint(&problem_buffer, "The cap has no power. {s}.", .{power.problem().?}) catch null,
+        error.NotFound => std.fmt.bufPrint(&problem_buffer, "The chip answers 0x{X:0>2}, not 0x2A. Turn the device off, push the CC1101 cap on and start again.", .{identity}) catch null,
+        error.OtherField => "Another reader's field is here. Move away from it and open NFC again.",
+        error.NoOscillator, error.NoField => std.fmt.bufPrint(&problem_buffer, "The chip answers but doesn't start ({t}).", .{err}) catch null,
+        else => kit.caps.deviceProblem(io, st25r3916.default_path, "Run sudo dtoverlay " ++ st25r3916.overlay, &problem_buffer),
+    };
+}
+
+fn check(io: std.Io) void {
+    const out: kit.caps.Check = .init(io);
+    out.node("node", st25r3916.default_path);
+    out.node("overlay", "/boot/firmware/overlays/" ++ st25r3916.overlay ++ ".dtbo");
+    const opened = openChip(io);
+    defer power.off();
+    out.powered(&power);
+    if (opened) |found| {
+        device = found;
+        defer st25r3916.close(&device);
+        out.line("chip", "ST25R3916, identity 0x{X:0>2}", .{identity});
+        out.line("supply", "{d} mV", .{@as(u32, device.supply) * 234 / 10});
+        out.line("field", "off, open the app to look for a tag", .{});
+    } else |err| out.line("chip", "{t}, identity 0x{X:0>2}, 0x2A is an ST25R3916", .{ err, identity });
+}
+
+/// Opens the chip for the app, with its field on.
+fn openReader(io: std.Io) !st25r3916.Device {
+    var opened = try openChip(io);
+    errdefer st25r3916.close(&opened);
+    try opened.turnFieldOn();
+    return opened;
+}
 
 pub fn main(init: std.process.Init) !void {
+    if (try kit.helper.serve(init, &.{.{ .name = kit.caps.step_name, .run = keepPower }})) return;
+    if (try kit.caps.Check.isAsked(init)) return check(init.io);
+    // After the chip's field is off.
+    defer power.off();
+    defer if (nfc.reader == .device) st25r3916.close(&device);
     const environment = init.environ_map;
     nfc = .{ .io = init.io, .opener = environment.get("QUBIX_OPENER") orelse screen.default_opener };
     if (environment.get("QUBIX_NFC_SIM")) |folder| {
         simulator.load(init.io, folder);
         nfc.reader = .{ .simulated = &simulator };
-    } else if (st25r3916.Device.open(st25r3916.default_path)) |opened| {
+    } else if (openReader(init.io)) |opened| {
         device = opened;
         nfc.reader = .{ .device = &device };
-    } else |err| std.log.info("no NFC chip: {t}", .{err});
+    } else |err| nfc.problem = problemOf(init.io, err);
     nfc.library = environment.get("QUBIX_MUSIC") orelse if (kit.paths.home(environment)) |home|
         std.fmt.bufPrint(&library_buffer, "{s}/Music", .{home}) catch ""
     else

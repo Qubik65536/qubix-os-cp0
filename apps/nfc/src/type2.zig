@@ -54,6 +54,15 @@ pub fn chipOf(data_size: usize) Chip {
     };
 }
 
+/// How many pages a reader needs of a tag, from its first four: up to the end of the data area,
+/// and the page of the lock bits after it. Only the first four of a tag that isn't formatted.
+pub fn usedPages(first: *const [16]u8) usize {
+    if (first[12] != cc_magic) return 4;
+    const data_size = @as(usize, first[14]) * 8;
+    if (chipOf(data_size).dynamicLock()) |lock| return lock.page + 1;
+    return @min((data_start + data_size) / page_size, max_pages);
+}
+
 pub const Ndef = struct {
     /// Where the TLV block starts, from the start of the data area.
     tlv: usize,
