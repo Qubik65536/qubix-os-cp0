@@ -572,7 +572,8 @@ would keep the keys you type elsewhere, and act on all of them when it goes on.
 other choices were Qubix's icon for the app's category, which many apps share, and the picture in
 its own colours, which don't fit a theme.
 
-**Built (Dec 22, 2026); tested headless with invented pictures, not yet on the device.**
+**Built (Dec 22, 2026); tested headless with invented pictures, and on the device** on
+Home and in the menu of a tile, with the 15 official apps of the stock system.
 
 - The picture is 28 pixels large. It shows on Home, in the menu of the tile, in Search and in the
   switcher.
@@ -2853,8 +2854,7 @@ for `apt` and a local web server, and with the real `apt` in a Debian container.
 - [Home shows](#official-apps-on-home) every installed app that has a desktop entry in the stock
   launcher's applications folder. A new app is there when you
   leave the Store.
-- Still to decide: how their tiles look (their icons are colour pictures), and which keys Qubix
-  keeps while one has the screen. Today's keys are a first version.
+- Still to decide: which keys Qubix keeps while one has the screen. Today's keys are a first version.
 
 In both catalogues the Store opens on **Browse**. Press `Z/C` to change tabs,
 `F/X` to move through apps and Enter to open details. Four apps fit on

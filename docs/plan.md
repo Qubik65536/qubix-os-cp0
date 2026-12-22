@@ -16,8 +16,8 @@ device.
 
 **Build [All apps](design.md#all-apps)** (decided on Dec 22, 2026): `a` on Home lists every app, the
 official apps of the stock system start only there, and Remove uninstalls an app and keeps a copy.
-The tiles of [official apps](design.md#official-apps-on-home) get the app's own picture in the
-colours of the theme (also decided). Still to decide there: which keys Qubix keeps.
+The tiles of [official apps](design.md#official-apps-on-home) show the app's own picture in the
+colours of the theme (built). Still to decide there: which keys Qubix keeps.
 The Store's official catalogue, the new order of Home, the bolt for the charger, the way to a
 cap's hardware, volume and brightness, the password prompt, Pinyin through Rime, and the
 [guides](user-guide.md) are built (Dec 21, 2026).
