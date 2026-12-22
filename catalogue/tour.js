@@ -77,9 +77,9 @@ const stops = [
   [
     'pins',
     'Shortcuts and favourites',
-    'Select Messages. Tap Tab, then 7.',
-    'Plain numbers 1–6 follow the visible tiles. Assign a favourite with 7, 8, 9 or 0. Its filled badge follows the app across Home pages.',
-    '2 Escape c c c 2 Escape c Tab 7 z z 7 Escape',
+    'Select GPS. Tap Tab, X, Enter, then 7.',
+    'Plain numbers 1–6 follow the visible tiles. The menu that Tab opens on a tile gives its app a favourite key: 7, 8, 9 or 0. The filled badge follows the app across Home pages. The same menu moves and hides tiles.',
+    '2 Escape c c c 2 Escape c Tab x Enter 7 z z 7 Escape',
     'live',
   ],
   [
@@ -133,9 +133,9 @@ const stops = [
   [
     'gps',
     'GPS track',
-    'C turns pages. Hold Esc, 6, Fn+Tab, Z, Enter.',
-    'The trail stays visible as you move between Motion, Position and Trip. GPS keeps recording when it leaves the front: hold Esc, open Editor, then come back with the switcher. This example uses simulated data for the LoRa cap.',
-    'c c Hold-Esc 6 Fn+Tab z Enter',
+    'C turns pages. Hold Esc, find Editor, Fn+Tab, Z, Enter.',
+    'The trail stays visible as you move between Motion, Position and Trip. GPS keeps recording when it leaves the front: hold Esc, find Editor with Space, then come back with the switcher. This example uses simulated data for the LoRa cap.',
+    'c c Hold-Esc Space e Enter Fn+Tab z Enter',
     'gps-track gps-position gps-trip',
   ],
   [
@@ -251,8 +251,8 @@ const instructions = {
   ],
   pins: [
     'Press 2 then Esc. Press C three times. Try 2 then Esc again.',
-    'Tap C to select Messages. Tap Tab for Favourites, then press 7.',
-    'Press Z twice to return to page one. Press 7 for Messages, then Esc.',
+    'Tap C to select GPS. Tap Tab, X and Enter for its key, then press 7.',
+    'Press Z twice to return to page one. Press 7 for GPS, then Esc.',
   ],
   switch: [
     'In an app, hold Fn and tap Tab. Release both to browse open apps.',
@@ -286,7 +286,7 @@ const instructions = {
   ],
   gps: [
     'GPS is recording. Tap C for Position and again for Trip.',
-    'Hold Esc for Home. GPS keeps recording. Press 6 to open Editor.',
+    'Hold Esc for Home. GPS keeps recording. Find Editor with Space.',
     'Press Fn+Tab, Z for GPS and Enter. The time has moved on.',
   ],
   scope: [
@@ -366,6 +366,7 @@ const newTrial = () => ({
   candidatePage: 0,
   keys: [],
   focus: 'home',
+  tile: 'tiles',
   search: false,
   tab: 0,
 })
@@ -377,10 +378,6 @@ function openStop(d, i) {
   if (stops[i].id === 'settings') d.trial.timeout = 2
   if (stops[i].id === 'pins') {
     d.trial.tried = new Set()
-    d.trial.favourites = [
-      ['', '0', '9', '', '8', ''],
-      ['', '', '', ''],
-    ]
   }
   if (sampleLists[stops[i].id]) d.trial.list = sampleLists[stops[i].id]
   if (stops[i].id === 'quick') d.trial.controls = { row: 4, values: [1, 0, 0, 0, 70, 40] }
@@ -429,9 +426,12 @@ function searchGoal(t, word) {
 }
 const timeoutChoices = ['30 s', '1 min', '2 min', '5 min']
 const goalTimeout = timeoutChoices.length - 1
+// A tile's menu is open, or what it leads to: the keys are its own.
+const inMenu = (t) => t.focus === 'home' && t.tile !== 'tiles'
 function instruction(d) {
   const t = d.trial
   const id = stopOf(d).id
+  if (inMenu(t) && id !== 'pins') return 'Escape'
   if (id === 'ir') {
     if (!t.triedSound || t.soundRemote) return 'Tab'
     return t.pos ? undefined : 'n'
@@ -459,7 +459,8 @@ function instruction(d) {
   if (id === 'gps') {
     if (t.back) return
     if (!t.away) return t.paged ? 'Hold-Esc' : 'c'
-    if (t.away === 'home') return '6'
+    if (t.away === 'home') return 'Space'
+    if (t.away === 'search') return t.typed ? 'Enter' : 'e'
     if (t.away === 'editor') return 'Fn+Tab'
     return t.strip ? 'z' : 'Enter'
   }
@@ -513,12 +514,15 @@ function instruction(d) {
       : searchGoal(t, 'n42')
   if (t.tried) {
     if (t.focus === 'app') return 'Escape'
-    if (t.menu) return t.replace || '7'
+    // What Tab leads to: its menu, where Favourite key comes second, and the keys.
+    if (t.tile === 'menu' && t.cursor === gpsTile) return t.entry < 1 ? 'x' : t.entry > 1 ? 'f' : 'Enter'
+    if (t.tile === 'favourite' && t.cursor === gpsTile) return '7'
+    if (t.tile !== 'tiles') return 'Escape'
     if (!t.tried.has('0:2')) return t.page ? 'z' : '2'
-    if (!t.tried.has('1:2')) return t.page ? '2' : 'c'
-    if (t.favourites[1][1] !== '7') {
-      if (!t.page) return 'c'
-      return ['c', 'Tab', 'z', 'f'][t.cursor]
+    if (!t.tried.has('1:2')) return t.page ? (t.page > 1 ? 'z' : '2') : 'c'
+    if (!t.assigned) {
+      if (t.page !== 1) return t.page ? 'z' : 'c'
+      return ['c', 'Tab', 'z', 'f', 'f', 'f'][t.cursor]
     }
     if (!t.tried.has('7')) return t.page ? 'z' : '7'
     return
@@ -622,56 +626,14 @@ const directions = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowR
 const liveView = (d) =>
   d.view === 'home' ||
   (d.view === 'demo' && stopOf(d).frames[Math.min(d.trial.pos, stopOf(d).frames.length - 1)] === 'live')
-const tileNames = [
-  ['Settings', 'Files', 'Terminal', 'Network', 'SSH', 'Keyboard'],
-  ['GPS', 'Messages', 'Listener', 'NFC'],
-]
-function badges(t) {
-  t.favourites[z.homePage()].forEach((key, i) => {
-    const x = 4 + (i % 3) * 105,
-      y = 22 + Math.floor(i / 3) * 66
-    text(x + 84, y + 6, String(i + 1), i === z.homeSelection() && !orange ? on : txt)
-    if (key) {
-      rect(x + 56, y + 4, 18, 18, accent)
-      text(x + 61, y + 6, key, bg)
-    }
-  })
-}
-function favouriteMenu(t) {
-  bars('pin / ' + tileNames[t.page][t.cursor], '7-0|assign|esc|cancel')
-  text(10, 26, t.replace ? 'Press ' + t.replace + ' again to replace' : 'Choose a favourite key', accent)
-  for (const [i, k] of ['7', '8', '9', '0'].entries()) {
-    const page = t.favourites.findIndex((row) => row.includes(k))
-    lineAt(
-      47 + 25 * i,
-      k,
-      page < 0 ? 'Empty' : tileNames[page][t.favourites[page].indexOf(k)],
-      t.replace === k,
-    )
-  }
-}
-function assignFavourite(t, k) {
-  if (k === 'Escape' || k === 'Tab') {
-    t.menu = false
-    t.replace = null
-    return
-  }
-  if (!/^[7890]$/.test(k)) return
-  const page = t.favourites.findIndex((row) => row.includes(k))
-  if (page >= 0 && t.favourites[t.page][t.cursor] !== k && t.replace !== k) {
-    t.replace = k
-    return
-  }
-  if (page >= 0) t.favourites[page][t.favourites[page].indexOf(k)] = ''
-  t.favourites[t.page][t.cursor] = k
-  t.replace = null
-  t.menu = false
-}
+// GPS, the second tile of page two, gets the favourite key of the example.
+const gpsTile = 1
+// What the keys do on Home: move between the tiles, or work in the menu that Tab opens.
+const homeModes = ['tiles', 'menu', 'favourite', 'moving', 'reset']
 function restoreLauncher(t) {
   startFrame()
   for (const k of t.keys) {
-    if (typeof k === 'object') z.previewTile(k.page, k.index)
-    else if (k === 'Hold-Tab' || k === 'Hold-Esc') {
+    if (k === 'Hold-Tab' || k === 'Hold-Esc') {
       const name = k === 'Hold-Tab' ? 'tab' : 'esc'
       send('key down ' + name)
       z.wait(3000)
@@ -694,14 +656,6 @@ function launcherKey(d, k) {
     restoreLauncher(t)
     return
   }
-  if (t.menu) return assignFavourite(t, k)
-  if (before === 'home' && t.tried && k === 'Tab') {
-    restoreLauncher(t)
-    t.page = z.homePage()
-    t.cursor = z.homeSelection()
-    t.menu = true
-    return
-  }
   if (before === 'search' && t.controls && !t.spell && k === 'Enter' && t.typed.toLowerCase() === 'quick') {
     t.keys.push('escape')
     t.focus = restoreLauncher(t)
@@ -715,20 +669,7 @@ function launcherKey(d, k) {
     t.pos = 1
     return
   }
-  if (before === 'home' && id === 'pins' && /^[0-9]$/.test(raw)) {
-    restoreLauncher(t)
-    const favourites = t.favourites
-    const page = /^[1-6]$/.test(raw) ? z.homePage() : favourites.findIndex((row) => row.includes(raw))
-    if (page < 0) {
-      d.error = 'That favourite is empty. Select a tile and tap Tab.'
-      return
-    }
-    const index = /^[1-6]$/.test(raw) ? Number(raw) - 1 : favourites[page].indexOf(raw)
-    if (index >= favourites[page].length) return
-    if (raw === '7' && page === 1 && index === 1 && z.homePage() === 0) t.tried.add('7')
-    else t.tried.add(page + ':' + raw)
-    t.keys.push({ page, index })
-  } else if (k === 'Hold-Esc') t.keys.push(k)
+  if (k === 'Hold-Esc') t.keys.push(k)
   else if (
     before === 'search' &&
     (raw === 'Ctrl+Space' || t.spell || raw === 'Backspace' || raw.length === 1)
@@ -753,6 +694,15 @@ function launcherKey(d, k) {
     t.spell = ''
     t.candidatePage = 0
   }
+  if (id === 'pins' && before === 'home') {
+    // A number that opened something, and the key that GPS got.
+    if (t.focus === 'app' && /^[1-6]$/.test(raw)) t.tried.add((t.page || 0) + ':' + raw)
+    if (t.focus === 'app' && raw === '7' && t.assigned && !t.page) t.tried.add('7')
+    if (t.tile === 'favourite' && raw === '7') t.assigned = t.page === 1 && t.cursor === gpsTile && !t.assigned
+    if (t.tile === 'tiles' && t.focus === 'home' && /^[7890]$/.test(raw)) d.error = 'That key is free. Give it to a tile with Tab.'
+  }
+  t.tile = homeModes[z.homeMode()]
+  t.entry = z.homeEntry()
   if (!id) return
   if ((id === 'home' || id === 'pins') && t.focus === 'home') {
     t.page = z.homePage()
@@ -850,7 +800,12 @@ const gpsStrip = [gpsTask, 0]
 function gpsAway(t) {
   if (t.away === 'home') {
     startFrame()
-    for (const k of ['c', 'c', 'c']) keyToZig(k)
+    for (const k of ['c', 'c', 'c', 'c']) keyToZig(k)
+    return ctx.putImageData(raster(0), 0, 0)
+  }
+  if (t.away === 'search') {
+    startFrame()
+    for (const k of [' ', ...t.typed]) keyToZig(k)
     return ctx.putImageData(raster(0), 0, 0)
   }
   if (t.away === 'editor') return picture('editor-view')
@@ -864,7 +819,14 @@ function gpsKey(t, raw, key) {
       if (t.pos === 2) t.paged = true
     }
   } else if (t.away === 'home') {
-    if (key === '6') t.away = 'editor'
+    if (raw === ' ') t.away = 'search'
+  } else if (t.away === 'search') {
+    // Any start of the name finds it.
+    if (key === 'escape') t.away = 'home'
+    else if (key === 'backspace') t.typed = t.typed.slice(0, -1)
+    else if (key === 'enter' && t.typed) t.away = 'editor'
+    else if (key.length === 1 && 'editor'.startsWith(t.typed + key)) t.typed += key
+    if (t.away !== 'search') t.typed = ''
   } else if (t.away === 'editor') {
     if (raw === 'Fn+Tab') {
       t.away = 'switcher'
@@ -935,7 +897,6 @@ function cameraScreen(t, stop) {
 function drawDemo(d) {
   const t = d.trial,
     stop = d.view === 'home' ? null : stopOf(d)
-  if (t.menu) return favouriteMenu(t)
   if (t.picker != null) {
     bars('tour / choose an app', 'f/x|move|ent|open|esc|guide')
     text(10, 29, stop.title, accent)
@@ -1054,7 +1015,6 @@ function drawDemo(d) {
   if (!stop || stop.frames[Math.min(t.pos, stop.frames.length - 1)] === 'live') {
     restoreLauncher(t)
     ctx.putImageData(raster(0), 0, 0)
-    if (stop?.id === 'pins' && t.focus === 'home') badges(t)
     return
   }
   if (stop.id === 'store') {
@@ -1222,7 +1182,7 @@ function escapeTarget(d) {
   if (t.gallery) return 'camera'
   if (t.notes) return 'file'
   if (stopOf(d).id === 'keyboard' && t.pos) return t.pos === 2 ? 'cancel' : 'devices'
-  if (t.menu) return 'cancel'
+  if (inMenu(t)) return 'cancel'
   if (t.list && t.picker == null && !(stopOf(d).id === 'sound' && !t.pos)) return 'list'
   if (t.pos > 0 && ['calc', 'editor', 'python', 'nfc', 'settings'].includes(stopOf(d).id)) return 'back'
   if (t.selection != null || t.away === 'switcher') return 'cancel'
@@ -1324,8 +1284,8 @@ function practiceHint(d) {
   }
   if (id === 'input' && t.files) return t.moreKeys ? 'r|rename|n/m|new|d|delete' : 'tab|more keys'
   if (id === 'gps' && !t.complete && goal !== 'c')
-    return { 'Hold-Esc': 'hold esc|home', 6: '6|editor', 'Fn+Tab': 'fn+tab|switch apps' }[goal]
-  if (t.menu) return '7-0|assign'
+    return { 'Hold-Esc': 'hold esc|home', Space: 'spc|find', e: 'e|type editor', Enter: 'ent|open', 'Fn+Tab': 'fn+tab|switch apps' }[goal]
+  if (inMenu(t)) return { x: 'x|favourite key', f: 'f|up', Enter: 'ent|choose', 7: '7|key for gps' }[goal] || ''
   if (t.spell)
     return syllables[t.spell]
       ? '1-6|pick|fn z/c|page'
@@ -1396,9 +1356,9 @@ function practiceHint(d) {
   }
   if (id === 'pins')
     return {
-      2: t.page ? '2|open Messages' : '2|open Files',
-      7: '7|messages',
-      Tab: 'tab|pin to key',
+      2: t.page ? '2|open GPS' : '2|open Files',
+      7: '7|gps',
+      Tab: 'tab|menu',
       f: 'f|up',
       c: 'c|right',
       z: 'z|left',
@@ -1434,7 +1394,7 @@ const takeaways = {
   editor: 'Ctrl+M selects, and Ctrl+F finds text while editing.',
   calc: 'The curve shows y = 4 at x = 2.',
   store: 'A share code can find an app by itself.',
-  pins: 'Key 2 follows the page. Key 7 stays with Messages.',
+  pins: 'Key 2 follows the page. Key 7 stays with GPS.',
   switch: 'Backspace closed Settings. GPS kept recording.',
   connections: 'T shows your saved networks.',
   messages: 'Radio shows new texts. Tab returns to Chat.',
@@ -1507,7 +1467,7 @@ const tasksToTry = {
   editor: 'Copy a line, check notes, find square.',
   calc: 'Plot the function square(x).',
   store: 'Find Field Notes by code N42.',
-  pins: 'Pin Messages to 7 on both pages.',
+  pins: 'Give GPS key 7 and use it on page one.',
   switch: 'Close Settings, then resume GPS.',
   connections: 'Explore Network, SSH and Tailscale.',
   messages: 'Talk on Radio while Chat stays open.',
@@ -1531,6 +1491,8 @@ function exerciseGoal(d) {
   }
   return tasksToTry[stopOf(d).id]
 }
+// Where the dots of Home's five pages start.
+const dotsLeft = 276
 // Read the rendered bar so changes to the kit's key spacing cannot cover a hint.
 function drawCompletion(strip, edge) {
   const pixels = new Uint32Array(strip.data.buffer)
@@ -1554,9 +1516,9 @@ function exerciseScreen(d) {
   drawDemo(d)
   if (d.view === 'card') return recap(d)
   const strip = raster(8, 0, ['', exerciseHints(d)])
-  const home = t.focus === 'home' && stopOf(d).frames[0] === 'live' && !(t.controls && t.pos)
+  const home = t.focus === 'home' && !inMenu(t) && stopOf(d).frames[0] === 'live' && !(t.controls && t.pos)
   // Keep the native page dots at the right end of the hint bar.
-  const edge = home ? 300 : 320
+  const edge = home ? dotsLeft : 320
   ctx.putImageData(strip, 0, 0, 0, 153 * 4, edge * 4, 17 * 4)
   if (t.complete) drawCompletion(strip, edge)
 }
@@ -1652,10 +1614,15 @@ function exercisePrompt(t, stop, goal) {
   if (stop.id === 'style' && !t.complete)
     return 'Hold Tab here until the screen locks. No need to return Home.'
   if (t.focus === 'app') return 'You opened a tile.'
-  if (t.menu)
-    return t.replace
-      ? 'Press the same key again to replace the favourite.'
-      : 'Press 7 to pin this tile, or Esc to leave it unchanged.'
+  if (inMenu(t))
+    return (
+      {
+        x: 'This is the menu of the GPS tile. Press X for Favourite key.',
+        f: 'Press F to go back up to Favourite key.',
+        Enter: 'Favourite key is selected. Press Enter to choose a key.',
+        7: 'The list shows what each key opens now. Press 7 to give it to GPS.',
+      }[goal] || 'Esc closes the menu of the tile.'
+    )
   if (t.picker != null) return 'Choose ' + t.list[t.destination] + ' with F/X, then press Enter.'
   if (t.controls) return quickPrompt(t, goal)
   if (stop.id === 'ir') {
@@ -1731,22 +1698,23 @@ function exercisePrompt(t, stop, goal) {
     return {
       c: 'GPS is recording. Tap C to see the next page.',
       'Hold-Esc': 'Hold Esc to go Home. GPS keeps recording in the background.',
-      6: 'Press 6 to open Editor, the sixth tile on this page.',
+      Space: 'GPS is selected on Home and still records. Press Space to find Editor.',
+      e: 'Type E. Editor comes first.',
       'Fn+Tab': 'Editor is in front and GPS still records. Hold Fn and tap Tab to open the switcher.',
       z: 'Press Z to select GPS. It shows running next to its memory.',
-      Enter: 'GPS is selected and still recording. Enter resumes it.',
+      Enter: t.away === 'search' ? 'Editor is selected. Press Enter to open it.' : 'GPS is selected and still recording. Enter resumes it.',
     }[goal]
   if (stop.id === 'pins')
     return {
       2: t.page
-        ? 'Press 2 again. This time it opens Messages.'
+        ? 'Press 2 again. This time it opens GPS.'
         : 'Press 2 for Files, the second tile on page one.',
-      7: 'Press 7 for Messages without turning the page.',
-      Tab: 'Tap Tab on Messages to choose a favourite key.',
+      7: 'Press 7 for GPS without turning the page.',
+      Tab: 'Tap Tab on GPS for its menu.',
       f: 'Press F for the top row.',
-      c: t.page ? 'Move right to Messages.' : 'Move right with C until you reach page two.',
+      c: t.page ? 'Move right to GPS.' : 'Move right with C until you reach page two.',
       z:
-        t.favourites[1][1] === '7'
+        t.assigned || t.page > 1
           ? 'Move left with Z until you return to page one.'
           : 'Move left to the second tile.',
     }[goal]
@@ -1794,7 +1762,7 @@ function tourControls(d, press, info) {
           ? 'Esc returns to the previous mode.'
           : t.selection != null || t.away === 'switcher'
             ? 'Esc returns to the original app.'
-            : t.menu || (t.controls && !t.spell)
+            : inMenu(t) || (t.controls && !t.spell)
               ? 'Esc cancels the selection.'
               : 'Esc cancels spelling.',
       list: 'Esc opens the app list.',
@@ -1805,7 +1773,7 @@ function tourControls(d, press, info) {
       back: 'Esc goes back one screen.',
     }
     info(
-      [d.error || guidance, (!t.complete && goal === 'Escape') || t.menu ? null : back[target]]
+      [d.error || guidance, (!t.complete && goal === 'Escape') || inMenu(t) ? null : back[target]]
         .filter(Boolean)
         .join(' '),
     )
@@ -1823,7 +1791,7 @@ function tourControls(d, press, info) {
     }
     if (stop.id === 'input' && t.files) options.splice(0, options.length, 'Tab', 'r')
     if (stop.id === 'pins' && t.focus === 'home') {
-      if (t.menu) options.splice(0, options.length, '7', '8', '9', '0')
+      if (t.tile === 'favourite') options.splice(0, options.length, '7', '8', '9', '0')
       else options.push('Tab', '2', '7', '8', '9', '0')
     }
     if (t.picker != null) options.push('f', 'x', 'Enter')

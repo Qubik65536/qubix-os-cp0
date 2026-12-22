@@ -141,7 +141,7 @@ const shortcuts = [
   ['On Home, D', 'Quick Controls'],
   ['On Home, 1-6', 'Visible tiles'],
   ['On Home, 7-0', 'Favourites'],
-  ['Tab on a tile', 'Pin favourite'],
+  ['On Home, Tab', 'Menu of a tile'],
   ['Fn+Tab', 'Switch apps'],
   ['Switcher, Del', 'Close an app'],
   ['Files, Tab', 'N M R D keys'],
