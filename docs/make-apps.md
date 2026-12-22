@@ -71,7 +71,7 @@ and `./qubix stop` brings it back. Apps in OCaml have no build for the device ye
 | --- | --- |
 | `README.md` | what the app is, its keys and how to build it. Change it with the app |
 | `AGENTS.md` | short rules for AI agents that work on the app. Delete it if you use none |
-| `app.conf` | the name, the language and the icon. You may add a `summary`, an `author` and a `licence`; nothing shows them yet |
+| `app.conf` | the name, the language and the icon. The Store also needs a `version`, a `summary`, an `author` and a `licence` |
 | `icon.txt` | the icon |
 | `build.zig`, `build.zig.zon` | how to build it, and where the kit is |
 | `src/main.zig` | opens the first screen. It is `main.cpp` in C++, `lib.rs` in Rust and `app.ml` in OCaml |
@@ -490,21 +490,21 @@ takes a part of it.
 
 ## Before you share an app
 
-- `./qubix test my-app` passes.
+`./qubix check my-app` looks at what a program can see: the lines of `app.conf`, the icon, the README and the
+licence, whether something private is in the files, the tests and the build for the device. It says what to correct, and
+[packs the app](qubix.md#check-an-app-before-you-share-it) for the Store. The rest is for you to look at:
+
 - Every key has a hint or shows on Fn+H, and Esc goes back from every screen.
 - It reads well in both themes. Change the theme in the side panel.
 - Long names, an empty list and missing hardware show something sensible.
 - A question comes before anything is deleted or sent.
 - It keeps its files where the kit says, and starts without them.
 - You tried it on the device, or the README says that you didn't.
-- The README says what it does, its keys and what it needs. The code, fonts and pictures of others
-  are there with their licence.
-- No password, address or name of yours is in the files.
+- The code, fonts and pictures of others are there with their licence.
 
 **How others get it.** Share the source, and they run `./qubix install` with the folder. An app is
-built with the kit in this repository, so they need this repository too. *Decided, not built yet: a
-check that an app goes through before it stands on Qubix's own shelf in the
-[Store](design.md#store).*
+built with the kit in this repository, so they need this repository too. Qubix's own shelf in the
+[Store](design.md#store) takes only apps that pass `./qubix check`. It has no server yet.
 
 ## Apps made with the official template
 

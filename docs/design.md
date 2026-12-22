@@ -3217,6 +3217,16 @@ and Esc keeps the app.
 can go in `QUBIX_STORE_URL` or a `store-url` line of the settings file. There is no Qubix
 server yet. Tested headless and with a local web server.
 
+**What goes on Qubix's own shelf** (Dec 22, 2026): only an app that passes [`./qubix check`](qubix.md#check-an-app-before-you-share-it).
+
+| Decision | Why |
+| --- | --- |
+| A command on the maker's computer, not a form on a web site | Whoever makes the app sees at once what to correct, and nothing is sent anywhere |
+| It stops only at what is surely wrong. What may be private is shown, and the maker decides | An address can be an example. A check that is often wrong gets ignored |
+| It ends with a package and an index | The same files that the Store reads, so the maker can open them in the Store before anyone else |
+| It lists what only a person can judge | Good hints, both themes and safe questions can't be measured |
+| Nothing goes to the official Store | The owner decided that. Installing official apps from it stays |
+
 **Decided (Dec 21, 2026): the official catalogue too.** Every app in the
 [official CardputerZero catalogue](https://cardputer.cc/#/apps) can be installed from the
 Store and opened from Home, and the Qubix catalogue adds Qubix's own apps on top. Apps from

@@ -6,7 +6,8 @@ to use the device itself, read [Using Qubix OS](user-guide.md).
 
 **On this page:** [what it needs](#what-it-needs) · [every command](#every-command) ·
 [try the emulator](#try-qubix-os-in-the-emulator) · [make an app](#make-an-app) ·
-[install an app](#install-an-app) · [test](#run-an-apps-tests) · [compare](#compare-apps) ·
+[install an app](#install-an-app) · [test](#run-an-apps-tests) ·
+[check](#check-an-app-before-you-share-it) · [compare](#compare-apps) ·
 [open Qubix OS on the device](#open-qubix-os-on-the-device) ·
 [check the device from your computer](#check-the-device-from-your-computer) ·
 [where files go](#where-files-go) · [environment variables](#environment-variables) ·
@@ -40,6 +41,7 @@ that `adb devices` lists it.
 | `./qubix new <language> <app> --catalogue` | creates the catalogue of 72 demos instead | computer |
 | `./qubix run <app>` | installs the app and opens it from Home in the emulator | computer |
 | `./qubix test <app>` | runs the app's tests | computer |
+| `./qubix check <app>` | looks through the app before you share it, and packs it for the Store | computer |
 | `./qubix install <app>` | builds the app and puts it on Home in the emulator | computer |
 | `./qubix install --device <app>` | builds the app and puts it on Home on the device | device |
 | `./qubix uninstall <name>` | takes an installed app off Home in the emulator | computer |
@@ -159,6 +161,47 @@ All tests passed.
 ```
 
 This runs the app's unit tests, then starts the app without a screen and presses a few keys.
+
+## Check an app before you share it
+
+```console
+$ ./qubix check my-app
+correct  app.conf needs these lines, with your own text: version = 1.0.0 | summary = What the app does, in a sentence. | author = Ada | licence = Apache-2.0
+correct  the icon is still the one of the example. Draw your own in icon.txt.
+correct  README.md still describes the example. Say what your app does, its keys and what it needs.
+correct  there is no LICENSE file. Without one nobody may share or change the app.
+ok       no key, address or home folder is in the files
+
+Not ready: 4 to correct. The tests and the build come after that.
+```
+
+`check` changes nothing in your files. Each line says what it found:
+
+| Word | What it means |
+| --- | --- |
+| `ok` | this is fine |
+| `correct` | the app can't go into the Store like this |
+| `look` | something may be private, such as an e-mail address, an address of your network or your home folder. Decide yourself. It doesn't stop the check |
+
+When nothing is left to correct, it runs the app's tests, builds the app for the device and packs it. Then it
+lists what only a person can judge, such as whether the app reads well in both themes.
+
+**The package** is in the app's folder, in `zig-out/store`: a small store with this one app. `index` has what the
+Store shows, and `packages` the app itself. Try it as the Store would show it:
+
+```sh
+cd emulator
+QUBIX_STORE=../apps/my-app/zig-out/store cargo run
+```
+
+Open the Store and press Tab for `store / qubix`. Installing it there works, but the program in it is for the
+device and doesn't start on a computer.
+
+- **More lines for app.conf:** `title` is the name that the Store shows. Without it, `my-app` is `My App`.
+- **An update** needs a higher `version`.
+- **OCaml apps** can't be packed yet, because they have no build for the device.
+- **There is no Qubix server yet**, so the package stays with you. To add the app to a store of your own, copy its block
+  from `index` into that store's `index`, and the package beside it. Each app needs its own `code`.
 
 ## Compare apps
 

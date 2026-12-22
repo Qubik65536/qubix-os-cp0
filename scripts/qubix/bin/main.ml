@@ -11,6 +11,7 @@ let usage =
   apps                   list the installed apps (--device for those on the device)
   run <app>              install it and open it from Home in the emulator
   test <app>             run its tests
+  check <app>            look through it before you share it, and pack it for the Store
   compare <app> <app>…   run every demo with the same keys in each app and report frames that
                          differ from the first, such as templates/zig and templates/cpp; for
                          starters, such as templates/starter/zig, the keys of Counter
@@ -75,6 +76,7 @@ let () =
         | _ -> Error usage)
     | [ "run"; app ] -> Qubix.Commands.run ~root ~cwd app
     | [ "test"; app ] -> Qubix.Commands.test ~root ~cwd app |> Result.map (fun () -> print_endline "All tests passed.")
+    | [ "check"; app ] -> Qubix.Shelf.check ~root ~cwd app |> Result.map print_endline
     | "compare" :: arguments ->
         let rec split only fuzz apps = function
           | "--only" :: names :: rest -> split (String.split_on_char ',' names) fuzz apps rest

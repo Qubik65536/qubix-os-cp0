@@ -527,6 +527,68 @@ let emulator_apps () =
   check "one left" (snd (Commands.apps ()) = [ "tree" ]);
   Files.remove base
 
+(* What ./qubix check finds in an app, and the package it makes. *)
+let shelf () =
+  check "sha256 of nothing" (Shelf.sha256 "" = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  check "sha256" (Shelf.sha256 "abc" = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  check "sha256 over two blocks" (Shelf.sha256 (String.make 1000 'a') = "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+  let root = repository () in
+  (* A package and an index of the Store's own sample, made by another program. *)
+  let sample = Filename.concat root "apps/store/sample/store" in
+  let packed = Files.read (Filename.concat sample "packages/field-notes-1.0.0.tar") in
+  let index = Files.read (Filename.concat sample "index") in
+  check "the sample's checksum" (Str_find.contains index (Shelf.sha256 packed));
+  let icon = Files.read (Filename.concat root "kit/assets/icons/files.txt") in
+  check "the sample's icon" (Str_find.contains index (Shelf.icon_words (Option.get (Shelf.icon_rows icon))));
+  let conf = String.sub packed 512 (int_of_string ("0o" ^ String.sub packed 124 11)) in
+  let after = 512 + (((String.length conf + 511) / 512) * 512) in
+  let icon_length = int_of_string ("0o" ^ String.sub packed (after + 124) 11) in
+  let program_at = after + 512 + (((icon_length + 511) / 512) * 512) in
+  let program = String.sub packed (program_at + 512) (int_of_string ("0o" ^ String.sub packed (program_at + 124) 11)) in
+  let same = Shelf.tar [ ("app.conf", conf, 0o644); ("icon.txt", String.sub packed (after + 512) icon_length, 0o644); ("app", program, 0o755) ] in
+  check "the same archive as the sample's" (same = packed);
+
+  check "private" (List.for_all (fun line -> Shelf.private_in line <> None)
+    (* In parts, so that this file has no such thing itself. *)
+    [ "mail ada@mail" ^ ".test"; "host = 192.168" ^ ".1.20"; "\"10.0" ^ ".0.7:80\""; "/home" ^ "/someone/notes"; "at 100.100" ^ ".1.2" ]);
+  check "not private" (List.for_all (fun line -> Shelf.private_in line = None)
+    [ "ada@example.org"; "192.0.2.7"; "version 10.2.1"; "/home/ada/notes"; "@import(\"kit\")"; "a @ b" ]);
+
+  (* An example that nobody changed, then the same with everything corrected. *)
+  let folder = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-shelf-%d" (Unix.getpid ())) in
+  let app =
+    match Commands.create ~root ~cwd:(Filename.get_temp_dir_name ()) ~language:"zig" ~catalogue:false ("./" ^ Filename.basename folder) with
+    | Ok folder -> folder
+    | Error message -> failwith message
+  in
+  let example = Some (Files.read (Filename.concat app "icon.txt")) in
+  let built_in = Shelf.built_in_apps ~root in
+  check "the apps of Qubix OS" (List.mem "calculator" built_in && List.mem "music" built_in);
+  let look name = Shelf.look_through ~built_in ~example app { App.name; language = "zig"; icon = "icon.txt" } in
+  let corrections name = List.length (List.filter Shelf.is_correct (look name)) in
+  check "a new app has four things to correct" (corrections "pixel-pet" = 4);
+  check "and its name" (corrections "calculator" = 5);
+  let put name text = Files.write (Filename.concat app name) text in
+  let conf = "name = pixel-pet\nlanguage = zig\nversion = 1.2.0\nsummary = A pet of 24 pixels.\nauthor = Ada\nlicence = MIT\n" in
+  put "app.conf" conf;
+  put "README.md" "# pixel-pet\n";
+  put "LICENSE" "MIT\n";
+  put "icon.txt" icon;
+  check "nothing left" (List.for_all (function Shelf.Good _ -> true | _ -> false) (look "pixel-pet"));
+  put "app.conf" "name = pixel-pet\nlanguage = zig\nversion = new\nsummary = s\nauthor = Ada\nlicence = MIT\n";
+  check "a bad version" (corrections "pixel-pet" = 1);
+  put "src/key.txt" ("-----BEGIN PRIVATE" ^ " KEY-----");
+  check "a key" (corrections "pixel-pet" = 2);
+
+  let into = Filename.concat app "zig-out/store" in
+  check "packed" (Result.is_ok (Shelf.pack ~into ~name:"pixel-pet" ~conf ~icon ~program:"\x7fELF"));
+  let index = Files.read (Filename.concat into "index") in
+  List.iter
+    (fun text -> check ("the index has " ^ text) (Str_find.contains index text))
+    [ "qubix-store 1\n"; "app pixel-pet\ntitle = Pixel Pet\nversion = 1.2.0\n"; "code = PIXELPET\n"; "package = packages/pixel-pet-1.2.0.tar\n" ];
+  check "the package is there" (Sys.file_exists (Filename.concat into "packages/pixel-pet-1.2.0.tar"));
+  Files.remove app
+
 let () =
   names ();
   conf ();
@@ -544,6 +606,7 @@ let () =
   guide ();
   device ();
   emulator_apps ();
+  shelf ();
   (* The stand-ins are shell scripts. *)
   if not Sys.win32 then device_apps ();
   print_endline "qubix: all tests passed"

@@ -353,8 +353,8 @@ The owner set this order on Dec 22, 2026, and left the design of these screens t
 the keys and patterns that Qubix has, and each choice is recorded in the [design](design.md) with its
 reason. Risky changes to the device and version tags still need the owner's yes.
 
-Also decided on Dec 22, 2026, not built yet: `./qubix` checks an app before it goes on Qubix's own shelf in the Store.
-Nothing is published to the official Store.
+[`./qubix check`](qubix.md#check-an-app-before-you-share-it) looks through an app before it goes on Qubix's own shelf in
+the Store (built on Dec 22, 2026). Nothing is published to the official Store.
 
 ## Later
 

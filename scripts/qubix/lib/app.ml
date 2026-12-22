@@ -15,19 +15,20 @@ let identifier name = String.map (function '-' -> '_' | c -> c) name
 
 type conf = { name : string; language : string; icon : string }
 
-(* app.conf: one "key = value" per line. Lines that start with # are comments. *)
+(* The value of a key in app.conf: one "key = value" per line. Lines that start with # are comments. *)
+let value text key =
+  String.split_on_char '\n' text
+  |> List.find_map (fun line ->
+         let line = String.trim line in
+         if line = "" || line.[0] = '#' then None
+         else
+           match String.index_opt line '=' with
+           | Some at when String.trim (String.sub line 0 at) = key ->
+               Some (String.trim (String.sub line (at + 1) (String.length line - at - 1)))
+           | _ -> None)
+
 let parse_conf text =
-  let value key =
-    String.split_on_char '\n' text
-    |> List.find_map (fun line ->
-           let line = String.trim line in
-           if line = "" || line.[0] = '#' then None
-           else
-             match String.index_opt line '=' with
-             | Some at when String.trim (String.sub line 0 at) = key ->
-                 Some (String.trim (String.sub line (at + 1) (String.length line - at - 1)))
-             | _ -> None)
-  in
+  let value = value text in
   match (value "name", value "language") with
   (* The name is a folder's name too, which installing the app replaces. *)
   | Some name, Some _ when not (valid_name name) -> Error ("app.conf: " ^ bad_name name)

@@ -174,10 +174,13 @@ let build ~root =
   Sys.chdir here;
   if status = 0 then Ok prefix else Error (String.concat " " command ^ " failed")
 
+let for_the_device ((_, conf, _) as app) =
+  if conf.App.language = "ocaml" then Error "OCaml apps have no build for the device yet." else Ok app
+
 (* An app of one's own that has a build for the device. *)
 let open_app ~root ~cwd argument =
-  let* ((_, conf, _) as app) = Commands.open_app ~root ~cwd argument in
-  if conf.App.language = "ocaml" then Error "OCaml apps have no build for the device yet." else Ok app
+  let* app = Commands.open_app ~root ~cwd argument in
+  for_the_device app
 
 (* Builds an app of one's own for the device. Returns the files to send, each with its name there. *)
 let build_app (folder, (conf : App.conf), (language : Commands.language)) =

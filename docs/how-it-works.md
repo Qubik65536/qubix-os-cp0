@@ -1523,9 +1523,9 @@ folder is a dune library, and the one of the model leaves out `qubix`.
 A new app also has guides of its own. `README.md` says what the app does, how to build it for a
 computer and for the CardputerZero, and where things are; `AGENTS.md` has short rules for AI
 agents. `./qubix new` fills in the app's name, its place in the commands, and the way to this
-repository in the links, for an app in `apps/` and for one elsewhere. `app.conf` may also have the
-lines `summary`, `author` and `licence`. They are there as comments. Nothing shows them yet, and
-Home reads only the first 2,048 bytes of the file.
+repository in the links, for an app in `apps/` and for one elsewhere. `app.conf` also has the
+lines `version`, `summary`, `author` and `licence` as comments. [`./qubix check`](qubix.md#check-an-app-before-you-share-it)
+wants them filled in ([shelf.ml](../scripts/qubix/lib/shelf.ml)). Home reads only the first 2,048 bytes of the file.
 
 ```sh
 ./qubix new zig counter    # apps/counter
