@@ -14,6 +14,23 @@ pub const as_root = [_][]const u8{ "sudo", "-n", "LC_ALL=C" };
 pub const program = as_root ++ [_][]const u8{ "DEBIAN_FRONTEND=noninteractive", "apt-get" };
 pub const nothing_changed = "Nothing changed.";
 
+/// Whether apt or dpkg changes the system now, whoever started it: turning the device off would leave
+/// packages half installed. `processes` is /proc, where Linux lists what runs.
+pub fn isChanging(io: std.Io, processes: []const u8) bool {
+    var folder = std.Io.Dir.cwd().openDir(io, processes, .{ .iterate = true }) catch return false;
+    defer folder.close(io);
+    var entries = folder.iterate();
+    while (entries.next(io) catch null) |entry| {
+        if (!std.ascii.isDigit(entry.name[0])) continue;
+        var path_buffer: [32]u8 = undefined;
+        var name_buffer: [32]u8 = undefined;
+        const path = std.fmt.bufPrint(&path_buffer, "{s}/comm", .{entry.name}) catch continue;
+        const name = std.mem.trimEnd(u8, folder.readFile(io, path, &name_buffer) catch continue, "\n");
+        for ([_][]const u8{ "dpkg", "apt-get", "apt" }) |tool| if (std.mem.eql(u8, name, tool)) return true;
+    }
+    return false;
+}
+
 pub const Arguments = struct {
     list: [16][]const u8 = undefined,
     count: usize = 0,
@@ -303,4 +320,20 @@ test "Linux says how much of the disk is free" {
     const free = freeSpace(directory.dir) orelse return error.NoAnswer;
     // Blocks counted as bytes would be too few, and a wrong field far too many.
     try testing.expect(free > 1 << 20 and free < 1 << 50);
+}
+
+test "a package tool that runs is found among the processes" {
+    const io = std.testing.io;
+    var processes = std.testing.tmpDir(.{ .iterate = true });
+    defer processes.cleanup();
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = buffer[0..try processes.dir.realPathFile(io, ".", &buffer)];
+    for ([_][]const u8{ "1", "72", "sys" }) |name| try processes.dir.createDirPath(io, name);
+    try processes.dir.writeFile(io, .{ .sub_path = "1/comm", .data = "systemd\n" });
+    try processes.dir.writeFile(io, .{ .sub_path = "sys/comm", .data = "dpkg\n" });
+    try processes.dir.writeFile(io, .{ .sub_path = "72/comm", .data = "dpkg-query\n" });
+    try std.testing.expect(!isChanging(io, path));
+    try processes.dir.writeFile(io, .{ .sub_path = "72/comm", .data = "dpkg\n" });
+    try std.testing.expect(isChanging(io, path));
+    try std.testing.expect(!isChanging(io, "/nowhere"));
 }

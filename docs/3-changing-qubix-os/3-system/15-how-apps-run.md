@@ -34,7 +34,8 @@ Aircraft does so only to let go of its receiver. Your app does so with `backgrou
    and passes on its ticks, so GPS keeps recording.
 3. When you come back, a paused app gets `SIGCONT`. Then come the state of the device and `focus on`, which makes an app of the kit draw again.
 
-Closing an app closes its input, which ends an app of the kit. One that takes longer than a second is killed.
+Closing an app closes its input, which ends an app of the kit. One that takes longer than a second is killed. When Qubix OS itself ends, all apps are
+asked at once and have 5 seconds together: see [From Turn Off to No Power](07-screen-lock-and-battery.md#from-turn-off-to-no-power).
 
 In the emulator the system passes ticks and the state of the device to an app in the background, but never keys.
 

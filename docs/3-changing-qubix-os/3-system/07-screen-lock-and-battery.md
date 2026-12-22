@@ -1,7 +1,7 @@
 # Screen, Lock and Battery
 
-This page says when the screen goes dark, how it locks, and what Qubix OS says about a low battery.
-Source: [lock.zig](../../../system/lock.zig), [cube.zig](../../../system/cube.zig),
+This page says when the screen goes dark, how it locks, what Qubix OS says about a low battery, and how the device turns off.
+Source: [lock.zig](../../../system/lock.zig), [cube.zig](../../../system/cube.zig), [power.zig](../../../system/power.zig), [stopping.zig](../../../kit/stopping.zig),
 [device_controls.zig](../../../kit/device_controls.zig) and [app.zig](../../../kit/app.zig).
 
 ## What It Does Now
@@ -39,6 +39,15 @@ At 10%, and again at 5%, a notice shows for four seconds over whatever is in fro
 highlight colour. On the charger there is neither. An official app can't show the notice, but the number is there when you are Home
 again.
 
+### Turning Off and Restarting
+
+| The Menu | After Turn Off |
+| --- | --- |
+| ![Power has Turn Off and Restart, and says to do this before the power switch.](../../pictures/power.png) | ![Turning Off says that apps save and close, and to wait 15 seconds before the power switch.](../../pictures/power-turning-off.png) |
+
+**P** on Home and in All Apps opens it. Settings has the same two under Power. Open apps save and quit first, then Linux stops, writes everything to
+the memory card and unmounts it. While `apt` or `dpkg` installs packages, a question comes first, and **Wait** is selected.
+
 ## Decisions
 
 | Choice | Why |
@@ -54,6 +63,13 @@ again.
 | The number stays in the highlight colour. | It tells also those who missed the notice. |
 | The notice makes no sound. | The device may be in a meeting or beside a bed. |
 | Qubix OS doesn't turn the device off by itself. | The gauge can be wrong, and work would be lost while there was charge left. Linux keeps its files whole through a loss of power. |
+| Turn Off and Restart are behind P on Home, and also in Settings. | They are needed each day, and Settings is four keys away. P is the first letter of Power, as A is of All Apps. |
+| The menu asks nothing more, but Settings does. | P and Enter are two presses on purpose. In Settings the row stands among switches that one changes quickly. |
+| The apps are asked to quit before Linux stops. | Linux would end them all at once with a signal, and Editor could lose the last seconds. |
+| All of them together have 5 seconds. | They save at the same time. One that hangs must not keep the device on. |
+| The screen says to wait 15 seconds. | Nobody has measured yet when the power is off, and whether the screen shows it. A stop took under 5 seconds. |
+| Without the program for it, as in the emulator, nothing is turned off. | It must not turn your computer off. |
+
 
 ## How It Works
 
@@ -65,11 +81,28 @@ ends it leaves the backlight on. When `./qubix stop` ends the test copy, the scr
 **The network name** comes from Linux. A sample scan goes first (`QUBIX_WIFI_SCAN`, or `iw-scan.txt` under `QUBIX_LINUX_ROOT`):
 it gives the network that it marks as associated.
 
+### From Turn Off to No Power
+
+1. The menu runs `systemctl poweroff` or `systemctl reboot`. The [package's rule](20-launcher-and-package.md#the-parts-of-the-package) allows both without a password.
+2. systemd, which starts and stops the services of Linux, sends Qubix OS the signal `SIGTERM`. `KillMode=mixed` in
+   [qubix.service](../../../packaging/qubix.service) keeps the signal from the apps.
+3. [stopping.zig](../../../kit/stopping.zig) turns the signal into the end of the main loop. Every open app gets `focus off` and the end of its input, all at once, and
+   quits as it always does. An official app gets `SIGTERM`. After 5 seconds the rest is killed.
+4. systemd stops the other services, writes everything to the card, unmounts it, and lets the hardware turn off.
+
+Steps 2 to 4 are the same for `sudo poweroff` in Terminal, for a command over ADB or SSH, and for the change to the stock launcher.
+
+**The power switch** alone is an emergency stop. The device's [driver for it](../5-hardware.md#checked-on-a-device) only writes what waits, makes the card read-only and cuts
+the power. No app is asked.
+
 ## Tested
 
 - **The timeout** was tested on the device, on Home, in Files, in Camera and in an official app. When Qubix OS is stopped while it is dark, the
   stock launcher comes back lit. In the emulator only the Lock Screen goes dark, as there is no backlight.
 - **The dark Lock Screen** was tested headless, with a clock that the test moves.
 - **Low battery** was tested headless. It is still to try on the device, with a battery that runs down.
+
+- **Turning off:** The menu, the question about packages and the end of several apps at once have tests with stand-ins. Three restarts of the device ended with every file system unmounted, as
+  its log shows. Turn Off is still to try: see the [Hardware Tests](../6-hardware-tests.md#17-turn-off-and-restart).
 
 **Next:** [Password Prompt](08-password-prompt.md) · **Back:** [Changing Qubix OS](../README.md)

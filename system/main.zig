@@ -9,6 +9,7 @@ const ExternalKeyboards = @import("external_keyboards.zig").ExternalKeyboards;
 const layouts = @import("layout.zig");
 const max_prompt = @import("home.zig").max_prompt;
 const promptOf = @import("home.zig").promptOf;
+const Power = @import("power.zig").Power;
 const Removing = @import("removing.zig").Removing;
 const userOf = @import("home.zig").userOf;
 const System = @import("system.zig").System;
@@ -22,6 +23,7 @@ var installed: Installed = .{};
 var settings_path: [512]u8 = undefined;
 var controls: kit.DeviceControls = undefined;
 var removing: Removing = undefined;
+var power: Power = undefined;
 var external_keyboards: ExternalKeyboards = .{};
 var order_path: [512]u8 = undefined;
 var walkthrough_path: [512]u8 = undefined;
@@ -89,6 +91,10 @@ pub fn main(init: std.process.Init) !void {
     removing.start();
     system.removing = &removing;
     system.all.removed = removing.removed();
+    // Nor does it turn the computer off.
+    power = .{ .io = init.io };
+    if (init.environ_map.get("QUBIX_FRAMEBUFFER") != null) power.program = null;
+    system.power = &power;
     // The panel shows the volume and the brightness that the device has, whatever was stored.
     controls = .init(init.io, init.environ_map, settings, &system.values);
     controls.lightUp();
@@ -122,5 +128,5 @@ pub fn main(init: std.process.Init) !void {
 }
 
 test {
-    _ = .{ @import("all.zig"), @import("cube.zig"), @import("home.zig"), @import("layout.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("desktop.zig"), @import("external_keyboards.zig"), @import("removal.zig"), @import("repack.zig"), @import("removing.zig"), @import("lock.zig"), @import("wifi.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
+    _ = .{ @import("all.zig"), @import("cube.zig"), @import("home.zig"), @import("layout.zig"), @import("lessons.zig"), @import("greeting.zig"), @import("tour.zig"), @import("walkthrough.zig"), @import("setup.zig"), @import("installed.zig"), @import("desktop.zig"), @import("external_keyboards.zig"), @import("removal.zig"), @import("repack.zig"), @import("removing.zig"), @import("lock.zig"), @import("power.zig"), @import("wifi.zig"), @import("quick.zig"), @import("search.zig"), @import("switcher.zig"), System };
 }

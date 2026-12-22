@@ -39,6 +39,7 @@ const aircraft_screen = @import("aircraft");
 const radio_screen = @import("radio");
 const Store = @import("store").Store;
 const Layout = @import("layout.zig").Layout;
+const Power = @import("power.zig").Power;
 const Removing = @import("removing.zig").Removing;
 const System = @import("system.zig").System;
 const Walkthrough = @import("walkthrough.zig").Walkthrough;
@@ -70,6 +71,7 @@ const Snapshot = struct {
     /// An example of the tour, begun before the events.
     example: ?u8 = null,
     /// Tide Table was removed, and Dice Cup can be. The screen that shows for it.
+    power: enum { none, menu, turning_off } = .none,
     removing: enum { none, offered, listed, question, copying, password, failed, copy_menu, copy_question } = .none,
     in_documents: bool = true,
     /// The help over the screen, scrolled down this many rows.
@@ -423,6 +425,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "all-apps-menu", .events = device ++ all_apps ++ tab, .apps = .before, .removing = .offered },
     .{ .name = "all-apps-menu-orange", .events = device ++ "theme orange\nkey down a\n" ++ tab, .apps = .before, .in_documents = false },
     .{ .name = "all-apps-removed", .events = device ++ "key down a\n" ++ repeated("key down x\n", 17), .apps = .before, .removing = .listed },
+    .{ .name = "power", .events = device, .power = .menu },
+    .{ .name = "power-turning-off", .events = device, .power = .turning_off },
     .{ .name = "remove-question", .events = device ++ all_apps, .apps = .before, .removing = .question },
     .{ .name = "remove-copying", .events = device ++ all_apps, .apps = .before, .removing = .copying },
     .{ .name = "remove-password", .events = device ++ all_apps, .apps = .before, .removing = .password, .in_documents = false },
@@ -667,6 +671,7 @@ var radio_app: radio_screen.Radio = undefined;
 var radio_tuner: radio_screen.Tuner = undefined;
 var store: Store = undefined;
 var removing: Removing = undefined;
+var power: Power = undefined;
 var frame_buffer: [kit.max_frame_size]u8 = undefined;
 
 /// Taps the sample tag of that name, as a phone or a card would.
@@ -1082,6 +1087,12 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         system.front = null;
     }
     removing = .{ .place = .{ .io = io, .environment = undefined } };
+    power = .{ .io = io };
+    if (snapshot.power != .none) {
+        system.power = &power;
+        power.open();
+        if (snapshot.power == .turning_off) power.stage = .leaving;
+    }
     switch (snapshot.removing) {
         .none, .listed => {},
         .offered => system.home.setRemovable(true),

@@ -19,6 +19,7 @@ const apps = @import("apps.zig");
 const layouts = @import("layout.zig");
 const Home = @import("home.zig").Home;
 const Lock = @import("lock.zig").Lock;
+const Power = @import("power.zig").Power;
 const Quick = @import("quick.zig").Quick;
 const Removing = @import("removing.zig").Removing;
 const Search = search_module.Search;
@@ -42,6 +43,8 @@ const message_ms = 6000;
 /// The browser catalogue has no packages, and what removes them doesn't build there. Its field is always
 /// null.
 const Remover = if (builtin.os.tag == .freestanding) noreturn else *Removing;
+/// Nor does what turns the device off.
+const PowerMenu = if (builtin.os.tag == .freestanding) noreturn else *Power;
 
 /// Whether a letter was pressed that opens a screen. A held one opens it once.
 fn isLetter(event: kit.KeyEvent, letter: u8) bool {
@@ -158,6 +161,8 @@ pub const System = struct {
     controls: ?*kit.DeviceControls = null,
     /// Removes apps and brings them back, over Home and All Apps. Without it no menu offers that.
     removing: ?Remover = null,
+    /// Turns the device off and restarts it. Without it P does nothing.
+    power: ?PowerMenu = null,
     /// What is in front of the home screen.
     screen: union(enum) { home, all, search: Search, app: App } = .home,
     /// All Apps, which stays as it was behind Search and what covers the screen.
@@ -225,6 +230,7 @@ pub const System = struct {
         self.quick = null;
         self.switcher = null;
         if (self.removing) |removing| removing.dismiss();
+        if (self.power) |power| power.dismiss();
         self.home.goToStart();
     }
 
@@ -438,6 +444,7 @@ pub const System = struct {
     /// Whether nothing covers Home or the screen in front of it.
     fn isClear(self: *const System) bool {
         if (self.removing) |removing| if (removing.isOpen()) return false;
+        if (self.power) |power| if (power.isOpen()) return false;
         return self.quick == null and self.switcher == null and self.lock == null;
     }
 
@@ -660,6 +667,8 @@ pub const System = struct {
             self.openSearch(event);
         } else if (isLetter(event, 'd')) {
             self.quick = .{};
+        } else if (isLetter(event, 'p')) {
+            if (self.power) |power| power.open();
         } else switch (self.all.handleKey(event, &self.home.layout)) {
             .none => {},
             .back => self.screen = .home,
@@ -686,6 +695,10 @@ pub const System = struct {
             return .none;
         }
         if (self.removing) |removing| if (removing.isOpen()) return self.followRemoval(removing, removing.handleKey(event));
+        if (self.power) |power| if (power.isOpen()) {
+            power.handleKey(event);
+            return .none;
+        };
         if (event.down and event.function and event.is(.tab)) {
             // Held, it opens the switcher once, rather than start it over.
             if (event.repeat) return .none;
@@ -725,6 +738,8 @@ pub const System = struct {
                 self.openSearch(event);
             } else if (isLetter(event, 'd')) {
                 self.quick = .{};
+            } else if (isLetter(event, 'p')) {
+                if (self.power) |power| power.open();
             } else if (isLetter(event, 'a')) {
                 self.all.goToStart();
                 self.screen = .all;
@@ -779,6 +794,9 @@ pub const System = struct {
         if (self.removing) |removing| if (removing.tickInterval()) |wanted| {
             interval = @min(interval orelse wanted, wanted);
         };
+        if (self.power) |power| if (power.tickInterval()) |wanted| {
+            interval = @min(interval orelse wanted, wanted);
+        };
         return interval;
     }
 
@@ -796,6 +814,7 @@ pub const System = struct {
             _ = self.followRemoval(removing, removing.tick(elapsed_ms));
             if (!could and removing.canRemove()) self.home.setRemovable(true);
         }
+        if (self.power) |power| power.tick(elapsed_ms);
         if (self.lock) |*lock| lock.tick(elapsed_ms);
         if (self.walkthrough) |*walkthrough| walkthrough.tick(elapsed_ms);
         switch (self.inFront()) {
@@ -816,6 +835,7 @@ pub const System = struct {
         if (held.key == .tab) {
             self.lock = self.lockScreen();
             if (self.removing) |removing| removing.leave();
+            if (self.power) |power| power.dismiss();
         } else self.goHome();
         self.watch();
     }
@@ -826,6 +846,7 @@ pub const System = struct {
         if (self.switcher) |*shown| return shown.render(canvas, context);
         if (self.quick) |*quick| return quick.render(canvas, context, &self.values);
         if (self.removing) |removing| if (removing.isOpen()) return kit.ui.draw(removing, canvas, context);
+        if (self.power) |power| if (power.isOpen()) return kit.ui.draw(power, canvas, context);
         switch (self.screen) {
             .home => self.home.render(canvas, context, &self.values.favourites),
             .all => if (self.home.mode == .tiles) self.all.render(canvas, context, &self.home.layout) else self.home.render(canvas, context, &self.values.favourites),
@@ -834,7 +855,13 @@ pub const System = struct {
         }
     }
 
+    /// Linux ends Qubix OS, and the open apps quit now.
+    pub fn stopping(self: *System) void {
+        if (self.power) |power| power.stopping();
+    }
+
     pub fn render(self: *const System, canvas: *kit.Canvas, context: kit.Context) void {
+        if (self.power) |power| if (power.isEnding()) return kit.ui.draw(power, canvas, context);
         if (self.lock) |*lock| {
             canvas.clear(context.theme.background);
             return lock.render(canvas, context);
@@ -2129,4 +2156,22 @@ test "official apps go off Home at the first start, a later one comes on it, and
     tap(&again, .enter);
     try std.testing.expect(again.home.layout.isSame(&layouts.Layout.arrange(&later, "before official:camera, official:log").layout));
     try std.testing.expect(std.mem.endsWith(u8, try directory.dir.readFile(io, "home.conf", &text), "\nhidden official:camera, official:log\nbefore official:camera, official:log\n"));
+}
+
+test "P opens Turn Off and Restart on Home and in All Apps, and the end shows over everything" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var menu: Power = .{ .io = std.testing.io, .program = null };
+    var system: System = .{ .home = .init(&apps.bundled), .power = &menu };
+    for ([_][]const u8{ "p", "ap" }) |keys| {
+        for (keys) |key| _ = press(&system, key);
+        try std.testing.expect(menu.isOpen());
+        tap(&system, .esc);
+        try std.testing.expect(!menu.isOpen());
+    }
+    // Holding Esc goes Home from it too.
+    _ = press(&system, 'p');
+    system.goHome();
+    try std.testing.expect(!menu.isOpen() and system.screen == .home);
+    system.stopping();
+    try std.testing.expect(menu.isEnding());
 }

@@ -34,6 +34,7 @@ These are built. The [Hardware Tests](6-hardware-tests.md) have the steps.
 | A Real USB or Bluetooth Keyboard | It isn't at hand. One that Linux simulates works. |
 | [Radio](4-apps/20-radio.md) and [Aircraft](4-apps/19-aircraft.md) | They need a USB receiver. |
 | [Listener](4-apps/08-listener.md), [NFC](4-apps/09-nfc.md), [Infrared](4-apps/10-infrared.md), [GPS](4-apps/06-gps.md) and [Messages](4-apps/07-messages.md) | They need the caps, a tag or a remote. So far they only ran with simulated hardware. |
+| [Turn Off and Restart](6-hardware-tests.md#17-turn-off-and-restart) from Home | Someone has to look at the device and slide the power switch. |
 | The [Warning of a Low Battery](3-system/07-screen-lock-and-battery.md#low-battery) | The battery has to run down. |
 
 Nobody has tried the emulator on Linux and Windows by hand, or apps in OCaml on the device, which have no build for it.
@@ -101,6 +102,7 @@ These ideas are for the [CC1101 cap](5-hardware.md#caps):
 | Dec 22 | From the owner's tests came names of their own for Music and Keyboard in Bluetooth lists, covers from a phone, long names that scroll, and the orange music keys. These documents got their new order. |
 | Dec 22 | Rime comes with the package, and one command adds the larger dictionary Rime-ice. The pages are numbered in reading order. Every text, also on the screen, is a full sentence or a name in Title Case, and apps show their titles, such as Bank Shot. |
 | Dec 22 | Messages got private channels with a password, regions with their own airtime, and sending over the LoRa cap, which nobody has tried yet. Settings updates everything or one package. Shift and a number types a symbol. Music has a calmer minimal look and a song list with larger rows. Each app has a README about how its program works. |
+| Dec 22 | P on Home turns the device off or restarts it. Every open app saves and quits first, whoever stops Qubix OS. The titles of Messages name the radio, LoRa. |
 
 What was tried of each, and what wasn't, is on its own page and in the [Hardware Tests](6-hardware-tests.md).
 

@@ -50,6 +50,7 @@ const others = [_]kit.widgets.Hint{
     .{ .key = "L/M", .action = "Ten Apps Up or Down" },
     .{ .key = "Esc", .action = "Home" },
     .{ .key = "D", .action = "Quick Controls" },
+    .{ .key = "P", .action = "Turn Off or Restart" },
 };
 
 /// By title, and capital letters make no difference. Of two with the same title, the one that comes

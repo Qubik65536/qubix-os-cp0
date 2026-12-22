@@ -72,6 +72,8 @@
 //! Fn+J is the system's too: it saves a screenshot, and the runtime says so over the app. After the
 //! screen timeout the system turns the backlight off, and the key that turns it on again goes to
 //! no app. A system with a screen that goes dark by itself has `pub fn screenWoke(self: *App) void`.
+//! One that shows something while its programs quit, because Linux asked it to end, has
+//! `pub fn stopping(self: *App) void`.
 //!
 //! Fn+H opens the help of the screen in front, which the kit draws over the app: see ui/help.zig.
 //! While it is open the app gets time, but no keys.
@@ -95,6 +97,7 @@ const Host = @import("host.zig").Host;
 const pinyin = &@import("pinyin_client.zig").shared;
 const PinyinNotice = @import("pinyin_notice.zig").Notice;
 const settings = @import("settings.zig");
+const stopping = @import("stopping.zig");
 const themes = @import("theme.zig");
 const help_module = @import("ui/help.zig");
 const Help = help_module.Layer;
@@ -494,6 +497,22 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
     }
 }
 
+/// Linux asked the app to end. It saves as when it leaves the front, and an app that keeps programs open
+/// shows one last frame while they quit.
+fn farewell(io: std.Io, host: *Host, environment: *Environment, app: anytype) void {
+    const App = std.meta.Child(@TypeOf(app));
+    if (@hasDecl(App, "focused")) app.focused(false);
+    if (!@hasDecl(App, "stopping")) return;
+    child.askAll(io);
+    app.stopping();
+    var help: Help = .{};
+    canvas.setScale(environment.scale);
+    help.draw(app, &canvas, environment.context());
+    const size = canvas.frameSize();
+    canvas.encodeRgb565(frame[0..size]);
+    host.present(io, frame[0..size]) catch {};
+}
+
 /// Runs the app until it quits or the host has gone.
 pub fn run(init: std.process.Init, app: anytype) !void {
     const io = init.io;
@@ -506,6 +525,7 @@ pub fn run(init: std.process.Init, app: anytype) !void {
     defer host.close(io);
     // Programs kept open end with this app, rather than wait paused for ever.
     defer child.endAll(io);
+    if (host == .linux) stopping.listen();
 
     var environment: Environment = .init();
     environment.takes_volume = init.environ_map.get("QUBIX_VOLUME_KEYS") != null;
@@ -515,6 +535,7 @@ pub fn run(init: std.process.Init, app: anytype) !void {
     if (host == .linux) if (settings.path(init.environ_map, &settings_path)) |saved|
         environment.apply(.{ .theme = settings.load(io, saved).theme });
     try loop(io, &host, &environment, app, manual_clock);
+    if (stopping.isAsked()) farewell(io, &host, &environment, app);
 }
 
 test "an app can say that a tick changed nothing" {

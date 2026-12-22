@@ -29,6 +29,7 @@ Each test stands alone: do them in any order, and stop after any of them.
 | [14. Radio](#14-radio) | It is open. | You need the same USB receiver, and an antenna for FM. |
 | [15. The Installed Package](#15-the-installed-package) | It is done. Joining a network, a real key and listening are left. | You need the package, and ADB or SSH. |
 | [16. The Battery Warning](#16-the-battery-warning) | It is open. | You need a nearly empty battery, and no cable. |
+| [17. Turn Off and Restart](#17-turn-off-and-restart) | It is open. | You need five minutes, and a watch. |
 
 ## Safety
 
@@ -591,5 +592,24 @@ The results are from Dec 22, 2026, over ADB with written key events.
 | 1 | Unplug the device and use it until the battery is at 10%. | A notice at the bottom says that you should connect the charger. It goes away by itself. | |
 | 2 | Go on until 5%. | The notice comes once more. | |
 | 3 | Plug in the charger. | A bolt is beside the battery at the top. | |
+
+## 17. Turn Off and Restart
+
+**You need** five minutes, a watch, and no cable at first. Nobody knows yet whether **Turn Off** really cuts the power, or only stops the processor. **What can go
+wrong:** The device doesn't start. Then slide the power switch off, wait 10 seconds, and slide it on.
+
+| # | Step | What You Should See | Result |
+| --- | --- | --- | --- |
+| 1 | Open Editor, write a new text, and don't save it. Hold Esc for Home, and press P. | You see Turn Off and Restart. | |
+| 2 | Choose Restart. | It says `Restarting`. The device is back in Qubix OS after about a minute. | |
+| 3 | Open Editor. | It offers your text as a draft. | |
+| 4 | Press P and choose Turn Off. Look at the watch. | It says `Turning Off`. Note after how many seconds the screen goes dark, or if it stays lit. | |
+| 5 | Wait 15 seconds. Press some keys, and look for any light on the case. | Nothing reacts. Note a light that stays on. | |
+| 6 | Slide the power switch off, wait 5 seconds, and slide it on. | The device starts. | |
+| 7 | Run `journalctl -b -1 -n 5` in Terminal. | It ends with `Journal stopped`. An end without that means that something was cut off. | |
+| 8 | Turn off with P again, with the charger connected. | Note whether the device stays off, and whether it charges. | |
+
+**If step 5 shows a light or a lit screen:** The processor has stopped, but the power is still on. The card is safe then. Slide the power switch off, or the
+battery runs down.
 
 **Next:** [Plan](7-plan.md) · **Back:** [Changing Qubix OS](README.md)

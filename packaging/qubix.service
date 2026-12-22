@@ -20,4 +20,6 @@ Restart=always
 # Otherwise OnFailure would come after the first crash already.
 RestartMode=direct
 RestartSec=1
+# Only Qubix OS itself is asked to end. It asks its apps, which save what they have, and waits for them.
+KillMode=mixed
 TimeoutStopSec=10

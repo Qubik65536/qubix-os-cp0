@@ -20,6 +20,7 @@ This page says what the words in Qubix OS and in these pages mean. Each thing ha
 | **Home Folder**, `~` | It is the folder with your own files, such as `/home/ada`. |
 | **Qubix OS** | It is the system that these pages are about: a home screen and its apps. It is installed on the device and stays there. |
 | **Root**, **`sudo`** | Root is the user who may change everything. `sudo` lets you do one thing as root, after your password. |
+| **Power Switch** | It is the slide switch that gives the device its power. Use [Turn Off](1-using-qubix-os/3-home-screen.md#turn-off-or-restart) first. |
 | **Side Switch** | It is the switch on the case with two positions. On **Host** the device uses keyboards, USB sticks and Ethernet. On **Slave** a computer can use the device. |
 | **SSH** | It is a way to use the command line of one computer from another, over a network. |
 | **Stock Launcher** | It is the home screen that the device came with. |

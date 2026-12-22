@@ -18,6 +18,7 @@ Home shows each app as a tile, six to a page.
 | **Space** | Open [Search](#search). |
 | **A** | Open [All Apps](#all-apps). |
 | **D** | Open [Quick Controls](#quick-controls). |
+| **P** | [Turn off or restart](#turn-off-or-restart). |
 | **Tab**, Tapped | Open the menu of the selected tile. |
 
 The number at the top right of a tile is its key on this page. A filled number is its favourite key.
@@ -118,6 +119,22 @@ Home: **Tab** puts it there.
   order.
 
 [Some orange keys](2-first-steps.md#keys-that-work-everywhere) change the volume and the brightness from anywhere.
+
+## Turn Off or Restart
+
+![Power has Turn Off and Restart.](../pictures/power.png)
+
+1. Press **P** on Home or in All Apps.
+2. Press **Enter** on **Turn Off**, or on **Restart**. Your apps save and close first.
+3. After **Turn Off**, wait 15 seconds. Then slide the **power switch** off.
+
+> [!IMPORTANT]
+> **Don't start with the power switch.** It cuts your apps off, and what they haven't saved is lost. The memory card is only
+> protected in a hurry. Use the switch alone only when the screen doesn't react any more.
+
+- **To start again,** slide the power switch off, and then on.
+- **Editor** keeps unsaved text as a draft. A command that runs in Terminal ends.
+- `Packages are being installed.` means that you should wait. Stopping halfway can break the system.
 
 ## Lock the Screen
 

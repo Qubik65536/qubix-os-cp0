@@ -19,6 +19,7 @@ const events = @import("event.zig");
 const child = @import("child.zig");
 const keyboard = @import("keyboard.zig");
 const settings = @import("settings.zig");
+const stopping = @import("stopping.zig");
 const Date = @import("date.zig").Date;
 const Input = @import("input.zig").Input;
 const Zone = @import("time.zig").Zone;
@@ -211,11 +212,11 @@ fn controlEnvironment(gpa: std.mem.Allocator, environment: *const std.process.En
     return map;
 }
 
-/// The first of up to two files that has something to read, or its end, or null when the time
+/// The first of up to three files that has something to read, or its end, or null when the time
 /// is up first. The order says which one wins when both have.
 fn firstReady(files: []const std.Io.File, timeout_ms: i64) !?usize {
     if (!has_control) return null;
-    var polled: [2]std.posix.pollfd = undefined;
+    var polled: [3]std.posix.pollfd = undefined;
     for (files, polled[0..files.len]) |file, *entry| entry.* = .{ .fd = file.handle, .events = std.posix.POLL.IN, .revents = 0 };
     const wait: i32 = @intCast(std.math.clamp(timeout_ms, 0, std.math.maxInt(i32)));
     if (try std.posix.poll(polled[0..files.len], wait) == 0) return null;
@@ -474,6 +475,7 @@ pub const Linux = struct {
     /// The next event, or nothing if there was none until `timeout_ms`, the next repeat of a
     /// held key or the next look at the state of the device.
     pub fn next(self: *Linux, io: std.Io, timeout_ms: ?i64) !?Event {
+        if (stopping.isAsked()) return error.EndOfStream;
         if (self.hold_back) |*back| if (back.takeRelease()) |release| return .{ .key = release };
         const now_ms = std.Io.Clock.real.now(io).toMilliseconds();
         // Also when the clock was set back.
@@ -492,14 +494,21 @@ pub const Linux = struct {
             var wait = @min(timeout_ms orelse state_interval_ms, self.read_at - now_ms);
             // Only while a key is held: otherwise the wait is as long as before.
             if (self.repeater.dueIn(awake_ms)) |due| wait = @min(wait, due);
-            if (self.control) |*control| {
-                // The system's lines go first: "focus off" must come before the keys it hides.
-                const ready = try firstReady(&.{ control.file, self.input.file }, wait) orelse return null;
-                if (ready == 0) {
+            if (self.control != null or stopping.file() != null) {
+                // The system's lines go before the keys: "focus off" must come before those it hides.
+                var files: [3]std.Io.File = undefined;
+                var count: usize = 0;
+                for ([_]?std.Io.File{ stopping.file(), if (self.control) |control| control.file else null, self.input.file }) |file| if (file) |waited| {
+                    files[count] = waited;
+                    count += 1;
+                };
+                const ready = files[try firstReady(files[0..count], wait) orelse return null];
+                if (stopping.file()) |asked| if (ready.handle == asked.handle) return error.EndOfStream;
+                if (self.control) |*control| if (ready.handle == control.file.handle) {
                     // The end of the system's lines ends this app, as in the emulator.
                     _ = try control.fill(io, .none);
                     return self.controlEvent(io);
-                }
+                };
             }
             if (!try self.input.fill(io, .{ .duration = .{ .raw = .fromMilliseconds(wait), .clock = .awake } })) return null;
             if (self.input.unread().len < record_size) return null;

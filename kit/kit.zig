@@ -30,6 +30,8 @@ pub const pinyin_protocol = @import("pinyin_protocol.zig");
 const text_field = @import("text_field.zig");
 const theme = @import("theme.zig");
 
+/// Hears when Linux asks the app to end. See stopping.zig.
+pub const stopping = @import("stopping.zig");
 /// Runs apt-get as root: its commands, progress and errors. See apt.zig.
 pub const apt = @import("apt.zig");
 /// Sound in and out through the system's programs, such as arecord and aplay.
@@ -351,5 +353,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, apt, audio, canvas, caps, child, clipboard, command, date, dbus, debian, dial, event, example, fitting, font, geo, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
+    _ = .{ app, apt, audio, canvas, caps, child, clipboard, command, date, dbus, debian, dial, event, example, fitting, font, geo, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, place, png, rtl_sdr, screenshot, spi, stopping, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
 }

@@ -83,6 +83,7 @@ const others = [_]kit.widgets.Hint{
     .{ .key = "1-6", .action = "Open a Tile" },
     .{ .key = "7-0", .action = "Open a Favourite" },
     .{ .key = "D", .action = "Quick Controls" },
+    .{ .key = "P", .action = "Turn Off or Restart" },
 };
 
 const moving_hints = [_]kit.widgets.Hint{

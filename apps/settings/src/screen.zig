@@ -74,7 +74,8 @@ pub const Row = enum {
             .networks => "Join, leave and forget networks.",
             .devices => "Pair headphones, keyboards and more.",
             .battery => "See its charge, health and time left.",
-            .restart, .power_off => "What isn't saved is lost.",
+            .restart => "Apps save and close first.",
+            .power_off => "Do it before the power switch.",
             .clock => "Set it here when no network does.",
             .time_zone => "Choose the place whose time it shows.",
             .about => "See the device's names and versions.",
@@ -564,9 +565,10 @@ pub const Settings = struct {
 
     fn ask(self: *Settings, row: Row) void {
         self.asked = row;
+        const is_changing = !the_pages.services.is_sample and kit.apt.isChanging(the_pages.services.io, "/proc");
         const words, const confirm = switch (row) {
-            .restart => .{ "Restart now? Apps close, and what isn't saved is lost.", "Restart" },
-            .power_off => .{ "Turn off now? Apps close, and what isn't saved is lost.", "Turn Off" },
+            .restart => .{ if (is_changing) "Packages are being installed. Restarting now can break the system." else "Restart now? Apps save and close first.", "Restart" },
+            .power_off => .{ if (is_changing) "Packages are being installed. Turning off now can break the system." else "Turn off now? Apps save and close first.", "Turn Off" },
             .stock_launcher => .{ "Open the stock launcher? Apps close. Its Qubix tile brings you back.", "Open" },
             else => .{ "Turn ADB off? A computer that uses it loses this device.", "Turn Off" },
         };

@@ -69,8 +69,10 @@ For the time zone, open **Time Zone**, type a city and press **Enter**.
 
 ## Restart or Turn Off
 
+**P** on Home is the short way. [Turn Off or Restart](3-home-screen.md#turn-off-or-restart) says when to use the power switch. In Settings:
+
 1. Open **Power** and press **Enter** on **Restart** or **Turn Off**.
-2. Choose it again in the question. **Cancel** is selected at first. Apps close, and what isn't saved is lost.
+2. Choose it again in the question. **Cancel** is selected at first. Your apps save and close first.
 
 ## Update the System
 

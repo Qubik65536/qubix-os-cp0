@@ -75,6 +75,9 @@ pub const max_open = 8;
 pub const preview_size = canvases.width * canvases.height * 2;
 /// How long a program may take to quit after it was asked to.
 const quit_ms = 1000;
+/// How long all of them may take together, when this app ends. Linux waits longer for this app: see
+/// packaging/qubix.service.
+const quit_all_ms = 5000;
 /// How often this app looks whether the program has quit.
 const poll_ms = 50;
 /// How long a program that keeps running may take to finish a frame it was drawing when it
@@ -221,6 +224,8 @@ const Slot = struct {
     name: [max_text]u8 = undefined,
     name_length: ?usize = null,
     has_preview: bool = false,
+    /// It was asked to quit.
+    asked: bool = false,
     memory_kib: ?u32 = null,
 
     fn pathText(self: *const Slot) []const u8 {
@@ -456,22 +461,38 @@ pub fn share(io: std.Io, host: *const Host, event: Event, keeps_media: bool) voi
     for (&slots) |*entry| if (entry.*) |*slot| if (slot.hidden) pass(io, slot.pipe, line);
 }
 
-/// Ends a program, paused or not: it gets the end of its input, and is killed if it doesn't
-/// quit in time.
-fn end(io: std.Io, slot: *Slot) void {
+/// Asks a program to quit, paused or not: it gets the end of its input. One in front hears first that
+/// it leaves the front, so that Editor writes its draft.
+fn ask(io: std.Io, slot: *Slot) void {
+    if (slot.asked) return;
+    slot.asked = true;
     const pid = slot.watch.child.id;
-    if (slot.pipe) |file| file.close(io) else signal(pid, slot.endsAsGroup(), .terminate);
+    if (slot.pipe) |file| {
+        if (!slot.paused and !slot.hidden) pass(io, file, "focus off\n");
+        file.close(io);
+    } else signal(pid, slot.endsAsGroup(), .terminate);
     slot.pipe = null;
     if (slot.paused) signal(pid, slot.own_group, .@"continue");
-    var waited: i64 = 0;
-    while (!slot.watch.done.load(.acquire)) : (waited += poll_ms) {
-        if (waited >= quit_ms) {
-            signal(pid, slot.endsAsGroup(), .kill);
+}
+
+/// Waits until a program that was asked has quit, and kills it when the time is up. `waited` goes on, so
+/// that several programs can share one limit.
+fn awaitEnd(io: std.Io, slot: *Slot, waited: *i64, limit_ms: i64) void {
+    while (!slot.watch.done.load(.acquire)) : (waited.* += poll_ms) {
+        if (waited.* >= limit_ms) {
+            signal(slot.watch.child.id, slot.endsAsGroup(), .kill);
             break;
         }
         io.sleep(.fromMilliseconds(poll_ms), .awake) catch break;
     }
     finish(io, slot);
+}
+
+/// Ends a program, and kills it if it doesn't quit in time.
+fn end(io: std.Io, slot: *Slot) void {
+    ask(io, slot);
+    var waited: i64 = 0;
+    awaitEnd(io, slot, &waited, quit_ms);
 }
 
 /// Takes the program out of the front and keeps a copy of its last frame. It is paused, or keeps
@@ -895,9 +916,16 @@ pub fn list() []const OpenProgram {
     return listed[0..count];
 }
 
+/// Asks every open program to quit, all at once.
+pub fn askAll(io: std.Io) void {
+    for (&slots) |*entry| if (entry.*) |*slot| ask(io, slot);
+}
+
 /// Ends every open program, as when this app quits.
 pub fn endAll(io: std.Io) void {
-    for (&slots) |*entry| if (entry.*) |*slot| end(io, slot);
+    askAll(io);
+    var waited: i64 = 0;
+    for (&slots) |*entry| if (entry.*) |*slot| awaitEnd(io, slot, &waited, quit_all_ms);
 }
 
 /// Ends one open program, such as one closed in the app switcher. A kit app quits as at the end
@@ -1235,4 +1263,38 @@ test "on Linux a foreign program finds its picture again after the lock screen d
     _ = try bench.framebuffer.readPositionalAll(Bench.io, &shown, 0);
     try std.testing.expect(std.mem.allEqual(u8, &shown, 0x5A));
     try std.testing.expect(try bench.grows("beats"));
+}
+
+test "all programs are asked to quit at once, and the one in front hears that it leaves" {
+    if (!can_pause) return error.SkipZigTest;
+    const io = std.testing.io;
+    var bench: Bench = undefined;
+    try bench.init();
+    defer bench.deinit();
+    // Each writes down what it hears, and needs a while to save.
+    const saving =
+        \\cd "$(dirname "$0")" || exit 1
+        \\echo up > "$1.up"
+        \\while read -r line; do echo "$line" >> "$1.heard"; done
+        \\sleep 0.6
+        \\echo saved > "$1.saved"
+        \\
+    ;
+    try bench.directory.dir.writeFile(io, .{ .sub_path = "saving", .data = saving });
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, "{s}/saving", .{bench.folder});
+    for ([_][]const u8{ "one", "two", "three" }) |name| {
+        var up: [16]u8 = undefined;
+        _ = try bench.begin(.{ .path = "/bin/sh", .argument = path, .arguments = &.{name}, .name = name }, try std.fmt.bufPrint(&up, "{s}.up", .{name}));
+    }
+    const before = std.Io.Clock.awake.now(io).toMilliseconds();
+    endAll(io);
+    try std.testing.expect(std.Io.Clock.awake.now(io).toMilliseconds() - before < 1500);
+    for ([_][]const u8{ "one", "two", "three" }) |name| {
+        var file: [16]u8 = undefined;
+        try bench.expectText(try std.fmt.bufPrint(&file, "{s}.saved", .{name}), "saved\n");
+        var heard: [4096]u8 = undefined;
+        const text = try bench.directory.dir.readFile(io, try std.fmt.bufPrint(&file, "{s}.heard", .{name}), &heard);
+        try std.testing.expect(std.mem.endsWith(u8, text, "focus off\n"));
+    }
 }
