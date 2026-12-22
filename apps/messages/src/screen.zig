@@ -632,7 +632,7 @@ pub const Messages = struct {
         if (self.totalLines() == 0) {
             if (self.link == null) return ui.emptyState("There is no radio.", .{ .detail = self.problem orelse "Plug in the LoRa cap, which has one." }).grow();
             _ = column.child(ui.text("There are no texts yet."));
-            return column.child(ui.text(if (self.channel() == channels.open_id) "Anyone nearby can read this channel." else "Only its members can read this channel."));
+            return column.child(ui.text(if (self.channel() == channels.open_id) "Anyone nearby can read this channel." else "Only members can read this channel."));
         }
         var lines: [message_lines]*kit.ui.Element = undefined;
         var row: usize = @min(message_lines, self.totalLines() -| self.scroll);

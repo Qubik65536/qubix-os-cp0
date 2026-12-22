@@ -198,7 +198,7 @@ timeout 10 parec --raw --format=s16le --channels=1 --rate=8000 --latency-msec=50
     pacat --playback --raw --format=s16le --channels=1 --rate=8000 --latency-msec=50
 ```
 
-Then try the app with a simulated peer, as an app of its own on Home:
+Then try the app with a simulated peer, as an app of its own on Home. **It talks aloud in a made-up voice**, also when you haven't said anything, so turn the volume down first:
 
 ```sh
 app=~/qubix-dev/home/.local/share/qubix/apps/voice-try

@@ -160,7 +160,7 @@ QUBIX_LORA_SIM=peer ./qubix run messages    # The emulator with a simulated peer
 ```
 
 Voice needs `codec2` on your computer; on macOS, `brew install codec2` has it. `QUBIX_AUDIO_IN=speech.wav` stands in for the microphone, and
-`QUBIX_LORA_FAULTS=loss=20,late=100,busy=10` adds trouble. Two copies hear each other when `QUBIX_LORA_SIM` names the same folder for both.
+`QUBIX_LORA_FAULTS=loss=20,late=100,busy=10` adds trouble. **The peer talks aloud in a made-up voice**, also when nobody has said anything. `QUBIX_AUDIO_OUT=none` keeps it silent. Two copies hear each other when `QUBIX_LORA_SIM` names the same folder for both.
 
 The tests join channels with keys, send through a lossy link, replay recorded packets, and flip each bit of a locked one. The lock is checked with the example
 of RFC 8439, and one key was compared with that of OpenSSL. A made-up chip answers the driver. **No packet has gone out over a real cap yet.**

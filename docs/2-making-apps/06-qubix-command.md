@@ -330,7 +330,7 @@ Paths count from `emulator/`, with `cargo run` and with `./qubix run`.
 | App | What to Set |
 | --- | --- |
 | GPS | Set `QUBIX_GPS=../apps/gps/src/walk.nmea`. |
-| Messages | Set `QUBIX_LORA_SIM=peer`. For voice, also set `QUBIX_AUDIO_IN=` with a WAV file of speech. Voice needs [Codec2](../../apps/messages/README.md#voice). |
+| Messages | Set `QUBIX_LORA_SIM=peer`. The peer talks aloud, unless you set `QUBIX_AUDIO_OUT=none`. For voice, also set `QUBIX_AUDIO_IN=` with a WAV file of speech. Voice needs [Codec2](../../apps/messages/README.md#voice). |
 | Listener | Set `QUBIX_RADIO=../apps/listener/src/sample.rec`. |
 | NFC | Set `QUBIX_NFC_SIM=../apps/nfc/sample/tags` and `QUBIX_MUSIC=../apps/nfc/sample/music`. |
 | Infrared | Set `QUBIX_IR_SIM=../apps/infrared/src/remote.ir`. |
