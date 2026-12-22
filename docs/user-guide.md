@@ -39,6 +39,9 @@ time, and says `Saved in screenshots`. An official app can't show that, so the s
 minutes at first. What is open goes on, such as music. The first key only turns the screen on again
 and does nothing else. In Camera the screen stays on.
 
+**Low battery:** at 10% and at 5% a notice says `Battery at 10%. Connect the charger`, and the number at the top turns to the
+theme's bright colour. Qubix doesn't turn the device off by itself, so save your work.
+
 The bar at the bottom of each screen names the most useful keys. While you hold Esc or Tab, a
 notice counts down. Let go before it ends and nothing happens.
 

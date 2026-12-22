@@ -158,6 +158,9 @@ pub fn titleOverflow(title: []const u8) i32 {
     return marquees.Marquee.overflow(title, title_room * mono.advance);
 }
 
+/// From this charge down, in percent, its number has the highlight colour.
+const low_battery = 10;
+
 /// A title, and its suffix, in title_room cells.
 pub fn fittedTitle(title: []const u8, how: TitleFit, buffer: *[4 * title_room]u8) []const u8 {
     return fitting.fit(title, title_room, how.options(), buffer);
@@ -185,7 +188,7 @@ pub fn drawTitleBarWith(canvas: *Canvas, theme: *const Theme, title: []const u8,
     var battery_buffer: [4]u8 = undefined;
     const on_charger = status.charging or status.plugged;
     const battery = std.fmt.bufPrint(&battery_buffer, "{d}{s}", .{ status.battery, if (on_charger) "" else "%" }) catch unreachable;
-    mono.drawRightAligned(canvas, status_right - if (on_charger) mono.advance else 0, top, battery, theme.text);
+    mono.drawRightAligned(canvas, status_right - if (on_charger) mono.advance else 0, top, battery, if (!on_charger and status.battery <= low_battery) theme.highlight else theme.text);
     // In the highlight colour while the battery takes current, and muted when it is full.
     if (on_charger) drawBolt(canvas, status_right - mono.advance + 1, top, if (status.charging) theme.highlight else theme.icon);
 
@@ -236,6 +239,12 @@ pub fn drawHoldNotice(canvas: *Canvas, theme: *const Theme, hold: events.Hold) v
 pub fn drawMessage(canvas: *Canvas, theme: *const Theme, text: []const u8) void {
     drawNoticeBox(canvas, theme);
     mono.draw(canvas, notice_left, notice.y + @divTrunc(notice.h - mono.cap_height, 2), text, theme.text);
+}
+
+/// The warning that the battery is low.
+pub fn drawBatteryWarning(canvas: *Canvas, theme: *const Theme, percent: u8) void {
+    var buffer: [message_room]u8 = undefined;
+    drawMessage(canvas, theme, std.fmt.bufPrint(&buffer, "Battery at {d}%. Connect the charger", .{percent}) catch unreachable);
 }
 
 /// The volume or the brightness that an orange key has just set. Without sound the bar is

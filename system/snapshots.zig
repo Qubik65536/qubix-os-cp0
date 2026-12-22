@@ -380,6 +380,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "hold", .events = device ++ "key down c\nkey down esc\nwait 1800\n" },
     .{ .name = "hold-lock", .events = device ++ "theme orange\nkey down tab\nwait 2400\n", .in_documents = false },
     .{ .name = "volume", .events = device ++ "level volume 60\n" },
+    .{ .name = "battery-low", .events = device ++ "battery 10\n" },
     .{ .name = "volume-muted", .events = device ++ "theme orange\nlevel muted 60\n", .in_documents = false },
     .{ .name = "lock-solved", .events = device ++ lock, .in_documents = false },
     .{ .name = "lock", .events = device ++ "cap lora\n" ++ lock ++ scrambled },
@@ -1091,6 +1092,8 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         .terminal, .terminal_wide => terminal.render(&canvas, environment.context()),
     }
     if (level) |shown| kit.widgets.drawLevelNotice(&canvas, &environment.theme, shown);
+    // The runtime of an app shows this one, which isn't part of a snapshot.
+    if (environment.status.battery == 10) kit.widgets.drawBatteryWarning(&canvas, &environment.theme, 10);
     if (snapshot.help) |first| {
         const help: kit.help.Layer = .{ .is_open = true, .first = first };
         help.paint(&canvas);

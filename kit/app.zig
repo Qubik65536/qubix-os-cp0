@@ -99,6 +99,10 @@ const widgets = @import("widgets.zig");
 
 /// How long the notice of a new volume or brightness stays.
 const notice_ms = 1500;
+/// The warning of a low battery asks for something, so it stays longer.
+const warning_ms = 4000;
+/// The charges, in percent, at which it comes.
+const low_battery = [_]u8{ 10, 5 };
 
 /// What a key event asks for. Screens and apps return the same actions: a parent handles
 /// what concerns it, such as back, and returns the rest to the runtime.
@@ -272,18 +276,27 @@ fn needsFrameAfterTick(app: anytype) bool {
     return if (@hasDecl(std.meta.Child(@TypeOf(app)), "changed")) app.changed() else true;
 }
 
-/// A notice of a new volume or brightness, or of a screenshot, which the runtime shows over the app
-/// for a moment.
+/// Whether the battery has just become low. A change from 100 is the first reading, as in an app that
+/// starts, and no reason to warn again.
+fn becameLow(before: u8, status: *const widgets.DeviceStatus) bool {
+    if (before == 100 or status.charging or status.plugged) return false;
+    for (low_battery) |limit| if (before > limit and status.battery <= limit) return true;
+    return false;
+}
+
+/// A notice of a new volume or brightness, of a screenshot or of a low battery, which the runtime shows
+/// over the app for a moment.
 const Notice = struct {
-    of: union(enum) { level: events.Level, screenshot: bool },
+    of: union(enum) { level: events.Level, screenshot: bool, battery: u8 },
     /// When it goes away, in milliseconds of the loop's clock.
     until: i64,
 
     /// Shows what a key of the system did, and tells the app of a level.
     fn show(notice: *?Notice, app: anytype, event: events.Event, now: i64) void {
-        notice.* = .{ .until = now + notice_ms, .of = switch (event) {
+        notice.* = .{ .until = now + @as(i64, if (event == .battery) warning_ms else notice_ms), .of = switch (event) {
             .level => |level| .{ .level = level },
             .screenshot => |saved| .{ .screenshot = saved },
+            .battery => |percent| .{ .battery = percent },
             else => return,
         } };
         if (@hasDecl(std.meta.Child(@TypeOf(app)), "levelChanged")) if (event == .level) app.levelChanged(event.level);
@@ -293,6 +306,7 @@ const Notice = struct {
         switch (self.of) {
             .level => |level| widgets.drawLevelNotice(target, theme, level),
             .screenshot => |saved| widgets.drawMessage(target, theme, if (saved) "Saved in screenshots" else "Can't save a screenshot"),
+            .battery => |percent| widgets.drawBatteryWarning(target, theme, percent),
         }
     }
 };
@@ -399,7 +413,9 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             needs_frame = true;
             continue;
         };
+        const charge = environment.status.battery;
         environment.apply(event);
+        if (event == .battery and !hidden and becameLow(charge, &environment.status)) Notice.show(&notice, app, event, now);
         // Programs that run in the background get the time and the state from here.
         if (keeps_open) child.share(io, host, event);
         if (event == .sync) syncs += 1;
@@ -660,6 +676,20 @@ test "a new volume or brightness shows a notice over the app for a moment, and a
     try lastFrame("hold esc 900\n", &shown);
     try lastFrame("hold esc 900\nlevel volume 60\n", &other);
     try std.testing.expectEqualSlices(u8, &shown, &other);
+}
+
+test "a battery that becomes low shows a warning over the app, not when it starts or on the charger" {
+    var plain: [child.preview_size]u8 = undefined;
+    var shown: [child.preview_size]u8 = undefined;
+    try lastFrame("battery 50\n", &plain);
+    for ([_][]const u8{ "battery 50\nbattery 10\ntick 3999\n", "battery 9\nbattery 5\n", "battery 40\nbattery 3\n" }) |lines| {
+        try lastFrame(lines, &shown);
+        try std.testing.expect(!std.mem.eql(u8, &plain, &shown));
+    }
+    for ([_][]const u8{ "battery 50\nbattery 10\ntick 4000\n", "battery 9\n", "battery 9\nbattery 8\n", "battery 50\nplugged on\nbattery 10\n", "battery 50\nfocus off\nbattery 10\nfocus on\n" }) |lines| {
+        try lastFrame(lines, &shown);
+        try std.testing.expectEqualSlices(u8, &plain, &shown);
+    }
 }
 
 test "a held Esc or Tab shows a notice over the app, until it comes up or the app leaves the front" {
