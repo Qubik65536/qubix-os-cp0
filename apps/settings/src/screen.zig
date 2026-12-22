@@ -209,6 +209,8 @@ const max_segments = 5;
 pub const Settings = struct {
     /// Null keeps the values in memory only, as in tests.
     storage: ?Storage = null,
+    /// The volume and the brightness of the device. Null in tests.
+    controls: ?*kit.DeviceControls = null,
     values: Values = .{},
     /// The group on screen, or null for the list of groups.
     open: ?Group = null,
@@ -265,6 +267,35 @@ pub const Settings = struct {
         self.values = settings.load(storage.io, storage.path);
         self.save_error = null;
         if (self.values.theme != before) self.theme = self.values.theme.load();
+        self.readLevels();
+    }
+
+    /// Shows the volume and the brightness that the device has: the brightness at once, and the
+    /// volume with a later tick.
+    pub fn readLevels(self: *Settings) void {
+        const controls = self.controls orelse return;
+        controls.levels = .of(&self.values);
+        controls.refresh();
+        controls.levels.put(&self.values);
+    }
+
+    /// An orange key has changed a level, which the system has carried out and saved.
+    pub fn levelChanged(self: *Settings, level: kit.Level) void {
+        var levels: kit.Levels = .of(&self.values);
+        levels.follow(level);
+        levels.put(&self.values);
+        if (self.controls) |controls| controls.levels = levels;
+    }
+
+    /// Time passes only while the device takes a change or is asked for its volume.
+    pub fn tickInterval(self: *const Settings) ?u32 {
+        return if (self.controls) |controls| controls.pollInterval() else null;
+    }
+
+    pub fn tick(self: *Settings, _: u32) void {
+        const controls = self.controls orelse return;
+        controls.poll();
+        controls.levels.put(&self.values);
     }
 
     fn save(self: *Settings) void {
@@ -277,12 +308,12 @@ pub const Settings = struct {
         self.save_error = null;
     }
 
-    /// Called after every change of a value.
-    fn changed(self: *Settings, row: Row) void {
+    /// Called after every change of a value. The volume, mute and the brightness act on the device
+    /// at once. The radios and the power of the caps are only stored: switching them could cut the
+    /// link to the device or power its hardware.
+    fn changed(self: *Settings, row: Row, before: *const Values) void {
         if (row == .theme) self.theme = self.values.theme.load();
-        // Nothing reaches the hardware yet. The device step applies brightness and the screen
-        // timeout to the backlight, volume and mute to the sound card, the radios through
-        // rfkill, key repeat to the keyboard and EXT and Grove power to their switches.
+        if (self.controls) |controls| controls.apply(before, &self.values);
         self.save();
     }
 
@@ -308,7 +339,7 @@ pub const Settings = struct {
         const row = group.rows()[self.selectedRow(group)];
         const before = self.values;
         change(&self.values, row, direction == .right);
-        if (!std.meta.eql(before, self.values)) self.changed(row);
+        if (!std.meta.eql(before, self.values)) self.changed(row, &before);
     }
 
     /// The first row is picked; the second is swapped with it. Picking it again cancels.
@@ -642,6 +673,42 @@ test "a change made on Home meanwhile shows, and the next save keeps it" {
     _ = press(&screen, "z");
     try std.testing.expectEqual(50, settings.load(io, path).brightness);
     try std.testing.expect(settings.load(io, path).bluetooth);
+}
+
+test "the volume and the brightness act on the device, and the orange keys show" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    var buffer: [1024]u8 = undefined;
+    const folder = buffer[0..try directory.dir.realPathFile(io, ".", &buffer)];
+    var paths: [2][1100]u8 = undefined;
+    const path = try std.fmt.bufPrint(&paths[0], "{s}/settings.conf", .{folder});
+    // A folder in place of the backlight and a script in place of wpctl.
+    try directory.dir.writeFile(io, .{ .sub_path = "max_brightness", .data = "100\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "brightness", .data = "42\n" });
+    try directory.dir.writeFile(io, .{ .sub_path = "wpctl", .data = "#!/bin/sh\necho \"$1 $3\" >> \"$(dirname \"$0\")/asked\"\necho 'Volume: 0.20 [MUTED]'\n", .flags = .{ .permissions = .executable_file } });
+    var controls: kit.DeviceControls = .{ .io = io, .backlight = folder, .wpctl = try std.fmt.bufPrint(&paths[1], "{s}/wpctl", .{folder}) };
+    var screen: Settings = .{ .storage = .{ .io = io, .path = path }, .controls = &controls };
+    screen.readLevels();
+    try std.testing.expectEqual(40, screen.values.brightness);
+    while (screen.tickInterval() != null) {
+        screen.tick(1);
+        try io.sleep(.fromMilliseconds(2), .awake);
+    }
+    try std.testing.expect(screen.values.volume == 20 and screen.values.mute);
+    // Brightness up, then the volume, which turns the sound on.
+    _ = press(&screen, "\ncqx\nc");
+    // Settings may quit right after a change: main waits for it.
+    controls.finish();
+    var text: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("50\n", try directory.dir.readFile(io, "brightness", &text));
+    try std.testing.expectEqualStrings("get-volume \nset-volume 30%\nset-mute 0\n", try directory.dir.readFile(io, "asked", &text));
+    // The system changed the volume meanwhile: the next step goes on from there.
+    screen.levelChanged(.{ .kind = .volume, .percent = 70 });
+    _ = press(&screen, "z");
+    controls.finish();
+    try std.testing.expectEqual(60, settings.load(io, path).volume);
 }
 
 test "every change is saved, and a failed save is shown" {

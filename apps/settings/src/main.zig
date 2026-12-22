@@ -11,15 +11,21 @@ const Settings = @import("screen.zig").Settings;
 
 var screen: Settings = .{};
 var path_buffer: [1024]u8 = undefined;
+var controls: kit.DeviceControls = undefined;
 
 pub fn main(init: std.process.Init) !void {
     if (kit.settings.path(init.environ_map, &path_buffer)) |path| {
         screen.storage = .{ .io = init.io, .path = path };
         screen.values = kit.settings.load(init.io, path);
     }
+    controls = .init(init.io, init.environ_map, null, &screen.values);
+    screen.controls = &controls;
+    screen.readLevels();
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
     if (arguments.len > 1 and !screen.openAt(arguments[1])) std.log.info("no setting is called {s}", .{arguments[1]});
     try kit.run(init, &screen);
+    // A change made just before the end still reaches the device.
+    controls.finish();
 }
 
 test {
