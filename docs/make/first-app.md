@@ -1,8 +1,151 @@
 # Your first app
 
-This guide takes you from nothing to an app of your own on a CardputerZero. You should be able to
-program a little, in Zig, C++, Rust or OCaml. You don't have to know Qubix OS, and you need no
-device to start: the emulator shows the same screen and the same keys.
+From nothing to an app of your own that runs in the emulator, and then on the device. The steps use
+Zig. C++, Rust and OCaml work the same way, with [other file names](#where-things-are).
+
+## Make it and run it
+
+1. [Set up your computer](set-up.md) with Zig, Rust and OCaml, and
+   [get the source](set-up.md#get-the-source).
+
+2. Open a terminal in the folder of the repository, and make an app:
+
+   ```console
+   $ ./qubix new zig my-app
+   Created /home/ada/qubix-os/apps/my-app, a Counter app.
+   Its screen is src/screens/counter.zig. Try it: ./qubix run my-app, then ./qubix test my-app
+   ```
+
+   For another language, write `cpp`, `rust` or `ocaml` in place of `zig`.
+
+3. Run it:
+
+   ```sh
+   ./qubix run my-app
+   ```
+
+   This builds your app and Qubix OS, and opens the emulator with your app in front. The first time
+   it takes some minutes. Then you see a large 7 with the word `count` under it.
+
+4. Try the keys. Type on your keyboard, or click the keys of the device in the window:
+
+   | Key | What it does |
+   | --- | --- |
+   | **Z** and **C** | one less, one more. Hold to go on |
+   | **Enter** | asks whether to set the count to 0. **Enter** again keeps it, **C** then **Enter** sets it to 0 |
+   | **Fn+H** | shows all keys: click **fn** on the device, then press H |
+   | **Esc** | ends the app. Home comes back, and your app has a tile there, after the built-in ones |
+
+5. Close the emulator with Cmd+Q, or Ctrl+Q on Linux and Windows.
+
+## Change what it shows
+
+1. Open `apps/my-app/src/screens/counter.zig` in your editor. At the end of `Counter` is `view`,
+   which says what is on the screen:
+
+<!-- from ../../templates/starter/zig/src/screens/counter.zig -->
+```zig
+pub fn view(self: *const Counter, b: kit.Builder) kit.Screen {
+    return .{
+        .title = "counter",
+        .body = b.column(.{
+            b.textf("{d}", .{self.count.value}).font(.clock),
+            b.text("count").color(.muted),
+        }).gap(.medium).center().grow(),
+        .hints = keys.hints(),
+        .modal = if (self.question) |*question| b.dialog(question) else null,
+    };
+}
+```
+
+2. Change `"count"` in the line with `b.text` to `"cups of tea"`, and save the file.
+
+3. Run `./qubix run my-app` again. The words under the number are new.
+
+Try more: another `.title`, or `.color(.highlight)` in place of `.color(.muted)`.
+
+## Change a rule, and test it
+
+An app comes with tests, small functions that check it. Run them:
+
+```console
+$ ./qubix test my-app
+All tests passed.
+```
+
+Now count in fives:
+
+1. Open `src/model/count.zig`. `more` and `less` say how far one key goes:
+
+<!-- from ../../templates/starter/zig/src/model/count.zig -->
+```zig
+/// One more, up to 65535, the most that a u16 holds.
+pub fn more(self: *Count) void {
+    self.value +|= 1;
+}
+```
+
+2. Change the 1 to a 5 in both functions. `+|=` adds and stops at the largest number that fits,
+   `-|=` takes away and stops at 0.
+
+3. Run `./qubix test my-app`. Three tests fail and say `expected 8, found 12`: one in `count.zig`
+   and two in `counter.zig`. They still expect steps of 1. This is one of them:
+
+<!-- from ../../templates/starter/zig/src/screens/counter.zig -->
+```zig
+test "C adds one and Z takes one away" {
+    var counter: Counter = .{};
+    _ = try press(&counter, "c");
+    try std.testing.expectEqual(8, counter.count.value);
+    _ = try press(&counter, "z");
+    try std.testing.expectEqual(7, counter.count.value);
+}
+```
+
+4. Write 12 in place of 8 in these three tests, and run them again. All pass.
+
+A test tells you at once when a change breaks something else, without pressing a key.
+
+## Put it on the device
+
+You need `adb` and a USB-C data cable: see [What you need](set-up.md#what-you-need).
+
+1. **Qubix OS must be on the device.** [Install it](../use/install.md) if it isn't there yet.
+2. Switch ADB on in the Settings of the device, set the side switch to **Slave**, and connect the
+   right USB-C port. `adb devices` on your computer then lists the device.
+3. Send your app. Do the same after each change:
+
+   ```sh
+   ./qubix install --device my-app
+   ```
+
+4. On the device, open any other app and leave it with Esc. Home then shows your app after the
+   built-in ones.
+
+Apps in OCaml have no build for the device yet. [Install an app](commands.md#install-an-app) has the
+output of each command and how to take the app off again.
+
+## Where things are
+
+| In `apps/my-app` | What it is |
+| --- | --- |
+| `src/main.zig` | opens the first screen. It is `main.cpp` in C++, `lib.rs` in Rust and `app.ml` in OCaml |
+| `src/screens/` | one file for each screen: what it shows, and what the keys do. `counter.zig`, `.cpp`, `.rs` or `.ml` |
+| `src/model/` | the data of the app and its rules, without drawing. `count.zig`, `.hpp`, `.rs` or `.ml` |
+| `test/` | the tests in C++ and OCaml. In Zig and Rust they are in the files of `src/` |
+| `app.conf` | the name and the language, and more [about the app](screens.md#the-icon-and-appconf) |
+| `icon.txt` | the icon |
+| `README.md` | what the app is, its keys and how to build it. Change it with the app |
+| `AGENTS.md` | short rules for AI agents that work on the app. Delete it if you use none |
+| `build.zig`, `build.zig.zon` | how to build it, and where the [kit](../words.md#making-apps) is |
+
+Apps in Rust and OCaml also have the files of cargo and dune, their build tools.
+
+**Why a model apart from the screen?** You can test a rule without pressing keys, and two screens
+can share it.
+
+**Where the app can be.** With a path, such as `./qubix new rust ~/code/my-app`, the app goes there.
+It still takes the kit from this repository, so don't move either of them.
 
 ## Which way to choose
 
@@ -11,74 +154,14 @@ There are two ways to write an app with a screen for the CardputerZero, and Qubi
 | | A Qubix app | An app with the [official template](https://github.com/CardputerZero/Template) |
 | --- | --- | --- |
 | Languages | Zig, C++, Rust, OCaml (emulator only so far) | C++ |
-| The screen is made with | the kit of Qubix: lists, forms, dialogs, charts, in the theme of the user | [LVGL](https://lvgl.io), a widely used library for small screens, with a look of your own |
-| Try it on a computer | the emulator, with all keys, or without a window in a test | a window of its own |
-| Runs in the stock launcher | not made for it | yes |
-| In Qubix OS | everything below | opens and closes, but [misses some things](official-template.md) |
+| The screen is made with | the kit of Qubix: lists, forms, dialogs and charts, in the theme of the user | [LVGL](https://lvgl.io), a widely used library for small screens, with a look of your own |
+| Try it on a computer | the emulator with all keys, or a test without a window | a window of its own |
+| Runs in the stock launcher | no, it isn't made for it | yes |
+| In Qubix OS | everything in this guide | opens and closes, but [misses some things](official-template.md) |
 
 Take the official template when your app should run in the stock launcher too, or when you know
 LVGL. Take a Qubix app when it should feel like a part of Qubix OS. A program without a screen of
 its own, such as a Python script, needs neither: run it in Terminal or in the Python app.
 
-## Your first app
-
-Install Zig, Rust and OCaml, and [get the source](set-up.md#get-the-source).
-[Building](set-up.md#what-you-need) has the commands. Then, in the folder of the repository:
-
-```sh
-./qubix new zig my-app     # or cpp, rust, ocaml
-./qubix run my-app
-```
-
-`new` makes a small app in `apps/my-app`: Counter. `run` builds it, puts it on Home and opens it in
-the emulator. The first time this takes some minutes. Z and C change the number, Enter asks to reset
-it, and Esc goes back to Home. **Fn+H** shows all keys: in the emulator, click **fn** on the device and then press H.
-
-**Change one thing.** Open `src/screens/counter.zig` in your editor. In `view`, change the text
-`"count"` to `"cups of tea"`, save, and run `./qubix run my-app` again. The label is new. In the other languages the file is
-`counter.cpp`, `counter.rs` or `counter.ml`.
-
-**Test it.** An app comes with tests:
-
-```console
-$ ./qubix test my-app
-All tests passed.
-```
-
-Now change a rule. In `src/model/count.zig`, `more` adds 1 to the count and `less` takes 1 away: make both 5.
-`./qubix test my-app` fails and names three tests, in the model and in the screen: `expected 8, found 12`. Write 12 in
-place of 8 there, and all pass again. The model is `count.hpp`, `count.rs` or `count.ml` in the other languages.
-
-**Put it on the device.** Switch ADB on in the Settings of the device, set the side switch to **Slave** and connect the right
-USB-C port. `adb devices` then lists the device.
-
-```sh
-./qubix push                      # only if Qubix OS isn't installed there: sends a test copy
-./qubix install --device my-app   # sends the app; again after each change
-```
-
-Home shows a new app when you open any other app and leave it. If you use a
-[test copy](commands.md#which-command-do-i-need), `./qubix stop` ends it and brings the stock launcher back. With
-[Qubix OS installed](../use/install.md) you need none. Apps in OCaml have no build for the device yet.
-[The ./qubix command](commands.md) shows each command with its output.
-
-## Where things are
-
-| In `apps/my-app` | What it is |
-| --- | --- |
-| `README.md` | what the app is, its keys and how to build it. Change it with the app |
-| `AGENTS.md` | short rules for AI agents that work on the app. Delete it if you use none |
-| `app.conf` | the name, the language and the icon. The Store also needs a `version`, a `summary`, an `author` and a `licence` |
-| `icon.txt` | the icon |
-| `build.zig`, `build.zig.zon` | how to build it, and where the kit is |
-| `src/main.zig` | opens the first screen. It is `main.cpp` in C++, `lib.rs` in Rust and `app.ml` in OCaml |
-| `src/screens/` | one file for each screen, such as `counter.zig`: what it shows, and what the keys do |
-| `src/model/` | the data of the app and its rules, without drawing, such as `count.zig` |
-| `test/` | the tests in C++ and OCaml. In Zig and Rust they are in the files of `src/` |
-
-Apps in Rust and OCaml also have the files of cargo and dune. **Why a model apart from the screen?**
-You can test a rule without pressing keys, and two screens can share it.
-
-A name has up to 32 lowercase letters, digits and hyphens, starts with a letter and doesn't end with a hyphen. With a path,
-such as `./qubix new rust ~/code/my-app`, the app goes there. It still takes the kit from this
-repository, so don't move either of them.
+Next: [Screens](screens.md). Something went wrong? See
+[Troubleshooting](commands.md#troubleshooting). Back to [Make apps](README.md)

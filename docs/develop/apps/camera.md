@@ -1,44 +1,51 @@
 # Camera
 
-## Design
+Takes photos with the built-in camera or a USB webcam, and shows them in Gallery. [Source](../../../apps/camera) · [how to use it](../../use/apps/camera.md)
 
-| Camera at 2× | Gallery |
+| Camera at 2x | Gallery |
 | --- | --- |
 | ![The zoom scale at 2x beside a lighthouse scene, the shutter and the latest photo](../../pictures/camera.png) | ![The third of three photos](../../pictures/gallery.png) |
 
-**Built: the first version.** Z/C zoom from 1× to 3×, Fn+F/X/Z/C pan when zoomed, Enter or 6
-saves the zoomed part of the full frame as a PNG in `~/photos`, named by the local time, and
-4 opens Gallery. A held key takes one photo. The screen goes on while a photo is saved, which
-takes the device a few seconds: the shutter stays lit, and Enter takes the next photo once it
-is done. The count and thumbnail change only after a successful save; when it fails, a
-notification says why. On the device the built-in camera is read with `rpicam-vid` and
-`rpicam-still`, turned by 180 degrees (`--rotation 180`), as the picture is upside down
-without it. Both read the whole sensor (`--mode 1640:1232:10:P`), so the viewfinder frames
-what the photo keeps. The screen says `Starting the camera.` until the first frame is
-there. Out of the front the app lets go of the camera, for other programs, and starts it
-again when it is back. A USB webcam is read through V4L2 (YUYV only); in the emulator `QUBIX_CAMERA` gives a drawn test scene or a PNG. The camera
-screen fills the display without the bars; Gallery has them, with the photo from edge to
-edge between them. Fn+H lists the keys of the camera screen. Gallery opens on the newest; Z goes to older photos and C to newer ones,
-wrapping at the ends. Esc returns to the same zoom and framing. Tested headless, with
-stand-ins for the camera programs. On the device, checked on Dec 21, 2026: the picture is upright,
-a photo shows what the viewfinder framed at 1× and zoomed, one press takes one photo, and
-the sensor is free while the app is out of the front. A webcam is untested.
+## What it does now
 
-At 1×, fit the entire photo on the screen. Keep its proportions
-and use the side margins for controls. Leave the image clear from edge to
-edge. The framing you see is what you save.
+- Zoom goes from 1x to 3x. The photo is the part of the frame that the viewfinder shows.
+- A held key takes one photo.
+- The shutter is lit while a photo is saved, which takes the device a few seconds. **Enter** takes the next photo once it is done.
+- The count and the small picture above `4` change only after a photo is saved. If that fails, a notification says why, such as
+  `The card is full: photo not saved.`
+- Gallery opens on the newest photo. Z goes to older ones, C to newer ones, and both go around at the ends. Esc returns to
+  the same zoom and the same part of the frame.
+- Until the first frame is there, the screen says `Starting the camera.`
 
-| Sketch · Full frame at 1× | Sketch · Zoomed to 2× |
+## Decisions
+
+| Choice | Why |
 | --- | --- |
-| ![A lighthouse, birds and a boat between the zoom scale and shutter controls](../../pictures/sketch-camera-full.png) | ![Close view of the lighthouse with the zoom marker at 2×](../../pictures/sketch-camera-zoom.png) |
+| At 1x the whole frame fits on the screen, and the controls stand in two narrow strips beside it | What you see is what you save, and nothing covers the picture |
+| The camera screen has no title and no hints. Fn+H lists its keys | The picture gets the whole height of the screen |
+| The viewfinder and the photo both read the whole sensor | Otherwise the photo would keep another part than the viewfinder showed |
+| The picture is turned by 180 degrees | The camera is mounted upside down |
+| Behind another app, Camera lets go of the camera and starts it again when it is back | Only one program at a time can use the camera |
+| The screen timeout waits while Camera is in front | You look at the picture without pressing keys |
 
-**Aperture** keeps the controls in two narrow strips. A marker on the left
-scale follows the zoom level. On the right, the aperture icon flashes when
-you take a photo. After a successful save, the count increases and the
-thumbnail above `4` shows the latest shot. A failed save leaves both unchanged.
+## How it works
 
-The sketches use an illustrated 4∶3 scene and example zoom levels.
+| File | What it does |
+| --- | --- |
+| [screen.zig](../../../apps/camera/src/screen.zig) | the camera screen and Gallery |
+| [source.zig](../../../apps/camera/src/source.zig) | where frames come from: the camera, a webcam, or a drawn scene |
+| [rpicam.zig](../../../apps/camera/src/rpicam.zig) | the built-in camera. `rpicam-vid` streams the viewfinder. For a photo it stops, `rpicam-still` takes one frame of 1640 x 1232 pixels, and the viewfinder starts again |
+| [v4l2.zig](../../../apps/camera/src/v4l2.zig) | a USB webcam, through V4L2, the video interface of Linux. It reads only the format YUYV, so a webcam that sends only MJPEG is refused |
+| [image.zig](../../../apps/camera/src/image.zig) | zoom, pan, scaling and colours |
+| [photos.zig](../../../apps/camera/src/photos.zig) | the folder `~/photos`. A photo such as `photo-20261220-141502.png` has the ending `.part` until it is whole |
 
-Press `C` to zoom in and `Z` to zoom out. Enter or `6` takes a photo.
-Press `4` to open Gallery. Use `Z/C` there to browse the shots.
-Esc returns to the same framing.
+In the emulator, [`QUBIX_CAMERA`](README.md#samples-for-hardware-that-isnt-there) gives a drawn scene or a picture.
+
+## Tested
+
+- **On the device, on Dec 21, 2026:** the picture is upright. A photo shows what the viewfinder framed, at 1x and zoomed.
+  One press takes one photo. Other programs can use the camera while the app is out of the front.
+- **Headless**, without a screen, with stand-ins for the camera programs.
+- **Not tried:** a webcam, and a CardputerZero Lite, which has no camera.
+
+Next: [Recorder](recorder.md) · [All apps](README.md)

@@ -1,47 +1,29 @@
 # Files
 
-## Design
+Browses, copies, renames and deletes what is in the home folder. [Source](../../../apps/files) · [how to use it](../../use/apps/files.md)
 
-![The sample home folder: two folders, then two files with their sizes](../../pictures/files.png)
+| Browsing | Renaming | Deleting |
+| --- | --- | --- |
+| ![The sample home folder: two folders, then two files with their sizes](../../pictures/files.png) | ![Renaming notes.md to ideas.md, with EN in the title](../../pictures/files-rename.png) | ![The question before deleting notes.md, with Delete focused](../../pictures/files-delete.png) |
 
-**Built: the first version, on the kit's [layout](../system/components.md#layout-and-components).** The `files`
-tile opens the home folder (`QUBIX_HOME`, else `HOME`), shown as `~/`. Folders come first,
-then files, each in alphabetical order, with sizes on the right. F/X move, Z/C move a page
-and Enter opens a folder or opens a file in [Editor](editor.md#design). Esc goes up with the
-folder you came from selected, and quits in the home folder. `.` shows hidden entries. Each
-folder keeps its selection while you browse, and the folder is read again when Editor quits,
-so a saved file shows its new size, and when Files is back in front. A held key moves, but opens,
-goes up and shows hidden entries only once, and the key that opened a form types nothing in it.
-Tab shows a second set of keys: n makes a file, m a
-folder, r renames and d deletes after asking. The name field is the kit's text field, so
-Ctrl+Space types names in [Pinyin](../system/chinese-input.md#simplified-chinese-input), such as `A你好B`. Nothing
-outside the home folder can be deleted. Tested headless with `apps/files/sample` and
-temporary folders, in both themes, and through the system as the emulator runs it. Making,
-opening and renaming were tried on the device on Dec 21, 2026. Copying and moving are built
-too, [as below](#copy-and-move), and haven't been tried there.
+## What it does now
 
-| Rename | Delete |
+- Folders come first, then files, each by the alphabet. An entry that can't be read says `no access` in place of its size.
+- Each folder keeps its selection. Going up selects the folder that you came from.
+- The folder is read again when Editor closes and when Files comes back to the front.
+- A long path is cut at its start in the title, so the folder's own name shows. A long name in the list ends in `~`.
+- When a key can't do anything, a notification says why, such as `Editor isn't installed`. In a form the reason stands under the field.
+- Nothing outside the home folder can be changed, also not through a link that leads out of it.
+- A held D doesn't answer the question that it opened.
+- Something that is no file, folder or link, such as a pipe, stops a paste and is named.
+- Names can be typed in Pinyin. The title of a form shows the language, such as `files / rename EN`.
+
+## Decisions
+
+| Choice | Why |
 | --- | --- |
-| ![Renaming notes.md to ideas.md, with EN in the title](../../pictures/files-rename.png) | ![The question before deleting notes.md, with Delete focused](../../pictures/files-delete.png) |
-
-The details of the screens:
-
-- The title is the whole folder, with home as `~`. The title bar cuts a long one at its
-  start, so the folder's own name shows: `~/projects/qubix/apps/files/src/` shows as
-  `...bix/apps/files/src/`. A form shows the folder or the name whole beside `In` or
-  `Current name`, and ends a long one in `...`.
-- The list has compact rows, seven at a time, as many as the content box holds. A name too
-  long for its row ends in `~`, and a folder keeps its `/`. An entry that can't be read says
-  `no access` where a file's size goes. A folder with more than 2048 entries lists that many and
-  says so, such as `Only 2048 of 2050 entries fit here`.
-- Why a key did nothing, such as `Editor isn't installed`, shows as a notification over the
-  top of the list until the next key. In a form, why a name can't be used shows under the
-  field, and the form stays open.
-- Delete asks with `kit.Confirmation` over the list. Delete starts selected, so d and Enter
-  delete; Z/C move to Keep, and Esc always keeps the entry. A held d answers nothing. For a
-  link the question says that only the link goes, and that what it points to stays.
-- The title of a form shows the input language, such as `files / rename EN`. The field keeps
-  its language from one form to the next.
+| **Delete** is selected in the question, so D and Enter delete | Two keys are enough, and Esc always keeps the entry |
+| Deleting a link deletes only the link, and the question says so | What it points to stays |
 
 ### Copy and move
 
@@ -49,61 +31,57 @@ The details of the screens:
 | --- | --- |
 | ![This name is taken: notes.md in ~/projects/, with Keep both, as notes 2.md selected above Replace and Don't paste](../../pictures/files-paste.png) | ![Copying photos to ~/projects/: a bar, 41 M of 118 M, 12 of 30 files and folders](../../pictures/files-copying.png) |
 
-**Built (Dec 22, 2026).** Ctrl+C or Ctrl+X takes the selected file or
-folder, and Ctrl+V pastes it into the folder in view. After Ctrl+C the entry can be pasted again
-elsewhere; after Ctrl+X it moves once. Nothing changes before Ctrl+V. For example, select
-`notes.md`, press Ctrl+X, open `projects` and press Ctrl+V.
+Built on Dec 22, 2026.
 
-Decided, each with its reason:
+| Choice | Why |
+| --- | --- |
+| Ctrl+C, Ctrl+X and Ctrl+V, as in Editor | X and C alone already browse |
+| Tab goes through three sets of hints: browse, change, copy. After Ctrl+C or Ctrl+X the first one shows `^v paste` or `^v move` | The next step is always on the screen |
+| One entry at a time | Renaming and deleting work like this too |
+| Files keeps what it took to itself | The clipboard of all apps holds text. A Ctrl+C here doesn't replace a text that Editor copied |
+| If the name is taken, it asks, and **Keep both** is selected | It loses nothing |
+| **Replace** puts the new folder in the place of the old one and doesn't mix them. The question says so. It isn't offered for the entry itself, or for a folder that has the entry inside | That would delete both |
+| A copy has a hidden name until it is whole. What it replaces stays until then, and the original of a move until the disk has the copy | A full disk, a missing permission, a cancel or a crash loses nothing |
+| A link is copied as a link | Deleting treats it like this too. A link that names its target from its own folder may point to nothing in another folder |
+| Through a link out of the home folder you can copy in, but not cut or paste there | Copying changes nothing there |
+| A paste that takes longer than 0.3 seconds has the screen to itself | Browsing meanwhile could rename or delete what is being copied |
+| It goes on behind other apps. Closing Files cancels it | You can do something else meanwhile |
 
-- **The keys are those of Editor.** X and C alone already browse. Tab goes through three sets of
-  hints: browse, change, copy. Once an entry is taken, the first set shows `^v paste` or `^v move`,
-  the next step.
-- **One entry at a time**, as Rename and Delete have it. Choosing several is planned.
-- **Files keeps what it took to itself.** The clipboard that all apps share holds text, and a
-  Ctrl+C here doesn't replace a text that Editor copied.
-- **A taken name asks.** Keep both starts selected, since it loses nothing. Replace says when a
-  whole folder would go: it replaces the folder and doesn't mix the two. It isn't offered for the
-  entry itself or for a folder that has the entry inside, as that would delete both.
-- **A name shows only when the copy is whole.** Until then it has a hidden name in the same
-  folder. An entry that is replaced stays until that moment, and the original of a move until the
-  disk has the copy. So a full disk, a missing right, a cancel or a crash loses nothing.
-- **A link is copied as a link**, as Delete treats it. A link that names its target from its own
-  folder may point to nothing in another one.
-- **Nothing leaves the home folder.** Through a link that leads out of it, an entry can be copied
-  in, which changes nothing there, but not cut, and nothing can be pasted there.
-- **A paste has the screen to itself** after 0.3 seconds, with a bar and `esc cancel`. Browsing
-  meanwhile could rename or delete what is being copied. It goes on while another app is in front,
-  so Files now works in the background. Closing Files cancels it.
-- **What isn't a file, a folder or a link**, such as a pipe, stops the paste and is named.
+## How it works
 
-Tested headless: on macOS, and on Debian 13 in a container as a normal user, with a second file
-system of 8 MB for a move across file systems and for a disk that fills up. On the device a file of 300 MB was
-copied while Calculator was in front, cancelled halfway, and moved beside one of the same name. A USB stick
-hasn't been tried there.
+| File | What it does |
+| --- | --- |
+| [files.zig](../../../apps/files/src/files.zig) | the screens |
+| [listing.zig](../../../apps/files/src/listing.zig) | the entries of one folder |
+| [paths.zig](../../../apps/files/src/paths.zig) | paths and the title |
+| [paste.zig](../../../apps/files/src/paste.zig) | copies or moves one entry beside the screen |
 
-## How copying works
-
-[paste.zig](../../../apps/files/src/paste.zig) copies or moves one entry in a task beside the screen. The app looks at
-its progress on each tick; the numbers are atomic values, so nothing waits for anything.
+A paste has these steps:
 
 | Step | What happens |
 | --- | --- |
 | Look | Before the question: is the name taken, and would a folder go into itself? Real paths are compared, past any link |
-| Rename | A move first tries a rename that refuses to replace. That is all inside one file system, whatever the size |
+| Rename | A move first tries a rename that refuses to replace. Inside one file system that is all, whatever the size |
 | Count | Otherwise the bytes and entries are added up, for the bar. A pipe or a device stops it here |
 | Copy | Into `.qubix-paste-` and a random number in the target folder, 128 KB at a time. After each piece it looks whether Esc was pressed |
 | Finish | `syncfs` waits until the disk has it. Then a rename gives it its name, and only now does a replaced entry go |
 | Delete | Only for a move, after the new name is on the disk too. If the original can't go, both stay and the screen says so |
 
-An error or Esc deletes the hidden copy. After a power cut or a kill it stays, and the next paste into that folder
-deletes it. A folder that is replaced is called `.qubix-replaced-` and a number for the moment between two renames.
-If the power goes just then it keeps that name, and no paste deletes it.
+- **What can stay behind:** an error or Esc deletes the hidden copy. After a power cut it stays, and the next paste into that folder deletes it. A
+  folder that is replaced is called `.qubix-replaced-` and a number for the moment between two renames. If the power goes just then it keeps that name,
+  and no paste deletes it.
+- **What is copied:** the permissions and the time of the last change, not the owner. Two names of one file, called hard links, become two files.
+  Folders more than 100 deep are refused.
 
-Permissions and the time of the last change are copied, the owner isn't. Two names of one file (hard links)
-become two files. Folders more than 100 deep are refused.
+## Tested
 
-The tests make the trouble themselves. One more needs a small second file system and is skipped without it:
+- **Headless**, without a screen, in both themes, and through the system as the emulator runs it. Copying ran on macOS, and in a container
+  with Debian 13 as a normal user, with a second small disk to move files to and to fill up.
+- **On the device:** making, opening and renaming on Dec 21, 2026. A file of 300 MB was copied while Calculator was in front, cancelled
+  halfway, and moved beside one of the same name.
+- **Not tried there:** a USB stick.
+
+One test needs a small second disk and is skipped without it:
 
 ```sh
 cd apps/files
@@ -111,3 +89,9 @@ zig test -target aarch64-linux src/paste.zig --test-no-exec -femit-bin=paste-tes
 docker run --rm --tmpfs /mnt/qubix-small:size=8m,mode=777 --tmpfs /work:mode=777 \
     --user 1000 -w /work -v "$PWD:/app:ro" debian:trixie /app/paste-test
 ```
+
+## Ideas
+
+Planned, not built: choosing several entries at once.
+
+Next: [Terminal](terminal.md) · [All apps](README.md)

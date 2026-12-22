@@ -1,92 +1,113 @@
 # Chinese input
 
-## Simplified Chinese input
+Every text field takes Simplified Chinese, typed as **Pinyin**, its spelling in Latin letters.
+Source: [input_method.zig](../../../kit/input_method.zig), [pinyin_client.zig](../../../kit/pinyin_client.zig) and
+[system/pinyin](../../../system/pinyin).
 
-| Search |
-| --- |
-| ![find EN with the query s](../../pictures/search.png) |
+| A word in Editor | A sentence, with Rime | Without Rime, once |
+| --- | --- | --- |
+| ![nihao spelled in Editor, with six candidates above the line](../../pictures/editor-pinyin.png) | ![A spelling of 55 letters. The sentence has the first two rows, and five shorter candidates share the third](../../pictures/editor-sentence.png) | ![The notice with the apt command over Editor](../../pictures/pinyin-notice.png) |
 
-**Built in the kit, Home search and every app that takes text.** Ctrl+Space switches between `EN` and `CN`. Letters
-spell a word or a sentence, up to six candidates appear beside the cursor, 1 to 6 or Space choose, Fn+Z/C turn
-pages, Enter keeps the letters and Esc cancels first. A word can cover the start of a
-longer spelling, and the rest stays open. An apostrophe ends a syllable, as in `xi'an`. Chinese
-text draws with a 12-pixel font. The dictionary and the font are
-listed in the [README](../../../README.md#licence). [Terminal](../apps/terminal.md#design), and so SSH, and the
-[language apps'](../apps/code.md#design) prompts use it too, and so do Editor, Files' forms, Calculator,
-Messages, Keyboard's macro form, Infrared's names, the Store, the catalogue's search and
-first-time setup. Tested headless.
+## What it does now
 
-**Decided and built: the words come from Rime.** Rime (librime) is a library for Chinese input.
-It makes whole sentences and learns the user's words, all on the device. Thirty words, phrases
-and sentences were typed into each, and the right result came first:
+### Simplified Chinese input
 
-| Dictionary | Right of 30 | Resident memory |
+**Ctrl+Space** switches a text field between `EN` and `CN`. In `CN` letters spell a word or a sentence, and up to six candidates show beside the cursor.
+
+| Key | What it does |
+| --- | --- |
+| 1 to 6, Space | chooses a candidate, or the first one |
+| Fn+Z, Fn+C | turn the page |
+| Enter | keeps the letters as they are, and doesn't submit the field |
+| Backspace | takes the last letter back |
+| Esc | drops the word. Only the next Esc leaves the field |
+| Ctrl+Space in a word | doesn't switch. The hints say how to finish or cancel first |
+
+- A candidate can cover the start of the spelling, and the rest stays open. An apostrophe ends a syllable, as in `xi'an`.
+- For example, `A`, Ctrl+Space, `nihao`, `1`, Ctrl+Space, `B` gives `A你好B`.
+- A spelling has up to 64 letters. Where the line is too narrow, its end shows.
+- It works in Search, Editor, the forms of Files, Calculator, Messages, Keyboard's macros, Infrared's names, the Store, Terminal and so SSH, the
+  prompts of the [language apps](../apps/code.md), the catalogue and the first-time setup. Your app has it in every `kit.TextField`.
+- [Typing](../../use/typing.md) has the guide for users, with how to install Rime and the larger dictionary.
+
+## Decisions
+
+| Choice | Why |
+| --- | --- |
+| The words come from **Rime** (librime), a library for Chinese input | It makes whole sentences and learns the user's words, all on the device |
+| Debian's data, Luna Pinyin, is the default | It is one result behind rime-ice, takes a quarter of the memory and comes with `apt` |
+| Rime is a program of its own, for all apps | Its memory is taken once, and only while someone types Chinese |
+| The kit keeps a small dictionary | It answers at once, and goes on without Rime, or while its program starts, hangs or fails |
+| A candidate is never cut | You couldn't tell which one you choose. When two rows of three are too narrow, the first gets one or two lines of its own, and the page may hold fewer than six |
+| A password field has no input method | Nothing of a password is shown, sent or learned |
+
+Thirty words, phrases and sentences were typed into each dictionary. This is how often the right result came first, measured in a container with
+Debian 13 on an arm64 computer:
+
+| Dictionary | Right of 30 | Memory |
 | --- | --- | --- |
 | the small one of the kit | 7 | part of each app |
-| **Rime with Debian's Luna Pinyin** | 25 | 14 MB at the start, 25 MB after typing |
-| Rime with the rime-ice data | 26 | 50 MB at the start, up to 100 MB after typing |
+| **Rime with Luna Pinyin** | 25 | 14 MB at the start, 25 MB after typing |
+| Rime with rime-ice | 26 | 50 MB at the start, up to 100 MB after typing |
 
-Debian's data is the default: it is one result behind, takes a quarter of the memory and comes
-with `apt`. Rime-ice is an addition that the [user prepares](../../use/typing.md). Measured in a
-Debian 13 container on an arm64 computer; still to measure on the device.
+## How it works
 
-- One program, `qubix-pinyin`, holds Rime for all apps. It starts when a field switches to `CN`
-  and ends after three minutes without a letter of Chinese input, so its memory is only taken
-  while someone types Chinese.
-- Without Rime, and while its program starts, hangs or fails, the small dictionary goes on. The
-  user is told once what to install.
-- Rime learns from the words that are chosen, in a folder of the user. A password field has no
-  input method, so nothing of a password is shown, sent or learned.
+```text
+app: input_method.zig ── pinyin_client.zig ══ pinyin.sock ══ server.zig ── rime.zig ── librime.so.1
+      draws, takes keys    asks, never waits    lines of text    one for all apps
+```
 
-| A sentence | Without Rime, once |
+### The protocol
+
+The program [`qubix-pinyin`](../../../system/pinyin/main.zig) and the apps send lines of text through a Unix socket, `pinyin.sock` in
+`$XDG_RUNTIME_DIR/qubix`, which only the user can open. [pinyin_protocol.zig](../../../kit/pinyin_protocol.zig) has the format:
+
+| Line | What it says |
 | --- | --- |
-| ![A spelling of 55 letters in Editor. The sentence has the first two rows of the popup and five shorter candidates share the third](../../pictures/editor-sentence.png) | ![The notice with the apt command over Editor](../../pictures/pinyin-notice.png) |
+| `spell 7<tab>nihao` | question 7: words for these letters |
+| `words 7<tab>5 你好<tab>2 你` | the answer: each word with the number of letters it uses |
+| `learn<tab>zhang 张<tab>yu 煜` | what the user chose |
 
-A page whose candidates are too wide for two rows of three gives the first a line of its own, or
-two, and puts the others one after the other below it. Such a page can hold fewer than six. A
-candidate is never cut. A spelling has up to 64 letters; where the line is too narrow for it,
-its end shows.
+### The app never waits for the program
 
-Press **Ctrl+Space** in any Qubix text input to switch directly
-between English (`EN`) and offline Simplified Chinese Pinyin (`CN`). Show
-the active input language while editing. Keep the cursor, selection and
-existing text in place. The interface language stays the same.
+A question holds the whole spelling, so any program can answer it. The runtime draws the words of the small dictionary, looks for the answer every
+10 ms and draws again. While an answer is on its way, a frame waits up to 25 ms, so that the words don't flash. The next key waits up to
+100 ms, so that a quick `1` chooses what the answer shows. After a slow answer nothing waits until one is quick again. A page that the user has
+turned doesn't change.
 
-| Sketch · English in Files | Sketch · After switching and inserting 世界 |
+### One program for all
+
+1. The client starts `qubix-pinyin` when a field switches to `CN` and nobody listens. The system says where it is in `QUBIX_PINYIN`.
+2. The program goes on in a process of its own, and takes a lock on a file beside the socket. Of two that start at once, the second finds the first and
+   ends.
+3. It ends after three minutes without a question. The next letter starts it again.
+
+| What goes wrong | What happens |
 | --- | --- |
-| ![Renaming a folder with the EN indicator and Ctrl+Space hint](../../pictures/sketch-input-en.png) | ![The same field in CN with the name Hello 世界](../../pictures/sketch-input-cn.png) |
+| the program crashes | the client starts it again and asks for the same spelling |
+| a third crash, nonsense, or five seconds without an answer | the client leaves it alone for 30 seconds, and the small dictionary goes on |
+| librime takes ten seconds for one question | the program ends itself |
 
-Use one input method across the launcher, bundled apps and app kit. This
-includes Search, Settings, file names, Editor and its Find and Replace
-fields, Messages, NFC, forms and dialogs. In [Terminal](../apps/terminal.md#design) and
-[SSH](../apps/network.md#ssh), send committed UTF-8 text to the session. Preserve each
-field's validation rules and byte limits.
+### librime
 
-Only the focused input handles the shortcut. Consume the key press and
-its repeats once, without inserting a space or activating an app command.
-Outside text entry, keep the usual navigation and shortcuts. Discard
-unfinished spelling on focus loss so it cannot enter a different field.
+It is opened while the program runs, with `dlopen`, so Qubix OS builds without it. That needs the system's C library, so `qubix-pinyin` is the one Zig
+program for the device that is linked to glibc. It uses data that is prepared already, as in Debian's package, and never prepares any: that takes many
+times the memory.
 
-| Sketch · Candidates below the cursor | Sketch · Candidates above the last line |
-| --- | --- |
-| ![Six numbered choices beside the underlined spelling shijie](../../pictures/sketch-pinyin.png) | ![The popup moves above the cursor on the last line](../../pictures/sketch-pinyin-bottom.png) |
+On macOS it looks for librime from Homebrew and Squirrel, and shows no notice. Windows and the browser have the small dictionary only. The dictionaries
+and the Chinese font are listed in the [README](../../../README.md#licence).
 
-Underline the spelling at the cursor. Show up to six numbered candidates
-in two rows of three. Keep the popup inside the screen and above the key
-hints. If there is too little room below the line, place it above. Keep
-the document in place.
+### Passwords
 
-Press `1` through `6` to insert a candidate or Space for the first on the
-current page. Use `Fn+Z` and `Fn+C` to change pages. Backspace edits the
-spelling. Enter keeps the Latin spelling without submitting the field.
-Esc cancels it before leaving Edit. If `Ctrl+Space` is pressed mid-word,
-keep the spelling and show how to finish or cancel it before switching.
-App shortcuts must leave typed letters alone.
+A `TextField` from `initSecret` has its input method off, so no letter of it reaches the client. Terminal can't know that a program asks for a password:
+stay in `EN` there.
 
-For example, type `A`, press `Ctrl+Space`, type `nihao`, choose `1 你好`,
-press `Ctrl+Space` again and type `B`. The result is `A你好B`.
-The sketches use a sample dictionary and a host font.
+## Tested
 
-Send committed text separately from key presses. Decode UTF-8 and measure visible
-characters instead of bytes. Try a fallback font with Chinese glyphs two cells wide.
-Test editing `A你好B`, wrapping and message byte limits. Do not save or suggest passwords.
+- **Headless.** The tests run the program with a [stand-in](../../../system/pinyin/stand_in.zig) for librime that crashes or is missing on demand. One
+  more test uses librime where it is installed. With `QUBIX_CLOCK=manual` the client stays off, so tests see the same words everywhere.
+- **On the device** the packages of Debian work: the first start takes 0.5 s and a key 11 to 60 ms
+  ([measured](../hardware.md#checked-on-a-device)). `qubix-pinyin --check` says which version it finds and tries 30 examples.
+- **Not measured there:** rime-ice.
+
+Next: [how apps run](running-apps.md). Back to [Develop Qubix OS](../README.md).

@@ -1,16 +1,63 @@
 # Infrared
 
-![Six buttons with Mute selected and empty, ready to learn](../../pictures/infrared.png)
+![Six buttons of the remote TV, with Mute selected and empty, ready to learn](../../pictures/infrared.png)
 
-A remote control that learns from your own remotes. Choose a button, press **L**, and press the
-button on the old remote. Enter saves what it learned, and Enter on the button sends it; hold it to go on
-sending. There is room for six remotes with four pages each.
+Infrared makes the device a remote control for a television or another machine. It learns the buttons from your old remote.
 
-| Keys | |
+## Keys
+
+| Key | What it does |
 | --- | --- |
-| Tab · N | next remote · next page |
-| L · R | learn · rename |
-| M | add or delete remotes and pages, clear a button |
+| **F X Z C** | choose a button |
+| **Enter** | send it. Hold it to go on, such as for the volume |
+| **L** | learn the button |
+| **R** | rename the button and the remote |
+| **N** · **Tab** | next page · next remote |
+| **M** | add, clear or delete |
+| **Esc** | leave Infrared |
 
+## How to
+
+### Learn a button
+
+1. Choose an empty button. Below it says `new`.
+2. Press **L**.
+3. Point your old remote at the device, and press the button on it. The bottom line shows what arrived.
+4. Press **Enter** to save. **L** tries again, and Esc cancels.
+
+### Rename a button or a remote
+
+1. Choose the button and press **R**.
+2. Type its name, which is one word. **Fn+X** goes to the name of the remote.
+3. Press **Enter**. It saves both names.
+
+### Add a remote or a page
+
+1. Press **M**.
+2. Choose **New remote** or **New page** with F and X, and press **Enter**.
+
+The same menu clears a button, and deletes a page or a remote. It asks first, and **Cancel** is selected.
+
+## If it doesn't work
+
+| What you see | What to do |
+| --- | --- |
+| `Empty / press L to learn` | Nothing is saved on this button yet |
+| `No infrared transmitter` or `No infrared receiver` | Infrared can't find that part. The check below says more |
+| `No permission for` and a name | Your user may not use infrared. Type `sudo usermod -aG video $USER` in [Terminal](terminal.md), and restart the device |
+| `infrared.conf line` and a number | That line of the file has a mistake. Correct it in [Editor](editor.md) |
+
+`/usr/lib/qubix/qubix-infrared --check` in Terminal says what it finds. Then press a button of a remote within five
+seconds.
+
+## Good to know
+
+- **Limits:** six remotes, with four pages of six buttons each. A held button sends for up to 30 seconds.
+- **The transmitter and the receiver** are built in.
 - **File:** `~/.config/qubix/infrared.conf`.
-- **It hasn't been tried with a real remote.** The transmitter and receiver are built in.
+
+## Not yet
+
+It hasn't been tried with a real remote.
+
+Next: [GPS](gps.md) · Back to [The apps](README.md)

@@ -1,87 +1,87 @@
 # Installing Qubix OS
 
-This guide is for people who want Qubix OS on their CardputerZero to stay. It installs beside the stock launcher,
-the home screen that the device came with. Either one can start with the device, and removing Qubix OS brings
-everything back.
+How to put Qubix OS on your CardputerZero, open it, update it and remove it. It is installed beside the **stock launcher**,
+the home screen that the device came with. Either one can start with the device.
 
 > [!IMPORTANT]
 > **This is a test package.** It was installed, used and removed on one CardputerZero on Dec 22, 2026, and the
-> device started straight into Qubix OS. The [test results](../develop/hardware-tests.md#15-the-installed-package) say what is still open. To look at
-> Qubix OS without installing it, use [the emulator](../../README.md#try-it-on-your-computer).
-
-## What changes on the device
-
-The package takes 3 MB to download and 55 MB of storage.
-
-| It adds | For |
-| --- | --- |
-| `/usr/lib/qubix` | Qubix OS and its apps |
-| `/usr/bin/qubix` | the command that [chooses the launcher](#choose-which-one-starts) |
-| a **Qubix** tile in the stock launcher | opening Qubix OS |
-| three user services, and a small addition to that of the stock launcher | only one launcher uses the screen at a time |
-| one file in `/usr/lib/firmware/updates/brcm` | Wi-Fi and Bluetooth take turns on their one antenna. Without it, music from a phone breaks off. It counts from the next restart on |
-| a rule for Wi-Fi, restarting, turning off and the logo at the start | Settings does the first three without a password, and Qubix OS ends the logo when it is ready |
-
-**It doesn't change** the stock launcher's files, your saved networks, passwords or anything in `/boot`. After the
-installation the device looks as before, with one more tile. Bluetooth in the stock launcher should get steadier too, as the file counts for the whole
-device.
-If your image already has a file of that name, it stays as it is.
+> device started straight into Qubix OS. The [test results](../develop/hardware-tests.md#15-the-installed-package) say
+> what is still open. To look at Qubix OS without installing it, use
+> [the emulator](../../README.md#try-it-on-your-computer).
 
 ## What you need
 
 - A CardputerZero with its stock system, Debian 13 for arm64.
-- A computer with this repository. **There is no release to download yet,** so you build the package yourself.
-  [Building](../make/set-up.md#what-you-need) says what to install for that. It also needs `xz`.
-- A way to the device, one of these:
-  - **ADB:** a USB-C data cable in the right USB-C port, the side switch on **Slave**, and ADB switched on in the stock
-    Settings. `adb devices` on the computer lists the device then.
-  - **SSH** over Wi-Fi.
+- A way to the device from your computer, one of these:
+  - **USB, with ADB,** a program that copies files to the device and runs commands there. You need a USB-C data cable
+    in the right USB-C port, the side switch on **Slave**, and ADB switched on in the Settings of the stock launcher.
+    `adb devices` on the computer then lists the device.
+  - **Wi-Fi, with SSH,** which gives you the command line of the device on your computer.
+- The package, the file that installs Qubix OS. **There is no release to download yet.** You have two ways:
+  - **Build it** on your computer, from this repository. [Building](../make/set-up.md#what-you-need) says what to
+    install for that. It also needs `xz`.
+  - **Take one from an automatic build,** if you have a GitHub account:
+    [Ready-made programs](../develop/build.md#ready-made-programs) says where. Then follow
+    [Over Wi-Fi](#over-wi-fi) from step 2.
 
 ## Install
 
-**Over USB,** in the folder of the repository on your computer:
+### Over USB
 
-```sh
-./qubix package --install
-```
+1. Connect the device, as above.
+2. In the folder of the repository on your computer, type:
 
-This builds the package, copies it to the device and installs it. The first build takes some minutes.
+   ```sh
+   ./qubix package --install
+   ```
 
-> [!NOTE]
-> `./qubix push` is something else. It is for people who change Qubix OS itself: see
-> [Which command do I need?](../make/commands.md#which-command-do-i-need)
+   This builds the package, copies it to the device and installs it. The first build takes some minutes.
+3. Wait for `Installed Qubix OS on the device.`
+4. Restart the device once if you use Bluetooth. Wi-Fi reads its new settings only then.
 
-**Over SSH**, with your user and the address of the device:
+### Over Wi-Fi
 
-```sh
-./qubix package    # writes zig-out/package/qubix-os_0.1.0_arm64.deb
-scp zig-out/package/qubix-os_0.1.0_arm64.deb ada@192.0.2.7:
-ssh -t ada@192.0.2.7 sudo apt install ./qubix-os_0.1.0_arm64.deb
-```
+Use the name of your user and the address of the device instead of `ada@192.0.2.7`.
 
-`apt` also offers programs that some apps use, such as `python3` for Python. Those that are missing are
-installed too, so the device needs the internet for it. To leave them out, add `--no-install-recommends` to `apt install`.
+1. Build the package, in the folder of the repository:
 
-**Restart the device once** after the first installation if you use Bluetooth. Wi-Fi reads its settings only then.
+   ```sh
+   ./qubix package
+   ```
+
+   It writes `zig-out/package/qubix-os_0.1.0_arm64.deb`.
+2. In the folder with that file, copy it to the device and install it:
+
+   ```sh
+   cd zig-out/package
+   scp qubix-os_0.1.0_arm64.deb ada@192.0.2.7:
+   ssh -t ada@192.0.2.7 sudo apt install ./qubix-os_0.1.0_arm64.deb
+   ```
+
+3. Restart the device once if you use Bluetooth.
+
+`apt`, the program that installs packages, also installs programs that some apps use, such as `python3` for Python. For those
+that are missing the device needs the internet. To leave them out, add `--no-install-recommends` after `apt install`.
 
 ## Open it
 
-Choose the **Qubix** tile in the stock launcher. Apps that you opened there close. If the tile isn't there, restart the
-device, or run `qubix launcher open qubix` over SSH.
+Choose the **Qubix** tile in the stock launcher. Apps that you opened there close. The first time, a greeting
+[teaches you the keys](first-steps.md).
+
+If the tile isn't there, restart the device, or type `qubix launcher open qubix` over SSH.
+
+**Back to the stock launcher:** in Qubix OS, open Settings, Launcher, **Stock launcher**, and choose Open.
 
 The next start of the device still opens the stock launcher, so you can try Qubix OS without deciding anything.
-[Using Qubix OS](README.md) explains the rest.
-
-**Back to the stock launcher:** Settings, Launcher, **Stock launcher**.
 
 ## Choose which one starts
 
 ![Settings, Launcher: Start with is set to Qubix](../pictures/settings-launcher.png)
 
-In Qubix OS: Settings, Launcher, **Start with**. Press Z for the stock launcher or C for Qubix. It counts from the next
-start of the device.
+1. In Qubix OS, open Settings, Launcher.
+2. On **Start with**, press **C** for Qubix or **Z** for the stock launcher.
 
-The same as a command, in Terminal, over SSH or with `adb shell`:
+It counts from the next start of the device. The same as a command, in Terminal, over SSH or with `adb shell`:
 
 | Command | What it does |
 | --- | --- |
@@ -104,37 +104,50 @@ Next boot  Qubix
 
 ## Update
 
-Install the newer package in the same way. Your apps, settings and files stay. Over SSH, add `--reinstall` to `apt install` if
-the version number is still the same, or `apt` keeps the old one; `./qubix package --install` does that by itself. A running Qubix OS goes on with the version before, so nothing that you have open
-is lost. The new one starts with the device, or after `systemctl --user restart qubix.service`, which closes your apps.
+Install the newer package [in the same way](#install). Your apps, settings and files stay.
 
-An update of the stock launcher doesn't take the screen from Qubix OS.
+- **Over Wi-Fi,** add `--reinstall` after `apt install` if the version number is still the same, or `apt` keeps the old
+  one. Over USB this isn't needed.
+- **A running Qubix OS** goes on with the version before, so nothing that you have open is lost. The new one starts with
+  the device, or after `systemctl --user restart qubix.service`, which closes your apps.
+- **An update of the stock launcher** doesn't take the screen from Qubix OS.
 
 ## Remove
 
-```sh
-sudo apt remove qubix-os          # over SSH
-adb shell apt-get remove -y qubix-os    # or over USB
-```
+1. Type one of these on your computer:
 
-The stock launcher comes back at once and starts with the device again. Typed in Qubix's own Terminal, the command
-removes the package, and Qubix OS stays on the screen until you restart the device. Restart once in any case, so that
-Wi-Fi uses its own settings again.
+   ```sh
+   ssh -t ada@192.0.2.7 sudo apt remove qubix-os    # over Wi-Fi
+   adb shell apt-get remove -y qubix-os             # or over USB
+   ```
 
-**Your files stay**, see below. To delete them too, look through these folders first and then remove
-`~/.config/qubix`, `~/.local/share/qubix` and `~/.local/state/qubix`.
+   The stock launcher comes back at once, and starts with the device again.
+2. Restart the device once, so that Wi-Fi uses its own settings again.
 
-## Your files
+You can also type `sudo apt remove qubix-os` in Qubix's own Terminal. Qubix OS then stays on the screen until you restart the
+device.
 
-Recordings, photos, notes and songs are in the folders of your home folder that
-[Using Qubix OS](first-steps.md#where-your-files-are) lists. Settings are in `~/.config/qubix`, and installed apps in
-`~/.local/share/qubix/apps`.
+**Your files stay:** recordings, photos, notes and songs in [your home folder](first-steps.md#where-your-files-are), and
+also settings and installed apps. To delete those too, look through the folders first, and then remove `~/.config/qubix`,
+`~/.local/share/qubix` and `~/.local/state/qubix`.
 
-**If you develop on the device:** a [test copy](../make/commands.md#which-command-do-i-need), which `./qubix push` sends, keeps its files
-apart in `~/qubix-dev/home`. To take them along, copy them once as your user, before you open Qubix OS:
+## What changes on the device
 
-```sh
-cp -an ~/qubix-dev/home/. ~/    # never replaces a file that is there already
-```
+The package takes 3 MB to download and 55 MB of storage.
 
-You can go on using a test copy beside Qubix OS. When it stops, the launcher from before comes back.
+| It adds | For |
+| --- | --- |
+| `/usr/lib/qubix` | Qubix OS and its apps |
+| `/usr/bin/qubix` | the command that [chooses the launcher](#choose-which-one-starts) |
+| a **Qubix** tile in the stock launcher | opening Qubix OS |
+| three user services, and a small addition to that of the stock launcher | only one launcher uses the screen at a time |
+| one file in `/usr/lib/firmware/updates/brcm` | Wi-Fi and Bluetooth take turns on their one antenna. Without it, music from a phone breaks off. It counts from the next restart on |
+| a rule for Wi-Fi, restarting, turning off and the logo at the start | Settings does the first three without a password, and Qubix OS ends the logo when it is ready |
+
+**It doesn't change** the stock launcher's files, your saved networks, passwords or anything in `/boot`. After the
+installation the device looks as before, with one more tile. Bluetooth in the stock launcher should get steadier too, as
+the file counts for the whole device. If your image already has a file of that name, it stays as it is.
+
+If something goes wrong, look in [Problems](problems.md#installing-and-starting).
+
+Next: [First steps](first-steps.md) · Back to [Use Qubix OS](README.md)

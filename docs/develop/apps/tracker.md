@@ -1,29 +1,39 @@
 # Tracker
 
-## Design
+Makes a loop of chip music on one screen. [Source](../../../apps/tracker) · [how to use it](../../use/apps/tracker.md)
 
-| Playing |
-| --- |
-| ![The sample pattern playing at step 05](../../pictures/tracker.png) |
+![The sample pattern playing at step 05](../../pictures/tracker.png)
 
-**Built: the first version.** Four parts by 16 steps, saved in `~/tracker/p01.txt` after
-each edit. The sound is made by the app: band-limited square waves, a triangle and a noise
-drum, mixed so it never clips. On the device it plays through `pacat`; on macOS through
-`afplay`. `tracker --export song.wav` writes the loop to a file. It keeps playing in the
-background while another app is in front. `+` and `-` change a note by a semitone, or a drum
-hit to the next or previous sound: kick, snare, hat and tom. The title names the pattern and
-its tempo, `tracker / p01 120 bpm`, beside the device status. A file that can't be read
-whole is left as it is, and `--export` then writes nothing. Tested by measuring the
-exported sound; nobody has listened to it on the device yet.
+## What it does now
 
-Edit a repeating pattern on one screen. Each row is a musical part.
-The 16 columns are steps in time, read from left to right in groups of four.
-A filled cell plays a note or drum hit. The line below the grid shows the selected
-step, part, pitch and sound.
+- The grid has four parts, one in each row: Lead, Echo, Bass and Drum. Its 16 columns are the steps, in groups of four.
+- The line below the grid names the selected step, its part, its note and its sound.
+- `+` and `-` change a note by a semitone, from C1 to C7. In the drum row they go through kick, snare, hat and tom.
+- It plays on behind other apps.
+- The title has the name of the pattern and its speed, such as `tracker / p01 120 bpm`.
 
-![Sketch of the four-part step grid with E5 selected on the first step of the lead](../../pictures/sketch-tracker.png)
+## Decisions
 
-Use `F/X` to change parts and `Z/C` to move between steps. Enter adds or removes
-a note. Press `+` or `-` to change the pitch by a semitone or choose a different
-drum sound. Space starts or stops the loop. For example, raise the first note
-three semitones from E5 to G5, then add a drum hit on step 06.
+| Choice | Why |
+| --- | --- |
+| One screen for everything | You see and change the whole loop at once |
+| The app makes its sound itself, always the same from the same pattern | Tests can compare it |
+| The pattern is a small text file | You can read it and change it by hand |
+| A file that can't be read whole stays as it is, and `--export` then writes nothing | The app shows its sample then, and an export of another tune is no export |
+
+## How it works
+
+| File | What it does |
+| --- | --- |
+| [pattern.zig](../../../apps/tracker/src/pattern.zig) | the pattern and its file. Its first lines describe the format |
+| [synth.zig](../../../apps/tracker/src/synth.zig) | the sound: two square waves, a triangle, and a drum of noise and a falling tone, at 44.1 kHz. The square waves are band-limited, so high notes stay clean |
+| [player.zig](../../../apps/tracker/src/player.zig) | makes the sound a little ahead, and says which step is heard now |
+| [screen.zig](../../../apps/tracker/src/screen.zig) | the grid and the keys |
+| [wav.zig](../../../apps/tracker/src/wav.zig) | `qubix-tracker --export song.wav 8` writes the loop 8 times into a file. Without a number it writes it 4 times |
+
+## Tested
+
+- By measuring the exported sound.
+- **Not tried:** listening to it on the device.
+
+Next: [Store](store.md) · [All apps](README.md)

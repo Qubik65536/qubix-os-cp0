@@ -1,18 +1,80 @@
 # Editor
 
-![The same line in Edit with the cursor after the semicolon](../../pictures/editor-edit.png)
+![A small program in Edit, with the cursor after the semicolon in line 5](../../pictures/editor-edit.png)
 
-Edits text and code, with colours for common languages. A file opens in **View**, where F X Z C
-move. **Enter** starts typing, and Esc goes back to View.
+Editor writes notes and changes text files. It colours program code.
 
-| Keys | |
+It has two sides. **View** is for reading: the letters F X Z C move. **Edit** is for typing.
+
+## Keys
+
+| Key in View | What it does |
 | --- | --- |
-| Ctrl+S | save |
-| Ctrl+Z · Ctrl+Y | undo · redo |
-| Ctrl+F · Ctrl+H | find · replace |
-| Ctrl+G | go to a line |
-| Ctrl+Tab | next open file |
+| **F X Z C** | move |
+| **Enter** | start typing |
+| **Esc** | leave Editor |
 
-- The tile opens `~/notes.md`. Open other files from Files.
-- Unsaved work is kept in `~/.local/state/qubix/editor`, and Editor offers it again after a crash.
+| Key in Edit | What it does |
+| --- | --- |
+| **Fn+F X Z C** | move |
+| **Esc** | back to View |
+| **Tab** | move the text in by four spaces |
+| **Ctrl+Space** | switch between English and [Chinese](../typing.md#chinese) |
+
+| Key in both | What it does |
+| --- | --- |
+| **Ctrl+S** | save |
+| **Ctrl+Z** · **Ctrl+Y** | undo · redo |
+| **Ctrl+C** · **Ctrl+X** · **Ctrl+V** | copy · cut · paste. Copy and cut take the whole line, or what you selected |
+| **Ctrl+M** | start to select: set a mark, then move. Ctrl+M again ends it |
+| **Ctrl+F** | find |
+| **Ctrl+G** | go to a line by its number |
+| **Ctrl+Tab** | the next open file |
+| **Fn+L** · **Fn+M** | a page up · a page down |
+
+## How to
+
+### Write a note
+
+1. Open Editor. Your note `notes.md` opens. The first time it is empty.
+2. Press **Enter** and type.
+3. Press **Ctrl+S** to save.
+4. Press **Esc** for View, and **Esc** again to leave.
+
+### Open another file
+
+Select it in [Files](files.md) and press **Enter**. The names of the open files stand at the top.
+
+### Find and replace
+
+![Find square: two matches in view, 3 of 3](../../pictures/editor-find.png)
+
+1. Press **Ctrl+F** and type what you look for.
+2. Press **Enter** for the next place. The numbers say where you are, such as `3 / 3`.
+3. To replace, press **Ctrl+H** and type the new text. **Enter** replaces this one, **Fn+X** skips it, and **Ctrl+A**
+   replaces all.
+4. Press **Esc** to go back.
+
+### Leave with unsaved changes
+
+Editor says `Unsaved changes`. **Ctrl+S** saves everything and leaves. **Esc** leaves without saving, and the changes are
+lost.
+
+## If it doesn't work
+
+| What you see | What to do |
+| --- | --- |
+| Letters move the cursor | You are in View. Press Enter |
+| `Unsaved draft of` and a name | Editor closed before you saved. **Enter** brings your text back, and Esc throws it away |
+| `It is larger than 256 KiB.` | The file is too large for Editor |
+| `It has NUL bytes, so it isn't text.` | Editor opens only text, not pictures or songs |
+| `6 files are open already` | Leave Editor and open the file again |
+
+## Good to know
+
+- **Files:** the tile opens `~/notes.md`. Unsaved work is kept in `~/.local/state/qubix/editor`, about three seconds after
+  your last change.
 - **Limits:** text files up to 256 KiB, and six open files.
+- **Colours** for Zig, C, C++, Rust, OCaml, Python, shell scripts, Markdown, JSON, TOML and YAML.
+
+Next: [Calculator](calculator.md) · Back to [The apps](README.md)

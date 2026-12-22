@@ -1,23 +1,21 @@
 # Templates
 
-## App templates
+What `./qubix new` copies when somebody makes an app: a small starter, or the catalogue of 72 demos, each in four languages.
+Source: [templates](../../../templates) and [app.ml](../../../scripts/qubix/lib/app.ml).
 
-**Built.** `./qubix new <language> <app>` creates a small working app with tests, in Zig,
-C++, Rust or OCaml: Counter. Run it with `./qubix run <app>` and test it with
-`./qubix test <app>`, without touching a demo index. The entry point only registers the root
-with the kit ([Starting an app](components.md#starting-an-app)). The screen has the keys and `view`, and the
-model has the count and its limits. Both have tests: in the same file in Zig and Rust, in `test/`
-in C++ and OCaml. A developer tests Counter directly, or opens it from another app's menu without
-changing it. Tested headless in each language. The four draw the same frames after the same keys,
-which `./qubix compare` checks.
+## What it does now
 
-Counter opens with a count of 7. Z/C or Left/Right change the count by one within 0 to 65535.
-Enter asks whether to reset it, with Keep selected first, and Reset sets it to 0. Esc closes the
-question, then leaves the screen, which ends the app at the root. The tests change the count,
-and check the limits, the question and Esc.
+### App templates
 
-**Built (decided on Dec 22, 2026): a light structure.** A new app shows where a second screen and
-its data go, and brings a guide of its own:
+| Command | What you get |
+| --- | --- |
+| `./qubix new <language> <app>` | the **starter**: Counter, a small app with tests, in `zig`, `cpp`, `rust` or `ocaml` |
+| `./qubix new <language> <app> --catalogue` | the **catalogue**: 34 examples and recipes, and 38 components, each in its own file |
+
+[Your first app](../../make/first-app.md) shows how to use the starter.
+
+**Counter** opens with a count of 7. Z and C, or Left and Right, change it by one within 0 to 65535. Enter asks whether to reset it, with Keep selected first. Esc closes the question, and then the screen, which ends the app. Its parts have places that stay when the app
+grows:
 
 ```text
 my-app/
@@ -32,131 +30,77 @@ my-app/
   test/           where the language keeps its tests apart
 ```
 
-The kit has the theme, the bars, the keys and the emulator, so an app needs no folders for them.
-**Why not one file?** It gets hard to read as the app grows. `./qubix new` writes the app's name and
-the way to this repository into both guides. No screen shows the summary, the author or the licence
-yet. An app outside this repository can't fetch the kit yet, so tests on GitHub for new apps come
-with the first release.
-
-The first edit changes what Counter shows in its `view`, what a key does in its handler, or a rule
-in the model, together with its test, and nothing else. The next step opens Counter from a menu:
-the entry point registers a menu with a page for each screen, as Tools in the
-[examples](../../../kit/examples/tools) does with two counters that keep their own counts.
-
-`./qubix new <language> <app> --catalogue` creates the interactive catalogue of the
-[Qubix kit](../../../kit/kit.zig) instead: the 34 kit examples and recipes and the 38 components,
-each in its own file. Run the app in the emulator, try a demo, then edit its source in the language you
-chose. All four draw the same frames, which `./qubix compare` checks. The
-[offline browser catalogue](emulator.md#browser-catalogue) (`zig build catalogue`) shows the
-same demos without building anything. The choice affects new projects only. The C++, Rust and
-OCaml apps take their binding from the kit, so a new app has no copy of its own
-([Sharing language bindings](components.md#sharing-language-bindings)).
+`./qubix new` writes the app's name and the way to this repository into both guides. In C++, Rust and OCaml the [binding](components.md#sharing-language-bindings) comes from the kit, so an app has no copy of its own.
 
 ### Catalogue entries
 
-**Built.** One index describes all 72 demos: each demo's file gives its name, category, kind,
-the public names it uses, other search terms, and its use, keys and expected result. It says
-which of four kinds it is, and the guide shows the kind above the source path:
+![Catalogue with Input selected](../../pictures/sketch-catalogue.png)
 
-- **Kit component**: the kit draws it, and the demo gives it values and keys, as Slider and Tabs.
-- **Kit helper**: the kit does the work, such as reading a key or drawing pixels, as Key events
-  and Shapes.
-- **Recipe**: the demo builds it from simpler parts of the kit, as Command and Tree. To reuse
-  it, copy the file.
-- **Simulation**: the effect is pretend, as the copy of Clipboard and the insert of Editor.
+*Sketch. The built catalogue looks alike.*
 
-No entry is a sketch. Search compares names, public names and terms in lowercase, without
-underscores, spaces or dashes, so `list_window`, `listWindow` and `list window` find Virtual
-list, and a qualified name such as `kit.ListState` also matches by its last part. Names come
-first, then a public name that is the query, then the rest. The public names are spelt as in Zig;
-the C++, Rust and OCaml bindings use the same names in their own case.
+- **The first screen** has the categories as tiles, on two pages that turn as on [Home](home.md). Enter opens a list, and Enter there a demo.
+- **Space** searches all demos by name, such as `motion`, or by a function of the kit, such as `drawTile`. Esc goes back and keeps the search text.
+- **A demo** keeps every key but Esc, as an app would. A component shows its states along the top, itself in the middle, and the result of the last key under it.
+- **Fn+H** opens its guide: when to use it, its keys, what to check, its kind, and the file with its source. Z and C pick a state there, such as Disabled.
+- **Title bar, Key hints and Page dots** change the real part at its own place on the screen, with a small label `live demo` that points at it.
 
-The [browser catalogue](emulator.md#browser-catalogue) runs the Zig catalogue app itself
-through WebAssembly, so its demos, keys and frames are those of the app. Beside the screen it
-shows the entry in front: its kind, its public names with links into the kit, its keys and what
-to check, its example in each language, a stable link such as `#slider` and a reset. Buttons send
-the device events of the emulator's panel, arrows stand in for Fn with F, X, Z and C, and F1 for
-Fn+H. What differs from the device is listed on the page: the clock stays at 14:07 and nothing is
-saved. Tested by the page's checks, which open all 72 entries and their guides in both themes.
-The [component reference](../../make/components.md) gives each component and control
-its defaults, who keeps its state, what it answers, its keys and hints, and its limits. The tests
-of scripts/qubix check it against the kit, so it can't drift.
+Each demo is one of four kinds, and its guide says which:
 
-Give every shared launcher, OS and bundled app component its own working
-demo. Use the same [Zig widgets](../../../kit/widgets.zig) and inputs as the
-original screen. Other languages call them through the kit bindings. Keep
-the size, font, colours and spacing. Put instructions outside the widget.
-
-**In place.** *Built; decided Dec 21, 2026.* Title bar, Key hints and Page dots show the
-real component at its own place on the screen, with a small `live demo` label that points at
-it, and the demo's keys change it while you watch: the signal, battery, charging and clock in
-Title bar, the hints of Home, Search and an app in Key hints, and the number of pages in Page
-dots. The guide (Fn+H) carries the instructions, so the screen doesn't. Other entries show
-their component on a screen of their own.
-
-| Sketch · Icons | Sketch · Tiles | Sketch · List |
+| Kind | What it means | Example |
 | --- | --- | --- |
-| ![Settings icon centred at its original size](../../pictures/sketch-catalogue-icon.png) | ![Full Home grid with Settings selected](../../pictures/home.png) | ![Scrolled Search list with SSH selected](../../pictures/sketch-catalogue-list.png) |
+| Kit component | the kit draws it, and the demo gives it values and keys | Slider, Tabs |
+| Kit helper | the kit does the work, such as reading a key or drawing pixels | Key events, Shapes |
+| Recipe | the demo builds it from simpler parts. To reuse it, copy the file | Command, Tree |
+| Simulation | the effect is pretend | the copy of Clipboard, the insert of Editor |
 
-**Centred.** Show one icon at its original size in the middle of the
-screen. Use `Z/C` to browse icons and Tab to see one in its app placeholder.
-
-**Full screen.** Tiles shows the complete Home grid. Use `F/X/Z/C` to move
-between tiles and across pages. List shows the full Search screen. Type
-to filter and use Fn with the up and down arrows to scroll. In either demo,
-Enter opens a placeholder and Esc restores the selection. Keep instructions
-in the guide so the demo uses the entire display.
-
-| Sketch · Six categories per page | Sketch · Search across categories |
-| --- | --- |
-| ![Catalogue with Input selected](../../pictures/sketch-catalogue.png) | ![A search for motion finds the Motion demo](../../pictures/sketch-catalogue-search.png) |
-
-Use `F/X/Z/C` to select a category. The kit and the proposed components
-are two pages that turn as on [Home](home.md): `C` past the right edge
-opens the components, `Z` comes back, and page dots show where you are.
-Tab has no job here. Each category has its own icon. Example lists show
-names only, because an icon in Qubix stands for an app. Enter opens a list. Use `F/X` to move
-and Enter to try a demo. From the grid or a list, press Space to search all
-categories. Type a name such as `motion` or a kit function such as `drawTile`.
-Use Fn with the arrows while typing. Esc returns to the same selection and
-keeps the search text. Esc again closes search.
-
-**Built.** These screens are built with the [Ui](components.md#layout-and-components) in all four
-languages, and the browser catalogue draws them with the same Zig functions. Search is
-the kit's text field, so `Ctrl+Space` types Pinyin there as in [Search](search.md), and the
-title shows the input language, such as `find EN`. As on Home, a held Space opens search
-once and types nothing until it is released. A category's list fills the screen with five
-rows, and search shows four under its field, with the hints `ent open`, `fn+f/x move` and
-`esc back`. The guide shows when to use the demo, its keys and what to check, a small gap
-apart, then the kind of demo and the source path at the bottom in the highlight colour. Tested
-headless in each language and compared pixel by pixel with `./qubix compare`; not yet on the
-device.
-
-| Sketch · Parts counter | Sketch · Palette |
-| --- | --- |
-| ![Parts counter with Washers selected and seven parts in total](../../pictures/sketch-catalogue-counter.png) | ![Four colour roles in the active theme](../../pictures/sketch-catalogue-palette.png) |
+The [browser catalogue](emulator.md#browser-catalogue) runs the same app without building anything. The page lists what differs from the device: the clock stays at 14:07, and nothing is saved.
 
 ### Catalogue coverage
 
-The catalogue has 72 entries. The 34 kit examples and recipes below
-share an index with the [38 components](components.md#component-reference).
-Coverage follows the public kit as it grows.
-Each example should give the reader a key to try, a visible result to check
-and a source module to edit. Recipes combine simpler examples into small apps.
-
-| Category | Examples | Try it |
+| Category | Demos | Try it |
 | --- | --- | --- |
-| [Widgets](../../../kit/widgets.zig) | Title bar, key hints, page dots, tiles, list, empty state | Change page and check the active dot. Empty a list and clear the filter. |
-| [Input](../../../kit/event.zig) | Text entry, key events, modifiers, hold key | Type `fxzc` as text. Switch input with `Ctrl+Space` and enter `A你好B`. Compare a tap with a hold and inspect modifier flags. |
-| [Drawing](../../../kit/canvas.zig) | Shapes, blending, clipping, RGB565, hit test, frame size | Move a shape past an edge. Double the render scale and check that the frame uses four times as many bytes. |
-| [Style](../../../kit/theme.zig) | Palette, [icons](../../../kit/icon.zig), [fonts](../../../kit/font.zig), [wallpaper](../../../kit/wallpaper.zig), alignment, theme files | Switch themes, browse every colour role and compare missing and duplicate roles. |
-| [Runtime](../../../kit/app.zig) | Motion, [date math](../../../kit/date.zig), battery, caps, device status, app lifecycle | Pause an animation. Change simulated status and check that the next frame reflects the event. |
-| [Recipes](../apps/README.md#apps) | Parts counter, stopwatch, arithmetic, search, form, event log | Cancel a reset. Reject an invalid quantity without losing the last valid value. |
+| [Widgets](../../../kit/widgets.zig) | Title bar, key hints, page dots, tiles, list, empty state | Change page and check the active dot. Empty a list and clear the filter |
+| [Input](../../../kit/event.zig) | Text entry, key events, modifiers, hold key | Switch input with Ctrl+Space and enter `A你好B`. Compare a tap with a hold |
+| [Drawing](../../../kit/canvas.zig) | Shapes, blending, clipping, RGB565, hit test, frame size | Move a shape past an edge. Double the render scale: the frame uses four times as many bytes |
+| [Style](../../../kit/theme.zig) | Palette, icons, fonts, wallpaper, alignment, theme files | Switch themes and look at every colour role |
+| [Runtime](../../../kit/app.zig) | Motion, date math, battery, caps, device status, app lifecycle | Pause an animation. Change the simulated status and look at the next frame |
+| Recipes | Parts counter, stopwatch, arithmetic, search, form, event log | Cancel a reset. Give an invalid quantity: the last valid value stays |
+| Actions | Button, checkbox, switch, clipboard, rating, toolbar | Press Enter twice while a save runs. Only one starts |
+| Fields | Slider, number input, radio, select, time field, colour picker, date picker | Cancel a selection. Cross midnight |
+| Navigation | Tabs, menu, accordion, command, steps, scroll view | Type a command that doesn't exist, then delete it |
+| Feedback | Alert, progress, spinner, notification, badge, skeleton, message | Compare loading, empty and loaded rows |
+| Views | Dialog, sheet, popover, image, editor, split view | Cancel, and check where the focus returns |
+| Data | Table, tree, chart, virtual list, diff, description list | Jump to row 1,000 and page back, with only the rows in view made |
 
-For each public feature, identify the demo that exercises it. A single demo
-can cover several functions. Image draws its covers as pictures computed by the app
-(`Canvas.image`), and Icons shows the format of an app's `icon.txt`. Running another
-program in front (`.open`) is for Qubix OS itself, so the catalogue has no demo of it. For example, Shapes should exercise fills, outlines,
-corners and polygons. Keep controls, results and error cases consistent across
-the four languages. Use the [emulator panel](emulator.md#the-side-panel)
-for device events so the examples work without hardware.
+Running another program in front (`.open`) has no demo.
+
+## Decisions
+
+| Choice | Why |
+| --- | --- |
+| The starter is a small app, not the catalogue | You change it at once, without learning an index of demos |
+| Screens and model are apart, not in one file | One file gets hard to read as the app grows. The model's tests need no screen |
+| No folders for a theme, bars or keys | The kit has them |
+| One entry and one file for each demo | Other names are search terms: `Toggle` finds Button, `Confirmation` and `Focus trap` find Dialog |
+| Instructions are in the guide, not on the demo's screen | The demo can use the whole display, at the real size |
+| Lists of demos show names only | An icon in Qubix OS stands for an app |
+| The four languages draw the same frames | `./qubix compare` can check it |
+
+## How it works
+
+- **One index** describes all demos. Each demo's file gives its name, category, kind, the public names it uses, other search terms, its use, keys and expected result.
+- **Search** compares names, public names and terms in lowercase, without underscores, spaces or dashes. So `list_window`, `listWindow` and `list window` all find Virtual list, and `kit.ListState` also matches by its last part. Names come first, then a public name that is the
+  query, then the rest.
+- **To add a demo**, write its file in `src/demos` of all four templates and name it in their `demos` file. `./qubix compare` then checks that the four agree.
+
+## Tested
+
+Headless in each language. `./qubix compare` checks that the four starters, and the four catalogues with a state picked in every guide, draw the same frames after the same keys. The browser page checks itself, see
+[Build and test](../build.md#how-the-tests-work). The catalogue hasn't been tried as a whole on the device.
+
+## Ideas
+
+- Show the summary, the author and the licence of an app on a screen.
+- Let an app outside this repository fetch the kit, and with that tests on GitHub for new apps. It is meant to come with the first release.
+
+Next: [the emulator](emulator.md). Back to [Develop Qubix OS](../README.md).

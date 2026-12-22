@@ -1,35 +1,43 @@
 # Scope
 
-## Design
+A tuner, a waveform and a spectrum of what the microphone hears. [Source](../../../apps/scope) · [how to use it](../../use/apps/scope.md)
 
 | Tuner | Waveform | Spectrum |
 | --- | --- | --- |
 | ![446 Hz read as A4, 23 cents sharp](../../pictures/scope.png) | ![A clipped 440 Hz tone with flat peaks](../../pictures/scope-wave.png) | ![The spectrum of 446 Hz with its harmonics](../../pictures/scope-spectrum.png) |
 
-**Built: the first version.** The tuner finds the pitch with the YIN method, from the lowest
-note of a piano to the highest, A0 to C8; outside that range it says `No steady pitch`. The waveform
-triggers on a rising edge and shows clipping, and the spectrum comes from an FFT with a Hann
-window and a one-second peak hold. Space freezes all three views on the same samples, and
-F/X move the gate, the noise threshold, in steps of 6 dB. Below it the frequency and the
-note show `--`, and the tuner says `Below the gate`. The line of readings ends with the state,
-`LIVE`, `HOLD` or `CLIP`, as the title bar keeps the device status; the spectrum shows the gate
-as a dashed line and its level under the plot. The three plots are the app's own drawing,
-as the kit's chart has no logarithmic frequency scale, grid or peak hold. Tested headless
-with 440 Hz, 446 Hz, silence and a clipped tone.
+## What it does now
 
-Three full-screen views share the same microphone input. Press `Z` or `C`
-to change views. Space freezes the current samples so you can inspect the same instant
-in each view. Press Space again to resume.
+- **Tuner** names the nearest note, and how far off the sound is in cents. A cent is one hundredth of a semitone. It hears the
+  range of a piano, from A0 to C8, and otherwise says `No steady pitch`. With several tones at once, it may name another one than you expect.
+- **Waveform** shows the sound over time. Flat peaks mean that it is too loud for the input, which is called **clipping**.
+- **Spectrum** shows how strong each frequency is, and holds a peak for one second.
+- **F X** move the **gate** in steps of 6 dB, from -90 to -6 dBFS. dBFS counts down from the loudest value that a sample can have. A quieter sound gives
+  `Below the gate` in place of a note. The spectrum shows the gate as a dashed line.
+- The line of readings ends in `LIVE`, `HOLD` or `CLIP`.
 
-| Sketch · Tuner | Sketch · Waveform | Sketch · Spectrum |
-| --- | --- | --- |
-| ![A tone 24 cents above A4](../../pictures/sketch-scope-tuner.png) | ![A clipped signal with flat peaks](../../pictures/sketch-scope-wave.png) | ![A 446 Hz peak and its harmonics](../../pictures/sketch-scope-spectrum.png) |
+## Decisions
 
-- **Tuner** shows the nearest note to the strongest frequency. A cent is one hundredth
-  of a semitone. With several tones, the strongest one may be a harmonic.
-- **Waveform** shows how the signal changes over time. Flat peaks can indicate clipping.
-- **Spectrum** shows the level in each frequency band and briefly holds recent peaks.
+| Choice | Why |
+| --- | --- |
+| Space freezes the samples, not the picture | All three views then show the same moment |
+| The tuner uses the method YIN, which looks for the time after which the sound repeats | It still works when the peaks are cut flat |
+| `LIVE`, `HOLD` and `CLIP` stand in the line of readings | The title bar keeps the state of the device |
+| The app draws its plots itself | The kit's chart has no logarithmic scale for frequencies, no grid and no held peak |
 
-Press `F` or `X` to raise or lower the noise threshold. Hide the note and frequency
-below it. The level is in dBFS, decibels relative to the digital maximum.
-Check the readings with [known signals on the device](../hardware.md#to-check).
+## How it works
+
+| File | What it does |
+| --- | --- |
+| [scope.zig](../../../apps/scope/src/scope.zig) | the three views, from blocks of 4,096 samples at 48 kHz |
+| [pitch.zig](../../../apps/scope/src/pitch.zig) | finds the pitch, and its note and cents |
+| [fft.zig](../../../apps/scope/src/fft.zig) | the spectrum: a fast Fourier transform with a Hann window |
+
+`QUBIX_AUDIO_IN=tone:446` gives it a tone in place of the microphone.
+
+## Tested
+
+- **Headless**, without a screen, with 440 Hz, 446 Hz, silence and a clipped tone.
+- **Not tried:** known tones on the device. They are [to check](../hardware.md).
+
+Next: [Tracker](tracker.md) · [All apps](README.md)

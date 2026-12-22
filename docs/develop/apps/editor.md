@@ -1,87 +1,58 @@
 # Editor
 
-## Design
+Edits text and code. [Source](../../../apps/editor) · [how to use it](../../use/apps/editor.md)
 
 | View | Edit | Find | Pinyin |
 | --- | --- | --- | --- |
 | ![main.zig in View with line 5 selected](../../pictures/editor.png) | ![The same line in Edit with the cursor after the semicolon](../../pictures/editor-edit.png) | ![Find square with the third of three matches selected](../../pictures/editor-find.png) | ![nihao spelled after the semicolon, with six candidates above the line](../../pictures/editor-pinyin.png) |
 
-**Built: the first version, on the kit's [layout](../system/components.md#layout-and-components).** The `editor` tile on the page of code opens
-`notes.md` in the home folder; Files opens any file. Each file on the command line gets a
-tab, and Ctrl+Tab switches between them. View and Edit work as described below. Ctrl+S
-saves atomically and keeps the original if the save fails. A read-only file isn't replaced:
-the save says `no permission`. Files with CRLF line ends keep them, and one with both kinds
-keeps each, with a box for the CR. Ctrl+Z and Ctrl+Y undo and redo,
-Ctrl+F finds, ignoring case unless the query has a capital, and Ctrl+G jumps to a line. Zig,
-C, C++, Rust, OCaml, Python, shell, Markdown, JSON, TOML and YAML are highlighted. Esc in
-View warns once about unsaved changes. Files over 256 KiB and binary files are refused.
-Ctrl+H in Find replaces one match or, with Ctrl+A, all of them. Ctrl+M sets a mark for a
-selection, and Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste, with the clipboard that all apps
-share, as below. The bracket at the cursor and
-its partner are highlighted. Unsaved documents are kept as drafts in
-`~/.local/state/qubix/editor`, and after a crash Editor offers to recover them; a save that
-fails because the disk is full keeps both the file and the draft. Closing Editor in the
-[app switcher](../system/app-switcher.md) keeps the drafts too: a draft is written three seconds after
-the last change, and at once when Editor leaves the front. Line numbers show on the left,
-and a new line starts with the indentation of the line before, also after a blank line;
-after `{`, `(`, `[` or `:` it goes one level deeper, and a closing bracket moves its line
-back. Ctrl+Space switches Edit, Find and Replace between English and
-[Pinyin](../system/chinese-input.md#simplified-chinese-input), so `A你好B` goes into the document as UTF-8. A Chinese
-character takes two columns and moves as one; a character the font doesn't have shows as a
-box. Tested headless in both themes, and through the system as the emulator runs it; not
-yet on the device.
+## What it does now
 
-The tile says **editor**. Files open in **View**.
-The title and key hints show the current mode.
+- **Colours** for Zig, C, C++, Rust, OCaml, Python, shell, Markdown, JSON, TOML and YAML. The ending of the file name chooses them.
+- **Selecting:** Ctrl+M sets a mark, and what lies between it and the cursor is selected. Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste.
+  Without a selection they take the whole line, and pasting puts that above the line of the cursor.
+- **Finding** ignores the case of letters unless you type a capital. In Find, Ctrl+H opens Replace, for one match, or with Ctrl+A for all.
+- **Line numbers** stand on the left. The bracket at the cursor and its partner are marked.
+- **Tabs:** up to three show, with dots when more files are open. `*` marks a file with changes, and `~` ends a name that is too long.
+- **A Chinese character** takes two columns and moves as one. A character that the font doesn't have shows as a box.
+- **Pinyin** works in Edit, Find and Replace, and each keeps its own language. The title shows it, such as `editor / edit CN`.
+  While you spell a word, Esc drops the word first.
 
-| Sketch · View | Sketch · Edit | Sketch · Find |
-| --- | --- | --- |
-| ![View mode with F X Z C for movement and Enter to edit](../../pictures/sketch-editor-view.png) | ![Edit mode with a modified Zig file and a second tab for notes](../../pictures/sketch-editor.png) | ![Find with the second occurrence of square highlighted](../../pictures/sketch-find.png) |
+- **Saving:** a read-only file isn't replaced: `no permission`. A file keeps its line ends, also when both kinds are in it; a CR then shows
+  as a box. Esc in View warns once about unsaved changes.
+- **Copying:** what the clipboard of all apps refuses, such as text that isn't UTF-8, says `copied here only` and still pastes in Editor. Text
+  from another app gets the line ends of the file, and control characters other than tabs are left out.
 
-- In View, `F/X` moves up and down and `Z/C` moves left and right. Press
-  Enter to edit at the cursor. Esc goes back.
-- In Edit, letters type text. Hold Fn with the same four keys to move.
-  Esc returns to View and keeps unsaved changes. If a [Pinyin
-  composition](../system/chinese-input.md#simplified-chinese-input) is active, Esc cancels it first.
-- Open documents from Files. `Ctrl+Tab` switches documents and preserves each
-  cursor position and draft. Tab indents in Edit. `Ctrl+S` saves and `Ctrl+F` finds text.
-- Select, cut, copy and paste. Undo and redo changes. Find and replace text in the current file.
-- Show line numbers, jump to a line, indent automatically and highlight matching brackets.
-- Indent automatically. Enter keeps the indentation of the line above. It adds one level,
-  the width of a Tab, when the line before the cursor ends in `{`, `(`, `[` or `:`. Spaces
-  at the end don't count. Typing `}`, `)` or `]` on a line with only spaces before the cursor
-  moves the line back one level, never past column 0, then types the bracket. One undo takes
-  back the bracket and its change of indentation. A word spelled in Pinyin never indents:
-  its Enter only keeps the letters.
-- For example, in a Zig file type `fn main() {` and Enter: the cursor is at column 4. Type
-  `return;` and Enter: still column 4. Type `}`: the line is `}` at column 0. In Python,
-  Enter after `if x:` indents the next line too.
-- Highlight syntax, starting with Zig, C, C++, Rust, OCaml, Python, shell scripts, Markdown,
-  JSON, TOML and YAML.
-- Warn before discarding edits. Keep the original file intact if a save fails. Recover unsaved
-  edits after a crash.
+**New lines.** Enter keeps the indentation of the line above. After `{`, `(`, `[` or `:` it goes one level deeper. A closing bracket at the
+start of a line moves the line back one level, and one undo takes back both.
 
-Folder-wide search, a project browser and a view that compares file versions are outside
-the first release.
+## Decisions
 
-The details of the screens:
+| Choice | Why |
+| --- | --- |
+| A file opens in View. Enter goes to Edit, Esc comes back and keeps the changes | In View the plain keys F X Z C move. In Edit letters type, and Fn with the same keys moves |
+| Saving writes a new file and then renames it | A save that fails leaves the old file as it was |
+| A copy of unsaved work, a **draft**, is written 3 seconds after the last change, and at once when Editor leaves the front | A crash, an empty battery or closing Editor in the [app switcher](../system/app-switcher.md) loses little |
+| What you copy goes to the clipboard of all apps | You can paste it in [Terminal](terminal.md) |
 
-- The tabs are the kit's tabs for documents: up to three, around the current one, with page
-  dots when more are open. A name too long for its tab ends in `~`, and `*` marks unsaved
-  changes.
-- The text is Editor's own drawing, in rows of 16 pixels: six in View and Edit, five with
-  the field of Find or Go to line, and three in Replace, which shows the query above the
-  replacement. The count of matches, or `of 7` for the lines, stands beside the field.
-- Messages, the warning about unsaved changes and the question about a draft show as a
-  notification over the tabs, and the hint bar shows the keys that answer.
-- What Editor cuts or copies goes on the clipboard that all apps share, so it pastes in
-  [Terminal](terminal.md#design) too. Without a selection it is the whole line, and pasted in Editor that
-  goes above the cursor's line. Text that another app copied goes in at the cursor: its line ends
-  become the file's, and control characters other than tabs are left out. What the clipboard
-  refuses, such as text that isn't UTF-8, says `copied here only` with the reason, and still
-  pastes in Editor.
-- In Edit, the word being spelled is underlined at the cursor and the rest of the line moves
-  right to make room; the candidates show beside it, above the line when there is no room
-  below. Esc cancels the word first, and while a word is spelled no shortcut acts.
-- Edit, Find and Replace each keep their own input language, shown in the title, such as
-  `editor / edit CN`. Go to line takes digits only and stays in English.
+## How it works
+
+| File | What it does |
+| --- | --- |
+| [editor.zig](../../../apps/editor/src/editor.zig) | the tabs, the modes and the screen. It draws the text itself, in rows of 16 pixels |
+| [text.zig](../../../apps/editor/src/text.zig) | the text of one file, with up to 1,000 steps of undo |
+| [files.zig](../../../apps/editor/src/files.zig), [drafts.zig](../../../apps/editor/src/drafts.zig) | reading, saving, and the drafts. A draft is offered only while its file is as it was when the draft was written |
+| [find.zig](../../../apps/editor/src/find.zig), [syntax.zig](../../../apps/editor/src/syntax.zig) | finding, and the colours |
+
+`qubix-editor file …` opens each file in a tab. Files starts it like this, with one file.
+
+## Tested
+
+- **Headless**, without a screen, in both themes, and through the system as the emulator runs it.
+- **Not tried:** on the device.
+
+## Ideas
+
+Not built, and not part of the first release: searching a whole folder, a view of a project, and comparing two versions of a file.
+
+Next: [Python, OCaml, Rust and Go](code.md) · [All apps](README.md)

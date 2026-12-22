@@ -2,25 +2,56 @@
 
 ![Dice Cup, Pocket Radio and Star Chart below three installed apps](../../pictures/home-official.png)
 
-Apps from the official CardputerZero catalogue work in Qubix too. Those you install later show on
-Home, as in this picture; the ones in it are invented. Those that were there before Qubix are only in
-[all apps](../home.md#all-apps), and **Add to Home** in their menu puts them on Home. Each shows its own picture
-in the colours of your theme, or one of Qubix's icons when it has none that Qubix can read. Enter
-opens one. They weren't made for Qubix, so some keys differ:
+Apps from the official CardputerZero catalogue work in Qubix OS too. The apps in the picture are invented.
+
+## Keys
+
+They weren't made for Qubix OS, so some keys differ:
 
 | Key | What it does |
 | --- | --- |
 | **Esc**, tapped | whatever the app does with it |
-| **Esc**, held for 3 seconds | **closes the app** and goes Home; save your work first |
-| **Tab**, held for 3 seconds | locks the screen; the app waits |
-| **Fn+Tab** | the open apps; opening another one closes the official app |
+| **Esc**, held for 3 seconds | **closes the app** and goes Home |
+| **Tab**, held for 3 seconds | locks the screen. The app waits |
+| **Fn+Tab** | the [app switcher](../home.md#switch-between-apps). Opening another app closes the official one |
+| the orange keys for sound and brightness | work, but show no notice |
 
-No notice counts down while you hold a key. The orange keys for sound and brightness work, also
-without a notice. Apps for a terminal open in Terminal, with Terminal's keys.
+> [!WARNING]
+> Save your work before you hold Esc. No notice counts down, and the app closes.
 
-When an app fails at once, Home says so, such as `Pocket Radio ended: exit 1`.
+## How to
 
-Some apps for the caps run as root. Their packages allow that for themselves, so nothing asks for a
-password. **Not yet:** an app that needs one ends with that message.
+### Install one
 
-Tried on the device with Music, Piano, Compass, Keyboard Guide and SubG Chat.
+See [Store](store.md#install-an-app). It is on Home afterwards.
+
+### Put one on Home that was there before
+
+Apps that you had before Qubix OS aren't on Home at first.
+
+1. Press **A** on Home. [All apps](../home.md#all-apps) opens.
+2. Select the app and tap **Tab**.
+3. Choose **Add to Home**.
+
+## If it doesn't work
+
+| What you see | What to do |
+| --- | --- |
+| A message such as `Pocket Radio ended: exit 1` | The app stopped as soon as it started. It may need a cap, or a password: see below |
+| The app is gone after you opened another one | Only one official app can be open. Open it again |
+| Holding Esc doesn't close the app | It may run as the administrator, and then Qubix OS can't close it. Leave it with its own keys |
+
+## Good to know
+
+- **Pictures:** each app shows its own picture in the colours of your theme, or an icon of Qubix OS if its picture can't be
+  read.
+- **Apps for the command line** open in [Terminal](terminal.md), with the keys of Terminal.
+- **Some apps for the caps** run as the administrator of the system, called **root**. Their packages allow that, so nothing
+  asks for a password.
+- **Tried on the device:** Music, Piano, Compass, Keyboard Guide and SubG Chat.
+
+## Not yet
+
+An app that needs a password ends with the message above.
+
+Next: [Keyboard](keyboard.md) · Back to [The apps](README.md)

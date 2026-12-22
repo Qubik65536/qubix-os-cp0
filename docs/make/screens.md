@@ -1,19 +1,33 @@
 # Screens
 
-## The parts of an app
+How to build the screens of an app, one idea at a time: keys, looks, lists, text, values, questions,
+forms, pages, and a second screen. Make [your first app](first-app.md) before this.
 
-The code here is Zig, taken from the examples of the kit, which are built and tested with it.
-[The same in C++, Rust and OCaml](languages.md#the-same-in-c-rust-and-ocaml) says where to look for your
-language.
+The code is Zig, copied from the examples of the [kit](../words.md#making-apps), which are built and
+tested. [C++, Rust and OCaml](languages.md) have the same parts with names in their own style.
 
-### State, keys and the view
+## Reading the Zig here
 
-An app is a value that holds its **state**, and a few functions that the kit calls:
+| You see | It means |
+| --- | --- |
+| `const`, `var` | a name whose value stays, and one whose value may change |
+| `.none`, `.back` | one of a fixed set of choices |
+| `.{ .title = "find" }` | a value with named fields. Zig knows its type from the place where it stands |
+| `?u32` | a number, or `null` for nothing |
+| `a orelse b` | `a`, or `b` when `a` is `null` |
+| `if (a) \|x\| …` | when `a` isn't `null`, its value is called `x` |
+| `!void`, `try` | a function that can fail, and a call that passes the failure on |
+| `self: *App`, `self: *const App` | the app's own data, to change or only to read |
+
+## State, keys and the view
+
+An app keeps its **state**, the data that says how things are now. It has two functions that the kit
+calls:
 
 - `handleKey` gets each key, changes the state and answers what to do next: `.none` to stay, or
   `.back` to leave the screen. On the first screen, `.back` ends the app.
-- `view` says what the screen shows for the current state. The kit calls it for every new frame, so
-  you never draw over old parts.
+- `view` says what the screen shows for this state. The kit calls it for every new frame, so you
+  never clean up old parts.
 
 This is a whole screen, a stopwatch:
 
@@ -62,28 +76,18 @@ pub const Stopwatch = struct {
 };
 ```
 
-- **Keys and hints.** `kit.Bindings` names a key and its hint together. So the bar at the bottom
-  always shows the keys that work, and **Fn+H** lists them. `.press` acts once, `.repeatable` again
-  while the key is held.
-- **Letters for arrows.** The device has no separate arrow keys: they are Fn with F, X, Z and C. In
+- **Keys and hints belong together.** `kit.Bindings` pairs each key with its hint. So the bar at the
+  bottom always shows the keys that work, and **Fn+H** lists them. `.press` acts once, `.repeatable`
+  again and again while the key is held.
+- **Letters are arrows.** The device has no separate arrow keys: they are Fn with F, X, Z and C. In
   `kit.Bindings`, `.up`, `.down`, `.left` and `.right` also take these letters alone.
 - **Time.** `tickInterval` asks for a call of `tick` every so many milliseconds. `null` asks for
   none, and the app sleeps, which saves the battery.
+- **More keys than the bar has room for?** In `view`,
+  `b.help(&.{.{ .key = "ctrl+s", .action = "save" }})` adds them to Fn+H. The hints are in it
+  already.
 
-**More functions, if you need them.** The kit calls each one that your app has:
-
-| Function | When |
-| --- | --- |
-| `focused(self, on: bool)` | the app has left the front, or is back. End here what a held key started |
-| `changed(self) bool` | after each tick. `false` skips the new frame and saves the battery |
-| `start(self) kit.Action` | once, before the first event |
-| `levelChanged(self, level: kit.Level)` | an orange key has set the volume or the brightness |
-| `modifiersChanged(self, modifiers: kit.Modifiers)` | Ctrl, Alt, Shift, Sym or Fn went down or came up |
-
-This is for Zig. C++, Rust and OCaml have `focused` of these. The comment at the top of
-[app.zig](../../kit/app.zig) says more about each.
-
-The entry file gives the first screen to the kit:
+The entry file, `src/main.zig`, gives the first screen to the kit:
 
 <!-- from ../../kit/examples/tools/counter_main.zig -->
 ```zig
@@ -93,37 +97,33 @@ pub fn main(init: std.process.Init) !void {
 }
 ```
 
-**The keys that Qubix keeps:** Esc held for 3 seconds goes Home, Tab held for 3 seconds locks,
-Fn+Tab opens the running apps, Fn+J saves a screenshot, and the orange keys set the sound and the light.
-Tapped, Esc and Tab reach your app. The key that turns the screen on after the screen timeout doesn't.
-Keyboards connected over USB or Bluetooth work too, and your app does nothing for it. Only a simulated one has been
-tried on the device.
+**Qubix keeps some keys.** Esc held for 3 seconds goes Home, Tab held for 3 seconds locks, Fn+Tab
+opens the running apps, Fn+J saves a screenshot, and the orange keys set the sound and the light.
+Tapped, Esc and Tab reach your app. The key that turns the screen on again after the screen timeout
+doesn't.
 
-### The look
+**Other keyboards** over USB or Bluetooth type in your app too, and it does nothing for it. On the
+device, only a simulated one has been tried.
+
+## The look
 
 `b.text`, `b.row`, `b.column` and the components of the kit make the parts of a screen. The kit
 draws the title, the battery and the hints, and leaves 130 of the 170 pixels of height to you.
+[Layout](layout.md) says how parts share the room.
 
 **Never write a colour as a number.** Use a role of the theme, such as `.color(.highlight)` for what
 needs attention or `.color(.muted)` for what is less important. Then the app fits both themes and
-any later one. The [roles](../develop/principles.md#themes) are few; the demo Palette shows them.
+any later one. There are few [roles](../develop/principles.md#themes). The demo Palette shows them.
 
-To see what there is, make the catalogue: 72 small demos, each in a file of its own to copy from.
+**To see what there is**, open [the catalogue](catalogue.md): 72 small demos, each in a file of its
+own to copy from. The [component reference](components.md) has the limits and defaults of every
+part.
 
-```sh
-./qubix new zig my-catalogue --catalogue
-./qubix run my-catalogue
-```
+## Text and a list
 
-Or open it in a browser without building anything: [UI kit catalogue](../catalogue.html), with
-**Download raw file** on GitHub. The [component reference](components.md) has
-the limits and defaults of every part.
-
-### Text input and lists
-
-A `kit.TextField` keeps the typed text, and a `kit.ListState` which row is selected. Give each key
-to the field first. What it doesn't use goes to the list. This is the search of
-[Invite](../../kit/examples/invite/invite.zig):
+A `kit.TextField` keeps the typed text, and a `kit.ListState` which row is selected. **Give each key
+to the field first.** What it doesn't use goes to the list. This is the search of
+[Invite](../../kit/examples/invite/invite.zig), an example that finds a guest while you type:
 
 <!-- from ../../kit/examples/invite/invite.zig -->
 ```zig
@@ -147,7 +147,7 @@ fn findKey(self: *Invite, event: kit.KeyEvent) kit.Action {
 }
 ```
 
-Its view shows both, and an empty state when nothing matches:
+Its view shows both, and a sentence when nothing matches:
 
 <!-- from ../../kit/examples/invite/invite.zig -->
 ```zig
@@ -170,14 +170,111 @@ fn findView(self: *const Invite, b: kit.Builder) kit.Screen {
 }
 ```
 
-`.focus` says which field has the letters. Every field of the kit can also type Chinese, with
-Ctrl+Space, and your app does nothing for it.
+`.focus` says which field has the letters. Every field can also type Chinese, with Ctrl+Space, and
+your app does nothing for it.
 
-### Pages
+## A value that changes
 
-Home turns its pages with L and M and goes round: after the last page comes the first. Your app can do
-the same. Keep the page in a `kit.TabsState`, the state of tabs, and set `pages`. It is off unless you
-turn it on. The demo Page dots, in the catalogue, does it in each language.
+A **control** keeps a value together with its keys:
+
+| Control | Keys |
+| --- | --- |
+| `kit.SliderState`, `kit.StepperState` | Z and C move a number between two limits |
+| `kit.SwitchState`, `kit.CheckboxState` | Enter turns it on and off |
+| `kit.ChoiceState` | Z and C choose one of a few options |
+
+`handleKey` of a control answers `.changed` when the value has changed, `.used` when it took the key
+and nothing changed, such as at a limit, and `.ignored` when the key is for your screen, such as
+Esc. A text field answers the same way. `hints()` gives the hints of its keys.
+
+## A question
+
+Ask before something is lost. A `kit.Confirmation` is a question with two answers, and you name the
+one that is selected first. While it is open it takes every key. This is a counter with a stepper
+and such a question:
+
+<!-- from ../../kit/examples/tools/screens/counter.zig -->
+```zig
+pub fn handleKey(self: *Counter, event: kit.KeyEvent) kit.Action {
+    if (self.question) |*question| {
+        switch (question.handleKey(event)) {
+            .pending => return .none,
+            .cancelled => {},
+            .confirmed => self.parts.count.value = 0,
+        }
+        // The Esc that closes the question can't also leave the counter.
+        self.question = null;
+        return .none;
+    }
+    switch (self.parts.count.handleKey(event)) {
+        .changed, .used => return .none,
+        .ignored => {},
+    }
+    switch (self.keys.match(event) orelse return .none) {
+        .reset => self.question = .init(.{
+            .message = "Reset the count?",
+            .confirm_label = "Reset",
+            .cancel_label = "Keep",
+            // Keep is selected first, so a second Enter keeps the count.
+            .default_choice = .cancel,
+        }),
+        .back => return .back,
+    }
+    return .none;
+}
+```
+
+The view draws it with `.modal = if (self.question) |*question| b.dialog(question) else null`. Its
+hints replace those of the screen while it is open.
+
+## A form
+
+A `kit.Form` holds several fields. Each has a label and a control or a text field:
+
+<!-- from ../../kit/examples/invite/invite.zig -->
+```zig
+pub const Draft = kit.Form(.{
+    .note = kit.field("Note", kit.TextField.init(30)),
+    .guests = kit.field("Guests", kit.TextField.init(2)),
+});
+```
+
+The form gives each key to the selected field first. F and X, or the arrows where letters type, go
+to another field, and so does Tab. It tells you which field has changed:
+
+<!-- from ../../kit/examples/tools/screens/preferences.zig -->
+```zig
+pub const Controls = kit.Form(.{
+    .volume = kit.field("Volume", kit.SliderState.init(.{ .min = 0, .max = 100, .step = 10, .value = 70 })),
+    .brightness = kit.field("Brightness", kit.SliderState.init(.{ .min = 0, .max = 100, .step = 5, .value = 40 })),
+});
+
+pub fn handleKey(self: *Preferences, event: kit.KeyEvent) kit.Action {
+    switch (self.controls.handleKey(event)) {
+        .changed => |field| {
+            switch (field) {
+                .volume => self.pending_volume = self.controls.value(.volume),
+                .brightness => self.pending_brightness = self.controls.value(.brightness),
+            }
+            return .none;
+        },
+        .used => return .none,
+        .ignored => {},
+    }
+    if (keys.match(event) != null) return .back;
+    return .none;
+}
+```
+
+- `b.form(&self.controls)` draws a row for each field, and `self.controls.hints()` gives the hints.
+- Give `self.controls.textFocus()` to the screen as `.focus` when the form has text fields.
+- `reject(.guests)` marks a field as wrong and goes to it.
+
+## Pages
+
+Home turns its pages with L and M, and after the last page comes the first. Your app can do the
+same: keep the page in a `kit.TabsState` and set `pages`. This is the demo Page dots in Zig, C++,
+Rust and OCaml. A demo answers `.stay` where a screen of an app answers `.none`.
 
 <!-- from ../../templates/zig/src/demos/page_dots.zig -->
 ```zig
@@ -187,8 +284,6 @@ count: usize = 3,
 pub fn handleKey(self: *PageDots, event: kit.KeyEvent) Reply {
     if (self.pages.handleKey(event, self.count) != null) return .stay;
 ```
-
-A demo answers `.stay`. A screen of an app answers `.none`. The same in C++, Rust and OCaml:
 
 <!-- from ../../templates/cpp/src/demos/page_dots.cpp -->
 ```cpp
@@ -222,40 +317,23 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 | Key | What it does |
 | --- | --- |
-| L and M, Fn+L and Fn+M (Page Up and Page Down) | the page before, the next page |
+| L and M, or Fn+L and Fn+M (Page Up and Page Down) | the page before, the next page |
 | Z and C, or their arrows | the same, as in any tabs |
-| one of them, held | turns on, and stops at the first or the last page. Press again to go round |
+| one of them, held | goes on, and stops at the first or the last page. Press again to go round |
 
+- **Show the page.** In Zig, `.pages = .{ .count = 3, .current = self.pages.selected }` in the
+  screen draws the dots.
+- **Show the keys.** `pages.hints(count)` gives `z/c switch` and `l/m page` in Zig. In the other
+  languages write `l/m page` yourself.
 - **`wrap` off** makes the pages stop at both ends.
-- **Beside a text field** L and M must type. Give each key to the field first, as in the search above, and set
-  `typing` while the field has the focus. Then only the arrows, Page Up and Page Down turn.
-- **Show the page and the keys.** Give the number of pages and the current one to the screen, and it
-  shows the dots: `.pages = .{ .count = 3, .current = self.pages.selected }` in Zig. For the hints
-  `z/c switch` and `l/m page`, Zig has `pages.hints(count)`. In the other languages write `l/m page`
-  yourself.
+- **Beside a text field** L and M must type. Give each key to the field first, and set `typing`
+  while the field has the letters. Then only the arrows, Page Up and Page Down turn.
 
-### Forms
+## A second screen
 
-A `kit.Form` holds several fields. It moves between them, and tells you which one changed. From the
-same app:
-
-<!-- from ../../kit/examples/invite/invite.zig -->
-```zig
-pub const Draft = kit.Form(.{
-    .note = kit.field("Note", kit.TextField.init(30)),
-    .guests = kit.field("Guests", kit.TextField.init(2)),
-});
-```
-
-A field can also be a slider, a stepper, a switch, a checkbox or a choice. `b.form` draws the rows.
-[Controls, forms, questions and menus](how-an-app-works.md#controls-forms-questions-and-menus) shows the handling of keys,
-and a question before something is lost.
-
-### A second screen
-
-Add a file beside the first in `src/screens/`, and name it in the `test` block of `src/main.zig`, so
-that its tests run. The simplest way to open several screens is a menu, which keeps the state of
-each:
+1. Add a file beside the first one in `src/screens/`.
+2. Name it in the `test` block of `src/main.zig`, so that its tests run.
+3. Open both from a menu, which keeps the state of each:
 
 <!-- from ../../kit/examples/tools/app.zig -->
 ```zig
@@ -269,13 +347,21 @@ pub const App = kit.MenuApp("tools", .{
 });
 ```
 
-Give `App` to the kit in the entry file in place of the first screen. The screens don't change: Esc,
-which ended the app before, now goes back to the menu.
+4. In `src/main.zig`, give `App` to the kit in place of the first screen.
 
-### The icon and app.conf
+The screens stay as they are. Esc, which ended the app before, now goes back to the menu, on the
+same row. The menu shows its rows with Enter to open and Esc to quit. An app with a home of its own
+can use `kit.Navigation` instead: `open(.counter)` opens a screen, and `handleKey` gives `null` when
+the key is for your home.
 
-`icon.txt` is a picture made of text: 24 lines of 24 characters, where `#` is a pixel and `.` is empty. Edit it in
-any editor. `app.conf` has a line for each fact. This one is of GPS:
+[Tools](../../kit/examples/tools) is this app, with all its screens and tests.
+
+## The icon and app.conf
+
+**`icon.txt`** is a picture made of text: 24 lines of 24 characters, where `#` is a pixel and `.` is
+empty. Edit it in any editor.
+
+**`app.conf`** has a line for each fact. This one is of GPS:
 
 <!-- from ../../apps/gps/app.conf -->
 ```
@@ -287,11 +373,14 @@ icon = icon.txt
 background = yes
 ```
 
-**`background = yes`** lets the app work on while the user is elsewhere, as a recorder must. It gets
-its ticks but draws nothing and gets no keys. Every other app is paused when it leaves the front.
+| Line | What it does |
+| --- | --- |
+| `name`, `language` | must be there. The name is the one on the tile: up to 32 lowercase letters, digits and hyphens. It starts with a letter and doesn't end with a hyphen |
+| `icon` | the file with the icon |
+| `background = yes` | the app works on while the user is elsewhere, as a recorder must. Without it, the app is [paused](how-an-app-works.md#in-front-and-in-the-background) |
+| `keep-screen-on = yes` | the screen timeout waits while the app is in front, as for a camera or a clock. It uses the battery |
+| `version`, `summary`, `author`, `licence`, `title` | for [the Store](share.md) |
 
-**Save each change as it happens.** A paused app does nothing more, and the battery may run down before it comes back. When
-the user closes your app in the app switcher, `kit.run` returns and you have a second to finish.
+Home reads the first 2,048 bytes of the file. A line that starts with `#` is a comment.
 
-**`keep-screen-on = yes`** is for an app that is looked at without keys, such as a camera or a clock: the
-screen timeout waits while it is in front. It uses the battery, so leave it out otherwise.
+Next: [Files, hardware and tests](device.md). Back to [Make apps](README.md)

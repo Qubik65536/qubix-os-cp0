@@ -1,43 +1,46 @@
 # Search
 
-![The search screen: a prompt with the letter s, and four matching apps](../../pictures/search.png)
+Search finds apps, settings and guides by name. Space on Home and in All apps opens it.
+Source: [search.zig](../../../system/search.zig).
 
-Space opens a prompt. Type part of a name and press Enter. Names that start with your text come
-first. Moving needs Fn here, because plain letters are typed.
+| Apps | A setting among the results | A hidden app |
+| --- | --- | --- |
+| ![A prompt with the letter s, and matching apps](../../pictures/search.png) | ![Screen timeout selected below settings and ssh, with its value of 2 min](../../pictures/search-setting.png) | ![Hidden below the name of an app, and tab show on home in the hints](../../pictures/search-hidden.png) |
 
-**Why not search all the time?** The arrows are on letter keys. Plain letters can either move
-or type, not both. So home moves, and search types.
+## What it does now
+
+It finds every app, every row of Settings with Quick Controls, and the two guides, **Launcher tour** and **Keyboard guide**.
+Three results are in view.
+
+| Key | What it does |
+| --- | --- |
+| Letters and digits | type the name, up to 48 bytes |
+| Fn+F, Fn+X | the result above or below |
+| Fn+L, Fn+M | three results up or down. Both stop at the first and the last |
+| Enter | opens the app, the guide, or Settings on that row |
+| Tab | puts a **hidden** app back on Home |
+| Ctrl+Space | changes between English and [Pinyin](chinese-input.md). The title shows `find EN` or `find CN`, and the next search starts with the same one |
+| Esc | goes back to where Space was pressed |
 
 ### Settings in search
 
-| Settings among the results |
-| --- |
-| ![Screen timeout selected below settings and ssh, with its value of 2 min](../../pictures/search-setting.png) |
+The second line of a result says what it is: `App`, `Official app`, `Hidden`, `Guide`, or the place and the value of a setting, such as
+`Settings / Display` and `2 min`. So you can check a setting without opening it. Esc in Settings comes back to the search, with the
+query, the selection and the new value.
 
-**Built.** Space finds apps, every row of Settings and Quick Controls. Enter on a setting
-opens Settings on its row, and Esc brings back the query, the selection and the new
-value. Fn+L and Fn+M move three results. The input language switch is still planned.
-Tested headless.
+When nothing fits, the screen says `nothing has this in its name`.
 
-Space will search apps and individual [settings](../apps/settings.md#design) together.
-Names that start with the query still come first. An app that is [hidden](home.md#the-menu-of-a-tile)
-on Home shows **Hidden** instead of App, and Tab puts it back. Use the same
-[input language switch](chinese-input.md#simplified-chinese-input) as in other text fields.
+## Decisions
 
-Three results fit on screen. The second line shows **App** or the setting's
-category and current value. You can check a setting without opening it.
-
-![Search with a hidden app: Hidden below its name, and tab show on home in the hints](../../pictures/search-hidden.png)
-
-| Sketch · Search for `s` | Sketch · Return after changing the timeout |
+| Choice | Why |
 | --- | --- |
-| ![Settings and SSH appear as apps. Screen timeout shows Settings / Display and 2 min.](../../pictures/sketch-search-before.png) | ![The query is still s and Screen timeout is selected with its updated value of 5 min.](../../pictures/sketch-search-after.png) |
+| Search is a screen of its own | The arrows are on letter keys. A plain letter can move or type, not both. So Home moves, and Search types |
+| Moving needs Fn here | Plain letters are typed, also L and M |
+| Settings are among the results, with their values | You can check a setting without opening it |
+| Hidden apps are found, and Tab puts them back | Hiding only clears Home. There is always a way back |
 
-In this example, press `Fn+X` twice and Enter to open Display with Screen
-timeout selected. Tap `C` once to change it from 2 to 5 minutes. Esc returns to
-the same query and selected result with the new value.
+## Tested
 
-Use `Fn+F` or `Fn+X` to move up or down one result. `Fn+L` (Page Up) and
-`Fn+M` (Page Down) move three results at a time, stopping at the first or last
-match. Moving keeps the query intact. Plain letters, including L and M, type
-in the search field.
+Headless: tests run the real search with typed keys and compare its screens with saved pictures. Headless means without a display.
+
+Next: [Quick Controls](quick-controls.md). Back to [Develop Qubix OS](../README.md).

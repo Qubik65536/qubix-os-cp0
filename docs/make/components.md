@@ -1,15 +1,19 @@
 # Component reference
 
-Each public component of the kit, with its defaults, who keeps its state, what it answers, its
-keys and hints, and its limits. Each piece of code in a row is copied from a file the row links
-to, and `dune test` in [scripts/qubix](../../scripts/qubix) checks that it still is there, and that
-every component of the Ui and every control state has a row. The C++, Rust and OCaml bindings have
-the same parts under the same names in their own case, such as `move_by` and `List_state`.
+Every component of the kit: its defaults, what it answers, its keys and hints, and its limits. For a
+lesson, see [Screens](screens.md); to see them at work, open [the catalogue](catalogue.md).
 
-**States.** The app keeps each one in its own state, passes it the keys and decides what a
-change does, such as saving a setting. Each takes only the keys it has bindings for and gives
-the rest back, so Esc and Ctrl+C stay the screen's. Its hints come from the same bindings, so a
-remap moves the hint too.
+- **`ui.` is `b.` in your view.** A view that returns a screen makes the same components from its
+  builder, such as `b.list`. Two options differ there: `.density = .compact` or `.dense` for a list,
+  and `.check = .on` or `.mixed` for a checkbox.
+- **C++, Rust and OCaml** have the same parts with names in their own style, such as `move_by` and
+  `List_state`.
+- **The tables match the source.** Each piece of code in a row is in a file that the row links to. A
+  test checks it, and that no component is missing.
+
+**States.** Your app keeps them, gives them the keys, and decides what a change does, such as saving
+a setting. Each takes only its own keys and gives the rest back, so Esc and Ctrl+C stay yours. When
+you move a key, its hint moves too.
 
 | State | Defaults | Answers | Keys and hints | Limits |
 | --- | --- | --- | --- | --- |
@@ -25,9 +29,8 @@ remap moves the hint too.
 | [`Bindings`](../../kit/ui/bindings.zig) | `repeats: bool = false`: a `.press` acts once for each press, a `.repeatable` also while held | `match` gives the action of the first binding a key acts on, or null | `remap` moves a key and its hint, `relabel` and `group` change only the hint | `pub const max_hints = 8;` hints |
 | [`HeldKeys`](../../kit/held_keys.zig) | Follows no key | `filter` gives a key, or null for one pressed before; `handOver` gives the releases of the keys still down | None of its own | `pub const capacity = 8;` keys at once; the oldest goes |
 
-**Components.** They only draw: the app keeps what they show, such as a list state or a
-bool, and they take no keys. Past a limit the rest is left out, and the log of a development
-build says which limit and where.
+**Components.** They only draw and take no keys. Your app keeps what they show, such as a list state
+or a `bool`. What is past a limit is left out, and [the log says so](layout.md#limits).
 
 | Component | Defaults | What it shows | Limits |
 | --- | --- | --- | --- |
@@ -63,11 +66,13 @@ build says which limit and where.
 | [`ui.prompt`](../../kit/ui/prompt.zig) | `cursor: usize = 0` | A shell line: what was typed and what comes next | ASCII, one cell a byte |
 | [`b.stepper`, `b.choice`](../../kit/ui/builder.zig) | None | A `StepperState`'s number between marks, or a `ChoiceState` as a segmented control | None |
 
-**Layers.** The app names them and the kit places and paints them, in this order: sheets,
-popovers and open menus, then a dialog, then a notification. A dialog always keeps its room.
+**Layers.** Your app names them, and the kit places them, in this order: sheets, popovers and open
+menus, then a dialog, then a notification. A dialog always has its room.
 
 | Layer | Where | Keys | Limits |
 | --- | --- | --- | --- |
 | [`ui.dialog`, `ui.confirmation`](../../kit/ui/ui.zig) | In the middle, alone between the bars | Those of its `Confirmation` or `TabsState`, whose hints replace the screen's | A layer of its own, always kept |
 | [`ui.notification`](../../kit/ui/ui.zig) | Along the top of the content, a compact control high; it waits while a dialog is open | None: the focus stays where it was | One line, cut with ... |
 | [`ui.sheet`, `ui.popover`, `ui.menuLayer`](../../kit/ui/ui.zig) | Over the bottom of an element, beside it, or under or over a field where there is more room | Those of the screen's state | `const max_overlays = 6;` layers in a frame, one kept for a dialog |
+
+Next: [Helpers for apps](helpers.md). Back to [Make apps](README.md)

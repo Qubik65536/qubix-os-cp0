@@ -1,22 +1,22 @@
 # Radio
 
-## Design
+Plays FM, narrow FM and AM from a USB receiver, and shows the band around the station. [Source](../../../apps/radio) · [how to use it](../../use/apps/radio.md)
 
-| FM broadcast | Narrow FM, the narrow view | Stations |
-| --- | --- | --- |
-| ![98.500 MHz over a spectrum and a waterfall with three stations](../../pictures/radio.png) | ![145.500 MHz with the line of the squelch, and a second weaker station](../../pictures/radio-narrow.png) | ![Three saved stations, then the bands](../../pictures/radio-stations.png) |
+| FM broadcast | Narrow FM, the narrow view | Stations | FM in the orange theme |
+| --- | --- | --- | --- |
+| ![98.500 MHz over a spectrum and a waterfall with three stations](../../pictures/radio.png) | ![145.500 MHz with the line of the squelch, and a second weaker station](../../pictures/radio-narrow.png) | ![Three saved stations, then the bands](../../pictures/radio-stations.png) | ![The same FM station in the orange theme](../../pictures/radio-orange.png) |
 
-| Orange |
-| --- |
-| ![The same FM station in the orange theme](../../pictures/radio-orange.png) |
+**It has not been tried with a real receiver or on the device.** The stations in the pictures are invented.
 
-**Built on Dec 22, 2026; tested headless and in a container, not yet with a real receiver or on the device.** The
-`radio` tile opens it. It is a **software-defined radio** (SDR): the USB receiver sends raw samples of a piece of
-the band, and Qubix makes the sound and the picture from them. It never sends. The stations in the pictures are
-invented, and pass the whole chain. [How it works](#how-it-works) has the chain and what was measured.
+## What it does now
 
-The **waterfall** shows the last seconds, the newest at the top, brighter where it is stronger. The
-**squelch** silences the sound while the station is weaker than a limit.
+- It is a **software-defined radio**: the receiver sends raw samples of a piece of the band, and Qubix OS makes the sound and the picture from them. It never sends.
+- The **waterfall** shows the last seconds, the newest at the top, brighter where it is stronger.
+- When something is missing it shows the same messages as [Aircraft](aircraft.md), and tries again every 5 seconds.
+
+## Decisions
+
+All from Dec 22, 2026.
 
 | Choice | Why |
 | --- | --- |
@@ -40,16 +40,10 @@ The **waterfall** shows the last seconds, the newest at the top, brighter where 
 | High notes are lowered with 50 µs, or 75 µs in the Americas and South Korea | Stations raise them so by region, called **emphasis**. The time zone says where you are, so there is nothing to set |
 | The receiver sets its gain itself | It is right for most antennas. A strong transmitter nearby may need a setting later |
 
-Without the package, a receiver or the permission it shows the same messages as Aircraft, and tries again every 5
-seconds.
-
-*Not there yet:* a gain set by hand, stereo, station names sent by the station (RDS), single sideband, recording and
-scanning a list. *Not planned:* sending.
-
 ## How it works
 
-`rtl_tcp` sends 1.44 million samples a second over a connection inside the device. Each is a pair of bytes, I and Q,
-which together say how strong the signal is and at which angle. [Radio](../../../apps/radio) takes them 5 ms at a time:
+`rtl_tcp` sends 1.44 million samples a second over a connection inside the device. Each is a pair of bytes, I and Q, which together say how strong the signal is and at
+which angle. The app takes them 5 ms at a time:
 
 | Step | Rate | What happens |
 | --- | --- | --- |
@@ -62,17 +56,27 @@ which together say how strong the signal is and at which angle. [Radio](../../..
 | Spectrum ([spectrum.zig](../../../apps/radio/src/spectrum.zig)) | 10 rows a second | the mean of 20 Fourier transforms of 1024 samples, in decibels above the noise |
 | Seek ([seek.zig](../../../apps/radio/src/seek.zig)) | | looks for peaks in the spectrum, about a megahertz at a time |
 
-[samples.zig](../../../apps/radio/src/samples.zig) makes the invented band: stations with tones, weaker ones beside them,
-and noise. The tests send it through this chain and measure the tone in the sound: 40 dB above everything else for
-FM, 30 dB for NFM and AM, and 25 dB for a weak FM station beside a strong one.
+[samples.zig](../../../apps/radio/src/samples.zig) makes the invented band: stations with tones, weaker ones beside them, and noise.
+[stations.zig](../../../apps/radio/src/stations.zig) has the bands and the file of stations.
 
-**Handing over the receiver.** An app that wants it writes its name to `~/.local/state/qubix/usb-receiver`. The one that
-has it looks there four times a second, ends its program and shows `taken`. The new one waits 1.2 seconds before it
-starts. When it lets go it deletes the file, and the other goes on. `rtl_tcp` takes the first signal to end
-only as the end of its connection, so it is asked every 100 ms, and killed after 700. The app starts it through
-`setpriv`, with which Linux ends it even when the app is killed.
+**Handing over the receiver.** An app that wants it writes its name to `~/.local/state/qubix/usb-receiver`. The one that has it looks there four times a second, ends its program and
+says that another app has the receiver. The new one waits 1.2 seconds before it starts. When it lets go it deletes the file, and the other goes on.
 
-**Measured** with a stand-in for `rtl_tcp` in a container with Debian 13 for arm64 on a Mac: 2.5 MB of memory, 3.6 % of
-a core in front, 2 % behind another app and nothing when stopped. That is 190 million instructions for a second of signal
-in front, and 105 million behind. **Estimated** from that for the device: 25 to 40 % of one core in front, and 15 to 25 % behind,
-without what `rtl_tcp` and the USB port need.
+**Ending `rtl_tcp`.** It takes the first signal to end only as the end of its connection, so it is asked every 100 ms, and killed after 700. The app starts it through `setpriv`, with which
+Linux ends it even when the app is killed.
+
+## Tested
+
+- **Headless**, without a screen: the invented band goes through the whole chain, and the tests measure the tone in the sound. It is 40 dB above everything else for FM, 30 dB for NFM and AM, and 25 dB
+  for a weak FM station beside a strong one.
+- **In a container** with Debian 13 for arm64 on a Mac, with a stand-in for `rtl_tcp`: 2.5 MB of memory, 3.6 % of a core in front, 2 % behind another app, and nothing when stopped. That is
+  190 million instructions for a second of signal in front, and 105 million behind.
+- **Estimated** from that for the device: 25 to 40 % of one core in front, and 15 to 25 % behind, without what `rtl_tcp` and the USB port need.
+- **Not tried:** a real receiver, and the device. The [hardware tests](../hardware-tests.md) have the steps.
+
+## Ideas
+
+- **Not there yet:** a gain set by hand, stereo, station names sent by the station (RDS), single sideband, recording, and scanning a list.
+- **Not planned:** sending.
+
+Next: [Editor](editor.md) · [All apps](README.md)

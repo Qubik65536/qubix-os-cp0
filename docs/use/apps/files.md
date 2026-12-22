@@ -2,31 +2,79 @@
 
 ![The home folder: two folders, then two files with their sizes](../../pictures/files.png)
 
-Browses your home folder and opens files in Editor.
+Files shows what is in your home folder. Use it to open, copy, move, rename and delete files and folders.
 
-| Keys | |
+## Keys
+
+| Key | What it does |
 | --- | --- |
-| F X · Z C | choose · turn a page |
-| Enter · Esc | open · go up; in the home folder Esc leaves Files |
-| N M R D | new file, new folder, rename, delete |
-| Ctrl+C · Ctrl+X | copy · cut the chosen file or folder |
-| Ctrl+V | paste it into the folder you are in |
-| Tab | show the next set of keys in the bar below |
-| . | show hidden files |
+| **F X** | choose a file or a folder |
+| **Z C** | turn a page |
+| **Enter** | open. A file opens in [Editor](editor.md) |
+| **Esc** | go to the folder above. In the home folder it leaves Files. Backspace goes up too |
+| **N** · **M** | new file · new folder |
+| **R** · **D** | rename · delete |
+| **Ctrl+C** · **Ctrl+X** · **Ctrl+V** | copy · cut · paste |
+| **.** | show or hide hidden files. Their names start with a dot |
+| **Tab** | show the next set of keys in the bar at the bottom |
 
-**Copy or move.** Choose a file or a folder and press Ctrl+C to copy or Ctrl+X to move it. Go to
-the other folder and press Ctrl+V. You can paste a copy as often as you like.
+## How to
+
+### Make or rename something
+
+1. Press **N** for a file, **M** for a folder, or **R** to rename the selected one.
+2. Type the name. **Ctrl+Space** switches between English and [Chinese](../typing.md#chinese).
+3. Press **Enter**. Esc cancels.
+
+### Copy or move
+
+1. Select a file or a folder. Press **Ctrl+C** to copy it or **Ctrl+X** to move it.
+2. Go to the other folder.
+3. Press **Ctrl+V**. You can paste a copy as often as you like.
 
 | The name is taken | A large copy |
 | --- | --- |
 | ![Keep both, as notes 2.md, Replace the one that is here, or Don't paste](../../pictures/files-paste.png) | ![A bar, 41 M of 118 M, 12 of 30 files and folders](../../pictures/files-copying.png) |
 
-- If the name is taken, Files asks: **keep both** gives the new one a number, **replace** deletes
-  the one that is there. Esc pastes nothing.
-- A large copy shows how far it is. Esc cancels it and leaves nothing behind. You can use another
-  app meanwhile.
-- If the disk is full or a file may not be read, Files says so. The original is still there.
-- A link is copied as a link, not as what it points to.
-- Deleting asks first. There is no bin: a deleted file is gone.
-- Files can't leave the home folder. It shows up to 2048 entries of a folder, and says so when there are more.
-- **Not yet:** choosing several files at once. Copying to a USB stick hasn't been tried on the device.
+If the name is taken, choose with F and X, and press Enter:
+
+- **Keep both** gives the new one a number.
+- **Replace** deletes the one that is there. For a folder that is everything in it.
+- **Don't paste** changes nothing. Esc does the same.
+
+A large copy shows how far it is. You can use another app meanwhile. Esc cancels it and leaves nothing behind.
+
+### Delete
+
+![Delete notes.md? It can't be undone. Delete is selected](../../pictures/files-delete.png)
+
+1. Select a file or a folder and press **D**.
+2. A question appears. **Delete** is selected already: **Enter** deletes, and **Esc** keeps it.
+
+> [!WARNING]
+> There is no bin. A deleted file is gone, and a folder goes with everything in it.
+
+## If it doesn't work
+
+| What you see | What to do |
+| --- | --- |
+| `First take a file with Ctrl+C` | Nothing was copied or cut yet |
+| `That name is taken` | Choose another name |
+| `A name can't have /` | Leave out the `/` |
+| `The disk is full` | Delete something. The original is still there |
+| `No permission here` or `Can't read this file` | The file or folder belongs to the system. Leave it as it is |
+| `Copied, but the original stays` | The copy is good, but the original couldn't be deleted |
+| `This folder is outside home` | A link points out of your home folder. Files doesn't go there |
+
+## Good to know
+
+- **Limits:** Files shows up to 2048 files and folders of one folder, and says when there are more.
+- **Links** (files that point to another file) are copied as links. Deleting one leaves its target.
+- **Copied text** isn't touched when you copy a file: see [Copy and paste](../typing.md#copy-and-paste).
+
+## Not yet
+
+- You can't choose several files at once, or leave the home folder.
+- Copying to a USB stick hasn't been tried on the device.
+
+Next: [Editor](editor.md) · Back to [The apps](README.md)

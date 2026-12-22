@@ -1,102 +1,70 @@
 # Keyboard
 
-## Design
+Makes the device the keyboard, mouse and media remote of another computer. [Source](../../../apps/keyboard) · [how to use it](../../use/apps/keyboard.md)
 
-| Devices | Slides |
+| Devices | Type |
 | --- | --- |
-| ![USB cable, Bluetooth LE and a saved laptop](../../pictures/keyboard.png) | ![Countdown with two minutes left of a ten-minute talk](../../pictures/keyboard-slides.png) |
+| ![USB cable, Bluetooth LE and a saved laptop](../../pictures/keyboard.png) | ![Type on the laptop over Bluetooth LE, with Fn+Space and Fn+Esc](../../pictures/keyboard-type.png) |
 
-**Built: USB and [Bluetooth LE](#bluetooth-le), on the kit's layout.** Neither has worked on the device
-yet: USB failed in a first try, and Bluetooth LE hasn't been tried there. Devices lists the USB cable,
-Bluetooth LE pairing and the saved computers, which reconnect from the list; S sets a computer's system,
-which changes only the label of the system key, and D forgets a computer. USB shows the warning about the hub and
-Ethernet while it waits for the cable. All five modes, the Modes list, macros
-and the macro form work against a simulated computer that records every report. The tests
-run each mode over USB and over Bluetooth LE, and check that every report reaches the
-computer of the session. The macro form uses the kit's text field, so Ctrl+Space spells
-Pinyin in Name and Text, and no key typed in the form reaches the computer. The USB gadget,
-the kernel's side of a USB device, is written but no session has worked on the device yet. In a
-first try, started by hand as root, a computer took the keyboard and the mouse, but only after
-the cable was plugged in again, and the way back failed. Both are changed since then and still
-to try. It is set up when a
-USB session starts and taken away when the session ends, or when the app does, also after a
-crash. Only that step runs as root, through `sudo`, and when `sudo` wants a password the
-[password prompt](../system/password.md#the-password-prompt) asks for it over the USB screen. A
-session starts once the computer has kept the gadget for three seconds, as ADB starts over
-shortly after a computer takes it. The device has room for
-one gadget, and ADB has it: the keyboard and the mouse join ADB's gadget and leave it as it was,
-so USB drops for a moment at the start and at the end, and the screen says so. When USB can't
-work, the list says why, such as `Password needed`, `No USB device port` or
-`USB port in use`. Macros are saved in
-`~/.config/qubix/keyboard-macros.txt`. In Type, Shift goes to the computer with every key,
-such as Shift+Enter, Shift+Tab or Ctrl+Shift+K, and a key typed with Shift in the Shortcut
-field turns Shift on. Tested headless.
+**On this page:** [what it does now](#what-it-does-now) · [decisions](#decisions) · [how it works](#how-it-works) · [Bluetooth LE inside](#how-bluetooth-le-works) · [tested](#tested)
 
-Small details:
-
-- The screens are built from the kit's elements: Devices is a list, Macros has segmented
-  tabs and a compact list, and the key diagrams of Mouse, Media and the Shortcut field
-  are key boxes. The media symbols are drawn by the app.
-- A macro's text is typed as a US keyboard would. A character such as 你 has no key there,
-  so it is skipped; the progress and the final "Typed 9 characters" count characters,
-  not bytes.
-- A name or a text is cut between whole characters when it is too long.
-- A key with Fn is never typed into a field of the form.
-- The form's title names the active field's input language, such as `macros / text EN`.
-- Shift with a key of the device goes as Shift with that key: Shift+1 sends Shift+1, which
-  a US layout types as `!`. The status line shows a capital or a symbol alone, such as
-  `Sent A`, and other keys with their Shift, such as `Sent Shift+Enter`.
-- In the Shortcut field, `1` to `5` do the same with Shift or without.
-- A key that the keyboard repeats while held never acts again here: the computer repeats a
-  held key by itself. A repeat of a key pressed before the screen opened sends nothing.
-- A key held through a change of screen or mode sends nothing, not even its release. A fresh
-  press always goes out, even when the release of the last one never came.
-
-Use the CardputerZero as another computer's keyboard and mouse.
-Choose a USB cable or Bluetooth Low Energy (LE) from one list.
-Only one destination receives input at a time.
-
-| Sketch · Choose a destination | Sketch · Connect by USB |
+| Way | How it stands |
 | --- | --- |
-| ![USB cable and Bluetooth LE in one list](../../pictures/sketch-keyboard-devices.png) | ![USB setup with a warning about the hub and Ethernet](../../pictures/sketch-keyboard-usb.png) |
+| Bluetooth LE | works with a Mac, also with Music at the same time. An iPhone doesn't show the keyboard in its list of devices; the cause is being looked for |
+| USB | built, but failed in a first try on the device |
 
-| Connect by USB | Type |
+## What it does now
+
+- One computer at a time gets the keys. End the session before you choose another one.
+- The computer sees a keyboard, a mouse and media keys in one, over Bluetooth LE also the battery level. It needs no driver.
+- A key that was down when the screen or the mode changed sends nothing. A fresh press always goes out.
+- **S** changes the system of a computer: Linux, Windows or Mac. That changes only the name of the system key.
+- When USB can't work, the list says why, such as `Password needed`, `No USB device port` or `USB port in use`.
+- For Bluetooth it says one of these:
+
+| Notice | What it means |
 | --- | --- |
-| ![Waiting for a data cable, with the warning that the hub and Ethernet turn off](../../pictures/keyboard-usb.png) | ![Type on the laptop over Bluetooth LE, with Fn+Space and Fn+Esc](../../pictures/keyboard-type.png) |
+| `Bluetooth is off` | turn it on. The app doesn't do that |
+| `Bluetooth is blocked` | airplane mode, or a switch that blocks the radio |
+| `No Bluetooth here`, `No Bluetooth LE here` | there is no adapter, or it can't be a keyboard |
+| `No Bluetooth service` | BlueZ, the Bluetooth service of Linux, isn't running |
+| `Bluetooth isn't allowed` | this user may not use BlueZ. On Debian every user may |
+| `Pair it again` | this device no longer has the pairing |
+| `No computer connected` | three minutes have passed |
 
-- **USB** uses a data cable in the right USB-C port. Show the
-  [effect on the USB hub and Ethernet](../hardware.md#official) before asking
-  the user to set the switch to Slave, and that USB, with ADB, reconnects. Unplugging the cable leaves the
-  switch in place. Set it back to Host to restore the hub.
-- [**Bluetooth LE**](#bluetooth-le) lets you pair a computer or reconnect to a saved one.
-  Leave the switch in Host mode to keep the hub available.
+## Decisions
 
-End the session before changing destinations. Release held keys and mouse
-buttons on exit. On connection loss, clear the input state and return to
-the list. Never send pending input to a new destination.
+### Keys and safety
+
+| Choice | Why |
+| --- | --- |
+| All keys and mouse buttons are released when a session ends, the mode changes, or the app leaves the front | No key may stay down on the computer |
+| After a lost connection nothing is sent that was waiting | It must not go to another computer, or arrive later |
+| Keys that the keyboard repeats are not sent again | The computer repeats a held key by itself |
+| Shift goes to the computer with every key. Shift+1 arrives as Shift+1, which is `!` on a US keyboard | The computer decides what a key means |
+
+### USB
+
+![Waiting for a data cable, with the warning that the hub and Ethernet turn off](../../pictures/keyboard-usb.png)
+
+| Choice | Why |
+| --- | --- |
+| The screen says that the USB hub and Ethernet turn off, before you set the side switch to Slave | They are gone until you set it back to Host |
+| The keyboard and the mouse join the USB connection of ADB and leave ADB as it was | The device has room for only one, and ADB has it. USB drops for a moment at the start and at the end |
+| Only setting this up runs as root. The [password prompt](../system/password.md) asks when `sudo` wants a password | Everything else stays the user's |
+| A session starts once the computer has kept the connection for three seconds | ADB starts again shortly after a computer takes it |
+
+All of it is taken away when the session or the app ends, also after a crash.
 
 ### Bluetooth LE
-
-**Built on Dec 22, 2026.** Tested against BlueZ 5.82, Linux's Bluetooth service, as a normal user, with
-simulated radios on both sides. It hasn't been tried on the device or with a real computer or phone.
 
 | Pair | A computer asks |
 | --- | --- |
 | ![Add a Bluetooth device on the computer or the phone: Qubix](../../pictures/keyboard-pairing.png) | ![Let Laptop use this as its keyboard? It must show 482 913 too. No is selected](../../pictures/keyboard-question.png) |
 
-The computer sees a keyboard, a mouse and media keys in one, with the battery level. It is the standard
-service for that, HID over GATT, so the computer needs no driver.
+Built on Dec 22, 2026. It needs no root and no password.
 
-**Pairing.** Open Bluetooth LE. The device is visible for up to three minutes, under the name that it shows. On the
-computer or phone, add a Bluetooth device and choose that name. Here the question comes up, and the
-session starts after **Allow**.
-
-**Reconnecting.** Enter on a saved computer waits for it, also for three minutes. The computer connects by itself, or when
-you choose this device in its Bluetooth settings.
-
-What we chose, and why:
-
-| Choice | Reason |
+| Choice | Why |
 | --- | --- |
 | A new computer needs **Allow** here. **No** is selected first, and the question takes no key for the first 0.6 seconds | A key that was meant for the screen before must not let a stranger in |
 | The question shows a code when the computer can show one | Two equal codes mean that nobody is in between |
@@ -115,195 +83,86 @@ What we chose, and why:
 | **D** forgets a computer, after a question | Without it a computer whose own pairing is gone could never pair again. The question says that Music needs a new pairing too, as BlueZ keeps one for both |
 | The app never turns Bluetooth on or off, and doesn't change whether others can see the device outside of a wait | The radio is the user's |
 
-**When it can't work** the list says why:
-
-| Notice | What it means |
-| --- | --- |
-| `Bluetooth is off` | Turn it on. The app doesn't do that |
-| `Bluetooth is blocked` | Airplane mode, or a switch that blocks the radio |
-| `No Bluetooth here`, `No Bluetooth LE here` | There is no adapter, or it can't be a keyboard |
-| `No Bluetooth service` | BlueZ isn't running |
-| `Bluetooth isn't allowed` | This user may not use BlueZ. On Debian every user may |
-| `Pair it again` | This device no longer has the pairing |
-| `No computer connected` | Three minutes have passed |
-
-It needs no root and no password.
-
 ### Session modes
 
 ![The Modes list with Slides selected](../../pictures/keyboard-modes.png)
 
-Press **Fn+Space** in any of the five modes to open the list.
-The same controls work over USB and Bluetooth LE. Switching modes keeps
-the same computer connected.
+**Fn+Space** opens the list in every mode, over USB and Bluetooth LE.
 
-| Sketch · Type | Sketch · All five modes |
+| Choice | Why |
 | --- | --- |
-| ![Type shows Fn+Space for Modes and Fn+Esc for the computer](../../pictures/sketch-keyboard-type.png) | ![Five modes with 1 to 5 to select and Esc to cancel](../../pictures/sketch-keyboard-modes.png) |
+| Fn+Tab and Fn+Space stay on the device. Alt+Tab and Ctrl+Esc go to the computer | The first two change the app and the mode here. The computer needs the others |
+| In Type, Fn+Esc sends Esc, and Esc alone leaves. Esc and Tab act when you release them | Holding them goes Home or locks, and must not send a tap |
 
-- In Type, press `Fn+Esc` to send Escape to the computer. Tap Esc to
-  return to Devices. Tap Tab to send Tab. Wait for release so that
-  [holding Esc or Tab](../system/keys.md#esc-and-tab) goes Home or locks without a tap.
-- Keep `Fn+Tab` and `Fn+Space` local. Pass `Alt+Tab` and `Ctrl+Esc`
-  through to the computer in Type.
-- In the list, press `1` to `5` to open a mode in the order shown below,
-  or select with `F/X` and press Enter. Esc returns to the previous mode.
-  Keep these navigation keys local.
-
-| Mode | What it does |
-| --- | --- |
-| Type | Send keystrokes and shortcuts to the computer. |
-| [Mouse](#mouse-controls) | Move the pointer, click, drag and scroll. |
-| [Media](#media-remote) | Control playback and volume on the computer. |
-| [Slides](#slides) | Control a presentation with a key guide, elapsed time or a countdown. |
-| [Macros](#macros) | Choose saved text or a keyboard shortcut, then explicitly send it. |
-
-For example, send `Welcome` from Macros, advance a slide in Slides and
-pause the soundtrack in Media. The receiving computer interprets the
-keystrokes it gets in Type.
-
-##### Mouse controls
+### Mouse controls
 
 ![Mouse with C held: the guide and the drag strip](../../pictures/keyboard-mouse.png)
 
-Press `Fn+Space` then `2` to open Mouse.
-
-| Sketch · Ready | Sketch · Moving right during a one-handed drag |
+| Choice | Why |
 | --- | --- |
-| ![Mouse controls with both ways to drag](../../pictures/sketch-mouse-ready.png) | ![C highlighted with a reminder to press D to drop](../../pictures/sketch-mouse-drag.png) |
+| Two ways to drag: hold Space or Enter while you move, or press D at the start and at the end | D needs only one hand |
+| After a lost connection the drag is over | The next click must work |
 
-| Key | Action on the connected computer |
-| --- | --- |
-| `F/X`, `Z/C` | Move up or down, left or right. |
-| Space or Enter | Tap to left-click. Hold while moving and release to drop. |
-| `D` | Press once to hold the left button down. Move, then press again to drop. |
-| Backspace, `P` | Right-click, middle-click. |
-| `R/V` | Scroll up or down. |
+The pointer gets faster the longer you hold a key. Only the key that started a drag ends it, and the screen shows which one.
 
-While dragging, show how to drop. Only the method that started the
-drag can finish it. Pressing `D` while holding Space has no effect, and
-tapping Space or Enter during a `D` drag leaves the button down. Ignore
-repeated `D` events until the key comes up.
-
-Release the button when opening Modes, losing focus or leaving the
-session. Clear both drag methods on connection loss. After reconnecting,
-the first click must work without resuming the old drag.
-
-##### Media remote
+### Media remote
 
 ![Media after E, D and Q, with Play/pause highlighted](../../pictures/keyboard-media.png)
 
-Press `Fn+Space` then `3` to control the connected computer's
-media player. Use the six keys with orange media symbols **without Fn**.
-The screen follows the [printed rows](../hardware.md#keyboard)
-from left to right.
-
-| Sketch · Ready | Sketch · After pressing Q |
+| Choice | Why |
 | --- | --- |
-| ![Media controls arranged as Q W E above A S D](../../pictures/sketch-media-ready.png) | ![Q highlighted with confirmation that Play/pause was sent](../../pictures/sketch-media-pause.png) |
+| Q W E and A S D, without Fn, in the same places as the orange symbols on the keys | You can read them on the keyboard |
+| The last command is marked, not the state of the player | Only the computer knows whether it plays, and how loud |
 
-| Row | Left | Centre | Right |
-| --- | --- | --- | --- |
-| Playback | `Q` Play or pause | `W` Previous track | `E` Next track |
-| Volume | `A` Mute or unmute | `S` Quieter | `D` Louder |
+Only the volume keys repeat while you hold them.
 
-For example, press `E`, `D`, then `Q` to skip a track, raise the volume
-and toggle playback. Only the volume keys `S` and `D` repeat when held.
-Highlight the last command sent. The computer determines the playback
-state and volume step. Audio stays on the computer. See [local music
-and Bluetooth reception](music.md#design) for listening
-on the CardputerZero.
+### Slides
 
-##### Slides
+![Countdown with two minutes left of a ten-minute talk](../../pictures/keyboard-slides.png)
 
-The [Slides picture](#design) above shows the countdown.
-Press `Fn+Space` then `4` to open Slides. Tap **V** to cycle
-from Controls only to Elapsed time, then Countdown and back to Controls
-only. The strip above the key hints names the next view. Holding `V`
-advances just once. All three views keep the same slide controls.
+**V** changes between three views: only the keys, the elapsed time, and a countdown of 1 to 180 minutes. After the end it says `Time up` and counts on.
 
-| Sketch · Controls only | Sketch · Elapsed time |
+| Choice | Why |
 | --- | --- |
-| ![Previous, next and blank controls with V for Elapsed](../../pictures/sketch-slides-keys.png) | ![Eight minutes elapsed with V for Countdown](../../pictures/sketch-slides-elapsed.png) |
-| **Sketch · Countdown** | **Sketch · Countdown after the deadline** |
-| ![Two minutes left with V for Controls](../../pictures/sketch-slides-left.png) | ![One minute of overtime with V for Controls](../../pictures/sketch-slides-over.png) |
+| The timer runs only here. Neither the timer nor V sends a key | The presentation goes on until you change the slide |
+| Elapsed time and countdown are one timer, and changing the view keeps it | After 8 of 10 minutes one shows `08:00` and the other `02:00` |
 
-- **Controls only** gives the key guide the most space. Press `Z` or
-  Backspace to go back, `C`, Space or Enter to advance, and `B` to blank
-  or restore the presentation.
-- **Elapsed time** counts up from zero. Use `T` to start, pause or resume
-  and `R` to reset the timer.
-- **Countdown** uses the same timer. Adjust the talk length in minutes
-  with `F/X`. At the deadline show **Time up**, then count overtime.
-  The presentation continues until the speaker changes it.
-
-The timer runs locally. Switching views preserves the time, duration and
-running or paused state. For example, eight minutes into a ten-minute
-talk, Elapsed shows `08:00` and Countdown shows `02:00`. Neither changing
-views nor using the timer sends a key to the computer.
-
-##### Macros
+### Macros
 
 ![The Text tab with Welcome selected](../../pictures/keyboard-macros.png)
 
-Press `Fn+Space` then `5` to open Macros. Shortcuts and saved text
-each have a tab.
-
-| Sketch · Z opens Shortcuts | Sketch · C opens Text |
+| Choice | Why |
 | --- | --- |
-| ![Shortcuts with Start show selected and F5 in the preview](../../pictures/sketch-keyboard-macros.png) | ![Text with Welcome selected and its contents below the list](../../pictures/sketch-macro-text.png) |
+| Choosing a macro sends nothing. Enter sends it once | You see what it is before the computer gets it |
+| Esc, the list of modes, the end of the session, or a lost connection stops a text. It never goes on later | The rest could land in another place |
+| A text is typed as on a US keyboard, 40 characters a second. A character without a key there, such as 你, is skipped | A keyboard can only send keys |
 
-Press `F/X` to move within a tab. Each tab remembers its selected item.
-Preview the selected shortcut or text below the list. Browsing sends
-nothing. Press Enter to send the selection once. For example, with the
-selections shown above, press `C` then Enter to type `Welcome`. Once
-typing finishes, press `Z` then Enter to send `F5`.
-
-Show progress while typing. Esc stops the remaining text. Opening Modes,
-ending the session or losing the connection also stops the send. Never
-resume it on reconnect.
-
-###### Editing macros
+#### Editing macros
 
 | Text | Shortcut |
 | --- | --- |
 | ![Break, with Back at 4 being typed in Text](../../pictures/keyboard-form.png) | ![Cut, with Ctrl and Shift on and Ctrl+Shift+K below](../../pictures/keyboard-shortcut.png) |
 
-Use one form to create or edit a macro. Show **Name** above **Text** or
-**Shortcut**, depending on the tab. Tab moves between the two fields.
-Highlight the active field and keep the other value visible.
+A new macro and an old one have the same form. Nothing that you type there reaches the computer. `1` to `4` turn Ctrl, Shift, Alt and the system key on and off, and `5` goes through keys such as F5, Tab and
+Esc. A shortcut is the exact keys, on every computer: a saved Ctrl+S sends Ctrl+S on a Mac too.
 
-| Sketch · Editing the name | Sketch · Editing the text |
+## How it works
+
+| File | What it does |
 | --- | --- |
-| ![Name focused with Break above Back at 3](../../pictures/sketch-macro-name.png) | ![Text focused after changing Back at 3 to Back at 4](../../pictures/sketch-macro-value.png) |
+| [keyboard.zig](../../../apps/keyboard/src/keyboard.zig) | the list of computers, waiting, and the questions |
+| [session.zig](../../../apps/keyboard/src/session.zig) | what the computer gets for each key, in the five modes |
+| [mouse.zig](../../../apps/keyboard/src/mouse.zig), [slides.zig](../../../apps/keyboard/src/slides.zig), [macros.zig](../../../apps/keyboard/src/macros.zig), [editor.zig](../../../apps/keyboard/src/editor.zig) | the pointer, the timer, the macros and their form |
+| [output.zig](../../../apps/keyboard/src/output.zig) | what the computer holds down, so that everything can be released |
+| [hid.zig](../../../apps/keyboard/src/hid.zig), [profile.zig](../../../apps/keyboard/src/profile.zig) | the reports, the bytes that a computer gets from a keyboard, and which key types a character |
+| [transport.zig](../../../apps/keyboard/src/transport.zig) | the way to the computer: USB, Bluetooth LE, or a simulated computer |
+| [gadget.zig](../../../apps/keyboard/src/gadget.zig) | USB. A small helper runs as root, joins ADB's **gadget**, which is what the computer sees on the cable, and goes back at the end |
+| [computers.zig](../../../apps/keyboard/src/computers.zig) | the saved computers |
 
-Use [Ctrl+Space](../system/chinese-input.md#simplified-chinese-input) in both the name and saved
-text. While composing Pinyin, Esc cancels the spelling first. Otherwise
-Esc discards the draft. Require a name and a nonempty text or shortcut.
+### How Bluetooth LE works
 
-Press `Ctrl+S` in either field to save locally. For example, change
-`Back at 3` to `Back at 4` and save. Only an explicit send from the
-[Macros list](#macros) types the new phrase on the connected computer.
-
-**Shortcut** stores the exact key combination. In this field, press
-`1` for Ctrl, `2` for Shift, `3` for Alt or `4` for the system key
-(Super, Win or Cmd). Press a number again to turn that modifier off.
-Type a letter to choose the main key, or use `5` to cycle through
-special keys such as F5, Tab and Esc. Preview the combination below
-the modifiers before saving.
-
-![Sketch of the Shortcut field with Ctrl and Shift selected and Ctrl+Shift+K in the preview](../../pictures/sketch-macro-keys.png)
-
-For example, with no modifiers selected, press `1`, `2`, then `K` to
-build `Ctrl+Shift+K`. Press `Ctrl+S` to save the form. Switching computers
-keeps the same keys. A saved `Ctrl+S` still sends `Ctrl+S` on a Mac.
-Only the label for the system key changes with the computer profile.
-
-## How Bluetooth LE works
-
-[bluetooth.zig](../../../apps/keyboard/src/bluetooth.zig) makes the device a keyboard with BlueZ, over D-Bus and as the
-user. **GATT** is how Bluetooth LE offers values that another device can read or subscribe to, in groups
-called services. A keyboard is the HID service, `0x1812`.
+[bluetooth.zig](../../../apps/keyboard/src/bluetooth.zig) makes the device a keyboard with BlueZ, over **D-Bus**, the way in which programs on Linux call each other, and as the user. **GATT** is how Bluetooth LE offers values that another device
+can read or subscribe to, in groups called services. A keyboard is the HID service, `0x1812`.
 
 | Step | What happens on D-Bus |
 | --- | --- |
@@ -317,24 +176,29 @@ called services. A keyboard is the HID service, `0x1812`.
 | The session | starts once the computer wants the keyboard, the mouse and the media keys, or 1.5 seconds after it wants the keyboard. The advertisement and the agent go, and Pairable is put back |
 | The end | releases, a wait of up to 0.3 seconds until BlueZ has read them, and then everything is taken back |
 
-**One socket for one computer.** BlueZ can also send a value to every computer that has subscribed. The
-app refuses that way, with the error after which BlueZ doesn't try it. So another computer that is
-connected can't hear the keys.
+**One socket for one computer.** BlueZ can also send a value to every computer that has subscribed. The app refuses that way, with the error after which BlueZ doesn't try it. So
+another computer that is connected can't hear the keys.
 
-**No key stays down.** Each socket starts with an empty report, so nothing stays from an earlier session. Losing the
-front, a change of the mode and the end release everything first. If the app crashes, BlueZ takes the service away, and what
-the computer then does with a key that was down is still to check with real ones.
+**No key stays down.** Each socket starts with an empty report, so nothing stays from an earlier session. If the app crashes, BlueZ takes the service away. What the
+computer then does with a key that was down is still to check with real ones.
 
-**What real BlueZ showed.** It changes Pairable by itself when an agent comes and goes, and answers `Busy` to the
-app's own change meanwhile, so the app tries again after 0.1 seconds. A connection ends the advertisement on the
-air: when a computer comes that isn't the right one, the app registers it again. When a saved
-computer encrypts just as BlueZ takes the connection, BlueZ can drop it after four seconds; the computer
-then comes again, and the wait goes on.
+**What real BlueZ showed.** It changes Pairable by itself when an agent comes and goes, and answers `Busy` to the app's own change meanwhile, so the app tries again after 0.1
+seconds. A connection ends the advertisement: when a computer comes that isn't the right one, the app registers it again. When a saved computer encrypts just as BlueZ takes the
+connection, BlueZ can drop it after four seconds; the computer then comes again, and the wait goes on.
 
-**After a crash** BlueZ ends pairing itself after the 180 seconds. The next start finds the state file and
-puts both values back.
+**After a crash** BlueZ ends pairing itself after the 180 seconds. The next start finds the state file and puts both values back.
 
-Tested with a stand-in for BlueZ, and once by hand with the real one: Debian's kernel 6.12 and BlueZ 5.82
-in a virtual machine, with simulated radios and a scripted laptop and phone. It covered pairing with a code
-and without, a refusal, reconnecting, two computers at once, forgetting, a crash of the app, and a BlueZ that was killed in a session. That test
-isn't part of the repository. In the emulator an invented laptop asks after a second.
+## Tested
+
+- **On the device, on Dec 22, 2026:** Keyboard over Bluetooth LE, and Keyboard and Music at the same time, both with a Mac. An iPhone paired once and was typed on, but
+  it doesn't show the keyboard in its list of devices.
+- **USB on the device:** in a first try, started by hand as root, a computer took the keyboard and the mouse, but only after the cable was plugged in again, and the way back failed. Both
+  were changed since then and are still to try.
+- **Headless**, without a screen, with a simulated computer that records every report: each mode over USB and over Bluetooth LE.
+- **With the real BlueZ 5.82** in a virtual machine with Debian's kernel 6.12, simulated radios and a scripted laptop and phone, once by hand: pairing with a code and without, a refusal,
+  reconnecting, two computers at once, forgetting, a crash of the app, and a BlueZ that was killed in a session. That test isn't part of the repository.
+- **Not tried:** other computers and phones. The [hardware tests](../hardware-tests.md) have the steps.
+
+In the emulator an invented laptop asks after a second.
+
+Next: [GPS](gps.md) · [All apps](README.md)

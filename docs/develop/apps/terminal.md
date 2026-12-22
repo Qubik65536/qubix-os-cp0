@@ -1,171 +1,104 @@
 # Terminal
 
-## Design
+Your Linux shell on the device. [Source](../../../apps/terminal) · [how to use it](../../use/apps/terminal.md)
 
-| 40 columns | Columns 26 to 65 of 80 | Pinyin |
-| --- | --- | --- |
-| ![Two-line prompts: qubix@cp0 and ~/term as blocks above each $, stty size, a failed cat with a status block of 1, and a pipeline being typed](../../pictures/terminal.png) | ![The panned mix.txt table with the pan bar below](../../pictures/terminal-wide.png) | ![echo 你好 with shijie being spelled and six candidates below it](../../pictures/terminal-pinyin.png) |
+| 40 columns | Columns 26 to 65 of 80 | Looking back | Pinyin |
+| --- | --- | --- | --- |
+| ![Two-line prompts: qubix@cp0 and ~/term as blocks above each $, stty size, a failed cat with a status block of 1, and a pipeline being typed](../../pictures/terminal.png) | ![The panned mix.txt table with the pan bar below](../../pictures/terminal-wide.png) | ![A list of files that has left the screen, titled back 7/8, with hints for Fn+L and M and for Esc](../../pictures/terminal-scroll.png) | ![echo 你好 with shijie being spelled and six candidates below it](../../pictures/terminal-pinyin.png) |
 
-**Built: the first version.** The `terminal` tile runs `$SHELL` (else `/bin/sh`) on a
-pseudoterminal in the home folder, with `TERM=xterm`. F6 switches between 40 columns with
-wrapping and 80 columns, and F4 and F5 pan by five columns; the program is told the new
-size. Ctrl+F4, Ctrl+F5 and Ctrl+F6 send those keys to the program instead. The other keys, a
-tap of Esc and Ctrl+letters go to the program. Terminal keeps running in the background, so
-jobs go on while another app is in front. The screen handles the escape sequences that
-shells, `less`, `top` and `vi` use, and maps their colours to theme roles, as below. PgUp
-and PgDn look back through 500 lines, as below. Shift+Tab goes to the program as back tab.
-When `SHELL` names a program that can't run, `/bin/sh` runs with a prompt of its own and a
-line above it says so. Terminal quits when the shell ends. Tested headless on macOS and
-Linux, with the device build in an arm64 Linux container, and with bash on the device. While
-a program asks for mouse reports, Alt+PgUp and Alt+PgDn turn its mouse wheel, as below. Tests
-drive such programs through the pseudoterminal.
+## What it does now
 
-| Looking back |
-| --- |
-| ![A list of files that has left the screen, titled back 7/8, with hints for Fn+L and M and for Esc](../../pictures/terminal-scroll.png) |
+- It runs the shell that `SHELL` names, in the home folder. If that program can't run, `/bin/sh` runs, and a line above it says so. Terminal quits when the shell ends.
+- Other apps run a command in it, such as `ssh`. When the command ends, its screen stays until a key.
+- **80 columns** have the same font size. F4 and F5 move the view by five columns, and the title shows which ones you see.
+- **Looking back** goes through the last 500 lines. The title says how far back you are, such as `back 7/120`. New output doesn't move the view. A key for the shell brings
+  you back and is typed. `clear` empties what is kept, and Ctrl+L keeps it.
+- **In `vi` and `less`** Fn+L and Fn+M go to the program. In a pager that stays on the normal screen, as `git log` starts `less`, Space and B turn the pages.
+- **Chinese** takes two columns for a character. Emoji take two as well and show as `?`. The program gets a word only when you have chosen it. Fn+Ctrl+Space sends Ctrl+Space itself.
+- **The title** has the folder, the columns and the language, such as `~/term 40 CN`, or the title that a program sets. A long folder keeps its end.
+- **The bell** is a line under the title.
 
-**Built (Dec 21, 2026): looking back.** Once a line has left the screen, the hint bar names
-`fn+l scroll`. PgUp and PgDn, which are Fn+L and Fn+M on the device, then move the view by a
-page less one row. The title says how far back it is, as in `back 7/120`: 7 lines of the 120
-kept. New output doesn't move the view. Esc returns to the newest line and does only that; a
-key for the shell returns too, and is typed. A finished command's output scrolls the same
-way before a key closes it. On the alternate screen, where `vi` and `less` run, both keys
-are the program's, and the hint bar names only F6. A pager that stays on the main screen, as
-`git log` starts `less`, doesn't get them: there Space and B turn its pages. Lines go into
-the scrollback at 40 and 80 columns and after F6. `clear` empties it, as in xterm, and
-Ctrl+L keeps it. Tested headless, with bash and `less` on macOS, and on the device on Dec 21, 2026, with `less` and `top` too.
+## Decisions
 
-**Decided (Dec 20, 2026): Alt+PgUp and Alt+PgDn are the wheel.** The device has no mouse.
-When a program asks for mouse reports (modes 1000, 1002 or 1003), such as `less` or `vi`
-with the mouse on, Alt+PgUp sends a wheel turn up and Alt+PgDn one down, at the cursor's
-cell. The report is in the SGR form when the program asks for it (mode 1006), else in
-xterm's first form. When the program stops asking, the keys look back through the
-scrollback again, a whole page at a time.
-
-**Built (Dec 21, 2026): paste.** Ctrl+V pastes the text of the clipboard that all apps share,
-such as a line copied in [Editor](editor.md#design). Each line end goes to the program as Enter does
-(CR), so a pasted line runs in the shell, and control characters other than tabs are left out.
-A program that asks for bracketed paste (mode 2004), as bash and `vi` do, gets the text between
-`ESC[200~` and `ESC[201~` instead, with its line ends unchanged: it knows then that the text
-wasn't typed, and bash waits for Enter before it runs any of it. An `ESC[201~` inside the text is
-taken out, so a paste can't end early and run as typed commands. A program that reads slowly
-gets a long paste in parts, without a pause in the app, and the next keys go after it. Ctrl+C
-drops what it hasn't taken yet. While a
-long one waits, another that doesn't fit is refused: `the last paste isn't done yet`. An empty
-clipboard, or one that can't be read, says so in a notification until the next key. Fn+Ctrl+V
-sends Ctrl+V itself to the program.
-
-A program copies to the clipboard with the escape sequence OSC 52, also one on another computer
-over [SSH](network.md#ssh), up to the clipboard's 256 KiB. It can never read the clipboard: a request for
-its text gets no answer. Tested headless on macOS and in an arm64 Linux container with programs
-that ask for both kinds of paste and one that reads all 256 KiB late; not yet on the device.
-
-**Built: Chinese.** Wide characters, such as Chinese, take two cells and draw with the
-Chinese font. Emoji take two cells as well, as programs count them, and show as `?`.
-Ctrl+Space switches the [input method](../system/chinese-input.md#simplified-chinese-input) between `EN` and `CN`, and
-the title shows which, after the columns: `~/term 40 CN`. A word being spelled shows
-underlined at the cursor with six candidates; the program sees none of it until a candidate
-is chosen, and then gets the text as UTF-8. Esc drops the word first; the next Esc goes to
-the program. Fn+Ctrl+Space sends Ctrl+Space itself to the program. A word half spelled is
-dropped when Terminal leaves the front. The title has the kit's `title_room` of 22 cells:
-the kit cuts a long title and keeps the columns and the language whole after it. A folder
-keeps its end, so `~/projects/qubix/apps/terminal` shows as `...apps/terminal 40 EN`; a
-program's own title, such as `vim notes.md`, keeps its start and ends in `~`. The bell is a
-line in the highlight colour under the title bar. [SSH](network.md#ssh) sessions run in Terminal, so
-they get the same. Tested headless with a shell that reads `A你好B` typed this way.
-
-**Decided (Dec 21, 2026): a prompt of two lines, in blocks.** It replaces the short prompt
-of the same day, the folder's name and `$`, which left room for the command but dropped the
-facts. Line 1 is a strip of filled blocks, each with a space on each side and no cell
-between them: `user@host` on the main colour, the folder with `~` for home on the darker
-block, then, only when they apply, a Python virtual environment's name, the number of
-background jobs, and the last command's exit status when it is not 0, on the highlight
-colour. Line 2 is `$ ` in the highlight colour, `#` for root, and the command, which so has
-the whole width. There is no git branch. When line 1 is wider than the columns, `user@host`
-goes first, then the folder keeps its end after `...`, from the last whole folder name that
-fits, as in `~/.../qubix`; this is worked out at each prompt from `COLUMNS`, so it follows
-F6. Every shell that Terminal starts looks the same: bash, the Fish profile, and starship
-when it is installed.
-
-**Built (Dec 21, 2026): the prompt of two lines.** Bash reads an rc file of Terminal's own,
-`~/.local/state/qubix/terminal/bashrc` (`kit.paths.state`), written at each start from
-[qubix.bash](../../../apps/terminal/src/qubix.bash): it runs the user's `~/.bashrc` when there is
-one, then sets a `PROMPT_COMMAND` that builds `PS1` for the width, after the user's own
-`PROMPT_COMMAND`, which it keeps and which still sees the last status. The text of the
-blocks sits in variables that `PS1` names, so a folder's name is never read as prompt code.
-The [Fish profile](#optional-fish-profile) draws the same blocks. zsh gets the prompt in
-`PS1` in the environment, where its start files, such as macOS's `/etc/zshrc`, may set
-another: from `PS1` alone zsh can't drop a block or see a virtual environment, so its line 1
-is cut at the start when it is too wide, which drops `user@host` first and keeps the
-folder's end. Other POSIX shells show the whole folder on the darker block above `$`. The
-user's files are never changed. A title of the form `user@host: path` or `user@host:path`,
-as shells set it, shows as the path alone, so it reads `~/projects 40 EN`; other titles stay
-as the program sets them, and a command that Terminal runs for another app keeps its own
-title. Tested headless on macOS with bash 3.2 and a `~/.bashrc` that sets a long prompt, a
-failing command, a narrow folder, a virtual environment and a background job, and with fish
-4.9 and starship 1.27. On the device, bash showed the strip, a cut folder and a failure's
-block on Dec 21, 2026; zsh and starship did too.
-
-**Built: starship.** Beside the rc file Terminal writes a preset for
-[starship](https://starship.rs/), `~/.local/state/qubix/terminal/starship.toml`, from
-[starship.toml](../../../apps/terminal/src/starship.toml). When `starship` is in `PATH`, after the
-user's `~/.bashrc` for bash, Terminal's bash and Fish profile point `STARSHIP_CONFIG` at it
-and start starship, which then draws the same two lines and colours. Ten common
-languages, such as C, Rust, Node.js, OCaml and Zig, get blocks of their own on the
-virtual environment's colour, with ASCII symbols, since the font draws ASCII; starship's
-other modules follow in its own style. starship cuts the folder by its number of names, not
-by the width, and keeps `user@host`.
-
-**Built: background colours and the seam.** Background colours follow the text colours'
-roles: red, yellow and magenta, and their bright forms, the highlight colour; green and cyan
-the icon colour; blue the main colour; bright black the wallpaper colour; white the name
-colour. Black stays the screen's own. Default text on them stays readable: text-on-main on
-main, the name colour on the wallpaper colour, and the background colour on the others, each
-at a contrast of at least 4.5 in both themes. Text in another colour with the role of its
-background, such as yellow on red, gets the same colour as default text. Where two different
-background colours meet, the last pixel of the left cell stays the screen's own, so coloured
-blocks side by side, as in the prompt, read as separate blocks without a cell between them.
-This helps every program's coloured runs.
-
-Terminal opens the current user's configured interactive shell on the
-CardputerZero. Use installed Linux commands, scripts, pipes, redirection and job
-control with the user's normal permissions. [SSH](network.md#ssh) opens a remote session.
-
-| Sketch · Local shell at 40 columns | Sketch · Columns 26 to 65 of an 80-column report |
+| Choice | Why |
 | --- | --- |
-| ![Shell prompt with a pipeline that counts two lines](../../pictures/sketch-terminal.png) | ![Panned view of the track names and levels in mix.txt](../../pictures/sketch-terminal-wide.png) |
+| It starts at 40 columns, with long lines wrapped. F6 changes to 80 without a new start of the shell | 40 columns fit the screen at the size of the font |
+| A tap of Esc and Tab go to the program, and F4 to F6 with Ctrl | A program must be able to get every key |
+| Alt+PgUp and Alt+PgDn turn the mouse wheel in a program that asks for the mouse. Otherwise they look back by a whole page (Dec 20, 2026) | The device has no mouse |
+| It goes on behind other apps | Running jobs go on |
 
-Start at 40 columns with long lines wrapping. Press F6 (Fn + 6) to switch to 80
-columns at the same font size. Use F4 and F5 to pan left and right. The title
-shows the visible columns. F6 returns to 40 columns without restarting the shell.
+**Paste and copy** (Dec 21, 2026):
 
-Connect the shell through a pseudoterminal (PTY), the Linux interface that lets
-interactive programs use Terminal like a physical terminal. Report width changes
-to the running program. Panning only moves the view. Pass letters, arrow keys,
-Tab, a tap of Esc and control keys through to the shell or foreground program
-unless [text input](../system/chinese-input.md#simplified-chinese-input) consumes them. Keep a way
-to send reserved shortcuts, including `Ctrl+Space`, to the program.
-Programs must also be able to receive the function keys used for the view.
+| Choice | Why |
+| --- | --- |
+| Ctrl+V pastes from the clipboard that all apps share. Control characters other than tabs are left out | A line copied in [Editor](editor.md) runs here |
+| A program that asks for **bracketed paste**, as bash and `vi` do, gets marks around the text | It knows then that nobody typed it. Bash waits for Enter before it runs any of it |
+| The mark for the end is taken out of the text itself | A paste can't end early and run as typed commands |
+| A long paste goes in parts, and the next keys go after it. Ctrl+C drops the rest. Another long one is refused meanwhile: `the last paste isn't done yet` | A program that reads slowly doesn't stop the app |
+| A program can copy to the clipboard, with the escape sequence OSC 52 and up to 256 KiB, but never read it | A program on another computer, over [SSH](network.md#ssh), can do this too |
+
+**The prompt** has two lines (Dec 21, 2026):
+
+| Choice | Why |
+| --- | --- |
+| Line 1 is a strip of blocks: `user@host`, the folder, and only when they apply a Python environment, the number of background jobs, and the exit status of a command that failed | The facts stay on the screen |
+| Line 2 is `$ `, or `# ` for root, and the command | The command has 38 of the 40 columns |
+
+When line 1 is too long, `user@host` goes first, and then the folder keeps its end. There is no git branch. Bash, Fish and [starship](https://starship.rs) look the same. Your own files, such as
+`~/.bashrc`, are read and never changed.
+
+**Colours** of programs become colours of the theme:
+
+| The program's colour | The role in the theme |
+| --- | --- |
+| red, yellow, magenta | highlight |
+| green, cyan | icon |
+| blue | main |
+| bright black | wallpaper |
+| white | name |
+| black | the background |
+
+| Choice | Why |
+| --- | --- |
+| Normal text on a coloured background has a contrast of at least 4.5 in both themes | It stays readable |
+| Text that would get the colour of its background, such as yellow on red, gets the colour of normal text there | It would be invisible |
+| Where two background colours meet, one pixel stays empty | Blocks side by side read as separate blocks |
 
 ### Optional Fish profile
 
-| Fish |
-| --- |
-| ![A failed cat, then a dimmed suggestion for git log](../../pictures/terminal-fish.png) |
+![A failed cat, then a dimmed suggestion for git log](../../pictures/terminal-fish.png)
 
-**Built.** A line `profile fish` in `~/.config/qubix/terminal.conf` starts fish with a
-Qubix configuration of its own; the user's fish configuration and login shell stay
-untouched. Its prompt has the two lines of [Terminal's prompt](#design), with the same
-blocks, colours and cutting; with starship installed, starship draws them from Terminal's
-preset. Without fish, Terminal says so once and starts the usual shell. Tested with fish
-4.9 on macOS.
+A line `profile fish` in `~/.config/qubix/terminal.conf` starts [Fish](https://fishshell.com) with a configuration of Terminal's own, with the same prompt and the colours of the theme. Right
+accepts a suggestion, and Tab completes. Without Fish, Terminal says so once and starts the usual shell.
 
-Terminal will use the user's configured shell by default. Choose the Qubix
-profile to start an interactive [Fish](https://fishshell.com/docs/current/interactive.html)
-session. Keep the profile local to Terminal. Leave the login shell and the
-user's existing shell configuration untouched.
+| Choice | Why |
+| --- | --- |
+| The profile lives only in Terminal | Your own Fish configuration and your login shell stay as they are |
 
-A failed command shows its status in a block on the prompt's first line, and `$ ` leaves 38
-of 40 columns for input. Use the active theme for syntax highlighting
-and dim the suggested continuation. Press Right to accept a suggestion or
-Tab for completions. Enter runs the command.
+## How it works
+
+The shell runs on a **pseudoterminal**: Linux's stand-in for a terminal, so programs behave as on a real one.
+
+| File | What it does |
+| --- | --- |
+| [terminal.zig](../../../apps/terminal/src/terminal.zig) | the screen, the view and the keys |
+| [grid.zig](../../../apps/terminal/src/grid.zig) | turns the output of programs into characters and colours. It knows the escape sequences of `xterm` that shells, `less`, `top` and `vi` use |
+| [keys.zig](../../../apps/terminal/src/keys.zig) | turns keys, pastes and the wheel into bytes |
+| [pty.zig](../../../apps/terminal/src/pty.zig) | the pseudoterminal and the start of the shell |
+| [profile.zig](../../../apps/terminal/src/profile.zig), [qubix.fish](../../../apps/terminal/src/qubix.fish) | the Fish profile |
+| [qubix.bash](../../../apps/terminal/src/qubix.bash) | the start file for bash. It reads your `~/.bashrc`, then sets `PROMPT_COMMAND`, which builds the prompt for the width each time. It keeps a command that you have there |
+| [starship.toml](../../../apps/terminal/src/starship.toml) | the settings for starship, when it is installed |
+
+- Terminal writes the last two to `~/.local/state/qubix/terminal` at each start.
+- With **starship**, ten common languages have blocks of their own, with ASCII symbols, as the font draws ASCII. It cuts a folder by its number of names, not by the width, and keeps `user@host`.
+- **zsh** gets the prompt only in `PS1`, which its own start files may replace. It can't drop a block or see a virtual environment, so line 1 is cut at its start.
+- **Other shells** show the whole folder above `$`.
+
+## Tested
+
+- **Headless**, without a screen, on macOS and Linux and in a Linux container for arm64: shells, `less`, the wheel, both kinds of paste, a program that reads 256 KiB late, and Chinese. The prompt was tested
+  on macOS with bash 3.2, Fish 4.9 and starship 1.27.
+- **On the device, on Dec 21, 2026:** bash, looking back with `less` and `top`, and the prompt in bash, zsh and starship.
+- **Not tried there:** paste, and copying with OSC 52.
+
+Next: [Network, SSH and Tailscale](network.md) · [All apps](README.md)

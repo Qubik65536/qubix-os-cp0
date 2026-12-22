@@ -1,50 +1,41 @@
-# Quick controls
+# Quick Controls
 
-## Quick access to settings
+A panel on Home for the six settings that change most often. `D` on Home and in All apps opens it.
+Source: [quick.zig](../../../system/quick.zig).
 
-| Quick Controls |
-| --- |
-| ![Six controls with brightness selected at 70%](../../pictures/quick.png) |
+![Six controls with brightness selected at 70%](../../pictures/quick.png)
 
-**Built.** D on Home opens the six Quick Controls in the saved order. Z/C change a value in
-place and save it. As in [Settings](../apps/settings.md#design), all of them act on the device at once. The
-[orange keys](sound-light-radios.md#orange-keys-for-sound-and-light) change the same three without the panel. Tested
-headless.
+## What it does now
 
-[Home](home.md) will offer two shortcuts to [Settings](../apps/settings.md#design).
+### Quick access to settings
 
-- Press `D` to open quick controls for frequent changes.
-- Press Space to [search settings alongside apps](search.md#settings-in-search). Selecting a setting opens its page directly.
+| Key | What it does |
+| --- | --- |
+| F, X | the control above or below |
+| Z | turns it off, or lowers it by a step |
+| C | turns it on, or raises it by a step |
+| Esc | back to where `D` was pressed |
 
-![Sketch of the six default quick controls with brightness selected](../../pictures/sketch-quick.png)
-
-Quick controls will show six rows at once. Press `F` or `X` to move up or down.
-Press `Z` to turn a switch off or lower a value. Press `C` to turn it on or raise the value.
-Esc returns to Home.
-
-The default order is Wi-Fi, Bluetooth, airplane mode, mute, brightness and volume.
-The two spare controls are EXT power and Grove power, the 5 V outputs for caps and for the Grove
-port. Switching them still needs [hardware checks](../hardware.md#to-check).
+The first order is Wi-Fi, Bluetooth, airplane mode, mute, brightness and volume. Two more controls are spare: **EXT power** and
+**Grove power**, the 5 V outputs for a cap and for the Grove port. A change is saved and acts on the device at once, as in
+[Settings](../apps/settings.md). The [orange keys](sound-light-radios.md#orange-keys-for-sound-and-light) change sound and light
+without the panel.
 
 ### Customising Quick Controls
 
-**Built** in [Settings](../apps/settings.md#design). In Settings, all eight controls appear in one numbered list.
-The first six rows appear in the Home `D` panel. A line separates them
-from the two spares.
+![The eight controls in Settings, with Airplane picked for a swap](../../pictures/settings-order.png)
 
-![The eight controls with Airplane picked for a swap](../../pictures/settings-order.png)
+**Quick Controls** in Settings lists all eight, with a line between the six of the panel and the two spares.
 
-| Sketch · Pick Airplane | Sketch · Swap with EXT power |
-| --- | --- |
-| ![Eight controls with Airplane selected in row 3](../../pictures/sketch-quick-order.png) | ![Airplane marked Picked and EXT power highlighted in spare row 7](../../pictures/sketch-quick-swap.png) |
+1. Press the number of a row, or move to it with F and X and press Enter. It says **Picked**.
+2. Press the number of a second row, or Enter on it. The two change places.
 
-Press two row numbers to swap their controls. You can also move with `F/X`
-and press Enter on each row. The first row stays marked **Picked** until
-you choose the second or press Esc to cancel.
+For example, `3` and then `7` puts EXT power into the panel, and airplane mode to the spares. Esc before the second row cancels.
+Changing places leaves every value as it is.
 
-To try this in the [tour sketch](first-start.md#explore-the-launcher), press `D` on Home
-to inspect the six controls. Press Esc to return Home. Press Space, type
-`quick` and press Enter to open all eight rows in Settings. Press `3`
-to mark Airplane **Picked**, then `7` to move EXT power into the panel
-and Airplane to the spares. Press `4` then `5` to exchange Mute and
-Brightness. Swapping rows leaves every setting's value unchanged.
+## Tested
+
+Headless. The controls themselves, such as Wi-Fi, volume and 5 V, were tried on the device or not as
+[Sound, light, radios and power](sound-light-radios.md#tested) says.
+
+Next: [the app switcher](app-switcher.md). Back to [Develop Qubix OS](../README.md).

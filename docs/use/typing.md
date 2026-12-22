@@ -1,7 +1,10 @@
 # Typing
 
-Each key has up to three legends: the key itself, **orange** with **Fn**, and **blue** with
-**Sym**.
+How to type capitals, symbols and Chinese, copy and paste, and use a keyboard of your own.
+
+## Capitals, symbols and orange keys
+
+Each key has up to three legends: the key itself, **orange** with **Fn**, and **blue** with **Sym**.
 
 | To type | Press |
 | --- | --- |
@@ -9,80 +12,125 @@ Each key has up to three legends: the key itself, **orange** with **Fn**, and **
 | a blue symbol, such as `!` | Sym and the key, here 1 |
 | an orange key, such as F6 | Fn and the key, here 6 |
 
-You can use Shift, Sym and Fn in three ways: **hold** it with the other key, **tap** it for the
-next key only, or **tap it twice** to lock it until you tap it again. Ctrl has to be held.
+You can use Shift, Sym and Fn in three ways:
 
-**Chinese.** Press **Ctrl+Space** in any text field to switch between English (`EN`) and
-Simplified Chinese (`CN`). The title shows which one is on.
+- **Hold** it, and press the other key.
+- **Tap** it. It counts for the next key only.
+- **Tap it twice** to lock it. Tap it again to unlock it.
+
+Ctrl has to be held.
+
+| Orange keys | With Fn |
+| --- | --- |
+| 1 to 0, O, P | F1 to F10, F11, F12 |
+| F X Z C | up, down, left, right |
+| K N | Home, End |
+| L M | Page Up, Page Down |
+| Backspace | Delete |
+| B | Insert |
+| Q · W E | play or pause · previous and next song |
+
+Sound, brightness, help and pictures of the screen are in
+[Keys that work everywhere](first-steps.md#keys-that-work-everywhere).
+
+## Chinese
+
+Press **Ctrl+Space** in any text field to switch between English (`EN`) and Simplified Chinese (`CN`). The title shows
+which one is on. You type Pinyin, the spelling of Chinese in Latin letters.
 
 ![nihao spelled in Editor, with six candidates above the line](../pictures/editor-pinyin.png)
 
-1. Type the Pinyin, such as `nihao`.
-2. Press **1** to **6** to choose a word, or Space for the first. **Fn+Z** and **Fn+C** turn the
-   page.
-3. Enter keeps the letters as you typed them. Esc drops them.
+1. Type the Pinyin, such as `nihao`. A box shows the words that fit.
+2. Press **1** to **6** to choose a word, or **Space** for the first. **Fn+Z** and **Fn+C** turn the page.
 
-You can choose a word for the first letters and go on with the rest. An apostrophe separates
-syllables: `xi'an` is 西安, and `xian` is 先. Password fields type English only.
+| Key while you spell | What it does |
+| --- | --- |
+| **Enter** | keeps the letters as you typed them |
+| **Esc** | drops them |
+| **Backspace** | takes back the last one |
+| **'** | separates syllables: `xi'an` is 西安, and `xian` is 先 |
 
-**Whole sentences.** Qubix has a small dictionary for single words. For sentences, install Rime
-once, in Terminal, and then open the app again:
+You can choose a word for the first letters and go on with the rest. Finish a word before you switch back to
+English. Password fields type English only.
 
-    sudo apt install librime1t64 rime-data-luna-pinyin
+### Whole sentences
 
-This takes 147 MB of the SD card. With `--no-install-recommends` after `install` it is 47 MB, with
-the same results.
+Qubix OS has a small dictionary for single words. For sentences, install Rime once, a program for Chinese input:
+
+1. Connect the device to the internet.
+2. Type this in Terminal, and your password when it asks:
+
+   ```sh
+   sudo apt install librime1t64 rime-data-luna-pinyin
+   ```
+
+3. Close the app where you want to type, and open it again.
 
 ![A long spelling in Editor with the whole sentence as the first candidate](../pictures/editor-sentence.png)
 
-Rime works on the device alone and learns the words you choose, in `~/.local/share/qubix/rime`.
-Delete that folder to make it forget them. It takes about 25 MB of memory, once for all apps,
-from when you switch to `CN` until three minutes after your last Chinese word. The next word
-starts it again. `/usr/lib/qubix/qubix-pinyin --check` says which version it found and tries 30 examples.
+- **Space:** this takes 147 MB of the SD card. With `--no-install-recommends` after `install` it is 47 MB, with the
+  same results.
+- **Privacy:** Rime works on the device alone. It learns the words you choose, in `~/.local/share/qubix/rime`. Delete
+  that folder to make it forget them.
+- **Memory:** about 25 MB, once for all apps, from when you switch to `CN` until three minutes after your last Chinese
+  word. The next word starts it again.
+- **Check it:** `/usr/lib/qubix/qubix-pinyin --check` in Terminal says which version it found and tries 30 examples.
 
-*Optional:* a [larger dictionary](#a-larger-chinese-dictionary) knows more new words.
+A [larger dictionary](#a-larger-chinese-dictionary) knows more new words. You don't need it.
 
-### A keyboard over USB or Bluetooth
+## Copy and paste
 
-Plug it into a USB port, with the side switch on **Host**, or pair it in Settings, Wireless, Bluetooth
-devices. It types in every app at once, also in official ones, beside the keys of the device.
+All apps share one clipboard for text. It holds up to 256 KiB, and is empty again after a restart.
 
-![Settings, Keys: key repeat and external keyboards, both on](../pictures/settings-keys.png)
+- **In Editor:** press Ctrl+M to set a mark, move, then Ctrl+C to copy or Ctrl+X to cut. Without a mark they take the
+  whole line. Ctrl+V pastes.
+- **In Terminal:** Ctrl+V pastes. Programs in Terminal, also on another computer over SSH, can copy to the clipboard if
+  they use the escape sequence OSC 52.
+- **In Files** the same keys work for files and folders. They have a place of their own, so copying a file leaves the
+  copied text alone. See [Files](apps/files.md).
+
+## A keyboard over USB or Bluetooth
+
+1. **USB:** set the side switch to **Host** and plug the keyboard into a USB port.
+   **Bluetooth:** [pair it in Settings](settings.md#pair-a-bluetooth-device).
+2. Type. It works in every app, also in official ones, beside the keys of the device.
+
+> [!NOTE]
+> No real USB or Bluetooth keyboard has been tried yet, only a simulated one on the device.
 
 | On the keyboard | On the device |
 | --- | --- |
-| Arrows, Home, End, Page Up and Down, Delete, F1 to F12 | the same |
+| arrows, Home, End, Page Up and Down, Delete, F1 to F12 | the same |
 | the **logo key** (Windows, Command) | **Fn**: logo+Tab switches apps, logo+H is help |
 | **PrtSc** | Fn+J: a picture of the screen |
 | volume and media keys | the orange keys |
 | Esc and Tab, held for 3 seconds | go Home and lock the screen, as on the device |
 
 - **Caps Lock** works, and its light too. The number pad always types digits.
-- **Turn it off** in Settings, Keys, External keyboards. While it is on, Qubix takes the keyboard for itself, so a
+- Only the US layout works so far.
+- **Turn it off** in Settings, Keys, **External keyboards**. While it is on, Qubix OS takes the keyboard for itself, so a
   desktop on an HDMI screen gets nothing from it.
-- **Not yet:** layouts other than US. No real USB or Bluetooth keyboard has been tried, only a simulated one on the device.
 
-## Copy and paste
+![Settings, Keys: key repeat and external keyboards, both on](../pictures/settings-keys.png)
 
-All apps share one clipboard for text.
-
-- In **Editor**, press Ctrl+M to set a mark, move, then Ctrl+C to copy or Ctrl+X to cut. Without
-  a mark they take the whole line. Ctrl+V pastes.
-- In **Terminal**, Ctrl+V pastes what Editor copied. Programs in Terminal, also on another
-  computer over SSH, can copy to the clipboard if they use the escape sequence OSC 52.
-- **Files** has the same keys for files and folders. They have a place of their own, so copying a
-  file leaves the copied text alone. See [Files](apps/files.md).
+To use the device as a keyboard for your computer, see [Keyboard](apps/keyboard.md).
 
 ## A larger Chinese dictionary
 
-[rime-ice](https://github.com/iDvel/rime-ice) is an optional dictionary for [Rime](#typing). It knows more new
-words. It takes 140 MB of the SD card and up to 100 MB of memory. Preparing it needs 800 MB of memory, so do
-that on a computer with Debian 13, not on the device:
+[rime-ice](https://github.com/iDvel/rime-ice) is an optional dictionary for [Rime](#whole-sentences). It takes 140 MB of
+the SD card and up to 100 MB of memory. Preparing it needs 800 MB of memory, so do that on a computer with Debian 13, not
+on the device.
 
-    sudo apt install git librime-bin librime-plugin-lua rime-data-luna-pinyin
-    git clone --depth 1 https://github.com/iDvel/rime-ice rime
-    printf 'patch:\n  schema_list:\n    - schema: rime_ice\n' > rime/default.custom.yaml
-    rime_deployer --build rime /usr/share/rime-data rime/build
+1. On the computer:
 
-Copy the folder `rime` to `~/.local/share/qubix/rime` on the device, and install
-`librime-plugin-lua` there too.
+   ```sh
+   sudo apt install git librime-bin librime-plugin-lua rime-data-luna-pinyin
+   git clone --depth 1 https://github.com/iDvel/rime-ice rime
+   printf 'patch:\n  schema_list:\n    - schema: rime_ice\n' > rime/default.custom.yaml
+   rime_deployer --build rime /usr/share/rime-data rime/build
+   ```
+
+2. Copy the folder `rime` to `~/.local/share/qubix/rime` on the device.
+3. In Terminal on the device, type `sudo apt install librime-plugin-lua`.
+
+Next: [The apps](apps/README.md) · Back to [Use Qubix OS](README.md)

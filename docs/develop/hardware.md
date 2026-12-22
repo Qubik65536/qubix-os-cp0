@@ -5,13 +5,17 @@
 *The gray skin of the emulator. The Qubix cube stands in for the maker's logo.*
 
 > [!IMPORTANT]
-> **Qubix OS first ran on a CardputerZero on Dec 21, 2026.** It starts, draws, takes key
-> events and gives the display back to the stock launcher. The apps and most of the hardware
-> are still tested only with the emulator and simulated Linux files.
+> **Every fact here has a mark.** *Official* is from M5Stack's documents or product photos. *Checked* was seen on a device. *To check* is neither yet. A fact from other software for this device has a section of its own.
 
-[Official](#official) covers the device and [caps](#caps) as described in M5Stack's
-documents or product photos. See [Keyboard](#keyboard) for the key layers and
-[To check](#to-check) for what still needs verification.
+| Section | What it has |
+| --- | --- |
+| [Official](#official) | chips, ports, and the [caps](#caps) with their pins |
+| [Keyboard](#keyboard) | the layers of the keys, and what the driver sends |
+| [Checked on a device](#checked-on-a-device) | Linux files, services, sound, radios, power |
+| [Found in other CardputerZero software](#found-in-other-cardputerzero-software) | not official, not checked |
+| [To check](#to-check) | what somebody has to try |
+
+Qubix OS first ran on a CardputerZero on Dec 21, 2026. No cap has been tried yet.
 
 ## Official
 
@@ -30,7 +34,7 @@ Source · [M5Stack CardputerZero specifications and pin map](https://docs.m5stac
 | Infrared | transmitter and receiver |
 | Also inside | camera (not in the Lite), motion sensor (not in the Lite), clock |
 
-For [keyboard and mouse mode](apps/keyboard.md#design), the right USB-C port
+For [Keyboard](apps/keyboard.md) over USB, the right USB-C port
 supports USB device mode. M5Stack calls this switch position *Slave*.
 It disconnects the internal hub, so Ethernet, the left USB-A and USB-C
 ports and the expansion bus USB connection are unavailable. Host mode
@@ -40,7 +44,7 @@ The [official first-use guide](https://docs.m5stack.com/en/compute/cardputerzero
 says to charge through USB-C2. The Lite ships without a microSD card.
 Prepare one with the [official flashing guide](https://docs.m5stack.com/en/compute/cardputerzero/image)
 and insert it with power off. Slide the switch right to start. First boot
-can take longer than usual. The Qubix image is [planned](plan.md#9-sd-card-image).
+can take longer than usual. An image with Qubix OS is [planned](plan.md#9-sd-card-image).
 
 ### Caps
 
@@ -82,7 +86,7 @@ The [ST25R3916](https://www.st.com/en/nfc/st25r3916.html) also supports
 card emulation for NFC-A and NFC-F. In that mode a reader sees the device
 as a card.
 
-See [which tools need each cap](apps/README.md#tools-in-the-first-version) and the
+See [which apps need a cap](apps/README.md#all-apps) and the
 [CC1101 cap ideas](plan.md#cc1101-cap-ideas).
 
 ## Keyboard
@@ -104,7 +108,7 @@ Each key has up to three legends:
 - **Media symbols** (checked against a device photo). The orange symbols
   on `Q W E` are play/pause, previous and next.
   On `A S D` they are mute, quieter and louder. See the
-  [emulator keyboard layout](../../emulator/src/keyboard.rs) and the planned
+  [emulator keyboard layout](../../emulator/src/keyboard.rs) and
   [Media remote](apps/keyboard.md#media-remote).
 - **The Sym characters have codes of their own.** `!` arrives with the code that means `[` on a PC keyboard.
   [keyboard.zig](../../kit/keyboard.zig) maps those codes to their printed symbols.
@@ -126,7 +130,7 @@ Each key has up to three legends:
 
 ## Checked on a device
 
-Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
+Checked on one CardputerZero with the stock image, over ADB, on Dec 21, 2026 unless a row has its own date.
 
 | Part | What the device has |
 | --- | --- |
@@ -141,7 +145,7 @@ Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
 | Backlight | `/sys/class/backlight/backlight`, from 0 to 100. The group `video` may write `brightness`, and `max_brightness` is 100 |
 | Volume | As the user, with `XDG_RUNTIME_DIR` set: `wpctl get-volume @DEFAULT_AUDIO_SINK@` prints `Volume: 0.60` or `Volume: 0.60 [MUTED]`, and `wpctl set-volume @DEFAULT_AUDIO_SINK@ 60%` and `wpctl set-mute @DEFAULT_AUDIO_SINK@ 0` change it (Dec 21, 2026) |
 | Battery | `/sys/class/power_supply/bq27220-0` |
-| Cap power | `/sys/class/leds/ext_5v_out` and `grove_5v_out`, with one `brightness` each: 0 on a device without a cap. The group `gpio` may write them. That they switch the 5 V below is to check |
+| 5 V outputs | `/sys/class/leds/ext_5v_out` and `grove_5v_out`, with one `brightness` each. 0 is off, and 255 was read where it was on. Once EXT was on and Grove off. Both are off after a restart, without a cap. The group `gpio` may write them. Whether writing switches the 5 V is to check |
 | User | the first user is in the groups `video`, `input`, `audio`, `spi`, `i2c`, `gpio`, `dialout` and `sudo`, so Qubix needs no root for the display, keys, sound, SPI or GPIO |
 | Stock launcher | a systemd user service of that user, holding `/dev/fb0`. Stopping the service frees the display; starting it brings the launcher back. It is `APPLaunch.service` of the package `applaunch` (0.6.111), with `Restart=always`. An update of the package turns it on and starts it. Its tiles are the files in `/usr/share/APPLaunch/applications`, with pictures of 80 to 100 pixels (Dec 22, 2026) |
 | Service manager | systemd 257. The first user has a user session from the start, also without a login (`linger`) |
@@ -154,7 +158,6 @@ Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
 | Programs | `python3`, `iw`, `nmcli`, `ssh`, `aplay`, `arecord`, `wpctl`, `rpicam-still`, `xdg-open`, `rsync` and `curl` are there. `ocaml`, `utop`, `rustc`, `cargo`, `go`, `yaegi`, `tailscale`, `whisper-cli`, `evtest` and `libcamera-still` are not |
 | Sound | PipeWire runs for the user and owns the ES8389, card 1, while it is in use. ALSA's default card is card 0, HDMI, which has no input, and there is no PipeWire plugin for ALSA: so `arecord` and `aplay` fail without a device name. `parec` and `pacat` work: with a delay of 50 ms, samples come every 50 ms, the first after about 300 ms. The microphone starts with a click |
 | Camera | An IMX219, mounted upside down: `--rotation 180` puts it right. `rpicam-vid --mode 1640:1232:10:P` at 640 x 480 shows the same view as a photo. Its first frame comes after 2 seconds, then 12.7 a second. One program at a time can use the sensor |
-| 5 V outputs | `/sys/class/leds/ext_5v_out` and `grove_5v_out`: a `brightness` of 255 is on and 0 is off. EXT was on and Grove off, and both are off after a restart. Switching them is to check |
 | Battery gauge | `/sys/class/power_supply/bq27220-0/uevent` has the charge, voltage, current, temperature, full and designed charge, and the cycles |
 | ADB | `adbd.service`, and `cardputer-adb-hotplug.service`, which starts it again when the cable comes back |
 | Radio switches | `nmcli radio wifi` says whether Wi-Fi is on, and `/sys/class/rfkill` lists Bluetooth and Wi-Fi. Turning them off is to check |
@@ -163,7 +166,8 @@ Checked on Dec 21, 2026, on one CardputerZero with the stock image, over ADB.
 | Brightness at the start | 75 from the hardware. The stock launcher sets its saved one, or 100. `systemd-backlight` is masked, so nothing else keeps it (Dec 22, 2026) |
 | Start | About 30 s until the user's services start, and ADB is back after 50 s (Dec 22, 2026) |
 | Sleeping display | With the backlight at 0, the panel switched off through `/sys/class/graphics/fb0/blank` and the governor `powersave`, as a sleeping stock launcher can leave them, Qubix OS started with a dark screen. Now it switches the panel and the backlight on. Only root may write the governor here; newer packages of the stock launcher open it to the group `gpio` (Dec 22, 2026) |
-| Wi-Fi and Bluetooth | Both use one antenna. The settings of Wi-Fi's firmware, `/usr/lib/firmware/brcm/brcmfmac43439-sdio.raspberrypi,0-compute-module.txt` of the package `firmware-brcm80211`, have `btc_mode=0`: Wi-Fi leaves Bluetooth no time. When an iPhone played music, the kernel logged about 200 `Unexpected continuation frame`, and the connection ended. Linux prefers a file of the same name in `/usr/lib/firmware/updates/brcm`, which isn't there, and reads it when it loads the driver, 13 s after the start, from the root file system. The maker's developers found the same and measured no broken frames with `btc_mode=1`, `btc_params1=0x7530` and `btc_params8=0x4e20`; that is to check here (Dec 22, 2026) |
+| Wi-Fi and Bluetooth | Both use one antenna. The settings of Wi-Fi's firmware, `/usr/lib/firmware/brcm/brcmfmac43439-sdio.raspberrypi,0-compute-module.txt` of the package `firmware-brcm80211`, have `btc_mode=0`: Wi-Fi leaves Bluetooth no time. With it, music from an iPhone ended the connection, and the kernel logged about 200 `Unexpected continuation frame`. Linux prefers a file of the same name in `/usr/lib/firmware/updates/brcm` and reads it when it loads the driver, 13 s after the start, from the root file system. The stock image has none there. The maker's developers measured no broken frames with `btc_mode=1`, `btc_params1=0x7530` and `btc_params8=0x4e20`, and the package of Qubix OS [writes a file with these](../../packaging/postinst) (Dec 22, 2026) |
+| Music and Keyboard over Bluetooth | Music from an iPhone works. Keyboard works with a Mac, also at the same time as Music. An iPhone doesn't show the keyboard in its list of Bluetooth devices, and the cause is being looked for (tried by the owner, Dec 22, 2026) |
 | Infrared, SPI | `/dev/lirc0` and `/dev/lirc1`, for the group `video`, and `/dev/spidev0.1`. `/dev/spidev0.2`, for the NFC cap, isn't there without its overlay |
 | Wi-Fi name | Any user can read the connected network's name with the SIOCGIWESSID call, without a scan |
 | Wi-Fi scan | A normal user can't start a scan with `iw`; `iw ... scan dump` then lists only the connected network |
@@ -192,81 +196,57 @@ source or notes. Check it before relying on it.
 
 ## To check
 
-- Try [first boot](system/first-start.md#first-boot-and-keyboard-guide) from a fresh
-  image and an existing installation. Verify keyboard indicator timing,
-  Pinyin selection, Wi-Fi and Ethernet, clock retention, incoming SSH
-  status, restart and recovery after interruption. Check how an existing
-  configuration can be detected without changing it.
+The [hardware tests](hardware-tests.md) have the steps for the apps. This list has what nobody has checked yet.
 
-- For [Camera](apps/camera.md#design), compare the preview with the saved photo after zooming
-  and panning. Check the missing-camera case on the Lite.
-- Whether switching EXT and Grove power works from [Quick Controls](system/quick-controls.md#quick-access-to-settings) and
-  what a cap does then. With the CC1101 cap, a low GPIO26 while its 5 V is on may stop the display.
-- Do the [hardware tests](hardware-tests.md) for Infrared, GPS, Listener, NFC, Messages and
-  Keyboard. Check that the display still changes after Listener or NFC has closed.
-- Check the cap pin assignments against the Zero connector and Linux driver configuration,
-  starting with the [facts found in other software](#found-in-other-cardputerzero-software).
-- Check whether `tailscale ping` and `tailscale switch` need operator rights once
-  Tailscale is installed; the stock image doesn't have it.
-- Check that pausing an app with SIGSTOP and grabbing the keyboard (EVIOCGRAB) works for the
-  [app switcher](system/app-switcher.md) and the lock screen, and that the saved frame comes
-  back on the framebuffer.
-- Check how long `whisper-cli` takes on the device and whether `rustc` and `cargo` fit in its
-  memory, for Timed Notes and Rust. A Rust REPL doesn't fit: in an arm64 container, evcxr used
-  about 526 MB at start and 600 MB soon after, and the device has 512 MB, so Rust has no REPL.
-- Check the memory of Go's prompt, `yaegi -i` from the release downloads, on the device. On
-  x86-64 it used about 69 MB after `import "fmt"`; the arm64 binary is 43 MB, static and
-  stripped.
-- Check that the USB keyboard and mouse can join ADB's gadget, that ADB comes back after both
-  the start and the end of a session, and whether writes to `/dev/hidg0` block when the
-  computer doesn't read.
-- Check the [shortcuts](system/keys.md#shortcuts) with each release order.
-  The [decoder](../../kit/keyboard.zig) ignores Fn itself (code 389).
-  Check that Ctrl+Tab changes files without inserting a tab or locking.
-  In Type, confirm that Fn+Esc sends one Escape, Esc returns to Devices,
-  and Fn+Space opens Modes locally. Alt+Tab and Ctrl+Esc should reach
-  the computer. Hold plain Esc and Tab to test Home and Lock.
-- Test [keyboard and mouse](apps/keyboard.md#design) over USB and
-  Bluetooth LE. Check pairing, reconnection, typing and pointer movement, and that the adapter can advertise
-  while another device is connected, such as a phone that plays music.
-  Check movement while holding Space or Enter. Try both [drag methods](README.md)
-  when unplugging the cable or dropping the wireless link. Check that no
-  key or mouse button stays down and the next click works. Verify that switching back to Host
-  restores Ethernet and the USB ports.
-- Verify all six [Media remote](apps/keyboard.md#media-remote) keys without Fn
-  on both connections. Check the computer's player and volume and confirm
-  that the CardputerZero's volume stays unchanged.
-- Check a USB receiver with an RTL2832U on the USB-A port, with the switch on Host: whether the port
-  gives it enough power (such receivers take about 300 mA), whether the user is in the group
-  `plugdev` that Debian's udev rule for `rtl-sdr` gives it to, whether the kernel's driver
-  `dvb_usb_rtl28xxu` holds it, and how much of the processor `rtl_adsb` needs. For [Radio](apps/radio.md#design): whether 1.44 million
-  samples a second arrive without loss, and what `rtl_tcp` and `qubix-radio` need.
-- Check how long [Satellites](apps/satellites.md#design) searches 24 hours, estimated at 3 to 4 seconds.
-- Check [NFC](apps/nfc.md#design) on Linux with physical tags. Use a second
-  reader to verify both a written tag and a temporary emulated card.
-  Record which phones and apps can read each message type.
-- Check [infrared learning and sending](apps/infrared.md#design) with a real remote,
-  including held buttons that send repeat codes.
-- Check microphone levels, headphone detection and the Bluetooth audio receiver route.
-  Test unplugging headphones while streaming and changing back to local playback.
-- Measure [voice recorder](apps/recorder.md#design) transcription time, peak memory use
-  and timestamp accuracy on short and long clips. Check playback after cancelling transcription.
-- Check [Audio Scope](apps/scope.md#design) with silence, 440 Hz and 446 Hz tones and
-  a clipped input. Check that switching views while frozen keeps the same samples.
-- Measure [push-to-talk](apps/messages.md#design) delay, intelligibility and packet
-  loss on two devices. Check the permitted radio settings and airtime for the intended region.
-- The Wi-Fi signal in `/proc/net/wireless`, and the battery's files in
-  `/sys/class/power_supply/bq27220-0`.
-- The time zone: which one the stock image sets in `/etc/localtime`, and whether its zone
-  files list the changes up to 2037 or end early with a rule. [time.zig](../../kit/time.zig)
-  reads both.
-- The delay of `pacat` through [audio.zig](../../kit/audio.zig), which the kit puts at 60 ms,
-  and the level of the microphone with speech: a quiet room gives about -57 dBFS.
-- SPI through [spi.zig](../../kit/spi.zig): that `/dev/spidev0.1` exists with a cap on, and
-  that the user may open it without root.
-- Building OCaml apps for the device. It probably needs a Linux container.
-- Linking Rust apps with Zig's linker drops `--fix-cortex-a53-843419`, which works
-  around a bug in this family of chips. Put it back before we ship, and check
-  whether C++ and Zig programs need it too.
+**Start, screen and keys**
+
+- Try the [first start](system/first-start.md) from a fresh image and on an existing installation: the times of the keyboard light, Pinyin, Wi-Fi and Ethernet, the clock after a restart, SSH, and an interruption. Find out how an existing configuration can be seen
+  without changing it.
+- Check the [shortcuts](system/keys.md#shortcuts) with each order of letting go. The [decoder](../../kit/keyboard.zig) ignores Fn itself (code 389). Ctrl+Tab should change files, without a tab in the text and without locking.
+- Compare the colours and the text on the real display with the emulator.
 - The emulator on Linux and Windows. On macOS its window and its link to an app work.
-- The colours and the text on the real display, next to the emulator.
+- Which time zone the stock image sets in `/etc/localtime`, and whether its zone files list the changes up to 2037 or end early with a rule. [time.zig](../../kit/time.zig) reads both.
+- The battery's files in `/sys/class/power_supply/bq27220-0` and the Wi-Fi signal in `/proc/net/wireless`, next to what the status bar shows.
+
+**Caps and power**
+
+- Whether switching EXT and Grove power works from [Quick Controls](system/quick-controls.md#quick-access-to-settings), and what a cap does then. With the CC1101 cap, a low GPIO26 while its 5 V is on may stop the display. Check that the display still changes after
+  Listener or NFC has closed.
+- The pins of each cap against the connector and the drivers of Linux, starting with the [facts found in other software](#found-in-other-cardputerzero-software).
+- SPI through [spi.zig](../../kit/spi.zig): that the user may open `/dev/spidev0.1` without root with a cap on.
+- [NFC](apps/nfc.md) with real tags. Use a second reader for a written tag and for a card that the device imitates. Record which phones and apps read each type of message.
+- [Infrared](apps/infrared.md) with a real remote, also with held buttons that send repeat codes.
+- [Push-to-talk](apps/messages.md) between two devices: delay, how well speech is understood, lost packets. Check which radio settings and how much airtime are allowed in the region.
+
+**Keyboard for a computer**
+
+- That the USB keyboard and mouse can join ADB's gadget, that ADB comes back after the start and after the end of a session, and whether writes to `/dev/hidg0` block when the computer doesn't read.
+- [Keyboard](apps/keyboard.md) over USB and Bluetooth LE: pairing, connecting again, typing and moving the pointer, also with Space or Enter held. That the adapter can advertise while a phone plays music.
+- Both [ways to drag](apps/keyboard.md#mouse-controls), when the cable is pulled or the connection drops: no key or button may stay down, and the next click works.
+- That Fn+Esc sends one Escape, Esc returns to Devices and Fn+Space opens Modes. Alt+Tab and Ctrl+Esc should reach the computer.
+- That Host brings back Ethernet and the USB ports.
+- All six keys of the [Media remote](apps/keyboard.md#media-remote) without Fn, on both connections. The volume of the CardputerZero must stay as it is.
+
+**Sound and camera**
+
+- The level of the microphone with speech: a quiet room gives about -57 dBFS. How headphones are detected, and how sound from another device over Bluetooth is routed. Pull out headphones while it plays, and change back to a song on the device.
+- The delay of `pacat` through [audio.zig](../../kit/audio.zig), which the kit puts at 60 ms.
+- [Recorder](apps/recorder.md): how long writing down speech takes, its highest memory, and how right the times are, for short and long clips. Playback after cancelling it.
+- [Scope](apps/scope.md) with silence, tones of 440 and 446 Hz, and an input that clips. Changing the view while it is frozen must keep the same samples.
+- [Camera](apps/camera.md): the preview against the saved photo after zooming and panning, and a Lite, which has no camera.
+
+**Receivers**
+
+- A USB receiver with an RTL2832U on the USB-A port, with the switch on Host: whether the port gives enough power (such receivers take about 300 mA), whether the user is in the group `plugdev` that Debian's udev rule for `rtl-sdr` names, whether the kernel's driver
+  `dvb_usb_rtl28xxu` holds it, and how much of the processor `rtl_adsb` needs.
+- For [Radio](apps/radio.md): whether 1.44 million samples a second arrive without loss, and what `rtl_tcp` and `qubix-radio` need.
+
+**Programs and memory**
+
+- Whether `tailscale ping` and `tailscale switch` need operator rights. The stock image has no Tailscale.
+- How long `whisper-cli` takes, and whether `rustc` and `cargo` fit in the memory. A Rust REPL, a prompt that runs each line, doesn't: in an arm64 container evcxr used about 526 MB at the start and 600 MB soon after, and the device has 512 MB. So Rust has none.
+- The memory of Go's prompt, `yaegi -i` from the release downloads. On x86-64 it used about 69 MB after `import "fmt"`. The arm64 binary is 43 MB, static and stripped.
+- Building OCaml apps for the device. It probably needs a Linux container.
+- Linking Rust apps with Zig's linker drops `--fix-cortex-a53-843419`, which works around a bug in this family of chips. Put it back before a release, and check whether C++ and Zig programs need it too.
+
+Next: [Hardware tests](hardware-tests.md). Back to [Develop Qubix OS](README.md).

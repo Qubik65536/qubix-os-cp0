@@ -1,22 +1,14 @@
 # Share an app
 
-## Before you share an app
+How to check your app, pack it, and give it to others.
 
-`./qubix check my-app` looks at what a program can see: the lines of `app.conf`, the icon, the README and the
-licence, whether something private is in the files, the tests and the build for the device. It says what to correct, and
-[packs the app](#check-an-app-before-you-share-it) for the Store. The rest is for you to look at:
+## How others get it
 
-- Every key has a hint or shows on Fn+H, and Esc goes back from every screen.
-- It reads well in both themes. Change the theme in the side panel.
-- Long names, an empty list and missing hardware show something sensible.
-- A question comes before anything is deleted or sent.
-- It keeps its files where the kit says, and starts without them.
-- You tried it on the device, or the README says that you didn't.
-- The code, fonts and pictures of others are there with their licence.
+**Share the source.** Others put your folder on their computer and run `./qubix install` with it.
+They need this repository too, because an app is built with the kit in it.
 
-**How others get it.** Share the source, and they run `./qubix install` with the folder. An app is
-built with the kit in this repository, so they need this repository too. Qubix's own shelf in the
-[Store](../develop/apps/store.md#design) takes only apps that pass `./qubix check`. It has no server yet.
+Qubix's own catalogue in the [Store](../develop/apps/store.md#what-it-does-now) will take only apps
+that pass `./qubix check`. **It has no server yet**, so nobody can send an app there today.
 
 ## Check an app before you share it
 
@@ -31,7 +23,8 @@ ok       no key, address or home folder is in the files
 Not ready: 4 to correct. The tests and the build come after that.
 ```
 
-`check` changes nothing in your files. Each line says what it found:
+This is what a new app gets. `check` changes nothing in your files. Each line starts with one of
+these words:
 
 | Word | What it means |
 | --- | --- |
@@ -39,24 +32,45 @@ Not ready: 4 to correct. The tests and the build come after that.
 | `correct` | the app can't go into the Store like this |
 | `look` | something may be private, such as an e-mail address, an address of your network or your home folder. Decide yourself. It doesn't stop the check |
 
-When nothing is left to correct, it runs the app's tests, builds the app for the device and packs it. Then it
-lists what only a person can judge, such as whether the app reads well in both themes.
+1. Correct what it names, and run it again.
+2. When nothing is left, it runs the tests, builds the app for the device and packs it.
+3. At the end it lists what only you can judge.
 
-**The package** is in the app's folder, in `zig-out/store`: a small store with this one app. `index` has what the
-Store shows, and `packages` the app itself. Try it as the Store would show it:
+**The lines of `app.conf`** have limits: `title`, the name that the Store shows, has up to 32 bytes,
+`summary` 160 and `version` 24. A version starts with a digit, such as `1.0.0`. Without a `title`,
+`my-app` is shown as `My App`.
+
+## What only you can see
+
+- Every key has a hint or shows on Fn+H, and Esc goes back from every screen.
+- It reads well in both themes. Change the theme in the side panel of the emulator.
+- Long names, an empty list and missing hardware show something sensible.
+- A question comes before anything is deleted or sent.
+- It keeps its files [where the kit says](device.md#save-settings-and-files), and starts without
+  them.
+- You tried it on the device, or the README says that you didn't.
+- The code, fonts and pictures of others are there with their licence.
+
+## Try the package
+
+`check` puts the package into `zig-out/store` in the folder of the app. It is a small store with
+this one app: `index` has what the Store shows, and `packages` the app itself. The Store takes
+packages of up to 16 MB. Look at it as others would see it:
 
 ```sh
 cd emulator
 QUBIX_STORE=../apps/my-app/zig-out/store cargo run
 ```
 
-Open the Store and press Tab for `store / qubix`. Installing it there works, but the program in it is for the
-device and doesn't start on a computer.
+Open the Store and press Tab for `store / qubix`. You can install the app there, but it doesn't
+start on a computer: the program in the package is for the device.
 
-- **More lines for app.conf:** `title` is the name that the Store shows. Without it, `my-app` is `My App`.
-- **An update** needs a higher `version`.
+- **For an update,** give the app a higher `version`.
+- **For a store of your own,** copy the block of the app from `index` into the `index` of that
+  store, and the package beside it.
+- **The share code,** `code` in `index`, is what people type in the Store to find the app. `check`
+  makes it from the first eight letters and digits of the name. If two apps have the same one,
+  change it in `index`.
 - **OCaml apps** can't be packed yet, because they have no build for the device.
-- **There is no Qubix server yet**, so the package stays with you. To add the app to a store of your own, copy its block
-  from `index` into that store's `index`, and the package beside it.
-- **`code`** is the share code that people type in the Store to find the app. `check` makes it from the first eight letters of
-  the name. If two apps have the same one, change it in `index`.
+
+Next: [The ./qubix command](commands.md). Back to [Make apps](README.md)

@@ -1,38 +1,53 @@
 # Games and demos
 
+Three small games, and a demo of what the screen can do. [How to use them](../../use/apps/games.md)
+
 | Trace | Bank Shot | Key Lab |
 | --- | --- | --- |
 | ![The trace two moves from the first contact](../../pictures/trace.png) | ![The first beam bounced into a receiver, one of two](../../pictures/bank-shot.png) | ![QUBIX typed, X lit with ASCII 88](../../pictures/key-lab.png) |
 
-**Built.** Trace, Bank Shot and Key Lab each open as a standalone app, on the page of
-games. Tested headless.
-The [developer catalogue](../system/templates.md#app-templates) is on the page after it.
+Trace, Bank Shot and Key Lab are on the page of games on Home. Christmas Tree and the
+[catalogue](../system/templates.md) are on the page of demos after it.
 
 ### Trace
 
-![Sketch of a circuit board with an orange trace, three contacts and chips blocking the path](../../pictures/sketch-trace.png)
-
-Connect all three contacts. Press `F/X/Z/C` to extend the trace one cell
-at a time. Avoid the chips, the edge and your own path. Space undoes
-one move and Enter resets the board. On this board, three presses of
-`C` reach the first contact.
+[Source](../../../apps/trace). You draw one line through three contacts of a circuit board. It can't cross a chip, the edge or
+itself. There is one board of 15 by 7 cells, written as text at the top of [board.zig](../../../apps/trace/src/board.zig), so
+you can change it there. The file also has a solution, which a test plays.
 
 ### Bank Shot
 
-![Sketch of a rover facing a mirror with two ring-shaped receivers](../../pictures/sketch-bank-shot.png)
-
-Light both receivers by bouncing a beam off mirrors. Turn the rover
-with `Z/C`, drive forward or backward with `F/X` and fire with Space.
-Each mirror turns the beam through a right angle. The title counts
-distinct receivers hit. Enter resets the arena.
+[Source](../../../apps/bank-shot). You turn and drive a rover, and bounce its beam off mirrors into two receivers. Each mirror
+turns the beam by a right angle. The title counts the receivers that were hit. The arena is text too, at the top of
+[arena.zig](../../../apps/bank-shot/src/arena.zig).
 
 ### Key Lab
 
-![Sketch of Key Lab showing QUBIX in the history, the X key highlighted and its ASCII value of 88](../../pictures/sketch-key-lab.png)
+[Source](../../../apps/key-lab). It lights the key that you type and shows its ASCII code as a number and as eight bits: `X` is
+88, or `01011000`. Space replays the last eight keys. It shows only keys that are typed in Key Lab itself.
 
-Type a letter or digit to light its key. The panel shows the
-displayed character's ASCII code as a number and as eight bits.
-For example, `X` is 88, or `01011000` in binary.
+### Christmas Tree
 
-Space replays the last eight presses on the diagram. Esc stops playback
-and clears the history. Only keys typed in Key Lab appear in the demo.
+[Source](../../../apps/christmas-tree). A turning tree of about 7,000 glowing particles, with lights, snow and shooting stars. It
+is written in Rust and draws every pixel itself; the kit shows the result as an image.
+
+| Key | What it does |
+| --- | --- |
+| Enter · 1 to 7 | next colours · choose the colours: Dusk, Lavender, Gold, Ice, Rose, Mint or Theme |
+| Z C · Space | spin it · pause |
+| F X | loosen or tighten the tree |
+| S · L | how much snow · lights on or off |
+| Fn+H | every key with its value. Esc closes it |
+
+| Choice | Why |
+| --- | --- |
+| Its colours are its own, not the theme's. Only **Theme** and the text over the scene follow the theme | The scene is artwork, like a photo |
+| Home shows it only where its program was built | A build without Rust leaves it out |
+
+What you choose stays in `~/.config/qubix/christmas-tree.conf`, except a pause.
+
+## Tested
+
+All four are tested headless, without a screen. Christmas Tree was also opened on the device, on Dec 21, 2026.
+
+Back to [all apps](README.md)

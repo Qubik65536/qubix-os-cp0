@@ -4,70 +4,119 @@
 | --- | --- |
 | ![USB cable, Bluetooth LE and a saved laptop](../../pictures/keyboard.png) | ![Countdown with two minutes left of a ten-minute talk](../../pictures/keyboard-slides.png) |
 
-Makes the CardputerZero the keyboard, mouse, media remote or slide remote of another computer.
-**Fn+Space** then 1 to 5 chooses Type, Mouse, Media, Slides or Macros. In Type, Fn+Esc sends Esc to
-the computer, and Esc alone ends the session. While a macro is being typed, Esc stops the macro.
+Keyboard makes the device the keyboard and mouse of a computer. It can also control music and slides there, and type saved
+texts.
+
+## Keys
+
+| Key in the list of computers | What it does |
+| --- | --- |
+| **F X** | choose |
+| **Enter** | connect. On **Bluetooth LE** it pairs a new computer |
+| **S** | the system of the computer: Linux, Windows or Mac. It only changes the name of the system key |
+| **D** | forget the computer |
+| **Esc** | leave Keyboard |
+
+Once a computer is connected, **Fn+Space** and then a number choose the mode:
 
 | Mode | Keys |
 | --- | --- |
-| Type | every key goes to the computer |
-| Mouse | F X Z C move · Space or Enter left button · Backspace right · P middle · D starts and ends a drag · R V scroll |
-| Media | Q play or pause · W E song before and next · A mute · S D quieter and louder |
-| Slides | Z C slide before and next · B blank screen · V next view. With a timer: T starts and pauses, R resets, and F X set the minutes of the countdown |
-| Macros | Z shortcuts · C texts · F X choose · Enter sends · N new · E edit |
+| **1 Type** | every key goes to the computer. **Fn+Esc** sends Esc |
+| **2 Mouse** | **F X Z C** move · **Space** or **Enter** left button · **Backspace** right button · **P** middle button · **D** start and end a drag · **R V** scroll |
+| **3 Media** | **Q** play or pause · **W E** song before and next · **A** mute · **S D** quieter and louder |
+| **4 Slides** | **Z C** slide before and next · **B** blank screen · **V** next view |
+| **4 Slides**, with a timer | **T** start and pause · **R** reset · **F X** the minutes of the countdown, 1 to 180 |
+| **5 Macros** | **Z** shortcuts · **C** texts · **F X** choose · **Enter** send · **N** new · **E** edit |
 
-**A new macro.** Press N. Tab changes the field, and Ctrl+S saves. For a shortcut, 1 to 4 choose Ctrl, Shift, Alt and the
-system key; then type the key, or press 5 for a special one. There is room for 32 macros, and a text has up to 120 bytes.
-To delete one, remove its line in the file named below.
+**Esc** ends the connection and goes back to the list. The media keys also work in Type, with Fn.
 
-**Over Bluetooth**, with a computer, a phone or a tablet. Turn Bluetooth on first, in
-Settings, Wireless, or in [Quick Controls](../home.md#quick-controls).
+## How to
+
+### Connect over Bluetooth
 
 | Pair | A computer asks |
 | --- | --- |
 | ![Add a Bluetooth device on the computer or the phone: Qubix Keyboard](../../pictures/keyboard-pairing.png) | ![Let Laptop use this as its keyboard? It must show 482 913 too](../../pictures/keyboard-question.png) |
 
-1. Choose Bluetooth LE and press **Enter**. For three minutes others can see this device.
-2. On the computer or phone, open the Bluetooth settings, add a device and choose the name that Keyboard shows. It is this
-   device's name with `Keyboard` after it, such as `Qubix Keyboard`. Music uses the name alone.
-   You can change the name in Settings, Wireless, Bluetooth devices, This device.
-3. Keyboard asks whether this computer may use it. Compare the codes if both show one, move to **Allow** with **C** and press
-   **Enter**. After a **No** the other side is forgotten.
-4. Type. The computer is now in the list, under its name.
+1. Turn Bluetooth on in [Quick Controls](../home.md#quick-controls). Leave the side switch on **Host**.
+2. In Keyboard choose **Bluetooth LE** and press **Enter**. For three minutes others can see this device. Stay in Keyboard.
+3. On the computer, open the Bluetooth settings, add a device, and choose the name that Keyboard shows. It ends with
+   `Keyboard`, such as `Qubix Keyboard`.
+4. A question comes here. If both show a code, compare the two. **No** is selected: press **C** for **Allow**, then
+   **Enter**.
+5. The mode Type opens. What you type now appears on the computer.
 
-Next time choose the computer in the list and press **Enter**. It connects by itself, or when you choose this device in
-its Bluetooth settings. Only that one computer gets your keys. When you open another app, every key is
-released and the connection stays; Esc in Keyboard ends it.
+**Next time** choose the computer in the list and press **Enter**. If it doesn't connect by itself, choose this device in the
+Bluetooth settings of the computer.
 
-| Key in the list | What it does |
+### Connect with a cable
+
+1. Connect the right USB-C port to the computer, with a cable that carries data.
+2. Set the side switch to **Slave**. The other USB ports and Ethernet turn off until you set it back to **Host**.
+3. In Keyboard choose **USB cable** and press **Enter**.
+4. [Type your password](../first-steps.md#when-qubix-asks-for-your-password). ADB stops for a moment.
+
+### Show slides with a timer
+
+1. Press **Fn+Space**, then **4**.
+2. Press **V** until you see `Elapsed`, which counts up, or `Time left`, which counts down.
+3. For the countdown, set the minutes with **F** and **X**.
+4. Press **T** to start. **Z** and **C** still change the slides.
+
+### Save a text or a shortcut
+
+A **macro** is a text or a shortcut that Keyboard types for you.
+
+![The form for a text: the name Break, and the text Back at 4](../../pictures/keyboard-form.png)
+
+1. Press **Fn+Space**, then **5**. Press **C** for a text or **Z** for a shortcut.
+2. Press **N** and type a name.
+3. Press **Tab** for the second field.
+   - **A text:** type it.
+   - **A shortcut:** **1** to **4** choose Ctrl, Shift, Alt and the system key. Then type the main key, or press **5** until
+     the special key you want shows, such as F1.
+4. Press **Ctrl+S**. Esc throws it away.
+
+**Enter** sends the selected macro. While a text is being typed, Esc stops it.
+
+### Play music from the same computer
+
+[Music](music.md) and Keyboard work at the same time, with one device or with two. Pair each one first: music and keyboards
+use two kinds of Bluetooth, so a phone or computer pairs once for each.
+
+In Keyboard, the orange sound keys change the volume of the computer. Change the volume here in Quick Controls. If one device
+does both, disconnecting it in Music ends Keyboard's connection too.
+
+### Forget a computer
+
+1. Select it in the list and press **D**.
+2. **Forget** is selected in the question. Press **Enter**. It is forgotten for Music too.
+3. Remove this device in the Bluetooth settings of the computer as well. Otherwise it can't pair again.
+
+## If it doesn't work
+
+| What you see | What to do |
 | --- | --- |
-| Enter | pairs or connects |
-| S | changes the system: Linux, Windows or Mac. It only names the system key |
-| D | forgets the computer, for Music too. Remove this device in the computer's own Bluetooth settings too, or it can't pair again |
+| `Bluetooth is off` | Turn it on in Quick Controls |
+| `Pair it again` | Forget the computer on both sides, then pair |
+| `Stopped when you left` | You left Keyboard while it waited. Start again and stay in it |
+| `Connection lost` | Choose the computer in the list again |
+| `USB port in use` or `USB setup failed` | Use Bluetooth |
+| An iPhone doesn't list the keyboard | This is known, and the cause is being looked for |
+| The mouse does nothing on an iPhone | Turn AssistiveTouch on there |
 
-**A phone that already plays music here** pairs once more for Keyboard, because music and keyboards use two kinds of
-Bluetooth. After pairing, some phones may show the name without `Keyboard`.
+`/usr/lib/qubix/qubix-keyboard --check` in Terminal says what is missing.
 
-**Music and Keyboard at the same time** should work, with one phone for both or with two devices, such as a phone that plays
-and a laptop that you type on. This hasn't been tried with real devices yet.
+## Good to know
 
-- Pair each one first. Music plays on behind Keyboard.
-- In Keyboard the orange sound keys change the other device. Change the volume here in [Quick Controls](../home.md#quick-controls) or
-  in Music.
-- With one phone for both, disconnecting it in Music ends Keyboard's session too.
+- **When you open another app** the connection stays, and every key is released.
+- **Only one computer** gets your keys. The list keeps up to eight.
+- **Limits:** 32 macros. A text has up to 120 letters, or 40 Chinese characters.
+- **Files:** your macros are in `~/.config/qubix/keyboard-macros.txt`. To delete one, close Keyboard and remove its line. The
+  computers are in `keyboard.conf` beside it.
+- **The name** that computers see is the name of this device with `Keyboard` after it. You can
+  [change it](../settings.md#pair-a-bluetooth-device). After pairing, some phones may show it without `Keyboard`.
+- **Tried:** Keyboard over Bluetooth, and Keyboard and Music at the same time, both with a Mac. An iPhone has paired once and
+  was typed on, but doesn't list the keyboard now. USB failed in a first try.
 
-If it doesn't work, the top line says why, such as `Bluetooth is off`. After `Pair it again` forget the computer on both
-sides and pair anew. An iPhone uses the mouse only with AssistiveTouch turned on.
-
-**Over USB:**
-
-- **Needs** a USB data cable in the right USB-C port, and the side switch on **Slave**. That turns
-  off Ethernet and the other USB ports until you switch it back to **Host**.
-- **Your password:** setting up the port [asks for it](../first-steps.md#when-qubix-asks-for-your-password).
-
-**For both:**
-
-- **Files:** `~/.config/qubix/keyboard-macros.txt` has your macros, and `keyboard.conf` beside it the saved
-  computers and their systems.
-- **Tried so far:** an iPhone paired over Bluetooth and was typed on. No computer has been tried over Bluetooth yet, and
-  USB failed in a first try.
+Next: [Infrared](infrared.md) · Back to [The apps](README.md)
