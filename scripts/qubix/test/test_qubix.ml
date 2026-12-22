@@ -12,9 +12,13 @@ let names () =
   check "identifier" (App.identifier "pixel-pet" = "pixel_pet")
 
 let conf () =
-  match App.parse_conf "# comment\nname = tree\nlanguage = zig\n" with
+  (match App.parse_conf "# comment\nname = tree\nlanguage = zig\n" with
   | Ok conf -> check "conf" (conf.name = "tree" && conf.language = "zig" && conf.icon = "icon.txt")
-  | Error _ -> failwith "conf"
+  | Error _ -> failwith "conf");
+  (* Installing replaces the folder of that name, so no name may lead out of the apps folder. *)
+  List.iter
+    (fun name -> check ("conf name " ^ name) (Result.is_error (App.parse_conf ("name = " ^ name ^ "\nlanguage = zig\n"))))
+    [ ""; ".."; "../tree"; "a/b"; "Tree" ]
 
 let checksum () =
   (* The root package's fingerprint starts with this checksum of its name. *)
@@ -283,6 +287,126 @@ let device () =
   Sys.remove path;
   check "script syntax" (status = 0)
 
+(* Stand-ins for adb, zig and the device's getent and pgrep, so that the script really runs, on
+   a folder of this computer. No test may reach a real device: their folder comes first on
+   the PATH, and the programs of the system after it have no adb. *)
+let fake_programs =
+  [
+    ( "adb",
+      {|case "$1" in
+devices) printf 'List of devices attached\n'; cat "$FAKE/devices" ;;
+shell) shift; echo "$*" >>"$FAKE/calls"; exec sh -c "$*" ;;
+push) [ ! -e "$FAKE/full" ] && cp "$2" "$3" ;;
+*) exit 1 ;;
+esac|} );
+    ("zig", {|echo "$*" >>"$FAKE/built"; mkdir -p zig-out/device; echo new >zig-out/device/pet|});
+    ("getent", {|echo "$2:x:1000:1000::$FAKE/user:/bin/sh"|});
+    ("pgrep", {|[ -e "$FAKE/running" ]|});
+  ]
+
+let device_apps () =
+  let fake = Filename.concat (Unix.realpath (Filename.get_temp_dir_name ())) (Printf.sprintf "qubix-fake-%d" (Unix.getpid ())) in
+  let at = List.fold_left Filename.concat fake in
+  let is label expected result =
+    let text = match result with Ok text -> text | Error text -> "error: " ^ text in
+    check (Printf.sprintf "%s: %S" label text) (Str_find.contains text expected)
+  in
+  Files.make_folder (at [ "path" ]);
+  Files.make_folder (at [ "empty" ]);
+  Files.make_folder (at [ "user" ]);
+  List.iter
+    (fun (name, text) ->
+      Files.write (at [ "path"; name ]) ("#!/bin/sh\n" ^ text ^ "\n");
+      Unix.chmod (at [ "path"; name ]) 0o755)
+    fake_programs;
+  let app name language =
+    Files.make_folder (at [ "apps"; name ]);
+    Files.write (at [ "apps"; name; "app.conf" ]) (Printf.sprintf "name = %s\nlanguage = %s\n" name language)
+  in
+  app "pet" "zig";
+  app "calculator" "zig";
+  app "camel" "ocaml";
+  Files.write (at [ "apps"; "pet"; "icon.txt" ]) "icon";
+  let path = Sys.getenv "PATH" in
+  Unix.putenv "FAKE" fake;
+  Unix.putenv "ANDROID_SERIAL" "";
+  Unix.putenv "QUBIX_DEVICE_UID" (string_of_int (Unix.getuid ()));
+  let install name = Device.install ~root:fake ~cwd:fake name in
+  let installed () = Device.apps () |> Result.map (fun (_, names) -> "[" ^ String.concat " " names ^ "]") in
+  let there = [ "user"; "qubix-dev"; "home"; ".local"; "share"; "qubix"; "apps"; "pet" ] in
+
+  Unix.putenv "PATH" (at [ "empty" ]);
+  is "no adb" "error: adb isn't on this computer's PATH" (install "pet");
+  Unix.putenv "PATH" (at [ "path" ] ^ ":/usr/bin:/bin:/usr/sbin");
+  let devices text = Files.write (at [ "devices" ]) text in
+  devices "";
+  is "no device" "error: No device on ADB" (install "pet");
+  devices "one\tunauthorized\n";
+  is "unauthorized" "adb calls it unauthorized" (install "pet");
+  devices "one\tdevice\ntwo\tdevice\n";
+  is "two devices" "More than one device is on ADB: one, two" (install "pet");
+  Unix.putenv "ANDROID_SERIAL" "two";
+  is "a chosen device" "error: Qubix isn't on the device yet" (install "pet");
+  Unix.putenv "ANDROID_SERIAL" "three";
+  is "a wrong choice" "ANDROID_SERIAL names three" (install "pet");
+  Unix.putenv "ANDROID_SERIAL" "";
+  devices "one\tdevice\n";
+  is "never pushed" "error: Qubix isn't on the device yet" (install "pet");
+  is "no log" "error: Qubix isn't on the device yet" (Device.log ());
+  is "nothing to stop" "Qubix isn't running." (Device.stop ());
+  is "an empty device" "[]" (installed ());
+  check "nothing is built for a device that can't take it" (not (Sys.file_exists (at [ "built" ])));
+
+  Files.make_folder (at [ "user"; "qubix-dev"; "bin" ]);
+  List.iter
+    (fun name ->
+      Files.write (at [ "user"; "qubix-dev"; "bin"; name ]) "";
+      Unix.chmod (at [ "user"; "qubix-dev"; "bin"; name ]) 0o755)
+    [ "qubix-system"; "qubix-calculator" ];
+  is "a built-in app" "calculator comes with Qubix OS" (install "calculator");
+  is "an OCaml app" "OCaml apps have no build for the device yet" (install "camel");
+  is "an unknown app" "there is no app in" (install "nope");
+  is "install" "Home shows it after the built-in pages when Qubix starts" (install "pet");
+  check "only the app is built" (Files.read (at [ "built" ]) = "build device\n");
+  check "its files are there" (List.map (fun file -> Files.read (at (there @ [ file ]))) [ "app"; "icon.txt" ] = [ "new\n"; "icon" ]);
+  check "it can run" ((Unix.stat (at (there @ [ "app" ]))).st_perm land 0o111 = 0o111);
+  check "nothing is left beside it" (not (Sys.file_exists (at [ "user"; "qubix-dev"; "incoming" ])));
+  is "apps" "[pet]" (installed ());
+
+  Files.write (at (there @ [ "app" ])) "old";
+  Files.write (at [ "full" ]) "";
+  is "a failed send" "error: adb push" (install "pet");
+  check "a failed send keeps the old app" (Files.read (at (there @ [ "app" ])) = "old");
+  Sys.remove (at [ "full" ]);
+  Files.write (at [ "running" ]) "";
+  is "install again" "open any app and leave it" (install "pet");
+  check "the new app replaces the old" (Files.read (at (there @ [ "app" ])) = "new\n");
+  is "uninstall" "Uninstalled pet from the device" (Device.uninstall "pet");
+  is "uninstall again" "error: pet is not installed on the device" (Device.uninstall "pet");
+  is "a path isn't a name" "error: ../bin is not an app name" (Device.uninstall "../bin");
+  is "none left" "[]" (installed ());
+
+  Unix.putenv "PATH" path;
+  Files.remove fake
+
+(* What ./qubix apps lists: the folders that Home shows, by name. *)
+let emulator_apps () =
+  let base = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "qubix-apps-%d" (Unix.getpid ())) in
+  Unix.putenv "QUBIX_APPS" base;
+  check "no apps folder" (Commands.apps () = (base, []));
+  let add name files =
+    Files.make_folder (Filename.concat base name);
+    List.iter (fun file -> Files.write (Filename.concat (Filename.concat base name) file) "") files
+  in
+  add "tree" [ "app.conf"; Commands.installed_program ];
+  add "pet" [ "app.conf"; Commands.installed_program ];
+  add "half" [ "app.conf" ];
+  check "apps by name" (Commands.apps () = (base, [ "pet"; "tree" ]));
+  check "uninstall" (Commands.uninstall "pet" = Ok ());
+  check "uninstall an unknown one" (Result.is_error (Commands.uninstall "pet"));
+  check "one left" (snd (Commands.apps ()) = [ "tree" ]);
+  Files.remove base
+
 let () =
   names ();
   conf ();
@@ -295,4 +419,7 @@ let () =
   samples ();
   reference ();
   device ();
+  emulator_apps ();
+  (* The stand-ins are shell scripts. *)
+  if not Sys.win32 then device_apps ();
   print_endline "qubix: all tests passed"

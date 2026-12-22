@@ -1,4 +1,4 @@
-(* The commands: new, install, uninstall, run, test and compare. device.ml has push and the other device commands. *)
+(* The commands: new, install, uninstall, apps, run, test and compare. device.ml has push and the other device commands. *)
 
 type language = {
   (* Fills in the app's name and the path to the kit, given the template's path to the kit, a
@@ -71,7 +71,7 @@ let create ~root ~cwd ~language:key ~catalogue argument =
   let folder = App.folder ~root ~cwd argument in
   let name = Filename.basename folder in
   if not (App.valid_name name) then
-    Error (name ^ " is not a valid name: use lowercase letters, digits and hyphens, starting with a letter")
+    Error (App.bad_name name)
   else if Sys.file_exists folder then Error (folder ^ " already exists")
   else begin
     Files.make_folder folder;
@@ -127,6 +127,14 @@ let uninstall name =
   if not (App.valid_name name) then Error (name ^ " is not an app name")
   else if not (Sys.file_exists folder) then Error (name ^ " is not installed")
   else Ok (Files.remove folder)
+
+(* The names of the apps installed for the emulator, and the folder they are in. Home leaves out
+   a folder without an app.conf or a program, and so does this. *)
+let apps () =
+  let into = apps_folder () in
+  let complete name = List.for_all (fun file -> Sys.file_exists (List.fold_left Filename.concat into [ name; file ])) [ "app.conf"; installed_program ] in
+  let names = if Sys.file_exists into then Array.to_list (Sys.readdir into) else [] in
+  (into, List.sort compare (List.filter complete names))
 
 (* Installs the app and starts Qubix OS in the emulator with the app open. Esc at its top
    level, or holding Esc, brings Home back with the app on its own page. *)
