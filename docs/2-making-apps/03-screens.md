@@ -1,7 +1,7 @@
 # Screens
 
-How to build the screens of an app, one idea at a time: keys, looks, lists, text, values, questions,
-forms, pages, and a second screen. Make [Your First App](02-your-first-app.md) before this.
+This page shows how to build the screens of an app, one idea at a time: keys, looks, lists, text,
+values, questions, forms, pages, and a second screen. Follow [Your First App](02-your-first-app.md) before this.
 
 The code is Zig, copied from the examples of the [kit](../glossary.md#making-apps), which are built and
 tested. [C++, Rust and OCaml](12-cpp-rust-and-ocaml.md) have the same parts with names in their own style.
@@ -10,14 +10,14 @@ tested. [C++, Rust and OCaml](12-cpp-rust-and-ocaml.md) have the same parts with
 
 | You See | It Means |
 | --- | --- |
-| `const`, `var` | A name whose value stays, and one whose value may change. |
-| `.none`, `.back` | One of a fixed set of choices. |
-| `.{ .title = "find" }` | A value with named fields. Zig knows its type from the place where it stands. |
-| `?u32` | A number, or `null` for nothing. |
-| `a orelse b` | `a`, or `b` when `a` is `null`. |
+| `const`, `var` | They give a name to a value. With `const` the value stays, and with `var` it may change. |
+| `.none`, `.back` | Each is one of a fixed set of choices. |
+| `.{ .title = "find" }` | It is a value with named fields. Zig knows its type from the place where it stands. |
+| `?u32` | It is a number, or `null` for nothing. |
+| `a orelse b` | It is `a`, or `b` when `a` is `null`. |
 | `if (a) \|x\| …` | When `a` isn't `null`, its value is called `x`. |
-| `!void`, `try` | A function that can fail, and a call that passes the failure on. |
-| `self: *App`, `self: *const App` | The app's own data, to change or only to read. |
+| `!void`, `try` | A function with `!` can fail, and `try` calls one and passes the failure on. |
+| `self: *App`, `self: *const App` | They are the app's own data, to change or only to read. |
 
 ## State, Keys and the View
 
@@ -98,8 +98,8 @@ pub fn main(init: std.process.Init) !void {
 ```
 
 **Qubix keeps some keys.** Esc held for 3 seconds goes Home, Tab held for 3 seconds locks, Fn+Tab
-opens the running apps, Fn+J saves a screenshot, and the orange keys set the sound and the light.
-Tapped, Esc and Tab reach your app. The key that turns the screen on again after the screen timeout
+opens the App Switcher, Fn+J saves a screenshot, and the orange keys set the sound and the light.
+Tapped, Esc and Tab reach your app. The key that turns the screen on again after the Screen Timeout
 doesn't.
 
 **Other keyboards** over USB or Bluetooth type in your app too, and it does nothing for it. On the
@@ -273,7 +273,7 @@ pub fn handleKey(self: *Preferences, event: kit.KeyEvent) kit.Action {
 ## Pages
 
 Home turns its pages with L and M, and after the last page comes the first. Your app can do the
-same: keep the page in a `kit.TabsState` and set `pages`. This is the demo Page dots in Zig, C++,
+same: keep the page in a `kit.TabsState` and set `pages`. This is the demo Page Dots in Zig, C++,
 Rust and OCaml. A demo answers `.stay` where a screen of an app answers `.none`.
 
 <!-- from ../../templates/zig/src/demos/page_dots.zig -->
@@ -317,9 +317,9 @@ let handle_key (key : Qubix.key) : Demo.reply =
 
 | Key | What It Does |
 | --- | --- |
-| L and M, or Fn+L and Fn+M (Page Up and Page Down). | The page before, the next page. |
-| Z and C, or their arrows. | The same, as in any tabs. |
-| One of them, held. | Goes on, and stops at the first or the last page. Press again to go round. |
+| L and M, or Fn+L and Fn+M (Page Up and Page Down) | They go to the page before, and to the next page. |
+| Z and C, or Their Arrows | They do the same, as in any tabs. |
+| One of Them, Held | It goes on, and stops at the first or the last page. Press again to go round. |
 
 - **Show the page.** In Zig, `.pages = .{ .count = 3, .current = self.pages.selected }` in the
   screen draws the dots.
@@ -375,11 +375,11 @@ background = yes
 
 | Line | What It Does |
 | --- | --- |
-| `name`, `language` | Must be there. The name is the one on the tile: up to 32 lowercase letters, digits and hyphens. It starts with a letter and doesn't end with a hyphen. |
-| `icon` | The file with the icon. |
+| `name`, `language` | They must be there. The name is the one on the tile. It has up to 32 lowercase letters, digits and hyphens. It starts with a letter and doesn't end with a hyphen. |
+| `icon` | It names the file with the icon. |
 | `background = yes` | The app works on while the user is elsewhere, as a recorder must. Without it, the app is [paused](07-how-an-app-works.md#in-front-and-in-the-background). |
-| `keep-screen-on = yes` | The screen timeout waits while the app is in front, as for a camera or a clock. It uses the battery. |
-| `version`, `summary`, `author`, `licence`, `title` | For [the Store](05-share-an-app.md). |
+| `keep-screen-on = yes` | The Screen Timeout waits while the app is in front, as for a camera or a clock. It uses the battery. |
+| `version`, `summary`, `author`, `licence`, `title` | [The Store](05-share-an-app.md) uses them. |
 
 Home reads the first 2,048 bytes of the file. A line that starts with `#` is a comment.
 

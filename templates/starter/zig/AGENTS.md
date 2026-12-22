@@ -1,16 +1,16 @@
-# Rules for AI agents
+# Rules for AI Agents
 
 my-app is an app for Qubix OS on the M5Stack CardputerZero, in Zig. It uses the kit of the Qubix
 repository, at `../../..`. [README.md](README.md) says what the app does and how to build it.
 
-## Where code goes
+## Where Code Goes
 
-- `src/screens/`: what is shown, and what the keys do. One file for each screen.
-- `src/model/`: the app's data and rules. No drawing, no keys and no import of the kit.
+- `src/screens/` has what is shown, and what the keys do. Each screen has one file.
+- `src/model/` has the app's data and rules. It has no drawing, no keys and no import of the kit.
 - `src/main.zig` only opens the first screen. Name each new file in its `test` block.
 - Tests are in the same file as the code they test. Each model and each screen has some.
 
-## Check each change
+## Check Each Change
 
 ```sh
 zig fmt --check build.zig src
@@ -29,6 +29,6 @@ zig build test    # or, in the Qubix repository: ./qubix test apps/my-app
 
 ## Guides
 
-- [Making apps](../../../docs/2-making-apps/README.md): the steps from this folder to a finished app.
-- [How an app works](../../../docs/2-making-apps/07-how-an-app-works.md): the kit, its components and the app interface.
-- [Demos](../../../templates/zig/src/demos): one small file for each component of the kit.
+- [Making Apps](../../../docs/2-making-apps/README.md) has the steps from this folder to a finished app.
+- [How an App Works](../../../docs/2-making-apps/07-how-an-app-works.md) explains the kit, its components and the app interface.
+- [Demos](../../../templates/zig/src/demos) has one small file for each component of the kit.

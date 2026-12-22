@@ -4,9 +4,9 @@ Every app has a page here. It says what the app is for, which keys it has, how t
 something doesn't work.
 
 - **In an app, press Fn+H** to see all its keys. The keys that work everywhere are in
-  [First steps](../2-first-steps.md#keys-that-work-everywhere).
+  [First Steps](../2-first-steps.md#keys-that-work-everywhere).
 - **`~` means your home folder.** `~/photos` is the folder `photos` in it. See
-  [Where your files are](../2-first-steps.md#where-your-files-are).
+  [Where Your Files Are](../2-first-steps.md#where-your-files-are).
 
 ## Everyday
 
@@ -18,9 +18,9 @@ something doesn't work.
 | [Music](04-music.md) | Play your songs, or the music of a phone over Bluetooth. |
 | [Camera](05-camera.md) | Take photos and look at them. |
 | [Recorder](06-recorder.md) | Record with the microphone, and turn speech into text. |
-| [Settings](../5-settings.md) | Wi-Fi, Bluetooth, sound, screen, clock and updates. |
+| [Settings](../5-settings.md) | Set up Wi-Fi, Bluetooth, sound, the screen, the clock and updates. |
 | [Store](07-store.md) | Install, update and remove apps. |
-| [Official Apps](08-official-apps.md) | What differs in apps that weren't made for Qubix OS. |
+| [Official Apps](08-official-apps.md) | See what differs in apps that weren't made for Qubix OS. |
 
 ## Radio and Hardware
 
@@ -28,13 +28,13 @@ something doesn't work.
 | --- | --- | --- |
 | [Keyboard](09-keyboard.md) | Type, point and show slides on a computer. | |
 | [Infrared](10-infrared.md) | Control a television, as a remote that learns. | |
-| [GPS](11-gps.md) | See where you are, and record a walk. | **LoRa cap**, or a GPS unit in the Grove port. |
-| [Satellites](12-satellites.md) | Know when a satellite flies over, and where to look. | The internet, now and then. |
-| [Aircraft](13-aircraft.md) | See the planes around you. | A USB receiver. |
-| [Radio](14-radio.md) | Hear radio stations. | A USB receiver. |
-| [Messages](15-messages.md) | Send texts and voice from device to device. Sending isn't possible yet. | **LoRa cap** |
-| [Listener](16-listener.md) | See how strong radio signals below 1 GHz are. | **CC1101 cap** |
-| [NFC](17-nfc.md) | Read and write tags. | **CC1101 cap** |
+| [GPS](11-gps.md) | See where you are, and record a walk. | **LoRa Cap**, or a GPS Unit in the Grove Port |
+| [Satellites](12-satellites.md) | Know when a satellite flies over, and where to look. | The Internet, Now and Then |
+| [Aircraft](13-aircraft.md) | See the planes around you. | A USB Receiver |
+| [Radio](14-radio.md) | Hear radio stations. | A USB Receiver |
+| [Messages](15-messages.md) | Send texts and voice from device to device. Sending isn't possible yet. | **LoRa Cap** |
+| [Listener](16-listener.md) | See how strong radio signals below 1 GHz are. | **CC1101 Cap** |
+| [NFC](17-nfc.md) | Read and write tags. | **CC1101 Cap** |
 
 A **cap** is a [module that plugs into the device](../../glossary.md#on-the-device).
 

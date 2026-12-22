@@ -1,10 +1,10 @@
 # Scope
 
-A tuner, a waveform and a spectrum of what the microphone hears. [Source](../../../apps/scope) · [how to use it](../../1-using-qubix-os/6-apps/24-scope.md)
+Scope shows a tuner, a waveform and a spectrum of what the microphone hears. [Source](../../../apps/scope) · [How to Use It](../../1-using-qubix-os/6-apps/24-scope.md)
 
 | Tuner | Waveform | Spectrum |
 | --- | --- | --- |
-| ![446 Hz read as A4, 23 cents sharp](../../pictures/scope.png) | ![A clipped 440 Hz tone with flat peaks](../../pictures/scope-wave.png) | ![The spectrum of 446 Hz with its harmonics](../../pictures/scope-spectrum.png) |
+| ![The tuner reads 446 Hz as A4, 23 cents sharp.](../../pictures/scope.png) | ![A clipped tone of 440 Hz has flat peaks.](../../pictures/scope-wave.png) | ![The spectrum shows 446 Hz with its harmonics.](../../pictures/scope-spectrum.png) |
 
 ## What It Does Now
 
@@ -29,15 +29,15 @@ A tuner, a waveform and a spectrum of what the microphone hears. [Source](../../
 
 | File | What It Does |
 | --- | --- |
-| [scope.zig](../../../apps/scope/src/scope.zig) | The three views, from blocks of 4,096 samples at 48 kHz. |
-| [pitch.zig](../../../apps/scope/src/pitch.zig) | Finds the pitch, and its note and cents. |
-| [fft.zig](../../../apps/scope/src/fft.zig) | The spectrum: a fast Fourier transform with a Hann window. |
+| [scope.zig](../../../apps/scope/src/scope.zig) | It draws the three views, from blocks of 4,096 samples at 48 kHz. |
+| [pitch.zig](../../../apps/scope/src/pitch.zig) | It finds the pitch, and its note and cents. |
+| [fft.zig](../../../apps/scope/src/fft.zig) | It calculates the spectrum with a fast Fourier transform and a Hann window. |
 
 `QUBIX_AUDIO_IN=tone:446` gives it a tone in place of the microphone.
 
 ## Tested
 
-- **Headless**, without a screen, with 440 Hz, 446 Hz, silence and a clipped tone.
-- **Not tried:** known tones on the device. They are [to check](../5-hardware.md).
+- It was tested **headless**, without a screen, with 440 Hz, 446 Hz, silence and a clipped tone.
+- Known tones **haven't been tried** on the device. They are [to check](../5-hardware.md).
 
 **Next:** [Tracker](15-tracker.md) · **Back:** [The Design of the Apps](README.md)

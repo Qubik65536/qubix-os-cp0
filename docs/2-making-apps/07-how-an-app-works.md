@@ -1,7 +1,7 @@
 # How an App Works
 
-When the kit calls your app, what your app can ask for, and what is in a new app. To learn how to
-write screens, start with [Screens](03-screens.md). This page is for looking things up.
+This page says when the kit calls your app, what your app can ask for, and what is in a new app. It is
+for looking things up. To learn how to write screens, start with [Screens](03-screens.md).
 
 ## What the Kit Calls
 
@@ -37,14 +37,14 @@ pub fn view(self: *const App, b: kit.Builder) kit.Screen {
 
 | In `kit.Screen` | What It Is |
 | --- | --- |
-| `title` | The title bar, with the state of the device on its right. |
-| `body` | One element between the bars. |
-| `hints` | The bar at the bottom. |
-| `focus` | The text field that has the letters. |
-| `pages` | The dots at the right of the hints. |
-| `modal` | A question over the screen. It takes the keys while it is open. |
-| `sheet`, `popover`, `notification` | Other layers over the body. |
-| `layout`, `title_fit` | [The room of the body](08-layout.md#how-much-fits), and how a long title is cut. |
+| `title` | It is the text of the title bar, which has the state of the device on its right. |
+| `body` | It is the one element between the bars. |
+| `hints` | They fill the bar at the bottom. |
+| `focus` | It is the text field that has the letters. |
+| `pages` | They are the dots at the right of the hints. |
+| `modal` | It is a question over the screen. It takes the keys while it is open. |
+| `sheet`, `popover`, `notification` | They are other layers over the body. |
+| `layout`, `title_fit` | They set [the room of the body](08-layout.md#how-much-fits), and how a long title is cut. |
 
 The kit draws all this in the [theme](../3-changing-qubix-os/2-design-principles.md#themes) that the user chose. To show
 a frame in another theme, as Settings does with one just chosen, call `b.useTheme` before you build
@@ -62,15 +62,15 @@ key, and `keys.hints()` the hints, so the bar can't name a key that does somethi
 
 | Part | What It Does |
 | --- | --- |
-| `.press(.enter, "open")` | Acts once for each press, so a held Enter opens one thing. |
-| `.repeatable(.right, "+")` | Acts again while the key is held. |
-| `.up`, `.down`, `.left`, `.right` | F, X, Z and C, or their arrows. |
-| `.{ .named = .up }` | The arrow alone, for a screen where letters type. |
+| `.press(.enter, "open")` | It acts once for each press, so a held Enter opens one thing. |
+| `.repeatable(.right, "+")` | It acts again while the key is held. |
+| `.up`, `.down`, `.left`, `.right` | They are F, X, Z and C, or their arrows. |
+| `.{ .named = .up }` | It is the arrow alone, for a screen where letters type. |
 | An Empty Hint, `""` | The key works, and no hint names it. |
-| `.remap(.reset, .space)` | Moves an action to another key, and its hint with it. |
-| `.relabel(.reset, "zero")` | Changes only the hint. |
-| `.group(.up, .down, "select")` | Shows two keys in one hint, `f/x select`. |
-| `kit.Hints.of` | Hints that you write by hand. |
+| `.remap(.reset, .space)` | It moves an action to another key, and its hint with it. |
+| `.relabel(.reset, "zero")` | It changes only the hint. |
+| `.group(.up, .down, "select")` | It shows two keys in one hint, `f/x select`. |
+| `kit.Hints.of` | It takes hints that you write by hand. |
 
 No binding acts together with Ctrl, Alt, Shift, Sym or Fn: test these keys in `handleKey` yourself.
 An open question brings its own hints, and so does a text field while it spells a word. They replace
@@ -95,10 +95,10 @@ calls `b.ownHelp()` and gets the key.
 | Action | What Happens |
 | --- | --- |
 | `.none` | The app stays. |
-| `.back` | Leaves the screen. A menu shows its list again, and on the first screen the app ends. |
-| `.quit` | Ends the whole app from any screen, so a parent passes it on. |
-| `.{ .open = .{ .path = program } }` | Runs another program in front until it quits. `.argument` gives it a file, as Files does for Editor. `.background = true` lets it work on behind others. |
-| `.{ .end = id }` | Closes an open program, as the app switcher does with Backspace. Only for an app that keeps programs open, as Qubix OS does. |
+| `.back` | The app leaves the screen. A menu shows its list again, and on the first screen the app ends. |
+| `.quit` | The whole app ends from any screen, so a parent passes it on. |
+| `.{ .open = .{ .path = program } }` | Another program runs in front until it quits. `.argument` gives it a file, as Files does for Editor. `.background = true` lets it work on behind others. |
+| `.{ .end = id }` | An open program closes, as in the App Switcher with Backspace. This is only for an app that keeps programs open, as Qubix OS does. |
 
 ## Time
 
@@ -119,9 +119,9 @@ The kit calls each one that your app has:
 
 | Function | When |
 | --- | --- |
-| `start(self) kit.Action` | Once, before the first event. |
+| `start(self) kit.Action` | The kit calls it once, before the first event. |
 | `focused(self, on: bool)` | The app has left the front, or is back. End here what a held key started: its release goes elsewhere. |
-| `changed(self) bool` | After each tick. `false` skips the new frame and saves work, as in Music while a song is paused. |
+| `changed(self) bool` | The kit calls it after each tick. `false` skips the new frame and saves work, as in Music while a song is paused. |
 | `levelChanged(self, level: kit.Level)` | An orange key has set the volume or the brightness. |
 | `mediaKey(self, key: kit.Media)` | An orange key for the music, `.play`, `.next` or `.previous`, was pressed while your app works in the background. In front the same keys come to `handleKey`. |
 | `modifiersChanged(self, modifiers: kit.Modifiers)` | Ctrl, Alt, Shift, Sym or Fn went down or came up. A menu doesn't pass it on to its screens. |
@@ -139,14 +139,14 @@ One app has the screen. The user leaves it by holding Esc or Tab, or with Fn+Tab
 - **With `background = yes`** in [app.conf](03-screens.md#the-icon-and-appconf) the app works on. It
   gets its ticks, but it draws nothing and gets no keys.
 - **Up to eight apps stay open.** Opening one more ends the one that was used longest ago.
-- **When the user closes your app** in the app switcher, `kit.run` returns, and you have a second to
+- **When the user closes your app** in the App Switcher, `kit.run` returns, and you have a second to
   finish.
 
 So [save each change as it happens](04-files-hardware-and-tests.md#save-settings-and-files). How the kit runs programs is
 in [child.zig](../../kit/child.zig).
 
 **The same app runs everywhere.** In the emulator the events come through Qubix OS. On the device
-your app reads the keyboard itself. [The kit](../3-changing-qubix-os/3-system/14-kit.md#the-two-hosts) has the
+your app reads the keyboard itself. [The Kit](../3-changing-qubix-os/3-system/14-kit.md#the-two-hosts) has the
 details, and you don't notice the difference.
 
 ## Every Pixel Yourself
@@ -167,20 +167,20 @@ nothing. `ui.title`, `ui.hint` and `ui.add` say the same things, one call at a t
 draws both forms alike. **In a new app, return a screen.** To take code from a demo, write `b.` for
 `ui.` and put the parts into the screen that you return. A few options
 [have another name](10-component-reference.md#component-reference) there.
-[The older form in C++, Rust and OCaml](12-cpp-rust-and-ocaml.md#the-older-form-of-a-view) has an example.
+[The older form of a view in C++, Rust and OCaml](12-cpp-rust-and-ocaml.md#the-older-form-of-a-view) has an example.
 
 ## Apps from a Template
 
 `./qubix new <language> <app>` copies a **starter**, the small Counter app, from
 [templates/starter](../../templates/starter). It writes the name of your app into the files, and the
 way to the kit in this repository. [Your First App](02-your-first-app.md) goes through it, and
-[Where things are](02-your-first-app.md#where-things-are) names its files. It has three parts to edit:
+[Where Things Are](02-your-first-app.md#where-things-are) names its files. It has three parts to edit:
 
 | Language | Opens the First Screen | The Screen | The Model | The Tests |
 | --- | --- | --- | --- | --- |
-| Zig | `src/main.zig` | `src/screens/counter.zig` | `src/model/count.zig` | `test` blocks in both files. |
+| Zig | `src/main.zig` | `src/screens/counter.zig` | `src/model/count.zig` | `test` Blocks in Both Files |
 | C++ | `src/main.cpp` | `src/screens/counter.hpp` and `.cpp` | `src/model/count.hpp` | `test/counter.cpp` and `test/count.cpp` |
-| Rust | `src/lib.rs` | `src/screens/counter.rs` | `src/model/count.rs` | The `tests` modules in both files. |
+| Rust | `src/lib.rs` | `src/screens/counter.rs` | `src/model/count.rs` | `tests` Modules in Both Files |
 | OCaml | `src/app.ml` | `src/screens/counter.ml` | `src/model/count.ml` | `test/test_counter.ml` and `test/test_count.ml` |
 
 **When you add a file,** name it: in Zig in the `test` block of `src/main.zig`, so that its tests
@@ -197,12 +197,12 @@ With `--catalogue`, `./qubix new` copies [The Demo Catalogue](09-demo-catalogue.
 
 | Example | What It Shows |
 | --- | --- |
-| [Tools](../../kit/examples/tools) | A menu with two counters, an inventory, a stopwatch and two forms. |
-| [Invite](../../kit/examples/invite) | A search, then a form that is checked and a question before sending. It began as a Zig starter. |
+| [Tools](../../kit/examples/tools) | It has a menu with two counters, an inventory, a stopwatch and two forms. |
+| [Invite](../../kit/examples/invite) | It has a search, then a form that is checked, and a question before sending. It began as a Zig starter. |
 
 `zig build examples` in `kit/` builds them. Then, in `emulator/`,
 `cargo run -- ../kit/zig-out/bin/tools` opens one.
 
-[The templates](../3-changing-qubix-os/3-system/17-app-templates.md) says why they are built this way.
+[App Templates](../3-changing-qubix-os/3-system/17-app-templates.md) says why they are built this way.
 
 **Next:** [Layout](08-layout.md) · **Back:** [Making Apps](README.md)

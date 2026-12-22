@@ -2,7 +2,7 @@
 
 | Next Passes | The Sky |
 | --- | --- |
-| ![Four passes to see by eye, with time, directions and highest elevation](../../pictures/satellites.png) | ![A pass from the north-west to the south, now 25 degrees high](../../pictures/satellites-sky.png) |
+| ![The list has four passes to see by eye, with time, directions and highest elevation.](../../pictures/satellites.png) | ![A pass goes from the north-west to the south, and is now 25 degrees high.](../../pictures/satellites-sky.png) |
 
 Satellites says when a satellite flies over you in the next 24 hours, and where to look. One such flight is called a
 **pass**. The satellites in the pictures are invented.
@@ -11,16 +11,16 @@ Satellites says when a satellite flies over you in the next 24 hours, and where 
 
 | Key | What It Does |
 | --- | --- |
-| **Z C** | Change the list: by eye, radio, all. |
-| **F X** · **Enter** | Choose a pass · open its sky. |
-| **P** | Your Place |
-| **U** | The data: how old it is, and fetch it. |
-| **Esc** | Go Back |
+| **Z C** | Change the list: by eye, radio or all. |
+| **F X** · **Enter** | Choose a pass, or open its sky. |
+| **P** | Set your place. |
+| **U** | See how old the data is, and fetch it. |
+| **Esc** | Go back. |
 
 | Key in the Sky | What It Does |
 | --- | --- |
-| **Z C** | The pass before · the next one. |
-| **F X** | Another frequency, if the satellite has more than one. |
+| **Z C** | Show the pass before or the next one. |
+| **F X** | Show another frequency, if the satellite has more than one. |
 
 ## How To
 
@@ -72,12 +72,12 @@ your receiver now. It changes during the pass, because a satellite that comes cl
 
 ## Good to Know
 
-- **How good the times are:** orbits change. After days the times are off by seconds, after weeks by minutes.
+- **How good the times are:** Orbits change. After days the times are off by seconds, after weeks by minutes.
 - **By eye** lists passes that climb to 30 degrees or more. The space stations are bright, so they are listed lower too. An
   eye marks these passes in every list.
-- **Privacy:** the request to celestrak.org says nothing about you or your place.
-- **Files:** your place is in `~/.config/qubix/place.conf`. The data is in `~/.local/share/qubix/satellites`.
-- **Your own satellites:** put their orbits into `own.txt` in the folder of the data, as CSV or as two-line elements. Put
+- **Privacy:** The request to celestrak.org says nothing about you or your place.
+- **Files:** Your place is in `~/.config/qubix/place.conf`. The data is in `~/.local/share/qubix/satellites`.
+- **Your own satellites:** Put their orbits into `own.txt` in the folder of the data, as CSV or as two-line elements. Put
   frequencies into `radios.txt` there, such as `25544 145.800 voice`: catalogue number, MHz and a word.
 
 **Next:** [Aircraft](13-aircraft.md) · **Back:** [The Apps](README.md)

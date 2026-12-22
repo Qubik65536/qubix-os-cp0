@@ -1,6 +1,6 @@
 # How Apps Run
 
-How the system opens, pauses and closes apps, who gets a key, and what apps share.
+This page says how the system opens, pauses and closes apps, who gets a key, and what apps share.
 Source: [child.zig](../../../kit/child.zig), [linux.zig](../../../kit/linux.zig), [held_keys.zig](../../../kit/held_keys.zig),
 [clipboard.zig](../../../kit/clipboard.zig) and [apps.zig](../../../system/apps.zig).
 
@@ -9,13 +9,13 @@ Source: [child.zig](../../../kit/child.zig), [linux.zig](../../../kit/linux.zig)
 - Each app is a program of its own. The system starts it and gives it the screen.
 - **Up to eight apps stay open.** Opening a ninth ends the one that you used longest ago.
 - **Most apps pause** when they leave the front. An app that works in the background keeps running.
-- **[Official Apps](19-official-apps.md)** read keys and draw by themselves, and end when you go Home.
+- **[Official apps](19-official-apps.md)** read keys and draw by themselves, and end when you go Home.
 - **All apps share one clipboard** for text.
 
 ### Apps in the Background
 
 These keep running behind another app: Files, Terminal, Keyboard, GPS, Messages, Music, Camera, Recorder, Tracker, Aircraft and Radio.
-Aircraft does so only to let go of its receiver. Your app does with `background = yes` in its `app.conf`.
+Aircraft does so only to let go of its receiver. Your app does so with `background = yes` in its `app.conf`.
 
 ## Decisions
 
@@ -43,34 +43,34 @@ In the emulator the system passes ticks and the state of the device to an app in
 In the emulator the system sees every key before the app in front. On Linux every app reads the keyboard itself, so the system and the kit share
 the work:
 
-- **No app in front:** the system takes the keyboard for itself (`EVIOCGRAB`), so the keys of Home or the app switcher don't wait in an app's
+- **No App in Front:** The system takes the keyboard for itself (`EVIOCGRAB`), so the keys of Home or the App Switcher don't wait in an app's
   queue. When an app comes back to the front, it drops the keys that came while it was away.
 - **An app in the background** still reads the keys, and its runtime drops them. Its standard input carries only the focus, holds and levels.
 - **`QUBIX_CONTROL`** has the process ID of the system. An app reads its standard input only when the system is its parent, so a program that a shell
   in Terminal starts leaves its input alone.
 - **Esc and Tab** are timed by the system and by the kit of the app, on the same keyboard and with the same limit.
-  [Keys of the system](05-system-keys.md#esc-and-tab) says what they do.
+  [System Keys](05-system-keys.md#esc-and-tab) says what they do.
 
 ### The Keys for the Music
 
 Fn+Q, W and E are ordinary keys for the app in front. An app that plays in the background gets them too, as the event `media` with
 `play`, `previous` or `next`. The kit then calls [`mediaKey`](../../2-making-apps/07-how-an-app-works.md#more-functions-if-you-need-them) of that app.
 
-- **Who sends it:** the system, over the standard input of each app in the background. On Linux it reads the keyboard beside the app in front.
-- **Once for each press.** A held key sends one.
+- **Who Sends It:** The system does, over the standard input of each app in the background. On Linux it reads the keyboard beside the app in front.
+- **How Often:** Each press sends it once, also when the key is held.
 - **Keyboard** in front keeps them, as it does the volume keys: `takes_volume` in [apps.zig](../../../system/apps.zig).
 - **A key that wakes the screen** does nothing else.
 
 ### What a Key Event Carries
 
-- **Fn**, also for keys that the Fn layer doesn't change, such as `fn+tab`.
-- **Shift** for every key, such as Shift+Enter. A letter typed with Shift is its capital.
-- **Sym** for a key typed with it, so the keyboard lessons can tell the `!` of Sym and 1 from another. The device has codes of their own for these
+- **Fn** is reported, also for keys that the Fn layer doesn't change, such as `fn+tab`.
+- **Shift** is reported for every key, as in Shift+Enter. A letter typed with Shift is its capital.
+- **Sym** is reported for a key typed with it, so the keyboard lessons can tell the `!` of Sym and 1 from another. The device has codes of their own for these
   characters, so the kit reports Sym also when a tapped Sym is no longer down.
-- **Repeat.** The keyboard of the device sends no repeats, so the kit makes them: 400 ms after the last key went down, then every 33 ms, until it
+- **Repeat:** The keyboard of the device sends no repeats, so the kit makes them: 400 ms after the last key went down, then every 33 ms, until it
   comes up or another key goes down. Esc, Tab and the modifiers never repeat. A keyboard that sends repeats itself gets none made. With Key
   repeat off in Settings nothing repeats. An app reads that setting at its start and when it comes back to the front. In the emulator a key
-  repeats when that of the computer does, and a clicked key never.
+  repeats when that of the computer does, and a clicked key never does.
 
 ### One Owner for Each Press
 
@@ -81,7 +81,7 @@ Inside an app, a change of screen hands the keys that are down over with `kit.He
 screen that had them can get their releases at once, to end what they started. A fresh press always goes through, so a release that never came
 can't swallow the next one.
 
-Lists, tabs and the app switcher move while a key repeats. They open, close or go back only on a fresh press, and leave keys with Ctrl or Alt to the
+Lists, tabs and the App Switcher move while a key repeats. They open, close or go back only on a fresh press, and leave keys with Ctrl or Alt to the
 app. A text field that loses focus drops its unfinished word.
 
 ### Where Installed Apps Are
@@ -114,8 +114,8 @@ whole and renamed into place. In the browser it does nothing. Editor and Termina
 
 ## Tested
 
-- **Headless**, also through the whole system with GPS recording behind Editor.
-- **On the device:** pausing, coming back and held Esc and Tab, with written key events and with real presses (Dec 21, 2026). The
-  [apps' pages](../4-apps/README.md) say what was tried with each.
+- **Headless:** The tests also run through the whole system, with GPS recording behind Editor.
+- **On the Device:** Pausing, coming back, and held Esc and Tab were tested with written key events and with real presses (Dec 21, 2026). The
+  [pages of the apps](../4-apps/README.md) say what was tried with each.
 
 **Next:** [Components](16-components.md) · **Back:** [Changing Qubix OS](../README.md)

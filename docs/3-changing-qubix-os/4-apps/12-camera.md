@@ -1,10 +1,10 @@
 # Camera
 
-Takes photos with the built-in camera or a USB webcam, and shows them in Gallery. [Source](../../../apps/camera) · [how to use it](../../1-using-qubix-os/6-apps/05-camera.md)
+Camera takes photos with the built-in camera or a USB webcam, and shows them in Gallery. [Source](../../../apps/camera) · [How to Use It](../../1-using-qubix-os/6-apps/05-camera.md)
 
-| Camera at 2X | Gallery |
+| Camera at 2x | Gallery |
 | --- | --- |
-| ![The zoom scale at 2x beside a lighthouse scene, the shutter and the latest photo](../../pictures/camera.png) | ![The third of three photos](../../pictures/gallery.png) |
+| ![The zoom scale is at 2x beside a lighthouse scene, with the shutter and the latest photo.](../../pictures/camera.png) | ![Gallery shows the third of three photos.](../../pictures/gallery.png) |
 
 ## What It Does Now
 
@@ -32,20 +32,20 @@ Takes photos with the built-in camera or a USB webcam, and shows them in Gallery
 
 | File | What It Does |
 | --- | --- |
-| [screen.zig](../../../apps/camera/src/screen.zig) | The camera screen and Gallery. |
-| [source.zig](../../../apps/camera/src/source.zig) | Where frames come from: the camera, a webcam, or a drawn scene. |
-| [rpicam.zig](../../../apps/camera/src/rpicam.zig) | The built-in camera. `rpicam-vid` streams the viewfinder. For a photo it stops, `rpicam-still` takes one frame of 1640 x 1232 pixels, and the viewfinder starts again. |
-| [v4l2.zig](../../../apps/camera/src/v4l2.zig) | A USB webcam, through V4L2, the video interface of Linux. It reads only the format YUYV, so a webcam that sends only MJPEG is refused. |
-| [image.zig](../../../apps/camera/src/image.zig) | Zoom, pan, scaling and colours. |
-| [photos.zig](../../../apps/camera/src/photos.zig) | The folder `~/photos`. A photo such as `photo-20261220-141502.png` has the ending `.part` until it is whole. |
+| [screen.zig](../../../apps/camera/src/screen.zig) | It draws the camera screen and Gallery. |
+| [source.zig](../../../apps/camera/src/source.zig) | It says where frames come from: the camera, a webcam, or a drawn scene. |
+| [rpicam.zig](../../../apps/camera/src/rpicam.zig) | It runs the built-in camera. `rpicam-vid` streams the viewfinder. For a photo it stops, `rpicam-still` takes one frame of 1640 x 1232 pixels, and the viewfinder starts again. |
+| [v4l2.zig](../../../apps/camera/src/v4l2.zig) | It runs a USB webcam through V4L2, the video interface of Linux. It reads only the format YUYV, so a webcam that sends only MJPEG is refused. |
+| [image.zig](../../../apps/camera/src/image.zig) | It handles zoom, pan, scaling and colours. |
+| [photos.zig](../../../apps/camera/src/photos.zig) | It manages the folder `~/photos`. A photo such as `photo-20261220-141502.png` has the ending `.part` until it is whole. |
 
 In the emulator, [`QUBIX_CAMERA`](README.md#samples-for-hardware-that-isnt-there) gives a drawn scene or a picture.
 
 ## Tested
 
-- **On the device, on Dec 21, 2026:** the picture is upright. A photo shows what the viewfinder framed, at 1x and zoomed.
+- **On the device, on Dec 21, 2026:** The picture is upright. A photo shows what the viewfinder framed, at 1x and zoomed.
   One press takes one photo. Other programs can use the camera while the app is out of the front.
-- **Headless**, without a screen, with stand-ins for the camera programs.
-- **Not tried:** a webcam, and a CardputerZero Lite, which has no camera.
+- It was tested **headless**, without a screen, with stand-ins for the camera programs.
+- A webcam, and a CardputerZero Lite, which has no camera, **haven't been tried**.
 
 **Next:** [Recorder](13-recorder.md) · **Back:** [The Design of the Apps](README.md)

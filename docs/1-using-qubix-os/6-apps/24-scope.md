@@ -2,7 +2,7 @@
 
 | Tuner | Spectrum |
 | --- | --- |
-| ![446 Hz read as A4, 23 cents sharp](../../pictures/scope.png) | ![The spectrum of 446 Hz with its harmonics](../../pictures/scope-spectrum.png) |
+| ![The tuner reads 446 Hz as A4, 23 cents sharp.](../../pictures/scope.png) | ![The spectrum shows 446 Hz with its harmonics.](../../pictures/scope-spectrum.png) |
 
 Scope shows the sound that the microphone hears. Use it to tune an instrument, or to see what a sound is made of.
 
@@ -10,10 +10,10 @@ Scope shows the sound that the microphone hears. Use it to tune an instrument, o
 
 | Key | What It Does |
 | --- | --- |
-| **Z C** | Change the view: tuner, wave, spectrum. |
-| **Space** | Freeze the picture · go on. |
-| **F** · **X** | Raise · lower the **gate**: Scope ignores sounds that are quieter. |
-| **Esc** | Leave Scope |
+| **Z C** | Change the view: tuner, wave or spectrum. |
+| **Space** | Freeze the picture, or go on. |
+| **F** · **X** | Raise or lower the **gate**. Scope ignores sounds that are quieter. |
+| **Esc** | Leave Scope. |
 
 ## How To
 
@@ -42,6 +42,6 @@ Scope shows the sound that the microphone hears. Use it to tune an instrument, o
 ## Good to Know
 
 - **In tune** means within 3 cents.
-- **Range** of the spectrum: 40 Hz to 24 kHz. The gate starts at −54 dB.
+- **Range:** The spectrum goes from 40 Hz to 24 kHz. The gate starts at −54 dB.
 
 **Next:** [Games and Demos](25-games.md) · **Back:** [The Apps](README.md)

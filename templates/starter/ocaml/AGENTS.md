@@ -1,17 +1,17 @@
-# Rules for AI agents
+# Rules for AI Agents
 
 my-app is an app for Qubix OS on the M5Stack CardputerZero, in OCaml. It uses the kit of the Qubix
 repository, at `../../..`. [README.md](README.md) says what the app does and how to build it.
 
-## Where code goes
+## Where Code Goes
 
-- `src/screens/`: what is shown, and what the keys do. One file for each screen.
-- `src/model/`: the app's data and rules. No drawing and no keys: its `dune` file leaves out the
+- `src/screens/` has what is shown, and what the keys do. Each screen has one file.
+- `src/model/` has the app's data and rules. It has no drawing and no keys: its `dune` file leaves out the
   `qubix` library on purpose.
 - `src/app.ml` only opens the first screen.
-- `test/`: tests for each model and each screen. `test/dune` lists them.
+- `test/` has tests for each model and each screen. `test/dune` lists them.
 
-## Check each change
+## Check Each Change
 
 ```sh
 zig fmt --check build.zig
@@ -30,6 +30,6 @@ zig build test    # or, in the Qubix repository: ./qubix test apps/my-app
 
 ## Guides
 
-- [Making apps](../../../docs/2-making-apps/README.md): the steps from this folder to a finished app.
-- [How an app works](../../../docs/2-making-apps/07-how-an-app-works.md): the kit, its components and the app interface.
-- [Demos](../../../templates/ocaml/src/demos): one small file for each component of the kit.
+- [Making Apps](../../../docs/2-making-apps/README.md) has the steps from this folder to a finished app.
+- [How an App Works](../../../docs/2-making-apps/07-how-an-app-works.md) explains the kit, its components and the app interface.
+- [Demos](../../../templates/ocaml/src/demos) has one small file for each component of the kit.

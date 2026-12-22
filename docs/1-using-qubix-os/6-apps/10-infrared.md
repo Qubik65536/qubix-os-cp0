@@ -1,6 +1,6 @@
 # Infrared
 
-![Six buttons of the remote TV, with Mute selected and empty, ready to learn](../../pictures/infrared.png)
+![The remote TV has six buttons. Mute is selected and empty, ready to learn.](../../pictures/infrared.png)
 
 Infrared makes the device a remote control for a television or another machine. It learns the buttons from your old remote.
 
@@ -12,9 +12,9 @@ Infrared makes the device a remote control for a television or another machine. 
 | **Enter** | Send it. Hold it to go on, such as for the volume. |
 | **L** | Learn the button. |
 | **R** | Rename the button and the remote. |
-| **N** · **Tab** | Next page · next remote. |
-| **M** | Add, clear or delete. |
-| **Esc** | Leave Infrared |
+| **N** · **Tab** | Go to the next page or the next remote. |
+| **M** | Open the menu to add, clear or delete something. |
+| **Esc** | Leave Infrared. |
 
 ## How To
 
@@ -44,17 +44,17 @@ The same menu clears a button, and deletes a page or a remote. It asks first, an
 | --- | --- |
 | `Empty / press L to learn` | Nothing is saved on this button yet. |
 | `No infrared transmitter` or `No infrared receiver` | Infrared can't find that part. The check below says more. |
-| `No permission for` And a Name | Your user may not use infrared. Type `sudo usermod -aG video $USER` in [Terminal](21-terminal.md), and restart the device. |
-| `infrared.conf line` And a Number | That line of the file has a mistake. Correct it in [Editor](02-editor.md). |
+| You see `No permission for` and a name. | Your user may not use infrared. Type `sudo usermod -aG video $USER` in [Terminal](21-terminal.md), and restart the device. |
+| You see `infrared.conf line` and a number. | That line of the file has a mistake. Correct it in [Editor](02-editor.md). |
 
 `/usr/lib/qubix/qubix-infrared --check` in Terminal says what it finds. Then press a button of a remote within five
 seconds.
 
 ## Good to Know
 
-- **Limits:** six remotes, with four pages of six buttons each. A held button sends for up to 30 seconds.
+- **Limits:** Infrared keeps six remotes, with four pages of six buttons each. A held button sends for up to 30 seconds.
 - **The transmitter and the receiver** are built in.
-- **File:** `~/.config/qubix/infrared.conf`.
+- **File:** Your remotes are in `~/.config/qubix/infrared.conf`.
 
 ## Not Yet
 

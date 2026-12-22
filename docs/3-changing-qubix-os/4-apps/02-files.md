@@ -1,10 +1,10 @@
 # Files
 
-Browses, copies, renames and deletes what is in the home folder. [Source](../../../apps/files) · [how to use it](../../1-using-qubix-os/6-apps/01-files.md)
+Files browses, copies, renames and deletes what is in the home folder. [Source](../../../apps/files) · [How to Use It](../../1-using-qubix-os/6-apps/01-files.md)
 
 | Browsing | Renaming | Deleting |
 | --- | --- | --- |
-| ![The sample home folder: two folders, then two files with their sizes](../../pictures/files.png) | ![Renaming notes.md to ideas.md, with EN in the title](../../pictures/files-rename.png) | ![The question before deleting notes.md, with Delete focused](../../pictures/files-delete.png) |
+| ![The sample home folder has two folders, then two files with their sizes.](../../pictures/files.png) | ![The file notes.md is being renamed to ideas.md, with EN in the title.](../../pictures/files-rename.png) | ![Files asks before it deletes notes.md, and Delete is selected.](../../pictures/files-delete.png) |
 
 ## What It Does Now
 
@@ -22,24 +22,24 @@ Browses, copies, renames and deletes what is in the home folder. [Source](../../
 
 | Choice | Why |
 | --- | --- |
-| **Delete** is selected in the question, so D and Enter delete. | Two keys are enough, and Esc always keeps the entry. |
+| **Delete** is selected in the question, so D and then Enter delete the entry. | Two keys are enough, and Esc always keeps the entry. |
 | Deleting a link deletes only the link, and the question says so. | What it points to stays. |
 
 ### Copy and Move
 
 | The Name Is Taken | A Copy That Takes a While |
 | --- | --- |
-| ![This name is taken: notes.md in ~/projects/, with Keep both, as notes 2.md selected above Replace and Don't paste](../../pictures/files-paste.png) | ![Copying photos to ~/projects/: a bar, 41 M of 118 M, 12 of 30 files and folders](../../pictures/files-copying.png) |
+| ![The name notes.md is taken in ~/projects/. Keep Both, as notes 2.md, is selected above Replace and Don't Paste.](../../pictures/files-paste.png) | ![The folder photos is being copied to ~/projects/. A bar shows 41 M of 118 M, and 12 of 30 files and folders.](../../pictures/files-copying.png) |
 
-Built on Dec 22, 2026.
+This was built on Dec 22, 2026.
 
 | Choice | Why |
 | --- | --- |
-| Ctrl+C, Ctrl+X and Ctrl+V, as in Editor. | X and C alone already browse. |
-| Tab goes through three sets of hints: browse, change, copy. After Ctrl+C or Ctrl+X the first one shows `^v paste` or `^v move`. | The next step is always on the screen. |
-| One entry at a time. | Renaming and deleting work like this too. |
+| Ctrl+C, Ctrl+X and Ctrl+V work as in Editor. | X and C alone already browse. |
+| Tab goes through three sets of hints: browse, change and copy. After Ctrl+C or Ctrl+X the first one shows `^v paste` or `^v move`. | The next step is always on the screen. |
+| You copy or move one entry at a time. | Renaming and deleting work like this too. |
 | Files keeps what it took to itself. | The clipboard of all apps holds text. A Ctrl+C here doesn't replace a text that Editor copied. |
-| If the name is taken, it asks, and **Keep both** is selected. | It loses nothing. |
+| If the name is taken, it asks, and **Keep Both** is selected. | It loses nothing. |
 | **Replace** puts the new folder in the place of the old one and doesn't mix them. The question says so. It isn't offered for the entry itself, or for a folder that has the entry inside. | That would delete both. |
 | A copy has a hidden name until it is whole. What it replaces stays until then, and the original of a move until the disk has the copy. | A full disk, a missing permission, a cancel or a crash loses nothing. |
 | A link is copied as a link. | Deleting treats it like this too. A link that names its target from its own folder may point to nothing in another folder. |
@@ -51,35 +51,35 @@ Built on Dec 22, 2026.
 
 | File | What It Does |
 | --- | --- |
-| [files.zig](../../../apps/files/src/files.zig) | The Screens |
-| [listing.zig](../../../apps/files/src/listing.zig) | The entries of one folder. |
-| [paths.zig](../../../apps/files/src/paths.zig) | Paths and the title. |
-| [paste.zig](../../../apps/files/src/paste.zig) | Copies or moves one entry beside the screen. |
+| [files.zig](../../../apps/files/src/files.zig) | It draws the screens. |
+| [listing.zig](../../../apps/files/src/listing.zig) | It has the entries of one folder. |
+| [paths.zig](../../../apps/files/src/paths.zig) | It handles the paths and the title. |
+| [paste.zig](../../../apps/files/src/paste.zig) | It copies or moves one entry beside the screen. |
 
 A paste has these steps:
 
 | Step | What Happens |
 | --- | --- |
-| Look | Before the question: is the name taken, and would a folder go into itself? Real paths are compared, past any link. |
+| Look | Before the question, it checks whether the name is taken, and whether a folder would go into itself. It compares real paths, past any link. |
 | Rename | A move first tries a rename that refuses to replace. Inside one file system that is all, whatever the size. |
 | Count | Otherwise the bytes and entries are added up, for the bar. A pipe or a device stops it here. |
-| Copy | Into `.qubix-paste-` and a random number in the target folder, 128 KB at a time. After each piece it looks whether Esc was pressed. |
+| Copy | The entry goes into `.qubix-paste-` and a random number in the target folder, 128 KB at a time. After each piece it looks whether Esc was pressed. |
 | Finish | `syncfs` waits until the disk has it. Then a rename gives it its name, and only now does a replaced entry go. |
-| Delete | Only for a move, after the new name is on the disk too. If the original can't go, both stay and the screen says so. |
+| Delete | This is only for a move, and comes after the new name is on the disk too. If the original can't go, both stay and the screen says so. |
 
-- **What can stay behind:** an error or Esc deletes the hidden copy. After a power cut it stays, and the next paste into that folder deletes it. A
+- **What can stay behind:** An error or Esc deletes the hidden copy. After a power cut it stays, and the next paste into that folder deletes it. A
   folder that is replaced is called `.qubix-replaced-` and a number for the moment between two renames. If the power goes just then it keeps that name,
   and no paste deletes it.
-- **What is copied:** the permissions and the time of the last change, not the owner. Two names of one file, called hard links, become two files.
+- **What is copied:** A copy keeps the permissions and the time of the last change, but not the owner. Two names of one file, called hard links, become two files.
   Folders more than 100 deep are refused.
 
 ## Tested
 
-- **Headless**, without a screen, in both themes, and through the system as the emulator runs it. Copying ran on macOS, and in a container
+- It was tested **headless**, without a screen, in both themes, and through the system as the emulator runs it. Copying ran on macOS, and in a container
   with Debian 13 as a normal user, with a second small disk to move files to and to fill up.
-- **On the device:** making, opening and renaming on Dec 21, 2026. A file of 300 MB was copied while Calculator was in front, cancelled
+- **On the device:** Making, opening and renaming were tried on Dec 21, 2026. A file of 300 MB was copied while Calculator was in front, cancelled
   halfway, and moved beside one of the same name.
-- **Not tried there:** a USB stick.
+- A USB stick **hasn't been tried there**.
 
 One test needs a small second disk and is skipped without it:
 
@@ -92,6 +92,6 @@ docker run --rm --tmpfs /mnt/qubix-small:size=8m,mode=777 --tmpfs /work:mode=777
 
 ## Ideas
 
-Planned, not built: choosing several entries at once.
+Choosing several entries at once is planned, but not built.
 
 **Next:** [Terminal](03-terminal.md) · **Back:** [The Design of the Apps](README.md)

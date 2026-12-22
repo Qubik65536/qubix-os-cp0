@@ -2,9 +2,9 @@
 
 | Trace | Bank Shot | Key Lab |
 | --- | --- | --- |
-| ![A trace that goes around two chips to the first contact](../../pictures/trace.png) | ![The first beam bounced into a receiver](../../pictures/bank-shot.png) | ![QUBIX typed, X lit with ASCII 88](../../pictures/key-lab.png) |
+| ![A trace goes around two chips to the first contact.](../../pictures/trace.png) | ![The first beam has bounced into a receiver.](../../pictures/bank-shot.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
-Two small games, and three demos that show what the device can do. **Esc** leaves each of them.
+These are two small games, and three demos that show what the device can do. **Esc** leaves each of them.
 
 ## Trace
 
@@ -12,9 +12,9 @@ Draw one line through all three round contacts. It can't cross itself or the chi
 
 | Key | What It Does |
 | --- | --- |
-| **F X Z C** | Draw |
-| **Space** | Take Back a Step |
-| **Enter** | Start Over |
+| **F X Z C** | Draw the line. |
+| **Space** | Take back a step. |
+| **Enter** | Start over. |
 
 The title counts the contacts, such as `1/3`, and says `done` at the end.
 
@@ -24,10 +24,10 @@ Hit both round receivers with a beam. The mirrors turn the beam, and the walls s
 
 | Key | What It Does |
 | --- | --- |
-| **Z C** | Turn |
-| **F X** | Drive Forward · Back |
-| **Space** | Fire |
-| **Enter** | Start Over |
+| **Z C** | Turn left or right. |
+| **F X** | Drive forward or back. |
+| **Space** | Fire the beam. |
+| **Enter** | Start over. |
 
 ## Key Lab
 
@@ -41,26 +41,26 @@ Computers keep each letter as a number, the **ASCII** code. Press a letter or a 
 
 ## Christmas Tree
 
-A tree of lights that turns in the snow. It remembers what you choose. If it isn't on [Home](../3-home-screen.md#all-apps) or in All
-apps, your copy of Qubix OS was made without it.
+A tree of lights turns in the snow. It remembers what you choose. If it isn't on [Home](../3-home-screen.md#all-apps) or in All
+Apps, your copy of Qubix OS was made without it.
 
 | Key | What It Does |
 | --- | --- |
-| **Enter**, or **1** To **7** | Other Colours |
-| **Z C** | Turn it slower or the other way · faster. |
-| **Space** | Stop turning · go on. |
-| **F X** | Make the cloud of lights looser · tighter. |
-| **S** · **L** | The snow · the fairy lights. |
+| **Enter**, or **1** to **7** | Change the colours. |
+| **Z C** | Turn it slower or the other way, or turn it faster. |
+| **Space** | Stop turning, or go on. |
+| **F X** | Make the cloud of lights looser or tighter. |
+| **S** · **L** | Change the snow, or turn the fairy lights on or off. |
 
 ## Catalogue
 
-For people who make apps: 72 small demos of the parts that screens are made of, in twelve groups.
+This is for people who make apps. It has 72 small demos of the parts that screens are made of, in twelve groups.
 
 | Key | What It Does |
 | --- | --- |
-| **F X Z C** · **Enter** | Choose · Open |
-| **Space** | Search |
-| **Fn+H** | Explain the Demo |
-| **Esc** | Go Back |
+| **F X Z C** · **Enter** | Choose a demo, or open it. |
+| **Space** | Search the demos. |
+| **Fn+H** | Explain the demo. |
+| **Esc** | Go back. |
 
 **Next:** [Troubleshooting](../7-troubleshooting.md) · **Back:** [The Apps](README.md)

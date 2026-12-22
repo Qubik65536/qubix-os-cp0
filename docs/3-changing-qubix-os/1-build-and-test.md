@@ -1,6 +1,6 @@
 # Build and Test
 
-How to build Qubix OS, the emulator and the browser pages from source, and how to test a change.
+This page says how to build Qubix OS, the emulator and the browser pages from source, and how to test a change.
 
 [Set Up Your Computer](../2-making-apps/01-set-up-your-computer.md) installs Zig, Rust and OCaml. For making an app, [The ./qubix Command](../2-making-apps/06-qubix-command.md) is enough. This page is for changing Qubix OS
 itself.
@@ -9,13 +9,13 @@ itself.
 
 | Command, in the Folder of the Repository | What It Does |
 | --- | --- |
-| `zig build` | Builds Qubix OS and its apps for this computer, into `zig-out/bin`. |
-| `cd emulator && cargo run` | Builds the emulator and opens Qubix OS in it. |
-| `zig build test` | [runs the tests](#run-the-tests) |
-| `zig build snapshots` | Saves the pictures of the screens again, after a change that you wanted. |
-| `zig build catalogue` | Builds the [browser pages](#the-browser-pages). |
+| `zig build` | It builds Qubix OS and its apps for this computer, into `zig-out/bin`. |
+| `cd emulator && cargo run` | It builds the emulator and opens Qubix OS in it. |
+| `zig build test` | It [runs the tests](#run-the-tests). |
+| `zig build snapshots` | It saves the pictures of the screens again, after a change that you wanted. |
+| `zig build catalogue` | It builds the [browser pages](#the-browser-pages). |
 
-They are the same on macOS, Linux and Windows. The first build of each takes some minutes, later ones only build what changed. After a change to the system or an app, run `zig build` again and then
+They are the same on macOS, Linux and Windows. The first build of each takes some minutes, and later ones only build what changed. After a change to the system or an app, run `zig build` again and then
 `cargo run`.
 
 `left out christmas-tree, which needs Rust` is no error: this demo is written in Rust, and Home leaves its tile out.
@@ -36,12 +36,12 @@ for one in OCaml. A name with a hyphen, such as `my-app`, has an underscore in i
 
 | Command | What You Get |
 | --- | --- |
-| `zig build` | The default, `-Doptimize=safe`: fast code that still checks for mistakes, such as reading past the end of a list. |
-| `zig build -Doptimize=debug` | For a debugger. The programs are larger and slower. |
-| `zig build -Doptimize=fast` | No checks. The release workflow uses it. |
-| `zig build -Doptimize=small` | The smallest program. |
-| `zig build -Dstrip` | Without the names of the source. About half the size, but a crash names no lines. The package uses it. |
-| `cargo run --release`, In `emulator/` | A fast emulator. |
+| `zig build` | You get the default, `-Doptimize=safe`. It is fast code that still checks for mistakes, such as reading past the end of a list. |
+| `zig build -Doptimize=debug` | You get programs for a debugger. They are larger and slower. |
+| `zig build -Doptimize=fast` | You get programs without checks. The release workflow uses it. |
+| `zig build -Doptimize=small` | You get the smallest program. |
+| `zig build -Dstrip` | You get programs without the names of the source. They have about half the size, but a crash names no lines. The package uses it. |
+| `cargo run --release` in `emulator/` | You get a fast emulator. |
 
 The four values of `-Doptimize` work for the system and for each app. They count for the code in Zig and C++. The Rust code of an app is always built for speed.
 
@@ -52,11 +52,11 @@ another arm64 computer with Linux, add `-Dmax-scale=4`** to `zig build` and `zig
 
 | Built With | Result |
 | --- | --- |
-| `zig build` | `zig-out/bin/qubix-system`, `qubix-<name>` for each built-in app, and `qubix-pinyin`. |
-| `cargo build`, In `emulator/` | `emulator/target/debug/qubix-emulator`, Or `target/release` With `--release` |
-| `zig build`, In an App | `zig-out/bin/<name>` in the folder of the app. |
-| `zig build catalogue` | `zig-out/catalogue.html` and `zig-out/setup.html` |
-| `./qubix package` | The Debian package, in `zig-out/package`. |
+| `zig build` | You find `qubix-system`, `qubix-<name>` for each built-in app, and `qubix-pinyin` in `zig-out/bin`. |
+| `cargo build` in `emulator/` | You find `emulator/target/debug/qubix-emulator`. With `--release` it is in `target/release`. |
+| `zig build` in an app | You find `zig-out/bin/<name>` in the folder of the app. |
+| `zig build catalogue` | You find `zig-out/catalogue.html` and `zig-out/setup.html`. |
+| `./qubix package` | You find the Debian package in `zig-out/package`. |
 
 On Windows the programs end in `.exe`, and there is no `qubix-pinyin`. Git ignores all of these folders.
 
@@ -80,7 +80,7 @@ Before a commit also run `zig fmt build.zig kit system templates apps`, and in `
 ### The Browser Pages
 
 `zig build catalogue` makes two pages that work without a server: the catalogue of the kit's 72 demos, and the first-time setup. It needs Python 3 as `python3`, which comes with the command line tools on
-macOS. [Browser catalogue](3-system/18-emulator.md#browser-catalogue) says how they are made.
+macOS. [Browser Catalogue](3-system/18-emulator.md#browser-catalogue) says how they are made.
 
 ## CardputerZero Cross Build
 
@@ -95,17 +95,17 @@ rustup target add aarch64-unknown-linux-gnu
 
 | What | Command | Result |
 | --- | --- | --- |
-| Qubix OS and its apps. | `zig build -Dtarget=aarch64-linux --prefix zig-out/device` | `zig-out/device/bin`. Without Rust's library it leaves out the Christmas tree. |
-| One app, in its folder. | `zig build device` | `zig-out/device` |
+| Qubix OS and Its Apps | `zig build -Dtarget=aarch64-linux --prefix zig-out/device` | It is in `zig-out/device/bin`. Without Rust's library the build leaves out the Christmas tree. |
+| One App, in Its Folder | `zig build device` | It is in `zig-out/device`. |
 
-You rarely need them: `./qubix push`, `./qubix package` and `./qubix install --device` build first. [The ./qubix command](../2-making-apps/06-qubix-command.md#send-a-test-copy) says what they change on the device and how to
+You rarely need them: `./qubix push`, `./qubix package` and `./qubix install --device` build first. [The ./qubix Command](../2-making-apps/06-qubix-command.md#send-a-test-copy) says what they change on the device and how to
 undo it.
 
 | Language of the App | The Program for the Device |
 | --- | --- |
-| Zig, C++ | One file with everything in it (*statically linked*), about 5 and 14 MB for the Counter app. |
-| Rust | Uses the C library of the device, glibc. |
-| OCaml | **No build for the device yet.** OCaml apps run in the emulator only. |
+| Zig, C++ | It is one file with everything in it (*statically linked*), about 5 and 14 MB for the Counter app. |
+| Rust | It uses the C library of the device, glibc. |
+| OCaml | **There is no build for the device yet.** OCaml apps run in the emulator only. |
 
 ### Check the Result
 
@@ -132,24 +132,24 @@ scp app.conf icon.txt ada@192.0.2.10:.local/share/qubix/apps/my-app/
 
 For a [test copy](../2-making-apps/06-qubix-command.md#which-command-do-i-need) put `qubix-dev/home/` in front of `.local`. The program must be called `app` there. End the app on the device before you copy it again.
 
-**Not tried with a device yet**, only between a Debian container and itself, where Qubix OS found and opened the app.
+**This wasn't tried with a device yet.** It was only tried between a Debian container and itself, where Qubix OS found and opened the app.
 
 ## What Is Tested Where
 
-"Automatic" means the [build workflow](../../.github/workflows/build.yml), which runs for every change on GitHub's computers: Apple silicon for macOS, and 64-bit Intel for Linux and Windows. "By hand" is somebody at
+"Automatically" means that the [build workflow](../../.github/workflows/build.yml) does it for every change on GitHub's computers. They have Apple silicon for macOS, and 64-bit Intel for Linux and Windows. "By hand" means that somebody did it at
 a computer.
 
-|  | macOS | Linux | Windows |
+| Part | macOS | Linux | Windows |
 | --- | --- | --- | --- |
-| The system and its tests. | By hand and automatic. | Automatic, and by hand in a Debian 13 container on arm64. | Automatic |
-| The emulator: build and tests. | By hand and automatic. | Automatic, and by hand in the container. | Automatic |
-| The emulator: its window. | Used every day. | **not used yet** | **not used yet** |
-| Apps in Zig. | By hand and automatic. | Automatic, and by hand in the container. | Automatic |
-| Apps in C++ and Rust. | By hand and automatic. | Automatic, and by hand in the container. | **not tested** |
-| Apps in OCaml. | By Hand | By hand in the container. | **not tested** |
-| `./qubix` | By Hand | Its tests and `package` automatic, the rest by hand in the container, without a device. | **not tested** |
-| The system for the device. | By hand, and it runs on the device. | The build only. | The Build Only |
-| One app for the device. | By hand. Apps in Zig and Rust run on the device. | The build only, by hand in the container. | **not tested** |
+| The System and Its Tests | They are tested by hand and automatically. | They are tested automatically, and by hand in a Debian 13 container on arm64. | They are tested automatically. |
+| The Build and Tests of the Emulator | They are tested by hand and automatically. | They are tested automatically, and by hand in the container. | They are tested automatically. |
+| The Window of the Emulator | It is used every day. | **It isn't used yet.** | **It isn't used yet.** |
+| Apps in Zig | They are tested by hand and automatically. | They are tested automatically, and by hand in the container. | They are tested automatically. |
+| Apps in C++ and Rust | They are tested by hand and automatically. | They are tested automatically, and by hand in the container. | **They aren't tested.** |
+| Apps in OCaml | They are tested by hand. | They are tested by hand in the container. | **They aren't tested.** |
+| `./qubix` | It is tested by hand. | Its tests and `package` run automatically. The rest is tested by hand in the container, without a device. | **It isn't tested.** |
+| The System for the Device | It is built by hand, and it runs on the device. | Only the build is tested. | Only the build is tested. |
+| One App for the Device | It is built by hand. Apps in Zig and Rust run on the device. | Only the build is tested, by hand in the container. | **It isn't tested.** |
 
 The commands for Debian were run on Dec 22, 2026 in a container of Debian 13 on arm64: the system, the emulator, their tests, and an app in each language. In a container of Ubuntu 24.04, Zig, OCaml through opam and two
 apps were tried, but not the emulator. A container has no display, so nobody saw the window of the emulator. Macs with an Intel processor haven't been tried.
@@ -164,7 +164,7 @@ apps were tried, but not the emulator. A container has no display, so nobody saw
 - **Tests of `./qubix`** make a new app in each language. For the device commands they put stand-ins for `adb` and `zig` first on the `PATH` and run the real device script on a temporary folder. They never reach a real device.
 - **Tests of the documents**, in the same `dune test`, look for links and anchors that lead nowhere, and for samples that don't match the code.
 - **Window tests** click keys and controls of the side panel in a headless window.
-- **Template comparison:** `./qubix compare` runs every demo of two or more templates with the same events and checks that their frames are the same: the four catalogues in `templates/<language>`, and the four starters in
+- **The template comparison**, `./qubix compare`, runs every demo of two or more templates with the same events and checks that their frames are the same: the four catalogues in `templates/<language>`, and the four starters in
   `templates/starter/<language>`, each also with `--fuzz 100`, a hundred runs with random keys.
 - **Browser checks** run when you add `?test` to the address of a page, before any `#`. The result is at the top of the page and in the tab title. `catalogue.html?test` opens all 72 demos and their guides in both themes and searches for them
   ([checks.js](../../catalogue/checks.js)). `setup.html?test` goes through the first start on three starting systems, the lessons, the setup with its mistakes and failures, and all 24 examples, and compares the page with the real

@@ -1,6 +1,6 @@
 # Sound, Light, Radios and Power
 
-How Qubix OS changes the volume, the brightness, the radios and the 5 V outputs.
+This page says how Qubix OS changes the volume, the brightness, the radios and the 5 V outputs.
 Source: [device_controls.zig](../../../kit/device_controls.zig), [switches.zig](../../../kit/switches.zig) and
 [caps.zig](../../../kit/caps.zig).
 
@@ -10,16 +10,16 @@ Source: [device_controls.zig](../../../kit/device_controls.zig), [switches.zig](
 
 | Orange Key | Fn With | What It Does |
 | --- | --- | --- |
-| Mute | A | Turns the sound off, and on again. |
-| Quieter, Louder | S, D | The volume, in steps of 10%. Louder also turns a muted sound on. |
-| Darker, Brighter | U, I | The brightness, in steps of 10%, never below 10%. |
+| Mute | A | Turn the sound off, and on again. |
+| Quieter, Louder | S, D | Change the volume in steps of 10%. Louder also turns a muted sound on. |
+| Darker, Brighter | U, I | Change the brightness in steps of 10%, never below 10%. |
 
-![Home with a notice over its bottom: Volume 60%, with a bar](../../pictures/volume.png)
+![A notice over the bottom of Home says Volume 60%, with a bar.](../../pictures/volume.png)
 
-They work everywhere: on Home, on the lock screen, over every app and in Terminal. A notice shows the new level for 1.5 seconds.
-Held, a key repeats about 10 times a second, unless Key repeat is off in [Settings](../4-apps/01-settings.md). Mute doesn't repeat.
+They work everywhere: on Home, on the Lock Screen, over every app and in Terminal. A notice shows the new level for 1.5 seconds.
+A held key repeats about 10 times a second, unless Key Repeat is off in [Settings](../4-apps/01-settings.md). Mute doesn't repeat.
 
-**One exception:** while [Keyboard](../4-apps/05-keyboard.md) is in front, Fn+A, S and D go to it, for the computer that it controls. The
+**One Exception:** While [Keyboard](../4-apps/05-keyboard.md) is in front, Fn+A, S and D go to it, for the computer that it controls. The
 brightness keys still change the device. No installed app can ask for this.
 
 ### Volume and Brightness
@@ -31,9 +31,9 @@ brightness keys still change the device. No installed app can ask for this.
 
 | Switch | How It Is Switched | How Its State Is Read |
 | --- | --- | --- |
-| Wi-Fi | `nmcli radio wifi on` or `off` | `/sys/class/rfkill` |
-| Bluetooth | `rfkill unblock bluetooth` And Then `bluetoothctl power on`, Or `rfkill block bluetooth` | `/sys/class/rfkill` |
-| EXT Power, Grove Power | A Number in `/sys/class/leds/ext_5v_out/brightness` Or `grove_5v_out/brightness` | The Same File |
+| Wi-Fi | It runs `nmcli radio wifi on` or `off`. | It is read from `/sys/class/rfkill`. |
+| Bluetooth | It runs `rfkill unblock bluetooth` and then `bluetoothctl power on`, or `rfkill block bluetooth`. | It is read from `/sys/class/rfkill`. |
+| EXT Power, Grove Power | It writes a number into `/sys/class/leds/ext_5v_out/brightness` or `grove_5v_out/brightness`. | It is read from the same file. |
 
 Reading starts no program, so it is quick. A program that doesn't end within 8 seconds is stopped, and the screen says
 `Wi-Fi couldn't be switched` or `Bluetooth couldn't be switched`. Linux keeps the radios as they are over a restart. The 5 V outputs are off
@@ -68,7 +68,7 @@ NFC, while the app runs.
   notice, so apps in every language show it. On Linux an app reads the keyboard itself, so its kit drops these keys.
 - **Keyboard** has `takes_volume` in [apps.zig](../../../system/apps.zig). The system then opens it with `QUBIX_VOLUME_KEYS=app`.
 
-**Waking the display.** To sleep, the stock launcher turns the backlight off. Newer versions also switch the panel off and keep the
+**Waking the Display:** To sleep, the stock launcher turns the backlight off. Newer versions also switch the panel off and keep the
 processor at its lowest speed. Stopped at that moment, it leaves the device like that. So Qubix OS wakes the display when it starts: it
 switches the panel on, gives a backlight at 0 the brightness of `settings.conf`, and sets the processor's `powersave` back to `ondemand` where
 it may.
@@ -77,8 +77,8 @@ it may.
 
 | Variable | What It Gives |
 | --- | --- |
-| `QUBIX_WPCTL` | A program in place of `wpctl`, which gets the same arguments. |
-| `QUBIX_BACKLIGHT` | A folder in place of the backlight, with `brightness` and `max_brightness`. |
+| `QUBIX_WPCTL` | It names a program in place of `wpctl`, which gets the same arguments. |
+| `QUBIX_BACKLIGHT` | It names a folder in place of the backlight, with `brightness` and `max_brightness`. |
 
 Both also work in the emulator, and the tests use them.
 
@@ -125,11 +125,11 @@ one left.
 
 ## Tested
 
-- **Orange keys:** headless, not yet on the device. The key codes and the commands of `wpctl` are [checked there](../5-hardware.md#checked-on-a-device).
-- **Radios and 5 V outputs:** headless with stand-ins. Turning them off is to try on the device,
+- **The orange keys** were tested headless, not yet on the device. The key codes and the commands of `wpctl` are [checked there](../5-hardware.md#checked-on-a-device).
+- **The radios and 5 V outputs** were tested headless with stand-ins. Turning them off is still to try on the device, in
   [test 9](../6-hardware-tests.md#9-settings).
-- **Power for a cap:** with simulated files only. No cap has been tried.
-- **The USB port of Keyboard:** with a stand-in for the kernel's files that fails at every step in turn, and with the real helper as root on plain
+- **Power for a cap** was tested with simulated files only. No cap has been tried.
+- **The USB port of Keyboard** was tested with a stand-in for the kernel's files that fails at every step in turn, and with the real helper as root on plain
   files in a Linux container, ended by its pipe, by a signal and by a kill. In a first try on the device the computer took the
   gadget only after the cable was plugged in again. Steps 2 to 4 are from after that and still to try.
 

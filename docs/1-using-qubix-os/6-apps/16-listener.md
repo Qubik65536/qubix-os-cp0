@@ -1,6 +1,6 @@
 # Listener
 
-![Six channels with 433.92 MHz selected](../../pictures/listener.png)
+![Listener shows six channels, with 433.92 MHz selected.](../../pictures/listener.png)
 
 Listener shows how strong the radio signals around 433 MHz are. Remote controls, doorbells and weather sensors often send
 there. It only receives.
@@ -9,10 +9,10 @@ there. It only receives.
 
 | Key | What It Does |
 | --- | --- |
-| **Z C** | Change the view: Levels, Scope, Bursts. |
+| **Z C** | Change the view: Levels, Scope or Bursts. |
 | **F X** | Choose a channel, or in Bursts a signal. |
 | **Enter** | Save a reading. |
-| **Esc** | Leave Listener |
+| **Esc** | Leave Listener. |
 
 ## How To
 
@@ -42,7 +42,7 @@ Press **Enter**. The file is in `~/sub-ghz`.
 ## Good to Know
 
 - **Strength** is in dBm. The numbers are below zero: −50 is strong, and −95 is nearly nothing.
-- **Needs** a [cap](../../glossary.md#on-the-device), the CC1101 cap. The name on the screen is `sub-ghz`: radio below 1 GHz.
+- **Hardware:** Listener needs a [cap](../../glossary.md#on-the-device), the CC1101 cap. The name on the screen is `sub-ghz`: radio below 1 GHz.
 - **It doesn't read** what the signals say.
 
 ## Not Yet

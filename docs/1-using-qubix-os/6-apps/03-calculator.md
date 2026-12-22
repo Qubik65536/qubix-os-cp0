@@ -2,7 +2,7 @@
 
 | Lines and Results | A Graph |
 | --- | --- |
-| ![A defined function, a bitwise and, a data size conversion and an error](../../pictures/calculator.png) | ![The square function traced at x = 2, y = 4](../../pictures/calculator-graph.png) |
+| ![The lines define a function, work out a bitwise and, convert a data size and show an error.](../../pictures/calculator.png) | ![The graph of the square function is traced at x = 2, y = 4.](../../pictures/calculator-graph.png) |
 
 Calculator works out what you type as a line, such as `12 * 7`. It also converts units, and draws graphs.
 
@@ -11,19 +11,19 @@ Calculator works out what you type as a line, such as `12 * 7`. It also converts
 | Key | What It Does |
 | --- | --- |
 | **Enter** | Work out the line. |
-| **Tab** | The list of tools, with an example of each. |
-| **Fn+F** · **Fn+X** | An earlier line · a later one. |
+| **Tab** | Show the list of tools, with an example of each. |
+| **Fn+F** · **Fn+X** | Bring back an earlier line or a later one. |
 | **Fn+Z** · **Fn+C** | Move the cursor. |
 | **Ctrl+U** | Clear the line. |
 | **Ctrl+Space** | Switch between English and [Chinese](../4-typing.md#chinese). |
-| **Esc** | Leave Calculator |
+| **Esc** | Leave Calculator. |
 
 | Key on a Graph | What It Does |
 | --- | --- |
 | **Z C** | Follow the curve and read x and y. |
-| **F** · **X** | Zoom in · out. |
+| **F** · **X** | Zoom in or out. |
 | **Fn+F X Z C** | Move the picture. |
-| **Esc** | Back to the lines. |
+| **Esc** | Go back to the lines. |
 
 ## How To
 
@@ -33,16 +33,16 @@ Calculator works out what you type as a line, such as `12 * 7`. It also converts
 2. Press **Enter**. The result, `12`, stands on the right.
 3. Use the last result again with `ans`, such as `ans * 2`.
 
-| Type | Get |
+| What You Type | What It Does |
 | --- | --- |
-| `5 km to mi` | Kilometres in miles. |
-| `20 degC to degF` | Celsius in Fahrenheit. |
-| `2 MiB to MB` | One size of data in another. |
-| `hex(144)` | `0x90`, a number as computers write it. `bin` and `oct` do the same for base 2 and 8. |
-| `r = 2` | A name for a value. You can use `r` from now on. |
-| `square(x) = x^2`, Then `square(12)` | Your own function, then `144`. |
-| `deg` or `rad` | Angles in degrees or in radians. It starts with radians. |
-| `cplx` or `real` | With or without complex numbers. It starts without. |
+| `5 km to mi` | It converts kilometres to miles. |
+| `20 degC to degF` | It converts Celsius to Fahrenheit. |
+| `2 MiB to MB` | It converts one size of data to another. |
+| `hex(144)` | It gives `0x90`, a number as computers write it. `bin` and `oct` do the same for base 2 and 8. |
+| `r = 2` | It gives a value a name. You can use `r` from now on. |
+| `square(x) = x^2`, Then `square(12)` | The first line makes your own function. The second one gives `144`. |
+| `deg` or `rad` | It sets angles to degrees or to radians. Calculator starts with radians. |
+| `cplx` or `real` | It turns complex numbers on or off. Calculator starts without them. |
 
 ### Find a Tool
 
@@ -68,7 +68,7 @@ number: type `cplx` first.
 
 ## Good to Know
 
-- **Gone when you close it:** your lines, names and functions aren't saved. Hold Esc to go Home and keep them.
-- **Limits:** the last 32 lines, 64 characters in a line, 16 names and 8 functions.
+- **Gone when you close it:** Your lines, names and functions aren't saved. Hold Esc to go Home and keep them.
+- **Limits:** Calculator keeps the last 32 lines, 64 characters in a line, 16 names and 8 functions.
 
 **Next:** [Music](04-music.md) · **Back:** [The Apps](README.md)

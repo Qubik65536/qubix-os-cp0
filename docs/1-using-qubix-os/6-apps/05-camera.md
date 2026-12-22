@@ -2,7 +2,7 @@
 
 | Camera | Gallery |
 | --- | --- |
-| ![The zoom scale at 2x beside a lighthouse scene](../../pictures/camera.png) | ![The third of three photos](../../pictures/gallery.png) |
+| ![The zoom scale is at 2x, beside a lighthouse scene.](../../pictures/camera.png) | ![Gallery shows the third of three photos.](../../pictures/gallery.png) |
 
 Camera takes photos with the built-in camera, and Gallery shows them.
 
@@ -10,16 +10,16 @@ Camera takes photos with the built-in camera, and Gallery shows them.
 
 | Key | What It Does |
 | --- | --- |
-| **Enter** Or **6** | Take a photo. |
-| **C** · **Z** | Zoom in · out, from 1x to 3x. |
-| **Fn+F X Z C** | Move the picture, when it is zoomed. |
-| **4** | Open Gallery |
-| **Esc** | Leave Camera |
+| **Enter** or **6** | Take a photo. |
+| **C** · **Z** | Zoom in or out, from 1x to 3x. |
+| **Fn+F X Z C** | Move the picture when it is zoomed. |
+| **4** | Open Gallery. |
+| **Esc** | Leave Camera. |
 
 | Key in Gallery | What It Does |
 | --- | --- |
-| **Z C** | Another Photo |
-| **Esc** | Back to Camera |
+| **Z C** | Show another photo. |
+| **Esc** | Go back to Camera. |
 
 ## How To
 
@@ -35,7 +35,7 @@ Gallery can't delete. Open [Files](01-files.md), go to `photos`, select the phot
 
 ### Copy Photos to Your Computer
 
-See [Where your files are](../2-first-steps.md#where-your-files-are).
+See [Where Your Files Are](../2-first-steps.md#where-your-files-are).
 
 ## If It Doesn't Work
 
@@ -48,8 +48,8 @@ See [Where your files are](../2-first-steps.md#where-your-files-are).
 
 ## Good to Know
 
-- **Files:** PNG pictures in `~/photos`, named by date and time, such as `photo-20261220-141502.png`.
-- **Limits:** one photo at a time, and Gallery shows the newest 1000.
+- **Files:** Photos are PNG pictures in `~/photos`, named by date and time, such as `photo-20261220-141502.png`.
+- **Limits:** Camera takes one photo at a time, and Gallery shows the newest 1000.
 - **The screen stays on** while Camera is in front.
 
 ## Not Yet

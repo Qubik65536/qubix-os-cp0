@@ -1,14 +1,14 @@
 # GPS
 
-Shows position, speed and satellites, and records tracks. [Source](../../../apps/gps) · [how to use it](../../1-using-qubix-os/6-apps/11-gps.md)
+GPS shows position, speed and satellites, and records tracks. [Source](../../../apps/gps) · [How to Use It](../../1-using-qubix-os/6-apps/11-gps.md)
 
-![GPS recording a walk: the trail on the left, motion readings on the right](../../pictures/gps.png)
+![GPS records a walk, with the trail on the left and motion readings on the right.](../../pictures/gps.png)
 
 ## What It Does Now
 
 - The trail and the distance stay on the left. **Z C** change only the six readings on the right.
 - **Motion** has speed, altitude, course, average and peak speed, and elevation gain. **Position** has latitude,
-  longitude, altitude, course, HDOP and the time in UTC. HDOP says how well the satellites are spread; lower is better.
+  longitude, altitude, course, HDOP and the time in UTC. HDOP says how well the satellites are spread, and lower is better.
   **Trip** has the averages of the track, its points and its gaps.
 - Satellites in view are the sum of all systems, such as GPS and BeiDou.
 - After 5 seconds without a sentence from the receiver, the screen says `NO DATA`.
@@ -34,11 +34,11 @@ The receiver sends **NMEA sentences**, lines of text, on `/dev/serial0` at 115,2
 
 | File | What It Does |
 | --- | --- |
-| [main.zig](../../../apps/gps/src/main.zig) | Turns the power on and opens the port. |
-| [nmea.zig](../../../apps/gps/src/nmea.zig) | Reads the sentences RMC, GGA and GSV. |
-| [track.zig](../../../apps/gps/src/track.zig) | The points of a track and its statistics. |
-| [gpx.zig](../../../apps/gps/src/gpx.zig) | Writes the file. Each stretch with a fix is a `trkseg`, so a gap stays a gap. A file that fails part way is removed. |
-| [screen.zig](../../../apps/gps/src/screen.zig) | The pages and the trail. |
+| [main.zig](../../../apps/gps/src/main.zig) | It turns the power on and opens the port. |
+| [nmea.zig](../../../apps/gps/src/nmea.zig) | It reads the sentences RMC, GGA and GSV. |
+| [track.zig](../../../apps/gps/src/track.zig) | It has the points of a track and its statistics. |
+| [gpx.zig](../../../apps/gps/src/gpx.zig) | It writes the file. Each stretch with a fix is a `trkseg`, so a gap stays a gap. A file that fails part way is removed. |
+| [screen.zig](../../../apps/gps/src/screen.zig) | It draws the pages and the trail. |
 
 If the system ends the app during a recording, the track is lost.
 
@@ -47,7 +47,7 @@ If the system ends the app during a recording, the track is lost.
 
 ## Tested
 
-- **Headless**, without a screen, with the recorded walk: the pages, the gaps, saving, and recording behind Editor.
-- **Not tried:** a real receiver. The [Hardware Tests](../6-hardware-tests.md) have the steps.
+- It was tested **headless**, without a screen, with the recorded walk. This covers the pages, the gaps, saving, and recording behind Editor.
+- A real receiver **hasn't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
 **Next:** [Messages](07-messages.md) · **Back:** [The Design of the Apps](README.md)

@@ -1,10 +1,10 @@
 # Calculator
 
-Calculates with functions, units, bits and complex numbers, and draws graphs. [Source](../../../apps/calculator) · [how to use it](../../1-using-qubix-os/6-apps/03-calculator.md)
+Calculator calculates with functions, units, bits and complex numbers, and draws graphs. [Source](../../../apps/calculator) · [How to Use It](../../1-using-qubix-os/6-apps/03-calculator.md)
 
 | History | Searchable Tools | Graph |
 | --- | --- | --- |
-| ![A defined function, a bitwise and, a data size conversion and an error, with a plot typed at the prompt](../../pictures/calculator.png) | ![The search field and the first five tools with their examples](../../pictures/calculator-tools.png) | ![The square function traced at x = 2, y = 4](../../pictures/calculator-graph.png) |
+| ![The history has a defined function, a bitwise and, a data size conversion and an error. A plot is typed at the prompt.](../../pictures/calculator.png) | ![The search field stands above the first five tools with their examples.](../../pictures/calculator-tools.png) | ![The square function is traced at x = 2, y = 4.](../../pictures/calculator-graph.png) |
 
 ## What It Does Now
 
@@ -24,7 +24,7 @@ Calculates with functions, units, bits and complex numbers, and draws graphs. [S
 | Complex Numbers | `3 + 4i`, `2j`, `2 ang 90` | `polar(3+4i)` writes `5 ang 53.13010235`. `abs`, `arg`, `re`, `im` and `conj` take a number apart. A part that is ten digits smaller than the other shows as 0. |
 | Whole Numbers | `0xFF`, `0b1010`, `0o17` | `hex(144)`, `bin(10)` and `oct(64)` write one in that base. They are exact below 2^53. |
 | Bits | `&` `\|` `xor` `~` `<<` `>>` | `1 << 2 + 1` is 8, as in C. A negative result keeps its sign: `hex(-1)` is `-0x1`. |
-| Bits of a Width | `hex(-1, 32)` | `0xFFFFFFFF`, as a program stores it. The width is 1 to 53 bits. A width of 8 takes -128 to 255. |
+| Bits of a Width | `hex(-1, 32)` | It gives `0xFFFFFFFF`, as a program stores it. The width is 1 to 53 bits. A width of 8 takes -128 to 255. |
 | Units | `5 km`, `9.81 m/s^2`, `(1 + 2) m` | `to` converts: `5 km to mi`. Without it the result is in base units, or in the named unit that fits, such as N or W. |
 
 The units are in [units.zig](../../../apps/calculator/src/units.zig): metres, kilograms, seconds, amperes, kelvins, moles and what
@@ -53,15 +53,15 @@ is made of them, inches to miles, tonnes to ounces, litres, hours and days, ener
 
 | File | What It Does |
 | --- | --- |
-| [expression.zig](../../../apps/calculator/src/expression.zig) | Reads and calculates a line. Its first lines have the order of the operators. |
-| [number.zig](../../../apps/calculator/src/number.zig) | A number, complex or with units, and how a result is written, with ten digits. |
-| [units.zig](../../../apps/calculator/src/units.zig), [tools.zig](../../../apps/calculator/src/tools.zig) | The tables of units and tools. A test runs the example of every tool. |
-| [graph.zig](../../../apps/calculator/src/graph.zig) | The graph and its cursor. |
-| [calculator.zig](../../../apps/calculator/src/calculator.zig) | The Screens |
+| [expression.zig](../../../apps/calculator/src/expression.zig) | It reads and calculates a line. Its first lines have the order of the operators. |
+| [number.zig](../../../apps/calculator/src/number.zig) | It has a number, complex or with units, and writes a result with ten digits. |
+| [units.zig](../../../apps/calculator/src/units.zig), [tools.zig](../../../apps/calculator/src/tools.zig) | They have the tables of units and tools. A test runs the example of every tool. |
+| [graph.zig](../../../apps/calculator/src/graph.zig) | It draws the graph and its cursor. |
+| [calculator.zig](../../../apps/calculator/src/calculator.zig) | It draws the screens. |
 
 ## Tested
 
-- **Headless**, without a screen: calculating, units, complex numbers, bits, graphs, and the screens in both themes.
+- It was tested **headless**, without a screen. This covers calculating, units, complex numbers, bits, graphs, and the screens in both themes.
 - **On the device** it was opened on Dec 21, 2026.
 
 **Next:** [Satellites](18-satellites.md) · **Back:** [The Design of the Apps](README.md)

@@ -1,30 +1,30 @@
 # Music
 
-Plays the songs on the device, and what another device sends over Bluetooth. [Source](../../../apps/music) · [how to use it](../../1-using-qubix-os/6-apps/04-music.md)
+Music plays the songs on the device, and what another device sends over Bluetooth. [Source](../../../apps/music) · [How to Use It](../../1-using-qubix-os/6-apps/04-music.md)
 
 | Cassette | Record | Minimal |
 | --- | --- | --- |
-| ![Night Bus on the label of a cassette, with its cover beside it](../../pictures/music-cassette.png) | ![The cover as a sleeve with a record half out of it](../../pictures/music-record.png) | ![The cover on the left, and the title in large letters beside it](../../pictures/music-minimal.png) |
-| **In orange** | **No cover** | **From another device** |
-| ![The cassette in the orange theme, with the same colours in the cover](../../pictures/music-cassette-orange.png) | ![A note on a tile in the place of the cover](../../pictures/music-no-cover.png) | ![Glass Garden from Sample Laptop on the record, with its cover](../../pictures/music-remote-record.png) |
+| ![Night Bus stands on the label of a cassette, with its cover beside it.](../../pictures/music-cassette.png) | ![The cover is a sleeve with a record half out of it.](../../pictures/music-record.png) | ![The cover is on the left, and the title stands beside it in large letters.](../../pictures/music-minimal.png) |
+| **In Orange** | **No Cover** | **From Another Device** |
+| ![The cassette is in the orange theme, and the cover has the same colours as before.](../../pictures/music-cassette-orange.png) | ![A note on a tile stands in the place of the cover.](../../pictures/music-no-cover.png) | ![Glass Garden from Sample Laptop plays on the record, with its cover.](../../pictures/music-remote-record.png) |
 
 All songs and covers in these pictures are invented.
 
 ## What It Does Now
 
-- Two **sources**: the songs in `~/Music`, and Bluetooth. Pause and skip act on the one that plays.
-- Three **looks**. On the **cassette** the reels turn and the tape winds from one to the other as the song plays. On the **record** the arm
+- There are two **sources**: the songs in `~/Music`, and Bluetooth. Pause and skip act on the one that plays.
+- There are three **looks**. On the **cassette** the reels turn and the tape winds from one to the other as the song plays. On the **record** the arm
   moves inwards. **Minimal** has a large cover, large letters and a line for the time.
-- A list of up to 5000 songs with small covers, sorted by artist, album and track. It takes MP3, FLAC, Ogg, Opus, M4A and WAV.
+- A list shows up to 5000 songs with small covers, sorted by artist, album and track. It takes MP3, FLAC, Ogg, Opus, M4A and WAV.
 - One song follows another without a gap.
-- **From another device:** the title, the artist, the time, the cover if the device gives covers, and the keys to pause and skip.
+- **From another device** you get the title, the artist, the time, the cover if the device gives covers, and the keys to pause and skip.
 - The music goes on behind other apps, and the orange keys for the music work there too.
 
 ## Decisions
 
 | Choice | Why |
 | --- | --- |
-| Three looks, and V changes them. | They suit different moods, and one key is enough (chosen by the owner). |
+| There are three looks, and V changes them. | They suit different moods, and one key is enough (chosen by the owner). |
 | **A cover keeps its own colours and its whole picture.** Music only makes it smaller. | It is somebody's art, so the theme doesn't touch it (decided by the owner). |
 | A song without a cover shows a plain note. | It mustn't look like a cover. |
 | Long names move to the left, wait and start again, like the names under the tiles of Home. In the list only the selected row moves. | You can read the whole name, and only one thing in a list moves. |
@@ -33,7 +33,7 @@ All songs and covers in these pictures are invented.
 | **The orange keys** for pause and skip reach Music on each of its screens, and behind other apps. | They have no other use here, and you shouldn't have to go back for them. |
 | Sound counts as playing, also when the phone says `paused`. After 2 seconds the title is `Another app`. | An iPhone goes on telling about the paused song when another app plays. Music then showed `No songs yet` over sound (found by the owner). |
 | After a pause Music waits 30 seconds before it believes the sound. | A stream may go on for a moment after a pause. |
-| Without a title, the name of the app on the phone is shown. | Better than nothing, and the phone tells it. |
+| Without a title, the name of the app on the phone is shown. | It is better than nothing, and the phone tells it. |
 | Without songs on the device, a connected device shows at once, also when it is paused. | It says more than an empty list. |
 | Keyboard keeps the orange keys while it is in front. | There they are for the computer that it controls. |
 | Z in the first three seconds goes to the song before, and later to the start of this one. | Other players do the same. |
@@ -55,7 +55,7 @@ All songs and covers in these pictures are invented.
 - **The list.** [tags.zig](../../../apps/music/src/tags.zig) reads title, artist, album, track, length and the place of the cover itself. `ffprobe` would take
   too long, and only gets the files whose length can't be told. Anyone can write tags, so every length is checked. The list is kept in
   `~/.local/state/qubix/music/songs`, and later only new and changed files are read.
-- **Limits:** 5000 songs, 2000 folders, 10 deep. Links that lead out of the folder are skipped. After ten files in a row that can't be played Music stops.
+- **Limits:** The list takes up to 5000 songs from 2000 folders, up to 10 deep. Links that lead out of the folder are skipped. After ten files in a row that can't be played Music stops.
 - **Covers.** The app reads a PNG of up to 1200 pixels a side itself. `ffmpeg` reads everything else, one at a time, within 20 seconds.
   [cover.zig](../../../apps/music/src/cover.zig) makes them smaller. 48 small covers stay in memory.
 
@@ -67,10 +67,10 @@ the rest over **D-Bus**, the socket on which such services take calls. `kit.dbus
 
 | Step | What Music Does |
 | --- | --- |
-| Enter on Bluetooth. | Writes BlueZ's values of Discoverable, Pairable and their time limits to `~/.local/state/qubix/music/bluetooth`, then sets both for 180 seconds. BlueZ ends them if Music can't. |
+| You press Enter on Bluetooth. | It writes BlueZ's values of Discoverable, Pairable and their time limits to `~/.local/state/qubix/music/bluetooth`, then sets both for 180 seconds. BlueZ ends them if Music can't. |
 | A device asks to pair. | BlueZ asks the object `/qubix/music/agent`, and Music shows the name and the code. |
-| A device wants a service. | Allows sound and remote control, and nothing else. |
-| Connected, stopped, left or quit. | Puts the values back and deletes the file. A file that is there at the start means a crash, and is put back first. |
+| A device wants a service. | It allows sound and remote control, and nothing else. |
+| A device connects, or you stop, leave or quit. | It puts the values back and deletes the file. A file that is there at the start means a crash, and is put back first. |
 
 The title, the time and the keys use `MediaPlayer1` of BlueZ. The volume of the other device isn't touched.
 [stream_mute.zig](../../../apps/music/src/stream_mute.zig) mutes only its stream, with `wpctl`.
@@ -102,17 +102,17 @@ songs with tunes and covers. Songs of your own play there if `ffmpeg` is install
 
 ## Tested
 
-- **Headless:** 63 tests with invented songs, a stand-in for BlueZ and an invented phone that gives covers. Also in a container of Debian 13 with ffmpeg,
-  PipeWire and a real D-Bus. There 5000 songs took about a second the first time, on a Mac.
-- **On the device, on Dec 22, 2026, with an iPhone:** the sound, the title and the cover in all three looks, a cover after each change of the song, long names, and the orange keys for
+- **Headless:** 63 tests run with invented songs, a stand-in for BlueZ and an invented phone that gives covers. They also ran in a container of Debian 13
+  with ffmpeg, PipeWire and a real D-Bus. There 5000 songs took about a second the first time, on a Mac.
+- **On the device, on Dec 22, 2026, with an iPhone,** these were tested: the sound, the title and the cover in all three looks, a cover after each change of the song, long names, and the orange keys for
   pause and next, also on Home and in Calculator. While names scroll, Music took 9 to 23% of the processor.
-- **On the device:** MP3, FLAC and WAV without a gap, and music from a Mac while Keyboard types on it.
-- **Not yet:** covers from other phones, the orange key for the song before, real headphones, and songs from the Music folder by ear. The
+- **On the device** MP3, FLAC and WAV played without a gap. Music from a Mac played while Keyboard typed on it.
+- These **haven't been tried yet**: covers from other phones, the orange key for the song before, real headphones, and songs from the Music folder by ear. The
   [hardware tests](../6-hardware-tests.md#8-music) have the steps.
 
 ## Ideas
 
-- [NFC music cards](09-nfc.md) start their album here. Until then the card says `Play it in Music`.
-- Jumping within a song, and playlists.
+- [NFC music cards](09-nfc.md) are to start their album here. Until then the card says `Play it in Music`.
+- Jumping within a song and playlists are ideas too.
 
 **Next:** [Camera](12-camera.md) · **Back:** [The Design of the Apps](README.md)

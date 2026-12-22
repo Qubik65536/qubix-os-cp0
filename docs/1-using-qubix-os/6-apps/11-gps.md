@@ -1,6 +1,6 @@
 # GPS
 
-![GPS recording a walk: the trail on the left, speed, altitude and course on the right](../../pictures/gps.png)
+![GPS records a walk, with the trail on the left, and speed, altitude and course on the right.](../../pictures/gps.png)
 
 GPS shows where you are and how fast you move. It can record your way, such as a walk, for a map program.
 
@@ -11,9 +11,9 @@ GPS shows where you are and how fast you move. It can record your way, such as a
 
 | Key | What It Does |
 | --- | --- |
-| **Enter** | Start recording · stop and save. |
-| **Z C** | Turn the page: motion, position, trip. |
-| **Esc** | Stop and save a recording. Otherwise leave GPS. |
+| **Enter** | Start recording, or stop and save. |
+| **Z C** | Turn the page: motion, position or trip. |
+| **Esc** | Stop and save a recording. Otherwise, leave GPS. |
 
 ## How To
 
@@ -38,7 +38,7 @@ GPS shows where you are and how fast you move. It can record your way, such as a
 | --- | --- |
 | `Waiting for a fix` | The receiver works, but doesn't know the position yet. Go outside. |
 | `The GPS says nothing.` or `No data: is it on?` | Turn the device off, and see whether the cap or the unit sits firmly. |
-| `The receiver has no power.` | Turn EXT power on for a cap, or Grove power for a unit, in [Settings](../5-settings.md#all-settings), Power. |
+| `The receiver has no power.` | Turn EXT Power on for a cap, or Grove Power for a unit, in [Settings](../5-settings.md#all-settings), Power. |
 | `No GPS.` | The port of the receiver can't be used. If the screen names `enable_uart=1`, add that line to `/boot/firmware/config.txt` and restart. |
 | `No points: nothing saved` | There was no fix while you recorded. |
 
@@ -46,10 +46,10 @@ GPS shows where you are and how fast you move. It can record your way, such as a
 
 ## Good to Know
 
-- **Files:** each track is a GPX file in `~/tracks`. Many map programs open GPX.
+- **Files:** Each track is a GPX file in `~/tracks`. Many map programs open GPX.
 - **Your last position** stays in `~/.local/state/qubix/last-fix`, for [Satellites](12-satellites.md) and
   [Aircraft](13-aircraft.md). Only your user can read it.
-- **Needs** a [cap](../../glossary.md#on-the-device), the LoRa cap, or a GPS unit in the Grove port. They share one connection.
+- **Hardware:** GPS needs a [cap](../../glossary.md#on-the-device), the LoRa cap, or a GPS unit in the Grove port. They share one connection.
 
 ## Not Yet
 

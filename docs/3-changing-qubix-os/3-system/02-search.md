@@ -1,26 +1,26 @@
 # Search
 
-Search finds apps, settings and guides by name. Space on Home and in All apps opens it.
+Search finds apps, settings and guides by name. Space on Home and in All Apps opens it.
 Source: [search.zig](../../../system/search.zig).
 
 | Apps | A Setting Among the Results | A Hidden App |
 | --- | --- | --- |
-| ![A prompt with the letter s, and matching apps](../../pictures/search.png) | ![Screen timeout selected below settings and ssh, with its value of 2 min](../../pictures/search-setting.png) | ![Hidden below the name of an app, and tab show on home in the hints](../../pictures/search-hidden.png) |
+| ![Search has a prompt with the letter s, and matching apps.](../../pictures/search.png) | ![Screen Timeout is selected below Settings and SSH, with its value of 2 min.](../../pictures/search-setting.png) | ![The word Hidden is below the name of an app, and the hints say tab show on home.](../../pictures/search-hidden.png) |
 
 ## What It Does Now
 
-It finds every app, every row of Settings with Quick Controls, and the two guides, **Launcher tour** and **Keyboard guide**.
+It finds every app, every row of Settings with Quick Controls, and the two guides, **Launcher Tour** and **Keyboard Guide**.
 Three results are in view.
 
 | Key | What It Does |
 | --- | --- |
 | Letters and Digits | Type the name, up to 48 bytes. |
-| Fn+F, Fn+X | The result above or below. |
-| Fn+L, Fn+M | Three results up or down. Both stop at the first and the last. |
-| Enter | Opens the app, the guide, or Settings on that row. |
-| Tab | Puts a **hidden** app back on Home. |
-| Ctrl+Space | Changes between English and [Pinyin](10-chinese-input.md). The title shows `find EN` or `find CN`, and the next search starts with the same one. |
-| Esc | Goes back to where Space was pressed. |
+| Fn+F, Fn+X | Move to the result above or below. |
+| Fn+L, Fn+M | Move three results up or down. Both stop at the first and the last. |
+| Enter | Open the app, the guide, or Settings on that row. |
+| Tab | Put a hidden app back on Home. |
+| Ctrl+Space | Change between English and [Pinyin](10-chinese-input.md). The title shows `find EN` or `find CN`, and the next search starts with the same one. |
+| Esc | Go back to where Space was pressed. |
 
 ### Settings in Search
 
@@ -41,6 +41,6 @@ When nothing fits, the screen says `nothing has this in its name`.
 
 ## Tested
 
-Headless: tests run the real search with typed keys and compare its screens with saved pictures. Headless means without a display.
+Search is tested headless, which means without a display. Tests run the real search with typed keys and compare its screens with saved pictures.
 
 **Next:** [Quick Controls](03-quick-controls.md) · **Back:** [Changing Qubix OS](../README.md)

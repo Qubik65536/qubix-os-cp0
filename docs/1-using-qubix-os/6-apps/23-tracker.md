@@ -1,6 +1,6 @@
 # Tracker
 
-![The sample pattern playing at step 05](../../pictures/tracker.png)
+![The sample pattern plays at step 05.](../../pictures/tracker.png)
 
 Tracker makes a short piece of music that repeats, a **loop**. It has three melody parts and a drum, with 16 steps each.
 
@@ -8,11 +8,11 @@ Tracker makes a short piece of music that repeats, a **loop**. It has three melo
 
 | Key | What It Does |
 | --- | --- |
-| **F X** | Choose the part: Lead, Echo, Bass, Drum. |
+| **F X** | Choose the part: Lead, Echo, Bass or Drum. |
 | **Z C** | Choose the step. |
 | **Enter** | Add a note, or take it away. |
-| **+** · **-** | The note higher · lower. For the drum: kick, snare, hat, tom. |
-| **Space** | Play · Stop |
+| **+** · **-** | Make the note higher or lower. For the drum, change between kick, snare, hat and tom. |
+| **Space** | Play or stop. |
 | **Esc** | Stop and leave. **Hold** it to go Home while the loop plays on. |
 
 ## How To
@@ -46,11 +46,11 @@ Type this in [Terminal](21-terminal.md):
 
 | What You See | What to Do |
 | --- | --- |
-| `Error on line` And a Number | You changed `p01.txt`, and that line has a mistake. Correct it. Tracker doesn't save over the file until then. |
+| You see `Error on line` and a number. | You changed `p01.txt`, and that line has a mistake. Correct it. Tracker doesn't save over the file until then. |
 
 ## Good to Know
 
-- **File:** `~/tracker/p01.txt`.
-- **Limits:** one loop. Notes go from C1 to C7.
+- **File:** The loop is in `~/tracker/p01.txt`.
+- **Limits:** Tracker has one loop. Notes go from C1 to C7.
 
 **Next:** [Scope](24-scope.md) · **Back:** [The Apps](README.md)

@@ -2,7 +2,7 @@
 
 | Radar | List | One Aircraft |
 | --- | --- | --- |
-| ![Aircraft around the place in the middle, one selected](../../pictures/aircraft.png) | ![Call sign, altitude, speed, distance and age of five aircraft](../../pictures/aircraft-list.png) | ![Altitude, speed, track, distance and direction of SAMPLE02](../../pictures/aircraft-details.png) |
+| ![The radar shows aircraft around the place in the middle, and one is selected.](../../pictures/aircraft.png) | ![The list has the call sign, altitude, speed, distance and age of five aircraft.](../../pictures/aircraft-list.png) | ![The page shows the altitude, speed, track, distance and direction of SAMPLE02.](../../pictures/aircraft-details.png) |
 
 Aircraft shows the planes around you, with their height, speed and direction. Most planes send this by radio about twice a
 second, which is called [ADS-B](../../glossary.md#radio-and-sound). The app only receives, and uses no network. The flights in
@@ -12,11 +12,11 @@ the pictures are invented.
 
 | Key | What It Does |
 | --- | --- |
-| **Z C** | Radar or list. |
-| **F X** · **Enter** | Choose an aircraft · all about it. |
-| **R** | The range of the radar: 25, 50, 100, 200 or 400 km. |
-| **P** | Your Place |
-| **Esc** | Go Back |
+| **Z C** | Change between the radar and the list. |
+| **F X** · **Enter** | Choose an aircraft, or see all about it. |
+| **R** | Change the range of the radar: 25, 50, 100, 200 or 400 km. |
+| **P** | Set your place. |
+| **Esc** | Go back. |
 
 ## How To
 
@@ -43,11 +43,11 @@ Choose an aircraft and press **Enter**. **Look** says how high above the horizon
 
 | What You See | What to Do |
 | --- | --- |
-| `Listening on 1090 MHz.` and nothing more. | Nothing has arrived yet. Put the antenna at a window or outside. |
+| You see `Listening on 1090 MHz.` and nothing more. | Nothing has arrived yet. Put the antenna at a window or outside. |
 | `Where are you?` | Set your place. The list works without it. |
 | An aircraft is only in the list. | It doesn't send its position. |
 | `Radio has the receiver.` | Only one app can use it: the one that you opened last. Close Radio. |
-| Another message about the receiver. | See [Radio](14-radio.md#if-it-doesnt-work) |
+| You see another message about the receiver. | See [Radio](14-radio.md#if-it-doesnt-work). |
 
 `/usr/lib/qubix/qubix-aircraft --check` in Terminal listens for ten seconds and says what it finds.
 

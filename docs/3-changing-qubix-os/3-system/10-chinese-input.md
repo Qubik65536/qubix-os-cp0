@@ -6,7 +6,7 @@ Source: [input_method.zig](../../../kit/input_method.zig), [pinyin_client.zig](.
 
 | A Word in Editor | A Sentence, with Rime | Without Rime, Once |
 | --- | --- | --- |
-| ![nihao spelled in Editor, with six candidates above the line](../../pictures/editor-pinyin.png) | ![A spelling of 55 letters. The sentence has the first two rows, and five shorter candidates share the third](../../pictures/editor-sentence.png) | ![The notice with the apt command over Editor](../../pictures/pinyin-notice.png) |
+| ![Editor has the spelling nihao, with six candidates above the line.](../../pictures/editor-pinyin.png) | ![The spelling has 55 letters. The sentence has the first two rows, and five shorter candidates share the third.](../../pictures/editor-sentence.png) | ![A notice with the apt command is over Editor.](../../pictures/pinyin-notice.png) |
 
 ## What It Does Now
 
@@ -16,12 +16,12 @@ Source: [input_method.zig](../../../kit/input_method.zig), [pinyin_client.zig](.
 
 | Key | What It Does |
 | --- | --- |
-| 1 To 6, Space | Chooses a candidate, or the first one. |
-| Fn+Z, Fn+C. | Turn the page. |
-| Enter | Keeps the letters as they are, and doesn't submit the field. |
-| Backspace | Takes the last letter back. |
-| Esc | Drops the word. Only the next Esc leaves the field. |
-| Ctrl+Space in a word. | Doesn't switch. The hints say how to finish or cancel first. |
+| 1 to 6, Space | Choose a candidate, or the first one. |
+| Fn+Z, Fn+C | Turn the page. |
+| Enter | Keep the letters as they are, without submitting the field. |
+| Backspace | Take the last letter back. |
+| Esc | Drop the word. Only the next Esc leaves the field. |
+| Ctrl+Space, in a Word | Nothing switches. The hints say how to finish or cancel first. |
 
 - A candidate can cover the start of the spelling, and the rest stays open. An apostrophe ends a syllable, as in `xi'an`.
 - For example, `A`, Ctrl+Space, `nihao`, `1`, Ctrl+Space, `B` gives `A你好B`.
@@ -44,11 +44,11 @@ Source: [input_method.zig](../../../kit/input_method.zig), [pinyin_client.zig](.
 Thirty words, phrases and sentences were typed into each dictionary. This is how often the right result came first, measured in a container with
 Debian 13 on an arm64 computer:
 
-| Dictionary | Right Of 30 | Memory |
+| Dictionary | Right of 30 | Memory |
 | --- | --- | --- |
-| The small one of the kit. | 7 | Part of each app. |
-| **Rime with Luna Pinyin** | 25 | 14 MB at the start, 25 MB after typing. |
-| Rime with rime-ice. | 26 | 50 MB at the start, up to 100 MB after typing. |
+| The Small One of the Kit | 7 | Part of Each App |
+| **Rime with Luna Pinyin** | 25 | 14 MB at the Start, 25 MB After Typing |
+| Rime with rime-ice | 26 | 50 MB at the Start, Up to 100 MB After Typing |
 
 ## How It Works
 
@@ -64,9 +64,9 @@ The program [`qubix-pinyin`](../../../system/pinyin/main.zig) and the apps send 
 
 | Line | What It Says |
 | --- | --- |
-| `spell 7<tab>nihao` | Question 7: words for these letters. |
-| `words 7<tab>5 你好<tab>2 你` | The answer: each word with the number of letters it uses. |
-| `learn<tab>zhang 张<tab>yu 煜` | What the user chose. |
+| `spell 7<tab>nihao` | Question 7 asks for words for these letters. |
+| `words 7<tab>5 你好<tab>2 你` | The answer has each word with the number of letters it uses. |
+| `learn<tab>zhang 张<tab>yu 煜` | This is what the user chose. |
 
 ### The App Never Waits for the Program
 
@@ -85,8 +85,8 @@ turned doesn't change.
 | What Goes Wrong | What Happens |
 | --- | --- |
 | The program crashes. | The client starts it again and asks for the same spelling. |
-| A third crash, nonsense, or five seconds without an answer. | The client leaves it alone for 30 seconds, and the small dictionary goes on. |
-| Librime takes ten seconds for one question. | The program ends itself. |
+| It crashes a third time, answers nonsense, or gives no answer for five seconds. | The client leaves it alone for 30 seconds, and the small dictionary goes on. |
+| The library takes ten seconds for one question. | The program ends itself. |
 
 ### Librime
 
@@ -99,15 +99,15 @@ and the Chinese font are listed in the [README](../../../README.md#licence).
 
 ### Passwords
 
-A `TextField` from `initSecret` has its input method off, so no letter of it reaches the client. Terminal can't know that a program asks for a password:
+A `TextField` from `initSecret` has its input method off, so no letter of it reaches the client. Terminal can't know that a program asks for a password, so
 stay in `EN` there.
 
 ## Tested
 
-- **Headless.** The tests run the program with a [stand-in](../../../system/pinyin/stand_in.zig) for librime that crashes or is missing on demand. One
+- **Headless:** The tests run the program with a [stand-in](../../../system/pinyin/stand_in.zig) for librime that crashes or is missing on demand. One
   more test uses librime where it is installed. With `QUBIX_CLOCK=manual` the client stays off, so tests see the same words everywhere.
-- **On the device** the packages of Debian work: the first start takes 0.5 s and a key 11 to 60 ms
+- **On the Device:** The packages of Debian work. The first start takes 0.5 s and a key 11 to 60 ms
   ([measured](../5-hardware.md#checked-on-a-device)). `qubix-pinyin --check` says which version it finds and tries 30 examples.
-- **Not measured there:** rime-ice.
+- **Not Measured There:** The dictionary rime-ice is still to measure on the device.
 
 **Next:** [First Start](11-first-start.md) · **Back:** [Changing Qubix OS](../README.md)

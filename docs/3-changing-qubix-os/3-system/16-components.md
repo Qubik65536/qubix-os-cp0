@@ -1,6 +1,6 @@
 # Components
 
-The parts that screens are built from, such as lists, buttons and dialogs, and the rules that make every screen look and behave alike.
+This page has the parts that screens are built from, such as lists, buttons and dialogs. It also has the rules that make every screen look and behave alike.
 Source: [kit/ui](../../../kit/ui) and [widgets.zig](../../../kit/widgets.zig).
 
 This page is for changing the kit. To use it in an app, read [Screens](../../2-making-apps/03-screens.md) and the
@@ -15,16 +15,16 @@ uses it, except the three games, which draw every pixel themselves. All 72 demos
 
 | Kind | Components |
 | --- | --- |
-| Lists | Lists, also dense or as a window of a long one, rows with a coloured value or an icon, tables, menus, selects, accordions, description lists. |
-| Controls | Buttons, checkboxes, radio buttons, switches, sliders, steppers, ratings, text fields, tabs with counts. |
-| To Look At | Badges, key badges, tiles, progress bars, spinners, charts, steps, alerts, skeletons, empty states, split views. |
-| Layers | Dialogs, sheets, popovers, notifications. |
+| Lists | There are lists, also dense or as a window of a long one, rows with a coloured value or an icon, tables, menus, selects, accordions and description lists. |
+| Controls | There are buttons, checkboxes, radio buttons, switches, sliders, steppers, ratings, text fields and tabs with counts. |
+| To Look At | There are badges, key badges, tiles, progress bars, spinners, charts, steps, alerts, skeletons, empty states and split views. |
+| Layers | There are dialogs, sheets, popovers and notifications. |
 
 The [C interface](../../../kit/include/qubix.h) has all of it, and the C++, Rust and OCaml bindings wrap it in their own style.
 
 ### Component Reference
 
-[The reference](../../2-making-apps/10-component-reference.md) gives each component its defaults, who keeps its state, what it answers, its keys and hints, and its limits. `dune test` in `scripts/qubix` checks it against the kit, so it
+The [Component Reference](../../2-making-apps/10-component-reference.md) gives each component its defaults, who keeps its state, what it answers, its keys and hints, and its limits. `dune test` in `scripts/qubix` checks it against the kit, so it
 can't drift. The [catalogue](17-app-templates.md#catalogue-coverage) shows each at work.
 
 ### Input and Layers
@@ -35,7 +35,7 @@ can't drift. The [catalogue](17-app-templates.md#catalogue-coverage) shows each 
 - **Notifications** take no keys.
 - **A text field** in a clipped pane is cut with it, while the candidates of a word show past the pane. Under a dialog it shows no cursor or candidates.
 
-Who gets a key, and what happens to one that is held, is in [How apps run](15-how-apps-run.md#one-owner-for-each-press).
+Who gets a key, and what happens to one that is held, is in [How Apps Run](15-how-apps-run.md#one-owner-for-each-press).
 
 ### Default Keys for Controls
 
@@ -48,7 +48,7 @@ Who gets a key, and what happens to one that is held, is in [How apps run](15-ho
 
 ### Pages That Turn as on Home
 
-An app with pages can turn them as [Home Screen](01-home-screen.md) does: with L and M, with Fn+L and Fn+M (Page Up and Page Down), and round. `pages` in the state of tabs turns it on. The demo Page dots shows it.
+An app with pages can turn them as [Home](01-home-screen.md) does: with L and M, with Fn+L and Fn+M (Page Up and Page Down), and round. `pages` in the state of tabs turns it on. The demo Page Dots shows it.
 
 ## Decisions
 
@@ -58,38 +58,38 @@ They make every screen line up with Home and Search, and keep the code of a scre
 
 | Placed by Hand | Built from the Rules |
 | --- | --- |
-| ![Checkbox demo with its parts placed by hand](../../pictures/layout-checkbox-before.png) | ![The same demo built from the rules](../../pictures/layout-checkbox-after.png) |
+| ![The demo Checkbox has its parts placed by hand.](../../pictures/layout-checkbox-before.png) | ![The same demo is built from the rules.](../../pictures/layout-checkbox-after.png) |
 
 | Rule | Why |
 | --- | --- |
-| **Line box.** A line of text is a box: the capitals, 2 pixels above them and 2 below the baseline. It is 13 pixels high in the system font, 12 in the small one, 23 in the clock font. | The baseline is always at the same place, so centring the box centres the text, in a row, a bar or a button. |
-| **Spacing** has four steps: *tiny* 2 pixels, between a frame and what it holds. *Small* 4, the side margin. *Medium* 8, from the edge of a box to its text. *Large* 12, between groups and in dialogs. | The same distances everywhere. A drawing of an app's own may use others. |
+| **Line Box:** A line of text is a box. It holds the capitals, 2 pixels above them and 2 below the baseline. It is 13 pixels high in the system font, 12 in the small one, 23 in the clock font. | The baseline is always at the same place, so centring the box centres the text, in a row, a bar or a button. |
+| **Spacing** has four steps. *Tiny* is 2 pixels, between a frame and what it holds. *Small* is 4, for the side margin. *Medium* is 8, from the edge of a box to its text. *Large* is 12, between groups and in dialogs. | Distances are the same everywhere. A drawing of an app's own may use others. |
 | **The content box** is 312 by 130 pixels, at x 4 and y 22. Its parts are 3 pixels apart. | The tiles of Home have the same gap. |
 | **Full width lines up.** A list, a table or a progress bar gets no inset. A narrower control sits in the middle. | It lines up with what is above it. |
-| **Heights:** a list row 26, a compact control such as a tab 18, a dense row 16, a text field 23, a tile 102 by 62. | A row is two line boxes, and a compact control as high as the title bar. A dense row is for a short list that must show every item, such as the eight Quick Controls. |
+| **Heights** are 26 for a list row, 18 for a compact control such as a tab, 16 for a dense row, 23 for a text field, and 102 by 62 for a tile. | A row is two line boxes, and a compact control is as high as the title bar. A dense row is for a short list that must show every item, such as the eight Quick Controls. |
 | **Equal parts** share the width with 3 pixels between them. | Three line up with the columns of Home. |
-| **A selected row or tab** looks like the selected tile: filled or framed, as the theme says. The chosen part of a segmented control and the focused button of a dialog are filled with the main colour. | One look for each meaning, so it is learnt once. `selectable` and `selectableTile` give a box of your own the same. |
+| **A selected row or tab** looks like the selected tile: filled or framed, as the theme says. The chosen part of a segmented control and the focused button of a dialog are filled with the main colour. | Each meaning has one look, so it is learnt once. `selectable` and `selectableTile` give a box of your own the same. |
 | **Cut, never overlap.** A title has 22 cells. A longer one ends in `~`. A path keeps its end after `...`. A list label ends in `...`, and its value stays whole. | Nothing reaches into its neighbour. `kit.fit` is the one function for all: characters stay whole, a Chinese one takes two cells. |
 | **A disabled control** keeps its place, in the disabled role: dimmer than text, but at least 3 to 1 against a tile and the background. | You see that it is there. A key that it ignores says why, such as `Disabled: no change`. |
 | **Work in progress** shows a spinner or a bar, and a key that would start it again does nothing. | The state is always on the screen. |
-| **The kit draws the bars and layers.** An app only names its title, hints, page dots, dialog and notification. | So every screen agrees. |
+| **The kit draws the bars and layers.** An app only names its title, hints, page dots, dialog and notification. | Every screen agrees. |
 | **Behaviour is apart from looks.** States such as `ListState` take the keys. Components only draw what the state says. | |
-| **Keyboard first.** F, X, Z, C or the arrows, Enter and Esc move through lists and tabs. Where a text field has the letters, only the arrows move. | |
+| **The keyboard comes first.** F, X, Z, C or the arrows, Enter and Esc move through lists and tabs. Where a text field has the letters, only the arrows move. | |
 | **A fresh press** opens, accepts, cancels, toggles or starts work. Moving, editing and adjusting may repeat. | A key held across a change of screen can't press a second control. |
 
 ### Pages, Questions and Hints
 
 | Choice | Why |
 | --- | --- |
-| Turning pages is an option of `TabsState`, no new component. | Pages and tabs are the same: one of a few is chosen. |
+| Turning pages is an option of `TabsState`, and no new component. | Pages and tabs are the same: one of a few is chosen. |
 | One option, `pages`, for the letters and for the held key. | They belong together on Home. Two options would allow half of it, and each app would feel different. |
 | It is off by default. | L and M may have another job in an app. |
 | A held key stops at the first and last page, and a new press goes round. | So does Home. Nobody runs past the end. Tabs without `pages` still go round while a key is held. |
 | `typing` goes with it, as in lists. | Beside a text field the letters type. Then only the arrows, Page Up and Page Down turn, and the hints say `fn+l/m`. |
 | The hint `l/m page` comes after `z/c switch`. | Both work. Fn+H lists both, also when the bar has no room for one. |
 | C got a function for it, `qubix_tabs_key_with`, and the interface stays at revision 4. | New fields in `qubix_tabs_state` would ask every app for a new revision, for an option that it may not use. |
-| Home and All apps take the keys from the same function, `kit.pageForward`. | L and M have one definition. |
-| The app switcher stays as it is. | It has no pages. |
+| Home and All Apps take the keys from the same function, `kit.pageForward`. | L and M have one definition. |
+| The App Switcher stays as it is. | It has no pages. |
 | A question must name the answer that is selected first. | Nobody forgets it: leaving out `default_choice` is a compile error in Zig. |
 | Esc gives the cancel answer, unless the caller names the other one. | |
 | Hints come from the key bindings. | Changing a key changes its hint in the same place. |
@@ -114,7 +114,7 @@ A `view` takes a `kit.Builder` and returns a `kit.Screen`: the title, the body, 
 | Zig | `try kit.run(init, &counter);` | `try kit.run(init, &tools);` |
 | C++ | `QUBIX_APP(Counter)` | `QUBIX_APP(Tools)` |
 | Rust | `qubix::app!(Counter);` | `qubix::app!(Tools);` |
-| OCaml | `Qubix.App.mount ~init:Counter.init ~update:Counter.update ~view:Counter.view ()` | The Same With `Tools` |
+| OCaml | `Qubix.App.mount ~init:Counter.init ~update:Counter.update ~view:Counter.view ()` | The Same with `Tools` |
 
 Only the root registers. Tools holds its counter, passes input to it and decides which work goes on when you leave that screen. A root that draws its own frames, as the catalogue does, registers with
 `QUBIX_RENDER_APP`, `qubix::render_app!` or `Qubix.App.mount_render`.
@@ -150,7 +150,7 @@ go on behind a screen belongs to the app.
 
 ### Layout and Control Refinements
 
-- **Rows that fit.** `kit.ui.rowsThatFit(kit.ui.roomLeft(&.{kit.ui.field_height}), row_height)` says how many whole rows fit under a field. `ListState.rows` takes the answer, so drawing, scrolling and paging agree.
+- **Rows That Fit:** `kit.ui.rowsThatFit(kit.ui.roomLeft(&.{kit.ui.field_height}), row_height)` says how many whole rows fit under a field. `ListState.rows` takes the answer, so drawing, scrolling and paging agree.
 - **Parts that need more height** than their box are reported in a development build. Let one grow and clip.
 - **A list** scrolls so that the selection is on its last row, as on Home, or only as far as it must. Its state stops at the ends, starts at the top when a query changes, and stays in view when the list gets shorter.
 - **A scroll bar** has a thumb of at least 6 pixels, so 4 rows of 1,000 still show where they are.
@@ -165,19 +165,19 @@ go on behind a screen belongs to the app.
 
 | Limit | Value |
 | --- | --- |
-| Elements in a frame. | 256 |
-| Text and drawing data in a frame. | 8192 Bytes |
-| Hints on a screen, more keys in its help. | 8, 16 |
-| Layers in a frame. | 6. The Last Is Kept for a Dialog |
-| Columns of a table. | 16 |
-| Values and guide lines of a chart. | 128, 4 |
+| Elements in a Frame | 256 |
+| Text and Drawing Data in a Frame | 8192 Bytes |
+| Hints on a Screen, More Keys in Its Help | 8, 16 |
+| Layers in a Frame | 6, with the Last Kept for a Dialog |
+| Columns of a Table | 16 |
+| Values and Guide Lines of a Chart | 128, 4 |
 
 [qubix.h](../../../kit/include/qubix.h) has a few more for the other languages. When a limit is reached, the frame draws what fits, and a development build writes one line in the log: which limit, its size, what to do and on which screen.
 
 ## Tested
 
-- **Headless** in Zig, C++, Rust and OCaml. `./qubix compare` finds the same pixels in all four. The limits are tested just below, at and above each. Charts are tested with 1, 35, 36 and 128 samples, and tables with 312, 160, 100 and 40 pixels.
-- **Revisions** of the C interface: the Christmas tree as it was, a new app in each language, and a revision that doesn't match.
-- **On the device:** the disabled colour reads clearly. The catalogue's demos as a whole weren't tried there.
+- **Headless:** The components are tested in Zig, C++, Rust and OCaml. `./qubix compare` finds the same pixels in all four. The limits are tested just below, at and above each. Charts are tested with 1, 35, 36 and 128 samples, and tables with 312, 160, 100 and 40 pixels.
+- **Revisions of the C Interface:** The tests cover Christmas Tree as it was, a new app in each language, and a revision that doesn't match.
+- **On the Device:** The disabled colour reads clearly. The catalogue's demos as a whole weren't tried there.
 
 **Next:** [App Templates](17-app-templates.md) · **Back:** [Changing Qubix OS](../README.md)

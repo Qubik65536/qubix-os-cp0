@@ -2,7 +2,7 @@
 
 | Recording | Timed Notes |
 | --- | --- |
-| ![A new recording at 0:07 with its waveform](../../pictures/recorder.png) | ![The packing list with Bring the spare battery selected at 0:03](../../pictures/timed-notes.png) |
+| ![A new recording is at 0:07, with its waveform.](../../pictures/recorder.png) | ![In the packing list, Bring the spare battery is selected at 0:03.](../../pictures/timed-notes.png) |
 
 Recorder records sound from the microphone, such as a talk or an idea. With an extra program it also writes down what was
 said; this is called **Timed Notes**.
@@ -11,13 +11,13 @@ said; this is called **Timed Notes**.
 
 | Key | What It Does |
 | --- | --- |
-| **R** or **Space** | Start recording · stop and save. |
+| **R** or **Space** | Start recording, or stop and save. |
 | **Enter** | Play or pause. |
-| **Z C** | 5 seconds back or forward. |
+| **Z C** | Go 5 seconds back or forward. |
 | **F X** | Choose a line of text, to play from there. |
-| **B** | The list of recordings: F X choose, Enter opens, Esc goes back. |
+| **B** | Open the list of recordings. There F X choose, Enter opens and Esc goes back. |
 | **T** | Turn the speech into text. |
-| **Esc** | Leave Recorder |
+| **Esc** | Leave Recorder. |
 
 ## How To
 
@@ -38,7 +38,7 @@ selected. A second Esc discards it.
 
 ### Turn Speech into Text
 
-This needs a program and a model that don't come with Qubix OS. For people who know the command line:
+This needs a program and a model that don't come with Qubix OS. These steps are for people who know the command line:
 
 1. Install `whisper-cli`, the program of the whisper.cpp project.
 2. Make the folder `~/.local/share/whisper`, and put the model `ggml-base.en.bin` in it, or the smaller
@@ -59,8 +59,8 @@ Everything happens on the device. Esc cancels the work, and you can listen meanw
 
 ## Good to Know
 
-- **Files:** WAV files in `~/recordings`. Delete them in [Files](01-files.md).
-- **Limits:** 30 minutes for one recording, about 58 MB. Then it is saved by itself. The list shows the newest 200.
+- **Files:** Recordings are WAV files in `~/recordings`. Delete them in [Files](01-files.md).
+- **Limits:** One recording has up to 30 minutes, about 58 MB. Then it is saved by itself. The list shows the newest 200.
 - **If the device turns off** while it records, the next start of Recorder saves what is there.
 
 ## Not Yet

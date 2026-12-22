@@ -1,6 +1,6 @@
 # Files, Hardware and Tests
 
-How your app saves things, uses the parts of the device, and how you find mistakes.
+This page shows how your app saves things and uses the parts of the device, and how you find mistakes.
 
 ## Save Settings and Files
 
@@ -8,10 +8,10 @@ Ask the kit where a file goes. Then the app works on the device, in the emulator
 
 | What | Zig | C++, Rust, OCaml |
 | --- | --- | --- |
-| What the user chose, in `~/.config/qubix`. | `kit.paths.config` | `config_path` |
-| What no program can make again, in `~/.local/share/qubix`. | `kit.paths.data` | Not There Yet |
-| What the app can make again, in `~/.local/state/qubix`. | `kit.paths.state` | `state_path` |
-| The user's own files, such as `~/recordings`. | `kit.paths.home` | The Variable `QUBIX_HOME`, or Else `HOME` |
+| What the User Chose, in `~/.config/qubix` | `kit.paths.config` | `config_path` |
+| What No Program Can Make Again, in `~/.local/share/qubix` | `kit.paths.data` | Not There Yet |
+| What the App Can Make Again, in `~/.local/state/qubix` | `kit.paths.state` | `state_path` |
+| The User's Own Files, Such as `~/recordings` | `kit.paths.home` | The Variable `QUBIX_HOME`, or Else `HOME` |
 
 In Zig these functions need the environment, which `main` gets as `init.environ_map`, and all but
 `home` a buffer for the path. They return `null` when there is no home folder. See the `main` of
@@ -51,13 +51,13 @@ QUBIX_HOME=/tmp/qubix-home ./qubix run my-app
 
 ## Use the Device
 
-| To | Use | Example |
+| To | What to Use | Example |
 | --- | --- | --- |
-| Show the battery, Wi-Fi or clock. | `b.status()`. The kit keeps it up to date. | The Demo `device_status` |
-| Run a command, such as `iw`. | `kit.Job` for one answer, `kit.Command` for one that goes on. Look at them in `tick`, and never wait: the screen would stand still. | [channels.zig](../../apps/network/src/channels.zig) |
-| Record or play sound. | `kit.audio` | [Recorder](../../apps/recorder/src) |
-| Speak to a chip of a [cap](../glossary.md#on-the-device). | `kit.caps` for its power, `kit.spi` for its data. | [GPS](../../apps/gps/src/main.zig), [Listener](../../apps/listener/src/cc1101.zig) |
-| Change something that only the administrator (root) may. | `kit.helper` and `kit.Password`, which asks for the password and never keeps it. | [Asking for the password](../3-changing-qubix-os/3-system/08-password-prompt.md#asking-for-the-password) |
+| Show the Battery, Wi-Fi or Clock | Use `b.status()`. The kit keeps it up to date. | The Demo `device_status` |
+| Run a Command, Such as `iw` | Use `kit.Job` for one answer, and `kit.Command` for a command that goes on. Look at them in `tick`, and never wait, or the screen would stand still. | [channels.zig](../../apps/network/src/channels.zig) |
+| Record or Play Sound | Use `kit.audio`. | [Recorder](../../apps/recorder/src) |
+| Speak to a Chip of a [Cap](../glossary.md#on-the-device) | Use `kit.caps` for its power, and `kit.spi` for its data. | [GPS](../../apps/gps/src/main.zig), [Listener](../../apps/listener/src/cc1101.zig) |
+| Change Something That Only the Administrator (Root) May | Use `kit.helper` and `kit.Password`, which asks for the password and never keeps it. | [Asking for the Password](../3-changing-qubix-os/3-system/08-password-prompt.md#asking-for-the-password) |
 
 This is Zig. In C++, Rust and OCaml the kit gives you the status, the paths, SPI, the clipboard and
 local time. Commands and sound come from their own libraries. [Helper Reference](11-helper-reference.md) has the
@@ -77,7 +77,7 @@ folder:
 MY_APP_SAMPLE=$PWD/apps/my-app/sample.txt ./qubix run my-app
 ```
 
-[Sample hardware](06-qubix-command.md#sample-hardware) lists the variables of the built-in apps.
+[Sample Hardware](06-qubix-command.md#sample-hardware) lists the variables of the built-in apps.
 
 ## Test It
 
@@ -113,7 +113,7 @@ uses it.
   **events**.
 - **On the device,** `./qubix log` prints it on your computer. `./qubix screenshot home.png` takes a
   picture, and `./qubix key c c enter` presses keys.
-  [More about these](06-qubix-command.md#check-the-device-from-your-computer).
+  [Check the Device from Your Computer](06-qubix-command.md#check-the-device-from-your-computer) has more about these.
 - `std.log.debug` shows only in a build with `-Doptimize=debug`.
 
 **When the screen looks wrong**, read the log first. The kit says there which part didn't fit. Then

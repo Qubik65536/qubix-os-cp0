@@ -5,7 +5,7 @@ Source: [external_keyboards.zig](../../../system/external_keyboards.zig).
 
 ## What It Does Now
 
-It works as soon as it is plugged in or connected, up to eight at once. **Settings, Keys** has a switch for it.
+A keyboard works as soon as it is plugged in or connected. Up to eight work at once. **Settings, Keys** has a switch for it.
 [Typing](../../1-using-qubix-os/4-typing.md#a-keyboard-over-usb-or-bluetooth) lists its keys. The layout is US.
 
 ## Decisions
@@ -13,12 +13,12 @@ It works as soon as it is plugged in or connected, up to eight at once. **Settin
 | Choice | Why |
 | --- | --- |
 | It works as soon as it is there, and Settings has a switch. | Someone who plugs in a keyboard expects it to type. The switch is for those who use it with a desktop on an HDMI screen. |
-| Its keys become those of the built-in keyboard. | Apps need to know one keyboard only. Holding Esc, the lock and the app switcher work in official apps too. |
+| Its keys become those of the built-in keyboard. | Apps need to know one keyboard only. Holding Esc, the lock and the App Switcher work in official apps too. |
 | The logo key is Fn. | No app uses it, and it sits where Fn does. All of Fn's keys work with it. |
-| Letters stay letters: F, X, Z and C move, and the arrows do too. | A screen's hints stay true, whichever keyboard you use. |
+| Letters stay letters. F, X, Z and C move, and the arrows do too. | A screen's hints stay true, whichever keyboard you use. |
 | The number pad always types digits. | The arrows are beside it, so Num Lock would only be one more thing to get wrong. |
 | Qubix OS takes the keyboard for itself while the switch is on. | Otherwise each key would also reach the console behind Qubix OS, where a login may wait. |
-| The US layout first. | It is the layout of the built-in keyboard. Others need a table each and a choice in Settings. |
+| The US layout comes first. | It is the layout of the built-in keyboard. Others need a table each and a choice in Settings. |
 
 ## How It Works
 
@@ -39,9 +39,9 @@ translates:
 
 ## Tested
 
-- **Headless.**
-- **On the device** (Dec 22, 2026) with a keyboard that Linux simulates: every symbol in Terminal, Caps Lock and its light, the logo
+- **Headless:** The tests run without a display.
+- **On the Device:** A keyboard that Linux simulates was tried on Dec 22, 2026. It covered every symbol in Terminal, Caps Lock and its light, the logo
   key, a key held while the keyboard goes away, the switch in Settings, and an official app.
-- **Not tried yet:** a real keyboard over USB or Bluetooth. [Test 13](../6-hardware-tests.md#13-external-keyboards) has the steps.
+- **Not Tried Yet:** A real keyboard over USB or Bluetooth is still to try. [Test 13](../6-hardware-tests.md#13-external-keyboards) has the steps.
 
 **Next:** [Screen, Lock and Battery](07-screen-lock-and-battery.md) · **Back:** [Changing Qubix OS](../README.md)

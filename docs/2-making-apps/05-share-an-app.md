@@ -1,6 +1,6 @@
 # Share an App
 
-How to check your app, pack it, and give it to others.
+This page shows how to check your app, pack it, and give it to others.
 
 ## How Others Get It
 

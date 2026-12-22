@@ -12,9 +12,9 @@ The guide for users is [Official Apps](../../1-using-qubix-os/6-apps/08-official
 
 | Official Apps After Three Installed Ones | One That Failed | In the Menu of a Tile |
 | --- | --- | --- |
-| ![Dice Cup, Pocket Radio and Star Chart below three installed apps](../../pictures/home-official.png) | ![A message over the tiles: Pocket Radio ended: exit 1](../../pictures/home-official-failed.png) | ![Pocket Radio with its picture above Move, Favourite key, Hide and Reset Home](../../pictures/home-official-menu.png) |
+| ![Dice Cup, Pocket Radio and Star Chart are below three installed apps.](../../pictures/home-official.png) | ![A message over the tiles says Pocket Radio ended: exit 1.](../../pictures/home-official-failed.png) | ![The menu has Pocket Radio with its picture above Move, Favourite Key, Hide and Reset Home.](../../pictures/home-official-menu.png) |
 
-- [All apps](01-home-screen.md#all-apps) shows every official app that is installed, with the mark **official**. Home shows those that came after Qubix OS, after the
+- [All Apps](01-home-screen.md#all-apps) shows every official app that is installed, with the mark `official`. Home shows those that came after Qubix OS, after the
   installed apps.
 - Move, Hide and the favourite keys work as for any app. Search finds them.
 - An app may have the name of a built-in one. Both show, and Home keeps their places apart.
@@ -28,12 +28,12 @@ The guide for users is [Official Apps](../../1-using-qubix-os/6-apps/08-official
 
 | Key | What It Does | Why |
 | --- | --- | --- |
-| Esc, held for 3 seconds. | Ends the app and goes Home. | There is always a way out, and it is the same in every app. |
-| Tab, held for 3 seconds. | Locks. The app is paused, and goes on after unlocking. | A lock that some apps switch off is no lock. |
-| Fn+Tab | Opens the app switcher, with the app paused. Opening any other app ends it. | A paused official app would keep the keys that you type elsewhere, and act on all of them when it goes on. |
-| Fn+J | Saves a picture. The screen blinks. | It needs nothing from the app. |
-| Orange keys for sound and light. | Act as everywhere. | |
-| All others, also Esc tapped and Fn+H. | Go to the app. | Its own guide says what they do. |
+| Esc, Held 3 Seconds | End the app and go Home. | There is always a way out, and it is the same in every app. |
+| Tab, Held 3 Seconds | Lock the screen. The app is paused, and goes on after unlocking. | A lock that some apps switch off is no lock. |
+| Fn+Tab | Open the App Switcher, with the app paused. Opening any other app ends it. | A paused official app would keep the keys that you type elsewhere, and act on all of them when it goes on. |
+| Fn+J | Save a picture. The screen blinks. | It needs nothing from the app. |
+| Orange Keys for Sound and Light | Change the sound and the light, as everywhere. | |
+| All Others, Also Esc Tapped and Fn+H | Send the key to the app. | Its own guide says what they do. |
 
 No notice shows for any of them. An official music app goes silent when you go Home, since it can't let go of the screen and the keys while it plays.
 
@@ -41,32 +41,32 @@ No notice shows for any of them. An official music app goes silent when you go H
 
 ### The Pictures of Official Apps
 
-![The same tiles in orange, with Dice Cup selected](../../pictures/home-official-orange.png)
+![The same tiles are in orange, with Dice Cup selected.](../../pictures/home-official-orange.png)
 
-An app shows its own picture, 28 pixels large, in the colours of the theme: on Home, in the menu, in Search and in the app switcher. Another theme changes it at
+An app shows its own picture, 28 pixels large, in the colours of the theme: on Home, in the menu, in Search and in the App Switcher. Another theme changes it at
 once. Without a picture that can be read, the tile has Qubix's icon for the app's category.
 
 ### Remove
 
 | The Question | The Work | The End of All Apps |
 | --- | --- | --- |
-| ![Remove Dice Cup? It goes from the stock launcher too. All apps keeps a copy. Keep and Remove](../../pictures/remove-question.png) | ![A bar at 45% with Making a copy](../../pictures/remove-copying.png) | ![The last app, Tide Table, is muted and has the mark removed](../../pictures/all-apps-removed.png) |
+| ![The screen asks: Remove Dice Cup? It goes from the stock launcher too. All Apps keeps a copy. The answers are Keep and Remove.](../../pictures/remove-question.png) | ![A bar is at 45%, with the text Making a copy.](../../pictures/remove-copying.png) | ![The last app, Tide Table, is muted and has the mark removed.](../../pictures/all-apps-removed.png) |
 
-**Remove** is in the menu of a tile and in All apps. It asks first, with **Keep** selected.
+**Remove** is in the menu of a tile and in All Apps. It asks first, with **Keep** selected.
 
 | App | What Remove Does |
 | --- | --- |
-| Built-in | Not offered. Hide takes it off Home. |
-| Installed by Qubix OS: your own, or from the Store's own shelf. | Deletes its folder, without a password. |
-| Official, there before Qubix OS. | Keeps a copy, then removes its package with `apt`, Debian's program for packages. |
-| Official, installed later, and in the Store. | Removes its package. |
-| Official, installed later from elsewhere. | Keeps a copy too. |
-| Part of the stock launcher, such as ZClaw. | Not offered: removing it would remove that launcher. |
+| It is built-in. | It isn't offered. Hide takes it off Home. |
+| Qubix OS installed it. It is your own, or from the Store's own shelf. | It deletes the folder of the app, without a password. |
+| It is official, and was there before Qubix OS. | It keeps a copy, then removes the package with `apt`, Debian's program for packages. |
+| It is official, was installed later, and is in the Store. | It removes the package. |
+| It is official, and was installed later from elsewhere. | It keeps a copy too. |
+| It is part of the stock launcher, such as ZClaw. | It isn't offered, because removing it would remove that launcher. |
 
 - An open app is ended before it is removed.
 - Esc stops the work and leaves everything as it was, until `apt` runs. From then on it can't stop, and the screen says so. Tab still locks.
-- An app with a copy stays at the end of All apps, in the colour for disabled things. Its menu has **Bring back**, which installs the copy, and
-  **Delete the copy**, which asks first. An app that comes back is in All apps, not on Home.
+- An app with a copy stays at the end of All Apps, in the colour for disabled things. Its menu has **Bring Back**, which installs the copy, and
+  **Delete the Copy**, which asks first. An app that comes back is in All Apps, not on Home.
 
 ## Decisions
 
@@ -82,7 +82,7 @@ once. Without a picture that can be read, the tile has Qubix's icon for the app'
 
 ## How It Works
 
-**Finding them.** Official apps have **desktop entries**: one small text file for each app in `/usr/share/APPLaunch/applications`, in the format of the
+**Finding Them:** Official apps have **desktop entries**: one small text file for each app in `/usr/share/APPLaunch/applications`, in the format of the
 [Desktop Entry Specification](https://specifications.freedesktop.org/desktop-entry-spec/latest/):
 
 ```
@@ -103,7 +103,7 @@ Terminal=false
 - `QUBIX_DESKTOP_ENTRIES` names another folder. Only Linux reads the usual one.
 - The programs start in the folder above the entries. One with `Terminal=true` runs as a command in Terminal.
 
-**Running them.** An official app is a **foreign** program (`Program.foreign`): it draws and reads the keyboard by itself, and hears of no focus, hold or
+**Running Them:** An official app is a **foreign** program (`Program.foreign`): it draws and reads the keyboard by itself, and hears of no focus, hold or
 level. `frontForeign` in [child.zig](../../../kit/child.zig) has all that the system's keys do to it:
 
 - Holding Esc sends SIGTERM to its process group, and SIGKILL a second later if it is still there.
@@ -114,7 +114,7 @@ level. `frontForeign` in [child.zig](../../../kit/child.zig) has all that the sy
 An app that opens programs can have `pub fn failed(self: *App, failure: kit.Failure) void`. It runs when a program couldn't start, and when a
 foreign one ended with an error within 2 seconds.
 
-**Pictures.** [png.zig](../../../kit/png.zig) reads the file row by row, and [picture.zig](../../../kit/picture.zig) shrinks it to 28 by 28 pixels, each the average of the area it
+**Pictures:** [png.zig](../../../kit/png.zig) reads the file row by row, and [picture.zig](../../../kit/picture.zig) shrinks it to 28 by 28 pixels, each the average of the area it
 covers. It keeps one byte of brightness and one of opacity for each: 1568 bytes for an app, and 147 KB for the most, 96 apps. The system has room for two such sets,
 as Home still shows the old list while the next is read.
 
@@ -128,17 +128,17 @@ as Home still shows the old list while the next is read.
 
 A job runs beside the screen. Until `apt` starts, Esc or an error leaves everything as it was.
 
-1. **Look**, when the menu opens. `dpkg-query --search` finds the package that owns the desktop entry. Remove doesn't show when no package or more than one owns it,
+1. **Look:** When the menu opens, `dpkg-query --search` finds the package that owns the desktop entry. Remove doesn't show when no package or more than one owns it,
    when the system needs the package, or when the package has the program or the service of the stock launcher.
-2. **Simulate.** `apt-get -s remove` says what would go. When that is more than the one package, the job stops and names the others.
-3. **Copy**, if the app was there before Qubix OS or isn't in the Store's list (`~/.local/state/qubix/store/registry.json`). dpkg knows the package's files, fields,
+2. **Simulate:** `apt-get -s remove` says what would go. When that is more than the one package, the job stops and names the others.
+3. **Copy:** The job makes a copy if the app was there before Qubix OS or isn't in the Store's list (`~/.local/state/qubix/store/registry.json`). dpkg knows the package's files, fields,
    scripts and checksums. `tar` packs the files with owners, modes and links, `gzip` compresses them, and the job writes the `.deb`. The disk needs twice the
    size of the app, and 16 MB more.
-4. **Check the copy.** `dpkg-deb` reads it back. Name, version and architecture must be right, each file must be in it, and the checksums must match. A
+4. **Check the Copy:** `dpkg-deb` reads it back. Name, version and architecture must be right, each file must be in it, and the checksums must match. A
    settings file may differ from its checksum: the copy keeps what you wrote.
-5. **Remove.** `apt-get remove` runs as in the [Store](../4-apps/16-store.md), with [your password](08-password-prompt.md) if `sudo` wants it.
+5. **Remove:** `apt-get remove` runs as in the [Store](../4-apps/16-store.md), with [your password](08-password-prompt.md) if `sudo` wants it.
 
-**Bring back** checks the copy, installs it with `apt-get install` and deletes it. An app that Qubix OS installed is a folder in `~/.local/share/qubix/apps`: it is
+**Bring Back** checks the copy, installs it with `apt-get install` and deletes it. An app that Qubix OS installed is a folder in `~/.local/share/qubix/apps`: it is
 moved out of there and then deleted. When that folder is a link, the job refuses.
 
 **The copies** are in `~/.local/share/qubix/removed`, and only the user can read them:
@@ -156,29 +156,29 @@ A finished copy moves into its place in one step. `apt` has a process group of i
 `.work`. For a copy that is still marked `busy` it asks dpkg: when the package is installed the copy goes, and otherwise it stays. A folder that isn't a whole copy is
 left out of the list, and the log says why.
 
-**What runs as root.** Two programs, through `sudo -n` and with a list of arguments. No shell sees a name, and a package's name must follow Debian's rules.
+**What Runs as Root:** Two programs do, through `sudo -n` and with a list of arguments. No shell sees a name, and a package's name must follow Debian's rules.
 
 | Program | Why | What Limits It |
 | --- | --- | --- |
 | `apt-get remove` and `apt-get install` | Only root changes packages. | The name comes from dpkg, and the copy is checked right before. |
-| `tar`, only when the user can't read a file of the app. | Such as a rule in `/etc/sudoers.d`, with the mode 0440. | It gets the paths of those files alone, from dpkg's list, which only root can write. |
+| `tar` | It runs only when the user can't read a file of the app, such as a rule in `/etc/sudoers.d` with the mode 0440. | It gets the paths of those files alone, from dpkg's list, which only root can write. |
 
 - `tar` writes to a file that the job has opened already. So root opens no path in the user's folders.
 - Each folder on the way to such a file must belong to root, and nobody else may write in it. Otherwise a program could put a link there and have root read
   another file. The job looks again after the password. `tar` stores a link as a link.
 - The desktop entry gives root nothing: its path only finds the package, and its picture is read as the user.
 
-**What this doesn't stop.** The copy is in the user's folder. A program that runs as the user could replace it, checksum and all, before Bring back installs it as
+**What This Doesn't Stop:** The copy is in the user's folder. A program that runs as the user could replace it, checksum and all, before Bring Back installs it as
 root. The checks find damage and mistakes, not an attack. The same is true of a package that the Store downloads. Such a program can also use `sudo` itself
 while `sudo` remembers the password.
 
 ## Tested
 
-- **Headless** with stand-ins for official apps, dpkg, `apt` and `sudo`, and with invented pictures.
-- **In a container** with Debian 13 on arm64: the jobs and their copies for real. Looking up a package took about 15 ms there.
-- **On the device:** Music, Piano, Compass, Keyboard Guide and SubG Chat, and the pictures of the 15 official apps of the stock system. The unchanged sample app of the
+- **Headless:** The tests use stand-ins for official apps, dpkg, `apt` and `sudo`, and invented pictures.
+- **In a Container:** The jobs and their copies ran for real with Debian 13 on arm64. Looking up a package took about 15 ms there.
+- **On the Device:** Music, Piano, Compass, Keyboard Guide and SubG Chat were tested, and the pictures of the 15 official apps of the stock system. The unchanged sample app of the
   official C++ template showed on Home, opened, took its keys, paused under the lock, went on, and ended with a held Esc (Dec 22, 2026).
-- **Remove on the device** (Dec 22, 2026): an app of the Store was installed, opened and removed. A package that the Store doesn't have was removed with a copy, brought
+- **Remove on the Device:** On Dec 22, 2026 an app of the Store was installed, opened and removed. A package that the Store doesn't have was removed with a copy, brought
   back whole, and removed again. No other package changed. `apt` needs about 18 seconds there before the password comes.
 
 ## Ideas

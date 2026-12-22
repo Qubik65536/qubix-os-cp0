@@ -1,6 +1,6 @@
 # Files
 
-![The home folder: two folders, then two files with their sizes](../../pictures/files.png)
+![The home folder shows two folders, then two files with their sizes.](../../pictures/files.png)
 
 Files shows what is in your home folder. Use it to open, copy, move, rename and delete files and folders.
 
@@ -10,11 +10,11 @@ Files shows what is in your home folder. Use it to open, copy, move, rename and 
 | --- | --- |
 | **F X** | Choose a file or a folder. |
 | **Z C** | Turn a page. |
-| **Enter** | Open. A file opens in [Editor](02-editor.md). |
-| **Esc** | Go to the folder above. In the home folder it leaves Files. Backspace goes up too. |
-| **N** · **M** | New file · new folder. |
-| **R** · **D** | Rename · Delete |
-| **Ctrl+C** · **Ctrl+X** · **Ctrl+V** | Copy · cut · paste. |
+| **Enter** | Open it. A file opens in [Editor](02-editor.md). |
+| **Esc** | Go to the folder above. In the home folder, leave Files. Backspace goes up too. |
+| **N** · **M** | Make a new file or a new folder. |
+| **R** · **D** | Rename or delete it. |
+| **Ctrl+C** · **Ctrl+X** · **Ctrl+V** | Copy, cut or paste. |
 | **.** | Show or hide hidden files. Their names start with a dot. |
 | **Tab** | Show the next set of keys in the bar at the bottom. |
 
@@ -34,19 +34,19 @@ Files shows what is in your home folder. Use it to open, copy, move, rename and 
 
 | The Name Is Taken | A Large Copy |
 | --- | --- |
-| ![Keep both, as notes 2.md, Replace the one that is here, or Don't paste](../../pictures/files-paste.png) | ![A bar, 41 M of 118 M, 12 of 30 files and folders](../../pictures/files-copying.png) |
+| ![The question offers Keep both, as notes 2.md, Replace the one that is here, and Don't paste.](../../pictures/files-paste.png) | ![A bar shows 41 M of 118 M, and 12 of 30 files and folders.](../../pictures/files-copying.png) |
 
 If the name is taken, choose with F and X, and press Enter:
 
 - **Keep both** gives the new one a number.
-- **Replace** deletes the one that is there. For a folder that is everything in it.
+- **Replace** deletes the one that is there. For a folder, that is everything in it.
 - **Don't paste** changes nothing. Esc does the same.
 
 A large copy shows how far it is. You can use another app meanwhile. Esc cancels it and leaves nothing behind.
 
 ### Delete
 
-![Delete notes.md? It can't be undone. Delete is selected](../../pictures/files-delete.png)
+![The question says Delete notes.md? It can't be undone. Delete is selected.](../../pictures/files-delete.png)
 
 1. Select a file or a folder and press **D**.
 2. A question appears. **Delete** is selected already: **Enter** deletes, and **Esc** keeps it.
@@ -70,7 +70,7 @@ A large copy shows how far it is. You can use another app meanwhile. Esc cancels
 
 - **Limits:** Files shows up to 2048 files and folders of one folder, and says when there are more.
 - **Links** (files that point to another file) are copied as links. Deleting one leaves its target.
-- **Copied text** isn't touched when you copy a file: see [Copy and paste](../4-typing.md#copy-and-paste).
+- **Copied text** isn't touched when you copy a file. See [Copy and Paste](../4-typing.md#copy-and-paste).
 
 ## Not Yet
 

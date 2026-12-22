@@ -1,10 +1,10 @@
 # Terminal
 
-Your Linux shell on the device. [Source](../../../apps/terminal) · [how to use it](../../1-using-qubix-os/6-apps/21-terminal.md)
+Terminal runs your Linux shell on the device. [Source](../../../apps/terminal) · [How to Use It](../../1-using-qubix-os/6-apps/21-terminal.md)
 
-| 40 Columns | Columns 26 to 65 Of 80 | Looking Back | Pinyin |
+| 40 Columns | Columns 26 to 65 of 80 | Looking Back | Pinyin |
 | --- | --- | --- | --- |
-| ![Two-line prompts: qubix@cp0 and ~/term as blocks above each $, stty size, a failed cat with a status block of 1, and a pipeline being typed](../../pictures/terminal.png) | ![The panned mix.txt table with the pan bar below](../../pictures/terminal-wide.png) | ![A list of files that has left the screen, titled back 7/8, with hints for Fn+L and M and for Esc](../../pictures/terminal-scroll.png) | ![echo 你好 with shijie being spelled and six candidates below it](../../pictures/terminal-pinyin.png) |
+| ![Two-line prompts show qubix@cp0 and ~/term as blocks above each $. The commands are stty size, a failed cat with a status block of 1, and a pipeline that is being typed.](../../pictures/terminal.png) | ![The table of mix.txt is panned, and the pan bar is below it.](../../pictures/terminal-wide.png) | ![A list of files has left the screen. The title says back 7/8, and the hints are for Fn+L and M and for Esc.](../../pictures/terminal-scroll.png) | ![After echo 你好, shijie is being spelled, with six candidates below it.](../../pictures/terminal-pinyin.png) |
 
 ## What It Does Now
 
@@ -27,7 +27,7 @@ Your Linux shell on the device. [Source](../../../apps/terminal) · [how to use 
 | Alt+PgUp and Alt+PgDn turn the mouse wheel in a program that asks for the mouse. Otherwise they look back by a whole page (Dec 20, 2026). | The device has no mouse. |
 | It goes on behind other apps. | Running jobs go on. |
 
-**Paste and copy** (Dec 21, 2026):
+**Paste and Copy** (Dec 21, 2026):
 
 | Choice | Why |
 | --- | --- |
@@ -41,7 +41,7 @@ Your Linux shell on the device. [Source](../../../apps/terminal) · [how to use 
 
 | Choice | Why |
 | --- | --- |
-| Line 1 is a strip of blocks: `user@host`, the folder, and only when they apply a Python environment, the number of background jobs, and the exit status of a command that failed. | The facts stay on the screen. |
+| Line 1 is a strip of blocks. It has `user@host` and the folder. When they apply, it also has a Python environment, the number of background jobs, and the exit status of a command that failed. | The facts stay on the screen. |
 | Line 2 is `$ `, or `# ` for root, and the command. | The command has 38 of the 40 columns. |
 
 When line 1 is too long, `user@host` goes first, and then the folder keeps its end. There is no git branch. Bash, Fish and [starship](https://starship.rs) look the same. Your own files, such as
@@ -66,7 +66,7 @@ When line 1 is too long, `user@host` goes first, and then the folder keeps its e
 
 ### Optional Fish Profile
 
-![A failed cat, then a dimmed suggestion for git log](../../pictures/terminal-fish.png)
+![After a failed cat, Fish suggests git log in a dimmed colour.](../../pictures/terminal-fish.png)
 
 A line `profile fish` in `~/.config/qubix/terminal.conf` starts [Fish](https://fishshell.com) with a configuration of Terminal's own, with the same prompt and the colours of the theme. Right
 accepts a suggestion, and Tab completes. Without Fish, Terminal says so once and starts the usual shell.
@@ -77,17 +77,17 @@ accepts a suggestion, and Tab completes. Without Fish, Terminal says so once and
 
 ## How It Works
 
-The shell runs on a **pseudoterminal**: Linux's stand-in for a terminal, so programs behave as on a real one.
+The shell runs on a **pseudoterminal**. It is Linux's stand-in for a terminal, so programs behave as on a real one.
 
 | File | What It Does |
 | --- | --- |
-| [terminal.zig](../../../apps/terminal/src/terminal.zig) | The screen, the view and the keys. |
-| [grid.zig](../../../apps/terminal/src/grid.zig) | Turns the output of programs into characters and colours. It knows the escape sequences of `xterm` that shells, `less`, `top` and `vi` use. |
-| [keys.zig](../../../apps/terminal/src/keys.zig) | Turns keys, pastes and the wheel into bytes. |
-| [pty.zig](../../../apps/terminal/src/pty.zig) | The pseudoterminal and the start of the shell. |
-| [profile.zig](../../../apps/terminal/src/profile.zig), [qubix.fish](../../../apps/terminal/src/qubix.fish) | The Fish profile. |
-| [qubix.bash](../../../apps/terminal/src/qubix.bash) | The start file for bash. It reads your `~/.bashrc`, then sets `PROMPT_COMMAND`, which builds the prompt for the width each time. It keeps a command that you have there. |
-| [starship.toml](../../../apps/terminal/src/starship.toml) | The settings for starship, when it is installed. |
+| [terminal.zig](../../../apps/terminal/src/terminal.zig) | It has the screen, the view and the keys. |
+| [grid.zig](../../../apps/terminal/src/grid.zig) | It turns the output of programs into characters and colours. It knows the escape sequences of `xterm` that shells, `less`, `top` and `vi` use. |
+| [keys.zig](../../../apps/terminal/src/keys.zig) | It turns keys, pastes and the wheel into bytes. |
+| [pty.zig](../../../apps/terminal/src/pty.zig) | It has the pseudoterminal and starts the shell. |
+| [profile.zig](../../../apps/terminal/src/profile.zig), [qubix.fish](../../../apps/terminal/src/qubix.fish) | They make the Fish profile. |
+| [qubix.bash](../../../apps/terminal/src/qubix.bash) | It is the start file for bash. It reads your `~/.bashrc`, then sets `PROMPT_COMMAND`, which builds the prompt for the width each time. It keeps a command that you have there. |
+| [starship.toml](../../../apps/terminal/src/starship.toml) | It has the settings for starship, when that is installed. |
 
 - Terminal writes the last two to `~/.local/state/qubix/terminal` at each start.
 - With **starship**, ten common languages have blocks of their own, with ASCII symbols, as the font draws ASCII. It cuts a folder by its number of names, not by the width, and keeps `user@host`.
@@ -96,9 +96,9 @@ The shell runs on a **pseudoterminal**: Linux's stand-in for a terminal, so prog
 
 ## Tested
 
-- **Headless**, without a screen, on macOS and Linux and in a Linux container for arm64: shells, `less`, the wheel, both kinds of paste, a program that reads 256 KiB late, and Chinese. The prompt was tested
+- It was tested **headless**, without a screen, on macOS and Linux and in a Linux container for arm64: shells, `less`, the wheel, both kinds of paste, a program that reads 256 KiB late, and Chinese. The prompt was tested
   on macOS with bash 3.2, Fish 4.9 and starship 1.27.
-- **On the device, on Dec 21, 2026:** bash, looking back with `less` and `top`, and the prompt in bash, zsh and starship.
-- **Not tried there:** paste, and copying with OSC 52.
+- **On the device, on Dec 21, 2026,** these were tried: bash, looking back with `less` and `top`, and the prompt in bash, zsh and starship.
+- Paste and copying with OSC 52 **haven't been tried there**.
 
 **Next:** [Network, SSH and Tailscale](04-network-ssh-and-tailscale.md) · **Back:** [The Design of the Apps](README.md)

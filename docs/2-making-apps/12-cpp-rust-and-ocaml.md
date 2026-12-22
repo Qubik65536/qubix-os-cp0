@@ -1,24 +1,24 @@
 # C++, Rust and OCaml
 
-How to write an app in a language other than Zig. The [kit](../glossary.md#making-apps) has the same
+This page shows how to write an app in a language other than Zig. The [kit](../glossary.md#making-apps) has the same
 parts in each language, with names in the style of that language, such as `handle_key`. An app in
 any of them looks and works the same.
 
 | Language | Build for the Device |
 | --- | --- |
-| C++ | Yes, one file with everything in it. |
-| Rust | Yes. It uses the C library of the device, and needs `rustup target add aarch64-unknown-linux-gnu` once. |
-| OCaml | **Not yet.** Apps run in the emulator only. It needs an OCaml compiler for the device. |
+| C++ | It works, and makes one file with everything in it. |
+| Rust | It works. The app uses the C library of the device, and needs `rustup target add aarch64-unknown-linux-gnu` once. |
+| OCaml | **It doesn't work yet.** Apps run in the emulator only. The build needs an OCaml compiler for the device. |
 
 ## Where to Look
 
-| To See | Look At |
+| To See | What to Open |
 | --- | --- |
-| State, keys, a view and a question. | The Counter app of `./qubix new` in your language. |
-| Text input, a list, a form, a timer. | The demos `text_entry`, `list`, `form` and `stopwatch`. |
-| Colours, dialogs, the state of the device. | The demos `palette`, `dialog` and `device_status`. |
+| State, Keys, a View and a Question | Open the Counter app of `./qubix new` in your language. |
+| Text Input, a List, a Form, a Timer | Open the demos `text_entry`, `list`, `form` and `stopwatch`. |
+| Colours, Dialogs, the State of the Device | Open the demos `palette`, `dialog` and `device_status`. |
 
-[The catalogue](09-demo-catalogue.md#copy-from-a-demo) says where the demos are. The binding has every name
+[The Demo Catalogue](09-demo-catalogue.md#copy-from-a-demo) says where the demos are. The binding has every name
 with a comment. A **binding** is the file that makes the kit usable from a language:
 [qubix.hpp](../../kit/bindings/cpp/qubix.hpp) for C++,
 [the crate qubix](../../kit/bindings/rust/src/lib.rs) for Rust and
@@ -28,18 +28,18 @@ with a comment. A **binding** is the file that makes the kit usable from a langu
 
 |  | Zig | C++ | Rust | OCaml |
 | --- | --- | --- | --- | --- |
-| Give the first screen to the kit. | `kit.run` | `QUBIX_APP` | `qubix::app!` | `Qubix.App.mount` |
-| An app that draws every pixel. | `render` | `QUBIX_RENDER_APP` | `qubix::render_app!` | `App.mount_render` |
-| What a view returns. | `kit.Screen` | `qubix::Screen` | `Screen<'f>` | `Screen.t` |
-| Stay on the screen. | `.none` | `Action::stay` | `Action::Stay` | `Action.Stay` |
-| Keys and hints. | `kit.Bindings` | `qubix::Bindings` | `Bindings` | `Bindings` |
+| Give the First Screen to the Kit | `kit.run` | `QUBIX_APP` | `qubix::app!` | `Qubix.App.mount` |
+| An App That Draws Every Pixel | `render` | `QUBIX_RENDER_APP` | `qubix::render_app!` | `App.mount_render` |
+| What a View Returns | `kit.Screen` | `qubix::Screen` | `Screen<'f>` | `Screen.t` |
+| Stay on the Screen | `.none` | `Action::stay` | `Action::Stay` | `Action.Stay` |
+| Keys and Hints | `kit.Bindings` | `qubix::Bindings` | `Bindings` | `Bindings` |
 | A Question | `kit.Confirmation` | `qubix::Confirmation` | `Confirmation` | `Confirmation` |
 | A Form | `kit.Form` | `qubix::Form` | `Form` | `Form` |
-| A menu of screens. | `kit.MenuApp` | `qubix::MenuApp` | `MenuApp` | `Menu_app` |
-| A tick that can end the app. | `tick` | `tick` May Return An `Action` | `tick` Returns An `Action` | `~tick` Gives the Model and an Action |
-| Leaving the front and coming back. | `focused` | `focused(bool)` | `Page::focused` | `~focused` |
-| More keys for the help. | `b.help` | `help` | `help` | `help` |
-| Paths, clipboard, local time. | `kit.paths`, `kit.clipboard`, `kit.time` | `config_path`, `state_path`, `write_clipboard`, `read_clipboard`, `local_time` | The Same | The Same |
+| A Menu of Screens | `kit.MenuApp` | `qubix::MenuApp` | `MenuApp` | `Menu_app` |
+| A Tick That Can End the App | `tick` | `tick`, with an Optional `Action` | `tick`, with an `Action` | `~tick`, with the Model and an Action |
+| Leaving the Front and Coming Back | `focused` | `focused(bool)` | `Page::focused` | `~focused` |
+| More Keys for the Help | `b.help` | `help` | `help` | `help` |
+| Paths, Clipboard, Local Time | `kit.paths`, `kit.clipboard`, `kit.time` | `config_path`, `state_path`, `write_clipboard`, `read_clipboard`, `local_time` | The Same | The Same |
 
 The sliders, steppers, switches, checkboxes and choices are there too, with their own keys.
 
@@ -194,14 +194,14 @@ let view () = (* OCaml: Qubix.Ui.use_view view *)
 
 - **Text from a view** comes from `b.format`, so it lasts as long as the frame. Rust formats up to
   128 bytes at a time, C++ 1,024.
-- **Drawings of your own** in a frame: 1,024 bytes of data in Rust, 256 bytes in C++, and 256
-  drawings in OCaml. One that doesn't fit is an empty box.
+- **Drawings of your own** in a frame can have 1,024 bytes of data in Rust and 256 bytes in C++. In
+  OCaml there can be 256 drawings. One that doesn't fit is an empty box.
 - **A list** takes 512 rows at once. For a longer one use the list window, which takes only the rows
   in view and their number.
 - The log says when a limit is reached, in a build with checks. The limits of
   [a frame](08-layout.md#limits) count too.
-- **From the kit but only in Zig:** commands, sound, WAV files, D-Bus, places and the power of the
-  caps. Use the libraries of your language, or write the app in Zig.
+- **Only Zig** gets commands, sound, WAV files, D-Bus, places and the power of the caps from the kit.
+  Use the libraries of your language, or write the app in Zig.
 - The kit calls your app on one thread, one call at a time. Your app must not call these functions
   itself.
 
@@ -218,8 +218,8 @@ An app keeps no copy of a binding. It takes the one of the kit that `build.zig.z
 
 |  | How |
 | --- | --- |
-| C++ | The include path in `build.zig`. |
-| Rust | The crate as a path in `Cargo.toml`. The build stops when it is from another kit than `build.zig.zon` names. |
+| C++ | The include path in `build.zig` leads to it. |
+| Rust | The crate is a path in `Cargo.toml`. The build stops when it is from another kit than `build.zig.zon` names. |
 | OCaml | Dune copies the module from the kit, as `qubix/dune` says. |
 
 `zig build` calls cargo or dune. `zig build test` runs the tests of your language with
@@ -242,8 +242,8 @@ To move an app to revision 4, write `.interface = 4` and make these changes:
 | From | What to Change |
 | --- | --- |
 | 3 | In Rust, end a `ChartOptions` that lists every field with `..ChartOptions::default()`. An app that handles Fn+H itself calls `own_help` in its view (`qubix_ui_own_help` in C). In OCaml, rename a `help` of your own that is used under `open Qubix.Ui`. |
-| 2 | Also: in Rust, `tick` returns an `Action`, `Action::Stay` to go on. In OCaml, `~tick` gives the model and an action, as `update` does. In C++ nothing changes. |
-| 1, Or No Number | Also: delete the copy of the binding, such as `src/qubix.rs`, and `build.rs` in Rust. Take the binding from the kit as the [starters](../../templates/starter) do, in `Cargo.toml`, `qubix/dune` and `test/dune`, or `build.zig`. Give the first screen to the kit with the helper of the binding, not with functions of your own. `qubix_theme` has a new colour, `disabled`, after `wallpaper`. |
+| 2 | Make the change for 3 too. In Rust, `tick` returns an `Action`, which is `Action::Stay` to go on. In OCaml, `~tick` gives the model and an action, as `update` does. In C++ nothing changes. |
+| 1, or No Number | Make the changes for 3 and 2 too. Delete the copy of the binding, such as `src/qubix.rs`, and `build.rs` in Rust. Take the binding from the kit as the [starters](../../templates/starter) do, in `Cargo.toml`, `qubix/dune` and `test/dune`, or `build.zig`. Give the first screen to the kit with the helper of the binding, not with functions of your own. `qubix_theme` has a new colour, `disabled`, after `wallpaper`. |
 
 Or leave the app as it is, and point its `build.zig.zon` at the kit it was made with.
 

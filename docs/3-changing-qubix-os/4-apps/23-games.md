@@ -1,10 +1,10 @@
 # Games and Demos
 
-Three small games, and a demo of what the screen can do. [How to use them](../../1-using-qubix-os/6-apps/25-games.md)
+There are three small games, and a demo of what the screen can do. [How to Use Them](../../1-using-qubix-os/6-apps/25-games.md)
 
 | Trace | Bank Shot | Key Lab |
 | --- | --- | --- |
-| ![The trace two moves from the first contact](../../pictures/trace.png) | ![The first beam bounced into a receiver, one of two](../../pictures/bank-shot.png) | ![QUBIX typed, X lit with ASCII 88](../../pictures/key-lab.png) |
+| ![The trace is two moves from the first contact.](../../pictures/trace.png) | ![The first beam bounced into a receiver, one of two.](../../pictures/bank-shot.png) | ![QUBIX is typed, and X is lit with ASCII 88.](../../pictures/key-lab.png) |
 
 Trace, Bank Shot and Key Lab are on the page of games on Home. Christmas Tree and the
 [catalogue](../3-system/17-app-templates.md) are on the page of demos after it.
@@ -28,16 +28,16 @@ turns the beam by a right angle. The title counts the receivers that were hit. T
 
 ### Christmas Tree
 
-[Source](../../../apps/christmas-tree). A turning tree of about 7,000 glowing particles, with lights, snow and shooting stars. It
-is written in Rust and draws every pixel itself; the kit shows the result as an image.
+[Source](../../../apps/christmas-tree). It shows a turning tree of about 7,000 glowing particles, with lights, snow and shooting stars. It
+is written in Rust and draws every pixel itself, and the kit shows the result as an image.
 
 | Key | What It Does |
 | --- | --- |
-| Enter · 1 To 7 | Next colours · choose the colours: Dusk, Lavender, Gold, Ice, Rose, Mint or Theme. |
-| Z C · Space | Spin it · pause. |
+| Enter · 1 to 7 | Show the next colours, or choose them: Dusk, Lavender, Gold, Ice, Rose, Mint or Theme. |
+| Z C · Space | Spin the tree, or pause. |
 | F X | Loosen or tighten the tree. |
-| S · L | How much snow · lights on or off. |
-| Fn+H | Every key with its value. Esc closes it. |
+| S · L | Change how much snow falls, or turn the lights on or off. |
+| Fn+H | Show every key with its value. Esc closes the list. |
 
 | Choice | Why |
 | --- | --- |

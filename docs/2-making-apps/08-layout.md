@@ -1,7 +1,7 @@
 # Layout
 
-How the parts of a screen get their place and size, how much fits, and what happens when it doesn't.
-For the first steps with `view`, see [Screens](03-screens.md). The names are those of Zig. C++, Rust
+This page says how the parts of a screen get their place and size, how much fits, and what happens when
+it doesn't. For the first steps with `view`, see [Screens](03-screens.md). The names are those of Zig. C++, Rust
 and OCaml have [the same in their own style](12-cpp-rust-and-ocaml.md).
 
 ## Rows and Columns
@@ -22,23 +22,23 @@ write one after another:
 
 | Method | What It Does |
 | --- | --- |
-| `.gap(.small)` | Room between the children. |
-| `.padding(.medium)`, `.paddingX`, `.paddingY` | Room between the edge and what is inside. |
-| `.grow()` | Takes the free room along the row or column. Several share it. |
-| `.fillWidth()`, `.fillHeight()` | Takes the whole width or height inside the parent. |
-| `.width(n)`, `.height(n)`, `.size(w, h)`, `.widthPercent(n)` | A fixed size in pixels, or a part of the parent. |
-| `.center()`, `.alignment(…)`, `.justify(…)` | Where the children sit. |
-| `.textAlign(.center)` | Where a text sits in its own width. |
+| `.gap(.small)` | It puts room between the children. |
+| `.padding(.medium)`, `.paddingX`, `.paddingY` | They put room between the edge and what is inside. |
+| `.grow()` | It takes the free room along the row or column. Several share it. |
+| `.fillWidth()`, `.fillHeight()` | They take the whole width or height inside the parent. |
+| `.width(n)`, `.height(n)`, `.size(w, h)`, `.widthPercent(n)` | They set a fixed size in pixels, or a part of the parent. |
+| `.center()`, `.alignment(…)`, `.justify(…)` | They say where the children sit. |
+| `.textAlign(.center)` | It says where a text sits in its own width. |
 | `.wrap()`, `.ellipsis()` | A long text goes on in the next line, or ends in `...`. The last of the two counts. |
-| `.color(.highlight)`, `.background(…)`, `.border(…)`, `.font(.clock)` | The look. Colours are [roles of the theme](../3-changing-qubix-os/2-design-principles.md#themes). |
-| `.at(corner, x, y)` | Takes the element out of the row or column and puts it into a corner of its parent. |
-| `.clip()` | Cuts what the children draw at the edge. |
+| `.color(.highlight)`, `.background(…)`, `.border(…)`, `.font(.clock)` | They set the look. Colours are [roles of the theme](../3-changing-qubix-os/2-design-principles.md#themes). |
+| `.at(corner, x, y)` | It takes the element out of the row or column and puts it into a corner of its parent. |
+| `.clip()` | It cuts what the children draw at the edge. |
 
 `b.spacer()` is an empty box that grows: it pushes what follows to the end.
 
 **Distances** come from a scale: `.tiny` is 2 pixels, `.small` 4, `.medium` 8, `.large` 12, and
 `.screen` 3, the gap between the parts of a standard screen. `.px(n)` gives any other.
-[Why these numbers](../3-changing-qubix-os/3-system/16-components.md#layout-and-components).
+[Layout and Components](../3-changing-qubix-os/3-system/16-components.md#layout-and-components) says why it has these numbers.
 
 ## Who Gets the Room
 
@@ -59,10 +59,10 @@ around it. `.layout = .edge_to_edge` in the screen gives it the whole room betwe
 | Part | Height in Pixels | In Zig |
 | --- | --- | --- |
 | The Body | 130 | `kit.ui.body_height` |
-| A row of a list. | 26 | `kit.ui.row_height` |
-| A compact row, tab or button. | 18 | `kit.ui.compact_height` |
-| A dense row. | 16 | `kit.ui.dense_height` |
-| A text field. | 23 | `kit.ui.field_height` |
+| A Row of a List | 26 | `kit.ui.row_height` |
+| A Compact Row, Tab or Button | 18 | `kit.ui.compact_height` |
+| A Dense Row | 16 | `kit.ui.dense_height` |
+| A Text Field | 23 | `kit.ui.field_height` |
 
 Use the names, not the numbers. `kit.ui.roomLeft(&.{kit.ui.field_height})` is the height left under
 a text field, and `kit.ui.rowsThatFit(room, kit.ui.row_height)` says how many whole rows fit there.
@@ -86,7 +86,7 @@ readable on a filled box.
 `b.paint(data, draw)` gives you a place in the layout, and calls your function with the canvas, the
 place and the theme. Give it a size, or let it grow. The data is copied; for large data pass a
 pointer. To draw the whole screen yourself, see
-[Every pixel yourself](07-how-an-app-works.md#every-pixel-yourself).
+[Every Pixel Yourself](07-how-an-app-works.md#every-pixel-yourself).
 
 ## How Long Things Last
 
@@ -105,12 +105,12 @@ The kit works with buffers of a fixed size, so it never runs out of memory while
 | In a Frame | At Most |
 | --- | --- |
 | Elements | 256 |
-| Text and data for drawings. | 8 KiB |
-| Hints | 8, and 16 more keys in the help. |
-| Layers, such as a menu, a sheet or a dialog. | 6. One is kept for a dialog, so a question always shows. |
+| Text and Data for Drawings | 8 KiB |
+| Hints | 8, and 16 More Keys in the Help |
+| Layers, Such as a Menu, a Sheet or a Dialog | 6 |
 | Text Fields | 8 |
 
-Real screens stay far below: Search uses about 20 elements, Settings 36.
+One layer is kept for a dialog, so a question always shows. Real screens stay far below the limits: Search uses about 20 elements, Settings 36.
 
 Past a limit the kit draws what fits, and a small square shows in the top right corner when elements
 or text ran out. Your app's log names the limit once, what to do, and the screen:

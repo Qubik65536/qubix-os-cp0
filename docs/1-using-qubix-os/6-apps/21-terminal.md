@@ -1,6 +1,6 @@
 # Terminal
 
-![A list of files that has left the screen, titled back 7/8](../../pictures/terminal-scroll.png)
+![A list of files has left the screen, and the title says back 7/8.](../../pictures/terminal-scroll.png)
 
 Terminal is the command line of the device: you type a command, and Linux carries it out. Some pages of this guide ask you to
 type something here.
@@ -12,13 +12,13 @@ type something here.
 | **Enter** | Run what you typed. |
 | **Fn+F** | Bring back an earlier command. |
 | **Ctrl+C** | Stop the command that runs. |
-| **Fn+L** · **Fn+M** | Scroll back · forward. |
+| **Fn+L** · **Fn+M** | Scroll back or forward. |
 | **Fn+Alt+L** · **Fn+Alt+M** | Scroll by a whole screen. In a program that uses a mouse, turn its wheel. |
 | **Fn+6** (F6) | Switch between 40 and 80 columns. |
-| **Fn+4** · **Fn+5** (F4, F5) | Look left · right at 80 columns. |
-| **Ctrl+V** | [paste](../4-typing.md#copy-and-paste) |
+| **Fn+4** · **Fn+5** (F4, F5) | Look left or right at 80 columns. |
+| **Ctrl+V** | [Paste](../4-typing.md#copy-and-paste) what you copied. |
 | **Ctrl+Space** | Switch between English and [Chinese](../4-typing.md#chinese). |
-| **Esc**, Tapped | Back to the newest line, if you scrolled. Otherwise it goes to the program. |
+| **Esc**, Tapped | Go back to the newest line, if you scrolled. Otherwise, the program gets the key. |
 | **Esc**, Held | Go Home. Terminal stays open. |
 
 These send a key to the program that Terminal would keep for itself:
@@ -26,7 +26,7 @@ These send a key to the program that Terminal would keep for itself:
 | Key | What the Program Gets |
 | --- | --- |
 | **Fn+Ctrl+V** · **Fn+Ctrl+Space** | Ctrl+V · Ctrl+Space |
-| **Ctrl+F4** to **Ctrl+F6**. | F4 to F6 |
+| **Ctrl+F4** to **Ctrl+F6** | F4 to F6 |
 
 ## How To
 
@@ -68,6 +68,6 @@ Another app may open Terminal for one command, such as SSH. When the command has
 
 ## Good to Know
 
-**Size:** 8 lines of 40 or 80 characters.
+**Size:** Terminal shows 8 lines of 40 or 80 characters.
 
 **Next:** [Python, OCaml, Rust and Go](22-programming-languages.md) · **Back:** [The Apps](README.md)

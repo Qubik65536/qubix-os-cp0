@@ -1,13 +1,13 @@
 # my-app
 
-Counts up and down. *This is the example that a new app starts with. Say here what yours does.*
+This app counts up and down. *This is the example that a new app starts with. Say here what yours does.*
 
-| Key | What it does |
+| Key | What It Does |
 | --- | --- |
-| Z and C, or Left and Right | one less and one more; hold to repeat |
-| Enter | asks whether to reset the count. Enter again keeps it, C then Enter sets it to 0 |
-| Esc | closes the question, or ends the app |
-| Fn+H | shows the keys of the screen |
+| Z and C, or Left and Right | They take one away and add one. Hold a key to repeat. |
+| Enter | It asks whether to reset the count. Enter again keeps it. C and then Enter sets it to 0. |
+| Esc | It closes the question, or ends the app. |
+| Fn+H | It shows the keys of the screen. |
 
 > [!NOTE]
 > **This folder needs the Qubix repository.** The app is built with its kit, the library for the
@@ -15,7 +15,7 @@ Counts up and down. *This is the example that a new app starts with. Say here wh
 > can't be downloaded on its own yet, so a copy of this folder alone doesn't build. After moving
 > the folder or the repository, correct the path.
 
-## Try it
+## Try It
 
 ```sh
 cd ../../..    # the Qubix repository
@@ -24,9 +24,9 @@ cd ../../..    # the Qubix repository
 ```
 
 `./qubix` needs OCaml 5 with dune, Zig and Rust.
-[What it needs](../../../docs/2-making-apps/06-qubix-command.md#what-it-needs) says where to get them.
+[What It Needs](../../../docs/2-making-apps/06-qubix-command.md#what-it-needs) says where to get them.
 
-## Desktop build
+## Desktop Build
 
 You need [Zig](https://ziglang.org/download/) 0.17. This is tested on macOS, Linux and Windows. In
 this folder:
@@ -46,9 +46,9 @@ cd ../../../emulator
 cargo run -- ../apps/my-app/zig-out/bin/my_app
 ```
 
-[Building](../../../docs/2-making-apps/01-set-up-your-computer.md) has the details for each system.
+[Set Up Your Computer](../../../docs/2-making-apps/01-set-up-your-computer.md) has the details for each system.
 
-## CardputerZero build
+## CardputerZero Build
 
 This needs nothing more than the desktop build.
 
@@ -64,10 +64,10 @@ in the Qubix repository:
 ./qubix install --device apps/my-app
 ```
 
-[Install an app](../../../docs/2-making-apps/06-qubix-command.md#install-an-app) shows what it prints and how to take the
+[Install an App](../../../docs/2-making-apps/06-qubix-command.md#install-an-app) shows what it prints and how to take the
 app off again.
 
-## Where things are
+## Where Things Are
 
 ```text
 src/main.zig              opens the first screen
@@ -79,7 +79,7 @@ build.zig, build.zig.zon  the build, and where the kit is
 AGENTS.md                 short rules for AI agents that work on this app
 ```
 
-## Next steps
+## Next Steps
 
 - **Make it yours.** Replace the count in `src/model/` and the screen in `src/screens/`, with
   their tests. Keep drawing out of the model, so that its rules can be tested without a screen.
@@ -90,8 +90,8 @@ AGENTS.md                 short rules for AI agents that work on this app
 - **Save settings.** `kit.paths.config` gives the path of a file such as `my-app.conf` in the
   folder where Qubix apps keep their settings.
 
-[Making apps](../../../docs/2-making-apps/README.md) explains these steps, and
-[How it works](../../../docs/2-making-apps/07-how-an-app-works.md#apps-from-a-template) what the kit does.
+[Making Apps](../../../docs/2-making-apps/README.md) explains these steps, and
+[How an App Works](../../../docs/2-making-apps/07-how-an-app-works.md#apps-from-a-template) says what the kit does.
 
 ## Licence
 

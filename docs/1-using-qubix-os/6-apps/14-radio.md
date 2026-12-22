@@ -2,7 +2,7 @@
 
 | FM Broadcast | Narrow FM | Stations |
 | --- | --- | --- |
-| ![98.500 MHz over a picture of the signals around it](../../pictures/radio.png) | ![145.500 MHz with the dashed line of the squelch](../../pictures/radio-narrow.png) | ![Three saved stations, then the bands](../../pictures/radio-stations.png) |
+| ![Radio shows 98.500 MHz over a picture of the signals around it.](../../pictures/radio.png) | ![Radio shows 145.500 MHz, with the dashed line of the squelch.](../../pictures/radio-narrow.png) | ![The list has three saved stations, then the bands.](../../pictures/radio-stations.png) |
 
 Radio plays radio stations, and shows the signals beside them. It needs a USB receiver, and it only receives. The stations in
 the pictures are invented.
@@ -11,22 +11,22 @@ the pictures are invented.
 
 | Key | What It Does |
 | --- | --- |
-| **Z C** | Tune down · up. Hold to go on. |
-| **B N** | Look for the station before · after. |
-| **0** To **9** | Type a frequency, then **Enter**. |
-| **Space** | Stop · Play |
-| **Enter** | Your Stations |
-| **F X** | [Squelch](../../glossary.md#radio-and-sound) up · down: silence while the signal is weaker than this. 0 is off. |
-| **M** | The kind of signal: FM, NFM or AM. |
-| **S** | The size of a step. |
+| **Z C** | Tune down or up. Hold to go on. |
+| **B N** | Look for the station before or after. |
+| **0** to **9** | Type a frequency, then **Enter**. |
+| **Space** | Stop or play. |
+| **Enter** | Open your stations. |
+| **F X** | Raise or lower the [squelch](../../glossary.md#radio-and-sound). Radio is silent while the signal is weaker than this. 0 is off. |
+| **M** | Change the kind of signal: FM, NFM or AM. |
+| **S** | Change the size of a step. |
 | **W** | Show more or less of the band. |
-| **Esc** | Leave Radio |
+| **Esc** | Leave Radio. |
 
 | Key in Your Stations | What It Does |
 | --- | --- |
-| **F X** · **Enter** | Choose · tune to it. |
-| **N** · **R** · **D** | Save the station you hear · rename · delete. |
-| **Esc** | Go Back |
+| **F X** · **Enter** | Choose a station, or tune to it. |
+| **N** · **R** · **D** | Save the station you hear, rename a station, or delete it. |
+| **Esc** | Go back. |
 
 ## How To
 
@@ -77,22 +77,22 @@ itself.
 | `The receiver doesn't start.` | Type `rtl_test` in Terminal. It says more. |
 | `No strong station here.` | Use a better antenna, or go to a window. |
 | `It has to be from 24 to 1766 MHz.` | The receiver can't tune to this frequency. |
-| `Line` And a Number `of radio.conf has a mistake.` | Correct that line in [Editor](02-editor.md). Radio changes nothing in the file until then. |
+| You see `Line`, a number and `of radio.conf has a mistake.` | Correct that line in [Editor](02-editor.md). Radio changes nothing in the file until then. |
 
 `/usr/lib/qubix/qubix-radio --check` in Terminal listens for five seconds and says what it finds.
 
 ## Good to Know
 
 - **It plays on** while you use other apps: hold Esc to go Home. After you leave Aircraft it goes on by itself.
-- **The rules differ by country:** what you may listen to, and what you may tell others about it. Look them up.
-- **Limits:** 64 stations, and 24 to 1766 MHz.
+- **The rules differ by country.** They say what you may listen to, and what you may tell others about it. Look them up.
+- **Limits:** Radio keeps 64 stations, and tunes from 24 to 1766 MHz.
 - **File:** `~/.config/qubix/radio.conf` has one station in each line, such as `station 98.500 fm Example`. Close Radio
   before you edit it. If all stations stand a little beside their frequency, change the number after `correction`. It counts in
   millionths (ppm).
 
 ## Not Yet
 
-- Stereo, station names that a station sends, single sideband, a gain set by hand, and recording.
+- Radio has no stereo, no names sent by the stations, no single sideband, no gain set by hand, and no recording.
 - It hasn't been tried with a real receiver.
 
 **Next:** [Messages](15-messages.md) · **Back:** [The Apps](README.md)

@@ -1,11 +1,11 @@
 # Troubleshooting
 
-Find what you see, and what to do about it. Messages are written as the screen shows them.
+This page says what to do about what you see. Messages are written as the screen shows them.
 
-**On this page:** [installing and starting](#installing-and-starting) · [keys and screen](#keys-and-screen) ·
-[apps](#apps) · [the password](#the-password) · [removing an app](#removing-an-app) · [Wi-Fi](#wi-fi) ·
-[Bluetooth](#bluetooth) · [clock, updates and other settings](#clock-updates-and-other-settings) ·
-[typing](#typing) · [one app](#problems-of-one-app)
+**On this page:** [Installing and Starting](#installing-and-starting) · [Keys and Screen](#keys-and-screen) ·
+[Apps](#apps) · [The Password](#the-password) · [Removing an App](#removing-an-app) · [Wi-Fi](#wi-fi) ·
+[Bluetooth](#bluetooth) · [Clock, Updates and Other Settings](#clock-updates-and-other-settings) ·
+[Typing](#typing) · [Problems of One App](#problems-of-one-app)
 
 ## Installing and Starting
 
@@ -16,7 +16,7 @@ Find what you see, and what to do about it. Messages are written as the screen s
 | `adb isn't on this computer's PATH` | Install ADB on the computer. |
 | `E: Unable to locate package` | `apt` needs a path to the file, such as `./qubix-os_0.1.0_arm64.deb`. |
 | There is no Qubix tile. | Restart the device, or type `qubix launcher open qubix` over SSH. |
-| The device starts with the stock launcher. | [Choose which one starts](1-install.md#choose-which-one-starts) |
+| The device starts with the stock launcher. | [Choose which one starts](1-install.md#choose-which-one-starts). |
 | Qubix OS crashes. | It starts again by itself. After four times within a minute the stock launcher comes back and becomes the one that starts. `qubix launcher status` says when that was. |
 | You want to know why it crashed. | Type `journalctl --user -u qubix.service -e`, as your user. |
 | The screen stays empty or frozen. | Type `qubix launcher set stock --now` over ADB or SSH. If that doesn't help, restart the device. |
@@ -29,27 +29,27 @@ Find what you see, and what to do about it. Messages are written as the screen s
 | What You See | What to Do |
 | --- | --- |
 | The screen is dark. | Press a key. The first one only turns the screen on. If that doesn't help, make it brighter with Fn+I. |
-| The lock screen says `tab, then enter`. | Tap Tab, then press Enter. |
+| The Lock Screen says `tab, then enter`. | Tap Tab, then press Enter. |
 | Letters come out as capitals or symbols. | Shift, Sym or Fn is locked. Tap it once. |
 | Nothing happens after holding Esc or Tab. | Hold it until the notice has counted down, 3 seconds. |
 | F, X, Z and C type letters instead of moving. | Hold Fn with them. |
 | `Battery at 10%. Connect the charger` | Connect it, or save your work. Qubix OS doesn't turn the device off by itself. |
 | `Can't save a screenshot` | See whether the storage is full: Settings, Device, Storage. |
-| No Sound | Press Fn+A in case it is muted, and Fn+D for louder. |
+| There is no sound. | Press Fn+A in case it is muted, and Fn+D for louder. |
 
 ## Apps
 
 | What You See | What to Do |
 | --- | --- |
-| An App Isn't on Home | Press A for [All apps](3-home-screen.md#all-apps). Tap Tab on it and choose Add to Home. |
+| An app isn't on Home. | Press A for [All Apps](3-home-screen.md#all-apps). Tap Tab on it and choose Add to Home. |
 | `nothing has this in its name` | Search found nothing. Type fewer letters. |
-| An App Has Closed by Itself | Up to [eight apps stay open](3-home-screen.md#switch-between-apps). An official app closes when you open another one. |
+| An app has closed by itself. | Up to [eight apps stay open](3-home-screen.md#switch-between-apps). An official app closes when you open another one. |
 | `X can't start` | The program of the app didn't start. If you installed it, remove it and install it again. |
 | `X ended: exit 1` or `X ended: signal 9` | The app stopped with an error. Open it again. For an official app, see [Official Apps](6-apps/08-official-apps.md). |
 
 ## The Password
 
-[How the prompt works](2-first-steps.md#when-qubix-asks-for-your-password).
+[First Steps](2-first-steps.md#when-qubix-asks-for-your-password) explains how the prompt works.
 
 | What You See | What to Do |
 | --- | --- |
@@ -59,7 +59,7 @@ Find what you see, and what to do about it. Messages are written as the screen s
 | `Type it again.` | You left the app while you typed. Start over. |
 | `This user may not use sudo.` | Your user isn't an administrator of the device. Use one that is. |
 | `This system has no sudo.` | Qubix OS uses the program `sudo` for changes to the system, and it isn't installed. |
-| A Letter Such as `ü` Can't Be Typed | The prompt takes only the letters, digits and signs of a US keyboard. |
+| A letter such as `ü` can't be typed. | The prompt takes only the letters, digits and signs of a US keyboard. |
 
 ## Removing an App
 
@@ -67,59 +67,59 @@ After most of these the screen also says `So nothing was removed.`
 
 | What You See | What to Do |
 | --- | --- |
-| The Menu Has No Remove | The app is part of Qubix OS, the stock launcher or the system. Hide it instead. |
+| The menu has no Remove. | The app is part of Qubix OS, the stock launcher or the system. Hide it instead. |
 | `Other packages would go with it.`, `It is part of the stock launcher.` or `The system needs this package.` | It can't be removed on its own. Hide it instead. |
 | `A file of the app was changed.` or `The copy didn't work.` | Qubix OS couldn't keep a good copy, so it left the app alone. |
 | `apt is still working on it.` | Wait until it has ended. |
 
 ## Wi-Fi
 
-These are in Settings, Wireless, Networks. See [Join a Wi-Fi network](5-settings.md#join-a-wi-fi-network).
+These are in Settings, Wireless, Networks. See [Join a Wi-Fi Network](5-settings.md#join-a-wi-fi-network).
 
 | What You See | What to Do |
 | --- | --- |
-| `No networks` | Turn Wi-Fi on, then press Tab and choose Look again. |
-| `Wi-Fi is off.` | Turn it on in Wireless. Airplane mode turns it off too. |
+| `No networks` | Turn Wi-Fi on, then press Tab and choose Look Again. |
+| `Wi-Fi is off.` | Turn it on in Wireless. Airplane Mode turns it off too. |
 | `The password doesn't fit.` | Type it again. It has at least 8 characters. |
 | `It isn't in range.` | Go nearer to the router. |
 | `It gives this device no address.` or `It doesn't answer.` | Try again. If it stays, the fault may be in the router. |
-| `It needs a user name: use nmcli in Terminal.` | A network as in offices. Settings can't join it. |
+| `It needs a user name: use nmcli in Terminal.` | It is a network as in offices. Settings can't join it. |
 | `Its protection, WEP, is too old.` | Set the router to a newer protection. |
 
 ## Bluetooth
 
-These are in Settings, Wireless, Bluetooth devices. See [Pair a Bluetooth device](5-settings.md#pair-a-bluetooth-device).
+These are in Settings, Wireless, Bluetooth Devices. See [Pair a Bluetooth Device](5-settings.md#pair-a-bluetooth-device).
 
 | What You See | What to Do |
 | --- | --- |
 | `Bluetooth is off` | Go back and turn it on with C. |
-| A Device Isn't in the List | Make it visible, or switch on its pairing mode. |
-| A Phone or Computer Doesn't Find This Device | Press C on Visible to others and stay on the page. It ends after three minutes, or when you leave. |
-| An iPhone Doesn't List the Keyboard | If the iPhone already plays music here, forget this device in its Bluetooth settings. Then pair Keyboard first, and Music after it. We don't know yet whether this always helps. [Keyboard](6-apps/09-keyboard.md) works with a Mac. |
+| A device isn't in the list. | Make it visible, or switch on its pairing mode. |
+| A phone or computer doesn't find this device. | Press C on Visible to Others and stay on the page. It ends after three minutes, or when you leave. |
+| An iPhone doesn't list the keyboard. | If the iPhone already plays music here, forget this device in its Bluetooth settings. Then pair Keyboard first, and Music after it. We don't know yet whether this always helps. [Keyboard](6-apps/09-keyboard.md) works with a Mac. |
 | `The code didn't fit.` or `Pairing was stopped.` | Pair again, and compare the numbers on both screens. |
 | `The other device said no.` | Allow it on the other device, then pair again. |
 | `The other device didn't answer.` or `It doesn't answer. Is it on?` | Turn it on and bring it near. |
 | `It has nothing that works here.` | Qubix OS has no use for this kind of device. |
 | `Something else is on its way.` | Wait until the other work has ended. |
 | `BlueZ isn't running` | The system's Bluetooth program has stopped. Restart the device. |
-| Music from a Phone Breaks Off | Restart the device once after installing Qubix OS. |
+| Music from a phone breaks off. | Restart the device once after installing Qubix OS. |
 
 ## Clock, Updates and Other Settings
 
 | What You See | What to Do |
 | --- | --- |
-| `Turn off Set by network first` | The clock comes from the network. [Set the clock](5-settings.md#set-the-clock) says how to do it by hand. |
+| `Turn off Set by network first` | The clock comes from the network. [Set the Clock](5-settings.md#set-the-clock) says how to do it by hand. |
 | `Such as 2026-12-22 and 14:05` | The date or the time isn't written in this way. |
-| Ethernet Shows `No cable` Or `None here` | Set the side switch to Host and connect the adapter and its cable. |
+| Ethernet shows `No cable` or `None here`. | Set the side switch to Host and connect the adapter and its cable. |
 | `An update is running` | Keep the device on until it has ended. |
 | `Another apt is running.` | Another program installs something. Wait, then try again. |
 | `Can't fetch the packages it needs.` | Check the network, then try again. |
 | `An earlier install was interrupted.` | Type `sudo dpkg --configure -a` in Terminal. |
 | `The disk is full.` or `Not saved: the disk is full` | Delete files you don't need. Settings, Device, Storage shows the free space. |
 | `Not saved: the disk is read-only` or `Not saved: no permission` | Settings can't write to `~/.config/qubix`. Your user has to be able to write there. |
-| `It took too long` | Try Again |
+| `It took too long` | Try again. |
 | `The program for this is missing` | A recommended program isn't installed. [Install Qubix OS again](1-install.md#install) without `--no-install-recommends`. |
-| EXT Power or Grove Power Is Off Again | They turn off with every restart. Turn them on in Settings, Power. |
+| EXT Power or Grove Power is off again. | They turn off with every restart. Turn them on in Settings, Power. |
 
 ## Typing
 
@@ -128,22 +128,22 @@ These are in Settings, Wireless, Bluetooth devices. See [Pair a Bluetooth device
 | A notice about a small dictionary and Rime. | Chinese works. For whole sentences, [install Rime](4-typing.md#whole-sentences). Enter closes the notice, and it comes once. |
 | Rime doesn't give sentences. | Type `/usr/lib/qubix/qubix-pinyin --check` in Terminal. It says what is missing. |
 | Ctrl+Space doesn't switch the language. | Finish the word first. Password fields type English only. |
-| A USB keyboard does nothing. | Set the side switch to Host. In Settings, Keys, External keyboards has to be on. |
+| A USB keyboard does nothing. | Set the side switch to Host. In Settings, Keys, External Keyboards has to be on. |
 | It types the wrong symbols. | Only the US layout works so far. |
 
 ## Problems of One App
 
 | Problem | Page |
 | --- | --- |
-| No sound, missing programs, music from a phone. | [Music](6-apps/04-music.md) |
-| Pairing, USB, a computer that doesn't get the keys. | [Keyboard](6-apps/09-keyboard.md) |
-| `Waiting for a fix`, `No GPS.` | [GPS](6-apps/11-gps.md) |
-| A message that isn't sent. | [Messages](6-apps/15-messages.md) |
-| `Old data`, `Clock is behind` | [Satellites](6-apps/12-satellites.md) |
+| There is no sound, a program is missing, or music from a phone doesn't work. | [Music](6-apps/04-music.md) |
+| Pairing or USB doesn't work, or a computer doesn't get the keys. | [Keyboard](6-apps/09-keyboard.md) |
+| The screen says `Waiting for a fix` or `No GPS.` | [GPS](6-apps/11-gps.md) |
+| A message isn't sent. | [Messages](6-apps/15-messages.md) |
+| The screen says `Old data` or `Clock is behind`. | [Satellites](6-apps/12-satellites.md) |
 | The USB receiver isn't found. | [Radio](6-apps/14-radio.md), [Aircraft](6-apps/13-aircraft.md) |
-| A tag, or the NFC cap. | [NFC](6-apps/17-nfc.md) |
-| `No store is set.`, an app that doesn't install. | [Store](6-apps/07-store.md) |
-| An app from the catalogue of M5Stack. | [Official Apps](6-apps/08-official-apps.md) |
-| Any other app. | [The Apps](6-apps/README.md) |
+| A tag or the NFC cap doesn't work. | [NFC](6-apps/17-nfc.md) |
+| The screen says `No store is set.`, or an app doesn't install. | [Store](6-apps/07-store.md) |
+| An app from the catalogue of M5Stack has a problem. | [Official Apps](6-apps/08-official-apps.md) |
+| Any other app has a problem. | [The Apps](6-apps/README.md) |
 
 **Back:** [Using Qubix OS](README.md)

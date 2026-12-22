@@ -1,12 +1,12 @@
 # Infrared
 
-A remote control that learns from other remotes. [Source](../../../apps/infrared) · [how to use it](../../1-using-qubix-os/6-apps/10-infrared.md)
+Infrared is a remote control that learns from other remotes. [Source](../../../apps/infrared) · [How to Use It](../../1-using-qubix-os/6-apps/10-infrared.md)
 
 | TV, Page One | Renaming Mute | A Command Was Learned |
 | --- | --- | --- |
-| ![Six buttons with Mute selected and empty, ready to learn](../../pictures/infrared.png) | ![The label Mute in a text field above the remote's name, TV](../../pictures/infrared-rename.png) | ![An NEC command captured for Mute, which Enter saves](../../pictures/infrared-learn.png) |
-| **TV, page two** | **The menu on M** | **Before deleting a page** |
-| ![Back selected on the second page, ready to send](../../pictures/infrared-more.png) | ![The menu over Mute on the TV, page 1 of 2, with New page focused](../../pictures/infrared-edit.png) | ![The question before page 2 of the TV is deleted, with Cancel focused](../../pictures/infrared-delete.png) |
+| ![The page has six buttons. Mute is selected, empty and ready to learn.](../../pictures/infrared.png) | ![The label Mute is in a text field above the remote's name, TV.](../../pictures/infrared-rename.png) | ![An NEC command was captured for Mute, and Enter saves it.](../../pictures/infrared-learn.png) |
+| **TV, Page Two** | **The Menu on M** | **Before Deleting a Page** |
+| ![Back is selected on the second page, ready to send.](../../pictures/infrared-more.png) | ![The menu is open over Mute on page 1 of 2 of the TV, with New Page selected.](../../pictures/infrared-edit.png) | ![Infrared asks before it deletes page 2 of the TV, and Cancel is selected.](../../pictures/infrared-delete.png) |
 
 ## What It Does Now
 
@@ -27,28 +27,28 @@ A remote control that learns from other remotes. [Source](../../../apps/infrared
 | A held Tab switches once, and an Enter held after learning doesn't send. | One press does one thing. |
 | The page key N has no hint, only a line in the help. | The bar has room for four keys, and Z C turn the page too. |
 
-**The menu on M** (Dec 20, 2026):
+**The Menu on M** (Dec 20, 2026):
 
 | Choice | Why |
 | --- | --- |
-| **New remote** adds an empty remote with one page and opens its name, empty. Esc keeps a name such as `Remote 3`. | You can type the name at once. |
-| **Clear button** doesn't ask, and keeps the label. | You can teach it again. |
-| **Delete page** and **Delete remote** ask, and **Cancel** is selected. | A quick Enter deletes nothing. |
+| **New Remote** adds an empty remote with one page and opens its name, empty. Esc keeps a name such as `Remote 3`. | You can type the name at once. |
+| **Clear Button** doesn't ask, and keeps the label. | You can teach it again. |
+| **Delete Page** and **Delete Remote** ask, and **Cancel** is selected. | A quick Enter deletes nothing. |
 | An empty page has the line `button -` in the file. | The page is still there after a restart. |
 
 ## How It Works
 
 | File | What It Does |
 | --- | --- |
-| [screen.zig](../../../apps/infrared/src/screen.zig) | The buttons, learning, naming and the menu. |
-| [remotes.zig](../../../apps/infrared/src/remotes.zig) | The remotes and their file. Its first lines describe the format. |
-| [nec.zig](../../../apps/infrared/src/nec.zig), [timings.zig](../../../apps/infrared/src/timings.zig), [command.zig](../../../apps/infrared/src/command.zig) | NEC codes, raw times, and what to send for a press and while it is held. |
-| [lirc.zig](../../../apps/infrared/src/lirc.zig) | The receiver and transmitter of Linux, through its LIRC devices such as `/dev/lirc0`. |
-| [port.zig](../../../apps/infrared/src/port.zig) | Chooses those, or a simulation: `QUBIX_IR_SIM` is a file to learn from, and `QUBIX_IR_SENT` gets what is sent. |
+| [screen.zig](../../../apps/infrared/src/screen.zig) | It has the buttons, learning, naming and the menu. |
+| [remotes.zig](../../../apps/infrared/src/remotes.zig) | It has the remotes and their file. Its first lines describe the format. |
+| [nec.zig](../../../apps/infrared/src/nec.zig), [timings.zig](../../../apps/infrared/src/timings.zig), [command.zig](../../../apps/infrared/src/command.zig) | They have the NEC codes, the raw times, and what to send for a press and while it is held. |
+| [lirc.zig](../../../apps/infrared/src/lirc.zig) | It uses the receiver and transmitter of Linux, through its LIRC devices such as `/dev/lirc0`. |
+| [port.zig](../../../apps/infrared/src/port.zig) | It chooses those, or a simulation. `QUBIX_IR_SIM` is a file to learn from, and `QUBIX_IR_SENT` gets what is sent. |
 
 ## Tested
 
-- **Headless**, without a screen, with simulated files: learning, sending, the menu, and naming in English and Pinyin.
-- **Not tried:** a real remote and the LIRC devices. The [Hardware Tests](../6-hardware-tests.md) have the steps.
+- It was tested **headless**, without a screen, with simulated files. This covers learning, sending, the menu, and naming in English and Pinyin.
+- A real remote and the LIRC devices **haven't been tried**. The [Hardware Tests](../6-hardware-tests.md) have the steps.
 
 **Next:** [Music](11-music.md) · **Back:** [The Design of the Apps](README.md)

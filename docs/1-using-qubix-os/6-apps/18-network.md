@@ -2,7 +2,7 @@
 
 | Connections | Wi-Fi Channels |
 | --- | --- |
-| ![Network with Wi-Fi selected and a star at Ethernet](../../pictures/network.png) | ![Networks per channel with channel 6 selected](../../pictures/wifi-channels.png) |
+| ![Wi-Fi is selected, and a star stands at Ethernet.](../../pictures/network.png) | ![The chart shows the networks per channel, with channel 6 selected.](../../pictures/wifi-channels.png) |
 
 Network shows whether the device is connected and which addresses it has. You need the address to reach the device from
 another computer.
@@ -11,9 +11,9 @@ another computer.
 
 | Key | What It Does |
 | --- | --- |
-| **F X** | Choose a Connection |
-| **Enter** | The Wi-Fi Channels |
-| **Esc** | Go Back |
+| **F X** | Choose a connection. |
+| **Enter** | Open the Wi-Fi channels. |
+| **Esc** | Go back. |
 
 | Key in the Channels | What It Does |
 | --- | --- |

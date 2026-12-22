@@ -1,6 +1,6 @@
 # SSH
 
-![Workshop and Media pinned above the alphabetical list, Media selected](../../pictures/ssh.png)
+![Workshop and Media are pinned above the alphabetical list, and Media is selected.](../../pictures/ssh.png)
 
 SSH opens the command line of another computer over the network. The app lists the computers that you saved, and opens them in
 [Terminal](21-terminal.md).
@@ -12,7 +12,7 @@ SSH opens the command line of another computer over the network. The app lists t
 | **F X** | Choose a computer. |
 | **Enter** | Connect to it. |
 | **P** | Pin it to the top, or take the pin away. |
-| **Esc** | Leave SSH |
+| **Esc** | Leave SSH. |
 
 ## How To
 
@@ -50,12 +50,12 @@ The list is a text file, `~/.ssh/config`. You write it once.
 
 ## Good to Know
 
-- **Files:** `~/.ssh/config`, and the pins in `~/.config/qubix/ssh-pins`.
-- **Limits:** 128 computers.
+- **Files:** The computers are in `~/.ssh/config`, and the pins in `~/.config/qubix/ssh-pins`.
+- **Limits:** The list has up to 128 computers.
 
 ## Not Yet
 
-- Adding a computer in the app, and `Include` lines.
+- You can't add a computer in the app, and the list leaves out `Include` lines.
 - It hasn't been tried with a real server.
 
 **Next:** [Tailscale](20-tailscale.md) · **Back:** [The Apps](README.md)

@@ -1,14 +1,14 @@
 # The Demo Catalogue
 
-72 small demos of what the kit can do, each in a file of its own to copy from. The catalogue is the
-quickest way to find the part you need. (The catalogue of the Store is something else: its list of
+The catalogue has 72 small demos of what the kit can do, each in a file of its own to copy from. It is
+the quickest way to find the part you need. (The catalogue of the Store is something else: its list of
 apps.)
 
 ## Open It
 
-- **In a browser, without building anything:** the [UI kit catalogue](../catalogue.html). On GitHub,
+- **In a browser, without building anything:** open the [UI kit catalogue](../catalogue.html). On GitHub,
   take **Download raw file** and open the file.
-- **As an app of your own,** in your language:
+- **As an app of your own:** make it in your language, and run it:
 
   ```sh
   ./qubix new zig my-catalogue --catalogue    # or cpp, rust, ocaml
@@ -17,11 +17,11 @@ apps.)
 
 | Key | What It Does |
 | --- | --- |
-| F, X, Z, C | Move through the categories and lists. |
-| Enter | Opens a list, then a demo. |
-| Space | Searches all demos, also for a name from the kit, such as `ListState`. |
-| Fn+H | Explains the demo, and names its source file. Z and C choose its state there, such as Disabled. |
-| Esc | Goes Back |
+| F, X, Z, C | They move through the categories and lists. |
+| Enter | It opens a list, then a demo. |
+| Space | It searches all demos, also for a name from the kit, such as `ListState`. |
+| Fn+H | It explains the demo, and names its source file. Z and C choose its state there, such as Disabled. |
+| Esc | It goes back. |
 
 ## Copy from a Demo
 
@@ -45,13 +45,13 @@ The demos use the [older form of a view](07-how-an-app-works.md#the-older-form-o
 
 | File | What It Does |
 | --- | --- |
-| `src/main` | Starts the catalogue. |
-| `src/catalogue` | Categories, lists, search and the guide. |
-| `src/demos` | The index: one line for each demo. |
-| `src/demos/<name>` | One Demo |
-| `src/demo` | What a demo gives the catalogue. |
-| `src/control` | What the demos of components share: states, the result line, hints. |
-| `src/ui` | Keys that move, and the turning of pages. |
+| `src/main` | It starts the catalogue. |
+| `src/catalogue` | It has the categories, the lists, the search and the guide. |
+| `src/demos` | It is the index, with one line for each demo. |
+| `src/demos/<name>` | It is one demo. |
+| `src/demo` | It says what a demo gives the catalogue. |
+| `src/control` | It has what the demos of components share: states, the result line and hints. |
+| `src/ui` | It has the keys that move, and the turning of pages. |
 
 **A demo** has its own state and three things: a description, `handleKey` and `view`. In Zig,
 `Demo.of` makes one from a struct with a `view`. The description has the name, the kind, the search
@@ -69,6 +69,6 @@ files in `src/demos` by itself, and the index declares and lists each demo.
 The tests check that every guide fits on the screen and that each file has the name of its demo.
 `./qubix compare` checks that the catalogues of all four languages
 [draw the same](06-qubix-command.md#compare-apps).
-[Catalogue entries](../3-changing-qubix-os/3-system/17-app-templates.md#catalogue-entries) has the reasons.
+[Catalogue Entries](../3-changing-qubix-os/3-system/17-app-templates.md#catalogue-entries) has the reasons.
 
 **Next:** [Component Reference](10-component-reference.md) · **Back:** [Making Apps](README.md)

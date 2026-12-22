@@ -2,7 +2,7 @@
 
 | Read a Tag | Share |
 | --- | --- |
-| ![A calendar event: Open workshop at 18:00 for 90 minutes](../../pictures/nfc.png) | ![Write a tag or share by tap](../../pictures/nfc-share.png) |
+| ![The tag has a calendar event: Open workshop at 18:00 for 90 minutes.](../../pictures/nfc.png) | ![You can choose to write a tag or to share by tap.](../../pictures/nfc-share.png) |
 
 NFC reads and writes **tags**: stickers or cards with a small chip that keep a text, a link, a contact, a place or a calendar
 event.
@@ -14,9 +14,9 @@ event.
 | **Enter** | Open the link on the tag. |
 | **S** | Share what you read. |
 | **N** | Write a note of your own. |
-| **Tab** | Details of the tag. |
-| **F X** | Scroll |
-| **Esc** | Go Back |
+| **Tab** | Show the details of the tag. |
+| **F X** | Scroll up or down. |
+| **Esc** | Go back. |
 
 ## How To
 
@@ -33,7 +33,7 @@ event.
 
 ### Write a Note on a Tag
 
-![The note Doors open at 6, 15 of 252 bytes](../../pictures/nfc-note.png)
+![The note Doors open at 6 takes 15 of 252 bytes.](../../pictures/nfc-note.png)
 
 You need a **blank** tag. NFC never writes over a tag that has something on it.
 
@@ -48,7 +48,7 @@ To copy a tag, read it, press **S**, choose **Write a tag**, and go on with step
 
 | What You See | What to Do |
 | --- | --- |
-| A Message to Push the CC1101 Cap On | Turn the device off, push the cap on firmly, and start again. |
+| You see a message to push the CC1101 cap on. | Turn the device off, push the cap on firmly, and start again. |
 | `No browser could open it` or `No browser: xdg-open is missing` | The device has no web browser. Type the address into another device. |
 | `Another reader's field is here` | Take phones and other NFC readers away. |
 | `This tag already holds a message.` | It stays as it is. Take a blank tag. |
@@ -61,16 +61,16 @@ To copy a tag, read it, press **S**, choose **Write a tag**, and go on with step
 
 ## Good to Know
 
-- **Needs** a [cap](../../glossary.md#on-the-device), the CC1101 cap, which has the NFC chip.
-- **Tags:** NTAG213, NTAG215 and NTAG216.
-- **Limits:** a note has up to 252 letters, or 84 Chinese characters. A small tag may hold less, and NFC says so.
-- **Tags for albums:** a tag can stand for an album. List it in `cards.txt` in the folder `~/Music`, one tag in each line:
+- **Hardware:** NFC needs a [cap](../../glossary.md#on-the-device), the CC1101 cap, which has the NFC chip.
+- **Tags:** NFC works with NTAG213, NTAG215 and NTAG216.
+- **Limits:** A note has up to 252 letters, or 84 Chinese characters. A small tag may hold less, and NFC says so.
+- **Tags for albums:** A tag can stand for an album. List it in `cards.txt` in the folder `~/Music`, one tag in each line:
   number, tag ID, and the folder of the album. For example, `01 04:00:00:00:00:00:06 Night Shift`.
 
 ## Not Yet
 
 - It hasn't been tried with the cap or a real tag, only with simulated ones.
-- Sharing by a tap, from this device to a phone.
-- Starting the album of a tag. NFC only shows it. Play it in [Music](04-music.md).
+- You can't share by a tap, from this device to a phone.
+- NFC can't start the album of a tag. It only shows it. Play it in [Music](04-music.md).
 
 **Next:** [Network](18-network.md) · **Back:** [The Apps](README.md)

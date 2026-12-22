@@ -1,6 +1,6 @@
 # Tailscale
 
-![Four devices, three online, with their paths and times](../../pictures/tailscale.png)
+![The list has four devices, three of them online, with their paths and times.](../../pictures/tailscale.png)
 
 Tailscale is a service that connects your own devices privately over the internet. The app shows which of them are online, and
 connects to them.
@@ -9,11 +9,11 @@ connects to them.
 
 | Key | What It Does |
 | --- | --- |
-| **F X** · **Enter** | Choose a device · its details. |
+| **F X** · **Enter** | Choose a device, or open its details. |
 | **S** | Open its command line with SSH, in [Terminal](21-terminal.md). |
-| **T** | Your saved networks. |
-| **P** | In the details: measure how long an answer takes. |
-| **Esc** | Go Back |
+| **T** | Open your saved networks. |
+| **P** | Measure how long an answer takes, in the details. |
+| **Esc** | Go back. |
 
 ## How To
 

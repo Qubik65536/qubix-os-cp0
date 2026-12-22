@@ -1,6 +1,6 @@
 # Store
 
-![Four apps of the official catalogue with their sizes; the tab Updates shows 1](../../pictures/store-official.png)
+![Store lists four apps of the official catalogue with their sizes. The tab Updates shows 1.](../../pictures/store-official.png)
 
 Store installs, updates and removes apps. The apps in the picture are invented.
 
@@ -11,14 +11,14 @@ which one you see.
 
 | Key | What It Does |
 | --- | --- |
-| **Z C** | Change the tab: All apps (Browse in the own catalogue), Installed, Updates. |
-| **F X** · **Fn+L Fn+M** | Choose an app · turn a page. |
+| **Z C** | Change the tab: All Apps (Browse in the own catalogue), Installed or Updates. |
+| **F X** · **Fn+L Fn+M** | Choose an app, or turn a page. |
 | **Enter** | Open the page of the app. There it installs or updates it. |
-| **D** | On the page of an app: remove it. |
+| **D** | Remove the app, on its page. |
 | **Space** | Search both catalogues. |
-| **G** | In the official catalogue: show one group, such as Games. |
-| **Tab** | The other catalogue. |
-| **Esc** | Go Back |
+| **G** | Show one group of the official catalogue, such as Games. |
+| **Tab** | Change to the other catalogue. |
+| **Esc** | Go back. |
 
 ## How To
 
@@ -56,7 +56,7 @@ You can also remove an app [on Home](../3-home-screen.md#remove-an-app).
 | --- | --- |
 | `No store is set.` | You are in Qubix's own catalogue, which isn't there yet. Press **Tab** for the official one. |
 | `Can't reach the store.` | Connect to Wi-Fi, then try again. |
-| `Can't refresh` And How Old the List Is | You see the list from last time. Connect to Wi-Fi. |
+| You see `Can't refresh` and how old the list is. | You see the list from last time. Connect to Wi-Fi. |
 | `The checksum doesn't match.` | The download was damaged. Nothing was installed. Try again. |
 | `The disk is full.` | Delete files you don't need. |
 | `It can't stop now.` | Wait until it has ended. |
@@ -64,7 +64,7 @@ You can also remove an app [on Home](../3-home-screen.md#remove-an-app).
 ## Good to Know
 
 - **It opens** on the official catalogue the first time, and later on the one you had last.
-- **Official apps** weren't made for Qubix OS, and a few things differ: see [Official Apps](08-official-apps.md).
+- **Official apps** weren't made for Qubix OS, and a few things differ. See [Official Apps](08-official-apps.md).
 
 ## Not Yet
 

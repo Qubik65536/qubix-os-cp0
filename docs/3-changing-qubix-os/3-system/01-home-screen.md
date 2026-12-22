@@ -1,23 +1,24 @@
 # Home Screen
 
-The first screen: your apps as tiles, on pages. All apps, behind `a`, lists every app.
+Home is the first screen. It shows your apps as tiles, on pages. All Apps, behind `a`, lists every app.
 Source: [home.zig](../../../system/home.zig), [layout.zig](../../../system/layout.zig), [all.zig](../../../system/all.zig) and
 [apps.zig](../../../system/apps.zig).
 
-![A title bar, six tiles and a bar with key hints](../../pictures/home.png)
+![Home has a title bar, six tiles and a bar with key hints.](../../pictures/home.png)
 
 ## What It Does Now
 
 | Key | What It Does |
 | --- | --- |
-| F, X, Z, C | Move. Past the right or left edge the page turns. |
-| L, M | The page before, the next page. The selected tile keeps its place. |
-| Enter | Opens the app. |
-| 1 To 6, And 7, 8, 9, 0 | Open a tile of this page, and a [favourite](#number-keys-on-home). |
-| Space | [Search](02-search.md) |
-| A | [All apps](#all-apps) |
-| D | [Quick Controls](03-quick-controls.md) |
-| Tab, Tapped | [the menu of a tile](#the-menu-of-a-tile) |
+| F, X, Z, C | Move to another tile. Past the right or left edge the page turns. |
+| L, M | Go to the page before or the next page. The selected tile keeps its place. |
+| Enter | Open the app. |
+| 1 to 6 | Open a tile of this page. |
+| 7, 8, 9, 0 | Open a [favourite](#number-keys-on-home). |
+| Space | Open [Search](02-search.md). |
+| A | Open [All Apps](#all-apps). |
+| D | Open [Quick Controls](03-quick-controls.md). |
+| Tab, Tapped | Open [the menu of the tile](#the-menu-of-a-tile). |
 
 - **The title** is the prompt of the device: the user and the host name, such as `ada@cardputer:~$`. A longer one than 22 characters shows without `:~$`, and is then cut.
   The emulator shows `qubix@cp0:~$`.
@@ -31,31 +32,31 @@ Six tiles fit on a page. The pages go round: after the last comes the first. A h
 
 | Page | Apps |
 | --- | --- |
-| System | Settings, files, terminal, network, ssh, tailscale. |
-| Radio and Hardware | Keyboard, gps, messages, listener, nfc, infrared. |
-| Media | Music, camera, recorder, scope, tracker. |
-| Tools | Store, calculator, satellites, aircraft, radio. |
-| Code | Editor, python, ocaml, rust, go. |
-| Games | Trace, bank-shot, key-lab. |
-| Demos | Catalogue, christmas-tree, if they were built. |
+| System | Settings, Files, Terminal, Network, SSH, Tailscale |
+| Radio and Hardware | Keyboard, GPS, Messages, Listener, NFC, Infrared |
+| Media | Music, Camera, Recorder, Scope, Tracker |
+| Tools | Store, Calculator, Satellites, Aircraft, Radio |
+| Code | Editor, Python, OCaml, Rust, Go |
+| Games | Trace, Bank Shot, Key Lab |
+| Demos | Catalogue, Christmas Tree |
 
-Then come the apps that you installed, the newest last, and the [official apps](19-official-apps.md#official-apps-on-home) that you installed later. This is the first order, and you can change
+The page of demos is there only if they were built. Then come the apps that you installed, the newest last, and the [official apps](19-official-apps.md#official-apps-on-home) that you installed later. This is the first order, and you can change
 all of it.
 
 | The Demos | More Pages Than Dots |
 | --- | --- |
-| ![The page of demos: catalogue and christmas-tree](../../pictures/home-demos.png) | ![Home with many installed apps: the bar shows the page as a number](../../pictures/home-many.png) |
+| ![The page of demos has the tiles catalogue and christmas-tree.](../../pictures/home-demos.png) | ![Home has many installed apps, and the bar shows the page as a number.](../../pictures/home-many.png) |
 
 ### The Menu of a Tile
 
 | Tab | Move | Favourite Key |
 | --- | --- | --- |
-| ![The menu of files: Move, Favourite key, Hide and Reset Home](../../pictures/home-menu.png) | ![Files carried to the second page, with a frame around it](../../pictures/home-move.png) | ![The four favourite keys and what each opens](../../pictures/home-favourite.png) |
+| ![The menu of Files has Move, Favourite Key, Hide and Reset Home.](../../pictures/home-menu.png) | ![Files is carried to the second page, with a frame around it.](../../pictures/home-move.png) | ![A list shows the four favourite keys and what each opens.](../../pictures/home-favourite.png) |
 
 - **Move** carries the tile with F, X, Z and C, also to another page or to a new last one. On a full page it changes places with the tile there. On others it goes in
   between. Enter drops it, and Esc puts everything back.
-- **Favourite key** gives the app 7, 8, 9 or 0. An app has one. Press its own key again to take it away.
-- **Hide** takes the tile off Home, and a line says that the app is in All apps. [Search](02-search.md) still finds it.
+- **Favourite Key** gives the app 7, 8, 9 or 0. An app has one. Press its own key again to take it away.
+- **Hide** takes the tile off Home, and a line says that the app is in All Apps. [Search](02-search.md) still finds it.
 - **Remove** is there for an app that [can be removed](19-official-apps.md#remove).
 - **Reset Home** brings back the first order and every hidden app, but not the official apps that were there before Qubix OS. It asks first, with Keep selected.
   Favourite keys stay as they are.
@@ -64,18 +65,18 @@ all of it.
 
 | All Apps | Tab on an App |
 | --- | --- |
-| ![Ten apps in two columns with Dice Cup selected, and the mark official beside Camera and Dice Cup](../../pictures/all-apps.png) | ![The menu of Dice Cup: Add to Home, Favourite key and Remove](../../pictures/all-apps-menu.png) |
+| ![Ten apps are in two columns. Dice Cup is selected, and the mark official is beside Camera and Dice Cup.](../../pictures/all-apps.png) | ![The menu of Dice Cup has Add to Home, Favourite Key and Remove.](../../pictures/all-apps-menu.png) |
 
-Every app in order of name: built-in, installed and official. The official ones in these pictures are invented. Ten fit on the screen, in two columns.
+All Apps lists every app in order of name: built-in, installed and official. The official ones in these pictures are invented. Ten fit on the screen, in two columns.
 
 | Key | What It Does |
 | --- | --- |
-| F, X, Z, C | Move. Left and right go on at the end of a row. |
-| L, M | Ten apps up or down. |
-| Enter | Opens the app. Closing it goes back to Home. |
-| Tab, Tapped | Its menu: **Add to Home** or **Hide from Home**, **Favourite key**, and **Remove** where it is possible. |
-| Space, D | Search and Quick Controls. Esc there comes back here. |
-| A, Esc | Home, with the same tile selected as before. |
+| F, X, Z, C | Move to another app. Left and right go on at the end of a row. |
+| L, M | Move ten apps up or down. |
+| Enter | Open the app. Closing it goes back to Home. |
+| Tab, Tapped | Open its menu. It has **Add to Home** or **Hide from Home**, **Favourite Key**, and **Remove** where it is possible. |
+| Space, D | Open Search or Quick Controls. Esc there comes back here. |
+| A, Esc | Go back to Home, with the same tile selected as before. |
 
 ### Long Names
 
@@ -84,12 +85,12 @@ the same.
 
 | Selected | Three Seconds Later |
 | --- | --- |
-| ![The tile moon-phase~ selected](../../pictures/home-installed.png) | ![The same tile, showing the end of moon-phase-calendar](../../pictures/home-scrolled.png) |
+| ![The tile moon-phase~ is selected.](../../pictures/home-installed.png) | ![The same tile shows the end of moon-phase-calendar.](../../pictures/home-scrolled.png) |
 
 ### Number Keys on Home
 
 - **1 to 6** open the tiles in view, from left to right, the top row first. Each tile shows its number at the top right.
-- **7, 8, 9 and 0** open a favourite from every page, also a hidden app: messages, ssh, terminal and files, until you change them. A filled badge beside the number
+- **7, 8, 9 and 0** open a favourite from every page, also a hidden app. They are Messages, SSH, Terminal and Files, until you change them. A filled badge beside the number
   shows the favourite key.
 
 For example, `2` opens Files on page one and GPS on page two, and `7` opens Messages from both.
@@ -98,15 +99,15 @@ For example, `2` opens Files on page one and GPS on page two, and `7` opens Mess
 
 | Choice | Why |
 | --- | --- |
-| Tiles | They are easy to read and to hit with four keys. For speed there is Search. |
-| Home has the apps you want there, All apps has every app. | |
-| Official apps that were there before Qubix OS start only in All apps. | Several do what a built-in one does. |
+| Home shows tiles. | They are easy to read and to hit with four keys. For speed there is Search. |
+| Home has the apps you want there, and All Apps has every app. | |
+| Official apps that were there before Qubix OS start only in All Apps. | Several do what a built-in one does. |
 | Settings and the last tile can't be hidden. | There is always a way back. |
 | A held key stops at the last page. | You don't run past the end. |
-| No tile moves for a new app. | You know where your tiles are. Satellites, Aircraft and Radio are on Tools because Radio and hardware is full. |
+| No tile moves for a new app. | You know where your tiles are. Satellites, Aircraft and Radio are on Tools because Radio and Hardware is full. |
 | Satellites, Aircraft and Radio are together. | Satellites and Aircraft share the place, the round map and the keys, and Radio uses the receiver of Aircraft. |
-| All apps has two columns. | Ten apps fit. |
-| The mark **official** in All apps. | An official app can have the name of a built-in one. |
+| All Apps has two columns. | Ten apps fit. |
+| All Apps has the mark `official`. | An official app can have the name of a built-in one. |
 
 ## How It Works
 
@@ -136,7 +137,7 @@ Favourite keys are in the settings file.
 ### Drawing
 
 - Home gets a tapped Tab when it is let go, as a hold locks. While a tile is carried, Home works on the same layout and keeps the one before, which Esc brings back.
-- All apps draws from the same list of apps, whatever `home.conf` says. It sorts them by name each time, where capital letters make no difference, and keeps no order of its own. Its
+- All Apps draws from the same list of apps, whatever `home.conf` says. It sorts them by name each time, where capital letters make no difference, and keeps no order of its own. Its
   menu is Home's, opened for an app of the list.
 - Both hint bars have narrower gaps than others (`BarSpacing.tight` in [widgets.zig](../../../kit/widgets.zig)), so that Home's four hints and the page dots fit.
 - The system asks for frames only while a name scrolls on the lit screen.
@@ -145,6 +146,6 @@ An app of yours can [turn its pages the same way](16-components.md#pages-that-tu
 
 ## Tested
 
-Pages, the menu, All apps with Remove, and long names: headless and on the device (Dec 21 and 22, 2026). Number keys: headless.
+Pages, the menu, All Apps with Remove, and long names were tested headless and on the device (Dec 21 and 22, 2026). Number keys were tested headless.
 
 **Next:** [Search](02-search.md) · **Back:** [Changing Qubix OS](../README.md)

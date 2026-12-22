@@ -1,10 +1,10 @@
 # Launcher and Package
 
-Which program has the screen: Qubix OS or the [stock launcher](../../glossary.md), and how Qubix OS gets onto the device.
+This page says which program has the screen, Qubix OS or the [stock launcher](../../glossary.md), and how Qubix OS gets onto the device.
 Source: [packaging](../../../packaging), [package.ml](../../../scripts/qubix/lib/package.ml) and
 [device.ml](../../../scripts/qubix/lib/device.ml).
 
-![Settings, Launcher, with Start with set to Qubix](../../pictures/settings-launcher.png)
+![The group Launcher in Settings has Start With set to Qubix.](../../pictures/settings-launcher.png)
 
 ## What It Does Now
 
@@ -24,9 +24,9 @@ Applies on next boot.
 
 | Command on the Device | What It Does |
 | --- | --- |
-| `qubix launcher status` | Says which launcher runs and which one starts next. After many crashes it also tells the reason. |
-| `qubix launcher set qubix` or `set stock` | Chooses the one that starts with the device. With `--now` it also opens it. |
-| `qubix launcher open qubix` or `open stock` | Opens one now and leaves the choice alone. |
+| `qubix launcher status` | It says which launcher runs and which one starts next. After many crashes it also tells the reason. |
+| `qubix launcher set qubix` or `set stock` | It chooses the one that starts with the device. With `--now` it also opens it. |
+| `qubix launcher open qubix` or `open stock` | It opens one now and leaves the choice alone. |
 
 ## Decisions
 
@@ -42,12 +42,12 @@ Applies on next boot.
 | After four ends within a minute the stock launcher is back, and is the default again. | A Qubix OS that can't start would leave the device without a screen at every boot. |
 | Removing the package gives the screen and the next boot back, and keeps the user's files. | Removing a program must not delete recordings. |
 | An update of either launcher leaves the running one alone. | Neither may close apps with unsaved work. |
-| Home and All apps don't show Qubix's own tile. | It would open what is open already. |
+| Home and All Apps don't show Qubix's own tile. | It would open what is open already. |
 | The user may join networks, restart and turn off without a password. | Whoever holds the device could press its power key too. Everything else still asks. |
 | Starting straight into Qubix OS ends the maker's logo, and sets the brightness chosen in Qubix OS, or all of it. | The stock launcher does both when it starts. Without it the logo would keep the display, and the light would stay at 75%. |
 | The package lets Wi-Fi and Bluetooth take turns on their one antenna, for both launchers. | As the device comes, music from a phone breaks off. It counts from the next restart, and removing the package undoes it. A file that somebody else put there stays. |
 | Settings shows `One moment...` until the other launcher is there. | The change takes some seconds, and nobody should press Enter again. |
-| The tile's picture is the cube of the lock screen, in the colours of the default theme, with nothing behind it. | It is the sign of Qubix OS, and the other pictures there have no background either. |
+| The tile's picture is the cube of the Lock Screen, in the colours of the default theme, with nothing behind it. | It is the sign of Qubix OS, and the other pictures there have no background either. |
 
 ## How It Works
 
@@ -57,8 +57,8 @@ Two launchers must never draw at once. Two files decide which one may:
 
 | File | What It Says |
 | --- | --- |
-| `~/.config/qubix/launcher` | `qubix` when Qubix OS starts with the device. Missing for the stock launcher. |
-| `$XDG_RUNTIME_DIR/qubix-launcher` | Exists while Qubix OS has the screen. It is in memory, so a restart forgets it. |
+| `~/.config/qubix/launcher` | It says `qubix` when Qubix OS starts with the device. It is missing for the stock launcher. |
+| `$XDG_RUNTIME_DIR/qubix-launcher` | It exists while Qubix OS has the screen. It is in memory, so a restart forgets it. |
 
 A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status` shows after Qubix OS ended too often.
 
@@ -66,14 +66,14 @@ A third one, `~/.config/qubix/launcher-reason`, keeps the sentence that `status`
 
 | Part | What It Does |
 | --- | --- |
-| [`qubix`](../../../packaging/qubix) | The command. As root, over ADB or with `sudo`, it goes on as the user whose session runs. |
-| `qubix-launcher.service` | Runs once before either launcher. If the first file says `qubix`, it makes the second one and sets the brightness of `settings.conf`. |
-| `qubix.service` | Qubix OS. systemd, which starts the services of Linux, starts it only if the second file exists. It first ends the stock launcher and `fb_load.service`, the [picture at the start](../5-hardware.md#checked-on-a-device). A Qubix OS that ends is started again after a second. |
-| `APPLaunch.service.d/50-qubix.conf` | Starts the stock launcher only while the second file is missing. So an update that starts it can't take the screen. |
-| `qubix-return.service` | Removes the second file, stops Qubix OS and starts the stock launcher. systemd runs it after four ends within a minute, and `qubix launcher open stock` runs it too. |
-| `60-qubix.rules` | Lets a user in the groups `netdev` and `sudo` join networks, restart, turn off, and stop `fb_load.service`, but no other service. |
-| `postinst`, `postrm` | Write and delete a copy of the settings of Wi-Fi's firmware in `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](../5-hardware.md#checked-on-a-device). It is written only if the given settings have no turns and nobody else put a file there. Its first line says that it is from `qubix-os`. |
-| `prerm` | Makes the stock launcher the default again and stops Qubix OS. |
+| [`qubix`](../../../packaging/qubix) | It is the command. As root, over ADB or with `sudo`, it goes on as the user whose session runs. |
+| `qubix-launcher.service` | It runs once before either launcher. If the first file says `qubix`, it makes the second one and sets the brightness of `settings.conf`. |
+| `qubix.service` | It is the service of Qubix OS. systemd, which starts the services of Linux, starts it only if the second file exists. It first ends the stock launcher and `fb_load.service`, the [picture at the start](../5-hardware.md#checked-on-a-device). A Qubix OS that ends is started again after a second. |
+| `APPLaunch.service.d/50-qubix.conf` | It starts the stock launcher only while the second file is missing. So an update that starts it can't take the screen. |
+| `qubix-return.service` | It removes the second file, stops Qubix OS and starts the stock launcher. systemd runs it after four ends within a minute, and `qubix launcher open stock` runs it too. |
+| `60-qubix.rules` | It lets a user in the groups `netdev` and `sudo` join networks, restart, turn off, and stop `fb_load.service`, but no other service. |
+| `postinst`, `postrm` | They write and delete a copy of the settings of Wi-Fi's firmware in `/usr/lib/firmware/updates/brcm`, with [turns for Bluetooth](../5-hardware.md#checked-on-a-device). It is written only if the given settings have no turns and nobody else put a file there. Its first line says that it is from `qubix-os`. |
+| `prerm` | It makes the stock launcher the default again and stops Qubix OS. |
 
 Stopping a launcher ends everything that it started, which may be the command itself. So the change runs as a service of its own.
 For the same reason, removing the package from Qubix's own Terminal leaves Qubix OS running until the next start.
@@ -109,8 +109,8 @@ script move the folder, so Home never finds half an app:
 
 | Which Qubix OS | The App Goes To |
 | --- | --- |
-| The test copy, while it runs or when it is the only one. | `~/qubix-dev/home/.local/share/qubix/apps/<name>` |
-| The installed one. | `~/.local/share/qubix/apps/<name>` |
+| The Test Copy, While It Runs or When It Is the Only One | `~/qubix-dev/home/.local/share/qubix/apps/<name>` |
+| The Installed One | `~/.local/share/qubix/apps/<name>` |
 
 Home reads that folder at its start and each time an app leaves the front (`resumed` in [system.zig](../../../system/system.zig)).
 Nothing tells a Home in front about a new app. `uninstall --device` and `apps --device` send the script along, so
@@ -120,14 +120,14 @@ they don't depend on the version that the last push left there.
 
 `./qubix screenshot` reads one frame from `/dev/fb_lcd` and writes a PNG. `./qubix key` writes key events into the keyboard's event
 file. Every program that reads the keyboard gets them as key presses, so a check needs nobody at the keys.
-[Check the device from your computer](../../2-making-apps/06-qubix-command.md#check-the-device-from-your-computer) shows both.
+[Check the Device from Your Computer](../../2-making-apps/06-qubix-command.md#check-the-device-from-your-computer) shows both.
 
 ## Tested
 
-- **On the device** on Dec 22, 2026: the package, both ways of switching and the start straight into Qubix OS.
+- **On the Device:** The package, both ways of switching and the start straight into Qubix OS were tested on Dec 22, 2026.
   [Test 15](../6-hardware-tests.md#15-the-installed-package) has the steps and results.
-- **In a container** with Debian 13 and systemd, with [stand-ins](../../glossary.md) for the stock launcher, `fb_load` and the Wi-Fi settings:
-  38 checks, such as switching both ways, a restart, updates of both packages, one crash, many crashes, and removing it from
+- **In a Container:** 38 checks ran with Debian 13 and systemd, with [stand-ins](../../glossary.md) for the stock launcher, `fb_load` and the Wi-Fi settings.
+  They cover things such as switching both ways, a restart, updates of both packages, one crash, many crashes, and removing it from
   outside and from inside.
 
 **Next:** [The Design of the Apps](../4-apps/README.md) · **Back:** [Changing Qubix OS](../README.md)

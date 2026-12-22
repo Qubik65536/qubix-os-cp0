@@ -1,26 +1,26 @@
 # Set Up Your Computer
 
-What to install on macOS, Linux or Windows to make apps, to run the emulator, or to build Qubix OS.
-You need a terminal.
+This page says what to install on macOS, Linux or Windows to make apps, to run the emulator, or to
+build Qubix OS. You need a terminal.
 
 ## What You Need
 
 Install only what your goal needs:
 
-| You Want To | Install |
+| You Want To | What to Do |
 | --- | --- |
-| Look at the screens, without building anything. | Nothing: open the [browser pages](../../README.md#try-it-on-your-computer). |
-| **Make an app**, in Zig, C++, Rust or OCaml. | Zig, Rust and OCaml. |
-| Try Qubix OS in the emulator. | Zig and Rust. |
-| Put Qubix OS or an app on a CardputerZero. | Also `adb` and a USB-C data cable. |
-| Build the browser pages. | Zig and Python 3. |
+| Look at the Screens Without Building Anything | Open the [browser pages](../../README.md#try-it-on-your-computer). You need to install nothing. |
+| **Make an App** in Zig, C++, Rust or OCaml | Install Zig, Rust and OCaml. |
+| Try Qubix OS in the Emulator | Install Zig and Rust. |
+| Put Qubix OS or an App on a CardputerZero | Also install `adb`, and get a USB-C data cable. |
+| Build the Browser Pages | Install Zig and Python 3. |
 
 | Tool | What It Does Here | Version |
 | --- | --- | --- |
-| [Zig](https://ziglang.org/download/) | Builds Qubix OS and the apps, also those in C++. | **0.17**. The automatic builds use 0.17.0. The system also builds with 0.17.1, tried on macOS. |
-| [Rust](https://rustup.rs) | Builds the emulator, and apps in Rust. | Through rustup. It fetches the version that [the emulator asks for](../../emulator/rust-toolchain.toml) by itself. |
-| [OCaml](https://ocaml.org/install) with [Dune](https://dune.build) | Builds the `./qubix` command, and apps in OCaml. | OCaml 5. Tried with 5.3 and 5.5. |
-| [adb](https://developer.android.com/tools/releases/platform-tools) | Copies files to the device and runs commands there, over USB. | Any recent one. |
+| [Zig](https://ziglang.org/download/) | It builds Qubix OS and the apps, also those in C++. | Use **0.17**. The automatic builds use 0.17.0. The system also builds with 0.17.1, which was tried on macOS. |
+| [Rust](https://rustup.rs) | It builds the emulator, and apps in Rust. | Install it through rustup, which fetches the version that [the emulator asks for](../../emulator/rust-toolchain.toml) by itself. |
+| [OCaml](https://ocaml.org/install) with [Dune](https://dune.build) | It builds the `./qubix` command, and apps in OCaml. | Use OCaml 5. It was tried with 5.3 and 5.5. |
+| [adb](https://developer.android.com/tools/releases/platform-tools) | It copies files to the device and runs commands there, over USB. | Use any recent version. |
 
 The [kit](../glossary.md#making-apps) is part of this repository, so there is nothing to install for
 it. The builds take room: about 2 GB for the system and 4 to 6 GB for the emulator.
@@ -85,7 +85,7 @@ eval $(opam env)
 opam install dune
 ```
 
-4. For a device:
+4. For a device, install adb and let your user reach USB devices:
 
 ```sh
 sudo apt install adb android-sdk-platform-tools-common
@@ -145,16 +145,16 @@ cargo --version
 
 | It Says | Do This |
 | --- | --- |
-| `struct 'std' has no member named 'lang'`, or another error in a `build.zig`. | Zig is too old. `zig version` must start with 0.17. |
+| `struct 'std' has no member named 'lang'` | Zig is too old. `zig version` must start with 0.17. The same goes for another error in a `build.zig`. |
 | `left out christmas-tree, which needs Rust` | Nothing is wrong. Install Rust if you want this demo. For the device it also needs `rustup target add aarch64-unknown-linux-gnu`. |
-| ``linker `cc` not found``. | Install a C compiler, which brings the linker: `sudo apt install build-essential`, or `xcode-select --install` on macOS. |
+| ``linker `cc` not found`` | Install a C compiler, which brings the linker: `sudo apt install build-essential`, or `xcode-select --install` on macOS. |
 | `The pkg-config command could not be found` | Install the libraries of the [Linux part](#linux). |
-| ``can't find crate for `std` ``, with `the … target may not be installed`. | `rustup target add aarch64-unknown-linux-gnu` |
+| ``can't find crate for `std` `` and `the … target may not be installed` | Run `rustup target add aarch64-unknown-linux-gnu`. |
 | `exec: dune: not found` | Install OCaml and dune. If opam has them, run `eval $(opam env)` in this shell. |
-| ``There is no app to run. Build the system with `zig build`, or give the path of an app.``. | Run `zig build` in the folder of the repository first. |
+| ``There is no app to run. Build the system with `zig build`, or give the path of an app.`` | Run `zig build` in the folder of the repository first. |
 | `exec format error` | The program was built for the device. Start the one in `zig-out/bin` instead of `zig-out/device`. |
 | `error: no such step: device` | The app is in OCaml, which has no build for the device yet. |
-| `index out of bounds: index 108802, len 108800` in `zig build test`, or a test of the render scale fails in the emulator. | You are on arm64 Linux. Build and test the system with `-Dmax-scale=4`. |
+| `index out of bounds: index 108802, len 108800` | `zig build test` says this on arm64 Linux, and a test of the render scale fails in the emulator. Build and test the system with `-Dmax-scale=4`. |
 
 **The disk is full.** The folders `zig-out`, `.zig-cache` and `emulator/target` hold only what a
 build can make again. Delete them when you need the room. An app has its own `zig-out` and

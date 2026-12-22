@@ -2,7 +2,7 @@
 
 | Scripts | A Run |
 | --- | --- |
-| ![convert.py, the interactive prompt and New script](../../pictures/python.png) | ![convert.py printed 69.8 and exited with status 0](../../pictures/python-output.png) |
+| ![The list has convert.py, the interactive prompt and New script.](../../pictures/python.png) | ![The program convert.py printed 69.8 and exited with status 0.](../../pictures/python-output.png) |
 
 These four apps are for programming languages. You write a program on the device and run it with one key.
 
@@ -10,7 +10,7 @@ These four apps are for programming languages. You write a program on the device
 
 | Key in the List | What It Does |
 | --- | --- |
-| **F X** | Choose |
+| **F X** | Choose a file or a row. |
 | **Enter** | Run the file, or open the row. |
 | **E** | Change the file in [Editor](02-editor.md). |
 | **T** | Run it in [Terminal](21-terminal.md), for a program that draws on the whole screen. |
@@ -19,16 +19,16 @@ These four apps are for programming languages. You write a program on the device
 | Key While a Program Runs | What It Does |
 | --- | --- |
 | Letters, **Enter** | Answer the program. |
-| **Ctrl+C** | Stop It |
+| **Ctrl+C** | Stop the program. |
 | **Ctrl+D** | Tell it that no more input comes. |
-| **Fn+F** | An earlier answer. |
-| **Fn+L** · **Fn+M** | Scroll |
+| **Fn+F** | Bring back an earlier answer. |
+| **Fn+L** · **Fn+M** | Scroll back or forward. |
 
 | Key After a Run | What It Does |
 | --- | --- |
 | **Fn+5** (F5) | Run it again. |
-| **E** · **T** | Change it · run it in Terminal. |
-| **Esc** | Back to the list. |
+| **E** · **T** | Change it, or run it in Terminal. |
+| **Esc** | Go back to the list. |
 
 ## How To
 
@@ -41,7 +41,7 @@ These four apps are for programming languages. You write a program on the device
 
 ### Try Single Lines
 
-![Two lines at the prompt of Python: 21 times 9 divided by 5 plus 32 is 69.8](../../pictures/python-prompt.png)
+![The prompt of Python shows that 21 times 9 divided by 5 plus 32 is 69.8.](../../pictures/python-prompt.png)
 
 1. Choose **Interactive prompt** and press **Enter**. Rust has none.
 2. Type a line and press **Enter**. The answer stands below. In OCaml a line ends with `;;`.
@@ -49,9 +49,9 @@ These four apps are for programming languages. You write a program on the device
 
 | Key at the Prompt | What It Does |
 | --- | --- |
-| **Fn+F** · **Fn+X** | An earlier line · a later one. |
+| **Fn+F** · **Fn+X** | Bring back an earlier line or a later one. |
 | **Ctrl+C** | Stop a line that takes too long. In Go it ends the prompt. |
-| **Ctrl+U** · **Ctrl+L** | Clear the line · clear the screen. |
+| **Ctrl+U** · **Ctrl+L** | Clear the line or the screen. |
 | **Tab** | Move the text in. |
 | **Ctrl+Space** | Switch between English and [Chinese](../4-typing.md#chinese). |
 
@@ -59,8 +59,8 @@ These four apps are for programming languages. You write a program on the device
 
 | What You See | What to Do |
 | --- | --- |
-| A name and `isn't installed.`. | Type the command that the screen shows, in Terminal. See the table below. |
-| `Exited with status` and a number that isn't 0. | The program stopped with an error. The lines above say where. Press **E** to correct it. |
+| You see a name and `isn't installed.` | Type the command that the screen shows, in Terminal. See the table below. |
+| You see `Exited with status` and a number that isn't 0. | The program stopped with an error. The lines above say where. Press **E** to correct it. |
 | It waits and nothing happens. | It may wait for your answer. Type it and press Enter, or stop it with Ctrl+C. |
 
 ## Good to Know
@@ -69,11 +69,11 @@ These four apps are for programming languages. You write a program on the device
 | --- | --- | --- | --- |
 | Python | `~/python` | `python3` | Yes |
 | OCaml | `~/ocaml` | `ocaml` | No: `sudo apt install ocaml` |
-| Rust | `~/rust` | `rustc`, Or `cargo` for a Project | No: `sudo apt install rustc cargo` |
-| Go | `~/golang` | `go`, And `yaegi` for the Prompt | No: `sudo apt install golang-go` |
+| Rust | `~/rust` | `rustc`, or `cargo` for a Project | No: `sudo apt install rustc cargo` |
+| Go | `~/golang` | `go`, and `yaegi` for the Prompt | No: `sudo apt install golang-go` |
 
 - **The list** shows the newest 64 files. In Rust it also shows folders of `cargo`, Rust's tool for larger programs.
-- **File names:** a new file is called `untitled-1.py`, `untitled-2.py` and so on. Rename it in [Files](01-files.md).
+- **File names:** A new file is called `untitled-1.py`, `untitled-2.py` and so on. Rename it in [Files](01-files.md).
 
 ## Not Yet
 

@@ -1,6 +1,6 @@
 # Password Prompt
 
-How an app asks for your password, and does a single step as root, the user who may change anything.
+This page says how an app asks for your password, and does a single step as root, the user who may change anything.
 Source: [password.zig](../../../kit/password.zig) and [helper.zig](../../../kit/helper.zig).
 
 ## What It Does Now
@@ -9,7 +9,7 @@ Source: [password.zig](../../../kit/password.zig) and [helper.zig](../../../kit/
 
 | It Asks | Ctrl+P Shows It | After a Wrong Password |
 | --- | --- | --- |
-| ![Installing Pocket Dice needs your password: account sample, a field with eight dots](../../pictures/store-password.png) | ![The same field with sample-1 in it, and the hint ctrl+p hide](../../pictures/store-password-shown.png) | ![An empty field, and under it: Wrong password. 2 tries left.](../../pictures/store-password-wrong.png) |
+| ![Installing Pocket Dice needs your password. The account is sample, and the field has eight dots.](../../pictures/store-password.png) | ![The same field has sample-1 in it, and the hint is ctrl+p hide.](../../pictures/store-password-shown.png) | ![The field is empty, and the line under it says: Wrong password. 2 tries left.](../../pictures/store-password-wrong.png) |
 
 `kit.Password` is one sheet for all: the Store, [Remove](19-official-apps.md#remove), [Settings](../4-apps/01-settings.md), Keyboard and NFC.
 An app first tries its step without a question, since some systems need none and `sudo` remembers a password for some minutes. Only
@@ -19,9 +19,9 @@ when that is refused does the sheet open.
 - The field shows a dot for each character. When there are more than fit, a number says how many.
 - Enter goes on. Esc cancels, and then nothing has changed.
 - **Ctrl+P** shows the text and hides it again. Each prompt starts with dots.
-- `Wrong password. 2 tries left.` lets you type again. The third wrong one is the last: `Too many wrong passwords.`.
+- `Wrong password. 2 tries left.` lets you type again. The third wrong one is the last, and the sheet says `Too many wrong passwords.`
 - `This user may not use sudo.` and `This system has no sudo.` say that no password would help.
-- When the app leaves the front, what was typed is gone, and the sheet says `Type it again.`.
+- When the app leaves the front, what was typed is gone, and the sheet says `Type it again.`
 - The emulator never asks.
 
 ## Decisions
@@ -31,7 +31,7 @@ when that is refused does the sheet open.
 | No app runs as root as a whole, and there is no permanent rule for `sudo`. Only single steps do, such as `apt-get` in the Store, the USB port of Keyboard and the overlay of NFC. | The app stays the user's, and so do the files it writes. |
 | Ctrl+P shows the text. | On small keys a wrong letter is easy to type and hard to find among dots. Every plain key types, Tab goes to the next field in a form, and Ctrl+S saves elsewhere. |
 | Only `sudo` gets the password. The helper and `apt` never do. | The helper's standard input stays what it is: the sign that the app lives. |
-| The app switcher keeps no picture of an app whose prompt holds a password. | After Ctrl+P the picture would show it. |
+| The App Switcher keeps no picture of an app whose prompt holds a password. | After Ctrl+P the picture would show it. |
 
 ## How It Works
 
@@ -42,8 +42,8 @@ started a second time through `sudo -n`, which never asks for a password. Keyboa
 
 | In the App | In the Helper |
 | --- | --- |
-| `helper.start(io, "usb", .{ .root = true })` Runs `sudo -n -- <its own path> --helper usb` | `kit.helper.serve`, the first line of `main`, runs the step of that name and refuses any other word. |
-| `helper.poll()` reads the answer on each tick, without waiting. | `keeper.ready("3f980000.usb 0 1")` or `keeper.failed("USB port in use")` |
+| `helper.start(io, "usb", .{ .root = true })` runs `sudo -n -- <its own path> --helper usb`. | `kit.helper.serve`, the first line of `main`, runs the step of that name and refuses any other word. |
+| `helper.poll()` reads the answer on each tick, without waiting. | It answers with `keeper.ready("3f980000.usb 0 1")` or `keeper.failed("USB port in use")`. |
 | `helper.end()` closes the pipe between them. | `keeper.wait` returns false, and the step puts back what it changed. |
 
 - **The way back doesn't depend on the app.** The pipe also closes when the app crashes or is killed.
@@ -91,12 +91,12 @@ hides `/proc/<pid>/environ` from the user's other programs. By that the system k
 
 ### What Sudo Remembers
 
-| Where | The Memory Counts For |
+| Where | What the Memory Counts For |
 | --- | --- |
-| **The device**, whose stock system sets `timestamp_type=global`. | The user: for 15 minutes every program of yours can run `sudo` without the password. `sudo -k` in Terminal ends that at once. |
-| Debian without that setting, a program without a terminal. | The program that started `sudo`: a second step of the same app doesn't ask, another app does. |
-| Debian without that setting, a program in a terminal. | The whole session of that terminal. |
-| A system with `timestamp_timeout=0`. | Nothing: the step is refused also after the right password, and the app says so. |
+| This is **the device**. Its stock system sets `timestamp_type=global`. | It counts for the user. For 15 minutes every program of yours can run `sudo` without the password. `sudo -k` in Terminal ends that at once. |
+| This is Debian without that setting, for a program without a terminal. | It counts for the program that started `sudo`. A second step of the same app doesn't ask, and another app does. |
+| This is Debian without that setting, for a program in a terminal. | It counts for the whole session of that terminal. |
+| This is a system with `timestamp_timeout=0`. | It counts for nothing. The step is refused also after the right password, and the app says so. |
 
 This was tried with `sudo` 1.9.16 of Debian trixie.
 
@@ -108,9 +108,9 @@ This was tried with `sudo` 1.9.16 of Debian trixie.
 
 ## Tested
 
-- **Headless** with a script in place of `sudo`.
-- **In a container** with the real `sudo` and `apt` of Debian trixie: a step of a helper, an install and a removal.
-- **On the device:** a wrong password, cancelling, the right one for a look for updates, an installation and two removals, Ctrl+P, and an
-  app switcher without a picture of the prompt.
+- **Headless:** The tests run with a script in place of `sudo`.
+- **In a Container:** A step of a helper, an install and a removal were tried with the real `sudo` and `apt` of Debian trixie.
+- **On the Device:** The tests covered a wrong password, cancelling, the right one for a look for updates, an installation and two removals,
+  Ctrl+P, and an App Switcher without a picture of the prompt.
 
 **Next:** [Sound, Light, Radios and Power](09-sound-light-and-radios.md) · **Back:** [Changing Qubix OS](../README.md)

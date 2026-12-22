@@ -1,6 +1,6 @@
 # Editor
 
-![A small program in Edit, with the cursor after the semicolon in line 5](../../pictures/editor-edit.png)
+![Edit shows a small program, with the cursor after the semicolon in line 5.](../../pictures/editor-edit.png)
 
 Editor writes notes and changes text files. It colours program code.
 
@@ -10,27 +10,27 @@ It has two sides. **View** is for reading: the letters F X Z C move. **Edit** is
 
 | Key in View | What It Does |
 | --- | --- |
-| **F X Z C** | Move |
-| **Enter** | Start Typing |
-| **Esc** | Leave Editor |
+| **F X Z C** | Move the cursor. |
+| **Enter** | Start typing. |
+| **Esc** | Leave Editor. |
 
 | Key in Edit | What It Does |
 | --- | --- |
-| **Fn+F X Z C** | Move |
-| **Esc** | Back to View. |
+| **Fn+F X Z C** | Move the cursor. |
+| **Esc** | Go back to View. |
 | **Tab** | Move the text in by four spaces. |
 | **Ctrl+Space** | Switch between English and [Chinese](../4-typing.md#chinese). |
 
 | Key in Both | What It Does |
 | --- | --- |
-| **Ctrl+S** | Save |
-| **Ctrl+Z** · **Ctrl+Y** | Undo · Redo |
-| **Ctrl+C** · **Ctrl+X** · **Ctrl+V** | Copy · cut · paste. Copy and cut take the whole line, or what you selected. |
-| **Ctrl+M** | Start to select: set a mark, then move. Ctrl+M again ends it. |
-| **Ctrl+F** | Find |
+| **Ctrl+S** | Save the file. |
+| **Ctrl+Z** · **Ctrl+Y** | Undo or redo. |
+| **Ctrl+C** · **Ctrl+X** · **Ctrl+V** | Copy, cut or paste. Copy and cut take the whole line, or what you selected. |
+| **Ctrl+M** | Start to select. Set a mark, then move. Ctrl+M again ends it. |
+| **Ctrl+F** | Find text. |
 | **Ctrl+G** | Go to a line by its number. |
-| **Ctrl+Tab** | The next open file. |
-| **Fn+L** · **Fn+M** | A page up · a page down. |
+| **Ctrl+Tab** | Go to the next open file. |
+| **Fn+L** · **Fn+M** | Go a page up or down. |
 
 ## How To
 
@@ -47,7 +47,7 @@ Select it in [Files](01-files.md) and press **Enter**. The names of the open fil
 
 ### Find and Replace
 
-![Find square: two matches in view, 3 of 3](../../pictures/editor-find.png)
+![The search for square has two matches in view, and stands at 3 of 3.](../../pictures/editor-find.png)
 
 1. Press **Ctrl+F** and type what you look for.
 2. Press **Enter** for the next place. The numbers say where you are, such as `3 / 3`.
@@ -64,17 +64,17 @@ lost.
 
 | What You See | What to Do |
 | --- | --- |
-| Letters Move the Cursor | You are in View. Press Enter. |
-| `Unsaved draft of` And a Name | Editor closed before you saved. **Enter** brings your text back, and Esc throws it away. |
+| Letters move the cursor. | You are in View. Press Enter. |
+| You see `Unsaved draft of` and a name. | Editor closed before you saved. **Enter** brings your text back, and Esc throws it away. |
 | `It is larger than 256 KiB.` | The file is too large for Editor. |
 | `It has NUL bytes, so it isn't text.` | Editor opens only text, not pictures or songs. |
 | `6 files are open already` | Leave Editor and open the file again. |
 
 ## Good to Know
 
-- **Files:** the tile opens `~/notes.md`. Unsaved work is kept in `~/.local/state/qubix/editor`, about three seconds after
+- **Files:** The tile opens `~/notes.md`. Unsaved work is kept in `~/.local/state/qubix/editor`, about three seconds after
   your last change.
-- **Limits:** text files up to 256 KiB, and six open files.
-- **Colours** for Zig, C, C++, Rust, OCaml, Python, shell scripts, Markdown, JSON, TOML and YAML.
+- **Limits:** Editor opens text files up to 256 KiB, and up to six at once.
+- **Colours:** Editor colours Zig, C, C++, Rust, OCaml, Python, shell scripts, Markdown, JSON, TOML and YAML.
 
 **Next:** [Calculator](03-calculator.md) · **Back:** [The Apps](README.md)
