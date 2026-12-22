@@ -402,6 +402,13 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
             const controls = controlsOf(app) orelse continue;
             if (controls.handleKey(event.key)) |level| LevelNotice.show(&notice, app, level, now);
         }
+        // The system measures how long Esc and Tab are down. The time that passed before a key must not
+        // count for it, as it would when the next tick brought both.
+        if (keeps_open and has_ticks and !manual_clock and event == .key) if (ticked_at) |before| {
+            const at = std.Io.Clock.awake.now(io).toMilliseconds();
+            ticked_at = at;
+            if (at > before and try tickApp(io, host, environment, &held, app, @intCast(at - before))) return;
+        };
         if (event == .key) {
             const key = held.filter(event.key) orelse continue;
             if (advice.is_open) {

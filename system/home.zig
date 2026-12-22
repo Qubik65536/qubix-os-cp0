@@ -840,7 +840,7 @@ test "an official app with the name of another has its own tile and its own favo
 test "a hidden tile goes, and Reset Home brings everything back after asking" {
     var home: Home = .{};
     try std.testing.expect(home.select("key-lab"));
-    try std.testing.expect(try chooseEntry(&home, .hide) == .ordered);
+    try std.testing.expect(try chooseEntry(&home, .hide) == .hidden);
     try expectSelected(&home, 4, "bank-shot");
     // Its favourite and the tour still find it.
     try std.testing.expectEqualStrings("key-lab", home.find("key-lab").?.name);
@@ -856,6 +856,24 @@ test "a hidden tile goes, and Reset Home brings everything back after asking" {
     try std.testing.expect(press(&home, .enter) == .ordered);
     try std.testing.expect(home.layout.isSame(&layouts.initial));
     try expectSelected(&home, 4, "bank-shot");
+}
+
+test "Remove comes into the open menu without moving the selection, and goes with the menu" {
+    var home: Home = .{};
+    home.setRemovable(true); // the menu has closed meanwhile
+    try std.testing.expect(!home.removable);
+    pressKeys(&home, "c");
+    home.openMenu();
+    pressKeys(&home, "xxx");
+    var buffer: [max_entries]Entry = undefined;
+    try std.testing.expectEqual(Entry.reset, home.entries(&buffer)[home.menu.selected]);
+    home.setRemovable(true);
+    try std.testing.expectEqual(Entry.reset, home.entries(&buffer)[home.menu.selected]);
+    try std.testing.expectEqualSlices(Entry, &.{ .move, .favourite, .hide, .remove, .reset }, home.entries(&buffer));
+    pressKeys(&home, "f");
+    try std.testing.expect(press(&home, .enter) == .remove);
+    home.cancel();
+    try std.testing.expect(!home.removable);
 }
 
 test "a new list keeps the order and the selection, and undoes a move in progress" {
@@ -902,7 +920,7 @@ test "Reset Home takes the official apps from before off Home again, and keeps a
     try std.testing.expect(!home.select("official:dice"));
     home.unhide("official:dice");
     try std.testing.expect(home.select("pet"));
-    try std.testing.expect(try chooseEntry(&home, .hide) == .ordered);
+    try std.testing.expect(try chooseEntry(&home, .hide) == .hidden);
     try expectSelected(&home, 5, "Dice Cup");
     _ = try chooseEntry(&home, .reset);
     pressKeys(&home, "c");

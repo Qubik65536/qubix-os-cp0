@@ -386,7 +386,7 @@ test "the selection stays on its app when the apps are read again" {
     try expectInView(&all, 3);
 }
 
-test "a removed app comes at the end in the colour for disabled things, and doesn't open" {
+test "a removed app comes at the end in the colour for disabled things, and Enter opens its menu" {
     const layout = Layout.arrange(&.{ .{ .name = "settings" }, .{ .name = "zebra" } }, "").layout;
     const removed = [_]App{.{ .id = "official:lens", .name = "Camera" }};
     var all: All = .{ .removed = &removed };
@@ -404,5 +404,5 @@ test "a removed app comes at the end in the colour for disabled things, and does
     pressKeys(&all, &layout, "cc");
     try std.testing.expectEqualStrings("Camera", all.app(&layout).name);
     try std.testing.expectEqual(null, all.listed(&layout));
-    try std.testing.expect(press(&all, &layout, .{ .named = .enter }) == .none);
+    try std.testing.expectEqual(0, press(&all, &layout, .{ .named = .enter }).menu);
 }
