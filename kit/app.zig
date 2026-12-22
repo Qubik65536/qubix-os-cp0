@@ -21,6 +21,10 @@
 //!
 //! `tick` may also return a kit.Action, such as .quit when the shell in Terminal has ended.
 //!
+//! After a tick the runtime builds a frame, and shows it if it differs from the last one. An app
+//! whose ticks often change nothing, such as Music while it is paused, can say so and save that
+//! work: `pub fn changed(self: *App) bool` is asked after each tick, and false skips the frame.
+//!
 //! An app that wants to act before the first event, such as Qubix OS opening an app at once,
 //! has `pub fn start(self: *App) kit.Action`.
 //!
@@ -257,6 +261,11 @@ fn tickApp(io: std.Io, host: *Host, environment: *Environment, held: *HeldKeys, 
     return false;
 }
 
+/// Whether the last tick changed what the app shows.
+fn needsFrameAfterTick(app: anytype) bool {
+    return if (@hasDecl(std.meta.Child(@TypeOf(app)), "changed")) app.changed() else true;
+}
+
 /// A notice of a new volume or brightness, which the runtime shows over the app for a moment.
 const LevelNotice = struct {
     level: events.Level,
@@ -346,7 +355,7 @@ fn loop(io: std.Io, host: *Host, environment: *Environment, app: anytype, manual
                 if (elapsed >= interval) {
                     if (try tickApp(io, host, environment, &held, app, @intCast(elapsed))) return;
                     ticked_at = now;
-                    needs_frame = true;
+                    if (needsFrameAfterTick(app)) needs_frame = true;
                     continue;
                 }
                 timeout_ms = interval - elapsed;
@@ -444,6 +453,22 @@ pub fn run(init: std.process.Init, app: anytype) !void {
     if (host == .linux) if (settings.path(init.environ_map, &settings_path)) |saved|
         environment.apply(.{ .theme = settings.load(io, saved).theme });
     try loop(io, &host, &environment, app, manual_clock);
+}
+
+test "an app can say that a tick changed nothing" {
+    const Plain = struct {};
+    const Quiet = struct {
+        is_dirty: bool = false,
+
+        pub fn changed(self: *@This()) bool {
+            return self.is_dirty;
+        }
+    };
+    var plain: Plain = .{};
+    var quiet: Quiet = .{};
+    try std.testing.expect(needsFrameAfterTick(&plain) and !needsFrameAfterTick(&quiet));
+    quiet.is_dirty = true;
+    try std.testing.expect(needsFrameAfterTick(&quiet));
 }
 
 test "the environment follows the events" {

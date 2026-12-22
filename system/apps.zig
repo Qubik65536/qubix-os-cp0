@@ -6,7 +6,7 @@ const kit = @import("kit");
 
 /// The kinds of the apps that come with the system. Each has a page of its own on Home, in this
 /// order.
-pub const Kind = enum { system, hardware, tools, code, games, demos };
+pub const Kind = enum { system, hardware, media, tools, code, games, demos };
 
 /// Starts the id of an official app. No other app may have a name that starts like this.
 pub const official_prefix = "official:";
@@ -129,14 +129,16 @@ pub const bundled = [_]App{
     .{ .kind = .hardware, .icon = .nfc, .name = "nfc" },
     .{ .kind = .hardware, .icon = .infrared, .name = "infrared" },
 
+    // Music and the tracker keep playing, and the recorder keeps recording.
+    .{ .kind = .media, .icon = .music, .name = "music", .background = true },
+    // It lets go of the camera out of the front, and finishes a photo. Paused, it couldn't.
+    .{ .kind = .media, .icon = .camera, .name = "camera", .background = true },
+    .{ .kind = .media, .icon = .recorder, .name = "recorder", .background = true },
+    .{ .kind = .media, .icon = .scope, .name = "scope" },
+    .{ .kind = .media, .icon = .tracker, .name = "tracker", .background = true },
+
     .{ .kind = .tools, .icon = .store, .name = "store" },
     .{ .kind = .tools, .icon = .calculator, .name = "calculator" },
-    // It lets go of the camera out of the front, and finishes a photo. Paused, it couldn't.
-    .{ .kind = .tools, .icon = .camera, .name = "camera", .background = true },
-    // The recorder keeps recording, and the tracker keeps playing.
-    .{ .kind = .tools, .icon = .recorder, .name = "recorder", .background = true },
-    .{ .kind = .tools, .icon = .scope, .name = "scope" },
-    .{ .kind = .tools, .icon = .tracker, .name = "tracker", .background = true },
 
     .{ .kind = .code, .icon = .editor, .name = "editor" },
     .{ .kind = .code, .icon = .python, .name = "python" },

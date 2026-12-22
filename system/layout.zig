@@ -450,30 +450,40 @@ fn sample(comptime count: usize) [count]App {
 test "Home starts with a page for each kind, then the installed apps" {
     const list = apps.bundled ++ [_]App{ .{ .name = "alpha" }, .{ .name = "beta" } };
     const arranged = Layout.arrange(&list, "");
-    try std.testing.expectEqual(6, arranged.layout.count);
+    try std.testing.expectEqual(7, arranged.layout.count);
     try expectPage(&arranged.layout, 0, &.{ "settings", "files", "terminal", "network", "ssh", "tailscale" });
     try expectPage(&arranged.layout, 1, &.{ "keyboard", "gps", "messages", "listener", "nfc", "infrared" });
-    try expectPage(&arranged.layout, 2, &.{ "store", "calculator", "camera", "recorder", "scope", "tracker" });
-    try expectPage(&arranged.layout, 3, &.{ "editor", "python", "ocaml", "rust", "go" });
-    try expectPage(&arranged.layout, 4, &.{ "trace", "bank-shot", "key-lab" });
-    try expectPage(&arranged.layout, 5, &.{ "alpha", "beta" });
+    try expectPage(&arranged.layout, 2, &.{ "music", "camera", "recorder", "scope", "tracker" });
+    try expectPage(&arranged.layout, 3, &.{ "store", "calculator" });
+    try expectPage(&arranged.layout, 4, &.{ "editor", "python", "ocaml", "rust", "go" });
+    try expectPage(&arranged.layout, 5, &.{ "trace", "bank-shot", "key-lab" });
+    try expectPage(&arranged.layout, 6, &.{ "alpha", "beta" });
     // The first start keeps which official apps were there, also when there are none.
     try std.testing.expect(arranged.is_new);
     try std.testing.expect(Layout.arrange(&apps.bundled, "").is_new);
-    try std.testing.expectEqual(5, initial.count);
+    try std.testing.expectEqual(6, initial.count);
 }
 
 test "the text brings the same order back" {
     const list = apps.bundled ++ [_]App{ .{ .name = "Ink, slowly" }, .{ .name = "hello world" } };
     var layout = Layout.arrange(&list, "").layout;
     layout.hide(layout.placeOf(layout.find("scope").?).?);
-    _ = layout.carry(.{ .page = 5, .slot = 1 }, .right);
+    _ = layout.carry(.{ .page = 6, .slot = 1 }, .right);
     var buffer: [max_text]u8 = undefined;
     const text = try textOf(&layout, &buffer);
     const again = Layout.arrange(&list, text);
     try std.testing.expect(!again.is_new);
     try std.testing.expect(again.layout.isSame(&layout));
     try std.testing.expect(std.mem.endsWith(u8, text, "page Ink  slowly\npage hello world\nhidden scope\nbefore\n"));
+}
+
+test "an order from before Music came stays, and Music joins it" {
+    const old = "page settings, files, terminal, network, ssh, tailscale\npage keyboard, gps, messages, listener, nfc, infrared\n" ++
+        "page tracker, store, calculator, camera, recorder, scope\npage editor, python, ocaml, rust, go\npage trace, bank-shot, key-lab\n";
+    const layout = Layout.arrange(&apps.bundled, old).layout;
+    try expectWhole(&layout);
+    try expectPage(&layout, 2, &.{ "tracker", "store", "calculator", "camera", "recorder", "scope" });
+    try std.testing.expect(layout.placeOf(layout.find("music").?) != null);
 }
 
 test "an official app keeps its place by its id, whatever its name" {
@@ -680,7 +690,7 @@ test "Settings and the last tile can't be hidden, and a hidden app comes back" {
     try expectWhole(&layout);
     layout.show(scope);
     // On the page of its kind again, at its end.
-    try std.testing.expectEqual(Place{ .page = 2, .slot = 5 }, layout.placeOf(scope).?);
+    try std.testing.expectEqual(Place{ .page = 2, .slot = 4 }, layout.placeOf(scope).?);
     const list = sample(2);
     layout = Layout.arrange(&list, "hidden a").layout;
     try std.testing.expect(!layout.canHide(.{}));

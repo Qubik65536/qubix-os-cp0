@@ -274,7 +274,7 @@ test "names that start with the query come first, apps before settings" {
     var buffer: [max_results]Result = undefined;
     const found = names(&search, &buffer);
     // Apps in the order Home starts with, then settings, then names with an s further in.
-    for ([_][]const u8{ "settings", "ssh", "store", "scope", "Screen timeout" }, found[0..5]) |expected, name|
+    for ([_][]const u8{ "settings", "ssh", "scope", "store", "Screen timeout" }, found[0..5]) |expected, name|
         try std.testing.expectEqualStrings(expected, name);
     try std.testing.expectEqualStrings("files", found[5]); // has an s at its end
 }

@@ -763,6 +763,17 @@ test "a hint bar that has no room for all keeps the last hint, and says so" {
     try std.testing.expectEqual(2, fits.fittingHints().len);
     fits.end();
     try std.testing.expectEqual(0, limits.take().count());
+    // Tighter gaps make room for more.
+    const four = [_]widgets.Hint{ .{ .key = "spc", .action = "pause" }, .{ .key = "z/c", .action = "skip" }, .{ .key = "ent", .action = "songs" }, .{ .key = "s", .action = "source" } };
+    for ([_]bool{ false, true }) |is_tight| {
+        var bar: Ui = .begin(&canvas, context(&default_theme));
+        bar.hints(&four);
+        if (is_tight) bar.tightHints();
+        const count: usize = if (is_tight) 4 else 3;
+        try std.testing.expectEqual(count, bar.fittingHints().len);
+        bar.end();
+    }
+    _ = limits.take();
 }
 
 test "HeldKeys says when more keys are down than it follows, and makes room" {

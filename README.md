@@ -14,8 +14,8 @@ Rust or OCaml.
 - **Home, All apps, Search, Quick Controls, the lock screen, the app switcher and help on Fn+H**,
   in two themes, with English and Pinyin typing.
 - **A first version of every app:** Settings, Files, Terminal, Network, SSH, Tailscale, Keyboard,
-  GPS, Messages, the Sub-GHz listener, NFC, Infrared, Calculator, Editor, Recorder, Scope,
-  Tracker, Camera, Python, OCaml, Rust, Go, Store, and three games.
+  GPS, Messages, the Sub-GHz listener, NFC, Infrared, Calculator, Editor, Music, Recorder,
+  Scope, Tracker, Camera, Python, OCaml, Rust, Go, Store, and three games.
 - **An emulator** with all 46 keys of the device, for macOS, Linux and Windows. It is built and
   tested on all three, but has only been used on macOS.
 - **`./qubix`**, a command that creates apps, installs them in the emulator and on a device, and

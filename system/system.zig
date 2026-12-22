@@ -1001,7 +1001,7 @@ test "an installed app runs, and Home has its tile selected" {
     const action = system.handleKey(.{ .key = .{ .named = .enter }, .down = true });
     try std.testing.expectEqualStrings("/apps/pet/app", action.open.path);
     try std.testing.expect(system.screen == .home);
-    try std.testing.expectEqual(5, system.home.place.page);
+    try std.testing.expectEqual(6, system.home.place.page);
 }
 
 test "an app can be opened at start" {
@@ -1521,8 +1521,8 @@ test "the order and the hidden apps are kept in home.conf, and a new app comes l
     again.loadOrder(&second, saved);
     try std.testing.expect(again.home.layout.isSame(&system.home.layout));
     try std.testing.expectEqualStrings("files", again.home.app().name);
-    try std.testing.expectEqualStrings("zebra", again.home.layout.at(.{ .page = 5 }).name);
-    try std.testing.expectEqualStrings("alpha", again.home.layout.at(.{ .page = 5, .slot = 1 }).name);
+    try std.testing.expectEqualStrings("zebra", again.home.layout.at(.{ .page = 6 }).name);
+    try std.testing.expectEqualStrings("alpha", again.home.layout.at(.{ .page = 6, .slot = 1 }).name);
 }
 
 test "Quick Controls and the orange keys act on the device, whose own levels show" {

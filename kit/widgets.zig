@@ -61,7 +61,7 @@ pub const BarSpacing = struct {
 };
 
 /// The room a hint takes in the hint bar: its badge, a gap, its action and a wider gap.
-fn hintWidthWith(hint: Hint, spacing: BarSpacing) i32 {
+pub fn hintWidthWith(hint: Hint, spacing: BarSpacing) i32 {
     return mono.measure(hint.key) + 8 + spacing.action + mono.measure(hint.action) + spacing.hint;
 }
 

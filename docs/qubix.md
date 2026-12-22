@@ -300,6 +300,7 @@ samples to work with. Paths count from `emulator/` when you use `cargo run` ther
 | NFC | `QUBIX_NFC_SIM=../apps/nfc/sample/tags` and `QUBIX_MUSIC=../apps/nfc/sample/music` |
 | Infrared | `QUBIX_IR_SIM=../apps/infrared/src/remote.ir` |
 | Recorder, Scope | `QUBIX_AUDIO_IN=tone:440` |
+| Music | `QUBIX_MUSIC=` and a folder of songs. An empty folder gives invented songs |
 | Network | `QUBIX_LINUX_ROOT=../apps/network/sample` |
 | Tailscale | `QUBIX_TAILSCALE_SAMPLE=../apps/tailscale/sample` |
 | Store | `QUBIX_STORE=../apps/store/sample/store` |

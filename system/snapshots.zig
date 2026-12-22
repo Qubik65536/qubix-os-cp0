@@ -33,6 +33,7 @@ const Infrared = @import("infrared").Infrared;
 const Camera = @import("camera").Camera;
 const Recorder = @import("recorder").Recorder;
 const scope_screen = @import("scope");
+const music_screen = @import("music");
 const Store = @import("store").Store;
 const Layout = @import("layout.zig").Layout;
 const Removing = @import("removing.zig").Removing;
@@ -138,6 +139,19 @@ const Picture = enum {
     scope_tuner,
     scope_wave,
     scope_spectrum,
+    music_cassette,
+    music_record,
+    music_minimal,
+    music_paused,
+    music_remote_cassette,
+    music_remote_record,
+    music_remote_minimal,
+    music_songs,
+    music_sources,
+    music_visible,
+    music_question,
+    music_empty,
+    music_no_cover,
     store,
     store_details,
     store_official,
@@ -179,7 +193,7 @@ const tour_lessons = "key down enter\n" ++ "key down shift+a\n" ++ typed("b") ++
     typed("a") ++ "key down shift+h\n" ++ drafted("i ") ++ "key down shift+q\n" ++ drafted("ubix") ++ "key down sym+!\nkey down enter\n" ++
     "key down c\nkey down space\nkey down enter\nkey down f\nkey down down\nkey down enter\n";
 /// From page one to the demos, then over the two of them to the installed apps.
-const demo_page = repeated(second_page, 5);
+const demo_page = repeated(second_page, 6);
 const installed_page = demo_page ++ "key down right\nkey down right\n";
 /// The menu of the selected tile, with an entry further down chosen.
 const menu_hide = tab ++ "key down x\nkey down x\nkey down enter\n";
@@ -361,7 +375,7 @@ const snapshots = [_]Snapshot{
     .{ .name = "home-official-move", .events = device ++ installed_page ++ "key down x\n" ++ tab ++ "key down enter\nkey down c\n", .apps = .official, .in_documents = false },
     .{ .name = "search-official-orange", .events = device ++ "theme orange\nkey down space\nkey down d\nkey down i\nkey down c\n", .apps = .official, .in_documents = false },
     .{ .name = "search-official", .events = device ++ "key down space\nkey down t\nkey down i\nkey down d\n", .apps = .official, .in_documents = false },
-    .{ .name = "home-many", .events = device ++ repeated(second_page, 6), .apps = .many },
+    .{ .name = "home-many", .events = device ++ repeated(second_page, 7), .apps = .many },
     .{ .name = "home-menu", .events = device ++ "key down c\n" ++ tab },
     .{ .name = "home-menu-orange", .events = device ++ "theme orange\n" ++ installed_page ++ "key down right\n" ++ tab ++ "wait 2500\n", .apps = .installed, .in_documents = false },
     .{ .name = "home-move", .events = device ++ "key down c\n" ++ tab ++ "key down enter\nkey down c\nkey down c\n" },
@@ -479,6 +493,24 @@ const snapshots = [_]Snapshot{
     .{ .name = "scope", .events = device, .picture = .scope_tuner },
     .{ .name = "scope-wave", .events = device, .picture = .scope_wave },
     .{ .name = "scope-spectrum", .events = device, .picture = .scope_spectrum },
+    .{ .name = "music-cassette", .events = device, .picture = .music_cassette },
+    .{ .name = "music-cassette-orange", .events = device ++ "theme orange\n", .picture = .music_cassette },
+    .{ .name = "music-record", .events = device, .picture = .music_record },
+    .{ .name = "music-record-orange", .events = device ++ "theme orange\n", .picture = .music_record, .in_documents = false },
+    .{ .name = "music-minimal", .events = device, .picture = .music_minimal },
+    .{ .name = "music-minimal-orange", .events = device ++ "theme orange\n", .picture = .music_minimal, .in_documents = false },
+    .{ .name = "music-paused", .events = device, .picture = .music_paused, .in_documents = false },
+    .{ .name = "music-remote-cassette", .events = device, .picture = .music_remote_cassette, .in_documents = false },
+    .{ .name = "music-remote-record", .events = device, .picture = .music_remote_record },
+    .{ .name = "music-remote-minimal", .events = device, .picture = .music_remote_minimal, .in_documents = false },
+    .{ .name = "music-songs", .events = device, .picture = .music_songs },
+    .{ .name = "music-songs-orange", .events = device ++ "theme orange\n", .picture = .music_songs, .in_documents = false },
+    .{ .name = "music-sources", .events = device, .picture = .music_sources, .in_documents = false },
+    .{ .name = "music-visible", .events = device, .picture = .music_visible },
+    .{ .name = "music-question", .events = device, .picture = .music_question },
+    .{ .name = "music-question-orange", .events = device ++ "theme orange\n", .picture = .music_question, .in_documents = false },
+    .{ .name = "music-empty", .events = device, .picture = .music_empty, .in_documents = false },
+    .{ .name = "music-no-cover", .events = device, .picture = .music_no_cover },
     .{ .name = "store", .events = device, .picture = .store },
     .{ .name = "store-details", .events = device, .picture = .store_details },
     .{ .name = "store-official", .events = device, .picture = .store_official },
@@ -546,6 +578,7 @@ var infrared: Infrared = undefined;
 var camera: Camera = undefined;
 var recorder: Recorder = undefined;
 var scope: scope_screen.Scope = undefined;
+var music: music_screen.Music = undefined;
 var store: Store = undefined;
 var removing: Removing = undefined;
 var frame_buffer: [kit.max_frame_size]u8 = undefined;
@@ -742,6 +775,12 @@ fn renderPicture(io: std.Io, picture: Picture, context: kit.Context) !void {
                 else => .spectrum,
             });
             scope.render(&canvas, context);
+        },
+        .music_cassette, .music_record, .music_minimal, .music_paused, .music_remote_cassette, .music_remote_record, .music_remote_minimal, .music_songs, .music_sources, .music_visible, .music_question, .music_empty, .music_no_cover => {
+            // Both lists have the same names, but for the start.
+            const name = @tagName(picture)["music_".len..];
+            music_screen.showExample(&music, io, std.meta.stringToEnum(music_screen.Example, name).?);
+            music.render(&canvas, context);
         },
         .python_prompt, .go_prompt => {
             runner.io = io;

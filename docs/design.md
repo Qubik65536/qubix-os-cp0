@@ -18,6 +18,7 @@ Sketches illustrate planned features. Last change: Dec 21, 2026.
 [Keyboard and mouse](#keyboard-and-mouse) ·
 [Infrared remote](#infrared-remote) · [Voice recorder](#voice-recorder) ·
 [Audio scope](#audio-scope) · [Chiptune tracker](#chiptune-tracker) ·
+[Music](#local-music-and-bluetooth-receiver) ·
 [LoRa text and voice](#lora-text-and-voice) · [GPS](#gps-track-logging) ·
 [Sub-GHz listener](#sub-ghz-listener) · [NFC](#nfc) ·
 [Simplified Chinese input](#simplified-chinese-input) · [Python](#python) · [Store](#store) · [Camera](#camera) ·
@@ -112,11 +113,14 @@ the system have a page for each kind, in this order:
 | --- | --- |
 | System | settings, files, terminal, network, ssh, tailscale |
 | Radio and hardware | keyboard, gps, messages, listener, nfc, infrared |
-| Media | music (*not built yet*), camera, recorder, scope, tracker |
+| Media | music, camera, recorder, scope, tracker |
 | Tools | store, calculator |
 | Code | editor, python, ocaml, rust, go |
 | Games | trace, bank-shot, key-lab |
 | Demos | catalogue, christmas-tree |
+
+Media and Tools were one page until Music came. If you had changed the order before, it stays, and
+Music joins it on a page with room.
 
 The page of demos shows only the demos that were built with the system.
 [Installed apps](#installed-apps) come after these pages, the newest last, and so do
@@ -334,6 +338,7 @@ brightness keys still change the CardputerZero. No installed app can ask for thi
 | [Home](#home) | A | [All apps](#all-apps); A there goes back |
 | [Search](#settings-in-search) | Fn+F / Fn+X · Fn+L / Fn+M | Move up / down one result or three results |
 | [Recorder](#voice-recorder) | R or Space | Start or save a recording |
+| [Music](#local-music-and-bluetooth-receiver) | Space, Z/C, Enter, S, V | Pause, skip, open the songs, the sources, change the look |
 | [Infrared](#infrared-remote) | Tap Tab / N | Next remote / next page |
 | [Launcher and apps](#esc-and-tab) | Hold Tab / Esc for 3 s | Lock / go Home |
 | Everywhere | Fn+H | Help for the current screen |
@@ -535,8 +540,8 @@ the device state of the system.
 An app that works in the background has a line `background = yes` in its `app.conf`.
 It keeps running when it leaves the front, but draws nothing and gets no keys until it
 comes back. Every other app is paused. Of the built-in apps, GPS keeps recording,
-Messages keeps receiving, Terminal keeps its jobs running, the recorder keeps recording
-and the tracker keeps playing. Camera finishes saving a photo and frees the camera for other
+Messages keeps receiving, Terminal keeps its jobs running, the recorder keeps recording,
+and Music and the tracker keep playing. Camera finishes saving a photo and frees the camera for other
 programs. A Zig app can have `focused` to know when it leaves the
 front and comes back ([how it works](how-it-works.md#how-an-app-works)).
 
@@ -3359,12 +3364,19 @@ input methods and account setup still need [device tests](device.md#to-check).
 
 ### Local music and Bluetooth receiver
 
-**Decided on Dec 22, 2026; not built yet.** **Music** plays the songs on the device, and it plays what
+**Built on Dec 22, 2026; not yet tried on the device.** **Music** plays the songs on the device, and it plays what
 another device sends over Bluetooth: a laptop, a phone, a tablet or another computer. The app calls these
 two its **sources**.
 
 **The player** opens first. It shows the cover, the title, the artist, the time and the volume. It has three
 looks, and `V` changes from one to the next and names it. Music keeps the look for the next time.
+All songs and covers in these pictures are invented.
+
+| Cassette | Record | Minimal |
+| --- | --- | --- |
+| ![Night Bus on the label of a cassette, with its cover beside it](pictures/music-cassette.png) | ![The cover as a sleeve with a record half out of it](pictures/music-record.png) | ![The cover on the left, and the title in large letters beside it](pictures/music-minimal.png) |
+| **In orange** | **No cover** | **From another device** |
+| ![The cassette in the orange theme, with the same colours in the cover](pictures/music-cassette-orange.png) | ![A note on a tile in the place of the cover](pictures/music-no-cover.png) | ![Glass Garden from Sample Laptop on the record](pictures/music-remote-record.png) |
 
 | Look | What it shows |
 | --- | --- |
@@ -3381,11 +3393,22 @@ looks, and `V` changes from one to the next and names it. Music keeps the look f
 | S | the sources |
 | V | the look |
 
+Z in the first three seconds goes to the song before, and later to the start of this one. The songs
+play in the order of the list, one after the other without a gap, and stop at its end.
+
 Nothing moves while the music is paused, and nothing is drawn while the app isn't in front.
 The music goes on when you go Home, and the [app switcher](#app-switcher) shows that it plays.
 
 **The songs** are a list with a small cover, title, artist and length for each. They come from the Music
-folder of the user and the folders in it, sorted by artist, album and track.
+folder of the user and the folders in it, sorted by artist, album and track. The folder is
+`~/Music`, or the one that the desktop has set. The files are MP3, FLAC, Ogg, Opus, M4A and WAV.
+Music reads up to 5000 songs in up to 2000 folders, 10 deep. It says when there are more. It skips
+links that lead out of the folder. A file that can't be played is named and skipped, and after ten of
+those in a row Music stops.
+
+![The list of songs with small covers in their own colours, and Night Bus selected](pictures/music-songs.png)
+
+Playing needs `ffmpeg`, which the stock device has. Without it Music says what to install.
 
 **Covers** always keep their own colours and their whole picture (decided on Dec 22, 2026). Music only makes
 them smaller, and never recolours, dots or cuts them. One that isn't square gets empty space beside it. The
@@ -3395,17 +3418,32 @@ which doesn't pretend to be a cover.
 
 **The sources** are Songs here and Bluetooth.
 
+| Visible to others | A new device asks |
+| --- | --- |
+| ![Bluetooth, visible for 2:58, and the name to choose on the other device](pictures/music-visible.png) | ![Let Sample Laptop play music here? It must show the code 482 913 too](pictures/music-question.png) |
+
 - Enter on Bluetooth makes the device visible to others for 3 minutes, and only then. It says how
   to connect: open Bluetooth on the other device and choose this one's name.
-- A new device can play only after you allow it. Both screens show the same code.
+- Bluetooth is as before once a device has connected, when you press Enter again, when you go Home,
+  when you quit, and at the next start if Music crashed.
+- A new device can play only after you allow it. Both screens show the same code. No answer for 55
+  seconds means no. The bond with a device that you refuse is removed, and it can't ask again
+  until you make this one visible again.
+- An allowed device may send music and take the keys for pause and skip, and nothing else. Music
+  doesn't mark it as trusted, as that would open every service to it.
 - A song that plays here pauses when the other device starts. The keys for pause and skip then
   act on the other device.
 - Unplugging the headphones pauses the song, and mutes a stream from another device, so the
-  speaker never starts by surprise.
+  speaker never starts by surprise. Space goes on.
+- Music never turns a radio on or off. When Bluetooth is off, blocked or not there, it says so.
+
+Tested with invented songs and a stand-in for Bluetooth, and in a container of Debian 13 with ffmpeg,
+PipeWire, a real D-Bus and a stand-in for BlueZ, Linux's Bluetooth service. **To try on the device:**
+the sound, a real laptop and phone, the unplugged headphones, and how much of the processor it takes
+([hardware tests](hardware-tests.md#8-music)).
 
 The [Bluetooth A2DP sink role](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html)
-does the receiving. Test it and the [headphone jack](device.md#official) on the device.
-[NFC music cards](#nfc) can open an album for playback.
+does the receiving. *Planned:* [NFC music cards](#nfc) can open an album for playback.
 
 ### CC1101 cap ideas
 

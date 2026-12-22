@@ -55,6 +55,41 @@ pub fn data(environment: *const Map, name: []const u8, buffer: []u8) ?[]const u8
     return inBase(environment, "XDG_DATA_HOME", ".local/share", name, buffer);
 }
 
+/// The folder that a line of user-dirs.dirs gives, such as XDG_MUSIC_DIR="$HOME/Music".
+fn userFolder(text: []const u8, name: []const u8, home_folder: []const u8, buffer: []u8) ?[]const u8 {
+    var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t");
+        if (!std.mem.startsWith(u8, line, name) or line.len == name.len or line[name.len] != '=') continue;
+        const value = std.mem.trim(u8, line[name.len + 1 ..], "\"");
+        const in_home = "$HOME/";
+        // The file has a path in the home folder or a whole one, and nothing else.
+        if (std.mem.startsWith(u8, value, in_home)) return std.fmt.bufPrint(buffer, "{s}/{s}", .{ home_folder, value[in_home.len..] }) catch null;
+        return if (std.mem.startsWith(u8, value, "/") and value.len > 1) std.fmt.bufPrint(buffer, "{s}", .{value}) catch null else null;
+    }
+    return null;
+}
+
+/// The user's folder of music: QUBIX_MUSIC, for samples. Else Music in QUBIX_HOME. Else the one
+/// of the XDG user folders, from XDG_MUSIC_DIR or from ~/.config/user-dirs.dirs, or ~/Music.
+pub fn music(io: std.Io, environment: *const Map, buffer: []u8) ?[]const u8 {
+    if (nonEmpty(environment.get("QUBIX_MUSIC"))) |folder| return folder;
+    const home_folder = home(environment) orelse return null;
+    if (nonEmpty(environment.get("QUBIX_HOME")) == null) {
+        if (nonEmpty(environment.get("XDG_MUSIC_DIR"))) |folder| return folder;
+        var path_buffer: [1024]u8 = undefined;
+        const path = if (nonEmpty(environment.get("XDG_CONFIG_HOME"))) |folder|
+            std.fmt.bufPrint(&path_buffer, "{s}/user-dirs.dirs", .{folder})
+        else
+            std.fmt.bufPrint(&path_buffer, "{s}/.config/user-dirs.dirs", .{home_folder});
+        var text: [4096]u8 = undefined;
+        if (std.Io.Dir.cwd().readFile(io, path catch return null, &text) catch null) |found| {
+            if (userFolder(found, "XDG_MUSIC_DIR", home_folder, buffer)) |folder| return folder;
+        }
+    }
+    return std.fmt.bufPrint(buffer, "{s}/Music", .{home_folder}) catch null;
+}
+
 /// PATH with ~/.local/bin in front, where a user puts programs of their own, such as yaegi. A
 /// login shell adds it, but a service starts Qubix without one. Null when nothing changes.
 pub fn withUserPrograms(allocator: std.mem.Allocator, environment: *const Map) !?[]const u8 {
@@ -113,6 +148,26 @@ test "data goes to the data folder" {
     try std.testing.expectEqualStrings("/home/pi/.local/share/qubix/rime", data(&environment, "rime", &buffer).?);
     try environment.put("XDG_DATA_HOME", "/data");
     try std.testing.expectEqualStrings("/data/qubix/rime", data(&environment, "rime", &buffer).?);
+}
+
+test "the music folder is the user's, wherever that is" {
+    const text = "# made by the desktop\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_MUSIC_DIR=\"$HOME/Musik\"\n";
+    var buffer: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("/home/pi/Musik", userFolder(text, "XDG_MUSIC_DIR", "/home/pi", &buffer).?);
+    try std.testing.expectEqualStrings("/media/music", userFolder("XDG_MUSIC_DIR=\"/media/music\"", "XDG_MUSIC_DIR", "/home/pi", &buffer).?);
+    for ([_][]const u8{ "", "XDG_MUSIC_DIR", "XDG_MUSIC_DIR=\"music\"", "XDG_MUSIC_DIR=\"/\"" }) |line| try std.testing.expectEqual(null, userFolder(line, "XDG_MUSIC_DIR", "/home/pi", &buffer));
+    var environment: Map = .init(std.testing.allocator);
+    defer environment.deinit();
+    const io = std.testing.io;
+    try std.testing.expectEqual(null, music(io, &environment, &buffer));
+    try environment.put("HOME", "/no/such/home");
+    try std.testing.expectEqualStrings("/no/such/home/Music", music(io, &environment, &buffer).?);
+    try environment.put("XDG_MUSIC_DIR", "/songs");
+    try std.testing.expectEqualStrings("/songs", music(io, &environment, &buffer).?);
+    try environment.put("QUBIX_HOME", "sample");
+    try std.testing.expectEqualStrings("sample/Music", music(io, &environment, &buffer).?);
+    try environment.put("QUBIX_MUSIC", "try");
+    try std.testing.expectEqualStrings("try", music(io, &environment, &buffer).?);
 }
 
 test "the user's own programs come first in PATH, once" {

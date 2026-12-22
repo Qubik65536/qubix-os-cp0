@@ -39,6 +39,8 @@ pub const audio = @import("audio.zig");
 pub const caps = @import("caps.zig");
 /// The text that apps copy and paste, shared by all of them.
 pub const clipboard = @import("clipboard.zig");
+/// A client for D-Bus, through which programs on Linux call each other, such as BlueZ.
+pub const dbus = @import("dbus.zig");
 /// Debian packages: valid names and versions, which version is newer, and what dpkg has installed.
 pub const debian = @import("debian.zig");
 /// The example of the system's tour that the app was opened for, and how it reports it done.
@@ -323,5 +325,5 @@ test "the C header declares every function that c_app.zig exports, and no other"
 
 test {
     @import("std").testing.refAllDecls(@This());
-    _ = .{ app, apt, audio, canvas, caps, child, clipboard, command, date, debian, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, png, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
+    _ = .{ app, apt, audio, canvas, caps, child, clipboard, command, date, dbus, debian, event, example, fitting, font, held_keys, helper, host, icon, input, input_method, keyboard, linux, marquee, password, paths, picture, pinyin, pinyin_client, pinyin_notice, pinyin_protocol, png, spi, text_field, theme, time, ui, utf8, wallpaper, wav, widgets, @import("text.zig") };
 }

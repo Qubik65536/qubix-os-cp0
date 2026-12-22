@@ -1,5 +1,5 @@
 //! Sound in and out, through the programs each system has, so that the kit needs no audio
-//! library: signed 16-bit mono samples at a rate the app chooses.
+//! library: signed 16-bit samples at a rate the app chooses, mono in and mono or stereo out.
 //!
 //! In: parec (pulseaudio-utils) on Linux writes the microphone's samples to its standard output.
 //! It records through PipeWire or PulseAudio, which know which card has the microphone; ALSA's
@@ -15,8 +15,10 @@
 //!
 //! Out: a player program. pacat on Linux, as on the device, or else aplay, and sox's play read
 //! samples on their standard input as the app makes them; afplay on macOS reads only files, so
-//! the app writes a clip. QUBIX_AUDIO_OUT=pacat, aplay, play or afplay chooses one, and none or off chooses
-//! silence on purpose, for tests. Without a player, sound is silent and `problem` says why.
+//! the app writes a clip. An app whose sound is too long for a clip, such as Music, sets
+//! `stream_only`, and ffmpeg then plays on macOS. QUBIX_AUDIO_OUT=pacat, aplay, play, ffmpeg or
+//! afplay chooses one, and none or off chooses silence on purpose, for tests. Without a player,
+//! sound is silent and `problem` says why.
 //!
 //! What was tried on a CardputerZero is in docs/device.md.
 
@@ -242,15 +244,15 @@ pub fn openSpec(io: std.Io, spec_text: ?[]const u8, device_name: ?[]const u8, ra
     return input;
 }
 
-pub const Player = enum { pacat, aplay, play, afplay };
+pub const Player = enum { pacat, aplay, play, afplay, ffmpeg };
 
 /// The players of a system, in the order to try them. pacat plays where PipeWire plays, such as
 /// the speaker or the headphones, at its volume; aplay plays on ALSA's default card, which on
 /// the CardputerZero is HDMI.
-fn systemPlayers(os: std.Target.Os.Tag) []const Player {
+fn systemPlayers(os: std.Target.Os.Tag, stream_only: bool) []const Player {
     return switch (os) {
         .linux => &.{ .pacat, .aplay },
-        .macos => &.{ .play, .afplay },
+        .macos => if (stream_only) &.{ .play, .ffmpeg } else &.{ .play, .afplay },
         else => &.{},
     };
 }
@@ -290,6 +292,10 @@ pub const Output = struct {
     io: std.Io,
     /// Samples a second.
     rate: u32,
+    /// 1, or 2 for stereo: then samples go left, right, left, right.
+    channels: u8 = 1,
+    /// The app makes no clips, so a player that reads only files is no use.
+    stream_only: bool = false,
     choice: Choice = .auto,
     /// Where a clip goes, for a player that reads only files.
     clip_path: []const u8 = "",
@@ -317,6 +323,7 @@ pub const Output = struct {
             .pacat, .aplay => 60,
             .play => 50,
             .afplay => 80,
+            .ffmpeg => 250,
         };
     }
 
@@ -329,8 +336,9 @@ pub const Output = struct {
                 .aplay => &.{.aplay},
                 .play => &.{.play},
                 .afplay => &.{.afplay},
+                .ffmpeg => &.{.ffmpeg},
             },
-            .auto => systemPlayers(builtin.os.tag),
+            .auto => systemPlayers(builtin.os.tag, self.stream_only),
         };
     }
 
@@ -340,11 +348,17 @@ pub const Output = struct {
         const rate = std.fmt.bufPrint(&rate_buffer, "{d}", .{self.rate}) catch unreachable;
         var rate_option_buffer: [24]u8 = undefined;
         const rate_option = std.fmt.bufPrint(&rate_option_buffer, "--rate={d}", .{self.rate}) catch unreachable;
+        var channels_buffer: [4]u8 = undefined;
+        const channels = std.fmt.bufPrint(&channels_buffer, "{d}", .{self.channels}) catch unreachable;
+        var channels_option_buffer: [16]u8 = undefined;
+        const channels_option = std.fmt.bufPrint(&channels_option_buffer, "--channels={d}", .{self.channels}) catch unreachable;
         const buffer_option = std.fmt.comptimePrint("--buffer-time={d}", .{aplay_buffer_us});
         const stream_argv: []const []const u8 = switch (player) {
-            .pacat => &.{ "pacat", "--playback", "--raw", "--format=s16le", "--channels=1", rate_option, latency_option },
-            .aplay => &.{ "aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", rate, "-c", "1", buffer_option, "-" },
-            .play => &.{ "play", "-q", "--buffer", "2048", "-t", "raw", "-r", rate, "-e", "signed-integer", "-b", "16", "-c", "1", "-L", "-" },
+            .pacat => &.{ "pacat", "--playback", "--raw", "--format=s16le", channels_option, rate_option, latency_option },
+            .aplay => &.{ "aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", rate, "-c", channels, buffer_option, "-" },
+            .play => &.{ "play", "-q", "--buffer", "2048", "-t", "raw", "-r", rate, "-e", "signed-integer", "-b", "16", "-c", channels, "-L", "-" },
+            // The smallest probe, so that it starts with the first samples.
+            .ffmpeg => &.{ "ffmpeg", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0", "-f", "s16le", "-ar", rate, "-ac", channels, "-i", "-", "-f", "audiotoolbox", "-" },
             .afplay => return error.NoStream,
         };
         if (file) |path| {
@@ -353,6 +367,7 @@ pub const Output = struct {
                 .aplay => &.{ "aplay", "-q", path },
                 .play => &.{ "play", "-q", path },
                 .afplay => &.{ "afplay", path },
+                .ffmpeg => &.{ "ffmpeg", "-nostdin", "-loglevel", "error", "-i", path, "-f", "audiotoolbox", "-" },
             };
             return .start(self.io, argv, .{ .output = false });
         }
@@ -516,7 +531,9 @@ test "the device's samples are read as they come, and its end is a problem" {
 test "on Linux, PipeWire's programs come before ALSA's, unless an ALSA device is named" {
     try std.testing.expectEqualSlices(Recorder, &.{ .parec, .arecord }, recorders(null));
     try std.testing.expectEqualSlices(Recorder, &.{.arecord}, recorders("plughw:1,0"));
-    try std.testing.expectEqualSlices(Player, &.{ .pacat, .aplay }, systemPlayers(.linux));
+    try std.testing.expectEqualSlices(Player, &.{ .pacat, .aplay }, systemPlayers(.linux, false));
+    // A clip of a whole song would be too large.
+    for (systemPlayers(.macos, true)) |player| try std.testing.expect(player != .afplay);
     try std.testing.expectEqual(Choice{ .player = .pacat }, Choice.parse("pacat"));
 }
 

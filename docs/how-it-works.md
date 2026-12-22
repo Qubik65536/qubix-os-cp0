@@ -484,6 +484,10 @@ pub fn tickInterval(self: *const App) ?u32      // milliseconds until the next t
 pub fn tick(self: *App, elapsed_ms: u32) void   // the time since the last tick
 ```
 
+After a tick the runtime builds a frame and shows it if it differs from the last one. An app whose ticks
+often change nothing can save that work with `pub fn changed(self: *App) bool`: false after a tick
+skips the frame. Music does so while a song is paused.
+
 The cube on the [lock screen](design.md#lock-screen) asks for 25 ticks a second while it turns, and for none while it rests.
 
 `handleKey` returns `.none`, `.back`, `.quit`, `.{ .open = .{ .path = program } }` or `.{ .end = id }`.
@@ -638,8 +642,8 @@ darkest and the brightest 2 percent.
 The files come from anyone, so the reader checks every length and checksum. It takes 8 or 16
 bits a channel, and palettes of 1 to 8 bits, up to 512 by 512 pixels and 256 KB. It refuses interlaced
 pictures, and data that is broken or longer or shorter than the picture. Then the tile has the icon
-for the app's categories, and the log says why. Built, and tested with pictures made in the tests;
-not yet tried on the device.
+for the app's categories, and the log says why. Built, tested with pictures made in the tests, and
+tried on the device with the official apps there.
 
 The kit runs the others as **foreign** programs (`Program.foreign`,
 [child.zig](../kit/child.zig)). Such a program draws and reads the keyboard by itself. It gets no
@@ -763,8 +767,12 @@ that it plays back a second at a time. The apps for hardware the emulator doesn'
 | `QUBIX_LANGUAGE` | Python, OCaml, Rust, Go | the language, which otherwise comes from the program's name |
 | `QUBIX_IR_SIM`, `QUBIX_IR_SENT` | Infrared | recorded timings to learn from; a file that records what is sent |
 | `QUBIX_AUDIO_IN` | Recorder, Scope | a WAV file, `tone:440`, `tone:440:clip`, `tone:220:bursts` or `silence` |
-| `QUBIX_AUDIO_OUT` | Recorder, Tracker | the player to use, `pacat`, `aplay`, `play` or `afplay`, or `none`/`off` for silence |
+| `QUBIX_AUDIO_OUT` | Music, Recorder, Tracker | the player to use, `pacat`, `aplay`, `play` or `afplay`, or `none`/`off` for silence |
 | `QUBIX_WHISPER`, `QUBIX_WHISPER_MODEL` | Recorder | the speech-to-text program and its model |
+| `QUBIX_MUSIC` | Music, NFC | another Music folder |
+| `QUBIX_HEADPHONES` | Music | a file that says `1` while headphones are plugged in, and `0` when not |
+| `QUBIX_WPCTL` | Music | the program that mutes another device, instead of `wpctl` |
+| `DBUS_SYSTEM_BUS_ADDRESS` | Music | a D-Bus to look for BlueZ on, instead of the invented device |
 | `QUBIX_CAMERA` | Camera | `scene` for a drawn test scene, a PNG file, `rpicam` or `/dev/videoN` |
 | `QUBIX_STORE`, `QUBIX_STORE_URL` | Store | a catalogue folder such as `apps/store/sample/store`, or its web address |
 | `QUBIX_STORE_OFFICIAL` | Store | another official catalogue: a file such as `apps/store/sample/official/registry.json`, or a web address |
@@ -776,11 +784,12 @@ Settings saves it, so apps can keep their own settings there.
 
 | In the kit | What it does |
 | --- | --- |
-| `kit.Command`, `kit.Job` ([command.zig](../kit/command.zig)) | Runs a program beside the app. A `Command` is read and written a little on each tick, never waiting, and `stop` ends it, as arecord or rpicam-vid need. A `Job` runs a command to its end within a time limit and keeps its output, as `iw dev wlan0 scan` needs; `finished` says once that it has ended, and how. |
-| `kit.paths` ([paths.zig](../kit/paths.zig)) | Where an app keeps its files: `config("infrared.conf")` in `~/.config/qubix`, `state("editor")` in `~/.local/state/qubix`, and `home()`. `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move them; `QUBIX_HOME` replaces the home folder for both, so a try with sample files never touches the real one. |
+| `kit.Command`, `kit.Job` ([command.zig](../kit/command.zig)) | Runs a program beside the app. A `Command` is read and written a little on each tick, never waiting, and `stop` ends it, as arecord or rpicam-vid need. `room` says whether a write would wait, for a player that takes sound at its own pace. A `Job` runs a command to its end within a time limit and keeps its output, as `iw dev wlan0 scan` needs; `finished` says once that it has ended, and how. |
+| `kit.paths` ([paths.zig](../kit/paths.zig)) | Where an app keeps its files: `config("infrared.conf")` in `~/.config/qubix`, `state("editor")` in `~/.local/state/qubix`, `music()` for the user's Music folder, and `home()`. `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move them; `QUBIX_HOME` replaces the home folder for both, so a try with sample files never touches the real one. |
 | `kit.time` ([time.zig](../kit/time.zig)) | Local time. A `Zone` comes from `TZ` or `/etc/localtime`: a list of changes, and the POSIX rule for the years after it, such as `CET-1CEST,M3.5.0,M10.5.0/3`. `zone.local(seconds)` gives a `DateTime`, for file names and dates. The clock of the status bar uses it too. |
-| `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through PipeWire's parec, or else arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples to pacat, or else aplay, or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
-| `kit.png`, `kit.picture` ([png.zig](../kit/png.zig), [picture.zig](../kit/picture.zig)) | `png.Reader` reads a PNG file row by row, as pixels with their opacity, up to the size the app gives it room for. Camera and the system use it. `picture` shrinks one to 28 by 28 pixels and draws it [in the colours of the theme](#official-apps). |
+| `kit.audio`, `kit.wav` ([audio.zig](../kit/audio.zig), [wav.zig](../kit/wav.zig)) | Sound through the system's programs. `audio.Input` reads the microphone through PipeWire's parec, or else arecord, or what `QUBIX_AUDIO_IN` names; `audio.Output` streams samples, mono or stereo, to pacat, or else aplay, or sox's play, writes clips for afplay, or plays a WAV file, as `QUBIX_AUDIO_OUT` chooses. `wav` reads and writes 16-bit PCM files. |
+| `kit.dbus` ([dbus.zig](../kit/dbus.zig)) | A client for D-Bus, over which Linux's services such as Bluetooth take calls. See [how Music uses it](#music). |
+| `kit.png`, `kit.picture` ([png.zig](../kit/png.zig), [picture.zig](../kit/picture.zig)) | `png.Reader` reads a PNG file row by row, as pixels with their opacity, up to the size the app gives it room for. Camera, Music and the system use it. `picture` shrinks one to 28 by 28 pixels and draws it [in the colours of the theme](#official-apps). |
 | `kit.clipboard` ([clipboard.zig](../kit/clipboard.zig)) | The text that apps copy and paste, shared by all: `write(io, environment, text)` and `read(io, environment, &buffer)`. |
 | `kit.helper` ([helper.zig](../kit/helper.zig)) | A second run of the app's own program, for a change of the system that must be put back, [as root if it needs it](#a-step-that-needs-root). |
 | `kit.Password` ([password.zig](../kit/password.zig)) | The sheet that asks for the user's password when `sudo` wants it for such a step, [and what happens to it](#asking-for-the-password). |
@@ -793,6 +802,48 @@ C++, Rust and OCaml get local time, the paths of files, the clipboard, SPI and t
 through the C interface (see below). Their own standard libraries run programs and write files, so
 commands, sound and WAV stay in Zig until an app in another language needs them. When an app quits, the system
 reads the installed apps again, so an app that the Store installed appears on Home at once.
+
+#### Music
+
+[Music](../apps/music) starts one `ffmpeg` for each song. It writes samples to a pipe, and
+[playback.zig](../apps/music/src/playback.zig) moves them on to `pacat` on each tick. It reads about a second
+ahead. The next song gets its `ffmpeg` 15 seconds before the end of this one, as a start can take seconds on
+the device, so there is no gap. A pause ends the player at once and keeps the last samples, so going on starts
+from what was really heard. ffmpeg may open only files and only the formats of music.
+
+**The list.** [tags.zig](../apps/music/src/tags.zig) reads title, artist, album, track, length and the
+place of the cover itself, as `ffprobe` would take too long for each song; that only gets the files whose
+length it can't tell. Tags come from anyone, so every length is checked. The list is kept in
+`~/.local/state/qubix/music/songs`, and later starts read only files with a new size or date. In a container
+on a Mac 5000 songs took about a second the first time.
+
+**Covers.** A PNG up to 1200 pixels a side is read in the app, and everything else by `ffmpeg`, one at a
+time, within 20 seconds. [cover.zig](../apps/music/src/cover.zig) scales by averaging and never changes a colour.
+48 small covers stay in memory.
+
+**Bluetooth.** WirePlumber already plays what another device sends. Music only asks BlueZ, Linux's Bluetooth
+service, over **D-Bus**, the socket on which such services take calls. `kit.dbus.Bus` connects, signs in as the
+user, sends calls and gives answers and signals on a later tick; it never waits. It also takes calls: BlueZ asks the
+object `/qubix/music/agent` whether a new device may pair.
+
+| Step | What Music does |
+| --- | --- |
+| Enter on Bluetooth | writes the values of Discoverable, Pairable and their time limits to `~/.local/state/qubix/music/bluetooth`, then sets both for 180 seconds. BlueZ ends them itself if Music doesn't |
+| A device asks | shows its name and code; the answer goes back to BlueZ |
+| A service is asked for | allows the audio and remote control services only |
+| Connected, stopped, left or quit | puts the four values back and deletes the file. A file that is there at the start means a crash, and is put back first |
+
+The title, the time and the keys use BlueZ's `MediaPlayer1`. Its volume isn't touched.
+[stream_mute.zig](../apps/music/src/stream_mute.zig) mutes only the stream whose name has `bluez_input`, with
+`wpctl set-mute`.
+
+**Headphones.** [headphones.zig](../apps/music/src/headphones.zig) asks the input devices for the switch
+`SW_HEADPHONE_INSERT` on each tick. That the jack of the device has it is an assumption, to be checked there. Without
+one, nothing pauses.
+
+In the emulator there is no Bluetooth: Enter in the sources lets an invented laptop ask after three seconds. With an
+empty Music folder the emulator has eight invented songs with tunes and covers made by the app. Songs of your
+own play there if `ffmpeg` is installed.
 
 #### A step that needs root
 

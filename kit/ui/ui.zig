@@ -218,6 +218,7 @@ pub const Ui = struct {
     hint_buffer: [max_hints]widgets.Hint = undefined,
     hint_count: usize = 0,
     page_indicator: ?widgets.PageIndicator = null,
+    bar_spacing: widgets.BarSpacing = .{},
     /// The keys that the help shows after the hints; see help.zig.
     help_buffer: [helps.max_keys]widgets.Hint = undefined,
     help_count: usize = 0,
@@ -506,6 +507,11 @@ pub const Ui = struct {
         for (all) |each| self.hint(each.key, each.action);
     }
 
+    /// Smaller gaps between the hints, for a screen whose hints need the whole bar.
+    pub fn tightHints(self: *Ui) void {
+        self.bar_spacing = .tight;
+    }
+
     /// Keys that work here beside those of the hint bar, for the help that Fn+H opens, such as
     /// "ctrl+s" and "save". The hints are in it already. A dialog leaves these keys out, as they
     /// wait until it closes.
@@ -682,14 +688,14 @@ pub const Ui = struct {
         const all = self.allHints();
         const room = self.hintRoom();
         var width: i32 = 4;
-        for (all) |each| width += widgets.hintWidth(each);
+        for (all) |each| width += widgets.hintWidthWith(each, self.bar_spacing);
         if (width <= room) return all;
         self.reached(.hint_room);
         const last = all[all.len - 1];
-        var used: i32 = 4 + widgets.hintWidth(last);
+        var used: i32 = 4 + widgets.hintWidthWith(last, self.bar_spacing);
         var count: usize = 0;
         for (all[0 .. all.len - 1]) |each| {
-            used += widgets.hintWidth(each);
+            used += widgets.hintWidthWith(each, self.bar_spacing);
             if (used > room or count + 1 == max_hints) break;
             self.shown_hints[count] = each;
             count += 1;
@@ -758,7 +764,7 @@ pub const Ui = struct {
         if (self.title_text) |shown| widgets.drawTitleBarWith(self.canvas, self.theme, shown, self.title_fit, self.status);
         if (!self.is_help) helps.note(.{ .theme = self.theme, .status = self.status }, self.allHints(), if (has_dialog) &.{} else self.help_buffer[0..self.help_count], self.own_help);
         const shown_hints = self.fittingHints();
-        if (shown_hints.len > 0 or self.page_indicator != null) widgets.drawHintBar(self.canvas, self.theme, shown_hints, self.page_indicator);
+        if (shown_hints.len > 0 or self.page_indicator != null) widgets.drawHintBarWith(self.canvas, self.theme, shown_hints, self.page_indicator, self.bar_spacing);
         const inner_width = content.w - screen_padding.left - screen_padding.right;
         const inner: Rect = .{ .x = screen_padding.left, .y = content.y + screen_padding.top, .w = inner_width, .h = content.h - screen_padding.top - screen_padding.bottom };
         for (0..3) |depth| for (self.overlays[0..self.overlay_count]) |shown| {

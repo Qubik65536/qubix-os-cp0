@@ -24,6 +24,33 @@ fn isReadable(file: File) bool {
     return count > 0 and polled[0].revents != 0;
 }
 
+/// What the program's end of an input pipe says now.
+pub const Room = enum {
+    /// The pipe is full: a write would wait until the program reads on.
+    full,
+    /// There is room for 4 KB on Linux and for 512 bytes on macOS, so a smaller write doesn't wait.
+    ready,
+    /// The program has closed its end, as when it ended.
+    closed,
+};
+
+fn roomIn(pipe: File) Room {
+    if (builtin.os.tag == .windows) return .ready;
+    var polled = [_]std.posix.pollfd{.{ .fd = pipe.handle, .events = std.posix.POLL.OUT, .revents = 0 }};
+    _ = std.posix.poll(&polled, 0) catch return .full;
+    if (polled[0].revents & (std.posix.POLL.ERR | std.posix.POLL.HUP | std.posix.POLL.NVAL) != 0) return .closed;
+    return if (polled[0].revents & std.posix.POLL.OUT != 0) .ready else .full;
+}
+
+/// How many bytes a pipe holds, asked at the end that writes. Only Linux tells it there.
+fn bytesHeld(pipe: File) ?usize {
+    if (builtin.os.tag != .linux) return null;
+    const linux = std.os.linux;
+    var count: c_int = 0;
+    if (linux.errno(linux.ioctl(pipe.handle, linux.T.FIONREAD, @intFromPtr(&count))) != .SUCCESS) return null;
+    return @intCast(@max(count, 0));
+}
+
 /// Reads what a pipe holds now, without waiting. error.EndOfStream once the other side has
 /// closed it and everything has been read.
 fn readNow(io: std.Io, file: File, buffer: []u8) error{EndOfStream}!usize {
@@ -83,6 +110,18 @@ pub const Command = struct {
         try pipe.writeStreamingAll(self.io, bytes);
     }
 
+    /// Whether the program's standard input takes more now. Ask before a write that must not
+    /// wait, such as to a player that waits for a busy device itself.
+    pub fn room(self: *const Command) Room {
+        return roomIn(self.child.stdin orelse return .closed);
+    }
+
+    /// How many bytes were written that the program hasn't read yet. Null where the system
+    /// doesn't tell.
+    pub fn unread(self: *const Command) ?usize {
+        return bytesHeld(self.child.stdin orelse return null);
+    }
+
     /// Closes the program's standard input, which tells a program such as aplay that the
     /// samples have ended.
     pub fn closeInput(self: *Command) void {
@@ -94,6 +133,12 @@ pub const Command = struct {
     /// Ends the program at once and closes its pipes. Doing it twice is harmless.
     pub fn stop(self: *Command) void {
         self.closeInput();
+        // Before the signal: a program such as ffmpeg looks at that only after its write, and into a
+        // full pipe that nobody reads the write never ends.
+        for ([_]*?File{ &self.child.stdout, &self.child.stderr }) |pipe| {
+            if (pipe.*) |open| open.close(self.io);
+            pipe.* = null;
+        }
         self.child.kill(self.io);
     }
 
@@ -288,6 +333,16 @@ test "a job that takes too long is stopped, and one that says too much fails" {
     try std.testing.expectEqual(Job.Outcome.failed, job.outcome);
 }
 
+test "a program that waits to write and doesn't end on the signal is stopped too" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var command = try Command.start(io, &.{ "sh", "-c", "trap '' TERM; exec yes" }, .{});
+    // Time to fill the pipe.
+    try io.sleep(.fromMilliseconds(100), .awake);
+    command.stop();
+    try std.testing.expect(!command.isRunning());
+}
+
 test "a command is read without waiting, written to, and stopped" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
@@ -311,6 +366,23 @@ test "a command is read without waiting, written to, and stopped" {
     try std.testing.expectEqual(0, command.wait());
     try std.testing.expect(!command.isRunning());
     command.stop();
+}
+
+test "a full pipe is told apart from one with room and from a closed one" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var command: Command = try .start(io, &.{ "sleep", "5" }, .{ .input = true, .output = false });
+    try std.testing.expectEqual(Room.ready, command.room());
+    try command.write("four");
+    if (builtin.os.tag == .linux) try std.testing.expectEqual(4, command.unread());
+    const piece: [256]u8 = @splat(0);
+    for (0..1000) |_| {
+        if (command.room() == .full) break;
+        try command.write(&piece);
+    } else return error.TestUnexpectedResult;
+    command.stop();
+    try std.testing.expectEqual(Room.closed, command.room());
+    try std.testing.expectEqual(null, command.unread());
 }
 
 test "a stopped command can be stopped again" {

@@ -285,8 +285,8 @@ test "an app asks to run in the background in its app.conf" {
     for (apps.bundled) |app| {
         if (app.background) running += 1;
     }
-    // GPS, Messages, Terminal, the recorder, the tracker and Camera.
-    try std.testing.expectEqual(6, running);
+    // GPS, Messages, Terminal, Music, the recorder, the tracker and Camera.
+    try std.testing.expectEqual(7, running);
 }
 
 test "installed apps come by name after those of the system, up to the most Home shows" {

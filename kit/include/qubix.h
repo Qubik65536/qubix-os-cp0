@@ -176,6 +176,7 @@ enum {
     QUBIX_ICON_TRACKER = 39,
     QUBIX_ICON_CAMERA = 40,
     QUBIX_ICON_GO = 41,
+    QUBIX_ICON_MUSIC = 42,
     QUBIX_ICON_NONE = -1,
 };
 

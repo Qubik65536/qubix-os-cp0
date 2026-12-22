@@ -2,7 +2,8 @@
 //! the CC1101 cap.
 //!
 //! QUBIX_NFC_SIM names a folder of tag images for a simulated reader, such as sample/tags.
-//! QUBIX_MUSIC names the music library, ~/Music by default: Music in QUBIX_HOME, else in HOME.
+//! QUBIX_MUSIC names the music library: by default the user's Music folder, as kit.paths.music
+//! finds it.
 //! QUBIX_OPENER names the program that opens web links, xdg-open by default.
 //! `qubix-nfc --check` says line by line what it finds of the chip, without a screen. It
 //! leaves the field off.
@@ -118,10 +119,7 @@ pub fn main(init: std.process.Init) !void {
     } else {
         nfc.problem = problemOf(init.io, err);
     }
-    nfc.library = environment.get("QUBIX_MUSIC") orelse if (kit.paths.home(environment)) |home|
-        std.fmt.bufPrint(&library_buffer, "{s}/Music", .{home}) catch ""
-    else
-        "";
+    nfc.library = kit.paths.music(init.io, environment, &library_buffer) orelse "";
     try kit.run(init, &nfc);
 }
 

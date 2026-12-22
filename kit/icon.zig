@@ -82,6 +82,7 @@ pub const Icon = enum {
     tracker,
     camera,
     go,
+    music,
 
     fn rows(self: Icon) []const u8 {
         return switch (self) {

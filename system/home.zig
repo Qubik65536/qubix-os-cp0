@@ -714,7 +714,7 @@ test "an installed app gets its own page and can be selected by name" {
     const list = apps.bundled ++ [_]App{.{ .name = "christmas-tree", .program = "/apps/christmas-tree/app" }};
     var home: Home = .init(&list);
     try std.testing.expect(home.select("christmas-tree"));
-    try std.testing.expectEqual(5, home.place.page);
+    try std.testing.expectEqual(6, home.place.page);
     try std.testing.expect(!home.select("nothing"));
     try std.testing.expectEqualStrings("/apps/christmas-tree/app", press(&home, .enter).open.program.?);
 }
@@ -827,7 +827,7 @@ test "an official app with the name of another has its own tile and its own favo
     try std.testing.expect(home.select("files"));
     try expectSelected(&home, 0, "files");
     try std.testing.expect(home.select("official:pet"));
-    try expectSelected(&home, 5, "files");
+    try expectSelected(&home, 6, "files");
     _ = try chooseEntry(&home, .favourite);
     try std.testing.expect(pressWith(&home, .{ .character = '9' }, &favourites) == .favourites);
     try std.testing.expectEqualStrings("/opt/files", pressDigit(&home, '9', &favourites).?.program.?);
@@ -841,7 +841,7 @@ test "a hidden tile goes, and Reset Home brings everything back after asking" {
     var home: Home = .{};
     try std.testing.expect(home.select("key-lab"));
     try std.testing.expect(try chooseEntry(&home, .hide) == .hidden);
-    try expectSelected(&home, 4, "bank-shot");
+    try expectSelected(&home, 5, "bank-shot");
     // Its favourite and the tour still find it.
     try std.testing.expectEqualStrings("key-lab", home.find("key-lab").?.name);
     try std.testing.expect(!home.select("key-lab"));
@@ -855,7 +855,7 @@ test "a hidden tile goes, and Reset Home brings everything back after asking" {
     pressKeys(&home, "c");
     try std.testing.expect(press(&home, .enter) == .ordered);
     try std.testing.expect(home.layout.isSame(&layouts.initial));
-    try expectSelected(&home, 4, "bank-shot");
+    try expectSelected(&home, 5, "bank-shot");
 }
 
 test "Remove comes into the open menu without moving the selection, and goes with the menu" {
@@ -886,14 +886,14 @@ test "a new list keeps the order and the selection, and undoes a move in progres
     pressKeys(&home, "z");
     const list = [_]App{.{ .name = "alpha" }} ++ apps.bundled;
     try std.testing.expect(home.show(&list));
-    try expectSelected(&home, 3, "rust");
+    try expectSelected(&home, 4, "rust");
     try std.testing.expectEqual(3, home.place.slot);
     try std.testing.expectEqualStrings("files", home.layout.at(.{}).name);
-    try std.testing.expectEqualStrings("alpha", home.layout.at(.{ .page = 5 }).name);
+    try std.testing.expectEqualStrings("alpha", home.layout.at(.{ .page = 6 }).name);
     // Its app went: the selection stays on the nearest tile.
     try std.testing.expect(home.select("alpha"));
     try std.testing.expect(!home.show(&apps.bundled));
-    try expectSelected(&home, 4, "trace");
+    try expectSelected(&home, 5, "trace");
 }
 
 test "only a selected name that doesn't fit needs time, on its tile and in the title of the menu" {
@@ -921,12 +921,12 @@ test "Reset Home takes the official apps from before off Home again, and keeps a
     home.unhide("official:dice");
     try std.testing.expect(home.select("pet"));
     try std.testing.expect(try chooseEntry(&home, .hide) == .hidden);
-    try expectSelected(&home, 5, "Dice Cup");
+    try expectSelected(&home, 6, "Dice Cup");
     _ = try chooseEntry(&home, .reset);
     pressKeys(&home, "c");
     try std.testing.expect(press(&home, .enter) == .ordered);
     try std.testing.expect(home.layout.isSame(&Layout.arrange(&list, "").layout));
-    try expectSelected(&home, 5, "pet");
+    try expectSelected(&home, 6, "pet");
 }
 
 /// Opens the menu of an app of All apps and chooses an entry.

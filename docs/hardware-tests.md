@@ -1,8 +1,8 @@
 # Hardware tests
 
 These tests are for a person with a CardputerZero and its caps. They try the six apps that
-speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. The last one is for the
-password of the Store and needs no cap. **None of them has been
+speak to hardware: Infrared, GPS, Listener, NFC, Messages and Keyboard. The last two are for the
+password of the Store and for Music, and need no cap. **None of them has been
 tested with its hardware yet**: so far stand-ins for the chips have answered. The tests start
 with the quickest and safest. Each stands alone, so stop after any of them.
 
@@ -199,6 +199,58 @@ help, restart the device: the gadget is as before after a restart.
 | Run `./qubix log` on the computer | The password is nowhere in it | |
 
 **If it fails:** note the line under the message, which has `sudo`'s own words.
+
+## 8. Music
+
+**Needed:** a few songs of your own, wired headphones, a laptop and a phone.
+
+**Prepare:** copy an album with a cover to the Music folder: `adb push` it to `~/qubix-dev/home/Music`
+if Qubix was started with `./qubix push`, or else to `~/Music`. Turn Bluetooth on with
+`bluetoothctl power on` in Terminal. Start with a low volume.
+
+**Songs**
+
+| Step | What you should see and hear | Result |
+| --- | --- | --- |
+| Open Music and press Enter | The songs within a few seconds, with title, artist, length and small covers | |
+| Choose one and press Enter | It plays within some seconds, from its first sound. The cover has its own colours | |
+| Press V three times | Cassette, record, minimal. The moving parts don't stutter, and neither does the sound | |
+| Press Space, wait, press Space | It pauses at once and goes on from the same place | |
+| Press C, then Z, wait 5 seconds, press Z | The next song, the one before, and then this one from its start | |
+| Let a song end | The next one follows without a gap | |
+| Press F and X, then Fn+S and Fn+D | Louder and quieter, and one number for both | |
+| Hold Esc, open Editor and type | The music goes on. Fn+Tab shows Music as running | |
+| Run `top` in Terminal while it plays | Note the CPU and RES of `qubix-music`, `ffmpeg` and `pacat`, once with Music in front and once behind | |
+
+**Headphones**
+
+| Step | What you should see and hear | Result |
+| --- | --- | --- |
+| Run `cat /proc/bus/input/devices` | One device whose name says headphone or jack, with a line `B: SW=`. Note both lines | |
+| Plug them in, play a song, pull them out | The song pauses at once: `Headphones out: paused.` The speaker stays silent | |
+| Press Space | It goes on from the speaker | |
+
+**Another device.** Do this with the laptop, then with the phone.
+
+| Step | What you should see and hear | Result |
+| --- | --- | --- |
+| Run `bluetoothctl show` and note Discoverable and Pairable | Usually `no` and `no` | |
+| In Music press S, choose Bluetooth, press Enter | `visible 3:00`, counting down, and the name of this device | |
+| Choose that name on the other device | The question, with the same code as over there | |
+| Press Esc | The other device says that it failed. `bluetoothctl devices` doesn't list it | |
+| Choose the name again | Nothing asks: a refused device waits for the next time | |
+| Press Enter to stop, Enter to start, and choose the name again. Allow it | It connects, and `visible` goes | |
+| Run `bluetoothctl show` again | Discoverable and Pairable as before | |
+| Play a song here, then start one there | The song here pauses. The other one sounds, with its title, artist and time | |
+| Press Space, Space, C and Z | It pauses, goes on and skips over there | |
+| Pull out the headphones while it plays | `Headphones out.` and silence. Space brings the sound back | |
+| Press Enter on a song here | It plays, and the other device pauses | |
+| Turn Bluetooth off on the other device while it plays | Music shows the song from here again, paused | |
+| Connect it again from over there | No question, and it plays | |
+| Run `bluetoothctl power off` and press S in Music | `Bluetooth is off.` Music doesn't turn it on | |
+
+**If it fails:** `You may not use Bluetooth here.`: note what `id` prints. No sound from another device:
+note `wpctl status -n` while it should play.
 
 ---
 

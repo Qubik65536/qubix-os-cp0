@@ -37,19 +37,6 @@ fn writeClip(io: std.Io, folder: Dir, name: []const u8, from_ms: u64) !void {
     }
 }
 
-/// What the player's end of the pipe says now.
-const Pipe = enum { full, ready, closed };
-
-/// Whether the pipe takes more samples. A write that has no room would stop the screen until the
-/// player reads on, which one that waits for a busy device may never do.
-fn pipeState(pipe: std.Io.File) Pipe {
-    if (builtin.os.tag == .windows) return .ready;
-    var polled = [_]std.posix.pollfd{.{ .fd = pipe.handle, .events = std.posix.POLL.OUT, .revents = 0 }};
-    _ = std.posix.poll(&polled, 0) catch return .full;
-    if (polled[0].revents & (std.posix.POLL.ERR | std.posix.POLL.HUP | std.posix.POLL.NVAL) != 0) return .closed;
-    return if (polled[0].revents & std.posix.POLL.OUT != 0) .ready else .full;
-}
-
 pub const Player = struct {
     output: kit.audio.Output,
     /// The folder of the clip being played.
@@ -99,12 +86,12 @@ pub const Player = struct {
     /// Hands a streaming player what its pipe has room for. The app calls this on each tick.
     pub fn feed(self: *Player) void {
         const file = self.file orelse return;
-        const pipe = if (self.output.command) |command| command.child.stdin orelse return else return;
+        const command = if (self.output.command) |*running| running else return;
         var bytes: [4096]u8 = undefined;
         // Room for one page at least, so a write of half a page never waits.
         var samples: [1024]i16 = undefined;
         while (true) {
-            switch (pipeState(pipe)) {
+            switch (command.room()) {
                 .full => return,
                 .ready => {},
                 .closed => {

@@ -47,7 +47,7 @@ To see them again, press Space on Home and type `tour` or `guide`.
 ![The home screen: a title bar, six tiles and a bar with key hints](pictures/home.png)
 
 Home shows your apps as tiles, six to a page. The pages are, in this order: system, radio and
-hardware, tools, code, games, and demos. The apps you installed come after them, then the
+hardware, media, tools, code, games, and demos. The apps you installed come after them, then the
 [official apps](#official-apps) you installed since you have Qubix. The dots or the number at the
 bottom right show which page you are on. Moving past the edge of a page turns it. A name too long for its tile
 scrolls, so you can read all of it.
@@ -161,8 +161,8 @@ backlight stays on for now.
 Hold Esc to leave an app open and go Home. **Fn+Tab** shows the open apps: Z and C browse, Enter
 goes back into one, and **Backspace** closes it. Esc returns to where you were.
 
-Most apps pause while another is in front. Terminal, GPS, Messages, Recorder, Tracker and Camera
-keep running. Up to eight apps stay open; opening one more closes the one you haven't used for
+Most apps pause while another is in front. Terminal, GPS, Messages, Music, Recorder, Tracker and
+Camera keep running. Up to eight apps stay open; opening one more closes the one you haven't used for
 the longest time.
 
 ## Help
@@ -243,8 +243,8 @@ The tables name the main keys. **Fn+H** in the app shows all of them. `~` is you
 [Settings](#settings) · [Files](#files) · [Terminal](#terminal) · [Network](#network) · [SSH](#ssh) ·
 [Tailscale](#tailscale) · [Keyboard](#keyboard) · [GPS](#gps) · [Messages](#messages) ·
 [Listener](#listener) · [NFC](#nfc) · [Infrared](#infrared) · [Calculator](#calculator) ·
-[Editor](#editor) · [Recorder](#recorder) · [Scope](#scope) · [Tracker](#tracker) ·
-[Camera](#camera) · [Python, OCaml, Rust and Go](#python-ocaml-rust-and-go) · [Store](#store) ·
+[Editor](#editor) · [Music](#music) · [Recorder](#recorder) · [Scope](#scope) ·
+[Tracker](#tracker) · [Camera](#camera) · [Python, OCaml, Rust and Go](#python-ocaml-rust-and-go) · [Store](#store) ·
 [games and demos](#games-and-demos)
 
 ### Settings
@@ -452,6 +452,60 @@ move. **Enter** starts typing, and Esc goes back to View.
 - The tile opens `~/notes.md`. Open other files from Files.
 - Unsaved work is kept in `~/.local/state/qubix/editor`, and Editor offers it again after a crash.
 - **Limits:** text files up to 256 KiB.
+
+### Music
+
+| Cassette | Record | Minimal |
+| --- | --- | --- |
+| ![A cassette with the title Night Bus, and the cover beside it](pictures/music-cassette.png) | ![The cover as the sleeve of a record](pictures/music-record.png) | ![A large cover, the title and a line for the time](pictures/music-minimal.png) |
+
+Plays the songs on this device, and what a phone, a laptop or a tablet sends over Bluetooth. It
+keeps playing when you hold Esc to go Home. The songs in the pictures are invented.
+
+| Keys in the player | |
+| --- | --- |
+| Space | pause and go on |
+| Z C | the song before and the next one; after three seconds Z starts this song again |
+| F X | louder and quieter: the volume of the whole device |
+| Enter | the songs: F X move, Enter plays, Space pauses, Esc goes back |
+| S | the sources: Songs here and Bluetooth |
+| V | the look: cassette, record or minimal |
+
+**Your songs.** Put them in `~/Music`, in folders if you like. From a computer:
+
+```sh
+adb push "My Album" /home/ada/Music/    # with your own user's name
+```
+
+- **Files:** MP3, FLAC, Ogg, Opus, M4A and WAV, up to 5000 songs. The list is in order of artist, album and
+  track, which come from the files. New songs show when you open Music again.
+- **Covers** come from the song's file, or from a picture in its folder: `cover.jpg`, `cover.png`,
+  `folder.jpg` or `folder.png`. They keep their own colours. A song without one shows a note.
+- `Install ffmpeg to play music.` means that a program is missing: `sudo apt install ffmpeg` adds it.
+
+**From another device.** Bluetooth must be on; Music doesn't turn it on.
+
+| Visible for three minutes | The question |
+| --- | --- |
+| ![Bluetooth, visible 2:58, and the name to choose](pictures/music-visible.png) | ![Let Sample Laptop play music here?](pictures/music-question.png) |
+
+1. In Music press **S**, choose Bluetooth and press **Enter**. Others can now see this device for three
+   minutes.
+2. On the other device open its Bluetooth settings and choose the name that Music shows.
+3. Compare the code on both screens. If it is the same, press **Enter** on **Allow** here, and confirm on the
+   other device. **Esc** refuses.
+4. Play something there. A song that plays here pauses. Space, Z and C now act on the other device.
+
+Next time, connect from the other device; it needs no new code. Many devices send no cover over Bluetooth,
+so Music shows the note. To disconnect, press Enter on Bluetooth in the sources. To forget a device for good, run
+`bluetoothctl remove` with its address in Terminal.
+
+**When you pull out the headphones,** a song pauses and another device is muted, so the speaker
+stays quiet. Space goes on.
+
+- **Files:** `~/.config/qubix/music.conf` keeps the look. The list of songs in
+  `~/.local/state/qubix/music` can be deleted; Music makes it again.
+- **Not yet:** you can't jump within a song, and there are no playlists. Music hasn't been tried on the device.
 
 ### Recorder
 
