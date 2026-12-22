@@ -226,6 +226,8 @@ const snapshots = [_]Snapshot{
     .{ .name = "search-nothing", .events = device ++ "key down space\nkey down j\n", .in_documents = false },
     .{ .name = "hold", .events = device ++ "key down c\nkey down esc\nwait 1800\n" },
     .{ .name = "hold-lock", .events = device ++ "theme orange\nkey down tab\nwait 2400\n", .in_documents = false },
+    .{ .name = "volume", .events = device ++ "level volume 60\n" },
+    .{ .name = "volume-muted", .events = device ++ "theme orange\nlevel muted 60\n", .in_documents = false },
     .{ .name = "lock-solved", .events = device ++ lock, .in_documents = false },
     .{ .name = "lock", .events = device ++ "cap lora\n" ++ lock ++ scrambled },
     .{ .name = "lock-turning", .events = device ++ "charging on\n" ++ lock ++ scrambled ++ "wait 1030\nkey down tab\n", .in_documents = false },
@@ -707,6 +709,8 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
     terminal.showExample(if (snapshot.subject == .terminal_wide) .wide else .shell);
     var environment: kit.Environment = .init();
     if (snapshot.subject == .switcher) openSwitcher(&system);
+    // The runtime draws this notice, and a picture is made without it.
+    var level: ?kit.Level = null;
     var lines = std.mem.tokenizeScalar(u8, snapshot.events, '\n');
     while (lines.next()) |line| {
         if (std.mem.cutPrefix(u8, line, "wait ")) |time| {
@@ -716,6 +720,7 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         }
         const event = try kit.Event.parse(line);
         environment.apply(event);
+        if (event == .level) level = event.level;
         if (event == .key) {
             switch (snapshot.subject) {
                 .calculator => _ = calculator.handleKey(event.key),
@@ -745,6 +750,7 @@ fn render(io: std.Io, snapshot: Snapshot, scale: usize) ![]const u8 {
         .editor => editor.render(&canvas, environment.context()),
         .terminal, .terminal_wide => terminal.render(&canvas, environment.context()),
     }
+    if (level) |shown| kit.widgets.drawLevelNotice(&canvas, &environment.theme, shown);
     if (snapshot.help) |first| {
         const help: kit.help.Layer = .{ .is_open = true, .first = first };
         help.paint(&canvas);
