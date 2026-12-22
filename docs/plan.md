@@ -15,9 +15,9 @@ device.
 > [hardware checks](device.md#to-check) and do the [hardware tests](hardware-tests.md).
 
 **Build what is decided**, as listed under [Where things stand](#where-things-stand-dec-21-2026):
-the password prompt, Pinyin through Rime, volume and brightness, and opening an official app from
-Home. The Store's [open points](design.md#store) are design rounds. The Store's official
-catalogue, the new order of Home, the bolt for the charger, the way to a cap's hardware and the
+the password prompt, Pinyin through Rime, and opening an official app from Home. The Store's
+[open points](design.md#store) are design rounds. The Store's official catalogue, the new order
+of Home, the bolt for the charger, the way to a cap's hardware, volume and brightness, and the
 [guides](user-guide.md) are built (Dec 21, 2026).
 
 Before it, on Dec 21, 2026, every app was compared with its design, code, tests and pictures,
@@ -92,9 +92,9 @@ screen and keyboard.
   when a field switches to Chinese and ends after 3 minutes without typing, and its memory is free
   again. Without Rime, as in the browser, the small built-in dictionary stays.
 
-**Not connected yet.** Settings and Quick Controls only store their values: nothing changes
-the backlight, the volume or the radios, and their power switches do nothing. An app for a cap
-turns the cap's power on itself. OS setup simulates its apply. There
+**Not connected yet.** Settings and Quick Controls change the volume, mute and the backlight at once,
+tried on the device on Dec 21, 2026. They only store the radios and the power switches; an app
+for a cap turns the cap's power on itself. OS setup simulates its apply. There
 is no Debian package, no command to switch the default launcher and no published release.
 Bluetooth LE in Keyboard only shows its state, and Messages has no voice audio.
 

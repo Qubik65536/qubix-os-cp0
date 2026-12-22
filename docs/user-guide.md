@@ -87,10 +87,10 @@ Press **D** on Home. F and X choose a control, Z lowers it or turns it off, C ra
 it on. Settings chooses which six controls are here and in which order.
 
 > [!IMPORTANT]
-> **Today Quick Controls and Settings only store these values.** Brightness, volume, mute, Wi-Fi,
-> Bluetooth, airplane mode, and EXT and Grove power don't change the hardware yet. The theme, key repeat and
-> the screen timeout of the lock screen do work. The orange volume and brightness keys do nothing
-> yet either.
+> **Brightness, volume and mute act at once**, here, in Settings and with the orange keys: Fn+A
+> mutes, Fn+S and Fn+D change the volume, Fn+U and Fn+I the brightness. In Keyboard the three
+> sound keys go to the connected computer. Wi-Fi, Bluetooth, airplane mode, and EXT and Grove
+> power are only stored for now.
 
 ## Lock the screen
 
@@ -179,7 +179,7 @@ Display, sound, radio, keys, power, and the order of Quick Controls.
 | 1 to 8 | in Quick Controls: press two numbers to swap them |
 
 - **File:** `~/.config/qubix/settings.conf`.
-- **Not yet:** most values are only stored, see [Quick Controls](#quick-controls). There is no
+- **Not yet:** the radios and the power switches are only stored, see [Quick Controls](#quick-controls). There is no
   setting for the time zone or the device's name.
 
 ### Files
